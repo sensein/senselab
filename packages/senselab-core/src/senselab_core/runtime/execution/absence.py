@@ -1,0 +1,135 @@
+"""`Absent` at the runtime's edges: the cause vocabulary, pydra's `Absent`, and the classes a job's outputs hold.
+
+`check_cause` refuses a cause outside `data/absent_causes.yaml` where an absence enters the runtime (a backend's
+output, a pydra `Absent`). `to_pydra` and `from_pydra` map a kernel `Absent` to pydra's, whose free-text cause is
+`<class>:<cause>`. `classes_in` reads the absence classes of a job's outputs, which its recorded context notes so that
+`refused` keeps an environment absence from being served.
+"""
+
+from collections.abc import Mapping
+from functools import cache
+from typing import TYPE_CHECKING, Any, Self
+
+from pydantic import model_validator
+
+from senselab_core.kernel._base import Frozen, NonEmptyStr
+from senselab_core.kernel.absent import Absent, AbsentClass
+from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
+from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.storage import load_policy_values
+
+if TYPE_CHECKING:
+    from pydra.engine.absent import Absent as PydraAbsent
+
+ABSENT_FORMAT = str(Absent.model_fields["format"].default)
+"""The format tag of an `Absent`'s wire form."""
+ENVIRONMENT: AbsentClass = "environment"
+
+
+class UnknownCause(ValueError):
+    """An absence names a cause or class outside the vocabulary."""
+
+
+class AbsentCauses(Frozen):
+    """The causes of an `Absent` by class: a cause belongs to one class."""
+
+    content: tuple[NonEmptyStr, ...]
+    environment: tuple[NonEmptyStr, ...]
+
+    @model_validator(mode="after")
+    def _causes_are_distinct_words(self) -> Self:
+        every = (*self.content, *self.environment)
+        if len(set(every)) != len(every) or any(":" in c for c in every):
+            raise ValueError("an absent cause is listed once, in one class, and holds no ':'")
+        return self
+
+    def of(self, cause_class: str) -> tuple[str, ...]:
+        """Return the causes of `cause_class`."""
+        return {"content": self.content, "environment": self.environment}.get(cause_class, ())
+
+    @classmethod
+    def load_default(cls) -> Self:
+        """Return the vocabulary in `data/absent_causes.yaml`.
+
+        Raises:
+            ValueError: if the file lacks the format or a class.
+        """
+        return cls.model_validate(
+            load_policy_values("senselab_core.runtime", "absent_causes.yaml", ABSENT_CAUSES_FORMAT)
+        )
+
+
+@cache
+def vocabulary() -> AbsentCauses:
+    """Return the packaged vocabulary of causes."""
+    return AbsentCauses.load_default()
+
+
+def _unknown(what: str) -> UnknownCause:
+    v = vocabulary()
+    return UnknownCause(f"{what}; causes: content {list(v.content)}, environment {list(v.environment)}")
+
+
+def check_cause(absent: Absent) -> Absent:
+    """Return `absent` when its cause is in the vocabulary of its class.
+
+    Raises:
+        UnknownCause: naming the cause and the vocabulary.
+    """
+    if absent.cause not in vocabulary().of(absent.cause_class):
+        raise _unknown(f"{absent.cause!r} is not a {absent.cause_class} cause")
+    return absent
+
+
+def to_pydra(absent: Absent) -> "PydraAbsent":
+    """Return pydra's `Absent` for `absent`: cause `<class>:<cause>`, the same source.
+
+    Raises:
+        UnknownCause: the cause is not in the vocabulary.
+    """
+    from pydra.engine.absent import Absent as PydraAbsent  # noqa: PLC0415 - pydra is an optional extra
+
+    checked = check_cause(absent)
+    return PydraAbsent(cause=f"{checked.cause_class}:{checked.cause}", source=checked.source)
+
+
+def from_pydra(absent: "PydraAbsent") -> Absent:
+    """Return the kernel `Absent` of pydra's: `<class>:<cause>` split, pydra's own `not-routed` a content cause.
+
+    Raises:
+        UnknownCause: the cause is not `<class>:<cause>` of the vocabulary.
+    """
+    from pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
+
+    cause_class, _, cause = absent.cause.partition(":")
+    if absent.cause == NOT_ROUTED:
+        cause_class, cause = "content", NOT_ROUTED
+    elif cause_class not in ("content", "environment") or not cause:
+        raise _unknown(f"{absent.cause!r} is not '<class>:<cause>'")
+    return check_cause(Absent.model_validate({"cause_class": cause_class, "cause": cause, "source": absent.source}))
+
+
+def classes_in(outputs: object) -> tuple[AbsentClass, ...]:
+    """Return the sorted classes of the absences held in `outputs`, a value or wire form, however deeply nested.
+
+    Raises:
+        ValueError: a form of the absent format does not validate.
+    """
+    found: set[AbsentClass] = set()
+    pending: list[Any] = [outputs]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, Mapping) and readable(ABSENT_FORMAT, item.get("format")):
+            item = from_wire_form(item)
+        if isinstance(item, Absent):
+            found.add(item.cause_class)
+        elif isinstance(item, Mapping):
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+    return tuple(sorted(found))
+
+
+def refused(classes: object) -> bool:
+    """Whether a recorded list of absence classes holds an environment one: its entry is never served."""
+    return isinstance(classes, (list, tuple)) and ENVIRONMENT in classes

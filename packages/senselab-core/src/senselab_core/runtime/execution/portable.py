@@ -54,6 +54,7 @@ from senselab_core.runtime.equivalence import (
     read_evidence,
 )
 from senselab_core.runtime.equivalence import split as split_class
+from senselab_core.runtime.execution.absence import refused
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.job import Job, job_context
@@ -74,6 +75,8 @@ logger = logging.getLogger("senselab")
 
 JOB = "senselab"
 """The recorded-only context section naming the run job a context is of: plan, node, element, attempt, inputs used."""
+ABSENT_SECTION = "absent"
+"""The key of `JOB`'s section listing the absence classes a job's outputs hold (`absence.classes_in`)."""
 RECORDED_ONLY = frozenset({"pool", JOB})
 """The context sections an entry records and its slot never splits on."""
 EVIDENCE = "equivalence-evidence"
@@ -147,15 +150,20 @@ def stored_context(context: Mapping[str, Any]) -> ExecutionContext:
     return ExecutionContext.model_validate({k: v for k, v in context.items() if k not in RECORDED_ONLY})
 
 
-_RAN: dict[str, dict[str, str | None]] = {}
+_RAN: dict[str, dict[str, Any]] = {}
 _VERIFIED: dict[str, str] = {}
 _RAN_LOCK = threading.Lock()
 
 
-def ran(checksum: str, started: datetime, output: str) -> None:
-    """Note, in the process that ran job `checksum`, when its call started and ended and its output identity."""
+def ran(checksum: str, started: datetime, output: str, absent: Sequence[str] = ()) -> None:
+    """Note, in the process that ran job `checksum`, its call's start and end, output identity and absence classes."""
     with _RAN_LOCK:
-        _RAN[checksum] = {"started": started.isoformat(), "ended": _now(), "output": output}
+        _RAN[checksum] = {
+            "started": started.isoformat(),
+            "ended": _now(),
+            "output": output,
+            ABSENT_SECTION: list(absent),
+        }
         _VERIFIED.pop(checksum, None)
 
 
@@ -169,10 +177,10 @@ def _verifies(checksum: str) -> str | None:
         return _VERIFIED.pop(checksum, None)
 
 
-def _ran(checksum: str) -> dict[str, str | None]:
+def _ran(checksum: str) -> dict[str, Any]:
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
-    return found if found is not None else {"started": _now(), "ended": _now(), "output": None}
+    return found if found is not None else {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
 
 
 def _now() -> str:
@@ -278,10 +286,15 @@ def ranked(
     backend: str,
     equivalence: Equivalence,
 ) -> list[Candidate]:
-    """Return the stored entries admitted for `here`: the equal fingerprint first, then those `policy` accepts."""
+    """Return the stored entries admitted for `here`: the equal fingerprint first, then those `policy` accepts.
+
+    An entry whose outputs hold an environment absence is never admitted.
+    """
     mine = here.fingerprint()
     found: list[Candidate] = []
     for entry, context, digest in stored:
+        if refused(context.get(JOB, {}).get(ABSENT_SECTION)):
+            continue
         try:
             theirs = stored_context(context)
         except ValueError as err:

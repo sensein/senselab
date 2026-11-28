@@ -36,6 +36,7 @@ from pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substra
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
+from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.outputs import as_stored, as_wire
 from senselab_core.runtime.execution.portable import OUTPUTS, JobDoc, open_store, ran
@@ -91,7 +92,7 @@ def _call(worker: Model, job: JobDoc) -> dict[str, object]:
     if "error" in result:
         raise ItemFailed(FaultRecord.of(result["error"]))
     _, outputs = as_stored(call.task, as_wire(result["outputs"]), job.job.anchors)
-    ran(job.key.digest(), started, output_identity(outputs))
+    ran(job.key.digest(), started, output_identity(outputs), classes_in(outputs))
     return outputs
 
 

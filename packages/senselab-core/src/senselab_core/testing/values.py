@@ -55,6 +55,7 @@ from senselab_worker.canonical import canonical_npy_bytes
 import senselab_core.kernel
 import senselab_core.runtime
 from senselab_core.kernel._base import Frozen, FrozenMapping, digest_of
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import FileInput, InputManifest, ManifestRow, Record, ValueInput
 from senselab_core.kernel.declare import (
     BackendSpec,
@@ -889,6 +890,14 @@ def _register_text_and_scoring_samples(span: Span) -> None:
         Metric,
         lambda: [Metric(name="wer", value=0.25, unit="1", items=4), Metric(name="der", value=0.1, unit="1", items=2)],
         invalid_updates=[{"items": 0}, {"value": float("nan")}, {"name": ""}],
+    )
+    register_samples(
+        Absent,
+        lambda: [
+            Absent(cause_class="content", cause="unfitted", source="node/1"),
+            Absent(cause_class="environment", cause="awaiting-review"),
+        ],
+        invalid_updates=[{"cause_class": "other"}, {"cause": ""}],
     )
 
 

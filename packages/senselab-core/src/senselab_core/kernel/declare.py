@@ -27,6 +27,7 @@ from senselab_worker.faults import ContentFault
 import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap
+from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
     Attestation,
@@ -179,12 +180,17 @@ class ParamsOrdered(Frozen):
 Constraint = Annotated[InputsAgree | ParamsOrdered, Field(discriminator="kind")]
 """A relation between a task's inputs or between its params, checked before a call is keyed."""
 
+AbsentModes = Annotated[Mapping[str, AbsentMode], AfterValidator(FrozenMapping), PlainSerializer(dict)]
+"""A read-only mapping of input port to the mode it takes an `Absent` in; serialised as a dict."""
+
 
 class TaskSpec(Frozen):
     """A declared task: its name and version, kind, typed ports, params model, constraints and profile slices.
 
     `inputs` and `outputs` map port names to kernel type names. `constraints` name only declared ports and params.
     `profile_slices` names the profile slices a call of the task reads; each enters its key by identity.
+    `absent` gives the mode of each input port that does not propagate an `Absent`; a `fill` port's value is the
+    params field `fill_<port>`.
     """
 
     name: NonEmptyStr
@@ -195,6 +201,18 @@ class TaskSpec(Frozen):
     params: type[TaskParams]
     constraints: tuple[Constraint, ...] = ()
     profile_slices: tuple[SliceName, ...] = ()
+    absent: AbsentModes = FrozenMapping({})
+
+    @model_validator(mode="after")
+    def _absent_modes_name_inputs(self) -> "TaskSpec":
+        for port, mode in self.absent.items():
+            if port not in self.inputs:
+                raise ValueError(f"{self.name}: absent names {port!r}, which is not an input port")
+            if mode == "propagate":
+                raise ValueError(f"{self.name}: absent {port!r} is propagate, which every port does unless declared")
+            if mode == "fill" and f"fill_{port}" not in self.params.model_fields:
+                raise ValueError(f"{self.name}: absent {port!r} is fill, so params must declare fill_{port}")
+        return self
 
     @model_validator(mode="after")
     def _constraints_name_declared_things(self) -> "TaskSpec":
@@ -488,11 +506,13 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     kind: TaskKind,
     constraints: tuple[Constraint, ...] = (),
     profile_slices: tuple[str, ...] = (),
+    absent: Mapping[str, AbsentMode] = FrozenMapping({}),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
 
-    A package declares such classes in the registry its `register` is given, with `declare_module`.
+    A package declares such classes in the registry its `register` is given, with `declare_module`. `absent` maps an
+    input port to the mode it takes an `Absent` in (`TaskSpec.absent`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result) or to `list[T]` of one, and may hold `Params`, a `TaskParams` subclass
@@ -513,6 +533,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             params=getattr(cls, "Params", TaskParams),
             constraints=constraints,
             profile_slices=profile_slices,
+            absent=absent,
         )
         if registry is not None:
             registry.add_task(spec)

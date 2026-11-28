@@ -5,11 +5,14 @@ from collections.abc import Iterable, Mapping
 from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskSpec, kernel_types
+from senselab_core.kernel.formats import readable
 from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
 from senselab_core.kernel.wire import WireFormatRetired, from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT, check_cause
 
 Anchors = tuple[tuple[TimeAnchor, TimeAnchor], ...]
 """Pairs of a recording's identity clock anchor and the anchor the caller's recording carries."""
@@ -65,15 +68,21 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
 def read_port(task: str, port: str, declared: str, form: object) -> object:
     """Return the value of output `port` of `task`, declared `declared`: a kernel type read from its wire form.
 
+    An `Absent` form is read at any port, its cause checked against the vocabulary.
+
     Raises:
-        OutputTypeMismatch: the port is kernel-typed and `form` is not a wire form of its declared type.
+        OutputTypeMismatch: the port is kernel-typed and `form` is not a wire form of its declared type, or an
+            absence names a cause outside the vocabulary.
         WireFormatRetired: `form` is in a retired wire format.
     """
     types = kernel_types()
-    if declared not in types:
+    absent = isinstance(form, Mapping) and readable(ABSENT_FORMAT, form.get("format"))
+    if declared not in types and not absent:
         return form
     try:
         value = from_wire_form(form) if isinstance(form, Mapping) else form
+        if isinstance(value, Absent):
+            return check_cause(value)
     except WireFormatRetired:
         raise
     except ValueError as exc:

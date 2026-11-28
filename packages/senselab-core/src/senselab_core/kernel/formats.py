@@ -54,6 +54,9 @@ PARITY_COMPARISON_FORMAT = "parity-comparison@1.0"
 GRAPH_FORMAT = "graph@1.0"
 """The format of a graph document, task nodes joined by plain, `map` and `gather` edges (ADR-001)."""
 
+ABSENT_CAUSES_FORMAT = "absent-causes@1.0"
+"""The format of the vocabulary of `Absent` causes, `runtime/data/absent_causes.yaml`."""
+
 INPUT_MANIFEST_FORMAT = "input-manifest@1.0"
 """The format of an input manifest: each record of a dataset with the content identity of every input it binds."""
 
