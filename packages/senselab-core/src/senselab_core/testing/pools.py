@@ -1,10 +1,12 @@
 """Pydra pool helpers for tests and benchmarks.
 
 A pool served on threads (`served`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over measured
-values (`probe_size`, `memory_bound`), and a pydra cache migration (`migrate_pickle_cache`).
+values (`probe_size`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), and a pydra
+cache migration (`migrate_pickle_cache`).
 """
 
 import contextlib
+import json
 import statistics
 import threading
 from collections.abc import Iterator, Mapping, Sequence
@@ -17,7 +19,7 @@ from pydra.engine.portable.store import PortableStore
 from pydra.engine.store import PickleStore
 from pydra.engine.submitter import Submitter
 from pydra.utils.resources import ComputeResources
-from pydra.workers.pool.calibration import MemoryFit, TimeRecord
+from pydra.workers.pool.calibration import MemoryFit, Sample, TimeRecord
 from pydra.workers.pool.classes import WorkerClass
 from pydra.workers.pool.fit import MeasuredFit, probe_batch
 from pydra.workers.pool.placement import FitRequest
@@ -205,3 +207,21 @@ def migrate_pickle_cache(cache: Path, store: PortableStore) -> list[tuple[str, s
     with Submitter(worker="debug", store=PickleStore(cache), telemetry=False) as submitter:
         submitter(python.define(_double)(x=3))
     return [(s.checksum, s.status) for s in migrate(cache, store, trust_source=True).slots]
+
+
+def worker_peaks(roots: Sequence[Path], since: float, until: float) -> dict[str, int]:
+    """Return each pool worker's highest host peak bytes over the calibration samples under `roots`.
+
+    Only samples that settled in `[since, until]` (`time.time()` seconds) count, so a shared calibration root's other
+    runs are left out; a sample with no per-call peak is skipped.
+    """
+    peaks: dict[str, int] = {}
+    for root in roots:
+        for path in sorted(Path(root).glob("**/samples/*.jsonl")):
+            for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
+                if not line.endswith("\n"):
+                    break
+                sample = Sample.from_json(json.loads(line))
+                if sample.peak_bytes is not None and since <= sample.ended <= until:
+                    peaks[sample.worker] = max(peaks.get(sample.worker, 0), sample.peak_bytes)
+    return peaks
