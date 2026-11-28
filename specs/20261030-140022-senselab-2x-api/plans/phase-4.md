@@ -24,11 +24,14 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   `fill`; split over upstream outputs with partial state; `plan()` for node states; `batched=` with a probed batch;
   `workers_per_device`. Where senselab needs something pydra lacks, the plan names a pydra follow-up (§ pydra
   follow-ups), not a senselab workaround.
-- **Element identity: pydra splits, senselab's one content rule identifies** (owner decision 9). pydra splits over a
-  node's list output and names each element by its state key; the element's input identity is senselab's existing
-  content identity of the value (`kernel/identity.content_identity`, the rule `bind_input` applies to a graph input),
-  recorded by the worker on the result and registered as the value's pydra hash, so pydra's own digest never enters a
-  senselab key. Which rule keys an edge is fixed by its kind in the graph, never by its value (Task 4b, ADR-002).
+- **Every edge keys on content, under a named identity policy** (owner decisions 9, 14, 15). An input's identity is
+  the content identity of its value (`kernel/identity.content_identity`, the rule `bind_input` applies to a graph
+  input today), taken at the precision the policy in force declares for its type; candidates found under that key are
+  confirmed by the type's registered comparison through the store's `VERIFY`. A value near a quantisation boundary may
+  miss and rerun; it never wrongly hits. Policies (`exact`, `tolerant`, user-registered) are chosen in config or the
+  API, are part of every key and are recorded in provenance. pydra splits over list outputs and names elements; its
+  own digest never enters a senselab key (Tasks 4b, 4c, ADR-002). Keys below a node not yet run are unknown at plan
+  time, so `plan()` and `explain` report those nodes `deferred`.
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
   builds a `Graph`), `DatasetProfile`, `Accelerometry`, `Video`. It still does no I/O (ADR-009).
 - **The runtime gains** the compiler for the new constructs (`runtime/execution/runner.py`), the merged loader
@@ -70,6 +73,9 @@ written into code, data or specs (P-28).
   never calls another task (a composition is a pipeline), and a parameter that only reshapes a model's output is its
   own task, so changing it never reruns the model. A former member's hard-coded constants become documented settings:
   `Params` defaults or `data/` values with derivations (P-17).
+- **One identity rule** (ADR-002 as amended in Task 4b): every input keys on its content identity under the identity
+  policy in force (`exact`, `tolerant` or user-registered, chosen in config or the API and part of every key);
+  candidates are confirmed by the type's registered comparison; a type without one uses exact canonical bytes.
 - **Rationale lives in specs** (P-21, P-31): docstrings say what and how; no register, round or ruling id outside
   `specs/`.
 - **Thresholds and budgets are data with a derivation** (P-17): grids, windows, peak profiles, QC bounds, fitted
@@ -151,6 +157,11 @@ written into code, data or specs (P-28).
    call, so a variant output would make what is stored depend on scheduling. Pinned by Task 0b's generated
    `test_batch_invariant_<backend>` (outputs at size 1 and each probed size equal under run-config thresholds), required
    in every backend task (13, 14, 16, 17, 18, 19, 27d, 29b).
+8. **A near-equal value never wrongly hits, and a policy never serves a stricter one.** Content keys quantise at a
+   type's precision and confirm by comparison, so a boundary value misses and reruns, a value under the right key that
+   fails the comparison is refused, and a `tolerant` result never serves an `exact` lookup. Pinned in Task 4b
+   (`test_boundary_value_misses_never_wrong_hit`, `test_exact_policy_never_served_tolerant_result`,
+   `test_float_output_within_tolerance_reuses_downstream`).
 
 ## File Structure
 
@@ -170,10 +181,11 @@ packages/senselab-core/src/senselab_core/
   runtime/bids.py, datasets.py     # full BIDS, frames, HF datasets, mappings                    Task 9
   runtime/series_io.py, stamping.py # open_series(); one stamping implementation                 Task 10
   kernel/identity.py               # content_identity(): the one content rule                   Task 4b
-  runtime/execution/executor.py    # ResultRef port/element identities and scalars, UpstreamRef.item  Task 4b
-  runtime/execution/fragments.py, outputs.py, portable.py   # element-keyed jobs, one-element read   Task 4b
+  runtime/execution/executor.py    # ResultRef port/element identities and scalars, UpstreamRef.item  Tasks 4b, 4c
+  runtime/execution/fragments.py, outputs.py, portable.py   # content lookup and confirm; one-element read  Tasks 4b, 4c
   runtime/execution/hashing.py     # pydra serializers yielding content identities              Task 4b
-  runtime/execution/runner.py      # compile_plan(): elements, collect, nesting, groups, routes, loops  Tasks 4b, 5, 6a-6c
+  runtime/identity_policies.py, data/identity_policies.yaml  # exact, tolerant, user policies    Task 4b
+  runtime/execution/runner.py      # compile_plan(): elements, collect, nesting, groups, routes, loops  Tasks 4b, 4c, 5, 6a-6c
   runtime/execution/absence.py     # kernel Absent <-> pydra Absent; reuse rule for absence      Tasks 2, 6a
   runtime/execution/warm.py        # batched WorkerCall, workers_per_device                      Task 0b
   runtime/explain.py, plan_reads.py # one reuse walker over pydra plan() and the store           Task 5
@@ -211,7 +223,7 @@ benchmarks/manifests/accelerometry.yaml   # the public accelerometry recording  
 ```
 
 **Execution order** (dependencies are authoritative): 0 → 1 → 1b (Steps 1-4) · 0 → 7 → 0b · 2 → 3 → 1b Step 5 · 3 →
-4 → 4b → 5 → 6a → 6b → 6c · 7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) ·
+4 → 4b (also 7) → 4c → 5 → 6a → 6b → 6c · 7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) ·
 13 (1b, 12c), 14 (1b, 11c, 12c) → 15 (5, 9, 11a, 12a) · 16, 17, 18, 19 (0b, 1b, 12c) · 19b (5, 12a) · 20a, 20b (12a),
 20c (14) → 21 (19b) → 22a → 22b (5, 14, 16, 17, 18, 19) → 23 (6c) · 24 (8, 1) → 25a (12b, 20b) → 25b → 26a (20a) → 26b
 → 27a (13, 17) → 27b → 27c (16, 17) → 27d → 28 (6b) · 29a (1b) → 29b (12c) → 29c (5, 6a) · 30 (13-19, 29b) · 31 → 32
@@ -431,78 +443,140 @@ deleted); tests `kernel/graph_test.py`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/pipeline_test.py packages/senselab/tests/facade_test.py -m "logic or contract"`.
 - [ ] **Step 3:** review, compact, commit `feat(core): Pipeline builder`; push; CI green.
 
-### Task 4b: Element identity, result scalars, and the one-element read (R-208)
+### Task 4b: Content identity on every edge, under named identity policies
 
-**Model:** opus implements (identity, wire); fable reviews (ADR-002 and ADR-010 changes). **Tier:** logic, contract
-(`core-pydra`). **Implements:** owner decision 9; R-208 in full (element identity, item index on `UpstreamRef`, the
-worker reads one item, elements named by source item); the gate values routes and loops read; the senselab keying fix
-of § Loop requirements L3; the P4-4 guard and measurement. **Depends on:** Task 4.
+**Model:** opus implements (identity); fable reviews (ADR-002 and ADR-010 changes). **Tier:** logic, contract
+(`core-pydra`). **Implements:** owner decisions 14 and 15 (content identity on every edge, with registered per-type
+comparison, under user-selectable identity policies); the senselab half of § Loop requirements L3. **Depends on:**
+Tasks 4, 7.
 
 **What blocks it today (verified at `origin/2.x` `cb1a40f7`):**
-1. `runtime/execution/runner.py:276-282` (`_node_class`): every compiled node has one output, `REF: Any`, one
-   `ResultRef` per job. pydra splits only over a list value and reads a gate or `until` only as a `bool` or `Absent`
-   (`pydra/engine/loop.py:177-199`, `GateTypeError`); a reference is neither.
-2. `runtime/execution/runner.py:243-244` (`_NodeKey.identities`): a feed's identity is `port_output_identity(key_digest,
-   port)`; nothing names one element, and nothing records an output's content.
-3. `runtime/execution/executor.py:286-291`: `Fragment`'s validators require every `output:` input to be a key digest
-   and port; `UpstreamRef` has no item, so a worker cannot be told which element to read. `JobRef.element` is the flat
-   `state_index` (`runner.py:356-358`), which pydra assigns to a partial node only when it is sealed.
-4. The content rule exists once already, in `runtime/call.py:462-466` (`bind_input`): a `Recording` or `PlainText` is
-   its `identity` (`content:<sha256>`, samples only, not its anchor, `kernel/signals.py:349-356`), another `Frozen` is
-   `content:` + `canonical_digest()`.
+1. `runtime/execution/runner.py:243-244` (`_NodeKey.identities`): a feed's identity is `port_output_identity(key_digest,
+   port)`, the upstream key; nothing records an output's content.
+2. The content rule exists once, in `runtime/call.py:462-466` (`bind_input`): a `Recording` or `PlainText` is its
+   `identity` (`content:<sha256>`, samples only, not its anchor, `kernel/signals.py:349-356`), another `Frozen` is
+   `content:` + `canonical_digest()`. It is exact bytes; there is no precision.
+3. Per-type comparison already exists, but only for verify sampling: `runtime/data/comparison.yaml` (`comparison@1.0`,
+   field rules `exact` or `{close: <run-config threshold>}`) read by `runtime/compare.py` (`parse_comparisons`,
+   `TypeComparison`), and the store's reuse rule already answers `SERVE`/`VERIFY`/`REFUSE`
+   (`runtime/execution/portable.py:327-380`).
 
-**Files:** `kernel/identity.py` (`content_identity`), `runtime/call.py` (calls it), `runtime/execution/executor.py`
-(`ResultRef`, `ElementRef`, `UpstreamRef`, `Fragment` validators, `JobRef`), `runtime/execution/fragments.py`,
-`runtime/execution/outputs.py` (one-element read), `runtime/execution/portable.py` (entries carry the identities),
-`senselab_worker/codec.py` (the worker writes them), `runtime/execution/runner.py` (`_node_class`,
-`_NodeKey.identities`), `runtime/execution/hashing.py`, `testing/contracts.py` (anchor contract); tests
-`runtime/execution/element_identity_test.py`, `runtime/execution/one_element_read_test.py`,
-`kernel/identity_test.py`.
+**Files:** `kernel/identity.py` (`content_identity`, `IdentityPolicy`, `canonical_form`), `runtime/identity_policies.py`
+(the registry, packaged policies, selection), `runtime/data/identity_policies.yaml` (`identity-policies@1.0`, the
+packaged policies with derivations in `config-derivations.md`), `runtime/compare.py` (one comparison engine, now also
+the content confirm), `runtime/call.py`, `runtime/keys.py` (the policy digest in every key), `runtime/execution/runner.py`
+(`_NodeKey.identities`), `runtime/execution/portable.py` (lookup and confirm), `runtime/execution/executor.py`
+(`ResultRef.port_identities`), `senselab_worker/codec.py`, `runtime/execution/hashing.py`, `runtime/provenance.py`;
+tests `kernel/identity_test.py`, `runtime/identity_policies_test.py`, `runtime/execution/content_reuse_test.py`.
 
 **Interfaces:**
-- `content_identity(value: object) -> InputIdentity` (kernel): the `bind_input` rule moved here, used by `bind_input`,
-  by the worker for every output it writes, and by the pydra serializers.
-- `ResultRef` gains `port_identities: Mapping[str, InputIdentity]` (every output port, always written),
-  `element_identities: Mapping[str, tuple[InputIdentity, ...]]` (each `list[T]` port) and `scalars: Mapping[str, bool |
-  Absent]` (each `bool` port). `ElementRef(Frozen){key_digest: str, port: str, index: int, identity: InputIdentity}`
-  holds no `ResultRef`.
-- `UpstreamRef.item: int | None`. `Fragment` accepts a `content:` input backed by an `UpstreamRef` with an item, and
-  checks that the element read has the identity the key names; the worker reads that one element from the stored list
+- `IdentityPolicy(Formatted)`, `format = "identity-policy@1.0"`: `name: str`, `types: Mapping[str, TypeIdentity]` keyed by
+  kernel type `<name>@<major>`, `fallback: Literal["exact"]`. `TypeIdentity(Frozen)`: `canonical: Literal["exact",
+  "quantised"]`, `comparison: str | None` (a type entry in `comparison.yaml`, or a user-registered one), `thresholds:
+  Mapping[str, Threshold]` (atol and rtol per threshold name the comparison uses). `digest()` covers all of it.
+- **Canonical form and lookup key.** `canonical_form(value, entry) -> bytes`: `exact` is today's canonical bytes;
+  `quantised` rounds every `close` field to a grid of step `atol` of its threshold (rtol-only fields to a relative grid
+  of `rtol`), `exact` fields kept. `content_identity(value, policy) -> InputIdentity` is `content:` + sha256 of that
+  form; a type without an entry, or with `comparison: None`, uses exact canonical bytes (owner decision 14 item 4). A
+  decoded source keeps its byte identity (ADR-002 source rule) under every policy.
+- **Every edge keys on content.** `_NodeKey.identities` takes every input's identity from the source result's recorded
+  `port_identities`, which the worker writes on every result (this task; per element, Task 4c; a `collect` port is
+  `gather_identity` over its sources' entries in position order); graph inputs take
+  `content_identity` at bind time. No edge is keyed by its upstream key any more (`port_output_identity` is deleted).
+- **Confirm by comparison.** Each stored entry records, per input, the identity under the policy and the exact canonical
+  digest of the value it consumed. Lookup by the policy-quantised key: equal exact digests → `SERVE`; otherwise
+  `VERIFY` → the type's comparison (`compare.py`, under the policy's thresholds) between the current input value and the
+  entry's recorded input value: agree → serve, disagree → `REFUSE` (miss, rerun). A value near a quantisation boundary
+  can fall in the next bucket and miss; a candidate under the right key that does not compare equal never serves.
+- **Policies.** Packaged: `exact` (every type `canonical: exact`, `comparison: None`) and `tolerant` (the default:
+  `quantised` with the `comparison.yaml` rules and the run config's thresholds, each type's precision derived in
+  `config-derivations.md`). Users select or register policies in the run config (`identity.policy: <name>`,
+  `identity.policies: {<name>: <identity-policy@1.0 body>}`, read by the merged loader, Task 7, so the choice is in
+  `config_hash`) or by `sl.register_identity_policy(policy: IdentityPolicy)` and `sl.use(identity_policy=<name>)`,
+  which put the same document into the run's merged config. A user policy may register a comparison for its own types
+  (`register_comparison(type: str, rules: Mapping[str, Rule])`, the `comparison.yaml` rule language).
+- **The policy is in every key and in provenance.** The logical key gains `identity_policy: <name>@<digest>`; a result
+  stored under one policy is looked up only under that policy's key, except as `serve_from` allows.
+- **Cross-policy serving (decided):** a result matched under a policy is never served to a stricter one, so a
+  `tolerant` result never serves an `exact` lookup. A result stored under `exact` serves a lookup under another policy
+  only when the plan says so: the run config's `identity.serve_from: tuple[str, ...]` (default `("exact",)` under every
+  non-exact policy, since exact equality satisfies every reflexive comparison; empty under `exact`), resolved at plan
+  time and in the plan hash. A user policy is never in another's `serve_from` unless listed there.
+- **Provenance (ADR-010):** each execution and reuse records the identity policy (name and digest) and, for a
+  `VERIFY`-confirmed reuse, the comparison and the thresholds that matched.
+- **Loops (L3):** carried inputs key on content like every edge, so pydra's repeated-checksum stop fires on a round
+  whose carried values match an earlier round's under the policy.
+- **The anchor rule (ruling P4-14, confirmed by owner):** a recording's identity is its samples under the policy, never
+  its anchor, for graph inputs and elements alike; equal-sample elements at different spans share one job. Consistent
+  with content keys everywhere because every task's output times are relative to its input's start (generated contract
+  `test_outputs_independent_of_input_anchor`) and `signal.place` (Task 11a) restores the parent clock.
+- ADR-002 amendment: one identity rule, content under the identity policy in force, with registered per-type comparison
+  confirming candidates through the store's `VERIFY`; the edge-kind split of the previous revision is dropped; keys
+  below a node not yet run are unknown at plan time; the source byte rule unchanged; cross-policy serving as above.
+
+- [ ] **Step 1: Failing tests:** `test_float_output_within_tolerance_reuses_downstream`,
+  `test_boundary_value_misses_never_wrong_hit` (two values within tolerance in adjacent buckets miss; a value in the
+  key's bucket outside the comparison is refused), `test_type_without_comparison_uses_exact_bytes`,
+  `test_exact_policy_never_served_tolerant_result`, `test_exact_result_serves_tolerant_lookup_when_plan_allows`,
+  `test_serve_from_empty_refuses_exact_result_under_tolerant`, `test_user_registered_policy_changes_keys`,
+  `test_policy_recorded_in_provenance`, `test_verify_confirmation_records_comparison_and_thresholds`,
+  `test_element_identity_equals_graph_input_identity`, `test_file_backed_identity_ignores_path`,
+  `test_pydra_hash_change_does_not_rekey` (monkeypatched `hash_object`), `test_outputs_independent_of_input_anchor`
+  (generated, fake tasks), `test_recomputed_equal_output_cuts_off_downstream`, `test_source_identity_is_bytes_under_every_policy`,
+  `test_every_result_records_port_identities`, `test_carry_of_non_list_port_keys_by_content`.
+- [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/identity_test.py packages/senselab-core/tests/runtime/identity_policies_test.py packages/senselab-core/tests/runtime/execution/content_reuse_test.py -m "logic or contract"` (CI `core-pydra`).
+- [ ] **Step 3:** review, compact, commit `feat(core): content identity on every edge under identity policies`; push;
+  CI green. Spec: ADR-002 and ADR-010 amendments; ADR-006 rows `identity-policy@1.0`, `identity-policies@1.0`; the
+  store identity tag bumped (every key changes once; no back-compat, P-14).
+
+### Task 4c: Element splits, result scalars, and the one-element read (R-208)
+
+**Model:** opus implements (wire); fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** owner
+decision 9; R-208 in full (element identity, item index on `UpstreamRef`, the worker reads one item, elements named by
+source item); the gate values routes and loops read (L7). **Depends on:** Task 4b.
+
+**What blocks it today:**
+1. `runtime/execution/runner.py:276-282` (`_node_class`): every compiled node has one output, `REF: Any`. pydra splits
+   only over a list value and reads a gate or `until` only as a `bool` or `Absent` (`pydra/engine/loop.py:177-199`,
+   `GateTypeError`).
+2. `runtime/execution/executor.py:286-291`: `Fragment`'s validators require every `output:` input to be a key digest and
+   port; `UpstreamRef` has no item. `JobRef.element` is the flat `state_index` (`runner.py:356-358`), which pydra
+   assigns to a partial node only when it is sealed.
+
+**Files:** `runtime/execution/executor.py` (`ResultRef`, `ElementRef`, `UpstreamRef`, `Fragment` validators, `JobRef`),
+`runtime/execution/fragments.py`, `runtime/execution/outputs.py` (one-element read), `runtime/execution/portable.py`,
+`senselab_worker/codec.py`, `runtime/execution/runner.py` (`_node_class`); tests
+`runtime/execution/element_identity_test.py`, `runtime/execution/one_element_read_test.py`.
+
+**Interfaces:**
+- `ResultRef` gains, beside Task 4b's `port_identities`, `element_identities:
+  Mapping[str, tuple[InputIdentity, ...]]` (each `list[T]` port) and `scalars: Mapping[str, bool | Absent]` (each
+  `bool` port), all written by the worker under the run's identity policy. `ElementRef(Frozen){key_digest: str, port:
+  str, index: int, identity: InputIdentity}` holds no `ResultRef`.
+- `UpstreamRef.item: int | None`. `Fragment` accepts a `content:` input backed by an `UpstreamRef` (with an item for an
+  element) and checks the value read has the identity the key names; the worker reads one element from the stored list
   (`outputs.read_element`), never the whole list.
 - `JobRef.element` of an element-split job is pydra's state key `(row, item)`, stable while the node is open.
-- `_node_class` exposes, besides `REF`, a typed `bool` output per `bool` port (filled from `scalars`, so `when=`,
-  `unless=` and `until` read a `bool` or `Absent`) and an `elements_<port>` output per mapped `list[T]` port (a tuple of
-  `ElementRef`), over which a `map` compiles to pydra's split over an upstream output.
-- `_NodeKey.identities`: an input fed by a `map` over a list output takes the element's recorded `identity`; a loop
-  `carry` input takes the source port's recorded `port_identities` entry; every other edge stays upstream key and port
-  (P4-4). `register_kernel_hashes()` registers serializers for kernel values and `ElementRef` that yield the bytes of
-  `content_identity`, for any pydra-side hashing; `hash_object`'s output never enters a senselab key.
-- **The anchor rule (ruling P4-14):** an element's identity is its samples only, as for any recording; equal-sample
-  elements at different spans share one job. This is correct because every task's output times are relative to its
-  input's own start: the generated contract test `test_outputs_independent_of_input_anchor` (shift the input's anchor,
-  outputs unchanged) runs for every task, and `signal.place` (Task 11a) puts element results back on the parent clock.
-- ADR-002 amendment: content identity is `content_identity`; the rule that keys an edge is fixed by the edge kind (`map`
-  over a list output and loop `carry`: content; every other edge: upstream key and port), never by a value or anything
-  known only at run time; an element-keyed job's key follows the upstream record that was served (two records of one key
-  from two contexts can differ in float bits, R-270); equal elements in one list run once (pydra twins; R-305 closed for
+- `_node_class` exposes, besides `REF`, a typed `bool` output per `bool` port (filled from `scalars`) and an
+  `elements_<port>` output per mapped `list[T]` port (a tuple of `ElementRef`), over which a `map` compiles to pydra's
+  split over an upstream output. `register_kernel_hashes()` registers pydra serializers for kernel values and
+  `ElementRef` that yield the bytes of their `content_identity`; `hash_object`'s output never enters a senselab key.
+- An element-keyed job's key follows the identity of the element value served (two stored records that compare equal
+  under the policy give one downstream key); equal elements in one list are pydra twins and run once (R-305 closed for
   this case). ADR-010 amendment: provenance records the `ElementRef` an element job read.
 
-- [ ] **Step 1: Failing tests:** `test_element_identity_equals_graph_input_identity`,
-  `test_file_backed_element_identity_ignores_path`, `test_pydra_hash_change_does_not_rekey` (monkeypatched
-  `hash_object`), `test_equal_samples_at_two_spans_share_one_job`, `test_outputs_independent_of_input_anchor` (generated,
-  fake tasks), `test_element_keys_follow_the_served_upstream_record`, `test_worker_reads_one_element_without_decoding_the_list`
-  (recorded store reads), `test_fragment_refuses_element_with_other_identity`, `test_element_job_named_by_row_and_item`,
-  `test_gate_output_is_bool_in_coordinator`, `test_absent_gate_reaches_pydra_as_absent`,
-  `test_carry_of_non_list_port_keys_by_content`, `test_plain_feeds_still_keyed_by_upstream_key`,
-  `test_every_result_records_port_identities`.
-- [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/identity_test.py packages/senselab-core/tests/runtime/execution/element_identity_test.py packages/senselab-core/tests/runtime/execution/one_element_read_test.py -m "logic or contract"` (CI `core-pydra`).
-- [ ] **Step 3:** review, compact, commit `feat(core): element identity, result scalars and one-element reads`; push;
-  CI green. Spec: ADR-002 and ADR-010 amendments; R-208 closed; R-305 updated.
+- [ ] **Step 1: Failing tests:** `test_equal_samples_at_two_spans_share_one_job`,
+  `test_worker_reads_one_element_without_decoding_the_list` (recorded store reads),
+  `test_fragment_refuses_element_with_other_identity`, `test_element_job_named_by_row_and_item`,
+  `test_gate_output_is_bool_in_coordinator`, `test_absent_gate_reaches_pydra_as_absent`.
+- [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/execution/element_identity_test.py packages/senselab-core/tests/runtime/execution/one_element_read_test.py -m "logic or contract"` (CI `core-pydra`).
+- [ ] **Step 3:** review, compact, commit `feat(core): element splits, result scalars and one-element reads`; push; CI
+  green. Spec: ADR-010 amendment; R-208 closed; R-305 updated.
 
 ### Task 5: Compile nesting, element splits and groups; one reuse walker
 
 **Model:** opus implements; fresh opus reviews (keys). **Tier:** logic, contract (`core-pydra`). **Implements:** design
-§4.5, §4.7; P-9, P-10; R-305 checked; ruling P4-13. **Depends on:** Task 4b.
+§4.5, §4.7; P-9, P-10; R-305 checked; ruling P4-13. **Depends on:** Task 4c.
 
 **Files:** modify `runtime/execution/runner.py` (`compile_plan`, `_wired`, `SenselabStore`), `runtime/planner.py`,
 `kernel/plan.py`, `runtime/explain.py`, `runtime/execution/plan_reads.py`; tests
@@ -520,8 +594,10 @@ of § Loop requirements L3; the P4-4 guard and measurement. **Depends on:** Task
 - A `collect` port is one pydra input holding the sources' references in position order; its identity is Task 3's.
 - **One reuse walker:** `SenselabStore.expected_hits(checksums)` asks the run's `PortableStore` through the reuse rule;
   `Plan.explain()` takes node states (`deferred`, `looping`, `gated`, `absent`) and counts from pydra `plan()` over
-  that store, and the counting in `plan_reads.py` and `explain.item_lines` that this replaces is deleted. Every node
-  downstream of a route, a loop or an element split is `deferred`. If pydra `plan()` cannot ask supplied checksums for
+  that store, and the counting in `plan_reads.py` and `explain.item_lines` that this replaces is deleted. Under content
+  keys (Task 4b) a job's key is known at plan time only when all its inputs are graph inputs or stored results, so
+  counts cover those jobs and every other node is `deferred` (a route, a loop, an element split, or any node below one
+  not yet run). If pydra `plan()` cannot ask supplied checksums for
   unreleased elements, this is pydra follow-up F11 and `explain` shows those nodes `deferred`.
 
 - [ ] **Step 1: Failing tests:** `test_nested_node_keys_equal_standalone`, `test_nested_pipeline_reused_across_uses`,
@@ -529,6 +605,7 @@ of § Loop requirements L3; the P4-4 guard and measurement. **Depends on:** Task
   diarize → fake crop → map → fake ASR, 3 records), `test_partial_split_fails_only_its_element`,
   `test_over_participant_gathers_each_group_in_record_order`, `test_unknown_grouping_key_refused_at_plan`,
   `test_explain_counts_from_store_through_plan`, `test_downstream_of_split_is_deferred`,
+  `test_keys_below_unrun_node_deferred`,
   `test_gather_over_elements_is_per_record_in_item_order`, `test_element_split_with_record_bound_side_input`,
   `test_collect_runs_once_all_sources_done`, `test_equal_inputs_in_one_item_execute_once` (R-305 for records: pydra
   settles the twin; if not, the test records the count and R-305 stays open with owner).
@@ -560,7 +637,7 @@ output, so propagation is pydra's and no planner pass walks descendants.
 (`core-pydra`). **Implements:** design §4.5 (routing), ADR-001, P-5 for routed pipelines. **Depends on:** Task 6a.
 
 **Interfaces:** case `k`'s subgraph nodes are added with `when=<case k gate>` and `unless=` each earlier gate, where a
-gate is the predicate node's typed `bool` output (Task 4b, filled from the stored result's `scalars`; an `Absent` gate
+gate is the predicate node's typed `bool` output (Task 4c, filled from the stored result's `scalars`; an `Absent` gate
 reaches pydra as `Absent`); outputs merge through `select(n)` (`n` = cases plus `otherwise`). A gate is a stored result,
 so a resume reads it from the store.
 
@@ -575,7 +652,7 @@ so a resume reads it from the store.
 (loops), owner decision 12 (§ Loop requirements). **Depends on:** Task 6b.
 
 **Interfaces:** a `loop` node compiles to `workflow.loop(body, until=, carry=, max_rounds=)`; `until` is the body's
-typed `bool` output (Task 4b); a round body's supplied checksum is `digest(plan hash, loop node path, input
+typed `bool` output (Task 4c); a round body's supplied checksum is `digest(plan hash, loop node path, input
 identities)` with no round index (carried inputs keyed by content, Task 4b), so a repeated round repeats its checksum;
 `r<k>` appears only in event and provenance ids (`<loop>/r<k>/<node>`). `stopped` is pydra's reason. senselab adds no
 convergence logic; `until` is a declared task's result.
@@ -592,7 +669,8 @@ convergence logic; `until` is a declared task's result.
 ### Task 7: The merged config loader, `execution-profile@7.0`
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** design §4.6 (three profile
-kinds), P-17, P-18, P-42; R-282 (owner ruling: exclusions are a floor), R-320; ruling P4-7. **Depends on:** Task 0.
+kinds), P-17, P-18, P-42; R-282 (owner ruling: exclusions are a floor), R-320; ruling P4-7; the `identity` section of
+owner decision 15. **Depends on:** Task 0.
 
 **Files:** create `runtime/layers.py`; modify `runtime/config.py` (keeps `load_yaml`, loses `merge_over`),
 `runtime/profiles.py`, `runtime/call.py`, `runtime/keys.py`, `runtime/data/profiles/{laptop,slurm}.yaml`,
@@ -612,11 +690,16 @@ kinds), P-17, P-18, P-42; R-282 (owner ruling: exclusions are a floor), R-320; r
   by Task 0b). One bump; `@6.x` is refused naming the new keys; every packaged and site profile is re-tagged once.
 - Variables: only `${VAR}` and `${VAR:-default}` expand; a bare `$VAR` stays text (R-320 N-4); the dead unset branch
   goes (N-6).
+- The run config gains an `identity` section (owner decision 15), schema only here, semantics in Task 4b: `policy: str
+  = "tolerant"`, `policies: Mapping[str, <identity-policy@1.0 body>]` (user-registered, merged over the packaged
+  `identity-policies@1.0`), `serve_from: tuple[str, ...] | None` (None = the policy's default). It is merged like any
+  run-config key, so the choice is in `config_hash` and in each node's run slice.
 
 - [ ] **Step 1: Failing tests:** `test_extends_chain_merges_in_order`, `test_extends_cycle_refused`,
   `test_exclusions_are_a_floor`, `test_digest_ignores_layer_paths`, `test_bare_dollar_not_expanded`,
   `test_execution_profile_loads_through_layers`, `test_run_config_loads_through_layers`,
-  `test_profile_6x_refused_naming_new_keys`, `test_packaged_key_without_derivation_fails_check`.
+  `test_profile_6x_refused_naming_new_keys`, `test_packaged_key_without_derivation_fails_check`,
+  `test_identity_section_merges_user_policies_into_config_hash`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/layers_test.py packages/senselab-core/tests/runtime/profiles_test.py packages/senselab-core/tests/lint/check_config_derivations_test.py -m "logic or contract"`.
 - [ ] **Step 3:** review, compact, commit `feat(core): one loader for run, dataset and execution profiles`; push; CI
   green. Spec: ADR-004 sentence on exclusions (R-282 closed), R-320 closed.
@@ -1295,19 +1378,24 @@ measurement supports.
   `check_dataset_coupling.py --profile $B2AI_PROFILE` finds nothing in `packages/`. Must show 0 unexplained failed
   elements on both runs.
 - [ ] **Step 3 (P-9):** the audio_analysis pass pipeline run standalone, then nested in `audio_analysis.build()` on
-  the same inputs: every inner node of the nested run is a reuse.
+  the same inputs: the run's events show every inner node of the nested run served from the store (a `SERVE` or a
+  `VERIFY`-confirmed reuse, keys computed at run time); `explain` before the run lists them `deferred` below the roots.
 - [ ] **Step 4 (P-26):** `signal.spectrum` and `signal.activity` as one task object on the LibriSpeech fixture and on
   the manifest's public accelerometry recording read through `open_series`; a planted tone's band power on synthetic
   accelerometry matches its known value under run-config thresholds.
 - [ ] **Step 5 (P-10, P-5, ORCD):** `explore_conversation` over 1000 LibriSpeech records planned under `laptop` and
-  `orcd`: one plan hash, placement-only diff; interrupted at a third and resumed: executions = elements not committed,
-  no ref resolution. Then `pipelines/adaptive.py` on the fixture interrupted mid-loop and resumed: routes and rounds
+  `orcd`: one plan hash, placement-only diff (the plan hash covers graph, manifest, pins, profile slices and the
+  identity policy, none of which needs a run; job keys below the roots are `deferred` in both); interrupted at a third
+  and resumed: the resume's events show executions = elements with no committed result, everything else served, no ref
+  resolution. The same 100 records run on an H100 node and then planned on a CPU node under `tolerant`: every node
+  downstream of the first recomputed GPU node is served by `VERIFY` (cross-hardware reuse), recorded with the
+  comparisons that matched. Then `pipelines/adaptive.py` on the fixture interrupted mid-loop and resumed: routes and rounds
   replayed from the store.
 - [ ] **Step 5b (batching, ORCD H100):** on Step 5's run, model loads per residency (must equal the residency count)
   and per-item time at the probed batch against batch 1, recorded.
-- [ ] **Step 5c (content-cutoff measurement, P4-4):** on the Step 2 and Step 5 runs, count the executed jobs whose
-  recorded `port_identities` equal those of a result already stored for another key, per node; recorded in the
-  evidence as the cutoff rate that the Phase 5 decision on plain edges reads.
+- [ ] **Step 5c (content cutoffs, evidence):** on the Step 2 and Step 5 runs, count per node the jobs whose inputs were
+  served because a recomputed upstream gave content equal under the policy (cutoffs), and the `VERIFY` refusals
+  (boundary misses); recorded as evidence.
 - [ ] **Step 6 (the heavy run, ORCD, CPU and H100, at the head):** the full packages suite, every tier, serial; env
   builds for every shipped lock and group; R-306's provenance read and write cost at 10× Step 5's size, recorded.
 - [ ] **Step 7 (P-1):** the fresh agent receives only `sl.describe()` output and a dataset path, composes a two-node
@@ -1369,11 +1457,11 @@ Loops are pydra's `workflow.loop`. senselab requires of them, each pinned by a T
 |---|---|---|
 | L1 | a loop stops when the body's `until` output is true or `Absent` | pydra |
 | L2 | `max_rounds`, when given, stops it and sets `stopped` | pydra |
-| L3 | a round whose carried inputs equal an earlier round's stops it (pydra's repeated-checksum stop, `stopped="cycle"`) | pydra, given two senselab keying fixes: carried inputs keyed by recorded content identity (Task 4b) and no round index in a round body's checksum (Task 6c). Not a pydra follow-up |
+| L3 | a round whose carried inputs equal an earlier round's under the identity policy stops it (pydra's repeated-checksum stop, `stopped="cycle"`) | pydra, given content keys on every edge (Task 4b) and no round index in a round body's checksum (Task 6c). Not a pydra follow-up |
 | L4 | rounds with different carried inputs have distinct checksums | senselab's supplied checksums (Task 6c) |
 | L5 | a resume replays committed rounds from the store and runs only the rest | pydra's loop state over senselab's store |
 | L6 | round `k`'s nodes have distinct ids in events and provenance, never in checksums | senselab (Task 6c, ADR-010 amendment) |
-| L7 | `until` and route gates are read as `bool` or `Absent` in the coordinator | senselab: typed `bool` outputs filled from the stored result's `scalars` (Task 4b) |
+| L7 | `until` and route gates are read as `bool` or `Absent` in the coordinator | senselab: typed `bool` outputs filled from the stored result's `scalars` (Task 4c) |
 
 senselab writes no convergence mechanics; a pipeline's convergence rule is a declared task whose `bool` output is the
 body's `until` (Task 23).
@@ -1433,7 +1521,7 @@ replacement is a new task name or version, so every key of every member changes 
 | R-267 | No expected start for a queued worker | Deferred to Phase 5 (owner decision 7): F10 in pydra, then `senselab status` |
 | R-268 | `pii_spans` transformers dequantises to 58 GiB | Task 29c |
 | R-270 | Float output identities differ across CPU architectures | Closed under N-8 (owner decision 7); docs line in Task 32 |
-| R-271 | `bounds.pool-slurm` has no wall bound | Task 31: each run's bound from `Plan.explain()`'s expected work times the profile's margin; cancel-by-prefix documented |
+| R-271 | `bounds.pool-slurm` has no wall bound | Task 31: each run's bound is the plan's full work (every root job plus every `deferred` job counted as executing, at its placed class's estimate) times the profile's margin, an upper bound since hits can only shorten it; cancel-by-prefix documented |
 
 Also scheduled: R-208 → Task 4b; R-281 → Task 9; R-282 → Task 7; R-305 → Task 5; R-306 → Task 31 Step 6; R-320 →
 Task 7; R-327, R-328 → Task 0b. R-113 (the nightly) is not on the exit's path (owner decision 13). R-303, R-304 stay
@@ -1471,17 +1559,22 @@ PRs #524, #236 and #207 target other branches and are outside Phase 4's referenc
   I-1 → 1b Step 3. I-2 → 13, 16, 19b, 21. I-3, I-11 → 11a-c, 6a-c, 22a-b, 25a-27d, 29a-c, `signal.summarize`. I-4 →
   0b and Review Focus 7. I-5 → 5. I-6 → 8. I-7 → 3, 28. I-8 → 31. I-9 → 12c. I-10 → 1b Step 5. I-12 → Task 0, 1, 7,
   8, 10, `STATE.md`.
+- **Owner decisions 14-16 (revision 3).** Content identity on every edge with registered comparison and declared
+  precision → 4b; identity policies in config and API → 4b, 7; deferred keys → 5, 31 Steps 3 and 5, R-271 row;
+  ADR-002 one rule and ADR-010 matched comparison → 4b; cutoffs counted as evidence → 31 Step 5c; P-14 anchor rule
+  confirmed consistent → 4b; element and scalar wire work split into 4c.
 - **Architect re-review (`fc8edb86`).** N-1 → 4b (`content_identity`, no pydra digest in a key, anchor rule P4-14).
   N-2 → 4b (`scalars`, typed bool outputs, `port_identities`), 6b, 6c, L7. N-3 → 4b (`UpstreamRef.item`, `Fragment`
   validators, one-element read, `JobRef` state key, Files). N-4 → 3 (`like=`), 1b Step 5, 11a, 12b, 15, 29c. N-5 → 3,
   4, 5 (`collect`), 20a, 21, 22a, 27c. I-a → 3, 6c, L3. I-b → 4b amendments. I-c → 5. I-d, I-e, I-f, `SeriesLayout` →
-  22b, 19b, 17, 27a, 27c, 8. Task 1 Step 3 → `T` and the lock per evidence line. P4-4 guard and measurement → 4b, 31
-  Step 5c.
+  22b, 19b, 17, 27a, 27c, 8. Task 1 Step 3 → `T` and the lock per evidence line. The edge-kind guard of that
+  revision is superseded by owner decision 14 (one rule).
 - **Consolidation.** Inventory before every port (1b); one task per merge (§ Consolidation groups); per-member parity
   and declared defaults (Review Focus 6); identity consequences per row; exit progress → 31 Step 7b.
 - **Type consistency.** `Absent`, `AbsentClass`, `AbsentMode` (2); `Node.kind`, `RouteCase`, `over`, `input_absent`
-  (3); `Pipeline`, `Composable`, `Port`, `NodeRef` (4); `content_identity`, `ElementRef`, `UpstreamRef.item`,
-  `ResultRef.port_identities`/`element_identities`/`scalars`, `register_kernel_hashes` (4b); `collect`, `like=` (3); `Plan.groups`,
+  (3); `Pipeline`, `Composable`, `Port`, `NodeRef` (4); `content_identity`, `IdentityPolicy`, `TypeIdentity`,
+  `canonical_form`, `ResultRef.port_identities` (4b); `ElementRef`, `UpstreamRef.item`,
+  `ResultRef.element_identities`/`scalars`, `register_kernel_hashes` (4c); `collect`, `like=` (3); `Plan.groups`,
   `SenselabStore.expected_hits` (5); `ProfileKind`, `ProfileRef`, `LoadedProfile`, `load_profile` (7); `DatasetProfile`,
   `TaskProtocol`, `EntitySpec`, `ViewSpec` (8); `IgnoredReason`, `Dataset.groups`, `Dataset.layers` (9);
   `Accelerometry`, `SeriesLayout`, `open_series` (10); `BackendSpec.supports` (1b); `Video` (29b).
@@ -1494,11 +1587,7 @@ only through its task's dated amendment (ADR-000).
 - **P4-1** The `Pipeline` builder is kernel code: it only builds a `Graph`.
 - **P4-2** Nested pipelines are inlined in `graph@2.0`, so a document is lossless and its digest covers every level.
 - **P4-3** pydra's `not-routed` is content-class absence: a recorded gate decides it, so it is reused on resume.
-- **P4-4** Element and loop-carry inputs are keyed by senselab's content identity (`content_identity`, recorded by the
-  worker); every other edge stays upstream key plus port, so plan-time keys, cross-hardware reuse and `explain` keep
-  working. The rule is fixed by edge kind, never by value (ADR-002). Every result records its ports' content
-  identities, and Task 31 Step 5c measures the cutoff rate content keys would give; plain edges are decided in Phase 5
-  from that number.
+- **P4-4** Replaced by owner decision 14: every edge keys on content under the identity policy in force.
 - **P4-5** Environment-class absence is refused by senselab's reuse rule; F1 covers what pydra writes.
 - **P4-6** An unfitted dataset value makes the node a constant `Absent(content, unfitted)` at plan time.
 - **P4-7** One loader for the three profile kinds; `ExecutionProfile` and `RunConfigFile` move onto it, with one
@@ -1535,15 +1624,27 @@ Recorded as given; each is applied in the tasks named.
 8. **C-1:** speaker and SSL embeddings merge into `audio.embeddings`, with per-backend capability checks refused at
    plan time (Tasks 1b, 14).
 9. **Element identity:** pydra splits over upstream outputs and names elements; each element's identity is
-   senselab's one content rule (`content_identity`), registered as the value's pydra hash and recorded by the worker;
-   ADR-002 is amended; no index rule (Task 4b names the sites that block it today and what changes).
+   senselab's one content rule (`content_identity`), recorded by the worker; ADR-002 is amended; no index rule (Tasks
+   4b, 4c name the sites that block it today and what changes).
 10. **Namespace:** every task is namespaced; the four shipped tasks are renamed in one commit in Task 1b, with C-1.
 11. **Routes:** ordered cases compiled onto pydra `when=` and `select(n)`; two-way is the two-case form (Tasks 3, 6b).
 12. **Loops:** pydra's `workflow.loop`; senselab states its requirements (§ Loop requirements) and adds no convergence
-    mechanics. The chained-key conflict with pydra's repeated-checksum stop is a senselab keying fix (Task 4b, L3).
+    mechanics. The chained-key conflict with pydra's repeated-checksum stop is resolved by content keys (Task 4b, L3).
 13. **Exit heavy run:** CI stays the quick gate and is not heavy evidence; the exit's full run is an ORCD run at the
     head; no dependency on #643 (Task 31).
+14. **Content identity on every edge** (replaces ruling P4-4): every edge, ordinary ones included, keys on content
+    identity; equality is a registered per-type comparison with declared precision, not byte equality, so results from
+    different CPUs and GPUs match. Each type registers a canonical form at its precision whose digest is the lookup key;
+    candidates are confirmed by the type's comparison through the store's `VERIFY`; a boundary value may miss but never
+    wrongly hits; a type with no registered comparison uses exact canonical bytes. Keys below a node not yet run are
+    unknown at plan time and reported `deferred`; the affected exit steps and the R-271 bound are rewritten. ADR-002 has
+    one identity rule; ADR-010 records which comparison and tolerance matched (Tasks 4b, 5, 31).
+15. **Identity policies:** a named policy maps types to canonical form, comparison and tolerance; senselab ships
+    documented defaults (`exact`, `tolerant`); users register or select policies through the config (in `config_hash`)
+    or the API; the policy is part of every key and recorded in provenance; a result matched under one policy is never
+    served under a stricter one, and an `exact` result serves another policy's lookup only when the plan's
+    `identity.serve_from` lists it (decided: listed by default under non-exact policies) (Tasks 4b, 7).
+16. **The anchor rule (P4-14) stands,** and is consistent with content keys everywhere (Task 4b).
 
-**For the owner, later:** whether plain edges move to content identity is decided in Phase 5 from Task 31 Step 5c's
-measured cutoff rate (P4-4 stands until then). **For the owner to confirm:** ruling P4-14 (the anchor rule), which the
-ADR-002 amendment in Task 4b writes.
+**Remaining for the owner:** none of the planning decisions. The packaged `tolerant` policy's per-type precisions are
+set in Task 4b from the run config's existing thresholds, with derivations; the owner reviews them there.
