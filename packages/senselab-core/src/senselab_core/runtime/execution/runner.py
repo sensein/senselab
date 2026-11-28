@@ -68,7 +68,7 @@ from senselab_core.runtime.execution.warm import PoolSession, item_failure
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import build_key, request_components
 from senselab_core.runtime.licenses import LicenseRefused
-from senselab_core.runtime.planner import Plan, check_mapped_outputs
+from senselab_core.runtime.planner import Plan, check_runnable
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir
@@ -294,13 +294,13 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
 
     Raises:
         ValueError: the graph has a nested fan-out (`fan_out_issues`).
-        UnmappedOutput: a `map` edge reads a node's output (`check_mapped_outputs`).
+        NotRunYet: the graph uses a construct the runner does not run yet (`check_runnable`).
     """
     graph = placed.logical.graph
     refused = fan_out_issues(graph)
     if refused:
         raise ValueError("; ".join(i.message for i in refused))
-    check_mapped_outputs(graph)
+    check_runnable(graph)
     mapped = mapped_nodes(placed.logical.graph)
     classes = {n.id: _node_class(placed, n.id) for n in graph.nodes}
     records = python.define(

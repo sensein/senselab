@@ -11,7 +11,7 @@ from typing import Final
 from pydantic import ValidationError
 
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry
-from senselab_core.kernel.graph import Node, NodeId, split
+from senselab_core.kernel.graph import NodeId, TaskNode, split, task_nodes
 from senselab_core.kernel.graph import order as graph_order
 from senselab_core.kernel.identity import ResolvedModel
 from senselab_core.kernel.license import License, LicenseConflict, LicenseSet
@@ -42,7 +42,7 @@ def _entry(catalogue: Catalogue, model: ResolvedModel | None) -> CatalogueEntry 
     return next((e for e in catalogue.entries if (e.id, e.revision) == (model.ref.id, model.identity)), None)
 
 
-def _params(node: Node, backend: BackendSpec, registry: Registry) -> BackendParams:
+def _params(node: TaskNode, backend: BackendSpec, registry: Registry) -> BackendParams:
     unknown = sorted(set(node.backend_params) - {b.name for b in registry.backends(node.task)})
     if unknown:
         raise BackendParamsMismatch(node.id, unknown[0], [f"task {node.task!r} declares no backend {unknown[0]!r}"])
@@ -67,7 +67,7 @@ def place_nodes(
     """
     here = None if profile.substrate.kind == "slurm" else hardware
     placed: dict[NodeId, Placement] = {}
-    for node in plan.graph.nodes:
+    for node in task_nodes(plan.graph):
         spec = registry.spec(node.task)
         try:
             placement = resolve_execution(

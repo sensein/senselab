@@ -10,7 +10,7 @@ from pathlib import Path
 from planted_objects_fixture import MIRROR_INDEX
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, Node
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
@@ -111,7 +111,7 @@ def planned(
     """Return the plan mapping `task` over one record per text, placed under `profile` and `config`, and its values."""
     graph = Graph(
         inputs={"text": "list[json]"},
-        nodes=(Node(id="a", task=task.name, task_version="1"),),
+        nodes=(TaskNode(id="a", task=task.name, task_version="1"),),
         edges=(Edge(source="input.text", target="a.text", kind="map"),),
         outputs={"value": "a.value"},
     )
@@ -126,7 +126,7 @@ def planned_nodes(
     """Return the plan running `task` over each text at each of `nodes`, every node reading the one input."""
     graph = Graph(
         inputs={"text": "list[json]"},
-        nodes=tuple(Node(id=n, task=task.name, task_version="1") for n in nodes),
+        nodes=tuple(TaskNode(id=n, task=task.name, task_version="1") for n in nodes),
         edges=tuple(Edge(source="input.text", target=f"{n}.text", kind="map") for n in nodes),
         outputs={f"v{n}": f"{n}.value" for n in nodes},
     )

@@ -335,7 +335,7 @@ def test_task_decorator_declares_its_spec() -> None:
         outputs = {"label": Annotation}
 
     assert registry.tasks() == [_Embed.spec, _Label.spec]  # type: ignore[attr-defined]
-    assert _Embed.spec.signature() == ("transform", {("audio", "Audio")}, {("embedding", "Embedding")})  # type: ignore[attr-defined]
+    assert _Embed.spec.signature() == ("transform", {("audio", "Audio")}, {("embedding", "Embedding")}, set())  # type: ignore[attr-defined]
     assert (_Embed.spec.params, _Label.spec.params) == (_Params, TaskParams)  # type: ignore[attr-defined]
 
 

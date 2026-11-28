@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import sys
+import typing
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,24 @@ import jsonschema
 import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.declare import Registry, TaskParams, TaskSpec, kernel_types, task
-from senselab_core.kernel.graph import Graph, canonical, graph_digest, graph_schema, order, validate
+from senselab_core.kernel.graph import (
+    LOOP_OUTPUTS,
+    Graph,
+    GraphFormatRetired,
+    LoopStop,
+    branches,
+    canonical,
+    collected,
+    graph_digest,
+    graph_schema,
+    grouping_issues,
+    order,
+    read_graph,
+    validate,
+    walk,
+)
+from senselab_core.kernel.identity import gather_identity
+from senselab_core.kernel.signals import Audio
 
 ROOT = Path(__file__).resolve().parents[4]
 _spec = importlib.util.spec_from_file_location("generate_graph_schema", ROOT / "scripts" / "generate_graph_schema.py")
@@ -30,9 +48,28 @@ def _registry() -> Registry:
         ("speech.fit_space", {"first": "Audio", "second": "Audio"}, {"events": "Events"}),
         ("speech.score", {"audio": "Audio", "pool": "list[Embedding]"}, {"note": "Annotation"}),
         ("speech.chunk", {"audio": "Audio"}, {"clips": "list[Audio]"}),
+        ("speech.has_speech", {"audio": "Audio"}, {"ok": "bool"}),
+        ("speech.converged", {"embedding": "Embedding"}, {"done": "bool"}),
+        ("speech.refine", {"embedding": "Embedding", "audio": "Audio"}, {"embedding": "Embedding"}),
+        ("speech.to_text", {"audio": "Audio"}, {"note": "Annotation"}),
+        ("signal.plain_resample", {"series": "RegularSeries"}, {"series": "RegularSeries"}),
     ):
         registry.add_task(
             TaskSpec(name=name, version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams)
+        )
+    for name, inputs, outputs, like in (
+        ("signal.resample", {"series": "RegularSeries"}, {"series": "RegularSeries"}, {"series": "series"}),
+        (
+            "signal.crop",
+            {"series": "RegularSeries", "spans": "Intervals"},
+            {"clips": "list[RegularSeries]"},
+            {"clips": "series"},
+        ),
+    ):
+        registry.add_task(
+            TaskSpec(
+                name=name, version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams, like=like
+            )
         )
     return registry
 
@@ -49,6 +86,10 @@ def _graph(inputs: dict[str, str], nodes: list[dict[str, Any]], edges: list[tupl
             "edges": [{"source": s, "target": t, "kind": k} for s, t, k in edges],
         }
     )
+
+
+def _collect(source: str, target: str, position: int) -> dict[str, Any]:
+    return {"source": source, "target": target, "kind": "collect", "position": position}
 
 
 def _codes(graph: Graph) -> list[tuple[str, str | None, str | None]]:
@@ -105,13 +146,28 @@ def test_a_gather_into_a_mapped_node_is_nested_fan_out() -> None:
 
 
 @pytest.mark.logic
-def test_a_map_over_a_mapped_node_output_is_nested() -> None:
-    """A map over an unmapped node's list output is a valid graph; over a mapped node's output, `nested_fan_out`."""
-    nodes = [_node("c", "speech.chunk"), _node("e", "speech.embed")]
-    unmapped = _graph({"clip": "Audio"}, nodes, [("input.clip", "c.audio", "plain"), ("c.clips", "e.audio", "map")])
-    assert _codes(unmapped) == []
-    mapped = _graph({"clips": "list[Audio]"}, nodes, [("input.clips", "c.audio", "map"), ("c.clips", "e.audio", "map")])
-    assert _codes(mapped) == [("nested_fan_out", "e", "audio")]
+def test_map_over_list_output_validates() -> None:
+    """A map over a node's list output is a split over it, whether that node runs once or once per record."""
+    nodes = [_node("c", "speech.chunk"), _node("e", "speech.embed"), _node("p", "speech.pool")]
+    once = _graph({"clip": "Audio"}, nodes[:2], [("input.clip", "c.audio", "plain"), ("c.clips", "e.audio", "map")])
+    assert _codes(once) == []
+    per_record = _graph(
+        {"clips": "list[Audio]"},
+        nodes,
+        [("input.clips", "c.audio", "map"), ("c.clips", "e.audio", "map"), ("e.embedding", "p.embeddings", "gather")],
+    )
+    assert _codes(per_record) == []
+    two_sources = _graph(
+        {"clip": "Audio"},
+        [_node("c", "speech.chunk"), _node("d", "speech.chunk"), _node("s", "speech.fit_space")],
+        [
+            ("input.clip", "c.audio", "plain"),
+            ("input.clip", "d.audio", "plain"),
+            ("c.clips", "s.first", "map"),
+            ("d.clips", "s.second", "map"),
+        ],
+    )
+    assert _codes(two_sources) == [("nested_fan_out", "s", "second")]
 
 
 @pytest.mark.logic
@@ -198,7 +254,7 @@ def test_graph_round_trips_json() -> None:
     )
     back = Graph.model_validate_json(graph.model_dump_json())
     assert back == graph and back.model_dump() == graph.model_dump()
-    assert json.loads(graph.model_dump_json())["format"] == "graph@1.0"
+    assert json.loads(graph.model_dump_json())["format"] == "graph@2.0"
     assert graph_digest(back) == graph_digest(graph)
 
 
@@ -230,14 +286,24 @@ def test_graph_digest_ignores_key_order() -> None:
         {"edges": [{"source": "a.x", "target": "input.y"}]},
         {"edges": [{"source": "a.x", "target": "b.y"}, {"source": "c.x", "target": "b.y"}]},
         {"edges": [{"source": "a.x", "target": "b.y", "kind": "route"}]},
+        {"edges": [{"source": "a.x", "target": "b.y", "kind": "collect"}]},
+        {"edges": [{"source": "a.x", "target": "b.y", "position": 0}]},
+        {"edges": [_collect("a.x", "b.y", 0), _collect("c.x", "b.y", 2)]},
+        {"edges": [_collect("a.x", "b.y", 0), {"source": "c.x", "target": "b.y"}]},
         {"inputs": {"x": "list[list[Audio]]"}},
         {"inputs": {"a.b": "Audio"}},
         {"outputs": {"a.b": "e.v"}},
-        {"format": "graph@2.0"},
+        {"inputs": {"x": "Audio"}, "input_absent": {"y": "accept"}},
+        {"inputs": {"x": "Audio"}, "input_absent": {"x": "fill"}},
+        {"nodes": [{"id": "p", "kind": "pipeline"}]},
+        {"nodes": [{"id": "r", "kind": "route", "cases": []}]},
+        {"nodes": [{"id": "l", "kind": "loop", "body": {}, "until": "done", "max_rounds": 0}]},
+        {"nodes": [{"id": "t", "kind": "route", "task": "x", "task_version": "1", "cases": []}]},
+        {"format": "graph@3.0"},
     ],
 )
 def test_malformed_documents_are_refused(document: dict[str, Any]) -> None:
-    """Repeated or reserved ids, an edge into an input, a doubly bound port, an unknown kind or major are refused."""
+    """Repeated or reserved ids, an edge into an input, a shared port, a bad kind, position, mode or major: refused."""
     with pytest.raises(ValidationError):
         Graph.model_validate(document)
 
@@ -254,30 +320,33 @@ def test_published_graph_schema_has_no_drift(tmp_path: Path) -> None:
 
 @pytest.mark.contract
 def test_graph_schema_validates_2020_12() -> None:
-    """The schema is valid 2020-12, accepts a graph's JSON form and refuses a document without a `graph@1` format."""
+    """The schema is valid 2020-12, accepts a graph's JSON form and refuses a document without a `graph@2` format."""
     schema = graph_schema()
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
     jsonschema.Draft202012Validator.check_schema(schema)
     checker = jsonschema.Draft202012Validator(schema)
     graph = _graph({"clips": "list[Audio]"}, [_node("e", "speech.embed")], [("input.clips", "e.audio", "map")])
     assert checker.is_valid(json.loads(graph.model_dump_json()))
-    assert checker.is_valid({"format": "graph@1.7", "later_field": 1})
-    assert not checker.is_valid({"format": "graph@2.0"})
+    assert checker.is_valid({"format": "graph@2.7", "later_field": 1})
+    assert not checker.is_valid({"format": "graph@1.0"})
     assert not checker.is_valid({"nodes": []})
-    assert not checker.is_valid({"format": "graph@1.0", "inputs": {"a.b": "Audio"}})
-    assert not checker.is_valid({"format": "graph@1.0", "edges": [{"source": "a.x", "target": "b.y", "kind": "loop"}]})
+    assert not checker.is_valid({"format": "graph@2.0", "inputs": {"a.b": "Audio"}})
+    assert not checker.is_valid({"format": "graph@2.0", "edges": [{"source": "a.x", "target": "b.y", "kind": "loop"}]})
 
 
 @pytest.mark.logic
 def test_graph_digest_leaves_format_out_and_refuses_a_later_minor() -> None:
     """The canonical form carries no `format`; a later-minor graph, whose extra fields were dropped, has no digest."""
     content = {"nodes": [_node("a", "speech.embed")]}
-    current = Graph.model_validate({"format": "graph@1.0", **content})
-    later = Graph.model_validate({"format": "graph@1.3", "added_in_1_3": {"x": 1}, **content})
+    current = Graph.model_validate({"format": "graph@2.0", **content})
+    later = Graph.model_validate({"format": "graph@2.3", "added_in_2_3": {"x": 1}, **content})
     assert "format" not in canonical(current) and canonical(later) == canonical(current)
     assert graph_digest(current) == graph_digest(Graph.model_validate(content))
-    with pytest.raises(ValueError, match=r"graph@1\.3"):
+    with pytest.raises(ValueError, match=r"graph@2\.3"):
         graph_digest(later)
+    nested = {"nodes": [{"id": "p", "kind": "pipeline", "graph": {"format": "graph@2.3", "added": 1, **content}}]}
+    with pytest.raises(ValueError, match=r"graph@2\.3"):
+        graph_digest(Graph.model_validate(nested))
 
 
 @pytest.mark.logic
@@ -308,3 +377,328 @@ def test_a_graph_is_not_a_port_type() -> None:
 
     with pytest.raises(TypeError, match="not kernel value types"):
         task(name="t.plan", version="1", kind="transform")(Planner)
+
+
+def _inner(task: str, port: str, output: str, node: str = "n") -> dict[str, Any]:
+    """A one-node nested graph: `node` runs `task`, its `port` an `Audio` graph input and its `output` as `out`."""
+    return {
+        "inputs": {port: "Audio"},
+        "nodes": [_node(node, task)],
+        "edges": [{"source": f"input.{port}", "target": f"{node}.{port}"}],
+        "outputs": {"out": f"{node}.{output}"},
+    }
+
+
+def _route(cases: list[tuple[str, dict[str, Any]]], otherwise: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"id": "r", "kind": "route", "cases": [{"when": w, "graph": g} for w, g in cases], "otherwise": otherwise}
+
+
+def _loop(**fields: Any) -> dict[str, Any]:  # noqa: ANN401 - the loop node's fields as JSON
+    body = {
+        "inputs": {"embedding": "Embedding", "audio": "Audio"},
+        "nodes": [_node("f", "speech.refine"), _node("c", "speech.converged")],
+        "edges": [
+            {"source": "input.embedding", "target": "f.embedding"},
+            {"source": "input.audio", "target": "f.audio"},
+            {"source": "f.embedding", "target": "c.embedding"},
+        ],
+        "outputs": {"embedding": "f.embedding", "done": "c.done"},
+    }
+    return {"id": "l", "kind": "loop", "body": body, "until": "done", "carry": {"embedding": "embedding"}, **fields}
+
+
+def _looped(
+    loop: dict[str, Any], outputs: dict[str, str] | None = None, extra: list[dict[str, Any]] | None = None
+) -> Graph:
+    extra = extra or []
+    return Graph.model_validate(
+        {
+            "inputs": {"clip": "Audio"},
+            "nodes": [_node("e", "speech.embed"), loop, *extra],
+            "edges": [
+                {"source": "input.clip", "target": "e.audio"},
+                {"source": "e.embedding", "target": "l.embedding"},
+                {"source": "input.clip", "target": "l.audio"},
+                *({"source": "input.clip", "target": f"{n['id']}.audio"} for n in extra),
+            ],
+            "outputs": outputs or {"embedding": "l.embedding"},
+        }
+    )
+
+
+def _routed(route: dict[str, Any], outputs: dict[str, str] | None = None) -> Graph:
+    return Graph.model_validate(
+        {
+            "inputs": {"clip": "Audio"},
+            "nodes": [_node("v", "speech.has_speech"), _node("w", "speech.has_speech"), route],
+            "edges": [
+                {"source": "input.clip", "target": "v.audio"},
+                {"source": "input.clip", "target": "w.audio"},
+                {"source": "input.clip", "target": "r.audio"},
+            ],
+            "outputs": outputs or {"out": "r.out"},
+        }
+    )
+
+
+def _text(node: str = "n") -> dict[str, Any]:
+    return _inner("speech.to_text", "audio", "note", node)
+
+
+def _examples() -> dict[str, Graph]:
+    """One graph per construct of the format, each valid against `_registry`."""
+    collect = Graph.model_validate(
+        {
+            "inputs": {"clip": "Audio"},
+            "nodes": [_node("a", "speech.embed"), _node("b", "speech.embed"), _node("p", "speech.pool")],
+            "edges": [
+                {"source": "input.clip", "target": "a.audio"},
+                {"source": "input.clip", "target": "b.audio"},
+                _collect("b.embedding", "p.embeddings", 0),
+                _collect("a.embedding", "p.embeddings", 1),
+            ],
+            "outputs": {"pooled": "p.embedding"},
+        }
+    )
+    grouped = Graph.model_validate(
+        {
+            "inputs": {"clips": "list[Audio]"},
+            "input_absent": {"clips": "drop"},
+            "nodes": [_node("e", "speech.embed"), {**_node("p", "speech.pool"), "over": "session"}],
+            "edges": [
+                {"source": "input.clips", "target": "e.audio", "kind": "map"},
+                {"source": "e.embedding", "target": "p.embeddings"},
+            ],
+            "outputs": {"pooled": "p.embedding"},
+        }
+    )
+    pipeline = Graph.model_validate(
+        {
+            "inputs": {"clip": "Audio"},
+            "nodes": [{"id": "p", "kind": "pipeline", "graph": _inner("speech.embed", "audio", "embedding")}],
+            "edges": [{"source": "input.clip", "target": "p.audio"}],
+            "outputs": {"embedding": "p.out"},
+        }
+    )
+    route = _routed(_route([("v.ok", _text()), ("w.ok", _text("m"))], otherwise=_text("o")))
+    loop = _looped(_loop(max_rounds=8), {"embedding": "l.embedding", "rounds": "l.rounds", "stopped": "l.stopped"})
+    return {"collect": collect, "grouped": grouped, "pipeline": pipeline, "route": route, "loop": loop}
+
+
+@pytest.mark.logic
+def test_graph_1_refused_naming_migration() -> None:
+    """A `graph@1` document is refused by `read_graph` with a typed error naming `graph@2.0`, and by the model."""
+    document = {"format": "graph@1.0", "nodes": [_node("e", "speech.embed")]}
+    for given in (document, json.dumps(document)):
+        with pytest.raises(GraphFormatRetired, match=r"graph@1\.0 is retired.*graph@2\.0") as raised:
+            read_graph(given)
+        assert raised.value.found == "graph@1.0"
+    with pytest.raises(ValidationError, match=r"graph@2\.0"):
+        Graph.model_validate(document)
+    current = {**document, "format": "graph@2.0"}
+    assert read_graph(current) == read_graph(json.dumps(current)) == Graph.model_validate(current)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("name", ["collect", "grouped", "pipeline", "route", "loop"])
+def test_nested_graph_round_trips_lossless(name: str) -> None:
+    """Every construct validates and survives its JSON form unchanged, nested graphs included."""
+    graph = _examples()[name]
+    assert validate(graph, _registry()) == []
+    back = Graph.model_validate_json(graph.model_dump_json())
+    assert back == graph and back.model_dump(mode="json") == graph.model_dump(mode="json")
+    assert graph_digest(back) == graph_digest(graph)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("name", ["pipeline", "route", "loop"])
+def test_nested_graphs_are_sealed_values(name: str) -> None:
+    """A graph nested at any depth, read from JSON, is a sealed value: it hashes, compares and copies."""
+    graph = Graph.model_validate_json(_examples()[name].model_dump_json())
+    nested = [g for _, n in walk(graph) for g in branches(n)]
+    assert nested
+    for inner in nested:
+        assert hash(inner) == hash(inner.model_copy()) and inner == Graph.model_validate(inner.model_dump())
+
+
+@pytest.mark.logic
+def test_nested_node_paths_join_ids_per_level() -> None:
+    """`walk` names a nested node `<outer>/<inner>`; ids repeat across levels but not across one route's branches."""
+    assert [p for p, _ in walk(_examples()["pipeline"])] == ["p", "p/n"]
+    assert [p for p, _ in walk(_examples()["loop"])] == ["e", "l", "l/f", "l/c"]
+    with pytest.raises(ValidationError, match="repeated across the route"):
+        _routed(_route([("v.ok", _text()), ("w.ok", _text())]))
+
+
+@pytest.mark.logic
+def test_route_cases_must_declare_equal_outputs() -> None:
+    """Cases and `otherwise` that differ in output names or types are `route_outputs_differ`; a gate must be bool."""
+    diarized = _inner("speech.diarize", "audio", "segments", "d")
+    renamed = {**_text("m"), "outputs": {"text": "m.note"}}
+    differ = _routed(_route([("v.ok", _text()), ("w.ok", diarized)], otherwise=renamed))
+    assert _codes(differ) == [("route_outputs_differ", "r", None), ("route_outputs_differ", "r", None)]
+    assert _codes(_routed(_route([("input.clip", _text())]))) == [("type_mismatch", "r", None)]
+    assert _codes(_routed(_route([("v.ok", _text())]))) == []
+
+
+@pytest.mark.logic
+def test_route_first_true_case_order_is_kept() -> None:
+    """Case order survives JSON and enters the digest: the first true case wins, so swapping cases is a change."""
+    other = _text("m")
+    forward = _routed(_route([("v.ok", _text()), ("w.ok", other)]))
+    backward = _routed(_route([("w.ok", other), ("v.ok", _text())]))
+    back = Graph.model_validate_json(forward.model_dump_json())
+    assert [c.when for c in back.nodes[2].cases] == ["v.ok", "w.ok"]  # type: ignore[union-attr]
+    assert graph_digest(forward) != graph_digest(backward)
+    assert order(forward) == ("v", "w", "r")
+
+
+@pytest.mark.logic
+def test_loop_until_must_be_bool_output() -> None:
+    """`until` naming a non-bool body output, or no output, is `until_not_bool`; a bool output is valid."""
+    assert _codes(_looped(_loop())) == []
+    assert _codes(_looped(_loop(until="embedding"))) == [("until_not_bool", "l", "embedding")]
+    assert _codes(_looped(_loop(until="missing"))) == [("until_not_bool", "l", "missing")]
+
+
+@pytest.mark.logic
+def test_loop_carry_names_ports() -> None:
+    """A carry naming a port the body lacks is `carry_unknown_port`; a carried output of another type is a mismatch."""
+    assert _codes(_looped(_loop(carry={"vector": "embedding"}))) == [("carry_unknown_port", "l", "vector")]
+    assert _codes(_looped(_loop(carry={"embedding": "nothing"}))) == [("carry_unknown_port", "l", "embedding")]
+    assert _codes(_looped(_loop(carry={"audio": "embedding"}))) == [("type_mismatch", "l", "audio")]
+    with pytest.raises(ValidationError, match="rounds"):
+        _looped(_loop(body={**_loop()["body"], "outputs": {"rounds": "f.embedding", "done": "c.done"}}))
+
+
+@pytest.mark.logic
+def test_loop_stopped_is_a_reason() -> None:
+    """A loop adds `rounds`, `converged` and `stopped`, the last one of pydra's four stop reasons, not a bool."""
+    assert typing.get_args(LoopStop) == ("until", "max-rounds", "cycle", "absent")
+    assert dict(LOOP_OUTPUTS) == {"rounds": "int", "converged": "bool", "stopped": "LoopStop"}
+    reported = _looped(_loop(), {"rounds": "l.rounds", "converged": "l.converged", "stopped": "l.stopped"})
+    assert _codes(reported) == []
+    gated = _looped(_loop(), extra=[_route([("l.stopped", _text())])])
+    assert _codes(gated) == [("type_mismatch", "r", None)]
+    assert _codes(_looped(_loop(), extra=[_route([("l.converged", _text())])])) == []
+
+
+@pytest.mark.logic
+def test_nested_digest_changes_with_inner_params() -> None:
+    """A param of a node inside a pipeline, a route case or a loop body changes the outer graph's digest."""
+    for name, path in (("pipeline", ("graph",)), ("route", ("cases", 0, "graph")), ("loop", ("body",))):
+        graph = _examples()[name]
+        document = graph.model_dump(mode="json")
+        inner: Any = next(n for n in document["nodes"] if n["kind"] != "task")
+        for step in path:
+            inner = inner[step]
+        inner["nodes"][0]["params"] = {"window": 3}
+        assert graph_digest(Graph.model_validate(document)) != graph_digest(graph), name
+
+
+@pytest.mark.contract
+def test_schema_validates_every_example() -> None:
+    """The published schema accepts every example's JSON form and refuses a route without cases."""
+    checker = jsonschema.Draft202012Validator(graph_schema())
+    for name, graph in _examples().items():
+        assert [e.message for e in checker.iter_errors(json.loads(graph.model_dump_json()))] == [], name
+    broken = json.loads(_examples()["route"].model_dump_json())
+    broken["nodes"][2]["cases"] = []
+    assert not checker.is_valid(broken)
+    assert not checker.is_valid({"format": "graph@2.0", "nodes": [{"id": "p", "kind": "pipeline"}]})
+
+
+@pytest.mark.logic
+def test_collect_orders_by_position() -> None:
+    """A port fed by `collect` edges takes their sources in position order, whatever the declaration order."""
+    graph = _examples()["collect"]
+    assert collected(graph, "p.embeddings") == ("b.embedding", "a.embedding")
+    assert collected(graph, "a.audio") == ()
+    edges = [{"source": "input.clip", "target": "a.audio"}, _collect("input.clip", "p.embeddings", 0)]
+    wrong = Graph.model_validate({**graph.model_dump(mode="json"), "edges": edges})
+    assert ("type_mismatch", "p", "embeddings") in _codes(wrong)
+
+
+@pytest.mark.logic
+def test_collect_identity_changes_with_order() -> None:
+    """A collected input is `gather_identity` over its sources in position order, so swapping positions moves it."""
+    graph = _examples()["collect"]
+    identities = {"a.embedding": "content:" + "a" * 64, "b.embedding": "content:" + "b" * 64}
+    forward = gather_identity([identities[s] for s in collected(graph, "p.embeddings")])
+    document = graph.model_dump(mode="json")
+    document["edges"] = [
+        e if e["kind"] != "collect" else {**e, "position": 1 - e["position"]} for e in document["edges"]
+    ]
+    swapped = Graph.model_validate(document)
+    assert forward != gather_identity([identities[s] for s in collected(swapped, "p.embeddings")])
+    assert graph_digest(swapped) != graph_digest(graph)
+
+
+@pytest.mark.logic
+def test_two_plain_edges_into_one_port_refused() -> None:
+    """Several edges may share a port only when every one is `collect`."""
+    edges = [{"source": "a.embedding", "target": "p.embeddings"}, {"source": "b.embedding", "target": "p.embeddings"}]
+    with pytest.raises(ValidationError, match="only collect edges share a port"):
+        Graph.model_validate({"edges": edges})
+
+
+@pytest.mark.logic
+def test_resample_of_audio_feeds_audio_port() -> None:
+    """An output declared `like` its input takes the type wired in: a resampled `Audio` feeds an `Audio` port."""
+    for task_name, expected in (("signal.resample", []), ("signal.plain_resample", [("type_mismatch", "e", "audio")])):
+        graph = _graph(
+            {"clip": "Audio"},
+            [_node("r", task_name), _node("e", "speech.embed")],
+            [("input.clip", "r.series", "plain"), ("r.series", "e.audio", "plain")],
+        )
+        assert _codes(graph) == expected, task_name
+
+
+@pytest.mark.logic
+def test_crop_of_audio_maps_into_speech_to_text() -> None:
+    """A `list[like]` output of an `Audio` is a `list[Audio]`, so a map over it feeds an `Audio` port per element."""
+    graph = _graph(
+        {"clips": "list[Audio]", "spans": "list[Intervals]"},
+        [_node("c", "signal.crop"), _node("t", "speech.to_text"), _node("r", "signal.resample")],
+        [
+            ("input.clips", "r.series", "map"),
+            ("r.series", "c.series", "plain"),
+            ("input.spans", "c.spans", "map"),
+            ("c.clips", "t.audio", "map"),
+        ],
+    )
+    assert _codes(graph) == []
+
+
+@pytest.mark.logic
+def test_a_task_declares_a_bool_output() -> None:
+    """A task class may declare a `bool` port, the type a route gate and a loop's `until` read."""
+
+    class Gate:
+        inputs = {"audio": Audio}
+        outputs = {"ok": bool}
+
+    assert task(name="t.gate", version="1", kind="transform")(Gate).spec.outputs == {"ok": "bool"}  # type: ignore[attr-defined]
+
+
+@pytest.mark.logic
+def test_like_must_name_an_input_of_the_output_type() -> None:
+    """A `like` naming no input, or an input whose type is not the output's or its element's, is refused."""
+    base: dict[str, Any] = {"name": "t.x", "version": "1", "kind": "transform", "params": TaskParams}
+    with pytest.raises(ValidationError, match="like"):
+        TaskSpec(**base, inputs={"a": "Audio"}, outputs={"b": "Audio"}, like={"b": "z"})
+    with pytest.raises(ValidationError, match="like"):
+        TaskSpec(**base, inputs={"a": "Intervals"}, outputs={"b": "Audio"}, like={"b": "a"})
+
+
+@pytest.mark.logic
+def test_over_groups_records_and_unknown_key_is_reported() -> None:
+    """An `over` node takes its record-bound inputs as a list per group; a key the dataset lacks is reported."""
+    graph = _examples()["grouped"]
+    assert grouping_issues(graph, ("session", "subject")) == []
+    assert [(i.code, i.node) for i in grouping_issues(graph, ("subject",))] == [("unknown_grouping_key", "p")]
+    document = graph.model_dump(mode="json")
+    document["nodes"][1] = {**_node("p", "speech.embed"), "over": "session"}
+    document["edges"][1] = {"source": "input.clips", "target": "p.audio", "kind": "map"}
+    document["outputs"] = {}
+    assert _codes(Graph.model_validate(document)) == [("type_mismatch", "p", "audio")]

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types
 from senselab_core.kernel.formats import Formatted
-from senselab_core.kernel.graph import Graph, GraphIssue
+from senselab_core.kernel.graph import Graph, GraphIssue, read_graph
 from senselab_core.kernel.graph import validate as validate_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.runtime.call import env_license, input_binding, input_model, packaged
@@ -266,10 +266,7 @@ def validate(graph: Graph | str | Mapping[str, Any], registry: Registry = REGIST
     """Return the issues of a graph, given as a `Graph`, its JSON text or its JSON mapping; empty when it is valid.
 
     Raises:
-        pydantic.ValidationError: if the JSON is not a `graph@1` document.
+        GraphFormatRetired: if the JSON declares a retired format.
+        pydantic.ValidationError: if the JSON is not a `graph@2` document.
     """
-    if isinstance(graph, str):
-        graph = Graph.model_validate_json(graph)
-    elif not isinstance(graph, Graph):
-        graph = Graph.model_validate(graph)
-    return validate_graph(graph, registry)
+    return validate_graph(graph if isinstance(graph, Graph) else read_graph(graph), registry)

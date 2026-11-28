@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.declare import BackendSpec, Registry, TaskSpec
-from senselab_core.kernel.graph import Edge, Node, order
+from senselab_core.kernel.graph import Edge, TaskNode, order, task_nodes
 from senselab_core.kernel.identity import InputIdentity, LogicalKey, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.calibration import UnitKind
@@ -176,7 +176,7 @@ def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
     Raises:
         ValueError: the plan has no such node, or names another version of its task than the declared one.
     """
-    nodes = {n.id: n for n in placed.logical.graph.nodes}
+    nodes = {n.id: n for n in task_nodes(placed.logical.graph)}
     if node_id not in nodes:
         raise ValueError(f"plan {placed.hash} has no node {node_id!r}")
     node = nodes[node_id]
@@ -354,7 +354,7 @@ def fragment_jobs(
     """
     registry = packaged().registry
     base = node_call(placed, fragment.node, registry)
-    nodes = {n.id: n for n in placed.logical.graph.nodes}
+    nodes = {n.id: n for n in task_nodes(placed.logical.graph)}
     edges = placed.logical.graph.edges
     feeds = {e.target.split(".", 1)[1]: _source(e) for e in edges if e.target.split(".", 1)[0] == fragment.node}
     jobs = []
@@ -378,7 +378,7 @@ def _upstream_input(
     fragment: PlanFragment,
     identity: str,
     source: tuple[str, str],
-    nodes: Mapping[str, Node],
+    nodes: Mapping[str, TaskNode],
     registry: Registry,
 ) -> Upstream:
     """Return the upstream input `identity` of `fragment`, read from port `source` (node, port) of the graph.

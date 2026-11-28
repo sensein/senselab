@@ -25,6 +25,7 @@ from pydantic import (
     ValidatorFunctionWrapHandler,
     model_validator,
 )
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from senselab_worker.canonical import ARRAY_TOKEN, QUIET_NAN_BITS, Recurse, Tokeniser, Walk
 from senselab_worker.digest import identity_digest, npy_digest
 
@@ -314,6 +315,21 @@ def _held_fields(cls: type["Frozen"], data: object) -> object:
     raise ValueError(f"{cls.__name__} is built from a mapping of its fields, not from a {type(data).__qualname__}")
 
 
+class FrozenJsonSchema(GenerateJsonSchema):
+    """The JSON Schema generator of `Frozen` models: it reads a model through the wrapper `_held_fields` runs in.
+
+    Pass it as `schema_generator` to `model_json_schema` for a recursive type, whose schema the default generator
+    cannot build.
+    """
+
+    def generate_inner(self, schema: Any) -> JsonSchemaValue:  # noqa: ANN401 - a core schema or field
+        """Generate the schema of `schema`, or of the referenced model schema a `Frozen` wrapper holds."""
+        inner = schema.get("schema")
+        if schema.get("type") == "function-wrap" and "ref" not in schema and isinstance(inner, dict) and "ref" in inner:
+            return super().generate_inner(inner)
+        return super().generate_inner(schema)
+
+
 class Frozen(BaseModel):
     """Immutable pydantic model that may hold numpy arrays.
 
@@ -341,14 +357,11 @@ class Frozen(BaseModel):
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source: type[BaseModel], handler: GetCoreSchemaHandler) -> Any:  # noqa: ANN401
-        """Wrap the model's schema so it accepts only a mapping or an instance, and seals what it builds."""
+        """Wrap the model's schema so `_held_fields` runs before any validator a subclass declares."""
         inner = handler(source)
 
         def build(data: object, validate: ValidatorFunctionWrapHandler) -> object:
-            value = validate(_held_fields(cls, data))
-            if isinstance(value, Frozen):
-                _seal(value)
-            return value
+            return validate(_held_fields(cls, data))
 
         return {"type": "function-wrap", "function": {"type": "no-info", "function": build}, "schema": inner}
 
@@ -359,19 +372,27 @@ class Frozen(BaseModel):
 
     @model_validator(mode="wrap")
     @classmethod
-    def _drop_unknown_fields(cls, data: object, handler: ModelWrapValidatorHandler[Self]) -> Self:
-        """Validate `data` in its reading scope, minus the undeclared fields while that scope is a later minor."""
+    def _build(cls, data: object, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """Validate a mapping or an instance (`_held_fields`) in its reading scope, and seal the value built.
+
+        While that scope is a later minor the undeclared fields are dropped. Being a model validator, this runs
+        wherever the type is validated, an occurrence pydantic reaches by reference (a recursive type's) included,
+        which the schema wrapper does not.
+        """
+        data = _held_fields(cls, data)
         with cls._reading(data):
             read = _READING.get()
             if read is None or not isinstance(data, Mapping):
-                return handler(data)
-            kept, start = _declared(cls, data), len(read.dropped)
-            read.dropped.extend(f"{cls.__name__}.{k}" for k in data if k not in kept)
-            value = handler(kept)
-            object.__setattr__(
-                value, "__pydantic_private__", {"_read": ReadUnder(read.tag, tuple(read.dropped[start:]))}
-            )
-            return value
+                value = handler(data)
+            else:
+                kept, start = _declared(cls, data), len(read.dropped)
+                read.dropped.extend(f"{cls.__name__}.{k}" for k in data if k not in kept)
+                value = handler(kept)
+                object.__setattr__(
+                    value, "__pydantic_private__", {"_read": ReadUnder(read.tag, tuple(read.dropped[start:]))}
+                )
+        _seal(value)
+        return value
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:  # noqa: ANN401

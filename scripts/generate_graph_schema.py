@@ -1,4 +1,4 @@
-"""Generate `runtime/data/graph@1.0.schema.json`, the published JSON Schema of a graph document.
+"""Generate `runtime/data/graph@2.0.schema.json`, the published JSON Schema of a graph document.
 
 uv run python scripts/generate_graph_schema.py          # write the schema
 uv run python scripts/generate_graph_schema.py --check  # exit 1 if the committed schema differs
