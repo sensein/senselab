@@ -11,13 +11,15 @@ P-39 reconciliation at Phase 3 start (2026-11-03): `origin/alpha` is `d5b1b20a`,
 
 P-39 reconciliation at Phase 3 task 21 (2026-11-08): `origin/alpha` is `c4bb902b`, merged into `2x/phase-3`. Two commits since `d5b1b20a`: `3300d8c9` (#631, `drivendata/pasketti-word` routed through the Qwen3-ASR backend) touches only unported 1.x speech_to_text and audio_analysis, so no port-task row is added; `c4bb902b` (#632, `resample_audios` band-limits with a Kaiser sinc filter) is already carried by `signal.resample` (`numpy-sinc`, Kaiser window, 80 dB stop band against #632's >100 dB), so no port-task row is added.
 
+P-39 reconciliation at Phase 4 start (2026-11-28): `origin/alpha` is `c4bb902b`, merged into `2x/phase-4` by merge commit `b9b3aa7c`. Three commits since `d5b1b20a`, all under `src`, none under `scripts` or `tutorials`: `d9556367` (#629) -> none, 1.x `utils/reproduce` is not ported; `3300d8c9` (#631) and `c4bb902b` (#632) -> as the rows below. The merge was clean. No commit since `c4bb902b`. Provisional triage mark `T` = `90ddfe50` (#642 head); `2x/alpha-stack-ref` = merged head `b9b3aa7c` plus `T`, merge commit `365b9e9e`, never merged into `2.x`. On that branch `src`, `scripts` and `tutorials` take `T`'s side and `pyproject.toml`, `.pre-commit-config.yaml` and the lock keep 2.x's; triage parity runs under the 2.x `uv.lock`.
+
 | Area (1.x paths) | Where | Mark | Reconciled changes (commit → 2.x handling) |
 |---|---|---|---|
 | `src/senselab/audio/tasks/` | on alpha | `c4bb902b` | `3300d8c9` (`speech_to_text/api.py`, `doc.md`: pasketti-word added to `_QWEN_ASR_PREFIXES`) -> none; speech_to_text/Qwen not ported. `c4bb902b` (`preprocessing/preprocessing.py`: `resample_audios` uses a Kaiser sinc) -> already ported: `packages/senselab/src/senselab/signal/resample.py` is Kaiser-windowed (80 dB vs 100 dB) |
 | `src/senselab/video/tasks/`, `src/senselab/text/tasks/` | on alpha | `c4bb902b` | — (no change under this area since `19834fdd`) |
 | `src/senselab/audio/workflows/audio_analysis/` | on alpha | `c4bb902b` | `3300d8c9` (`stages.py` `stage_asr`: pasketti-word takes the Qwen native-timestamps opt-out) -> none; audio_analysis is not ported |
-| `src/senselab/audio/workflows/triage/` | on alpha | `c4bb902b` | `ef423730` (placeholder in `data/breath_pattern.yaml`, a comment only) → none; triage is not ported |
-| `src/senselab/utils/` | on alpha | `c4bb902b` | `c4bb902b` (`cached_inference.py` `CACHE_SCHEMA_VERSION` 26 -> 27) -> none; 2.x caches by content identity, not this constant |
+| `src/senselab/audio/workflows/triage/` | on alpha | `c4bb902b`; provisional `T` = `90ddfe50` | `ef423730` (placeholder in `data/breath_pattern.yaml`, a comment only) → none; triage is not ported |
+| `src/senselab/utils/` | on alpha | `c4bb902b` | `d9556367` (`reproduce/sandbox.py`: sweep skips unreachable mounts) -> none; `utils/reproduce` is not ported. `c4bb902b` (`cached_inference.py` `CACHE_SCHEMA_VERSION` 26 -> 27) -> none; 2.x caches by content identity, not this constant |
 | `scripts/` (1.x scripts), `tutorials/` | on alpha | `c4bb902b` | `666fd4e0`, `781a9af0`, `3eac1c48`, `597bb7fb` (new `scripts/check_local_paths.py` and its `local-paths` hook) → kept as merged, passing on the 2.x tree; `ef423730`, `033e47c5`, `7b8fa8fd` (`scripts/triage_review_serve.py` placeholder) → none, 1.x script only |
 
 "On alpha": the module is developed on `alpha`, and its copy under `src/` on the 2.x line is the
@@ -94,9 +96,9 @@ Unported in Task 9b, at `36aa9615:src/senselab/utils/vllm_server.py`: `ensure_vl
 1.x importers left under `src/` and `scripts/` (`lock_subprocess_venvs.py`, `extend_*.py`) are 1.x and outside the
 2.x checks (D-6).
 
-## Open 1.x work (2026-11-28, at Phase 4 planning)
+## Open 1.x work (2026-11-28, Phase 4 Task 1)
 
-`origin/alpha` is `c4bb902b`. Open PRs into `alpha` that touch an area Phase 4 ports, and how each is handled; the
+`origin/alpha` is `c4bb902b`, merged into `2x/phase-4`; every PR below is still open (checked 2026-11-28). Open PRs into `alpha` that touch an area Phase 4 ports, and how each is handled; the
 full table, with which of them Phase 4 waits for, is in [`plans/phase-4.md`](plans/phase-4.md) § Open 1.x work.
 Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's mark above.
 
