@@ -1,0 +1,14 @@
+format: absent-causes@1.0
+# The causes of an Absent by class; AbsentCauses.load_default() reads them.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# The item cannot have the value: the absence is a result and is reused.
+content:
+- unfitted
+- not-routed
+- no-speech
+- out-of-protocol
+# The run could not produce the value now: the absence is never served from the store.
+environment:
+- awaiting-review
+- resource-unavailable

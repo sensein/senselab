@@ -5,11 +5,14 @@ from collections.abc import Iterable, Mapping
 from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskSpec, kernel_types
+from senselab_core.kernel.formats import readable
 from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
-from senselab_core.kernel.wire import WireFormatRetired, from_wire_form, wire_form
+from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT, absences_in, check_cause
 
 Anchors = tuple[tuple[TimeAnchor, TimeAnchor], ...]
 """Pairs of a recording's identity clock anchor and the anchor the caller's recording carries."""
@@ -52,28 +55,39 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
     """Return `outputs` with each port declared as a kernel type read from its wire form (`from_wire_form`).
 
     Raises:
-        OutputTypeMismatch: an output of a kernel-typed port is not a wire form of its declared type.
+        OutputTypeMismatch: an output of a kernel-typed port is not a wire form of its declared type, or an absence
+            anywhere in the outputs is malformed or names a cause outside the vocabulary.
         WireFormatRetired: a stored output is in a retired wire format.
     """
     out = dict(outputs)
     for port, declared in spec.outputs.items():
         if port in outputs:
             out[port] = read_port(spec.name, port, declared, outputs[port])
+    try:
+        for found in absences_in(out):
+            check_cause(found)
+    except ValueError as exc:
+        raise OutputTypeMismatch(f"an output of {spec.name!r} holds an invalid absence: {exc}") from exc
     return out
 
 
 def read_port(task: str, port: str, declared: str, form: object) -> object:
     """Return the value of output `port` of `task`, declared `declared`: a kernel type read from its wire form.
 
+    An `Absent` form is read at any port.
+
     Raises:
         OutputTypeMismatch: the port is kernel-typed and `form` is not a wire form of its declared type.
         WireFormatRetired: `form` is in a retired wire format.
     """
     types = kernel_types()
-    if declared not in types:
+    absent = isinstance(form, Mapping) and readable(ABSENT_FORMAT, form.get("format"))
+    if declared not in types and not absent:
         return form
     try:
         value = from_wire_form(form) if isinstance(form, Mapping) else form
+        if isinstance(value, Absent):
+            return value
     except WireFormatRetired:
         raise
     except ValueError as exc:
@@ -92,11 +106,25 @@ def as_wire(values: Mapping[str, object]) -> dict[str, object]:
 def as_stored(
     spec: TaskSpec, computed: Mapping[str, object], anchors: Anchors
 ) -> tuple[dict[str, object], dict[str, object]]:
-    """Return computed outputs decoded, and as the store holds them: on their identity clocks, as wire forms."""
+    """Return computed outputs decoded, and as the store holds them.
+
+    Stored outputs are on their identity clocks, as wire forms, without the provenance fields a kernel value leaves out
+    of its digest (`Frozen.digest_excluded`), so the same value from two nodes has one output identity.
+    """
     read = decoded(spec, computed)
     on_identity_clocks = rebound(read, tuple((reader, stored) for stored, reader in anchors))
     outputs = {
         p: wire_form(v, READER) if isinstance(v, Frozen) and v is not read[p] else computed[p]
         for p, v in on_identity_clocks.items()
     }
-    return read, outputs
+    return read, {p: _without_provenance(v) for p, v in outputs.items()}
+
+
+def _without_provenance(value: object) -> object:
+    if isinstance(value, Mapping):
+        cls = next((c for tag, c in WIRE_FORMATS.items() if readable(tag, value.get("format"))), None)
+        dropped = cls.digest_excluded if cls is not None else frozenset()
+        return {k: _without_provenance(v) for k, v in value.items() if k not in dropped}
+    if isinstance(value, (list, tuple)):
+        return [_without_provenance(v) for v in value]
+    return value

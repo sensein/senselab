@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from senselab_core.kernel._base import Frozen, FrozenMapping
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
 from senselab_core.kernel.results import Annotation, Embedding, Events, Intervals, Metric, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, PlainText, Recording, RegularGroup, SourceReader
@@ -21,6 +22,7 @@ def _tag(cls: type[Formatted]) -> str:
 
 
 _FORMATTED: tuple[type[Formatted], ...] = (
+    Absent,
     TimeMap,
     Annotation,
     Embedding,

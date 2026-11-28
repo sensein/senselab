@@ -151,7 +151,7 @@ def _type_name(t: type) -> str:
 
 
 def _fields(v: "Frozen") -> dict[str, object]:
-    return {name: getattr(v, name) for name in type(v).model_fields}
+    return {name: getattr(v, name) for name in type(v).model_fields if name not in type(v).digest_excluded}
 
 
 _TOKENISER = Tokeniser(array=_array_token, extra=_value_family)
@@ -333,6 +333,9 @@ class Frozen(BaseModel):
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True, extra="forbid", hide_input_in_errors=True)
 
+    digest_excluded: ClassVar[frozenset[str]] = frozenset()
+    """The fields left out of the digest, and so out of equality: provenance a value carries and is not made of."""
+
     clock_fields: ClassVar[tuple[str, ...] | None] = None
     """The fields a re-bind to another clock shifts; a type with a `clock_id` must declare them (`()` for none)."""
 
@@ -375,9 +378,14 @@ class Frozen(BaseModel):
         """Hold the subclass's config as a read-only mapping, and require a clock type to declare its clock fields.
 
         Raises:
-            TypeError: if a type with a `clock_id` field has no `clock_fields`, or names one that is not a field.
+            TypeError: if a type with a `clock_id` field has no `clock_fields`, or names one that is not a field, or
+                `digest_excluded` names a field it does not have.
         """
         super().__pydantic_init_subclass__(**kwargs)
+        if not cls.digest_excluded <= set(cls.model_fields):
+            raise TypeError(
+                f"{cls.__name__}: digest_excluded names {sorted(cls.digest_excluded - set(cls.model_fields))}"
+            )
         unknown = [name for name in cls.clock_fields or () if name not in cls.model_fields]
         if unknown or ("clock_id" in cls.model_fields and cls.clock_fields is None):
             raise TypeError(

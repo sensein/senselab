@@ -78,6 +78,9 @@ def test_each_field_compares_by_its_declared_rule(tag: str) -> None:
             continue
         rule = kind.rule(path.removeprefix("out."))
         assert rule is not None, path
+        if rule.kind == "ignored":
+            assert compare_fields(reference, {**reference, path: json.dumps("changed")}, THRESHOLDS).agree, path
+            continue
         if isinstance(leaf, str):
             found = compare_fields(reference, {**reference, path: json.dumps("changed")}, THRESHOLDS)
             assert [(d.path, d.rule) for d in found.differences] == [(path, rule.kind)], path
