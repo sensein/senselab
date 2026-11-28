@@ -77,6 +77,11 @@ _TYPED = (
 )
 
 
+def is_out_of_memory(exc: BaseException) -> bool:
+    """Whether `exc` is a framework's out-of-memory error: a class named `OutOfMemoryError` in its MRO."""
+    return any(c.__name__ == _OOM_CLASS_NAME for c in type(exc).__mro__)
+
+
 def _classify(exc: BaseException) -> tuple[FaultClass, bool]:
     carried: tuple[FaultClass, bool] | None = getattr(exc, "carried_class", None)
     if carried is not None:
@@ -86,7 +91,7 @@ def _classify(exc: BaseException) -> tuple[FaultClass, bool]:
             return fault, False
     if isinstance(exc, _CONTENT):
         return FaultClass.CONTENT, True
-    if isinstance(exc, _RESOURCE) or any(c.__name__ == _OOM_CLASS_NAME for c in type(exc).__mro__):
+    if isinstance(exc, _RESOURCE) or is_out_of_memory(exc):
         return FaultClass.RESOURCE, True
     return FaultClass.INFRASTRUCTURE, True
 

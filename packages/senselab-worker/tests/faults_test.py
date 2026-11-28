@@ -18,6 +18,7 @@ from senselab_worker.faults import (
     ResponseTooLarge,
     classify,
     error_record,
+    is_out_of_memory,
 )
 
 
@@ -239,3 +240,20 @@ def test_error_record_message_falls_back_from_str_to_repr_to_type() -> None:
     assert error_record(_Raises(ValueError(), None))["message"] == "shown by repr"
     assert error_record(_Raises(ValueError(), ValueError()))["message"] == "<unprintable _Raises>"
     assert error_record(ValueError("a\udcffb"))["message"] == "a\\udcffb"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (OutOfMemoryError("x"), True),
+        (DeviceOutOfMemory("x"), True),
+        (MemoryError(), False),
+        (TimeoutError(), False),
+        (ResourceFault("x"), False),
+    ],
+    ids=["oom", "oom-subclass", "host-memory", "timeout", "resource"],
+)
+def test_only_a_framework_out_of_memory_error_is_out_of_memory(exc: BaseException, expected: bool) -> None:
+    """`is_out_of_memory` matches a framework's `OutOfMemoryError` by class name, through the MRO, and no other."""
+    assert is_out_of_memory(exc) is expected
