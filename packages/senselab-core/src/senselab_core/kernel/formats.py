@@ -51,8 +51,11 @@ PARITY_OUTPUTS_FORMAT = "parity-outputs@4.0"
 PARITY_COMPARISON_FORMAT = "parity-comparison@1.0"
 """The format of one parity decision and the thresholds it was made under, `parity_reference.py compare`."""
 
-GRAPH_FORMAT = "graph@1.0"
-"""The format of a graph document, task nodes joined by plain, `map` and `gather` edges (ADR-001)."""
+GRAPH_FORMAT = "graph@2.0"
+"""The format of a graph document: task, pipeline, route and loop nodes joined by plain, `map`, `gather` and `collect`
+edges (ADR-001)."""
+RETIRED_GRAPH_FORMATS = frozenset({"graph@1"})
+"""Graph formats 2.x no longer reads, as `<name>@<major>`."""
 
 ABSENT_CAUSES_FORMAT = "absent-causes@1.0"
 """The format of the vocabulary of `Absent` causes, `runtime/data/absent_causes.yaml`."""

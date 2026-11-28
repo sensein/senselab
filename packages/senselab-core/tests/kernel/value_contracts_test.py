@@ -17,7 +17,7 @@ import pytest
 import soundfile
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from pydantic import ConfigDict, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from senselab_core.kernel._base import (
     Frozen,
     FrozenMapping,
@@ -29,7 +29,7 @@ from senselab_core.kernel._base import (
 )
 from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, LogicalKey, ModelRef, acceptable
 from senselab_core.kernel.license import License
-from senselab_core.kernel.results import Embedding, Events, Intervals
+from senselab_core.kernel.results import Embedding, Events, Intervals, TranscriptNode
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup, SignalArray, StaleSource
 from senselab_core.kernel.time import Span, TimeAnchor, TimeMap
 from senselab_core.runtime import audio_io
@@ -51,6 +51,29 @@ def test_frozen_types_are_found() -> None:
     """The type walk reaches the kernel's value types and the runtime's, so the generated suite is not vacuous."""
     names = {t.__qualname__ for t in frozen_types()}
     assert {"Audio", "RegularGroup", "Intervals", "Embedding", "LogicalKey", "DataManifest"} <= names
+
+
+@pytest.mark.contract
+def test_every_registered_type_has_a_json_schema() -> None:
+    """`model_json_schema()` builds for every registered type, the recursive graph and transcript types included."""
+    failed = []
+    for cls in sorted(registered_types(), key=lambda t: f"{t.__module__}.{t.__qualname__}"):
+        try:
+            cls.model_json_schema()
+        except Exception as err:  # noqa: BLE001 - every failure is collected and reported together
+            failed.append(f"{cls.__qualname__}: {type(err).__name__}")
+    assert not failed
+
+
+@pytest.mark.logic
+def test_an_unsealed_instance_at_depth_in_a_recursive_type_is_validated_again() -> None:
+    """A `model_construct` value at a recursive occurrence is rebuilt from its fields: its invalid field is refused."""
+    planted = BaseModel.model_construct.__func__(TranscriptNode, text="w", confidence=5.0, span=None, children=())  # type: ignore[attr-defined]
+    with pytest.raises(ValidationError, match="confidence"):
+        TranscriptNode.model_validate({"text": "a", "children": [{"text": "b", "children": [planted]}]})
+    built = TranscriptNode.model_validate({"text": "a", "children": [{"text": "b", "children": [{"text": "c"}]}]})
+    deepest = built.children[0].children[0]
+    assert hash(deepest) == hash(TranscriptNode(text="c"))
 
 
 @pytest.mark.contract
@@ -605,8 +628,6 @@ def test_small_loosenesses_are_refused() -> None:
 @pytest.mark.logic
 def test_a_nested_unsealed_or_subclass_instance_is_validated_again(tmp_path: Path) -> None:
     """A subclass with other validators cannot carry a forged identity; a forged stamp is refused by the reader."""
-    from pydantic import BaseModel
-
     path = _wav(tmp_path / "a.wav")
     real = open_audio(path)
     group = real.groups["audio"]

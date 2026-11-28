@@ -735,7 +735,7 @@ def test_a_failed_plugin_that_imported_senselab_leaves_its_declarations_to_the_r
 def test_validate_takes_a_graph_its_json_or_its_mapping() -> None:
     """`sl.validate` reports the same issues for a `Graph`, its JSON text and its JSON mapping."""
     document = {
-        "format": "graph@1.0",
+        "format": "graph@2.0",
         "inputs": {"clips": "list[Audio]"},
         "nodes": [{"id": "e", "task": "speech.embed", "task_version": "2"}],
         "edges": [{"source": "input.clips", "target": "e.audio"}],

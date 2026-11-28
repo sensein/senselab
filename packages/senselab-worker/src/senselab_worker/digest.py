@@ -49,7 +49,7 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "launch-env@1",
         "vllm-config@1",
         "source@1",
-        "graph@1",
+        "graph@2",
         "input-manifest@1",
         "logical-plan@1",
         "port-output@1",

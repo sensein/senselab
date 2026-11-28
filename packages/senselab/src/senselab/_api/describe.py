@@ -4,10 +4,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
-from pydantic.json_schema import GenerateJsonSchema
+from senselab_core.kernel._base import FrozenJsonSchema
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types
 from senselab_core.kernel.formats import Formatted
-from senselab_core.kernel.graph import Graph, GraphIssue
+from senselab_core.kernel.graph import Graph, GraphIssue, read_graph
 from senselab_core.kernel.graph import validate as validate_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.runtime.call import env_license, input_binding, input_model, packaged
@@ -16,7 +16,7 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownMo
 from senselab._api.call import ApiError, callable_names, closest, task_spec
 
 
-class _KernelSchema(GenerateJsonSchema):
+class _KernelSchema(FrozenJsonSchema):
     """JSON Schema of a kernel type: an array field is an `array`."""
 
     def is_instance_schema(self, schema: Any) -> dict[str, Any]:  # noqa: ANN401, ARG002 - pydantic's hook signature
@@ -266,10 +266,7 @@ def validate(graph: Graph | str | Mapping[str, Any], registry: Registry = REGIST
     """Return the issues of a graph, given as a `Graph`, its JSON text or its JSON mapping; empty when it is valid.
 
     Raises:
-        pydantic.ValidationError: if the JSON is not a `graph@1` document.
+        GraphFormatRetired: if the JSON declares a retired format.
+        pydantic.ValidationError: if the JSON is not a `graph@2` document.
     """
-    if isinstance(graph, str):
-        graph = Graph.model_validate_json(graph)
-    elif not isinstance(graph, Graph):
-        graph = Graph.model_validate(graph)
-    return validate_graph(graph, registry)
+    return validate_graph(graph if isinstance(graph, Graph) else read_graph(graph), registry)

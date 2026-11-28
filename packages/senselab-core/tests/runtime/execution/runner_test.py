@@ -12,7 +12,7 @@ import pytest
 from senselab_core.kernel import prov
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, Node, fan_out_issues
+from senselab_core.kernel.graph import Edge, Graph, TaskNode, fan_out_issues
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
@@ -90,7 +90,7 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def _graph(nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str, str]], **inputs: str) -> Graph:
     return Graph(
         inputs=inputs,
-        nodes=tuple(Node(id=n, task=t.name, task_version="1") for n, t in nodes),
+        nodes=tuple(TaskNode(id=n, task=t.name, task_version="1") for n, t in nodes),
         edges=tuple(Edge(source=s, target=t, kind=k) for s, t, k in edges),
     )
 
@@ -352,7 +352,7 @@ def test_compile_plan_refuses_a_gather_into_a_mapped_node(extra: Edge) -> None:
     placed, _ = _plan(_graph(GATHERED, GATHER_EDGES, text="list[json]"), [{"text": "one"}])
     nested = placed.logical.graph.model_copy(update={"edges": (*placed.logical.graph.edges, extra)})
     [issue] = fan_out_issues(nested)
-    assert (issue.code, issue.node, issue.port) == ("nested_fan_out", "g", "values")
+    assert (issue.code, issue.node, issue.port) == ("gather_into_split", "g", "values")
     unplanned = dataclasses.replace(placed, logical=placed.logical.model_copy(update={"graph": nested}))
     with pytest.raises(ValueError, match="runs once per element"):
         runner.compile_plan(unplanned)

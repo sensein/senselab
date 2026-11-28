@@ -190,7 +190,8 @@ class TaskSpec(Frozen):
     `inputs` and `outputs` map port names to kernel type names. `constraints` name only declared ports and params.
     `profile_slices` names the profile slices a call of the task reads; each enters its key by identity.
     `absent` gives the mode of each input port that does not propagate an `Absent`; a `fill` port's value is the
-    params field `fill_<port>`.
+    params field `fill_<port>`. `like` maps an output port to the input port whose concrete type it takes in a graph:
+    the output is declared as that input's type, or a list of it, and the worker returns the input's class.
     """
 
     name: NonEmptyStr
@@ -202,6 +203,20 @@ class TaskSpec(Frozen):
     constraints: tuple[Constraint, ...] = ()
     profile_slices: tuple[SliceName, ...] = ()
     absent: AbsentModes = FrozenMapping({})
+    like: StrMap = FrozenMapping({})
+
+    @model_validator(mode="after")
+    def _like_names_an_input_of_the_output_type(self) -> "TaskSpec":
+        for output, port in self.like.items():
+            declared = self.inputs.get(port)
+            if output not in self.outputs or declared is None:
+                raise ValueError(f"{self.name}: like maps {output!r} to {port!r}; name an output and an input port")
+            if self.outputs[output] not in (declared, f"list[{declared}]"):
+                raise ValueError(
+                    f"{self.name}: output {output!r} is like {port!r}, so it is {declared} or list[{declared}], "
+                    f"not {self.outputs[output]}"
+                )
+        return self
 
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":
@@ -225,9 +240,11 @@ class TaskSpec(Frozen):
                 raise ValueError(f"{self.name}: constraint {c.kind} names {unknown}, which the task does not declare")
         return self
 
-    def signature(self) -> tuple[str, frozenset[tuple[str, str]], frozenset[tuple[str, str]]]:
-        """Return the declared operation: kind, input ports and output ports with their types."""
-        return self.kind, frozenset(self.inputs.items()), frozenset(self.outputs.items())
+    def signature(
+        self,
+    ) -> tuple[str, frozenset[tuple[str, str]], frozenset[tuple[str, str]], frozenset[tuple[str, str]]]:
+        """Return the declared operation: kind, input and output ports with their types, and the `like` outputs."""
+        return self.kind, frozenset(self.inputs.items()), frozenset(self.outputs.items()), frozenset(self.like.items())
 
     def check_inputs(self, values: Mapping[str, object]) -> None:
         """Check each `InputsAgree` constraint against the input values by port.
@@ -499,7 +516,7 @@ def kernel_types() -> dict[str, type]:
 C = TypeVar("C", bound=type)
 
 
-def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraints, slices and registry
+def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraints, slices, modes and registry
     *,
     name: str,
     version: str,
@@ -507,16 +524,18 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     constraints: tuple[Constraint, ...] = (),
     profile_slices: tuple[str, ...] = (),
     absent: Mapping[str, AbsentMode] = FrozenMapping({}),
+    like: Mapping[str, str] = FrozenMapping({}),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
 
     A package declares such classes in the registry its `register` is given, with `declare_module`. `absent` maps an
-    input port to the mode it takes an `Absent` in (`TaskSpec.absent`).
+    input port to the mode it takes an `Absent` in (`TaskSpec.absent`); `like` maps an output port to the input port
+    whose type it preserves (`TaskSpec.like`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
-    `Recording` or a `Formatted` result) or to `list[T]` of one, and may hold `Params`, a `TaskParams` subclass
-    (`TaskParams` when absent).
+    `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
+    subclass (`TaskParams` when absent).
 
     Raises:
         TypeError: if `inputs` or `outputs` is missing or maps a port to anything but a kernel value type or a list
@@ -534,6 +553,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             constraints=constraints,
             profile_slices=profile_slices,
             absent=absent,
+            like=like,
         )
         if registry is not None:
             registry.add_task(spec)
@@ -544,7 +564,9 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
 
 
 def _port_type(t: object) -> str | None:
-    """Return the port type name of `t`, a kernel value type or `list[T]` of one, or None for anything else."""
+    """Return the port type name of `t`, a kernel value type, `bool` or `list[T]` of one, or None for anything else."""
+    if t is bool:
+        return "bool"
     if typing.get_origin(t) is list:
         (item,) = typing.get_args(t) or (None,)
         named = _port_type(item)

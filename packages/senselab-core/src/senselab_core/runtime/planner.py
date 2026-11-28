@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
 from senselab_core.kernel.declare import Registry, TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, GraphIssue, Node, validate
+from senselab_core.kernel.graph import Edge, Graph, GraphIssue, TaskNode, grouping_issues, task_nodes, validate
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash
@@ -81,31 +81,38 @@ class RecordBinding(ValueError):
         self.ports = ports
 
 
-class UnmappedOutput(ValueError):
-    """A `map` over a node's list output, which is not run: one item of a stored list output has no identity yet.
+class NotRunYet(ValueError):
+    """A valid graph construct the runner does not run yet; `node` is where it is and `construct` what it is."""
 
-    `node` is the node the map feeds and `source` the output it reads.
-    """
-
-    def __init__(self, node: str, source: str) -> None:
-        """Name the node and the output it maps over."""
-        super().__init__(
-            f"node {node!r} maps over {source}, a node's list output; one item of a stored list output has no "
-            "identity yet, so such a map is not run"
-        )
+    def __init__(self, node: str | None, construct: str) -> None:
+        """Name the node and the construct."""
+        where = "the graph" if node is None else f"node {node!r}"
+        super().__init__(f"{where} uses {construct}, which is not run yet")
         self.node = node
-        self.source = source
+        self.construct = construct
 
 
-def check_mapped_outputs(graph: Graph) -> None:
-    """Refuse a `map` over a node's output; a map reads a graph input.
+def check_runnable(graph: Graph) -> None:
+    """Refuse what the runner does not run yet.
+
+    That is a pipeline, route or loop node, `over`, a `collect` edge, a `map` over a node's list output (one element
+    of a stored list has no identity yet) and an `input_absent` mode.
 
     Raises:
-        UnmappedOutput: a `map` edge reads a node's output.
+        NotRunYet: naming the first such construct.
     """
+    if graph.input_absent:
+        raise NotRunYet(None, f"input_absent {dict(graph.input_absent)}")
+    for node in graph.nodes:
+        if not isinstance(node, TaskNode):
+            raise NotRunYet(node.id, f"a {node.kind} node")
+        if node.over is not None:
+            raise NotRunYet(node.id, f"over={node.over!r}")
     for e in graph.edges:
+        if e.kind == "collect":
+            raise NotRunYet(e.target.split(".", 1)[0], f"a collect edge from {e.source}")
         if e.kind == "map" and not e.source.startswith("input."):
-            raise UnmappedOutput(e.target.split(".", 1)[0], e.source)
+            raise NotRunYet(e.target.split(".", 1)[0], f"a map over {e.source}, a node's list output")
 
 
 class InvalidGraph(ValueError):
@@ -133,7 +140,7 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         Edge(source=f"input.{port}", target=f"{CALL_NODE}.{port}", kind="map" if m else "plain")
         for m, (port, _) in zip(mapped, ports, strict=True)
     )
-    node = Node(
+    node = TaskNode(
         id=CALL_NODE,
         task=call.task,
         task_version=call.task_version,
@@ -244,13 +251,13 @@ def _completed(graph: Graph, registry: Registry) -> Graph:
     """
     nodes = tuple(
         n.model_copy(update={"params": TaskCall.parse_params(n.task, n.params, registry).model_dump(mode="json")})
-        for n in graph.nodes
+        for n in task_nodes(graph)
     )
     return graph.model_copy(update={"nodes": nodes})
 
 
 def _pinned(
-    spec: TaskSpec, node: Node, catalogue: Catalogue, resolver: Resolver, admit: Callable[[str], None] | None
+    spec: TaskSpec, node: TaskNode, catalogue: Catalogue, resolver: Resolver, admit: Callable[[str], None] | None
 ) -> ResolvedModel | None:
     """Return the node's model pinned: a hub model's reference names the commit its identity is.
 
@@ -331,8 +338,9 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     read.
 
     Raises:
-        InvalidGraph: the graph has issues against the packaged registry.
-        UnmappedOutput: a `map` edge reads a node's output.
+        InvalidGraph: the graph has issues against the packaged registry, or groups by a key that is not one of the
+            dataset's entities.
+        NotRunYet: the graph uses a construct the runner does not run yet (`check_runnable`).
         RecordBinding: over a dataset, no input is a record list fed only by `map` edges, a list is fed by both
             kinds, `inputs` does not give exactly the broadcast inputs, or `bind` names another input.
         ValueError: the records do not bind the graph's inputs, a call over a dataset gives inputs itself, or `bind`
@@ -344,14 +352,15 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     call = target if isinstance(target, TaskCall) else None
     spec = None if call is None else registry.spec(call.task)
     graph = one_node_graph(target, registry) if isinstance(target, TaskCall) else target
-    issues = validate(graph, registry)
+    issues = validate(graph, registry) + ([] if dataset is None else grouping_issues(graph, dataset.entities()))
     if issues:
         raise InvalidGraph(issues)
-    check_mapped_outputs(graph)
+    check_runnable(graph)
     graph = _completed(graph, registry)
-    specs = {n.id: registry.spec(n.task) for n in graph.nodes}
-    models = {n.id: _pinned(specs[n.id], n, catalogue, resolver, admit) for n in graph.nodes}
-    slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile) for n in graph.nodes}
+    nodes = task_nodes(graph)
+    specs = {n.id: registry.spec(n.task) for n in nodes}
+    models = {n.id: _pinned(specs[n.id], n, catalogue, resolver, admit) for n in nodes}
+    slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile) for n in nodes}
     manifest, sources, live, bound = _manifest(graph, dataset, call, spec, bind or {}, inputs or {})
     plan = LogicalPlan(
         graph=graph,
@@ -671,7 +680,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     run submits workers, never here.
 
     Raises:
-        InvalidGraph, UnmappedOutput, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as `resolve`.
+        InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as `resolve`.
         PlacementAnswerRefused: `placement` names no class of the profile or holds a refused value.
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.

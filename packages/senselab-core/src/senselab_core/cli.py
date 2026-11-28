@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from senselab_core.kernel.graph import task_nodes
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
@@ -194,7 +195,7 @@ def run_explain(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError) as err:
         print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
         return 1
-    tasks = {n.id: n.task for n in logical.graph.nodes}
+    tasks = {n.id: n.task for n in task_nodes(logical.graph)}
     matched = [e for e in events if e.node == args.target or (e.key is not None and e.key.startswith(args.target))]
     nodes = sorted({e.node for e in matched if e.node is not None} | ({args.target} if args.target in tasks else set()))
     if not nodes:

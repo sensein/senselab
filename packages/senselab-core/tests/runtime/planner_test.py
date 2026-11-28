@@ -2,6 +2,7 @@
 
 import dataclasses
 import inspect
+import re
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -11,7 +12,7 @@ import pytest
 import senselab_core.runtime.fake_backend as fake
 from pydantic import ValidationError
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.graph import Graph
+from senselab_core.kernel.graph import Graph, task_nodes
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.license import License
 from senselab_core.kernel.plan import plan_hash, slice_identity
@@ -35,7 +36,15 @@ from senselab_core.runtime.keys import MissingProfileSlice
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, license_record
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import BackendParamsMismatch
-from senselab_core.runtime.planner import CALL_NODE, InvalidGraph, RecordBinding, UnmappedOutput, plan, resolve
+from senselab_core.runtime.planner import (
+    CALL_NODE,
+    InvalidGraph,
+    NotRunYet,
+    RecordBinding,
+    check_runnable,
+    plan,
+    resolve,
+)
 from senselab_core.runtime.profiles import ExecutionProfile, NoDevice
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 from senselab_core.testing.calibration_samples import UNIT, observation
@@ -174,7 +183,7 @@ def test_call_over_records_is_a_one_node_graph_mapped_over_them() -> None:
     """A call over a dataset is one node fed by a `map` edge; the manifest has one row per record."""
     plan, manifest = resolve(_call(params={"w": 2}), _records("x", "y"), config=RunConfig())
     graph = plan.graph
-    assert [n.id for n in graph.nodes] == [CALL_NODE] and dict(graph.nodes[0].params) == {"w": 2}
+    assert [n.id for n in graph.nodes] == [CALL_NODE] and dict(task_nodes(graph)[0].params) == {"w": 2}
     assert dict(graph.inputs) == {"text": "list[json]"}
     assert [(e.source, e.target, e.kind) for e in graph.edges] == [("input.text", "call.text", "map")]
     assert [r.id for r in manifest.rows] == ["r0", "r1"] and plan.manifest_digest == manifest.digest()
@@ -250,7 +259,7 @@ def test_undeclared_profile_key_perturbation_leaves_plan(profile: dict[str, Any]
 def test_call_backend_params_are_held_per_backend_as_given() -> None:
     """A call's backend params are keyed by backend name and reach the node unchanged; a flat entry is refused."""
     plan, _ = resolve(_call(backend_params={"beta": {"beam": 2}}), _records("x"), config=RunConfig())
-    assert {k: dict(v) for k, v in plan.graph.nodes[0].backend_params.items()} == {"beta": {"beam": 2}}
+    assert {k: dict(v) for k, v in task_nodes(plan.graph)[0].backend_params.items()} == {"beta": {"beam": 2}}
     with pytest.raises(ValidationError):
         _call(backend_params={"beam": 2})
 
@@ -296,7 +305,7 @@ def test_node_params_are_completed_with_defaults() -> None:
 
     empty, _ = resolve(written({}), _records("x"), config=RunConfig())
     explicit, _ = resolve(written({"w": 1}), _records("x"), config=RunConfig())
-    assert dict(empty.graph.nodes[0].params) == {"w": 1}
+    assert dict(task_nodes(empty.graph)[0].params) == {"w": 1}
     assert plan_hash(empty) == plan_hash(explicit) == plan_hash(call_plan)
     other, _ = resolve(written({"w": 2}), _records("x"), config=RunConfig())
     assert plan_hash(other) != plan_hash(empty)
@@ -588,9 +597,65 @@ def test_a_map_over_a_node_output_is_refused_at_plan_time() -> None:
             ],
         }
     )
-    with pytest.raises(UnmappedOutput, match="has no identity yet") as raised:
+    with pytest.raises(NotRunYet, match="a map over s.items") as raised:
         resolve(graph, _records("x"), config=RunConfig(), bind={"text": "text"}, inputs={"seed": 1})
-    assert (raised.value.node, raised.value.source) == ("n", "s.items")
+    assert raised.value.node == "n"
+
+
+def _score(node_id: str, **fields: Any) -> dict[str, Any]:  # noqa: ANN401 - node fields as JSON
+    return {"id": node_id, "task": SCORE.name, "task_version": "1", **fields}
+
+
+_SCORED = {"source": "input.text", "target": "n.text", "kind": "map"}
+_INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source": "input.text", "target": "m.text"}]}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("document", "construct"),
+    [
+        ({"input_absent": {"text": "drop"}, "nodes": [_score("n")], "edges": [_SCORED]}, "input_absent"),
+        ({"nodes": [{"id": "n", "kind": "pipeline", "graph": _INNER}], "edges": [_SCORED]}, "a pipeline node"),
+        (
+            {"nodes": [{"id": "n", "kind": "route", "cases": [{"id": "c", "when": "input.text", "graph": _INNER}]}]},
+            "a route node",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "n", "kind": "loop", "body": _INNER, "until": "u", "carry": {"text": "text"}},
+                ],
+                "edges": [_SCORED],
+            },
+            "a loop node",
+        ),
+        ({"nodes": [_score("n", over="session")], "edges": [_SCORED]}, "over='session'"),
+        (
+            {
+                "nodes": [_score("n"), {"id": "j", "task": PAIR.name, "task_version": "1"}],
+                "edges": [_SCORED, {"source": "n.value", "target": "j.a", "kind": "collect", "position": 0}],
+            },
+            "a collect edge",
+        ),
+    ],
+)
+def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], construct: str) -> None:
+    """`check_runnable` refuses input_absent, pipeline, route and loop nodes, `over` and `collect`, naming each."""
+    graph = Graph.model_validate({"inputs": {"text": "list[json]"}, **document})
+    with pytest.raises(NotRunYet, match=re.escape(construct)):
+        check_runnable(graph)
+
+
+@pytest.mark.logic
+def test_an_unknown_grouping_key_is_refused_at_plan_time() -> None:
+    """Over a dataset, a node grouping by a key the records do not carry is an `unknown_grouping_key` issue."""
+    graph = Graph.model_validate(
+        {"inputs": {"text": "list[json]"}, "nodes": [_score("n", over="session")], "edges": [_SCORED]}
+    )
+    records = from_records({"id": f"r{i}", "entities": {"sub": "01"}, "inputs": {"text": "t"}} for i in range(2))
+    with pytest.raises(InvalidGraph) as raised:
+        resolve(graph, records, config=RunConfig(), bind={"text": "text"})
+    assert ("unknown_grouping_key", "n") in [(i.code, i.node) for i in raised.value.issues]
 
 
 _GB = 10**9

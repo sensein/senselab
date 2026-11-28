@@ -15,7 +15,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, Node
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import ExecutionContext, OutputIdentity
 from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
@@ -143,9 +143,9 @@ def test_plan_keys_a_bucketed_node_on_graph_inputs_only(tmp_path: Path) -> None:
     graph = Graph(
         inputs={"audio": "list[Audio]"},
         nodes=(
-            Node(id="pass", task=PASS_TASK.name, task_version="1"),
-            Node(id="direct", task=AUDIO_TASK.name, task_version="1"),
-            Node(id="after", task=AUDIO_TASK.name, task_version="1"),
+            TaskNode(id="pass", task=PASS_TASK.name, task_version="1"),
+            TaskNode(id="direct", task=AUDIO_TASK.name, task_version="1"),
+            TaskNode(id="after", task=AUDIO_TASK.name, task_version="1"),
         ),
         edges=(
             Edge(source="input.audio", target="pass.audio", kind="map"),

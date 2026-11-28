@@ -17,7 +17,7 @@ import numpy
 import pytest
 import soundfile
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, Node
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.signals import StaleSource
 from senselab_core.runtime import planner
 from senselab_core.runtime.audio_io import open_audio
@@ -123,7 +123,7 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def _graph(task: TaskSpec = SCORE, port: str = "text", model: str | None = None) -> Graph:
     return Graph(
         inputs={port: f"list[{task.inputs[port]}]"},
-        nodes=(Node(id="a", task=task.name, task_version="1", model=model),),
+        nodes=(TaskNode(id="a", task=task.name, task_version="1", model=model),),
         edges=(Edge(source=f"input.{port}", target=f"a.{port}", kind="map"),),
         outputs={"value": "a.value"},
     )

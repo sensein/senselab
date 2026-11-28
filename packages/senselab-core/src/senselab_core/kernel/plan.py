@@ -12,7 +12,7 @@ from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.formats import LOGICAL_PLAN_FORMAT, FormatTag, Formatted, later_minor
-from senselab_core.kernel.graph import Graph, NodeId, PortName, graph_digest
+from senselab_core.kernel.graph import Graph, NodeId, PortName, graph_digest, map_tasks
 from senselab_core.kernel.identity import ProfileSliceIdentity, ResolvedModel, ReusePolicy
 
 PLAN_HASH_TAG = "logical-plan@1"
@@ -85,8 +85,7 @@ def plan_hash(plan: LogicalPlan) -> str:
         raise ValueError(
             f"a {plan.format} plan has fields a {LOGICAL_PLAN_FORMAT} reader does not hold; it has no hash"
         )
-    nodes = tuple(n.model_copy(update={"model": None}) for n in plan.graph.nodes)
-    bare = plan.graph.model_copy(update={"nodes": nodes})
+    bare = map_tasks(plan.graph, lambda n: n.model_copy(update={"model": None}))
     pins = {n: None if m is None else m.key_identity().model_dump(mode="json") for n, m in plan.models.items()}
     form: dict[str, Any] = plan.model_dump(mode="json", exclude={"format", "graph", "models"})
     return identity_digest(PLAN_HASH_TAG, {**form, "models": pins, "graph": graph_digest(bare)})

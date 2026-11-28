@@ -30,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from senselab_core.kernel.graph import Edge, Graph, Node
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
@@ -64,7 +64,9 @@ def graph_of(task: str, params: Mapping[str, Any], vary: str, values: Sequence[A
         call = TaskCall.model_validate(
             {"task": task, "task_version": spec.version, "inputs": {}, "params": {**params, vary: values[i]}}
         )
-        nodes.append(Node(id=f"n{i}", task=task, task_version=spec.version, params=call.params.model_dump(mode="json")))
+        nodes.append(
+            TaskNode(id=f"n{i}", task=task, task_version=spec.version, params=call.params.model_dump(mode="json"))
+        )
         edges.append(Edge(source=f"input.{port}", target=f"n{i}.{port}", kind="map"))
         outputs |= {f"n{i}_{out}": f"n{i}.{out}" for out in spec.outputs}
     return Graph(inputs={port: f"list[{kind}]"}, nodes=tuple(nodes), edges=tuple(edges), outputs=outputs)

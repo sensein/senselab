@@ -1,0 +1,569 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "x-senselab-format": "graph@2.0",
+    "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
+    "properties": {
+        "format": {
+            "type": "string",
+            "pattern": "^graph@2\\.\\d+$",
+            "description": "Required in a published document; a reader given none reads the document as graph@2.0."
+        },
+        "inputs": {
+            "patternProperties": {
+                "^[A-Za-z_][A-Za-z0-9_]*$": {
+                    "pattern": "^([A-Za-z_][A-Za-z0-9_]*|list\\[[A-Za-z_][A-Za-z0-9_]*\\])$",
+                    "type": "string"
+                }
+            },
+            "title": "Inputs",
+            "type": "object",
+            "additionalProperties": false
+        },
+        "input_absent": {
+            "patternProperties": {
+                "^[A-Za-z_][A-Za-z0-9_]*$": {
+                    "enum": [
+                        "propagate",
+                        "accept",
+                        "drop",
+                        "fill"
+                    ],
+                    "type": "string"
+                }
+            },
+            "title": "Input Absent",
+            "type": "object"
+        },
+        "nodes": {
+            "default": [],
+            "items": {
+                "oneOf": [
+                    {
+                        "description": "One call of a declared task: its version, params, per-backend params and model reference.",
+                        "properties": {
+                            "id": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Id",
+                                "type": "string"
+                            },
+                            "over": {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "default": null,
+                                "title": "Over"
+                            },
+                            "kind": {
+                                "const": "task",
+                                "default": "task",
+                                "title": "Kind",
+                                "type": "string"
+                            },
+                            "task": {
+                                "minLength": 1,
+                                "title": "Task",
+                                "type": "string"
+                            },
+                            "task_version": {
+                                "minLength": 1,
+                                "title": "Task Version",
+                                "type": "string"
+                            },
+                            "params": {
+                                "additionalProperties": true,
+                                "title": "Params",
+                                "type": "object"
+                            },
+                            "backend_params": {
+                                "additionalProperties": {
+                                    "additionalProperties": true,
+                                    "type": "object"
+                                },
+                                "title": "Backend Params",
+                                "type": "object"
+                            },
+                            "model": {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "default": null,
+                                "title": "Model"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "task",
+                            "task_version"
+                        ],
+                        "title": "TaskNode",
+                        "type": "object"
+                    },
+                    {
+                        "$ref": "#/$defs/PipelineNode"
+                    },
+                    {
+                        "$ref": "#/$defs/RouteNode"
+                    },
+                    {
+                        "$ref": "#/$defs/LoopNode"
+                    }
+                ]
+            },
+            "title": "Nodes",
+            "type": "array"
+        },
+        "edges": {
+            "default": [],
+            "items": {
+                "description": "A wire from an output or graph input to a node's input port.\n\n`map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a\nlist; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in\nposition order.",
+                "properties": {
+                    "source": {
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+                        "title": "Source",
+                        "type": "string"
+                    },
+                    "target": {
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+                        "title": "Target",
+                        "type": "string"
+                    },
+                    "kind": {
+                        "default": "plain",
+                        "enum": [
+                            "plain",
+                            "map",
+                            "gather",
+                            "collect"
+                        ],
+                        "title": "Kind",
+                        "type": "string"
+                    },
+                    "position": {
+                        "anyOf": [
+                            {
+                                "minimum": 0,
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "default": null,
+                        "title": "Position"
+                    }
+                },
+                "required": [
+                    "source",
+                    "target"
+                ],
+                "title": "Edge",
+                "type": "object"
+            },
+            "title": "Edges",
+            "type": "array"
+        },
+        "outputs": {
+            "patternProperties": {
+                "^[A-Za-z_][A-Za-z0-9_]*$": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+                    "type": "string"
+                }
+            },
+            "title": "Outputs",
+            "type": "object",
+            "additionalProperties": false
+        }
+    },
+    "title": "Graph",
+    "type": "object",
+    "required": [
+        "format"
+    ],
+    "$defs": {
+        "Graph": {
+            "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
+            "properties": {
+                "format": {
+                    "type": "string",
+                    "pattern": "^graph@2\\.\\d+$"
+                },
+                "inputs": {
+                    "patternProperties": {
+                        "^[A-Za-z_][A-Za-z0-9_]*$": {
+                            "pattern": "^([A-Za-z_][A-Za-z0-9_]*|list\\[[A-Za-z_][A-Za-z0-9_]*\\])$",
+                            "type": "string"
+                        }
+                    },
+                    "title": "Inputs",
+                    "type": "object",
+                    "additionalProperties": false
+                },
+                "input_absent": {
+                    "patternProperties": {
+                        "^[A-Za-z_][A-Za-z0-9_]*$": {
+                            "enum": [
+                                "propagate",
+                                "accept",
+                                "drop",
+                                "fill"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    "title": "Input Absent",
+                    "type": "object"
+                },
+                "nodes": {
+                    "default": [],
+                    "items": {
+                        "oneOf": [
+                            {
+                                "description": "One call of a declared task: its version, params, per-backend params and model reference.",
+                                "properties": {
+                                    "id": {
+                                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                        "title": "Id",
+                                        "type": "string"
+                                    },
+                                    "over": {
+                                        "anyOf": [
+                                            {
+                                                "minLength": 1,
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "default": null,
+                                        "title": "Over"
+                                    },
+                                    "kind": {
+                                        "const": "task",
+                                        "default": "task",
+                                        "title": "Kind",
+                                        "type": "string"
+                                    },
+                                    "task": {
+                                        "minLength": 1,
+                                        "title": "Task",
+                                        "type": "string"
+                                    },
+                                    "task_version": {
+                                        "minLength": 1,
+                                        "title": "Task Version",
+                                        "type": "string"
+                                    },
+                                    "params": {
+                                        "additionalProperties": true,
+                                        "title": "Params",
+                                        "type": "object"
+                                    },
+                                    "backend_params": {
+                                        "additionalProperties": {
+                                            "additionalProperties": true,
+                                            "type": "object"
+                                        },
+                                        "title": "Backend Params",
+                                        "type": "object"
+                                    },
+                                    "model": {
+                                        "anyOf": [
+                                            {
+                                                "minLength": 1,
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "default": null,
+                                        "title": "Model"
+                                    }
+                                },
+                                "required": [
+                                    "id",
+                                    "task",
+                                    "task_version"
+                                ],
+                                "title": "TaskNode",
+                                "type": "object"
+                            },
+                            {
+                                "$ref": "#/$defs/PipelineNode"
+                            },
+                            {
+                                "$ref": "#/$defs/RouteNode"
+                            },
+                            {
+                                "$ref": "#/$defs/LoopNode"
+                            }
+                        ]
+                    },
+                    "title": "Nodes",
+                    "type": "array"
+                },
+                "edges": {
+                    "default": [],
+                    "items": {
+                        "description": "A wire from an output or graph input to a node's input port.\n\n`map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a\nlist; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in\nposition order.",
+                        "properties": {
+                            "source": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Source",
+                                "type": "string"
+                            },
+                            "target": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Target",
+                                "type": "string"
+                            },
+                            "kind": {
+                                "default": "plain",
+                                "enum": [
+                                    "plain",
+                                    "map",
+                                    "gather",
+                                    "collect"
+                                ],
+                                "title": "Kind",
+                                "type": "string"
+                            },
+                            "position": {
+                                "anyOf": [
+                                    {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "default": null,
+                                "title": "Position"
+                            }
+                        },
+                        "required": [
+                            "source",
+                            "target"
+                        ],
+                        "title": "Edge",
+                        "type": "object"
+                    },
+                    "title": "Edges",
+                    "type": "array"
+                },
+                "outputs": {
+                    "patternProperties": {
+                        "^[A-Za-z_][A-Za-z0-9_]*$": {
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+                            "type": "string"
+                        }
+                    },
+                    "title": "Outputs",
+                    "type": "object",
+                    "additionalProperties": false
+                }
+            },
+            "title": "Graph",
+            "type": "object"
+        },
+        "LoopNode": {
+            "description": "`body` runs in rounds until its `bool` output `until` is true or pydra stops it.\n\n`carry` maps each carried body input to the body output of the previous round that feeds it, at least one pair;\nround one takes the node's inputs. `max_rounds` is a safety stop. The outputs are the last round's body outputs\nand `LOOP_OUTPUTS`.",
+            "properties": {
+                "id": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "title": "Id",
+                    "type": "string"
+                },
+                "over": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "title": "Over"
+                },
+                "kind": {
+                    "const": "loop",
+                    "title": "Kind",
+                    "type": "string"
+                },
+                "body": {
+                    "$ref": "#/$defs/Graph"
+                },
+                "until": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "title": "Until",
+                    "type": "string"
+                },
+                "carry": {
+                    "patternProperties": {
+                        "^[A-Za-z_][A-Za-z0-9_]*$": {
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                            "type": "string"
+                        }
+                    },
+                    "title": "Carry",
+                    "type": "object"
+                },
+                "max_rounds": {
+                    "anyOf": [
+                        {
+                            "minimum": 1,
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "title": "Max Rounds"
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "body",
+                "until",
+                "carry"
+            ],
+            "title": "LoopNode",
+            "type": "object"
+        },
+        "PipelineNode": {
+            "description": "A graph inline as one node: its ports are the graph's inputs and outputs.",
+            "properties": {
+                "id": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "title": "Id",
+                    "type": "string"
+                },
+                "over": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "title": "Over"
+                },
+                "kind": {
+                    "const": "pipeline",
+                    "title": "Kind",
+                    "type": "string"
+                },
+                "graph": {
+                    "$ref": "#/$defs/Graph"
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "graph"
+            ],
+            "title": "PipelineNode",
+            "type": "object"
+        },
+        "RouteCase": {
+            "description": "One case of a route, `id` naming it in paths: the graph that runs when the `bool` output `when` is true.",
+            "properties": {
+                "id": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "title": "Id",
+                    "type": "string"
+                },
+                "when": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+                    "title": "When",
+                    "type": "string"
+                },
+                "graph": {
+                    "$ref": "#/$defs/Graph"
+                }
+            },
+            "required": [
+                "id",
+                "when",
+                "graph"
+            ],
+            "title": "RouteCase",
+            "type": "object"
+        },
+        "RouteNode": {
+            "description": "The first case whose `when` is true runs, else `otherwise`; with no `otherwise`, the outputs are absent.\n\nCase ids are distinct. Every case and `otherwise` declare the same outputs; the node's inputs are those any of\nthem declares, each with one type and one absence mode.",
+            "properties": {
+                "id": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "title": "Id",
+                    "type": "string"
+                },
+                "over": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null,
+                    "title": "Over"
+                },
+                "kind": {
+                    "const": "route",
+                    "title": "Kind",
+                    "type": "string"
+                },
+                "cases": {
+                    "items": {
+                        "$ref": "#/$defs/RouteCase"
+                    },
+                    "minItems": 1,
+                    "title": "Cases",
+                    "type": "array"
+                },
+                "otherwise": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Graph"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": null
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "cases"
+            ],
+            "title": "RouteNode",
+            "type": "object"
+        }
+    }
+}

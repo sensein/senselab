@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from senselab_core.kernel.graph import Edge, Graph, Node
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.license import License
 from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
@@ -17,7 +17,7 @@ MANIFEST = "b" * 64
 def _graph(
     params: dict[str, Any] | None = None, backend_params: dict[str, Any] | None = None, model: str | None = None
 ) -> Graph:
-    node = Node(
+    node = TaskNode(
         id="n",
         task="t.score",
         task_version="1",
@@ -107,7 +107,7 @@ def test_local_model_moved_keeps_the_hash() -> None:
 @pytest.mark.logic
 def test_plan_hash_ignores_mapping_and_edge_order() -> None:
     """Models, slices and edges given in another order hash the same."""
-    nodes = (Node(id="a", task="t", task_version="1"), Node(id="b", task="t", task_version="1"))
+    nodes = (TaskNode(id="a", task="t", task_version="1"), TaskNode(id="b", task="t", task_version="1"))
     inputs = {"x": "list[json]", "y": "list[json]"}
     edges = (Edge(source="input.x", target="a.x", kind="map"), Edge(source="input.y", target="b.y", kind="map"))
     one = Graph(inputs=inputs, nodes=nodes, edges=edges)
@@ -121,8 +121,8 @@ def test_plan_hash_ignores_mapping_and_edge_order() -> None:
 @pytest.mark.logic
 def test_later_minor_graph_in_a_plan_has_no_hash() -> None:
     """A 1.0 plan holding a later-minor graph is refused a hash through the graph's digest."""
-    graph = Graph.model_validate({**_graph().model_dump(mode="json"), "format": "graph@1.1"})
-    with pytest.raises(ValueError, match=r"graph@1\.1"):
+    graph = Graph.model_validate({**_graph().model_dump(mode="json"), "format": "graph@2.1"})
+    with pytest.raises(ValueError, match=r"graph@2\.1"):
         plan_hash(_plan(graph=graph))
 
 
@@ -138,7 +138,7 @@ def test_plan_round_trips_json_and_keeps_its_hash() -> None:
 @pytest.mark.logic
 def test_plan_hash_ignores_node_order() -> None:
     """The graph enters by its digest, so the order nodes are written in does not reach the hash."""
-    two = Graph(nodes=(Node(id="a", task="t", task_version="1"), Node(id="b", task="t", task_version="1")))
+    two = Graph(nodes=(TaskNode(id="a", task="t", task_version="1"), TaskNode(id="b", task="t", task_version="1")))
     flipped = two.model_copy(update={"nodes": tuple(reversed(two.nodes))})
     common = {"models": {"a": None, "b": None}, "profile_slices": {"a": {}, "b": {}}, "bind": {}}
     assert plan_hash(_plan(graph=two, **common)) == plan_hash(_plan(graph=flipped, **common))
