@@ -12,7 +12,7 @@ task or decision changes state. Newest log entries go first.
 | Code (current) | `2x/phase-4`, cut from `2.x` once the pydra repin (#662) merges (Phase 4 Task 0) → `2.x`. Code and tests only. Phase 3 used `2x/phase-3`; Phase 1 used `2x/phase-1` (PR #619). `2x/alpha-stack-ref` holds the provisional 1.x triage reference `T` and is never merged (Phase 4 Task 1). |
 | 2.x workflows | merged: #620 (on `alpha`, 1.x and 2.x workflows separated) and #621 (on `2.x`). Previews are at `sensein.group/senselab/2x/pr-<N>/`. |
 | 1.x | developed on `alpha`; freeze branch `freeze-1x-2026-10-30` → `19834fdd` (= `1.4.0-alpha.11`). |
-| pydra | senselab pins `integration/senselab-r3` @`d8fdeaa5` once #662 merges (before: `integration/senselab` @`79227e32`); worktree `${SOFTWARE_ROOT}/nipype/pydra-ext`. The original proposal branch `enh/execution-extensions` → draft nipype/pydra#891 is superseded by the integration branches. |
+| pydra | senselab pins `integration/senselab-r4` @`bfdcfcdc` (r3 @`d8fdeaa5` plus nipype/pydra#1121, `Verdict.REPLACE`; before r3: `integration/senselab` @`79227e32`); worktree `${SOFTWARE_ROOT}/nipype/pydra-ext`. The original proposal branch `enh/execution-extensions` → draft nipype/pydra#891 is superseded by the integration branches. |
 
 ## Where the records are (this directory)
 

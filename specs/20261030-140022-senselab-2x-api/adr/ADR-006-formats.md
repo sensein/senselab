@@ -756,7 +756,7 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
 - `TaskSpec` gains `absent` (input port to `accept`, `drop` or `fill`; `propagate` is the default and is not listed),
   so every `TaskSpec` digest changes. No key or stored record reads a `TaskSpec` digest.
 - An entry whose outputs hold an environment absence is never served: its recorded context notes the classes and the
-  reuse hook refuses it (`REPLACE` once the pinned pydra has it).
+  reuse hook answers `REPLACE`, so the job recomputes and commits over the entry.
 
 ## Amendment 2026-11-28: the graph document `graph@2.0` (Phase 4 Task 3)
 
