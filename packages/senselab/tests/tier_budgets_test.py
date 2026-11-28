@@ -21,6 +21,7 @@ def test_every_tier_has_a_positive_budget_and_a_derivation(budgets_file: Path, t
 def test_a_test_carries_its_tiers_budget_as_its_timeout(
     request: pytest.FixtureRequest, tier_budget_s: dict[str, float]
 ) -> None:
-    """The collection hook marks a test with the budget of its tier, which this test is of `logic`."""
+    """The collection hook marks this `logic` test with its tier's budget, or with the command line's `--timeout`."""
+    given = request.config.getoption("timeout", None)
     marker = request.node.get_closest_marker("timeout")
-    assert marker is not None and marker.args == (tier_budget_s["logic"],)
+    assert marker is not None and marker.args == (tier_budget_s["logic"] if given is None else given,)
