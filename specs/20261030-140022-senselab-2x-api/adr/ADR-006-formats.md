@@ -787,8 +787,9 @@ This amendment replaces the 2026-11-04 amendment "the graph document".
   - no field at its declared default, at any level, except a node's `kind`;
   - nodes sorted by id at every level, edges by source, target, kind and position, and a route's cases in their order.
 
-  A minor that adds a defaulted field therefore changes no digest. A graph holding a later minor at any level has no
-  digest under a `graph@2.0` reader. `logical-plan@1` keeps its tag: the graph enters as its `graph@2` digest, so
-  every plan hash changes with the tag.
+  A minor that adds a defaulted field therefore changes no digest. A field's declared default never changes within a
+  major: changing a default is a major change. A graph holding a later minor at any level has no digest under a
+  `graph@2.0` reader. `logical-plan@1` keeps its tag: the graph enters as its `graph@2` digest, so every plan hash
+  changes with the tag.
 - **`TaskSpec` gains `like`**: an output port mapped to the input port whose concrete type it takes. Every `TaskSpec`
   digest changes, but no key or stored record reads one. A task port may be `bool`.
