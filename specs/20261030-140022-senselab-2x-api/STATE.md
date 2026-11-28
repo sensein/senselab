@@ -8,11 +8,11 @@ task or decision changes state. Newest log entries go first.
 | What | Where |
 |---|---|
 | Integration branch | `2.x`. All 2.x work merges here, never into `alpha` (owner item 30). It carries the 2.x workflows (`2x-tests.yaml`, `2x-docs-preview.yaml`). |
-| Spec (current) | `2x/phase-3-spec` → `2.x` (P-27, ruling P3-5). Every spec change is made here: ADRs, principles, design, plans, registers, rulings, reviews and this file. Phase 1 used `senselab-2x-api` (PR #617). |
-| Code (current) | `2x/phase-3`, cut from the head of `2x/phase-2` → `2.x` (P-27, ruling P3-5). Code and tests only. Phase 1 used `2x/phase-1` (PR #619). |
+| Spec (current) | `2x/phase-4-spec` → `2.x` (P-27), draft PR #663 (the Phase 4 plan). Every spec change is made here: ADRs, principles, design, plans, registers, rulings, reviews and this file. Phase 3 used `2x/phase-3-spec`; Phase 1 used `senselab-2x-api` (PR #617). |
+| Code (current) | `2x/phase-4`, cut from `2.x` once the pydra repin (#662) merges (Phase 4 Task 0) → `2.x`. Code and tests only. Phase 3 used `2x/phase-3`; Phase 1 used `2x/phase-1` (PR #619). `2x/alpha-stack-ref` holds the provisional 1.x triage reference `T` and is never merged (Phase 4 Task 1). |
 | 2.x workflows | merged: #620 (on `alpha`, 1.x and 2.x workflows separated) and #621 (on `2.x`). Previews are at `sensein.group/senselab/2x/pr-<N>/`. |
 | 1.x | developed on `alpha`; freeze branch `freeze-1x-2026-10-30` → `19834fdd` (= `1.4.0-alpha.11`). |
-| pydra proposal | branch `enh/execution-extensions` → draft PR nipype/pydra#891; worktree `${SOFTWARE_ROOT}/nipype/pydra-ext`. |
+| pydra | senselab pins `integration/senselab-r3` @`d8fdeaa5` once #662 merges (before: `integration/senselab` @`79227e32`); worktree `${SOFTWARE_ROOT}/nipype/pydra-ext`. The original proposal branch `enh/execution-extensions` → draft nipype/pydra#891 is superseded by the integration branches. |
 
 ## Where the records are (this directory)
 
@@ -135,10 +135,12 @@ match what was built), plus **fix round 1** (`b76681a9`): a holder is identified
 
 ## Log
 
-- **2026-11-28 (Phase 4 plan drafted):** `plans/phase-4.md` on `2x/phase-4-spec`: 42 tasks (Task 0 lands the pydra
-  repin #662, Task 0b batched calls and `workers_per_device`; Task 1b the task consolidation inventory; pipelines,
-  dataset profiles, the merged loader, `sl.signal`, the ports and their merges). Owner decisions listed at its end;
-  open 1.x work recorded in `migration-ledger.md`.
+- **2026-11-28 (Phase 4 plan drafted, revised after the architect pre-flight):** `plans/phase-4.md` on
+  `2x/phase-4-spec` (draft #663): 55 tasks counting lettered ones. Task 0 lands the pydra repin #662 (r3 @`d8fdeaa5`),
+  Task 0b batched calls, `workers_per_device` and the batch-invariance contract; Task 1b the consolidation inventory,
+  the audio_analysis and triage classification and the namespace renames; Task 4b element identity from registered
+  kernel hashes (R-208, ADR-002 amendment). Owner decisions 1-13 of 2026-11-28 are recorded in the plan; the triage
+  stack is ported from a pinned top `T` with no wait. Open 1.x work recorded in `migration-ledger.md`.
 - **2026-11-23 (route-B S3):** repinned to pydra `integration/senselab` @`79227e32` (W3/W5b, W10, T4, T1/T2, I9, Windows lease and drain, P9/P7). No key changed; every profile passes `LocalSubstrate`'s new stop bound. W10's batched calls are not declared: no N exists to give pydra's per-class `batch` (R-327). R-319 stays open.
 - **2026-11-22 (route-B S2):** repinned to pydra `integration/senselab` @`f191eb6c` (RFC 0004 identity group;
   `pydra-identity@2` is pydra's default; R10a/R10b, X6/X6b, P-lease, R11). senselab supplies every pydra checksum, so no

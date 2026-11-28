@@ -102,9 +102,9 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 
 | PR | Area | Handling |
 |---|---|---|
-| #607-#642 (stack) | `audio/workflows/triage/`, `scripts/` | measurement tasks, pipelines and the profile shape ported (Phase 4 Tasks 24-28); decision layer stays on 1.x; B2AI modules leave senselab (#639) |
+| the stack on #607 (#607, #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642) | `audio/workflows/triage/`, `scripts/` | ported from the stack top at a pinned SHA `T` (provisional mark, branch `2x/alpha-stack-ref`), no wait; reconciled when it merges (Phase 4 Task 1). Profile shape, triage members of merges, measurement tasks and pipeline ported; decision layer stays on 1.x; B2AI modules leave senselab (#639) |
 | #660 | `audio/tasks/preprocessing/`, `utils/` | already carried by `signal.resample` |
-| #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` (Phase 4 Task 14) |
+| #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head (Phase 4 Task 14); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
 | #646, #636, #625 | `video/tasks/` | left on 1.x; Phase 5 |
 | #645 | `utils/evaluation/`, `utils/data_structures/events*` | left on 1.x; events superseded by kernel `Events`/`Intervals` |
