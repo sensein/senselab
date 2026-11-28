@@ -2,6 +2,7 @@
 
 import dataclasses
 import inspect
+import re
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -35,7 +36,15 @@ from senselab_core.runtime.keys import MissingProfileSlice
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, license_record
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import BackendParamsMismatch
-from senselab_core.runtime.planner import CALL_NODE, InvalidGraph, NotRunYet, RecordBinding, plan, resolve
+from senselab_core.runtime.planner import (
+    CALL_NODE,
+    InvalidGraph,
+    NotRunYet,
+    RecordBinding,
+    check_runnable,
+    plan,
+    resolve,
+)
 from senselab_core.runtime.profiles import ExecutionProfile, NoDevice
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 from senselab_core.testing.calibration_samples import UNIT, observation
@@ -591,6 +600,62 @@ def test_a_map_over_a_node_output_is_refused_at_plan_time() -> None:
     with pytest.raises(NotRunYet, match="a map over s.items") as raised:
         resolve(graph, _records("x"), config=RunConfig(), bind={"text": "text"}, inputs={"seed": 1})
     assert raised.value.node == "n"
+
+
+def _score(node_id: str, **fields: Any) -> dict[str, Any]:  # noqa: ANN401 - node fields as JSON
+    return {"id": node_id, "task": SCORE.name, "task_version": "1", **fields}
+
+
+_SCORED = {"source": "input.text", "target": "n.text", "kind": "map"}
+_INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source": "input.text", "target": "m.text"}]}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("document", "construct"),
+    [
+        ({"input_absent": {"text": "drop"}, "nodes": [_score("n")], "edges": [_SCORED]}, "input_absent"),
+        ({"nodes": [{"id": "n", "kind": "pipeline", "graph": _INNER}], "edges": [_SCORED]}, "a pipeline node"),
+        (
+            {"nodes": [{"id": "n", "kind": "route", "cases": [{"id": "c", "when": "input.text", "graph": _INNER}]}]},
+            "a route node",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "n", "kind": "loop", "body": _INNER, "until": "u", "carry": {"text": "text"}},
+                ],
+                "edges": [_SCORED],
+            },
+            "a loop node",
+        ),
+        ({"nodes": [_score("n", over="session")], "edges": [_SCORED]}, "over='session'"),
+        (
+            {
+                "nodes": [_score("n"), {"id": "j", "task": PAIR.name, "task_version": "1"}],
+                "edges": [_SCORED, {"source": "n.value", "target": "j.a", "kind": "collect", "position": 0}],
+            },
+            "a collect edge",
+        ),
+    ],
+)
+def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], construct: str) -> None:
+    """`check_runnable` refuses input_absent, pipeline, route and loop nodes, `over` and `collect`, naming each."""
+    graph = Graph.model_validate({"inputs": {"text": "list[json]"}, **document})
+    with pytest.raises(NotRunYet, match=re.escape(construct)):
+        check_runnable(graph)
+
+
+@pytest.mark.logic
+def test_an_unknown_grouping_key_is_refused_at_plan_time() -> None:
+    """Over a dataset, a node grouping by a key the records do not carry is an `unknown_grouping_key` issue."""
+    graph = Graph.model_validate(
+        {"inputs": {"text": "list[json]"}, "nodes": [_score("n", over="session")], "edges": [_SCORED]}
+    )
+    records = from_records({"id": f"r{i}", "entities": {"sub": "01"}, "inputs": {"text": "t"}} for i in range(2))
+    with pytest.raises(InvalidGraph) as raised:
+        resolve(graph, records, config=RunConfig(), bind={"text": "text"})
+    assert ("unknown_grouping_key", "n") in [(i.code, i.node) for i in raised.value.issues]
 
 
 _GB = 10**9

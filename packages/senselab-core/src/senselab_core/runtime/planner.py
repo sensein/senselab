@@ -680,7 +680,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     run submits workers, never here.
 
     Raises:
-        InvalidGraph, UnmappedOutput, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as `resolve`.
+        InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as `resolve`.
         PlacementAnswerRefused: `placement` names no class of the profile or holds a refused value.
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.

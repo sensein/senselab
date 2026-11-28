@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "x-senselab-format": "graph@2.0",
-    "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode.",
+    "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
     "properties": {
         "format": {
             "type": "string",
@@ -193,7 +193,7 @@
     ],
     "$defs": {
         "Graph": {
-            "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode.",
+            "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
             "properties": {
                 "format": {
                     "type": "string",
@@ -381,7 +381,7 @@
             "type": "object"
         },
         "LoopNode": {
-            "description": "`body` runs in rounds until its `bool` output `until` is true or pydra stops it.\n\n`carry` maps a body input to the body output of the previous round that feeds it; round one takes the node's\ninputs. `max_rounds` is a safety stop. The outputs are the last round's body outputs and `LOOP_OUTPUTS`.",
+            "description": "`body` runs in rounds until its `bool` output `until` is true or pydra stops it.\n\n`carry` maps each carried body input to the body output of the previous round that feeds it, at least one pair;\nround one takes the node's inputs. `max_rounds` is a safety stop. The outputs are the last round's body outputs\nand `LOOP_OUTPUTS`.",
             "properties": {
                 "id": {
                     "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
@@ -442,7 +442,8 @@
                 "id",
                 "kind",
                 "body",
-                "until"
+                "until",
+                "carry"
             ],
             "title": "LoopNode",
             "type": "object"
@@ -486,8 +487,13 @@
             "type": "object"
         },
         "RouteCase": {
-            "description": "One case of a route: the graph that runs when the `bool` output `when` is true.",
+            "description": "One case of a route, `id` naming it in paths: the graph that runs when the `bool` output `when` is true.",
             "properties": {
+                "id": {
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "title": "Id",
+                    "type": "string"
+                },
                 "when": {
                     "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
                     "title": "When",
@@ -498,6 +504,7 @@
                 }
             },
             "required": [
+                "id",
                 "when",
                 "graph"
             ],
@@ -505,7 +512,7 @@
             "type": "object"
         },
         "RouteNode": {
-            "description": "The first case whose `when` is true runs, else `otherwise`; with no `otherwise`, the outputs are absent.\n\nEvery case and `otherwise` declare the same outputs; the node's inputs are those any of them declares. Node ids\nare distinct across the branches, so a nested node's path `<route>/<inner>` names one node.",
+            "description": "The first case whose `when` is true runs, else `otherwise`; with no `otherwise`, the outputs are absent.\n\nCase ids are distinct. Every case and `otherwise` declare the same outputs; the node's inputs are those any of\nthem declares, each with one type and one absence mode.",
             "properties": {
                 "id": {
                     "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",

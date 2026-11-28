@@ -30,7 +30,7 @@ def register_graph_samples(register: Register) -> None:
     )
     inner = Graph(inputs={"a": "Audio"}, nodes=nodes[:1], edges=(Edge(source="input.a", target="e.audio"),))
     other = Graph(inputs={"a": "Audio"}, outputs={"o": "input.a"})
-    cases = (RouteCase(when="v.ok", graph=inner), RouteCase(when="w.ok", graph=other))
+    cases = (RouteCase(id="speech", when="v.ok", graph=inner), RouteCase(id="quiet", when="w.ok", graph=other))
     register(
         _NodeFields, lambda: [_NodeFields(id="a"), _NodeFields(id="b", over="session")], invalid_updates=[{"id": "a.b"}]
     )
@@ -43,23 +43,23 @@ def register_graph_samples(register: Register) -> None:
         ],
         invalid_updates=[{"kind": "task"}],
     )
-    register(RouteCase, lambda: cases, invalid_updates=[{"when": "v"}])
+    register(RouteCase, lambda: cases, invalid_updates=[{"when": "v"}, {"id": "otherwise"}])
     register(
         RouteNode,
         lambda: [
             RouteNode(id="r", kind="route", cases=cases),
             RouteNode(id="r", kind="route", cases=cases[1:], otherwise=inner),
         ],
-        invalid_updates=[{"cases": ()}],
+        invalid_updates=[{"cases": ()}, {"cases": (cases[0], cases[0])}],
     )
     body = Graph(inputs={"a": "Audio"}, outputs={"done": "input.a", "a": "input.a"})
     register(
         LoopNode,
         lambda: [
             LoopNode(id="l", kind="loop", body=body, until="done", carry={"a": "a"}, max_rounds=4),
-            LoopNode(id="l", kind="loop", body=body, until="a"),
+            LoopNode(id="l", kind="loop", body=body, until="a", carry={"a": "done"}),
         ],
-        invalid_updates=[{"max_rounds": 0}, {"body": Graph(outputs={"rounds": "input.a"})}],
+        invalid_updates=[{"max_rounds": 0}, {"carry": {}}, {"body": Graph(outputs={"rounds": "input.a"})}],
     )
     register(Edge, lambda: edges, invalid_updates=[{"kind": "route"}, {"source": "a"}, {"position": -1}])
     register(

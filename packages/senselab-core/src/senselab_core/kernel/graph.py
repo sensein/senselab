@@ -2,7 +2,7 @@
 
 Task, pipeline, route and loop nodes are joined by plain, `map`, `gather` and `collect` edges. A graph is data:
 it is read from JSON with `read_graph`, checked against a registry with `validate` (and against a dataset's entities
-with `grouping_issues`), ordered with `order`, its per-element nodes named by `mapped_nodes`, its nested fan-outs by
+with `grouping_issues`), ordered with `order`, its per-element nodes named by `mapped_nodes`, its fan-out issues by
 `fan_out_issues`, its nodes at every level by `walk`, and identified by `graph_digest`. `graph_schema` is its
 published JSON Schema.
 """
@@ -12,12 +12,12 @@ import json
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Annotated, Any, ClassVar, Literal, Union
+from typing import Annotated, Any, ClassVar, Literal, Union, get_args
 
 from pydantic import AfterValidator, Discriminator, Field, PlainSerializer, StringConstraints, Tag, model_validator
 from senselab_worker.digest import identity_digest
 
-from senselab_core.kernel._base import Frozen, FrozenJsonSchema, FrozenMapping, NonEmptyStr, thawed
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.declare import PORT_PROTOCOLS, SCHEMA_DIALECT, Registry, TaskSpec, UnknownTask, kernel_types
 from senselab_core.kernel.formats import (
@@ -38,15 +38,18 @@ INPUT = "input"
 """The node part of a reference to a graph input, `input.<name>`; no node takes this id."""
 
 PATH_SEPARATOR = "/"
-"""Joins a nested node's id to its enclosing node's: `<outer>/<inner>`."""
+"""Joins a nested node's id to its enclosing node's: `<pipeline or loop>/<inner>`, `<route>/<case>/<inner>`."""
+
+OTHERWISE = "otherwise"
+"""The path segment of a route's `otherwise` branch; no case takes this id."""
 
 _NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 _LIST = re.compile(rf"^list\[({_NAME})\]$")
 
 NodeId = Annotated[str, StringConstraints(pattern=rf"^{_NAME}$")]
-"""A node's id: letters, digits and underscores, not starting with a digit."""
+"""A node's or route case's id: letters, digits and underscores, not starting with a digit."""
 NodePath = Annotated[str, StringConstraints(pattern=rf"^{_NAME}(/{_NAME})*$")]
-"""A node's id prefixed by the ids of the nodes it is nested in, `<outer>/<inner>`."""
+"""A node's id prefixed by the ids of the nodes (and route cases) it is nested in."""
 PortName = Annotated[str, StringConstraints(pattern=rf"^{_NAME}$")]
 """A graph input's or output's name, of the same form as a node id."""
 PortRef = Annotated[str, StringConstraints(pattern=rf"^{_NAME}\.{_NAME}$")]
@@ -57,12 +60,15 @@ PortType = Annotated[str, StringConstraints(pattern=rf"^({_NAME}|list\[{_NAME}\]
 LoopStop = Literal["until", "max-rounds", "cycle", "absent"]
 """Why a loop stopped, as pydra reports it: `until` true, `max_rounds` reached, a repeated round or `until` absent."""
 LOOP_OUTPUTS: Mapping[str, str] = FrozenMapping({"rounds": "int", "converged": "bool", "stopped": "LoopStop"})
-"""The outputs a loop node adds to its body's, with their port types."""
+"""The outputs a loop node adds to its body's, with their port types; `converged` is `Absent` when `stopped` is
+`absent`."""
 SCALAR_TYPES = frozenset({"bool", "int", "LoopStop"})
 """The port types that are not kernel value types: a `bool` task output and a loop's own outputs."""
 
 _RECORD_AXIS = INPUT
-"""The split of a graph's `map`ped inputs: they zip into one, the records at the top level."""
+"""The split of the root graph's `map`ped inputs: the records, which they zip into."""
+_GROUP = "over:"
+"""The prefix of the split an `over` node runs in: one per group of its key."""
 
 
 def _empty() -> Any:  # noqa: ANN401 - a pydantic field default
@@ -70,6 +76,7 @@ def _empty() -> Any:  # noqa: ANN401 - a pydantic field default
 
 
 EdgeKind = Literal["plain", "map", "gather", "collect"]
+NodeKind = Literal["task", "pipeline", "route", "loop"]
 IssueCode = Literal[
     "unknown_task",
     "version_mismatch",
@@ -78,9 +85,14 @@ IssueCode = Literal[
     "unmapped_list",
     "gather_without_map",
     "nested_fan_out",
+    "gather_into_split",
+    "over_fed_per_element",
+    "group_mismatch",
+    "split_nested_output",
     "cycle",
     "unbound_input",
     "route_outputs_differ",
+    "route_inputs_differ",
     "until_not_bool",
     "carry_unknown_port",
     "unknown_grouping_key",
@@ -97,11 +109,26 @@ class GraphFormatRetired(ValueError):
     """A graph document of a retired format; `found` is its tag."""
 
     def __init__(self, found: str) -> None:
-        """Name the retired tag and the migration."""
-        super().__init__(
-            f"{found} is retired; set format to {GRAPH_FORMAT}, under which every graph@1.0 field reads unchanged"
-        )
+        """Name the retired tag and its replacement."""
+        super().__init__(f"{found} is retired; write {GRAPH_FORMAT}")
         self.found = found
+
+
+class UnknownGraphKind(ValueError):
+    """A node or edge `kind` this reader does not know, which a later minor may add; `kind` and `found` name it."""
+
+    def __init__(self, what: str, kind: str, found: str) -> None:
+        """Name the kind and the document's format."""
+        super().__init__(f"{found} names {what} kind {kind!r}, which a {GRAPH_FORMAT} reader does not know")
+        self.kind = kind
+        self.found = found
+
+
+def _no_over(graph: "Graph", where: str) -> None:
+    """Refuse `over` on a node of a nested graph, which has no dataset records to group."""
+    grouped = sorted(n.id for n in graph.nodes if n.over is not None)
+    if grouped:
+        raise ValueError(f"{where}: nodes {grouped} of a nested graph group with over; only the root graph groups")
 
 
 class _NodeFields(Frozen):
@@ -128,19 +155,32 @@ class PipelineNode(_NodeFields):
     kind: Literal["pipeline"]
     graph: "Graph"
 
+    @model_validator(mode="after")
+    def _check_nested(self) -> "PipelineNode":
+        _no_over(self.graph, f"pipeline {self.id!r}")
+        return self
+
 
 class RouteCase(Frozen):
-    """One case of a route: the graph that runs when the `bool` output `when` is true."""
+    """One case of a route, `id` naming it in paths: the graph that runs when the `bool` output `when` is true."""
 
+    id: NodeId
     when: PortRef
     graph: "Graph"
+
+    @model_validator(mode="after")
+    def _check_nested(self) -> "RouteCase":
+        if self.id == OTHERWISE:
+            raise ValueError(f"no route case may be named {OTHERWISE!r}")
+        _no_over(self.graph, f"route case {self.id!r}")
+        return self
 
 
 class RouteNode(_NodeFields):
     """The first case whose `when` is true runs, else `otherwise`; with no `otherwise`, the outputs are absent.
 
-    Every case and `otherwise` declare the same outputs; the node's inputs are those any of them declares. Node ids
-    are distinct across the branches, so a nested node's path `<route>/<inner>` names one node.
+    Case ids are distinct. Every case and `otherwise` declare the same outputs; the node's inputs are those any of
+    them declares, each with one type and one absence mode.
     """
 
     kind: Literal["route"]
@@ -148,31 +188,37 @@ class RouteNode(_NodeFields):
     otherwise: "Graph | None" = None
 
     @model_validator(mode="after")
-    def _check_ids(self) -> "RouteNode":
-        repeated = _repeated([n.id for g in branches(self) for n in g.nodes])
+    def _check_cases(self) -> "RouteNode":
+        repeated = _repeated([c.id for c in self.cases])
         if repeated:
-            raise ValueError(f"route {self.id!r}: node ids {repeated} are repeated across the route's branches")
+            raise ValueError(f"route {self.id!r}: case ids {repeated} are repeated")
+        if self.otherwise is not None:
+            _no_over(self.otherwise, f"route {self.id!r} otherwise")
         return self
 
 
 class LoopNode(_NodeFields):
     """`body` runs in rounds until its `bool` output `until` is true or pydra stops it.
 
-    `carry` maps a body input to the body output of the previous round that feeds it; round one takes the node's
-    inputs. `max_rounds` is a safety stop. The outputs are the last round's body outputs and `LOOP_OUTPUTS`.
+    `carry` maps each carried body input to the body output of the previous round that feeds it, at least one pair;
+    round one takes the node's inputs. `max_rounds` is a safety stop. The outputs are the last round's body outputs
+    and `LOOP_OUTPUTS`.
     """
 
     kind: Literal["loop"]
     body: "Graph"
     until: PortName
-    carry: Annotated[Mapping[PortName, PortName], AfterValidator(FrozenMapping), PlainSerializer(dict)] = _empty()
+    carry: Annotated[Mapping[PortName, PortName], AfterValidator(FrozenMapping), PlainSerializer(dict)]
     max_rounds: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
-    def _check_outputs(self) -> "LoopNode":
+    def _check_body(self) -> "LoopNode":
+        if not self.carry:
+            raise ValueError(f"loop {self.id!r}: carry names no port; a loop carries at least one")
         reserved = sorted(set(self.body.outputs) & set(LOOP_OUTPUTS))
         if reserved:
             raise ValueError(f"loop {self.id!r}: body outputs {reserved} are the loop's own outputs")
+        _no_over(self.body, f"loop {self.id!r}")
         return self
 
 
@@ -216,7 +262,11 @@ class Edge(Frozen):
 
 
 def _repeated(ids: list[str]) -> list[str]:
-    return sorted({i for i in ids if ids.count(i) > 1})
+    seen: set[str] = set()
+    repeated: set[str] = set()
+    for i in ids:
+        (repeated if i in seen else seen).add(i)
+    return sorted(repeated)
 
 
 def _check_bindings(edges: tuple[Edge, ...]) -> None:
@@ -237,7 +287,8 @@ class Graph(Formatted):
     """A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.
 
     Node ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or
-    by `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode.
+    by `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
+    `accept`, or `drop` for a `list[T]` input.
     """
 
     format: FormatTag = GRAPH_FORMAT
@@ -267,6 +318,8 @@ class Graph(Formatted):
                 raise ValueError(
                     f"input_absent {name!r} is {mode}: every input propagates unless given, and a graph has no fill"
                 )
+            if mode == "drop" and not _LIST.match(self.inputs[name]):
+                raise ValueError(f"input_absent {name!r} is drop, which needs a list input, not {self.inputs[name]}")
         return self
 
 
@@ -274,15 +327,25 @@ for _model in (PipelineNode, RouteCase, RouteNode, LoopNode):
     _model.model_rebuild()
 
 
+def nested(node: Node) -> tuple[tuple[str, Graph], ...]:
+    """Return the graphs nested in `node`, each with the path segment between the node and its inner nodes.
+
+    A pipeline's graph and a loop's body have none (`""`); a route's cases have `<case id>/` and `otherwise` has
+    `otherwise/`.
+    """
+    if isinstance(node, PipelineNode):
+        return (("", node.graph),)
+    if isinstance(node, LoopNode):
+        return (("", node.body),)
+    if isinstance(node, RouteNode):
+        cases = tuple((c.id + PATH_SEPARATOR, c.graph) for c in node.cases)
+        return cases + (() if node.otherwise is None else ((OTHERWISE + PATH_SEPARATOR, node.otherwise),))
+    return ()
+
+
 def branches(node: Node) -> tuple[Graph, ...]:
     """Return the graphs nested in `node`: a pipeline's graph, a route's cases then `otherwise`, a loop's body."""
-    if isinstance(node, PipelineNode):
-        return (node.graph,)
-    if isinstance(node, RouteNode):
-        return (*(c.graph for c in node.cases), *(() if node.otherwise is None else (node.otherwise,)))
-    if isinstance(node, LoopNode):
-        return (node.body,)
-    return ()
+    return tuple(g for _, g in nested(node))
 
 
 def walk(graph: Graph, prefix: str = "") -> Iterator[tuple[str, Node]]:
@@ -290,8 +353,8 @@ def walk(graph: Graph, prefix: str = "") -> Iterator[tuple[str, Node]]:
     for node in graph.nodes:
         path = prefix + node.id
         yield path, node
-        for inner in branches(node):
-            yield from walk(inner, path + PATH_SEPARATOR)
+        for segment, inner in nested(node):
+            yield from walk(inner, path + PATH_SEPARATOR + segment)
 
 
 def _graphs(graph: Graph) -> Iterator[Graph]:
@@ -337,17 +400,37 @@ def collected(graph: Graph, port: str) -> tuple[str, ...]:
     return tuple(e.source for e in edges)
 
 
+def _check_kinds(document: Mapping[str, Any], found: str) -> None:
+    """Refuse a node or edge kind this reader does not know, at every level of a graph's JSON mapping."""
+    for edge in document.get("edges") or ():
+        if isinstance(edge, Mapping) and edge.get("kind", "plain") not in get_args(EdgeKind):
+            raise UnknownGraphKind("an edge", str(edge.get("kind")), found)
+    for node in document.get("nodes") or ():
+        if not isinstance(node, Mapping):
+            continue
+        if node.get("kind", "task") not in get_args(NodeKind):
+            raise UnknownGraphKind("a node", str(node.get("kind")), found)
+        inner = [node.get("graph"), node.get("body"), node.get("otherwise")]
+        inner += [c.get("graph") for c in node.get("cases") or () if isinstance(c, Mapping)]
+        for graph in inner:
+            if isinstance(graph, Mapping):
+                _check_kinds(graph, found)
+
+
 def read_graph(document: str | Mapping[str, Any]) -> Graph:
     """Return the graph in `document`, its JSON text or JSON mapping.
 
     Raises:
         GraphFormatRetired: it declares a retired format.
+        UnknownGraphKind: it names a node or edge kind this reader does not know.
         pydantic.ValidationError: it is not a `graph@2` document.
     """
     data = json.loads(document) if isinstance(document, str) else document
     found = data.get("format") if isinstance(data, Mapping) else None
     if check(GRAPH_FORMAT, found, RETIRED_GRAPH_FORMATS) is FormatVerdict.RETIRED:
         raise GraphFormatRetired(str(found))
+    if isinstance(data, Mapping):
+        _check_kinds(data, str(found or GRAPH_FORMAT))
     return Graph.model_validate(data)
 
 
@@ -450,22 +533,29 @@ _Part = tuple[tuple[str, ...], str | None, str]
 """A contribution to a node's splits: the splits, the port it arrives on (None for a gate), and where it comes from."""
 
 
+def _group(axes: tuple[str, ...]) -> str | None:
+    """The grouping key of the splits of an `over` node's output, None for any other splits."""
+    return axes[0][len(_GROUP) :] if len(axes) == 1 and axes[0].startswith(_GROUP) else None
+
+
 @dataclass
 class _Splits:
     """Each node's splits, outermost first (`axes`), what each edge contributes to its target's, and the fan-out issues.
 
-    A `map` from a graph input splits over the records (`_RECORD_AXIS`); a `map` from a node output adds a split over
-    that output to the source's; `plain` and `collect` carry the source's splits; `gather` drops the source's last.
-    A node's splits are its longest contribution, of which every other is a prefix; an `over` node splits over its
-    groups, its record-split inputs gathered per group.
+    A `map` from a root graph input splits over the records (`_RECORD_AXIS`); in a nested graph it splits over that
+    input; a `map` from a node output adds a split over that output to the source's; `plain` and `collect` carry the
+    source's splits; `gather` drops the source's last. A node's splits are its longest contribution, of which every
+    other is a prefix. An `over` node splits over its groups, its record-split inputs gathered per group; a group's
+    output reaches each record of the group, so it adds nothing to a record-split node's splits.
     """
 
+    root: bool
     axes: dict[str, tuple[str, ...]] = field(default_factory=dict)
     contributed: dict[int, tuple[str, ...]] = field(default_factory=dict)
     issues: list[GraphIssue] = field(default_factory=list)
 
-    def nested(self, node: str, port: str | None, message: str) -> None:
-        self.issues.append(GraphIssue(code="nested_fan_out", node=node, port=port, message=message))
+    def report(self, code: IssueCode, node: str, port: str | None, message: str) -> None:
+        self.issues.append(GraphIssue(code=code, node=node, port=port, message=message))
 
     def of(self, ref: str) -> tuple[str, ...]:
         """The splits of the node `ref` names; none for a graph input."""
@@ -476,7 +566,8 @@ class _Splits:
         """Add what `e` contributes to its target's splits; a gather from an unsplit node contributes nothing."""
         axes, port, where = self.of(e.source), split(e.target)[1], f"{e.source} -> {e.target}"
         if e.kind == "map":
-            part = (_RECORD_AXIS,) if split(e.source)[0] == INPUT else (*axes, e.source)
+            from_input = split(e.source)[0] == INPUT
+            part = ((_RECORD_AXIS,) if self.root else (e.source,)) if from_input else (*axes, e.source)
         elif e.kind == "gather":
             if not axes:
                 return
@@ -487,27 +578,41 @@ class _Splits:
         self.contributed[index] = part
         parts.append((part, port, where))
 
+    def grouped(self, node: Node, parts: list[_Part]) -> None:
+        """Set an `over` node's splits, reporting a contribution that is per element or of another group."""
+        for part, port, where in parts:
+            group = _group(part)
+            if part in ((), (_RECORD_AXIS,)) or group == node.over:
+                continue
+            if group is not None:
+                message = f"{where}: {node.id!r} groups over {node.over!r}, and this runs once per {group!r} group"
+                self.report("group_mismatch", node.id, port, message)
+            else:
+                message = f"{where}: {node.id!r} groups records, and this runs per element"
+                self.report("over_fed_per_element", node.id, port, message)
+        self.axes[node.id] = (_GROUP + str(node.over),)
+
     def node(self, node: Node, parts: list[_Part], gathered: list[_Part]) -> None:
         """Set `node`'s splits from its contributions, reporting those that do not nest."""
         if node.over is not None:
-            for part, port, where in parts:
-                if part not in ((), (_RECORD_AXIS,)):
-                    self.nested(node.id, port, f"{where}: {node.id!r} groups records, and this runs per element")
-            self.axes[node.id] = (f"over:{node.over}",)
+            self.grouped(node, parts)
             return
+        if any(p[:1] == (_RECORD_AXIS,) for p, _, _ in parts):
+            parts = [p for p in parts if _group(p[0]) is None]
         longest = max((p for p, _, _ in parts), key=len, default=())
         for part, port, where in parts:
             if longest[: len(part)] != part:
                 message = f"{where}: {node.id!r} would split over both {list(part)} and {list(longest)}"
-                self.nested(node.id, port, message)
+                self.report("nested_fan_out", node.id, port, message)
         for axes, port, where in gathered:
             if longest[: len(axes)] == axes:
-                self.nested(node.id, port, f"{where}: a gather feeds {node.id!r}, which runs once per element")
+                message = f"{where}: a gather feeds {node.id!r}, which runs once per element of what it gathers"
+                self.report("gather_into_split", node.id, port, message)
         self.axes[node.id] = longest
 
 
-def _splits(graph: Graph) -> _Splits:
-    found = _Splits()
+def _splits(graph: Graph, *, root: bool = True) -> _Splits:
+    found = _Splits(root)
     incoming: dict[str, list[tuple[int, Edge]]] = {n.id: [] for n in graph.nodes}
     for i, e in enumerate(graph.edges):
         incoming.setdefault(split(e.target)[0], []).append((i, e))
@@ -524,16 +629,17 @@ def _splits(graph: Graph) -> _Splits:
 
 
 def mapped_nodes(graph: Graph) -> set[str]:
-    """The nodes that run once per element: those with a split (`_Splits`)."""
+    """The nodes of the root graph `graph` that run once per element or group: those with a split (`_Splits`)."""
     return {n for n, axes in _splits(graph).axes.items() if axes}
 
 
 def fan_out_issues(graph: Graph) -> list[GraphIssue]:
-    """Return the nested fan-outs of `graph`, each reported on the port it feeds.
+    """Return the fan-out issues of the root graph `graph`, each reported on the port it feeds.
 
-    A node split over two splits neither of which nests in the other (two lists that would cross), a `gather` into a
-    node still split over what it gathers, and an `over` node fed per element are `nested_fan_out`. Several `map`
-    edges from graph inputs into one node are valid: the record lists zip per record.
+    `nested_fan_out`: a node split over two splits neither of which nests in the other (two lists that would cross).
+    `gather_into_split`: a `gather` into a node still split over what it gathers. `over_fed_per_element`: an `over`
+    node fed per element. `group_mismatch`: an `over` node fed by a node of another group. Several `map` edges from
+    root graph inputs into one node are valid: the record lists zip per record.
     """
     return _splits(graph).issues
 
@@ -560,7 +666,7 @@ class _Level:
         self.inputs: dict[str, Mapping[str, str]] = {}
         self.outputs: dict[str, dict[str, str]] = {}
         self.specs: dict[str, TaskSpec] = {}
-        self.splits = _splits(graph)
+        self.splits = _splits(graph, root=not prefix)
         self.by_id = {n.id: n for n in graph.nodes}
 
     def issue(self, code: IssueCode, node: str | None, port: str | None, message: str) -> None:
@@ -610,14 +716,15 @@ class _Level:
                 self._declare_task(node)
             elif isinstance(node, PipelineNode):
                 self.inputs[node.id] = node.graph.inputs
-                self.outputs[node.id] = self.nested(node.id, node.graph)
+                self.outputs[node.id] = self.nested(node.id, "", node.graph)
             elif isinstance(node, RouteNode):
                 self._declare_route(node)
             else:
                 self._declare_loop(node)
 
-    def nested(self, node: str, graph: Graph) -> dict[str, str]:
-        return _validate_level(graph, self.registry, f"{self.prefix}{node}{PATH_SEPARATOR}", self.issues)
+    def nested(self, node: str, segment: str, graph: Graph) -> dict[str, str]:
+        prefix = f"{self.prefix}{node}{PATH_SEPARATOR}{segment}"
+        return _validate_level(graph, self.registry, prefix, self.issues)
 
     def _declare_task(self, node: TaskNode) -> None:
         try:
@@ -632,23 +739,25 @@ class _Level:
         self.inputs[node.id], self.outputs[node.id] = spec.inputs, dict(spec.outputs)
 
     def _declare_route(self, node: RouteNode) -> None:
-        graphs = branches(node)
-        found = [self.nested(node.id, g) for g in graphs]
-        names = [f"case {i}" for i in range(len(node.cases))] + ["otherwise"]
-        for name, outputs in zip(names[1:], found[1:], strict=False):
+        branched = nested(node)
+        found = [self.nested(node.id, segment, g) for segment, g in branched]
+        first = branched[0][0].rstrip(PATH_SEPARATOR)
+        for (segment, _), outputs in zip(branched[1:], found[1:], strict=True):
             if outputs != found[0]:
-                message = f"route {node.id!r}: {name} declares outputs {outputs}; case 0 declares {found[0]}"
+                name = segment.rstrip(PATH_SEPARATOR)
+                message = f"route {node.id!r}: {name} declares outputs {outputs}; {first} declares {found[0]}"
                 self.issue("route_outputs_differ", node.id, None, message)
-        inputs: dict[str, str] = {}
-        for g in graphs:
+        inputs: dict[str, tuple[str, str]] = {}
+        for _, g in branched:
             for port, declared in g.inputs.items():
-                if inputs.setdefault(port, declared) != declared:
-                    message = f"route {node.id!r}: input {port!r} is declared {inputs[port]} and {declared}"
-                    self.issue("type_mismatch", node.id, port, message)
-        self.inputs[node.id], self.outputs[node.id] = inputs, found[0]
+                taken = (declared, g.input_absent.get(port, "propagate"))
+                if inputs.setdefault(port, taken) != taken:
+                    message = f"route {node.id!r}: input {port!r} is declared {inputs[port]} and {taken}"
+                    self.issue("route_inputs_differ", node.id, port, message)
+        self.inputs[node.id], self.outputs[node.id] = {p: t for p, (t, _) in inputs.items()}, found[0]
 
     def _declare_loop(self, node: LoopNode) -> None:
-        body = self.nested(node.id, node.body)
+        body = self.nested(node.id, "", node.body)
         if body.get(node.until) != "bool":
             message = f"loop {node.id!r}: until {node.until!r} names no bool output of the body"
             self.issue("until_not_bool", node.id, node.until, message)
@@ -724,7 +833,7 @@ class _Level:
             port_type = self.lookup(ref, "outputs", f"output {name!r} ({ref})")
             node, port = split(ref)
             if self.prefix and self.splits.axes.get(node):
-                self.issue("nested_fan_out", node, port, f"output {name!r} of a nested graph runs per element")
+                self.issue("split_nested_output", node, port, f"output {name!r} of a nested graph runs per element")
             if port_type is not None:
                 found[name] = port_type
         return found
@@ -741,7 +850,7 @@ def _check_input_types(level: _Level) -> None:
     """Report graph inputs of no known port type."""
     registry = level.registry
     declared = {t for s in registry.tasks() for t in (*s.inputs.values(), *s.outputs.values())}
-    known = set(kernel_types()) | SCALAR_TYPES | declared
+    known = set(kernel_types()) | {"bool"} | declared
     for name, port_type in level.graph.inputs.items():
         listed = _LIST.match(port_type)
         if (listed[1] if listed else port_type) not in known:
@@ -794,25 +903,32 @@ def order(graph: Graph) -> tuple[str, ...]:
 
 
 def _canonical_node(node: Node) -> dict[str, Any]:
-    form: dict[str, Any] = node.model_dump(mode="json")
+    form: dict[str, Any] = {**node.model_dump(mode="json", exclude_defaults=True), "kind": node.kind}
     if isinstance(node, PipelineNode):
         form["graph"] = canonical(node.graph)
     elif isinstance(node, RouteNode):
-        form["cases"] = [{"when": c.when, "graph": canonical(c.graph)} for c in node.cases]
-        form["otherwise"] = None if node.otherwise is None else canonical(node.otherwise)
+        form["cases"] = [{"id": c.id, "when": c.when, "graph": canonical(c.graph)} for c in node.cases]
+        if node.otherwise is not None:
+            form["otherwise"] = canonical(node.otherwise)
     elif isinstance(node, LoopNode):
         form["body"] = canonical(node.body)
     return form
 
 
 def canonical(graph: Graph) -> dict[str, Any]:
-    """Return the graph's JSON form without `format` at any level, nodes sorted by id and edges by their fields.
+    """Return the graph's JSON form without `format` and without any field at its default, at every level.
 
-    A route's cases keep their order.
+    Nodes keep `kind` and are sorted by id; edges are sorted by source, target, kind and position; a route's cases
+    keep their order.
     """
-    form: dict[str, Any] = graph.model_dump(mode="json", exclude={"format", "nodes"})
-    form["nodes"] = sorted((_canonical_node(n) for n in graph.nodes), key=lambda n: n["id"])
-    form["edges"] = sorted(form["edges"], key=lambda e: (e["source"], e["target"], e["kind"], e["position"] or 0))
+    form: dict[str, Any] = graph.model_dump(mode="json", exclude={"format", "nodes", "edges"}, exclude_defaults=True)
+    if graph.nodes:
+        form["nodes"] = sorted((_canonical_node(n) for n in graph.nodes), key=lambda n: n["id"])
+    if graph.edges:
+        edges = sorted(
+            graph.edges, key=lambda e: (e.source, e.target, e.kind, -1 if e.position is None else e.position)
+        )
+        form["edges"] = [e.model_dump(mode="json", exclude_defaults=True) for e in edges]
     return form
 
 
@@ -848,7 +964,7 @@ def graph_schema() -> dict[str, Any]:
     A later minor may add fields at any level, so no object of the schema refuses an unknown property. A nested
     graph is the same schema with `format` optional.
     """
-    schema = Graph.model_json_schema(ref_template="#/$defs/{model}", schema_generator=FrozenJsonSchema)
+    schema = Graph.model_json_schema(ref_template="#/$defs/{model}")
     _open_objects(schema)
     defs = schema.pop("$defs")
     nested = defs["Graph"]
