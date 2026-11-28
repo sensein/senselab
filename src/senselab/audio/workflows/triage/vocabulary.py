@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, Callable, Literal, Mapping, Sequence, TypeVar
+from typing import Any, Callable, Collection, Literal, Mapping, Sequence, TypeVar
 
 from senselab.audio.workflows.triage.cohort_fold import (
     COHORT_ANNOTATION_KEYS,
@@ -48,26 +48,17 @@ from senselab.audio.workflows.triage.discard_replaced_task import (
     replaced_task,
 )
 from senselab.audio.workflows.triage.discard_replaced_task import enabled as replaced_task_enabled
-from senselab.audio.workflows.triage.task_extent import COMPLETE as EXTENT_COMPLETE
-
-GRAPH_ORDER = (
-    "ADMIT",
-    "PREPROCESS",
-    "SESSION",
-    "BACKGROUND",
-    "TAXONOMY",
-    "routing",
-    "AIRWAY",
-    "SPEECH",
-    "VOICE",
-    "QUALITY",
-    "COHORT",
-    "REDACT",
-    "REVIEW",
-    "SECOND_OPINION",
-    "VERDICT",
+from senselab.audio.workflows.triage.task_catalogue import (
+    MODEL_SPEAKER_ALLOWED,
+    QUIET_TO_THE_CLASSIFIER,
+    has_trait,
 )
-"""The nodes the runner drives, in the order it drives them. VERDICT folds the fourteen before it.
+from senselab.audio.workflows.triage.task_extent import COMPLETE as EXTENT_COMPLETE
+from senselab.audio.workflows.triage.workflow import STAGE_NAMES
+
+GRAPH_ORDER = STAGE_NAMES
+"""The nodes the runner drives, in the order it drives them: the stage table's (``workflow.STAGES``). VERDICT folds
+the fourteen before it.
 
 SECOND_OPINION reads the final mask plan -- REVIEW's reading folded with the policy and the task's exemptions --
 so it follows REVIEW; ``scripts/extend_second_opinion.py`` drives it over finished stores.
@@ -248,7 +239,10 @@ RELEASE_WITHOUT_REDACTION_GROUNDS = (
 NO_TRANSCRIPT = "SPEECH did not run, so nothing read the recording for content a redaction would remove"
 SPEECH_UNREAD = "SPEECH left no lexical count, so whether the recording carries redactable content is unknown"
 REDACTION_OWED = "the scan found content to redact and REDACT left no verdict over it"
-SCAN_UNRECORDED = "SPEECH read lexical words and recorded no scan either way"
+SCAN_UNRECORDED = (
+    "SPEECH read lexical words and no complete scan stands: none was recorded, or a detector failed or was never "
+    "attempted"
+)
 
 RELEASE_UNKNOWN_GROUNDS = (NO_TRANSCRIPT, SPEECH_UNREAD, REDACTION_OWED, SCAN_UNRECORDED)
 """Why the graph could not tell. One of these stands behind every release the graph could not assess."""
@@ -406,8 +400,8 @@ class TaskEvidence:
             event (``[cough]`` in a cough task); 0 for every other family.
         owner_absent_inputs: The instruments, derivatives or gate readings an owning branch needed to
             look for the task and did not have; empty where every owner could look.
-        required_event: The event kind the declared airway family is decided on (``breath``), from
-            ``data/airway_event_requirements.yaml``; None for every other family.
+        required_event: The event kind the declared airway task is decided on (``breath`` or ``cough``), its
+            kind in the task list; None for every other task.
         events_found_n: How many events of the family's own kind the owning AIRWAY branch detected,
             or None where it reported no count.
         event_kind: The declared airway family's own event kind, or None.
@@ -434,10 +428,10 @@ class TaskEvidence:
         quality: QUALITY's join of the background against the task spans
             (``nodes.quality.measure_join``); empty where QUALITY wrote none.
         contest_events_min: The events AIRWAY's own detector must have found for a measure's
-            no-event discard to be contested instead (``data/discard_contested.yaml``); None where
+            no-event discard to be contested instead (the dataset profile's ``discard_contested.yaml``); None where
             no discard of this family is contested.
         contest_rise_db_min: The breath-train rise a breath family's no-event discard needs to be
-            contested (``data/discard_contested.yaml``, ``breath``); None for any other family.
+            contested (the dataset profile's ``discard_contested.yaml``, ``breath``); None for any other family.
         breath_train_rise_db: The breath train's median burst rise over the floor, or None.
         voice_mode: ``sustained`` or ``glide`` for a declared voice family decided on VOICE's
             phonation reading; None for every other family.
@@ -455,8 +449,8 @@ class TaskEvidence:
             (``task_speech.TaskSpeech``), for the verdict record; empty where none was written.
         task_speech_words_min: The speech words outside a non-lexical task at or over which the recording is
             reviewed (``data/task_speech.yaml`` ``words_min``), or None where no such reading is weighed.
-        item_set: Whether the declared family is an item-set family (``task_content.yaml``
-            ``open_vocabulary_families``), asked about phrases instead of items rather than off-task speech.
+        item_set: Whether the declared task is an item-set task (its task list entry lists categories), asked
+            about phrases instead of items rather than off-task speech.
         narrative: Whether the declared family is an open or narrative lexical family (a free response:
             story retell, free speech, picture description, open response), where an off-task aside is
             an annotation.
@@ -743,7 +737,7 @@ DISCARD_GROUNDS = (
 """Every ground a file discards on, in the order the fold tries them; an operational flag (``rerun``) is
 tried between the third and the fourth, since a missing derivative may be why the task was not found."""
 EVENT_ABSENT_GROUNDS = {"breath": NO_BREATH_CAPTURED, "cough": NO_COUGH_CAPTURED, "phonation": NO_PHONATION_CAPTURED}
-"""The discard ground for each required event kind of ``data/airway_event_requirements.yaml``."""
+"""The discard ground for each event kind a declared task is decided on (its kind in the task list)."""
 TASK_MISMATCH = "task_mismatch"
 """Flag ground: the declared airway task's own events were detected, but not in the pattern it asked for."""
 BREATH_REVIEW_LOW_CONFIDENCE = "breath_review_low_confidence"
@@ -930,7 +924,7 @@ OTHER_SPEAKER_KINDS = ("assistant", "background", "unclear")
 """The questions whose disagreement with the reviewer can flag a recording."""
 
 MODEL_SPEAKER_PERMITTED = "the task's instructions permit a model speaker"
-"""Appended to the speaker gate's flag ground for a family in ``verdict.model_speaker_families``: the
+"""Appended to the speaker gate's flag ground for a task with the ``model_speaker_allowed`` trait: the
 instructions let someone say the sentence first, which explains the other voice without excusing it."""
 
 LLM_REDACTION_RESIDUE = "the redaction reviewer flagged residue on the redacted transcript"
@@ -1382,7 +1376,7 @@ class FoldPolicy:
             condition is never masked and never withholds.
         trim_protected_categories: Upper-cased detector categories under which a marked word
             written as a proper noun is never unmasked by the content-word trim.
-        cohort_conditions: The packaged cohort profile a listed condition is read against
+        recruited_conditions: The recruited-conditions list a listed condition is read against
             (:mod:`senselab.audio.workflows.triage.cohort`), or None where the study declares none,
             in which case every condition is an ``other`` one.
         person_name_review_flags: Whether a masked person's name is a flag ground
@@ -1401,10 +1395,9 @@ class FoldPolicy:
             the comparison unmeasured.
         uncomputed_reading_flags: Whether a conformance gate left undecided because a reading the
             task is judged on was never computed is a flag ground of its own.
-        model_speaker_families: Declared families whose instructions permit someone to say the sentence
-            first; the speaker gate still flags them, and its ground says so.
-        hint_mismatch_exempt_families: Declared families whose branch not finding the declared sound is
-            no flag ground.
+    A task whose instructions let someone say the item first (the task list's ``model_speaker_allowed`` trait)
+    still flags at the speaker gate, and the ground says so; a task too quiet for the sound classifier
+    (``quiet_to_the_classifier``) raises no hint-mismatch flag.
     """
 
     conformance_flags: bool = True
@@ -1416,7 +1409,7 @@ class FoldPolicy:
     llm_reset_redactions: bool = False
     condition_categories: tuple[str, ...] = ("CONDITION",)
     trim_protected_categories: tuple[str, ...] = ()
-    cohort_conditions: str | None = None
+    recruited_conditions: str | None = None
     person_name_review_flags: bool = False
     llm_second_speaker_flags: bool = False
     llm_contradiction_flags: bool = False
@@ -1425,8 +1418,6 @@ class FoldPolicy:
     second_opinion_disagreement_flags: bool = False
     second_opinion_confident_yes: float | None = None
     second_opinion_confident_no: float | None = None
-    hint_mismatch_exempt_families: tuple[str, ...] = ()
-    model_speaker_families: tuple[str, ...] = ()
     conformance_flags_by_family: dict[str, bool] = field(default_factory=dict)
 
     @classmethod
@@ -1456,7 +1447,7 @@ class FoldPolicy:
             trim_protected_categories=tuple(
                 str(category).upper() for category in (config.get(f"{_SECTION}.trim_protected_categories") or ())
             ),
-            cohort_conditions=str(config.get(f"{_SECTION}.cohort_conditions") or "") or None,
+            recruited_conditions=str(config.get(f"{_SECTION}.recruited_conditions") or "") or None,
             llm_second_speaker_flags=bool(config.get(f"{_SECTION}.llm_second_speaker_flags", False)),
             llm_contradiction_flags=bool(config.get(f"{_SECTION}.llm_contradiction_flags", False)),
             llm_instructions_spoken_flags=bool(config.get(f"{_SECTION}.llm_instructions_spoken_flags", False)),
@@ -1464,12 +1455,6 @@ class FoldPolicy:
             second_opinion_disagreement_flags=bool(config.get(f"{_SECTION}.second_opinion_disagreement_flags", False)),
             second_opinion_confident_yes=_optional_float(config.get(f"{_SECTION}.second_opinion_confident_yes")),
             second_opinion_confident_no=_optional_float(config.get(f"{_SECTION}.second_opinion_confident_no")),
-            hint_mismatch_exempt_families=tuple(
-                str(family) for family in (config.get(f"{_SECTION}.hint_mismatch_exempt_families") or ())
-            ),
-            model_speaker_families=tuple(
-                str(family) for family in (config.get(f"{_SECTION}.model_speaker_families") or ())
-            ),
             conformance_flags_by_family={
                 str(family): bool(flags)
                 for family, flags in (config.get(f"{_SECTION}.conformance_flags_by_family") or {}).items()
@@ -3339,6 +3324,7 @@ def fold_file_verdict(
     ran: Mapping[str, RunState],
     hint_claims: Mapping[str, bool] | None,
     route_state: str | None,
+    off_stages: Collection[str] = frozenset(),
     declared_family: str | None = None,
     redaction: RedactionEvidence | None = None,
     llm_redaction: Mapping[str, Any] | None = None,
@@ -3377,6 +3363,8 @@ def fold_file_verdict(
             ``hints`` and flags.
         route_state: What the ruleset made of the whole recording, or None when ``routing`` wrote no
             evaluation.
+        off_stages: The stages the workflow leaves off (``workflow.off_notes``); a branch among them raises no
+            silence, mismatch or hint ground, since routing asked for a stage the dataset does not run.
         declared_family: The task family the recording declares, or None. Every conformance
             ground is read against it, under ``policy.conformance_flags_by_family``.
         redaction: What the store says about whether this recording carried anything redactable —
@@ -3644,7 +3632,7 @@ def fold_file_verdict(
             f"{record.get('reading')} read {record.get('value')} against {record.get('bound')}"
             + (
                 f"; {MODEL_SPEAKER_PERMITTED}"
-                if record.get("gate") == DOMINANT_SPEAKER_GATE and declared_family in rules.model_speaker_families
+                if record.get("gate") == DOMINANT_SPEAKER_GATE and has_trait(declared_family, MODEL_SPEAKER_ALLOWED)
                 else ""
             ),
             f"{PREFIX_GATE}:{record.get('gate')}",
@@ -3813,6 +3801,8 @@ def fold_file_verdict(
     for why, key in cohort_annotations(cohort, corroborated=corroborated):
         annotate(COHORT_NODE, why, key)
     for branch in branches_seen:
+        if branch in off_stages:
+            continue  # the workflow leaves it off: routing's wish for it is no ground
         decision = branch_decisions.get(branch)
         reported = by_branch.get(branch)
         kind = reported.kind if reported is not None else None
@@ -3844,7 +3834,7 @@ def fold_file_verdict(
                 f"{PREFIX_BRANCH_SILENT}:{branch}",
                 kind,
             )
-        if hints.get(branch) == CLAIMED_NOT_FOUND and declared_family not in rules.hint_mismatch_exempt_families:
+        if hints.get(branch) == CLAIMED_NOT_FOUND and not has_trait(declared_family, QUIET_TO_THE_CLASSIFIER):
             flag(
                 branch,
                 f"hint mismatch: {branch} was declared and did not find it",

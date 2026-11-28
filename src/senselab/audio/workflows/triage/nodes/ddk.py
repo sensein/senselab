@@ -1,8 +1,8 @@
 """The syllable-train task: its events, their identity, their rate and regularity, for the ten tasks that ask for one.
 
 An instrument, not a branch: DDK was dissolved into SPEECH, so ``vocabulary.BRANCHES`` is
-``("AIRWAY", "SPEECH", "VOICE")`` and SPEECH's ``align_speech`` serves the ten
-``SYLLABLE_REPETITION`` families through :func:`align_ddk`. The task events are the task layer's
+``("AIRWAY", "SPEECH", "VOICE")`` and SPEECH's ``align_speech`` serves the syllable-repetition
+tasks (the task list's ``syllable_repetition`` kind) through :func:`align_ddk`. The task events are the task layer's
 (:mod:`~senselab.audio.workflows.triage.ddk_task`): syllables and cycles over BACKGROUND's activity
 regions, each scored against the declared phoneme template on the phonetic posteriorgram. The energy
 envelope's modulation peak is read beside them. Every measurement below is a SPEECH measurement.
@@ -28,7 +28,7 @@ from senselab.audio.workflows.triage.ddk_task import (
     ddk_parameters,
     ddk_reading_of,
 )
-from senselab.audio.workflows.triage.live_evidence import declared_task, recording_stem
+from senselab.audio.workflows.triage.live_evidence import declared_task_of
 from senselab.audio.workflows.triage.nodes.branches import (
     BranchParams,
     EnvelopeTrack,
@@ -614,7 +614,7 @@ def ddk_reading(
         required_count=None if required is None else required.value,
         recording_s=duration(stream_extent(store)),
         speech_runs=ddk_speech_runs(store),
-        family=declared_task(recording_stem(store))[1] or None,
+        family=declared_task_of(store)[1] or None,
     )
     return reading, ids
 
@@ -628,7 +628,7 @@ def ddk_speech_runs(store: ProvStore) -> list[tuple[float, float]]:
     Returns:
         ``task_extent.agreed_speech_runs`` over the consensus words, at ``trim.ddk.agreed_run_min``.
     """
-    family = declared_task(recording_stem(store))[1] or None
+    family = declared_task_of(store)[1] or None
     run_min = int(task_extent_parameters()["trim"]["ddk"]["agreed_run_min"])
     return agreed_speech_runs(lexical_words(store), family, run_min)
 
@@ -640,7 +640,7 @@ def align_ddk(
     *,
     reads: DdkReads = DdkReads(),
 ) -> Result:
-    """Evaluate one declared ``SYLLABLE_REPETITION`` task.
+    """Evaluate one declared syllable-repetition task.
 
     Spans proposed: exactly one ``task_extent``, the task events' span (:func:`task_extent_span`), or
     none where no task event stands.

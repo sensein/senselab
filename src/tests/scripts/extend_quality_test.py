@@ -10,9 +10,8 @@ spans with the amplitude measurement beside them — which is the shape the corp
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
-import sys
 from pathlib import Path
 from typing import Any, Callable
 
@@ -20,7 +19,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from senselab.audio.workflows.triage.config import load_triage_config
+from senselab.audio.workflows.triage.config import ACTIVE, load_triage_config
 from senselab.audio.workflows.triage.nodes.admit import admit
 from senselab.audio.workflows.triage.nodes.common import (
     find_branch_report,
@@ -33,13 +32,10 @@ from senselab.audio.workflows.triage.nodes.quality import CLIP_FAMILY, CONTRADIC
 from senselab.audio.workflows.triage.vocabulary import QUALITY, UNDETERMINED, Outcome
 from senselab.utils.prov_store import ProvStore
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_CLI = _REPO_ROOT / "scripts" / "extend_quality.py"
-_spec = importlib.util.spec_from_file_location("extend_quality_under_test", _CLI)
-assert _spec is not None and _spec.loader is not None, f"could not load {_CLI}"  # noqa: S101
-cli = importlib.util.module_from_spec(_spec)
-sys.modules["extend_quality_under_test"] = cli
-_spec.loader.exec_module(cli)
+pytestmark = pytest.mark.usefixtures("triage_profile")
+"""The drivers' internals these tests call read the fixture profile's data; a driver run is given ``--profile``."""
+
+cli = importlib.import_module("senselab.audio.workflows.triage.drivers.extend_quality")
 
 SR = 16000
 """The fixture's sampling rate, so a sample index and a time are one conversion apart."""
@@ -96,7 +92,7 @@ def _seed_run(
     sf.write(str(run_dir / "streams" / "enhanced.flac"), _samples(clip_level=clip_level, louder=None), SR)
 
     store = ProvStore(run_id=root.name)
-    config = load_triage_config()
+    config = load_triage_config(profile=ACTIVE)
     admitted = admit(store, source, config, run_dir=run_dir)
     assert admitted.audio is not None
     agent = software_agent(store)

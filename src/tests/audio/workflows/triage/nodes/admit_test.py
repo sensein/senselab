@@ -7,7 +7,25 @@ from typing import Callable, cast
 import numpy as np
 import pytest
 
+from senselab.audio.data_structures import AudioHints, ExpectedSpeech
 from senselab.audio.workflows.triage.config import TriageConfig
+from senselab.audio.workflows.triage.hint_record import (
+    HINT,
+    HINT_DIGEST,
+    HINT_FIELD_DIGESTS,
+    NO_HINT,
+    changed_fields,
+    hint_digest,
+    recorded_hint,
+    recorded_hint_digest,
+)
+from senselab.audio.workflows.triage.identity import (
+    DECLARED_FROM,
+    DECLARED_SESSION,
+    DECLARED_TASK_ID,
+    declared_task_id,
+    recorded_identity,
+)
 from senselab.audio.workflows.triage.nodes import admit as admit_module
 from senselab.audio.workflows.triage.nodes.admit import AdmitResult, admit
 from senselab.audio.workflows.triage.nodes.common import resolve_stream
@@ -153,6 +171,77 @@ class TestStoreWrites:
         entity_id, audio = resolve_stream(store, tmp_path, "recording")
         assert entity_id == stream.id
         assert audio.waveform.shape[-1] == 16000
+
+    def test_pass_records_no_identity_off_the_file_name_when_no_hint_declares_one(
+        self, store: ProvStore, config: TriageConfig, tmp_path: Path, wav_writer: Callable[..., Path]
+    ) -> None:
+        """Without a hint nothing is declared, whatever the file is called (plan step 6a)."""
+        path = wav_writer("sub-01_ses-02_task-loudness-1.wav", _sine())
+        admit(store, path, config, run_dir=tmp_path)
+        [stream] = store.entities("stream")
+        assert stream.attributes[DECLARED_TASK_ID] == "unknown"
+        assert stream.attributes[DECLARED_SESSION] is None
+        assert stream.attributes[DECLARED_FROM] == {}
+
+    def test_pass_records_what_the_hint_declares(
+        self, store: ProvStore, config: TriageConfig, tmp_path: Path, wav_writer: Callable[..., Path]
+    ) -> None:
+        """A hint's participant, session and task are recorded, so store-only readers see them."""
+        path = wav_writer("recording-0042.wav", _sine())
+        hint = AudioHints(metadata={"participant_id": "P7", "session_id": "s1", "task_token": "cough-2"})
+        admit(store, path, config, hint, run_dir=tmp_path)
+        identity = recorded_identity(store)
+        assert identity is not None
+        assert (identity.participant, identity.session, identity.task_id) == ("P7", "s1", "cough-2")
+
+    def test_a_name_contradicting_the_hint_is_not_read(
+        self, store: ProvStore, config: TriageConfig, tmp_path: Path, wav_writer: Callable[..., Path]
+    ) -> None:
+        """Decoy (plan step 8): a BIDS-looking name naming another participant, session and task; the hint's win."""
+        from senselab.audio.workflows.triage.task_catalogue import recorded_task
+        from tests.audio.workflows.triage.conftest import hint_for
+
+        path = wav_writer("sub-x9_ses-y9_task-voluntary-cough-3.wav", _sine())
+        admit(store, path, config, hint_for("p07", "s2", "rainbow-passage"), run_dir=tmp_path)
+        identity = recorded_identity(store)
+        assert identity is not None
+        assert (identity.participant, identity.session, identity.task_id) == ("p07", "s2", "rainbow-passage")
+        task = recorded_task(store)
+        assert task is not None and task.name == "rainbow-passage"
+
+    def test_pass_records_the_hint_and_its_field_digests(
+        self, store: ProvStore, config: TriageConfig, tmp_path: Path, wav_writer: Callable[..., Path]
+    ) -> None:
+        """The hint itself is kept, so a later pass can tell what this run was given."""
+        path = wav_writer("recording-0042.wav", _sine())
+        hint = AudioHints(metadata={"task_token": "cough-2"}, expected_speech=[ExpectedSpeech(text="Hello.")])
+        admit(store, path, config, hint, run_dir=tmp_path)
+        [stream] = store.entities("stream")
+        assert stream.attributes[HINT] == hint.model_dump(mode="json", exclude_defaults=True)
+        assert stream.attributes[HINT_DIGEST] == hint_digest(hint)
+        assert set(stream.attributes[HINT_FIELD_DIGESTS]) >= {"expected_speech", "metadata.task_token"}
+        assert recorded_hint(store) == hint
+        assert changed_fields(store, hint) == []
+
+    def test_pass_records_that_no_hint_was_given(
+        self, store: ProvStore, config: TriageConfig, tmp_path: Path, wav_writer: Callable[..., Path]
+    ) -> None:
+        """No hint is recorded as such, which is not the same as a store that predates the record."""
+        path = wav_writer("rec-0001.wav", _sine())
+        admit(store, path, config, run_dir=tmp_path)
+        assert recorded_hint_digest(store) == NO_HINT
+        assert recorded_hint(store) is None
+
+    def test_a_refused_recording_keeps_what_its_hint_declared(
+        self, store: ProvStore, config: TriageConfig, tmp_path: Path, wav_writer: Callable[..., Path]
+    ) -> None:
+        """No stream is written, so ADMIT's activity carries the identity and the hint."""
+        path = wav_writer("recording-0042.wav", np.zeros(16000))
+        hint = AudioHints(metadata={"task_token": "cough-2"})
+        admit(store, path, config, hint, run_dir=tmp_path)
+        assert store.entities("stream") == []
+        assert declared_task_id(store) == "cough-2"
+        assert recorded_hint_digest(store) == hint_digest(hint)
 
     def test_fail_writes_only_a_verdict(
         self, store: ProvStore, config: TriageConfig, tmp_path: Path, wav_writer: Callable[..., Path]

@@ -26,7 +26,6 @@ The two axes this node keeps apart — triage and release — and the tables it 
 
 from __future__ import annotations
 
-import functools
 import math
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -39,9 +38,11 @@ from senselab.audio.data_structures import AudioHints
 from senselab.audio.tasks.redaction.api import apply_redactions
 from senselab.audio.workflows.triage.background_model import BACKGROUND_MODEL
 from senselab.audio.workflows.triage.cohort_fold import COHORT_NODE, COHORT_READING
+from senselab.audio.workflows.triage.cohort_stage import stale_reading_facts
 from senselab.audio.workflows.triage.config import TriageConfig
+from senselab.audio.workflows.triage.dataset_profile import data_path, data_values, profile_cache
 from senselab.audio.workflows.triage.ddk_task import CYCLE, DDK_READING, SYLLABLE
-from senselab.audio.workflows.triage.live_evidence import declared_task, recording_stem
+from senselab.audio.workflows.triage.live_evidence import declared_task_of
 from senselab.audio.workflows.triage.nodes.airway import EVENTS_FOUND as AIRWAY_EVENTS_FOUND
 from senselab.audio.workflows.triage.nodes.airway import INSTRUMENT_ABSENT as AIRWAY_INSTRUMENT_ABSENT
 from senselab.audio.workflows.triage.nodes.airway_task import (
@@ -52,10 +53,10 @@ from senselab.audio.workflows.triage.nodes.airway_task import (
 from senselab.audio.workflows.triage.nodes.background import BACKGROUND_NODE, SESSION_FLOOR, SESSION_NODE
 from senselab.audio.workflows.triage.nodes.branches import (
     BRANCH_FAMILY,
-    EXPECTATIONS,
     Expectation,
     Pattern,
     declared_task_family,
+    task_owner,
 )
 from senselab.audio.workflows.triage.nodes.common import (
     REMINT,
@@ -111,8 +112,9 @@ from senselab.audio.workflows.triage.nodes.redact import (
     quote_tokens,
 )
 from senselab.audio.workflows.triage.nodes.voice import PHONATION_READING
+from senselab.audio.workflows.triage.prov_types import TRIAGE_PROV_TYPE
 from senselab.audio.workflows.triage.quality_join import QUALITY_JOIN
-from senselab.audio.workflows.triage.routing_analysis.families import LEXICAL_SPEECH, SYLLABLE_REPETITION
+from senselab.audio.workflows.triage.task_catalogue import LEXICAL_SPEECH_KIND, SYLLABLE_PATTERNS, is_kind
 from senselab.audio.workflows.triage.task_extent import STIMULUS_EXTENT_CHECK, task_extent_parameters
 from senselab.audio.workflows.triage.task_lexicon import task_lexicon
 from senselab.audio.workflows.triage.task_speech import (
@@ -156,7 +158,9 @@ from senselab.audio.workflows.triage.vocabulary import (
     reviewer_may_unmask,
     standing_task_extents,
 )
-from senselab.utils.prov_store import PROV_TYPE, Entity, ProvStore
+from senselab.audio.workflows.triage.vocabulary import QUALITY as QUALITY_NODE
+from senselab.audio.workflows.triage.workflow import off_notes
+from senselab.utils.prov_store import Entity, ProvStore
 
 NODE = "VERDICT"
 
@@ -243,7 +247,7 @@ def _branch_report_from_entity(entity: Entity) -> BranchReport:
     )
 
 
-def _live_latest(store: ProvStore, prov_type: PROV_TYPE, key: Callable[[Entity], str]) -> list[Entity]:
+def _live_latest(store: ProvStore, prov_type: TRIAGE_PROV_TYPE, key: Callable[[Entity], str]) -> list[Entity]:
     """Entities of one type under the store's shared rule, one per key.
 
     An invalidated entity is never read, and of the survivors sharing a key the latest write wins.
@@ -327,22 +331,20 @@ def _spans_by_node(store: ProvStore) -> dict[str, int]:
 
 
 TASK_MINIMUM_DURATION_PATH = Path(__file__).parents[1] / "data" / "task_minimum_duration.yaml"
-AIRWAY_EVENT_TOKENS_PATH = Path(__file__).parents[1] / "data" / "airway_event_tokens.yaml"
-DISCARD_CONTESTED_PATH = Path(__file__).parents[1] / "data" / "discard_contested.yaml"
 
 
-@functools.cache
+@profile_cache
 def _task_minimum_durations() -> tuple[float, dict[str, float]]:
     """``data/task_minimum_duration.yaml``: the default minimum and the per-family ones, in seconds."""
-    document = yaml.safe_load(TASK_MINIMUM_DURATION_PATH.read_text()) or {}
+    document = data_values("task_minimum_duration.yaml")
     families = {str(name): float(value) for name, value in (document.get("families") or {}).items()}
     return float(document["default_s"]), families
 
 
-@functools.cache
+@profile_cache
 def _discard_contested() -> dict[str, Any]:
-    """``data/discard_contested.yaml``, as written."""
-    return yaml.safe_load(DISCARD_CONTESTED_PATH.read_text()) or {}
+    """The dataset profile's ``discard_contested.yaml``, as written."""
+    return data_values("discard_contested.yaml")
 
 
 def contest_events_min(instructed: int | None, event: str = "cough") -> int:
@@ -393,13 +395,14 @@ def minimum_duration_s(declared_family: str | None) -> float | None:
     return families.get(declared_family, default)
 
 
-@functools.cache
+@profile_cache
 def _airway_event_tokens() -> dict[str, frozenset[str]]:
-    """``data/airway_event_tokens.yaml``: per declared airway family, the event tokens naming its event."""
-    document = yaml.safe_load(AIRWAY_EVENT_TOKENS_PATH.read_text()) or {}
+    """Per airway event kind, the bracketed tokens naming it (the profile's ``airway_event_tokens.yaml``)."""
+    document = data_values("airway_event_tokens.yaml")
     return {
-        str(family): frozenset(str(token).casefold() for token in document.get(kind) or ())
-        for family, kind in (document.get("families") or {}).items()
+        str(kind): frozenset(str(token).casefold() for token in tokens or ())
+        for kind, tokens in document.items()
+        if kind != "version"
     }
 
 
@@ -411,10 +414,13 @@ def event_tokens_n(store: ProvStore, declared_family: str | None) -> int:
         declared_family: The task family the recording declares.
 
     Returns:
-        The count of ``[cough]``-like tokens for a cough family, ``[breath]``-like for a breath
-        family, and 0 for every other family or where no consensus exists.
+        The count of tokens the profile lists for the task's kind (``[cough]``-like for a cough task), and 0 for
+        a kind it lists none for, every other task, or where no consensus exists.
     """
-    tokens = _airway_event_tokens().get(declared_family or "")
+    from senselab.audio.workflows.triage.task_catalogue import BREATH_KIND, COUGH_KIND, is_kind  # noqa: PLC0415
+
+    kind = next((kind for kind in (COUGH_KIND, BREATH_KIND) if is_kind(declared_family, kind)), None)
+    tokens = _airway_event_tokens().get(kind) if kind is not None else None
     if not tokens:
         return 0
     return sum(
@@ -571,6 +577,8 @@ def _task_evidence(
     store: ProvStore,
     declared_family: str | None,
     gate_record: Mapping[str, Any] | None = None,
+    *,
+    quality_off: bool = False,
 ) -> TaskEvidence:
     """Whether the declared task was performed at all: its owner, the duration and its event tokens.
 
@@ -579,14 +587,17 @@ def _task_evidence(
             AIRWAY's task readings.
         declared_family: The task family the recording declares.
         gate_record: The gate outcome record, read for the owning node's uncomputed readings.
+        quality_off: Whether the workflow leaves QUALITY off (plan step 11); its join is then not expected, so its
+            absence is no uncomputed reading.
 
     Returns:
         The evidence :func:`~senselab.audio.workflows.triage.vocabulary.fold_file_verdict` reads. A
-        breath family of ``data/airway_event_requirements.yaml`` is decided on AIRWAY's breathing-
-        pattern reading and a cough family on its cough-onset reading; the reading's absent inputs
+        breath task (its kind in the task list) is decided on AIRWAY's breathing-pattern reading and a cough task
+        on its cough-onset reading; the reading's absent inputs
         then stand for the owner's, and a reading AIRWAY never wrote is itself an absent input.
     """
-    owners = tuple(branch for branch, rows in EXPECTATIONS.items() if declared_family and declared_family in rows)
+    owner = task_owner(store, declared_family)
+    owners = (owner[0],) if owner is not None else ()
     recording = next(
         (
             stream
@@ -596,7 +607,7 @@ def _task_evidence(
         None,
     )
     duration = recording.extent[1] - recording.extent[0] if recording is not None and recording.extent else None
-    airway = EXPECTATIONS["AIRWAY"].get(declared_family or "") if "AIRWAY" in owners else None
+    airway = owner[1] if owner is not None and owner[0] == "AIRWAY" else None
     needed = required_event(declared_family) if "AIRWAY" in owners else None
     absent = _owner_absent_inputs(store, owners, gate_record)
     breath_mode: str | None = None
@@ -611,17 +622,17 @@ def _task_evidence(
         cough_mode = COUGH_PERFORMED if airway.required_count is None else COUGH_COUNTED
         cough, missing = _airway_reading(store, COUGH_READING)
         absent = missing if cough is not None or missing else absent
-    voice = EXPECTATIONS["VOICE"].get(declared_family or "") if "VOICE" in owners else None
+    voice = owner[1] if owner is not None and owner[0] == "VOICE" else None
     voice_mode: str | None = None
     phonation: dict[str, Any] | None = None
     if voice is not None:
         voice_mode = "glide" if voice.pattern == Pattern.GLIDE else "sustained"
         phonation, missing = _voice_reading(store)
         absent = missing if phonation is not None or missing else absent
-    speech = EXPECTATIONS["SPEECH"].get(declared_family or "") if "SPEECH" in owners else None
+    speech = owner[1] if owner is not None and owner[0] == "SPEECH" else None
     ddk_mode: str | None = None
     ddk: dict[str, Any] | None = None
-    if speech is not None and declared_family in SYLLABLE_REPETITION:
+    if speech is not None and speech.pattern in SYLLABLE_PATTERNS:
         ddk_mode = CYCLE if speech.pattern == Pattern.SYLLABLE_SEQUENCE else SYLLABLE
         ddk, missing = _speech_ddk_reading(store)
         absent = missing if ddk is not None or missing else absent
@@ -631,7 +642,7 @@ def _task_evidence(
         {k: v for k, v in joined.attributes.items() if k not in ("name", "signal")}
         if joined is not None
         else {"missing": [QUALITY_JOIN]}
-        if find_measurement(store, BACKGROUND_MODEL) is not None
+        if find_measurement(store, BACKGROUND_MODEL) is not None and not quality_off
         else {}
     )
     speech_reading = find_measurement(store, TASK_SPEECH_READING) if reads_task_speech(declared_family) else None
@@ -786,7 +797,7 @@ def _speech_before_task(store: ProvStore, declared_family: str | None) -> dict[s
     Returns:
         The reading; empty for any other family, where no task extent stands, or where no word precedes it.
     """
-    if declared_family not in LEXICAL_SPEECH or non_lexical_family(declared_family):
+    if not is_kind(declared_family, LEXICAL_SPEECH_KIND) or non_lexical_family(declared_family):
         return {}
     extents = [span.extent for span in standing_task_extents(live_entities(store, "span")) if span.extent is not None]
     if not extents:
@@ -1012,6 +1023,29 @@ def task_audible(store: ProvStore, masks: Sequence[Any]) -> tuple[float | None, 
     return round(length, 3), round(max(0.0, length - covered), 3)
 
 
+def scan_state(scans: Sequence[Mapping[str, Any]]) -> bool | None:
+    """Whether the live ``pii_scan`` records say a scan read the transcript, as the release decision reads it.
+
+    ``False`` where a record says there was nothing beyond the stimulus to scan (``scanned`` false). ``True`` only
+    where a record shows a complete scan: at least one detector in ``scanned_by``, and none ``failed`` or
+    ``missing`` -- the same test REDACT applies to its own scan record. ``None`` otherwise: no record, or every
+    record left a detector failed or unattempted, so the recording is unchecked, not clean, and its release is
+    unknown (:data:`~senselab.audio.workflows.triage.vocabulary.SCAN_UNRECORDED`) rather than as is.
+
+    Args:
+        scans: The attributes of every live ``pii_scan`` measurement.
+
+    Returns:
+        The tri-state.
+    """
+    if not scans:
+        return None
+    if any(scan.get(SCANNED) is False for scan in scans):
+        return False
+    complete = any(scan.get("scanned_by") and not scan.get("failed") and not scan.get("missing") for scan in scans)
+    return True if complete else None
+
+
 def _redaction_evidence(
     store: ProvStore, reports: Sequence[tuple[Entity, BranchReport]], plan: MaskPlan, coverage: Coverage
 ) -> RedactionEvidence:
@@ -1035,7 +1069,7 @@ def _redaction_evidence(
     extent_s, audible_s = task_audible(store, plan.final)
     return RedactionEvidence(
         lexical_words_n=None if words is None else int(words),
-        scanned=None if not scans else not any(scan.get(SCANNED) is False for scan in scans),
+        scanned=scan_state(scans),
         findings_n=len([finding for finding in store.entities("pii") if not store.is_invalidated(finding.id)]),
         coverage_failed=not coverage.ok,
         masks_n=len(plan.masks),
@@ -1112,21 +1146,17 @@ def _hint_claims(
     return {decision.branch: True for decision in decisions.values() if decision.declared}
 
 
-def declared_expectation(declared_family: str | None) -> tuple[str, Expectation] | None:
-    """The branch that owns the declared task, and the row it holds for it.
+def declared_expectation(store: ProvStore, declared_family: str | None) -> tuple[str, Expectation] | None:
+    """The branch that owns the declared task, and what the task asks for, as ADMIT recorded them.
 
     Args:
+        store: The provenance store, read for ADMIT's record of the task (:func:`~.branches.task_owner`).
         declared_family: The task family the recording declares, or None.
 
     Returns:
-        ``(branch, expectation)``, or None when nothing declares a family this graph has a row for.
+        ``(branch, expectation)``, or None when nothing declares a family or describes it.
     """
-    if declared_family is None:
-        return None
-    for branch, table in EXPECTATIONS.items():
-        if declared_family in table:
-            return branch, table[declared_family]
-    return None
+    return task_owner(store, declared_family)
 
 
 def gate_readings(store: ProvStore, names: Sequence[str]) -> dict[str, Any]:
@@ -1331,7 +1361,7 @@ def gate_conformance(
         The outcome. Its conformance is :data:`UNDETERMINED` whenever no group was resolved, the
         owning branch left no in-family report, or any applied gate could not be answered.
     """
-    owner = declared_expectation(declared_family)
+    owner = declared_expectation(store, declared_family)
     if owner is None:
         return GateOutcome(None, UNDETERMINED, None, ())
     branch, expectation = owner
@@ -1455,7 +1485,7 @@ def verdict(
     pairs = _node_verdicts_in_graph_order(store)
     node_verdicts = [node_verdict for _, node_verdict in pairs]
     report_pairs = _branch_reports(store)
-    declared_family = declared_task(recording_stem(store))[1]
+    declared_family = declared_task_of(store)[1]
     reported = [report for _, report in report_pairs]
     outcome = gate_conformance(store, config, reported, declared_family or None)
     reports = [
@@ -1473,13 +1503,18 @@ def verdict(
     annotation, annotation_ids = _llm_redaction(store)
     opinion, opinion_ids = _second_opinion(store)
     cohort = find_measurement(store, COHORT_READING)
+    stale = stale_reading_facts(store, cohort.attributes) if cohort is not None else []
+    stale_cohort = {"reading": cohort.id, "facts": stale} if cohort is not None and stale else None
+    if stale_cohort is not None:
+        cohort = None
     resolved_ran = {**_derived_ran(store, node_verdicts, reports), **(ran or {})}
     policy = FoldPolicy.from_config(config)
+    off_stages = frozenset(off_notes(config.values))
     plan = fold_mask_plan(
         store, config, hint, reviewer_applies=policy.llm_reset_redactions and reviewer_may_unmask(annotation)
     )
     task_evidence = replace(
-        _task_evidence(store, declared_family or None, outcome.record()),
+        _task_evidence(store, declared_family or None, outcome.record(), quality_off=QUALITY_NODE in off_stages),
         reviewer_other_spans=reviewer_other_spans(store, annotation),
     )
     file_verdict = fold_file_verdict(
@@ -1490,6 +1525,7 @@ def verdict(
         ran=resolved_ran,
         hint_claims=_hint_claims(decisions, hint, declared_family=declared_family),
         route_state=route_state,
+        off_stages=off_stages,
         declared_family=declared_family or None,
         redaction=_redaction_evidence(store, report_pairs, plan, final_coverage(store, plan, config, run_dir)),
         llm_redaction=annotation,
@@ -1505,7 +1541,11 @@ def verdict(
     )
 
     software = software_agent(store)
-    activity = store.activity(node=NODE, step=None, parameters={"config_hash": config.config_hash})
+    activity = store.activity(
+        node=NODE,
+        step=None,
+        parameters={"config_hash": config.config_hash, **({"cohort_stale": stale_cohort} if stale_cohort else {})},
+    )
     store.was_associated_with(activity, software)
     folded_ids = (
         [entity.id for entity, _ in pairs]

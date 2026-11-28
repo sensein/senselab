@@ -10,9 +10,11 @@ The only things NOT checked here are:
 - Docker — runtime service, not a pip package
 """
 
+import functools
 import importlib
 import warnings
-from typing import List
+from pathlib import Path
+from typing import Any, Iterator, List
 
 import pytest
 import torch
@@ -161,3 +163,54 @@ def cpu_cuda_device(request: pytest.FixtureRequest) -> DeviceType:
 def _isolated_result_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     """Give every test its own empty result cache, so no test reads another's entries."""
     monkeypatch.setenv("SENSELAB_RESULT_CACHE", str(tmp_path_factory.mktemp("result-cache")))
+
+
+FIXTURE_PROFILE = Path(__file__).parent / "audio" / "workflows" / "triage" / "profiles" / "adult_speech_fixture"
+"""The fixture profile: a snapshot of a real adult clinical-speech dataset's profile, which the triage tests were
+written against (plan step 8)."""
+
+
+@pytest.fixture
+def triage_profile() -> Iterator[Any]:
+    """Run the test with the fixture profile active and no run ``data`` section, and neither left after it.
+
+    Triage ships no dataset data, so its tests read the fixture's. A test about running without a profile takes
+    :func:`without_triage_profile` as well. ``load_triage_config`` sets the run's data section, so a test that loads
+    a configuration carrying one would otherwise leave it to every later test in the worker.
+    """
+    from senselab.audio.workflows.triage import dataset_profile
+
+    dataset_profile.deactivate_profile()
+    dataset_profile.set_run_data(None)
+    dataset_profile.activate_profile(_loaded_fixture_profile())
+    yield dataset_profile.active_profile()
+    dataset_profile.deactivate_profile()
+    dataset_profile.set_run_data(None)
+
+
+@pytest.fixture
+def without_triage_profile(triage_profile: Any) -> Iterator[None]:  # noqa: ANN401 -- ordering only
+    """Run the test with no dataset profile active (after the triage suite's own activation)."""
+    from senselab.audio.workflows.triage import dataset_profile
+
+    dataset_profile.deactivate_profile()
+    yield
+
+
+@functools.cache
+def _loaded_fixture_profile() -> Any:  # noqa: ANN401 -- a DatasetProfile, imported lazily
+    from senselab.audio.workflows.triage.dataset_profile import load_profile
+
+    return load_profile(FIXTURE_PROFILE)
+
+
+def activate_fixture_profile_for_collection() -> None:
+    """Make the fixture profile active while test modules are imported, for those that read triage values at import.
+
+    senselab ships no dataset values (plan step 5c), so a module-level ``task_events_parameters()`` or
+    ``load_triage_config()`` reads the fixture's. Each test then sets its own profile through :func:`triage_profile`.
+    """
+    from senselab.audio.workflows.triage import dataset_profile
+
+    dataset_profile.deactivate_profile()
+    dataset_profile.activate_profile(_loaded_fixture_profile())

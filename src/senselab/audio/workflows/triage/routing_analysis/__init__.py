@@ -10,13 +10,13 @@ The reference standards, their weakness and the measurements taken with this mod
 
 from senselab.audio.workflows.triage.routing_analysis.detectors import (
     BRANCH_DETECTORS,
-    DETECTORS,
     STAGED_DETECTORS,
     Detector,
+    detector_catalogue,
     detector_value,
     sweep_points,
 )
-from senselab.audio.workflows.triage.routing_analysis.families import declared_kinds, task_family, task_id_of
+from senselab.audio.workflows.triage.routing_analysis.families import task_family
 from senselab.audio.workflows.triage.routing_analysis.features import (
     RecordingFeatures,
     bracket_type,
@@ -105,6 +105,7 @@ __all__ = [
     "Confusion",
     "DECIDING_CLASSES",
     "DETECTORS",
+    "detector_catalogue",
     "DISAGREEMENT_KINDS",
     "Deciding",
     "Detector",
@@ -139,7 +140,6 @@ __all__ = [
     "bracket_type",
     "bucket_augmentation",
     "bucket_coverage",
-    "declared_kinds",
     "detector_value",
     "disagreements",
     "draw_gate_matrix",
@@ -174,10 +174,16 @@ __all__ = [
     "sweep_points",
     "tally_families",
     "task_family",
-    "task_id_of",
     "taxonomy_as_run",
     "unassigned_families",
     "value_stats",
     "write_gate_matrix",
     "write_report",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """``DETECTORS``, the detector catalogue, built on first access from the active dataset profile."""
+    if name == "DETECTORS":
+        return detector_catalogue()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
