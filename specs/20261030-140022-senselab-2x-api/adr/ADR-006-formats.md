@@ -742,3 +742,18 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   `@6.1` file is still accepted by the format check and fails validation naming the missing keys. The profile's
   identity digest (`ExecutionProfile.identity_digest`) is the `value@2` digest of its dumped document with each
   expanded value in its written form (fix round 2: not validated again).
+
+## Amendment 2026-11-28: typed absence (Phase 4 Task 2)
+
+- `absent@1.0` is a kernel value's wire form: `cause_class` (`content` or `environment`), `cause` (non-empty, from the
+  vocabulary below) and `source` (the producing node, provenance only). `source` is not part of the value's digest
+  (`Frozen.digest_excluded`), is dropped from stored outputs so one absence from two nodes has one output identity, and
+  is an `ignored` field of `comparison@1.0`, which gains that rule kind beside `exact`, `close` and `optional`. Its
+  digest is `value@2` over the remaining fields; no new identity tag.
+- `absent-causes@1.0` is the vocabulary file `runtime/data/absent_causes.yaml`: content causes `unfitted`, `not-routed`,
+  `no-speech`, `out-of-protocol`; environment causes `awaiting-review`, `resource-unavailable`. The runtime checks a
+  cause where an absence enters it (decoded outputs, pydra's `Absent`).
+- `TaskSpec` gains `absent` (input port to `accept`, `drop` or `fill`; `propagate` is the default and is not listed),
+  so every `TaskSpec` digest changes. No key or stored record reads a `TaskSpec` digest.
+- An entry whose outputs hold an environment absence is never served: its recorded context notes the classes and the
+  reuse hook refuses it (`REPLACE` once the pinned pydra has it).

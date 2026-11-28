@@ -524,3 +524,13 @@ measured.
 ### test_slack.probe_queue
 
 stale_after_s 0.4 and renew_fraction 0.25: the serve lease goes stale in 0.4 s and is beaten every 0.1 s, as the queue tests' lease; peer_lifetime_s 60: a stand-in peer process sleeps for a minute and is killed by its test, so it outlives any test of this file. Not measured.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml
+
+### content
+
+The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures) and `out-of-protocol` (the record is outside the task protocol). A new content cause is a new entry here, not a string a task invents.
+
+### environment
+
+The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
