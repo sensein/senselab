@@ -138,8 +138,9 @@ match what was built), plus **fix round 1** (`b76681a9`): a holder is identified
 - **2026-11-28 (Phase 4 plan drafted, revised after the architect pre-flight):** `plans/phase-4.md` on
   `2x/phase-4-spec` (draft #663): 55 tasks counting lettered ones. Task 0 lands the pydra repin #662 (r3 @`d8fdeaa5`),
   Task 0b batched calls, `workers_per_device` and the batch-invariance contract; Task 1b the consolidation inventory,
-  the audio_analysis and triage classification and the namespace renames; Task 4b element identity from registered
-  kernel hashes (R-208, ADR-002 amendment). Owner decisions 1-13 of 2026-11-28 are recorded in the plan; the triage
+  the audio_analysis and triage classification and the namespace renames; Task 4b element identity by senselab's
+  content rule with pydra's splits, result scalars and one-element reads (R-208, ADR-002 amendment); second revision
+  after the architect re-review of `fc8edb86` (`collect` fan-in, `like=` ports, the anchor rule P4-14). Owner decisions 1-13 of 2026-11-28 are recorded in the plan; the triage
   stack is ported from a pinned top `T` with no wait. Open 1.x work recorded in `migration-ledger.md`.
 - **2026-11-23 (route-B S3):** repinned to pydra `integration/senselab` @`79227e32` (W3/W5b, W10, T4, T1/T2, I9, Windows lease and drain, P9/P7). No key changed; every profile passes `LocalSubstrate`'s new stop bound. W10's batched calls are not declared: no N exists to give pydra's per-class `batch` (R-327). R-319 stays open.
 - **2026-11-22 (route-B S2):** repinned to pydra `integration/senselab` @`f191eb6c` (RFC 0004 identity group;

@@ -24,9 +24,11 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   `fill`; split over upstream outputs with partial state; `plan()` for node states; `batched=` with a probed batch;
   `workers_per_device`. Where senselab needs something pydra lacks, the plan names a pydra follow-up (§ pydra
   follow-ups), not a senselab workaround.
-- **Element identity is pydra's** (owner decision 9). senselab registers how pydra hashes its kernel values (each
-  value's canonical digest); pydra derives the checksum inputs of a split's elements from them. Task 4b changes the
-  two places in `runner.py` that block this today.
+- **Element identity: pydra splits, senselab's one content rule identifies** (owner decision 9). pydra splits over a
+  node's list output and names each element by its state key; the element's input identity is senselab's existing
+  content identity of the value (`kernel/identity.content_identity`, the rule `bind_input` applies to a graph input),
+  recorded by the worker on the result and registered as the value's pydra hash, so pydra's own digest never enters a
+  senselab key. Which rule keys an edge is fixed by its kind in the graph, never by its value (Task 4b, ADR-002).
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
   builds a `Graph`), `DatasetProfile`, `Accelerometry`, `Video`. It still does no I/O (ADR-009).
 - **The runtime gains** the compiler for the new constructs (`runtime/execution/runner.py`), the merged loader
@@ -137,7 +139,8 @@ written into code, data or specs (P-28).
    (`test_every_requested_file_is_record_or_ignored`, `test_derivatives_never_raw_records`).
 5. **A nested or mapped pipeline keys per element.** A pipeline used as a node gives each inner node the key it has when
    run alone on the same inputs, and a nested pipeline mapped over records or segments has a distinct checksum per
-   element. Pinned in Task 5 (`test_nested_node_keys_equal_standalone`,
+   element; an element keys as the same value does as a graph input. Pinned in Task 4b
+   (`test_element_identity_equals_graph_input_identity`), Task 5 (`test_nested_node_keys_equal_standalone`,
    `test_mapped_nested_pipeline_elements_have_distinct_checksums`) and Task 31 Step 3.
 6. **A merge silently changes one variant's defaults.** A member called with its old arguments must give its old
    outputs; a default that differs from a member's former default is listed in that group's row and passed explicitly
@@ -166,8 +169,11 @@ packages/senselab-core/src/senselab_core/
   runtime/planner.py               # plans pipelines; unfitted slices become constant Absents    Tasks 5, 6a, 8
   runtime/bids.py, datasets.py     # full BIDS, frames, HF datasets, mappings                    Task 9
   runtime/series_io.py, stamping.py # open_series(); one stamping implementation                 Task 10
-  runtime/execution/hashing.py     # pydra hash registration for kernel values                   Task 4b
-  runtime/execution/runner.py      # compile_plan(): elements, nesting, groups, routes, loops    Tasks 4b, 5, 6a-6c
+  kernel/identity.py               # content_identity(): the one content rule                   Task 4b
+  runtime/execution/executor.py    # ResultRef port/element identities and scalars, UpstreamRef.item  Task 4b
+  runtime/execution/fragments.py, outputs.py, portable.py   # element-keyed jobs, one-element read   Task 4b
+  runtime/execution/hashing.py     # pydra serializers yielding content identities              Task 4b
+  runtime/execution/runner.py      # compile_plan(): elements, collect, nesting, groups, routes, loops  Tasks 4b, 5, 6a-6c
   runtime/execution/absence.py     # kernel Absent <-> pydra Absent; reuse rule for absence      Tasks 2, 6a
   runtime/execution/warm.py        # batched WorkerCall, workers_per_device                      Task 0b
   runtime/explain.py, plan_reads.py # one reuse walker over pydra plan() and the store           Task 5
@@ -176,7 +182,7 @@ packages/senselab-core/src/senselab_core/
 packages/senselab/src/senselab/
   __init__.py                      # sl.Pipeline, sl.validate(pipeline|graph|json), sl.Dataset.*
   _api/declarations.py             # audio.speech_to_text, audio.diarize, audio.embeddings, text.pii_spans  Task 1b
-  signal/{channels,filter,rescale,crop}.py                                                     Task 11a
+  signal/{channels,filter,rescale,crop,place}.py                                               Task 11a
   signal/envelope.py                                                                           Task 11b
   signal/{windows,spectrum}.py                                                                 Task 11c
   signal/{activity,spans,qc,summarize}.py                                                      Task 12a
@@ -204,12 +210,12 @@ scripts/check_dataset_coupling.py  # P-12 structural check and deny-list        
 benchmarks/manifests/accelerometry.yaml   # the public accelerometry recording                   Task 10
 ```
 
-**Execution order** (dependencies are authoritative): 0 → 1 → 1b · 0 → 7 → 0b · 2 → 3 → 4 → 4b → 5 → 6a → 6b → 6c ·
-7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) · 13 (1b, 12c), 14 (1b, 11c,
-12c) → 15 (5, 9, 12a) · 16, 17, 18, 19 (0b, 1b, 12c) → 19b (6b, 12a, 18) · 20a, 20b (12a), 20c (14) → 21 → 22a → 22b
-(5) → 23 (6c) · 24 (8, 1) → 25a (12b, 20b) → 25b → 26a (20a) → 26b → 27a (13) → 27b → 27c (16) → 27d → 28 (6b) ·
-29a (1b) → 29b (12c) → 29c (5, 6a) · 30 (13-19, 29b) · 31 → 32 → 33 → 34. Nothing in the order waits on an unmerged
-1.x PR.
+**Execution order** (dependencies are authoritative): 0 → 1 → 1b (Steps 1-4) · 0 → 7 → 0b · 2 → 3 → 1b Step 5 · 3 →
+4 → 4b → 5 → 6a → 6b → 6c · 7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) ·
+13 (1b, 12c), 14 (1b, 11c, 12c) → 15 (5, 9, 11a, 12a) · 16, 17, 18, 19 (0b, 1b, 12c) · 19b (5, 12a) · 20a, 20b (12a),
+20c (14) → 21 (19b) → 22a → 22b (5, 14, 16, 17, 18, 19) → 23 (6c) · 24 (8, 1) → 25a (12b, 20b) → 25b → 26a (20a) → 26b
+→ 27a (13, 17) → 27b → 27c (16, 17) → 27d → 28 (6b) · 29a (1b) → 29b (12c) → 29c (5, 6a) · 30 (13-19, 29b) · 31 → 32
+→ 33 → 34. Nothing in the order waits on an unmerged 1.x PR.
 
 ---
 
@@ -250,9 +256,11 @@ pydra's protocol members.
   2.x `uv.lock` and workflows keep 2.x's side). Record the merged head as each ledger row's mark.
 - [ ] **Step 2:** for every commit since `c4bb902b` under `src`, `scripts`, `tutorials`, add a ledger line
   `<commit> → <2.x handling>` naming the Phase 4 task that carries it, or "none, not ported" with the reason.
-- [ ] **Step 3 (provisional reference):** create `2x/alpha-stack-ref` from the merged head plus the triage stack's top
-  (#642's head, which includes #639's removals) at SHA `T`; it is never merged into `2.x`. The ledger's triage row gets
-  a provisional mark `T`. Tasks 1b, 8, 13, 16, 20a-20c, 24-29a take triage-member parity against `T`.
+- [ ] **Step 3 (provisional reference):** `T` is #642's head SHA, recorded in the ledger (it carries every stack PR's
+  `src/` and #639's removals; the stack lacks only spec commits on #607's head). Create `2x/alpha-stack-ref` from the
+  merged head plus `T`; it is never merged into `2.x`. The ledger's triage row gets the provisional mark `T`. Tasks 1b,
+  8, 13, 16, 20a-20c, 24-29a take triage-member parity against `T`; every parity evidence line names its mark and the
+  lock the 1.x reference ran under (Step 1 keeps the 2.x `uv.lock`).
 - [ ] **Step 4 (on a stack merge, repeatable):** when the stack merges into `alpha`, redo Step 1, diff `T` against the
   merged head under `audio/workflows/triage/` and `scripts/`, and rerun the parity step of each task whose members'
   source digests (`members.yaml`) changed; set the triage mark to the merged head. This step is never on the exit's
@@ -296,12 +304,15 @@ declarations.py`, `audio/tasks/speaker_embeddings/` → `audio/tasks/embeddings/
   spec commit.
 - [ ] **Step 4:** `members.yaml`: per group, per member, the configuration that reproduces it (`task`, `params`,
   `backend`, `model`), the 1.x call it replaces, its reference mark and the sha256 of its source file at that mark.
-- [ ] **Step 5 (one commit, owner decision 10 with C-1):** rename the four shipped tasks: `speech_to_text` →
+- [ ] **Step 5 (one commit, owner decision 10 with C-1; runs once Task 3 has merged, before any Phase 4 parity run
+  writes a store):** rename the four shipped tasks: `speech_to_text` →
   `audio.speech_to_text`, `diarize` → `audio.diarize`, `pii_spans` → `text.pii_spans`, `speaker_embeddings` →
   `audio.embeddings` with its final `Params` (`layers: Literal["output", "last", "all"] | tuple[int, ...] = "output"`,
   `pool: Literal["mean", "none"] = "mean"`, `window_s: float | None`, `hop_s: float | None`, the current speechbrain
   defaults kept) and per-backend capability declarations (`BackendSpec.supports: Mapping[str, tuple[object, ...]]`;
-  speechbrain supports `layers=("output",)`; a plan with an unsupported value is refused naming the backend). Tests:
+  speechbrain supports `layers=("output",)`; a plan with an unsupported value is refused naming the backend). The same
+  commit bumps `signal.resample` to version 2 with its output declared `like="series"` (Task 3's type-preserving
+  ports), so every re-key of a shipped task lands once. Tests:
   `test_bare_task_names_refused_naming_replacement`, `test_member_speaker_embeddings_parity` (Phase 3's recorded
   outputs at its parity configuration), `test_unsupported_layers_refused_at_plan`.
 - [ ] **Step 6: Failing test, then implement:** `consolidation_inventory_test.py`:
@@ -360,7 +371,14 @@ deleted); tests `kernel/graph_test.py`.
     `otherwise`, no true case gives `Absent(content, not-routed)` outputs.
   - `loop`: `body: Graph`, `until: PortName` (a body output typed `bool`), `carry: Mapping[PortName, PortName]` (body
     input ← previous round's body output), `max_rounds: int | None` (≥ 1, a safety stop); outputs are the body's plus
-    `rounds: int`, `converged: bool`, `stopped: bool`.
+    `rounds: int`, `converged: bool`, `stopped: Literal["until", "max-rounds", "cycle", "absent"]` (pydra's reason).
+- **Fan-in:** `Edge.kind` gains `collect`: several edges into one `list[T]` input port, each with `position: int`
+  (distinct, dense from 0); the port's value is the sources in position order; its input identity is `gather_identity`
+  over the sources' port identities in that order. `Graph._check_structure` allows several edges into a port only when
+  all are `collect`.
+- **Type-preserving outputs:** a `TaskSpec` output may declare `like="<input port>"` (or `list[like]`): its port type
+  in a graph is the concrete type wired into that input, resolved by `validate`; the worker returns the input's class.
+  So `signal.resample` of an `Audio` feeds an `Audio` port.
 - `Node.over: str | None`: a dataset grouping key; the node runs once per group, its record-bound inputs gathered per
   group in record order.
 - `Graph.input_absent: Mapping[PortName, AbsentMode]` (default `propagate`).
@@ -373,12 +391,15 @@ deleted); tests `kernel/graph_test.py`.
 - [ ] **Step 1: Failing tests:** `test_graph_1_refused_naming_migration`, `test_nested_graph_round_trips_lossless`,
   `test_route_cases_must_declare_equal_outputs`, `test_route_first_true_case_order_is_kept`,
   `test_loop_until_must_be_bool_output`, `test_loop_carry_names_ports`, `test_map_over_list_output_validates`,
-  `test_nested_digest_changes_with_inner_params`, `test_schema_validates_every_example`.
+  `test_nested_digest_changes_with_inner_params`, `test_schema_validates_every_example`, `test_collect_orders_by_position`,
+  `test_collect_identity_changes_with_order`, `test_two_plain_edges_into_one_port_refused`,
+  `test_resample_of_audio_feeds_audio_port`, `test_crop_of_audio_maps_into_speech_to_text` (fake declarations),
+  `test_loop_stopped_is_a_reason`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/graph_test.py -m "logic or contract"`.
 - [ ] **Step 3:** review, compact, commit `feat(core): graph@2.0 with nesting, routes, loops and groups`; push; CI
   green. Spec: ADR-001 amendment (routes are ordered cases compiled to `when=` and `select(n)`, two-way is the two-case
   form; loops are pydra's `workflow.loop` and senselab's requirements of them are § Loop requirements; `over`; element
-  fan-out), ADR-006 row.
+  fan-out; `collect`; `like=`), ADR-006 row.
 
 ### Task 4: The `Pipeline` builder
 
@@ -392,7 +413,8 @@ deleted); tests `kernel/graph_test.py`.
 - `Composable` (kernel protocol): `spec: TaskSpec`, `params: Params`, `backend_params`, `model: str | None`. Every
   `ConfiguredTask` and every `Pipeline` satisfies it.
 - `Pipeline(name: str)`; `input(name: str, type: str) -> Port`; `add(node: Composable, *, id: str | None = None, over:
-  str | None = None, **inputs: Port | Mapped | Gathered) -> NodeRef`; `map(port: Port) -> Mapped`; `gather(port: Port)
+  str | None = None, **inputs: Port | Mapped | Gathered | list[Port]) -> NodeRef` (a `list[Port]` builds `collect`
+  edges in list order); `map(port: Port) -> Mapped`; `gather(port: Port)
   -> Gathered`; `route(when: Port, then: "Pipeline", otherwise: "Pipeline | None" = None, **inputs) -> NodeRef` (the
   two-case form); `cases(*cases: tuple[Port, "Pipeline"], otherwise: "Pipeline | None" = None, **inputs) -> NodeRef`;
   `loop(body: "Pipeline", *, until: str, carry: Mapping[str, str], max_rounds: int | None = None, **inputs) -> NodeRef`;
@@ -404,52 +426,78 @@ deleted); tests `kernel/graph_test.py`.
 - [ ] **Step 1: Failing tests:** `test_design_example_builds_and_validates`, `test_pipeline_is_composable_node`,
   `test_from_graph_round_trips`, `test_list_into_item_port_without_map_is_type_error`, `test_unknown_port_suggests`,
   `test_listing_shows_each_level_without_running`, `test_route_is_two_case_form_of_cases`,
+  `test_list_of_ports_builds_collect_edges`,
   `test_describe_lists_packaged_pipelines`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/pipeline_test.py packages/senselab/tests/facade_test.py -m "logic or contract"`.
 - [ ] **Step 3:** review, compact, commit `feat(core): Pipeline builder`; push; CI green.
 
-### Task 4b: Element identity by pydra over registered kernel hashes (R-208)
+### Task 4b: Element identity, result scalars, and the one-element read (R-208)
 
-**Model:** opus implements (identity); fable reviews (ADR-002 change). **Tier:** logic, contract (`core-pydra`).
-**Implements:** owner decision 9; R-208; ADR-002 amendment; the senselab keying fix of § Loop requirements L3.
-**Depends on:** Task 4.
+**Model:** opus implements (identity, wire); fable reviews (ADR-002 and ADR-010 changes). **Tier:** logic, contract
+(`core-pydra`). **Implements:** owner decision 9; R-208 in full (element identity, item index on `UpstreamRef`, the
+worker reads one item, elements named by source item); the gate values routes and loops read; the senselab keying fix
+of § Loop requirements L3; the P4-4 guard and measurement. **Depends on:** Task 4.
 
 **What blocks it today (verified at `origin/2.x` `cb1a40f7`):**
-1. `runtime/execution/runner.py:276-282` (`_node_class`): every compiled node has one output, `REF: Any`, holding one
-   `ResultRef` per job. pydra can only split over a list value; it sees one opaque reference, so a `map` over a node's
-   `list[T]` output has nothing to split (today `check_mapped_outputs` refuses it, `UnmappedOutput`).
-2. `runtime/execution/runner.py:243-244` (`_NodeKey.identities`): a plain feed's input identity is
-   `port_output_identity(ref.key_digest, port)`, the upstream key plus port. It never reads the value, so a hash
-   registered with pydra for `Audio` or `Intervals` would never be consulted, and an element has no identity of its own.
-3. The value that flows between compiled nodes is a `ResultRef`, not the kernel value (`runner.ref_of`,
-   `outputs.decoded`); pydra's hash of the element must therefore be the hash of a handle that carries the element's
-   content identity, not of the decoded value (which the coordinator never holds).
+1. `runtime/execution/runner.py:276-282` (`_node_class`): every compiled node has one output, `REF: Any`, one
+   `ResultRef` per job. pydra splits only over a list value and reads a gate or `until` only as a `bool` or `Absent`
+   (`pydra/engine/loop.py:177-199`, `GateTypeError`); a reference is neither.
+2. `runtime/execution/runner.py:243-244` (`_NodeKey.identities`): a feed's identity is `port_output_identity(key_digest,
+   port)`; nothing names one element, and nothing records an output's content.
+3. `runtime/execution/executor.py:286-291`: `Fragment`'s validators require every `output:` input to be a key digest
+   and port; `UpstreamRef` has no item, so a worker cannot be told which element to read. `JobRef.element` is the flat
+   `state_index` (`runner.py:356-358`), which pydra assigns to a partial node only when it is sealed.
+4. The content rule exists once already, in `runtime/call.py:462-466` (`bind_input`): a `Recording` or `PlainText` is
+   its `identity` (`content:<sha256>`, samples only, not its anchor, `kernel/signals.py:349-356`), another `Frozen` is
+   `content:` + `canonical_digest()`.
 
-**What changes:**
-- `runtime/execution/hashing.py`: `register_kernel_hashes()` registers with pydra's hash registry
-  (`pydra.utils.hash.register_serializer`) a serializer for every `Formatted` and `Recording` kernel type (its
-  canonical digest, computed at construction) and for `ElementRef` (its `identity`). Called once where the runner
-  imports pydra.
-- `ResultRef` gains `elements: Mapping[str, tuple[ElementRef, ...]]` for each `list[T]` output port; `ElementRef(Frozen)
-  {result: ResultRef, port: str, index: int, identity: str}`, `identity` being the element value's canonical digest,
-  written by the worker with the result (the worker holds the value).
-- `_node_class`: a node with a mapped `list[T]` output also exposes an output `elements_<port>` whose value is that
-  tuple; a `map` edge from it compiles to pydra's split over that upstream output (partial state).
-- `_NodeKey.identities`: an input fed from a split over an upstream output takes the identity pydra's registered hash
-  gives the element value (`pydra.utils.hash.hash_object(element)`), not the upstream key; every other feed is
-  unchanged (Merkle). A loop's `carry` feeds use the same rule (L3).
-- ADR-002 amendment: "the input identity of one element of a list output, and of a loop's carried input, is the content
-  identity of that value as registered with pydra; pydra derives the element's checksum inputs; no index enters it". A
-  list output's element order is part of its producer's contract only through the values: two producers emitting equal
-  elements give equal downstream keys.
+**Files:** `kernel/identity.py` (`content_identity`), `runtime/call.py` (calls it), `runtime/execution/executor.py`
+(`ResultRef`, `ElementRef`, `UpstreamRef`, `Fragment` validators, `JobRef`), `runtime/execution/fragments.py`,
+`runtime/execution/outputs.py` (one-element read), `runtime/execution/portable.py` (entries carry the identities),
+`senselab_worker/codec.py` (the worker writes them), `runtime/execution/runner.py` (`_node_class`,
+`_NodeKey.identities`), `runtime/execution/hashing.py`, `testing/contracts.py` (anchor contract); tests
+`runtime/execution/element_identity_test.py`, `runtime/execution/one_element_read_test.py`,
+`kernel/identity_test.py`.
 
-- [ ] **Step 1: Failing tests:** `test_kernel_values_hash_by_canonical_digest`, `test_element_identity_stable_across_runs`,
-  `test_equal_elements_from_different_producers_share_downstream_key`, `test_element_identity_ignores_index`,
-  `test_plain_feeds_still_keyed_by_upstream_key`, `test_carry_identity_is_content` (two rounds whose carried values are
-  equal give one checksum).
-- [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/execution/element_identity_test.py -m "logic or contract"` (CI `core-pydra`).
-- [ ] **Step 3:** review, compact, commit `feat(core): element identity from registered kernel hashes`; push; CI
-  green. Spec: ADR-002 amendment, register R-208 closed.
+**Interfaces:**
+- `content_identity(value: object) -> InputIdentity` (kernel): the `bind_input` rule moved here, used by `bind_input`,
+  by the worker for every output it writes, and by the pydra serializers.
+- `ResultRef` gains `port_identities: Mapping[str, InputIdentity]` (every output port, always written),
+  `element_identities: Mapping[str, tuple[InputIdentity, ...]]` (each `list[T]` port) and `scalars: Mapping[str, bool |
+  Absent]` (each `bool` port). `ElementRef(Frozen){key_digest: str, port: str, index: int, identity: InputIdentity}`
+  holds no `ResultRef`.
+- `UpstreamRef.item: int | None`. `Fragment` accepts a `content:` input backed by an `UpstreamRef` with an item, and
+  checks that the element read has the identity the key names; the worker reads that one element from the stored list
+  (`outputs.read_element`), never the whole list.
+- `JobRef.element` of an element-split job is pydra's state key `(row, item)`, stable while the node is open.
+- `_node_class` exposes, besides `REF`, a typed `bool` output per `bool` port (filled from `scalars`, so `when=`,
+  `unless=` and `until` read a `bool` or `Absent`) and an `elements_<port>` output per mapped `list[T]` port (a tuple of
+  `ElementRef`), over which a `map` compiles to pydra's split over an upstream output.
+- `_NodeKey.identities`: an input fed by a `map` over a list output takes the element's recorded `identity`; a loop
+  `carry` input takes the source port's recorded `port_identities` entry; every other edge stays upstream key and port
+  (P4-4). `register_kernel_hashes()` registers serializers for kernel values and `ElementRef` that yield the bytes of
+  `content_identity`, for any pydra-side hashing; `hash_object`'s output never enters a senselab key.
+- **The anchor rule (ruling P4-14):** an element's identity is its samples only, as for any recording; equal-sample
+  elements at different spans share one job. This is correct because every task's output times are relative to its
+  input's own start: the generated contract test `test_outputs_independent_of_input_anchor` (shift the input's anchor,
+  outputs unchanged) runs for every task, and `signal.place` (Task 11a) puts element results back on the parent clock.
+- ADR-002 amendment: content identity is `content_identity`; the rule that keys an edge is fixed by the edge kind (`map`
+  over a list output and loop `carry`: content; every other edge: upstream key and port), never by a value or anything
+  known only at run time; an element-keyed job's key follows the upstream record that was served (two records of one key
+  from two contexts can differ in float bits, R-270); equal elements in one list run once (pydra twins; R-305 closed for
+  this case). ADR-010 amendment: provenance records the `ElementRef` an element job read.
+
+- [ ] **Step 1: Failing tests:** `test_element_identity_equals_graph_input_identity`,
+  `test_file_backed_element_identity_ignores_path`, `test_pydra_hash_change_does_not_rekey` (monkeypatched
+  `hash_object`), `test_equal_samples_at_two_spans_share_one_job`, `test_outputs_independent_of_input_anchor` (generated,
+  fake tasks), `test_element_keys_follow_the_served_upstream_record`, `test_worker_reads_one_element_without_decoding_the_list`
+  (recorded store reads), `test_fragment_refuses_element_with_other_identity`, `test_element_job_named_by_row_and_item`,
+  `test_gate_output_is_bool_in_coordinator`, `test_absent_gate_reaches_pydra_as_absent`,
+  `test_carry_of_non_list_port_keys_by_content`, `test_plain_feeds_still_keyed_by_upstream_key`,
+  `test_every_result_records_port_identities`.
+- [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/identity_test.py packages/senselab-core/tests/runtime/execution/element_identity_test.py packages/senselab-core/tests/runtime/execution/one_element_read_test.py -m "logic or contract"` (CI `core-pydra`).
+- [ ] **Step 3:** review, compact, commit `feat(core): element identity, result scalars and one-element reads`; push;
+  CI green. Spec: ADR-002 and ADR-010 amendments; R-208 closed; R-305 updated.
 
 ### Task 5: Compile nesting, element splits and groups; one reuse walker
 
@@ -466,6 +514,10 @@ deleted); tests `kernel/graph_test.py`.
   it has when the inner graph is planned alone on the same inputs.
 - `over=k` compiles to a split over the plan's group index (`Plan.groups[k]: tuple[tuple[int, ...], ...]`, record rows
   per group value, sorted), each group's record-bound inputs gathered.
+- An element split nests under `records.row`: an element-split node with record-bound side inputs (language,
+  `protocol`) reads them at its record; a `gather` over an element split combines over the element field within each
+  record, in item order (today `compile_plan` combines only over `records.row`, `runner.py:318-320`).
+- A `collect` port is one pydra input holding the sources' references in position order; its identity is Task 3's.
 - **One reuse walker:** `SenselabStore.expected_hits(checksums)` asks the run's `PortableStore` through the reuse rule;
   `Plan.explain()` takes node states (`deferred`, `looping`, `gated`, `absent`) and counts from pydra `plan()` over
   that store, and the counting in `plan_reads.py` and `explain.item_lines` that this replaces is deleted. Every node
@@ -477,8 +529,9 @@ deleted); tests `kernel/graph_test.py`.
   diarize → fake crop → map → fake ASR, 3 records), `test_partial_split_fails_only_its_element`,
   `test_over_participant_gathers_each_group_in_record_order`, `test_unknown_grouping_key_refused_at_plan`,
   `test_explain_counts_from_store_through_plan`, `test_downstream_of_split_is_deferred`,
-  `test_equal_inputs_in_one_item_execute_once` (R-305: pydra settles the twin; if not, the test records the count and
-  R-305 stays open with owner).
+  `test_gather_over_elements_is_per_record_in_item_order`, `test_element_split_with_record_bound_side_input`,
+  `test_collect_runs_once_all_sources_done`, `test_equal_inputs_in_one_item_execute_once` (R-305 for records: pydra
+  settles the twin; if not, the test records the count and R-305 stays open with owner).
 - [ ] **Step 2: Implement; run** the three test files with `-m "logic or contract"` (CI `core-pydra`).
 - [ ] **Step 3:** review, compact, commit `feat(core): compile nested pipelines, element splits and groups`; push; CI
   green.
@@ -506,8 +559,10 @@ output, so propagation is pydra's and no planner pass walks descendants.
 **Model:** opus implements; fresh opus reviews; fable reviews the resume semantics only. **Tier:** logic, contract
 (`core-pydra`). **Implements:** design §4.5 (routing), ADR-001, P-5 for routed pipelines. **Depends on:** Task 6a.
 
-**Interfaces:** case `k`'s subgraph nodes are added with `when=<case k gate>` and `unless=` each earlier gate; outputs
-merge through `select(n)` (`n` = cases plus `otherwise`); gates are stored results.
+**Interfaces:** case `k`'s subgraph nodes are added with `when=<case k gate>` and `unless=` each earlier gate, where a
+gate is the predicate node's typed `bool` output (Task 4b, filled from the stored result's `scalars`; an `Absent` gate
+reaches pydra as `Absent`); outputs merge through `select(n)` (`n` = cases plus `otherwise`). A gate is a stored result,
+so a resume reads it from the store.
 
 - [ ] **Step 1: Failing tests:** `test_route_runs_only_first_true_case`, `test_route_without_otherwise_gives_not_routed`,
   `test_resume_takes_recorded_branch`, `test_route_branch_ids_in_provenance`.
@@ -519,15 +574,17 @@ merge through `select(n)` (`n` = cases plus `otherwise`); gates are stored resul
 **Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** design §4.5
 (loops), owner decision 12 (§ Loop requirements). **Depends on:** Task 6b.
 
-**Interfaces:** a `loop` node compiles to `workflow.loop(body, until=, carry=, max_rounds=)`; round `k`'s inner node ids
-are `<loop>/r<k>/<node>` in events and provenance; each round's supplied checksums are functions of its input
-identities (carried inputs by content, Task 4b). senselab adds no convergence logic; the body's `until` output is a
-declared task's result.
+**Interfaces:** a `loop` node compiles to `workflow.loop(body, until=, carry=, max_rounds=)`; `until` is the body's
+typed `bool` output (Task 4b); a round body's supplied checksum is `digest(plan hash, loop node path, input
+identities)` with no round index (carried inputs keyed by content, Task 4b), so a repeated round repeats its checksum;
+`r<k>` appears only in event and provenance ids (`<loop>/r<k>/<node>`). `stopped` is pydra's reason. senselab adds no
+convergence logic; `until` is a declared task's result.
 
 - [ ] **Step 1: Failing tests:** one per loop requirement: `test_loop_stops_on_until` (L1),
-  `test_loop_max_rounds_sets_stopped` (L2), `test_loop_stops_on_repeated_carried_content` (L3: pydra's repeat stop works
-  because carried identities are content), `test_loop_round_checksums_distinct_when_carry_changes` (L4),
-  `test_resume_replays_loop_rounds_from_store` (L5), `test_loop_rounds_have_distinct_ids` (L6).
+  `test_loop_max_rounds_reports_max_rounds` (L2), `test_loop_cycle_stop_reports_cycle` (L3: pydra's repeat stop fires
+  because carried identities are content and no round index is in the checksum),
+  `test_loop_round_checksums_distinct_when_carry_changes` (L4), `test_resume_replays_loop_rounds_from_store` (L5),
+  `test_loop_rounds_have_distinct_event_ids` (L6).
 - [ ] **Step 2–3:** implement; run `runtime/execution/runner_loop_test.py` and `resume_test.py`; review, compact,
   commit `feat(core): compile loops`; push; CI green. A failing requirement that senselab's keys do not cause becomes a
   pydra follow-up with that test as its reproduction.
@@ -608,14 +665,15 @@ I-1, UX-11, UX-26; rulings P4-5, P4-6. **Depends on:** Task 7.
 - `DatasetProfile(Formatted)`, `format = "dataset-profile@1.0"`, loaded by `load_profile("dataset", ...)`:
   `entities: Mapping[str, EntitySpec]` (`EntitySpec{source: str, level: int}`), `sidecar: Mapping[str, str]` (canonical
   field → sidecar key path), `views: Mapping[str, ViewSpec]` (`ViewSpec{suffix: str, kind: str, layout: SeriesLayout |
-  None}`: how a record's file becomes a typed input; `SeriesLayout` is Task 10's), `tasks: Mapping[str, TaskProtocol]`,
+  None}`: how a record's file becomes a typed input), with `SeriesLayout(Frozen)` defined here (`time_column: str |
+  None`, `columns: Mapping[str, ChannelInfo]`, `rate: float | None`, `clock_id: str`; Task 10's reader consumes it), `tasks: Mapping[str, TaskProtocol]`,
   `lexicons: Mapping[str, ArtifactRef]`, `cohort: Mapping[str, JsonValue]`, `fitted: Mapping[str, float | None]` (`None`
   = unfitted), `artifacts: Mapping[str, ArtifactRef]`.
 - `TaskProtocol(Formatted)`: `kind: str`, `expected_text_field: str | None`, `lexicon: str | None`, `categories:
   tuple[str, ...]`, `traits: Mapping[str, JsonValue]`. Field names are fixed here, from the 1.x stack's task list at `T`
   (#627), renamed where a 2.x name exists; Task 1 Step 4 diffs them on merge.
 - **The protocol view:** the adapter adds a record view `protocol` = `DatasetProfile.protocol_of(record)` (a
-  `TaskProtocol`, or `Absent(content, out-of-protocol)`), whose input identity is the `TaskProtocol`'s canonical digest;
+  `TaskProtocol`, or `Absent(content, out-of-protocol)`), whose input identity is `content_identity` of the `TaskProtocol`;
   a task takes it as an ordinary input port.
 - A task declares `profile_slices=("dataset.fitted.<group>", ...)`; the slice is in its key (I-1). A declared slice
   holding `None` makes that node `Absent(content, unfitted)` for every record at plan time, compiled as a constant
@@ -673,8 +731,6 @@ tone_hz=None)`.
 
 **Interfaces:**
 - `Accelerometry(Recording)`: one regular group, channels of `type="accel"`, units `g` or `m/s^2`, 1 or 3 channels.
-- `SeriesLayout(Frozen)`: `time_column: str | None`, `columns: Mapping[str, ChannelInfo]`, `rate: float | None`,
-  `clock_id: str`.
 - `open_series(path: Path, layout: SeriesLayout, *, kind: type[Recording]) -> Recording` for CSV and Parquet, stamped
   by `stamping.stamp`.
 - The manifest names one public raw accelerometry recording with its license and sha256 (candidate: one subject's
@@ -701,11 +757,16 @@ as `signal.resample`):
 - `signal.rescale`: Params `to_units: str` (from `units.yaml`); refuses a channel without units.
 - `signal.channels`: Params `op: Literal["select", "vector_magnitude", "mean", "rereference"]`, `channels: tuple[str,
   ...]`.
-- `signal.crop`: `RegularSeries` + `Intervals` → `list[RegularSeries]` (one per interval, in interval order, each a
-  derived signal recording its parent and span, ADR-002); Params `pad_s: float = 0.0`.
+- `signal.crop`: `RegularSeries` + `Intervals` → `list[like=series]` (one per interval, in interval order; each
+  element's identity is its samples, its anchor the parent clock and the span's start, provenance its parent and span,
+  ADR-002); Params `pad_s: float = 0.0`.
+- `signal.place`: `list[T]` + `Intervals` → `T` for timed kernel results (`Transcript`, `Intervals`, `Events`), each
+  element's times shifted by its span's start onto the parent clock and concatenated (the consumer side of the anchor
+  rule, P4-14); output `like` its element type.
+- Every output above is declared `like=` its series input, so an `Audio` stays an `Audio`.
 
 - [ ] **Step 1: Failing tests:** known-answer tests (a notch's attenuation at the line frequency, a vector magnitude),
-  `test_crop_elements_are_derived_signals`, contract tests, `test_member_<name>_parity` for each C-13 member (1.x
+  `test_crop_elements_keep_input_class`, `test_place_rebases_by_span`, `test_crop_then_place_round_trips_times`, contract tests, `test_member_<name>_parity` for each C-13 member (1.x
   `preprocessing` functions, outputs recorded at the Task 1 mark on synthetic input),
   `test_defaults_declared_per_member`.
 - [ ] **Step 2–3:** implement; run `packages/senselab/tests/signal`; review, compact, commit; push; CI green; C-13
@@ -770,6 +831,7 @@ span algebra, QC as measures, statistics over windows); merge C-4. **Depends on:
 - `signal.impute`: series + gap `Intervals` → series + `Intervals` of what was imputed; Params `method:
   Literal["linear", "hold"]`, `max_gap_s`.
 - `signal.regularize`: an irregular group → regular at `rate`; gaps beyond `max_gap_s` are `Intervals`, never zero.
+  `impute` and `regularize` outputs are declared `like=` their series input.
 - `signal.detect_peaks`: series → `Events` with amplitude and prominence; Params `profile: str | None` (default by
   channel `type`; profiles in `signal/data/peak_profiles/{speech_syllable,cough_onset,breath,accel_step,ecg_rpeak}.yaml`
   with band, refractory period, prominence and rate prior); a value a dataset must fit is `null` in the packaged profile
@@ -836,7 +898,7 @@ speechbrain outputs stay byte-equal, so no key changes).
 ### Task 15: explore_conversation and health_measurements as pipelines
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD). **Implements:** design §6.2,
-P-9, P-11. **Depends on:** Tasks 5, 9, 12a, 13, 14.
+P-9, P-11. **Depends on:** Tasks 5, 9, 11a, 12a, 13, 14.
 
 **Files:** `pipelines/explore_conversation.py`, `pipelines/health_measurements.py`, written from the 1.x modules
 (not moved; tutorials import them); tests `packages/senselab/tests/pipelines/`.
@@ -845,7 +907,8 @@ P-9, P-11. **Depends on:** Tasks 5, 9, 12a, 13, 14.
 the run config (`run.pipelines.<name>`):
 - explore_conversation: `signal.resample` → `signal.channels(mean)` → `audio.diarize` → `signal.crop(turns)` →
   `map` → `audio.speech_to_text`, `audio.embeddings` (speaker model; and SSL model, a second node of the same task),
-  `audio.voice_features` → `gather`.
+  `audio.voice_features` → `gather` per record → `signal.place` (transcripts and feature intervals back on the
+  recording's clock). Every edge validates through `like=` (an `Audio` in, `Audio` elements out).
 - health_measurements: `audio.voice_features(praat)` per record, then `signal.summarize` with `over=` the dataset's
   top grouping level.
 
@@ -886,9 +949,11 @@ audio_analysis's enhanced pass. **Depends on:** Tasks 0b, 1b, 12c.
 **Files:** `audio/tasks/enhancement/{speechbrain,speechbrain_backend}.py` written from 1.x `speech_enhancement/` (not
 moved), in the speechbrain env group.
 
-**Interfaces:** `audio.enhance` (`Audio` → `Audio`, same rate and length); backend `sepformer`.
+**Interfaces:** `audio.enhance` (`Audio` → outputs `enhanced: Audio` and `residual: Audio`, both the input's rate and
+length; the residual is input minus enhanced); backend `sepformer`. Both ports exist from version 1, so the triage
+residual readers (Tasks 27a, 27c) add no version.
 
-- [ ] **Step 1–3:** contract tests (length and rate preserved); ORCD parity against 1.x on the fixture;
+- [ ] **Step 1–3:** contract tests (length and rate preserved; `test_residual_plus_enhanced_is_input`); ORCD parity against 1.x on the fixture;
   `test_batch_invariant_sepformer`; review, commit, CI green, ledger rows.
 
 ### Task 18: The NeMo stack: Sortformer and Canary-Qwen (C-7)
@@ -926,11 +991,12 @@ None`.
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** merge C-11: the 1.x
 `detect_human_voice_activity_in_audios`, audio_analysis's speech-presence evidence and the energy detector become
-compositions, not a task. **Depends on:** Tasks 6b, 12a, 18.
+compositions, not a task. **Depends on:** Tasks 5, 12a.
 
-**Files:** `pipelines/voice_activity.py`: `build(config) -> Pipeline` with a route on the run config's `strategy`:
-`diarization` = `audio.diarize` → `signal.spans(union)`; `energy` = `signal.envelope` → `signal.activity` (profile in
-`data/`). No `audio.voice_activity` task.
+**Files:** `pipelines/voice_activity.py`: `build(config) -> Pipeline`, branching in Python on the run config's
+`strategy` (configuration known at build time, so not a route): `diarization` = `audio.diarize` →
+`signal.spans(union)`; `energy` = `signal.envelope` → `signal.activity` (profile in `data/`). No `audio.voice_activity`
+task.
 
 - [ ] **Step 1–3:** `test_member_<name>_parity` per C-11 member on the fixture (ORCD for the diarization strategy);
   `test_diarization_vad_reuses_pipeline_diarize` (inside a larger pipeline, diarization runs once);
@@ -941,7 +1007,8 @@ compositions, not a task. **Depends on:** Tasks 6b, 12a, 18.
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** merge C-8. **Depends on:** Task
 1b.
 
-**Interfaces:** `audio.word_consensus` (`list[Transcript]` → `Transcript` with per-word agreement and member
+**Interfaces:** `audio.word_consensus` (`hypotheses: list[Transcript]`, fed by `collect` edges from each recognizer node,
+→ `Transcript` with per-word agreement and member
 confidence); Params `grouping: Literal["sequence", "time"]`, `similarity: Literal["phonemic", "orthographic"]`,
 `timing: Literal["consensus", "arbitrate"]`, `calibrator: str | None` (a fitted artifact by identity).
 
@@ -993,6 +1060,8 @@ the run config with derivations from `doc.md`.
 - `audio.uncertainty.asr(consensus: Transcript, hypotheses: list[Transcript])`;
 - `audio.uncertainty.background_mask(scene: list[Intervals], floor: Intervals, words: list[Transcript])`.
 
+Every `list[...]` port above is fed by `collect` edges, one per voter node, in run-config voter order.
+
 - [ ] **Step 1–3:** `test_every_axis_on_one_grid`, `test_no_vote_where_no_evidence`,
   `test_votes_match_1x_on_fixture` (per axis, recorded 1.x outputs under thresholds); contract tests; review, commit,
   CI green.
@@ -1002,7 +1071,7 @@ the run config with derivations from `doc.md`.
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** `fuse.py`, `reliability.py`,
 `support.py`, `aggregators.py` as Task 1b's L2 row group. **Depends on:** Task 21.
 
-**Interfaces:** `audio.uncertainty.fold(votes: list[Intervals], stability: list[Intervals] | None, support:
+**Interfaces:** `audio.uncertainty.fold(votes: list[Intervals]` (`collect` from the vote nodes), stability: list[Intervals] | None, support:
 list[Intervals] | None) -> Intervals` per axis with `triage_score`; Params `aggregator: Literal["min", "mean", ...]`
 from the run config.
 
@@ -1012,7 +1081,7 @@ from the run config.
 ### Task 22b: The analysis pipeline (one pass nested twice)
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD H100). **Implements:** P-9; the
-port of `scripts/analyze_audio.py`'s run. **Depends on:** Tasks 5, 22a.
+port of `scripts/analyze_audio.py`'s run. **Depends on:** Tasks 5, 14, 16, 17, 18, 19, 22a.
 
 **Files:** `pipelines/audio_analysis.py`: `pass_pipeline(config) -> Pipeline` (diarizers, ASRs, `audio.word_consensus`,
 embeddings, `audio.classify`, alignment, background floor, the four vote tasks) and `build(config) -> Pipeline` (the
@@ -1106,10 +1175,10 @@ the extent (no task).
 ### Task 27a: Triage voice measures: speaker share and phonation
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `speaker_share.py`,
-`voice_phonation.py` (over `audio.voice_features`, C-5). **Depends on:** Tasks 13, 26b.
+`voice_phonation.py` (over `audio.voice_features`, C-5). **Depends on:** Tasks 13, 17, 26b.
 
 **Interfaces:** `audio.speaker_share(turns: Intervals, extent: Intervals) -> Intervals`; phonation attempt is
-`audio.voice_features(features=("f0", "hnr", "cpp"), output="track")` over the plain, residual and enhanced streams,
+`audio.voice_features(features=("f0", "hnr", "cpp"), output="track")` over the input and `audio.enhance`'s `enhanced` and `residual` ports,
 then `signal.activity` for phonation continuity (disordered phonation is measured, not flagged).
 
 - [ ] **Step 1–3:** parity at `T`; synthetic runs or is typed-absent; review, commit, CI green, ledger rows.
@@ -1127,11 +1196,11 @@ regularity are `audio.event_rhythm(events: Events, extent: Intervals) -> Interva
 ### Task 27c: Triage classifier measures
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** triage rows
-`nodes/taxonomy.py`, `background_speech.py`. **Depends on:** Tasks 16, 27b.
+`nodes/taxonomy.py`, `background_speech.py`. **Depends on:** Tasks 16, 17, 27b.
 
 **Interfaces:** taxonomy is `labels.ontology` over `audio.classify` scores, consolidated by `labels.consolidate(scores:
-list[Intervals]) -> Intervals`; background speech is `audio.classify(yamnet)` on the enhancement residual
-(`audio.enhance` residual output) then `labels.membership`.
+list[Intervals]) -> Intervals` (`collect` from the classifier nodes); background speech is `audio.classify(yamnet)` on
+`audio.enhance`'s `residual` port, then `labels.membership`.
 
 - [ ] **Step 1–3:** parity at `T`; review, commit, CI green, ledger rows.
 
@@ -1196,7 +1265,8 @@ check (no conversion code between nodes), design §6.4 (one cross-modal bridge),
 checkpoint without dequantising, or the profile prefers the `vllm` stack for `text.pii_spans`, whichever the ORCD
 measurement supports.
 
-- [ ] **Step 1–3:** `test_speech_pii_has_no_conversion_nodes` (every edge joins equal kernel types); usecase on a public
+- [ ] **Step 1–3:** `test_speech_pii_has_no_conversion_nodes` (every edge joins equal kernel types once `like=` is resolved: the demuxed
+  `Audio` stays `Audio` through `signal.resample`); usecase on a public
   CC-licensed clip (docs.md fixture policy); ORCD peak GPU memory of `text.pii_spans` recorded (must show ≤ 40 GiB on
   H100 for the transformers path, or the profile routes to vllm); review, commit, CI green; R-268 closed.
 
@@ -1235,6 +1305,9 @@ measurement supports.
   replayed from the store.
 - [ ] **Step 5b (batching, ORCD H100):** on Step 5's run, model loads per residency (must equal the residency count)
   and per-item time at the probed batch against batch 1, recorded.
+- [ ] **Step 5c (content-cutoff measurement, P4-4):** on the Step 2 and Step 5 runs, count the executed jobs whose
+  recorded `port_identities` equal those of a result already stored for another key, per node; recorded in the
+  evidence as the cutoff rate that the Phase 5 decision on plain edges reads.
 - [ ] **Step 6 (the heavy run, ORCD, CPU and H100, at the head):** the full packages suite, every tier, serial; env
   builds for every shipped lock and group; R-306's provenance read and write cost at 10× Step 5's size, recorded.
 - [ ] **Step 7 (P-1):** the fresh agent receives only `sl.describe()` output and a dataset path, composes a two-node
@@ -1296,10 +1369,11 @@ Loops are pydra's `workflow.loop`. senselab requires of them, each pinned by a T
 |---|---|---|
 | L1 | a loop stops when the body's `until` output is true or `Absent` | pydra |
 | L2 | `max_rounds`, when given, stops it and sets `stopped` | pydra |
-| L3 | a round whose carried inputs equal an earlier round's stops it (pydra's repeated-checksum stop) | pydra, given content identities for carried inputs: senselab's chained keys made every round's checksum differ, so Task 4b keys carry feeds by content. A senselab keying fix, not a pydra follow-up |
+| L3 | a round whose carried inputs equal an earlier round's stops it (pydra's repeated-checksum stop, `stopped="cycle"`) | pydra, given two senselab keying fixes: carried inputs keyed by recorded content identity (Task 4b) and no round index in a round body's checksum (Task 6c). Not a pydra follow-up |
 | L4 | rounds with different carried inputs have distinct checksums | senselab's supplied checksums (Task 6c) |
 | L5 | a resume replays committed rounds from the store and runs only the rest | pydra's loop state over senselab's store |
-| L6 | round `k`'s nodes have distinct ids in events and provenance | senselab (Task 6c, ADR-010 amendment) |
+| L6 | round `k`'s nodes have distinct ids in events and provenance, never in checksums | senselab (Task 6c, ADR-010 amendment) |
+| L7 | `until` and route gates are read as `bool` or `Absent` in the coordinator | senselab: typed `bool` outputs filled from the stored result's `scalars` (Task 4b) |
 
 senselab writes no convergence mechanics; a pipeline's convergence rule is a declared task whose `bool` output is the
 body's `until` (Task 23).
@@ -1397,10 +1471,17 @@ PRs #524, #236 and #207 target other branches and are outside Phase 4's referenc
   I-1 → 1b Step 3. I-2 → 13, 16, 19b, 21. I-3, I-11 → 11a-c, 6a-c, 22a-b, 25a-27d, 29a-c, `signal.summarize`. I-4 →
   0b and Review Focus 7. I-5 → 5. I-6 → 8. I-7 → 3, 28. I-8 → 31. I-9 → 12c. I-10 → 1b Step 5. I-12 → Task 0, 1, 7,
   8, 10, `STATE.md`.
+- **Architect re-review (`fc8edb86`).** N-1 → 4b (`content_identity`, no pydra digest in a key, anchor rule P4-14).
+  N-2 → 4b (`scalars`, typed bool outputs, `port_identities`), 6b, 6c, L7. N-3 → 4b (`UpstreamRef.item`, `Fragment`
+  validators, one-element read, `JobRef` state key, Files). N-4 → 3 (`like=`), 1b Step 5, 11a, 12b, 15, 29c. N-5 → 3,
+  4, 5 (`collect`), 20a, 21, 22a, 27c. I-a → 3, 6c, L3. I-b → 4b amendments. I-c → 5. I-d, I-e, I-f, `SeriesLayout` →
+  22b, 19b, 17, 27a, 27c, 8. Task 1 Step 3 → `T` and the lock per evidence line. P4-4 guard and measurement → 4b, 31
+  Step 5c.
 - **Consolidation.** Inventory before every port (1b); one task per merge (§ Consolidation groups); per-member parity
   and declared defaults (Review Focus 6); identity consequences per row; exit progress → 31 Step 7b.
 - **Type consistency.** `Absent`, `AbsentClass`, `AbsentMode` (2); `Node.kind`, `RouteCase`, `over`, `input_absent`
-  (3); `Pipeline`, `Composable`, `Port`, `NodeRef` (4); `ElementRef`, `register_kernel_hashes` (4b); `Plan.groups`,
+  (3); `Pipeline`, `Composable`, `Port`, `NodeRef` (4); `content_identity`, `ElementRef`, `UpstreamRef.item`,
+  `ResultRef.port_identities`/`element_identities`/`scalars`, `register_kernel_hashes` (4b); `collect`, `like=` (3); `Plan.groups`,
   `SenselabStore.expected_hits` (5); `ProfileKind`, `ProfileRef`, `LoadedProfile`, `load_profile` (7); `DatasetProfile`,
   `TaskProtocol`, `EntitySpec`, `ViewSpec` (8); `IgnoredReason`, `Dataset.groups`, `Dataset.layers` (9);
   `Accelerometry`, `SeriesLayout`, `open_series` (10); `BackendSpec.supports` (1b); `Video` (29b).
@@ -1413,8 +1494,11 @@ only through its task's dated amendment (ADR-000).
 - **P4-1** The `Pipeline` builder is kernel code: it only builds a `Graph`.
 - **P4-2** Nested pipelines are inlined in `graph@2.0`, so a document is lossless and its digest covers every level.
 - **P4-3** pydra's `not-routed` is content-class absence: a recorded gate decides it, so it is reused on resume.
-- **P4-4** Element and loop-carry identities are content identities via pydra's hash registry (owner decision 9);
-  every other edge stays Merkle (upstream key plus port), so plan-time keys and `explain` keep working for them.
+- **P4-4** Element and loop-carry inputs are keyed by senselab's content identity (`content_identity`, recorded by the
+  worker); every other edge stays upstream key plus port, so plan-time keys, cross-hardware reuse and `explain` keep
+  working. The rule is fixed by edge kind, never by value (ADR-002). Every result records its ports' content
+  identities, and Task 31 Step 5c measures the cutoff rate content keys would give; plain edges are decided in Phase 5
+  from that number.
 - **P4-5** Environment-class absence is refused by senselab's reuse rule; F1 covers what pydra writes.
 - **P4-6** An unfitted dataset value makes the node a constant `Absent(content, unfitted)` at plan time.
 - **P4-7** One loader for the three profile kinds; `ExecutionProfile` and `RunConfigFile` move onto it, with one
@@ -1426,6 +1510,13 @@ only through its task's dated amendment (ADR-000).
 - **P4-11** audio_analysis plots, the Label Studio export and the review page are not ported in Phase 4.
 - **P4-12** Ports rewrite and do not move (P3-31), because every Phase 4 source module keeps 1.x importers.
 - **P4-13** One reuse walker: pydra `plan()` over senselab's store; the parallel counting in `plan_reads.py` goes.
+- **P4-14** The anchor rule: an element's identity is its samples, not its place; equal-sample elements at different
+  spans share one job; every task's output times are relative to its input's start (a generated contract test) and
+  `signal.place` restores the parent clock. The alternative, parent and span in the identity, would break reuse
+  between a segment run alone and the same segment as an element (Review Focus 5).
+- **P4-15** Fan-in is the edge kind `collect`, positions declared; no list-building task.
+- **P4-16** Type-preserving outputs are declared `like=<input port>` on the task, resolved by `validate`; signal tasks
+  stay generic and feed modality ports.
 
 ## Owner decisions (2026-11-28)
 
@@ -1443,9 +1534,9 @@ Recorded as given; each is applied in the tasks named.
 7. **Register rows:** R-270 closed under N-8; R-255 into R-303; R-267 to Phase 5 with pydra F10.
 8. **C-1:** speaker and SSL embeddings merge into `audio.embeddings`, with per-backend capability checks refused at
    plan time (Tasks 1b, 14).
-9. **Element identity:** pydra derives per-element identity for splits over upstream outputs from senselab's
-   registered type hashes; ADR-002 is amended; no index rule (Task 4b, which names the two `runner.py` sites that
-   block it today and what changes).
+9. **Element identity:** pydra splits over upstream outputs and names elements; each element's identity is
+   senselab's one content rule (`content_identity`), registered as the value's pydra hash and recorded by the worker;
+   ADR-002 is amended; no index rule (Task 4b names the sites that block it today and what changes).
 10. **Namespace:** every task is namespaced; the four shipped tasks are renamed in one commit in Task 1b, with C-1.
 11. **Routes:** ordered cases compiled onto pydra `when=` and `select(n)`; two-way is the two-case form (Tasks 3, 6b).
 12. **Loops:** pydra's `workflow.loop`; senselab states its requirements (§ Loop requirements) and adds no convergence
@@ -1453,6 +1544,6 @@ Recorded as given; each is applied in the tasks named.
 13. **Exit heavy run:** CI stays the quick gate and is not heavy evidence; the exit's full run is an ORCD run at the
     head; no dependency on #643 (Task 31).
 
-**Still open for the owner:** whether plain edges should also move to content identity (one identity rule and early
-cutoff everywhere, at the cost of plan-time keys and `explain` counts downstream of every node); this plan keeps them
-Merkle (P4-4).
+**For the owner, later:** whether plain edges move to content identity is decided in Phase 5 from Task 31 Step 5c's
+measured cutoff rate (P4-4 stands until then). **For the owner to confirm:** ruling P4-14 (the anchor rule), which the
+ADR-002 amendment in Task 4b writes.
