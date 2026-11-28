@@ -1,0 +1,3832 @@
+# The consolidation inventory's members (specs/20261030-140022-senselab-2x-api/consolidation.md).
+# Generated from the scan at each member's mark; `pool_sha256` is the file in this branch's `src/`.
+format: consolidation@1
+marks:
+  pool: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+  provisional:
+    90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
+ceiling: 45
+groups:
+- id: C-1
+  replacement: audio.embeddings
+  version: '1'
+  owner: 1b, 14
+  status: open
+  members:
+  - name: speaker_embeddings
+    task: audio.embeddings
+    params:
+      layers: output
+      pool: mean
+      window_s:
+      hop_s:
+    backend: speechbrain
+    model: speechbrain/spkrec-ecapa-voxceleb
+    replaces: packages/senselab/src/senselab/_api/declarations.py:SpeakerEmbeddings
+    line: 69
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: packages/senselab/src/senselab/_api/declarations.py
+    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    owner: 1b
+    status: open
+    former_defaults: {}
+    registered: speaker_embeddings
+  - name: speaker_embedding_windows
+    task: audio.embeddings
+    params:
+      layers: output
+      pool: mean
+    backend: speechbrain
+    model: speechbrain/spkrec-ecapa-voxceleb
+    replaces: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py:embed_windows
+    line: 44
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py
+    sha256: febfd6f557dfd1f0d0fb5938971d1838ba7c84218a9d0d45bfe5f96d308248eb
+    owner: '14'
+    status: open
+    former_defaults:
+      window_s: '1.0'
+      hop_s: '0.5'
+  - name: extract_speaker_embeddings
+    task: audio.embeddings
+    params:
+      layers: output
+      pool: mean
+      window_s:
+      hop_s:
+    backend: speechbrain
+    model: speechbrain/spkrec-ecapa-voxceleb
+    replaces: src/senselab/audio/tasks/speaker_embeddings/api.py:extract_speaker_embeddings_from_audios
+    line: 32
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_embeddings/api.py
+    sha256: acf21509beda121f67ec4c06b06e180cc9d4a4c45e91a5d660af9b71fbe7dcb3
+    owner: 1b
+    status: open
+    former_defaults:
+      model: None
+  - name: extract_ssl_embeddings
+    task: audio.embeddings
+    params:
+      layers: all
+      pool: none
+    backend: transformers
+    model:
+    replaces: src/senselab/audio/tasks/ssl_embeddings/api.py:extract_ssl_embeddings_from_audios
+    line: 24
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/ssl_embeddings/api.py
+    sha256: 870b7e83f137740ec64959ced2494c34e6883f63ccbc2b3ee029d80498163bac
+    owner: '14'
+    status: open
+    former_defaults:
+      cache_dir: None
+  - name: extract_ssl_embeddings_s3prl
+    task: audio.embeddings
+    params:
+      layers: last
+      pool: none
+    backend: s3prl
+    model:
+    replaces: src/senselab/audio/tasks/ssl_embeddings/s3prl.py:<module>
+    line: 1
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/ssl_embeddings/s3prl.py
+    sha256: 8542a35e5be84bdaf6e059c227758caa8164a083251974d8050cf5b9f68db837
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: adaptive_embed_windows
+    task: audio.embeddings
+    params:
+      layers: output
+      pool: mean
+    backend: speechbrain
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py:embed_windows
+    line: 152
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py
+    sha256: 6f3f76dc1709935efe0fce8aecab2a7f2b4eb4b7a98557ec18853a0aae09a685
+    owner: '14'
+    status: open
+    former_defaults: {}
+  - name: hear_embeddings
+    task: audio.embeddings
+    params:
+      layers: output
+      pool: none
+      window_s: 2.0
+    backend: hear
+    model: google/hear
+    replaces: src/senselab/audio/tasks/health_acoustics/api.py:extract_hear_embeddings_from_audios
+    line: 101
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/health_acoustics/api.py
+    sha256: 819d58060c3a87814450e74e1dc5514f6a5f0f47f33f4dfbe5821eb7f17e301e
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: "'hear'"
+      hop_length: DEFAULT_EMBEDDING_HOP_SECONDS
+      batch_size: '8'
+  - name: hear_embeddings_at_times
+    task: audio.embeddings
+    params:
+      layers: output
+      pool: none
+      window_s: 2.0
+    backend: hear
+    model: google/hear
+    replaces: src/senselab/audio/tasks/health_acoustics/api.py:extract_hear_embeddings_at_times
+    line: 174
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/health_acoustics/api.py
+    sha256: 819d58060c3a87814450e74e1dc5514f6a5f0f47f33f4dfbe5821eb7f17e301e
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: "'hear'"
+      batch_size: '8'
+- id: C-2
+  replacement: signal.envelope
+  version: '1'
+  owner: 11b
+  status: open
+  members:
+  - name: analytic_magnitude
+    task: signal.envelope
+    params:
+      method: hilbert
+      smooth_s:
+      units: linear
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/envelope/api.py:analytic_magnitude
+    line: 95
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/envelope/api.py
+    sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
+    owner: 11b
+    status: open
+    former_defaults:
+      axis: '-1'
+  - name: analytic_envelope
+    task: signal.envelope
+    params:
+      method: hilbert
+      smooth_s:
+      units: linear
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/envelope/api.py:analytic_envelope
+    line: 124
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/envelope/api.py
+    sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
+    owner: 11b
+    status: open
+    former_defaults: {}
+  - name: envelope_dbfs
+    task: signal.envelope
+    params:
+      method: hilbert
+      units: dbfs
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/envelope/api.py:envelope_dbfs
+    line: 145
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/envelope/api.py
+    sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
+    owner: 11b
+    status: open
+    former_defaults: {}
+  - name: hilbert_envelope_dbfs
+    task: signal.envelope
+    params:
+      method: hilbert
+      units: dbfs
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/envelope/api.py:hilbert_envelope_dbfs
+    line: 167
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/envelope/api.py
+    sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
+    owner: 11b
+    status: open
+    former_defaults: {}
+  - name: rms_dbfs_track
+    task: signal.envelope
+    params:
+      method: rms
+      units: dbfs
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/l1_plot.py:rms_dbfs_track
+    line: 44
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/l1_plot.py
+    sha256: 05d16f1fe8e9e04c3751ca7bd0eb415381f22197cd7d1d6f65b911952939f3d6
+    owner: 11b
+    status: open
+    former_defaults:
+      hop_s: '0.02'
+- id: C-3
+  replacement: signal.spectrum
+  version: '1'
+  owner: 11c
+  status: open
+  members:
+  - name: bin_power
+    task: signal.spectrum
+    params:
+      representation: welch
+      measures:
+      - band_power
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/band_profile/api.py:bin_power
+    line: 54
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/band_profile/api.py
+    sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: rolloff_hz
+    task: signal.spectrum
+    params:
+      representation: welch
+      measures:
+      - rolloff_hz
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/band_profile/api.py:rolloff_hz
+    line: 82
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/band_profile/api.py
+    sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: long_term_average_spectrum
+    task: signal.spectrum
+    params:
+      representation: ltas
+      measures:
+      - band_power
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/band_profile/api.py:long_term_average_spectrum
+    line: 120
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/band_profile/api.py
+    sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: band_profile
+    task: signal.spectrum
+    params:
+      representation: ltas
+      measures:
+      - band_power
+      - rolloff_hz
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/band_profile/api.py:band_profile
+    line: 161
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/band_profile/api.py
+    sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: gammatone_filterbank
+    task: signal.spectrum
+    params:
+      representation: gammatone
+      measures:
+      - band_power
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/gammatone/api.py:gammatone_filterbank
+    line: 28
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/gammatone/api.py
+    sha256: 43c190c4a1b1205daa9730898f79d643a4e98f376b753673c700f0c4fac6e9c4
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: spectral_continuity
+    task: signal.spectrum
+    params:
+      representation: welch
+      measures:
+      - continuity
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/spectral_continuity/api.py:spectral_continuity
+    line: 10
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/spectral_continuity/api.py
+    sha256: d919af078d7aa3781b5654a865ba21784dbe11c32ab85e13fcebf3a7f5b15c50
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: spectral_flatness
+    task: signal.spectrum
+    params:
+      representation: welch
+      measures:
+      - flatness
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/sources.py:spectral_flatness
+    line: 134
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/sources.py
+    sha256: 494159002fe55d087a76f67a9d68bccbb6255d0c1245bb058aff2e9c5b7de465
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: review_band_powers
+    task: signal.spectrum
+    params:
+      representation: welch
+      measures:
+      - band_power
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/review_page/spectrogram.py:band_powers
+    line: 35
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/review_page/spectrogram.py
+    sha256: a8ca2f2fb0a6d5becdcd857cb5f6af01d75253ef54558bf339567ab251df05b9
+    pool_sha256: bfe8702da50488f866fb058202d60a982ba17712bf0dafac5a0bf9177cb5b38a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+- id: C-4
+  replacement: signal.qc
+  version: '1'
+  owner: 12a
+  status: open
+  members:
+  - name: detect_clip_events
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/clipping/api.py:detect_clip_events
+    line: 78
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/clipping/api.py
+    sha256: 9de16e40abfb3b4bcc448cd035e86763dc2af29f76aef1db6506d2ac41d8eb5b
+    owner: 12a
+    status: open
+    former_defaults: {}
+  - name: detect_disruptions
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/disruptions/api.py:detect_disruptions
+    line: 101
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/disruptions/api.py
+    sha256: b4d70a031f57663dd9aec65cddd3247cd7d67dbed1f047a3bbe1293a887c9f5b
+    owner: 12a
+    status: open
+    former_defaults: {}
+  - name: disruption_extents
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/disruptions/api.py:disruption_extents
+    line: 162
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/disruptions/api.py
+    sha256: b4d70a031f57663dd9aec65cddd3247cd7d67dbed1f047a3bbe1293a887c9f5b
+    owner: 12a
+    status: open
+    former_defaults: {}
+  - name: level_clipped_fraction
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/level.py:clipped_fraction
+    line: 209
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/level.py
+    sha256: ae71d0591d26104f3ec0853311eeb6e73db0494a3d0ca22c3d2c7e5ed62c4cde
+    owner: 12a
+    status: open
+    former_defaults:
+      threshold: '0.9999'
+  - name: clip_amplitudes
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/nodes/preprocess.py:clip_amplitudes
+    line: 446
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/nodes/preprocess.py
+    sha256: d668b18fd29f80b6b86aee1143787a7e4edd7a76eefce2e0c309d65f0316f499
+    pool_sha256: 3fc8c82ecc2269b3f8a7aa1548019e7dfe8d83e8299d87f002ec728fcb77b948
+    owner: 25a
+    status: open
+    former_defaults: {}
+  - name: admit_checks
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/nodes/admit.py:admit
+    line: 45
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/nodes/admit.py
+    sha256: ffcc046a43c9527b0e7006590c0d0198d1c9d3dd98f1fb71a40d7436625cf1ed
+    pool_sha256: 2ab24fe70032bd448fb9f07282bd194c5b0e3731565111922c0009e486f1148f
+    owner: 25a
+    status: open
+    former_defaults:
+      hint: None
+      corpus_path: None
+  - name: qc_proportion_silent
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:proportion_silent_metric
+    line: 20
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      silence_threshold: '0.01'
+  - name: qc_proportion_silence_at_beginning
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:proportion_silence_at_beginning_metric
+    line: 38
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      silence_threshold: '0.01'
+  - name: qc_proportion_silence_at_end
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:proportion_silence_at_end_metric
+    line: 61
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      silence_threshold: '0.01'
+  - name: qc_amplitude_headroom
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:amplitude_headroom_metric
+    line: 85
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_spectral_gating_snr
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:spectral_gating_snr_metric
+    line: 118
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      frame_length: '2048'
+      hop_length: '512'
+      percentile: '10'
+  - name: qc_proportion_clipped
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:proportion_clipped_metric
+    line: 147
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      clip_threshold: '1.0'
+  - name: qc_amplitude_modulation_depth
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:amplitude_modulation_depth_metric
+    line: 222
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_root_mean_square_energy
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:root_mean_square_energy_metric
+    line: 252
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_zero_crossing_rate
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:zero_crossing_rate_metric
+    line: 268
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_signal_variance
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:signal_variance_metric
+    line: 291
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_dynamic_range
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:dynamic_range_metric
+    line: 305
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_mean_absolute_amplitude
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:mean_absolute_amplitude_metric
+    line: 328
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_mean_absolute_deviation
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:mean_absolute_deviation_metric
+    line: 345
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_shannon_entropy_amplitude
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:shannon_entropy_amplitude_metric
+    line: 362
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      num_bins: '256'
+  - name: qc_crest_factor
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:crest_factor_metric
+    line: 388
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_peak_snr_from_spectral
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:peak_snr_from_spectral_metric
+    line: 413
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      frame_length: '2048'
+      hop_length: '512'
+      percentile: '10'
+  - name: qc_amplitude_skew
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:amplitude_skew_metric
+    line: 450
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_amplitude_kurtosis
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:amplitude_kurtosis_metric
+    line: 464
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_amplitude_interquartile_range
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:amplitude_interquartile_range_metric
+    line: 478
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: qc_phase_correlation
+    task: signal.qc
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:phase_correlation_metric
+    line: 492
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      frame_length: '2048'
+      hop_length: '512'
+- id: C-5
+  replacement: audio.voice_features
+  version: '1'
+  owner: '13'
+  status: open
+  members:
+  - name: praat_speech_rate
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_speech_rate
+    line: 162
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_pitch_values
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_pitch_values
+    line: 440
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults:
+      search_floor_hz: '50.0'
+      search_ceiling_hz: '600.0'
+      pitch_floor_divisor: DEFAULT_PITCH_FLOOR_DIVISOR
+      pitch_ceiling_quartile_multiplier: …
+      pitch_pinned_percentile: DEFAULT_PITCH_PINNED_PERCENTILE
+      pitch_excursion_multiplier: DEFAULT_PITCH_EXCURSION_MULTIPLIER
+      pitch_pinned_octave_ratio: DEFAULT_PITCH_PINNED_OCTAVE_RATIO
+  - name: praat_pitch_descriptors
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_pitch_descriptors
+    line: 566
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults:
+      frame_shift: '0.005'
+      unit: "'Hertz'"
+  - name: praat_intensity_descriptors
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_intensity_descriptors
+    line: 633
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_harmonicity_descriptors
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_harmonicity_descriptors
+    line: 698
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_slope_tilt
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_slope_tilt
+    line: 756
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_cpp_descriptors
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_cpp_descriptors
+    line: 938
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults:
+      settings: DEFAULT_CPPS_SETTINGS
+  - name: praat_f1f2_formants_bandwidths
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:measure_f1f2_formants_bandwidths
+    line: 1052
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults:
+      max_formants: '5'
+      maximum_formant_hz: '5000.0'
+      window_length: '0.025'
+      pre_emphasis_from_hz: '50.0'
+  - name: praat_spectral_moments
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_spectral_moments
+    line: 1173
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_audio_duration
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_audio_duration
+    line: 1293
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_jitter
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_jitter
+    line: 1340
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_shimmer
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_shimmer
+    line: 1396
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: praat_praat_parselmouth_features_from_audios
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py:extract_praat_parselmouth_features_from_audios
+    line: 1455
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
+    sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
+    owner: '13'
+    status: open
+    former_defaults:
+      time_step: '0.005'
+      window_length: '0.025'
+      pitch_unit: "'Hertz'"
+      search_floor_hz: '50.0'
+      search_ceiling_hz: '600.0'
+      pitch_floor_divisor: DEFAULT_PITCH_FLOOR_DIVISOR
+      pitch_ceiling_quartile_multiplier: …
+      pitch_pinned_percentile: DEFAULT_PITCH_PINNED_PERCENTILE
+      pitch_excursion_multiplier: DEFAULT_PITCH_EXCURSION_MULTIPLIER
+      pitch_pinned_octave_ratio: DEFAULT_PITCH_PINNED_OCTAVE_RATIO
+      cpps: DEFAULT_CPPS_SETTINGS
+      speech_rate: 'True'
+      intensity_descriptors: 'True'
+      harmonicity_descriptors: 'True'
+      formants: 'True'
+      spectral_moments: 'True'
+      pitch: 'True'
+      slope_tilt: 'True'
+      cpp_descriptors: 'True'
+      duration: 'True'
+      jitter: 'True'
+      shimmer: 'True'
+      n_jobs: '1'
+      backend: "'sequential'"
+      verbose: '0'
+      cache_dir: None
+  - name: opensmile_features
+    task: audio.voice_features
+    params:
+      output: summary
+    backend: opensmile
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/opensmile.py:extract_opensmile_features_from_audios
+    line: 74
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/opensmile.py
+    sha256: d7d84724bade9dda33c1dd567926b44e35214f61c1a6e5ce8972de1c2a90e855
+    owner: '13'
+    status: open
+    former_defaults:
+      feature_set: "'eGeMAPSv02'"
+      feature_level: "'Functionals'"
+  - name: phonation_hnr_track
+    task: audio.voice_features
+    params:
+      features:
+      - hnr
+      output: track
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/phonation/api.py:hnr_track
+    line: 108
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/phonation/api.py
+    sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: phonation_period_marks
+    task: audio.voice_features
+    params:
+      features:
+      - period_marks
+      output: track
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/phonation/api.py:period_marks
+    line: 146
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/phonation/api.py
+    sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: phonation_f0_track
+    task: audio.voice_features
+    params:
+      features:
+      - f0
+      output: track
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/phonation/api.py:f0_track
+    line: 192
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/phonation/api.py
+    sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: phonation_formant_track
+    task: audio.voice_features
+    params:
+      features:
+      - formants
+      output: track
+    backend: praat
+    model:
+    replaces: src/senselab/audio/tasks/phonation/api.py:formant_track
+    line: 241
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/phonation/api.py
+    sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
+    owner: '13'
+    status: open
+    former_defaults: {}
+  - name: torchaudio_pitch
+    task: audio.voice_features
+    params:
+      features:
+      - f0
+      output: track
+    backend: torchaudio
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio.py:extract_pitch_from_audios
+    line: 230
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio.py
+    sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
+    owner: Phase 5
+    status: open
+    former_defaults:
+      freq_low: '80'
+      freq_high: '500'
+  - name: voice_phonation
+    task: audio.voice_features
+    params:
+      features:
+      - f0
+      - hnr
+      - cpp
+      output: track
+    backend: praat
+    model:
+    replaces: src/senselab/audio/workflows/triage/voice_phonation.py:measure_phonation
+    line: 765
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/voice_phonation.py
+    sha256: 230405451b2d85b94656207c6a23b08a514904814843f34138b08b739956fd85
+    pool_sha256: 17e9e161e8931b1e842ff817d2ec657d74c056277b36f88a87c3551d7a183c09
+    owner: '13'
+    status: open
+    former_defaults:
+      p: None
+      agreed: ()
+      extent_p: None
+  - name: voice_phonation_pitch
+    task: audio.voice_features
+    params:
+      features:
+      - f0
+      output: track
+    backend: praat
+    model:
+    replaces: src/senselab/audio/workflows/triage/voice_phonation.py:pitch_of
+    line: 97
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/voice_phonation.py
+    sha256: 230405451b2d85b94656207c6a23b08a514904814843f34138b08b739956fd85
+    pool_sha256: 17e9e161e8931b1e842ff817d2ec657d74c056277b36f88a87c3551d7a183c09
+    owner: '13'
+    status: open
+    former_defaults: {}
+- id: C-6
+  replacement: audio.classify
+  version: '1'
+  owner: '16'
+  status: open
+  members:
+  - name: classify_audios
+    task: audio.classify
+    params: {}
+    backend: transformers
+    model: MIT/ast-finetuned-audioset-10-10-0.4593
+    replaces: src/senselab/audio/tasks/classification/api.py:classify_audios
+    line: 40
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/api.py
+    sha256: 08f28f25c8b7057083be76c37ed25d68d2dfb59eacd1d550c8d3984b760239ea
+    owner: '16'
+    status: open
+    former_defaults:
+      win_length: None
+      hop_length: None
+      top_k: None
+  - name: classify_audios_yamnet
+    task: audio.classify
+    params: {}
+    backend: yamnet
+    model: yamnet
+    replaces: src/senselab/audio/tasks/classification/yamnet.py:<module>
+    line: 1
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/yamnet.py
+    sha256: 01c9ef2d8adb32150c06f4d8afed03436d94f70f1d99a6313620efdb5f46ff93
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: classify_emotions
+    task: audio.classify
+    params: {}
+    backend: transformers
+    model:
+    replaces: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py:classify_emotions_from_speech
+    line: 605
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py
+    sha256: 226183b01fcb1a30e846a89c1215ca575ec5beb215da5662d900eef54f92e9cb
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: classify_emotions_emotion2vec
+    task: audio.classify
+    params: {}
+    backend: emotion2vec
+    model:
+    replaces: src/senselab/audio/tasks/classification/speech_emotion_recognition/emotion2vec.py:classify_emotions_with_emotion2vec
+    line: 145
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/speech_emotion_recognition/emotion2vec.py
+    sha256: 20cee34f6ddbc5fc273654ce01faaf29b6f81073ea4e863409d24553fa5dfa9e
+    owner: Phase 5
+    status: open
+    former_defaults:
+      threads: '3'
+  - name: hear_events
+    task: audio.classify
+    params: {}
+    backend: hear
+    model: google/hear
+    replaces: src/senselab/audio/tasks/health_acoustics/api.py:detect_health_acoustic_events
+    line: 228
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/health_acoustics/api.py
+    sha256: 819d58060c3a87814450e74e1dc5514f6a5f0f47f33f4dfbe5821eb7f17e301e
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: "'hear-event-detector'"
+      hop_length: DEFAULT_DETECTION_HOP_SECONDS
+      top_k: None
+- id: C-7
+  replacement: audio.speech_to_text
+  version: '1'
+  owner: 1b, 18, 19
+  status: open
+  members:
+  - name: speech_to_text
+    task: audio.speech_to_text
+    params:
+      language:
+      timestamps: word
+    backend: transformers
+    model:
+    replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
+    line: 38
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: packages/senselab/src/senselab/_api/declarations.py
+    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    owner: 1b
+    status: open
+    former_defaults: {}
+    registered: speech_to_text
+  - name: transcribe_canary_qwen
+    task: audio.speech_to_text
+    params: {}
+    backend: canary-qwen
+    model: nvidia/canary-qwen-2.5b
+    replaces: src/senselab/audio/tasks/speech_to_text/canary_qwen.py:<module>
+    line: 1
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text/canary_qwen.py
+    sha256: fc234ea12e902e5f4c76a15caa5642abcea247518a2da2ef1c32146a8af123f1
+    owner: '18'
+    status: open
+    former_defaults: {}
+  - name: transcribe_qwen
+    task: audio.speech_to_text
+    params: {}
+    backend: qwen-asr
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text/qwen.py:<module>
+    line: 1
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text/qwen.py
+    sha256: ab4b3804d00ae53305bca948f94a05f4140686951ee37af148b6e8a6a56b36ba
+    owner: '19'
+    status: open
+    former_defaults: {}
+  - name: transcribe_granite
+    task: audio.speech_to_text
+    params: {}
+    backend: granite
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text/granite.py:<module>
+    line: 1
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text/granite.py
+    sha256: 5e24c1ec1c1c379d16064e5189226907d5531210a4ac7f92892eabfde9555201
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: transcribe_nemo
+    task: audio.speech_to_text
+    params: {}
+    backend: nemo
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text/nemo.py:<module>
+    line: 1
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text/nemo.py
+    sha256: 7bdcc84e8c54fe7d82ffeaca8725bcac4cb2c34132f39ea3fcbb6767add6d400
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+- id: C-8
+  replacement: audio.word_consensus
+  version: '1'
+  owner: 20a
+  status: open
+  members:
+  - name: fuse_word_streams
+    task: audio.word_consensus
+    params:
+      grouping: time
+      timing: consensus
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text_ensemble/api.py:fuse_word_streams
+    line: 210
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text_ensemble/api.py
+    sha256: 575e719eaad1d91f94a7cc87d22c2fa34223d9594496c45c5841d3931763a464
+    owner: 20a
+    status: open
+    former_defaults:
+      weights: None
+      slot_overlap: '0.3'
+      slot_mid_tol_s: '0.15'
+      winner_margin: '0.66'
+      alternate_min_share: '0.15'
+      min_corroboration: MIN_CORROBORATION
+      speaker_at: None
+      calibrator: None
+      text_similarity: None
+      columns: None
+  - name: fuse_consensus_words
+    task: audio.word_consensus
+    params:
+      grouping: sequence
+      similarity: phonemic
+      timing: consensus
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/asr.py:fuse_consensus_words
+    line: 194
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/asr.py
+    sha256: 5b09c94b1dec09d6b16140b26d07a659f035bfdb2fe5eb6d222bb528547248eb
+    owner: 20a
+    status: open
+    former_defaults:
+      policy: None
+  - name: adaptive_fuse_words
+    task: audio.word_consensus
+    params:
+      grouping: time
+      timing: consensus
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/fusion.py:fuse_words
+    line: 58
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/fusion.py
+    sha256: 29dbb13a75a30cd476fc70ab107e59f751baab0142dfe5b52ac4da507f03dd01
+    owner: 20a
+    status: open
+    former_defaults:
+      speaker_at: None
+      calibrator: None
+  - name: consensus_align_sources
+    task: audio.word_consensus
+    params:
+      grouping: sequence
+      similarity: orthographic
+      timing: consensus
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/consensus.py:align_sources
+    line: 443
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/consensus.py
+    sha256: 8c72c127455a43c6f6b18e766021d7860aaadece99c43ef6707d48bcb35710a8
+    pool_sha256: 6344dec015e2bb99dd1ed4c90a8fc9b330eaba54997fb4e8ab6f0338d39b33e6
+    owner: 20a
+    status: open
+    former_defaults:
+      duration_s: None
+  - name: consensus_arbitrate_time
+    task: audio.word_consensus
+    params:
+      timing: arbitrate
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/consensus.py:arbitrate_time
+    line: 720
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/consensus.py
+    sha256: 8c72c127455a43c6f6b18e766021d7860aaadece99c43ef6707d48bcb35710a8
+    pool_sha256: 6344dec015e2bb99dd1ed4c90a8fc9b330eaba54997fb4e8ab6f0338d39b33e6
+    owner: 20a
+    status: open
+    former_defaults:
+      off_limits: ()
+      duration_s: None
+  - name: word_arbitration
+    task: audio.word_consensus
+    params:
+      timing: arbitrate
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/word_arbitration.py:arbitrate
+    line: 201
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/word_arbitration.py
+    sha256: bfd80a5d1a009590567121e74945a3afca05dec4fb2163ea976a0af124e95388
+    pool_sha256: bfd80a5d1a009590567121e74945a3afca05dec4fb2163ea976a0af124e95388
+    owner: 20a
+    status: open
+    former_defaults:
+      off_limits: ()
+      duration_s: None
+- id: C-9
+  replacement: audio.background_floor
+  version: '1'
+  owner: 20b
+  status: open
+  members:
+  - name: global_floor_dbfs
+    task: audio.background_floor
+    params:
+      scope: recording
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/envelope/api.py:global_floor_dbfs
+    line: 187
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/envelope/api.py
+    sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
+    owner: 20b
+    status: open
+    former_defaults: {}
+  - name: estimate_noise_floor
+    task: audio.background_floor
+    params:
+      scope: recording
+      exclude: speech
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/noise_floor.py:estimate_noise_floor
+    line: 257
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/noise_floor.py
+    sha256: 2dce624c9a9f698044d7649613f1e8c3fb443cfe5b6988df7332a8ec16515ce2
+    owner: 20b
+    status: open
+    former_defaults:
+      target_active: None
+      profile: None
+      recorder_floor_db: None
+  - name: estimate_band_floor_db
+    task: audio.background_floor
+    params:
+      scope: recording
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/noise_floor.py:estimate_band_floor_db
+    line: 134
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/noise_floor.py
+    sha256: 2dce624c9a9f698044d7649613f1e8c3fb443cfe5b6988df7332a8ec16515ce2
+    owner: 20b
+    status: open
+    former_defaults:
+      quantile: '0.1'
+      max_iterations: '3'
+      event_exclusion_db: '6.0'
+      apply_bias_correction: 'True'
+  - name: estimate_recorder_floor_db
+    task: audio.background_floor
+    params:
+      scope: recording
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/noise_floor.py:estimate_recorder_floor_db
+    line: 439
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/noise_floor.py
+    sha256: 2dce624c9a9f698044d7649613f1e8c3fb443cfe5b6988df7332a8ec16515ce2
+    owner: 20b
+    status: open
+    former_defaults: {}
+  - name: detect_stationary_sources
+    task: audio.background_floor
+    params:
+      scope: recording
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/noise_floor.py:detect_stationary_sources
+    line: 456
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/noise_floor.py
+    sha256: 2dce624c9a9f698044d7649613f1e8c3fb443cfe5b6988df7332a8ec16515ce2
+    owner: 20b
+    status: open
+    former_defaults:
+      profile: None
+  - name: cross_recording_baseline
+    task: audio.background_floor
+    params:
+      scope: session
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/noise_floor.py:cross_recording_baseline
+    line: 598
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/noise_floor.py
+    sha256: 2dce624c9a9f698044d7649613f1e8c3fb443cfe5b6988df7332a8ec16515ce2
+    owner: 20b
+    status: open
+    former_defaults: {}
+  - name: measure_background
+    task: audio.background_floor
+    params:
+      scope: residual
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/background_model.py:measure_background
+    line: 574
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/background_model.py
+    sha256: 1993bb4361d5de33a4b0a0221c4ee6f15d266c8781738eaf858c010c8b3e41bb
+    pool_sha256: 6265c50583482fbcf71804ec58989aebe9dfa95bfbaa2c08d0b7cafd205f93db
+    owner: 20b
+    status: open
+    former_defaults:
+      p: None
+      session_db: None
+      background_db: None
+  - name: own_floor
+    task: audio.background_floor
+    params:
+      scope: recording
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/background_model.py:own_floor_of
+    line: 638
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/background_model.py
+    sha256: 1993bb4361d5de33a4b0a0221c4ee6f15d266c8781738eaf858c010c8b3e41bb
+    pool_sha256: 6265c50583482fbcf71804ec58989aebe9dfa95bfbaa2c08d0b7cafd205f93db
+    owner: 20b
+    status: open
+    former_defaults:
+      p: None
+  - name: session_floor_db
+    task: audio.background_floor
+    params:
+      scope: session
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/background_model.py:session_floor_db
+    line: 668
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/background_model.py
+    sha256: 1993bb4361d5de33a4b0a0221c4ee6f15d266c8781738eaf858c010c8b3e41bb
+    pool_sha256: 6265c50583482fbcf71804ec58989aebe9dfa95bfbaa2c08d0b7cafd205f93db
+    owner: 20b
+    status: open
+    former_defaults:
+      p: None
+  - name: background_hum
+    task: audio.background_floor
+    params:
+      scope: residual
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/background_model.py:hum_of
+    line: 429
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/background_model.py
+    sha256: 1993bb4361d5de33a4b0a0221c4ee6f15d266c8781738eaf858c010c8b3e41bb
+    pool_sha256: 6265c50583482fbcf71804ec58989aebe9dfa95bfbaa2c08d0b7cafd205f93db
+    owner: 20b
+    status: open
+    former_defaults: {}
+  - name: background_impulses
+    task: audio.background_floor
+    params:
+      scope: recording
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/background_model.py:impulses_of
+    line: 283
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/background_model.py
+    sha256: 1993bb4361d5de33a4b0a0221c4ee6f15d266c8781738eaf858c010c8b3e41bb
+    pool_sha256: 6265c50583482fbcf71804ec58989aebe9dfa95bfbaa2c08d0b7cafd205f93db
+    owner: 20b
+    status: open
+    former_defaults: {}
+  - name: session_background
+    task: audio.background_floor
+    params:
+      scope: session
+      exclude: speech
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/session_background.py:session_background_of
+    line: 197
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/session_background.py
+    sha256: 80019f766e2e976839897f1163d89226a3e7ed35ff40f5dba7f149e356fd8915
+    pool_sha256: aa45936b3ae3fdb9e154cc75106c61ed5f21efeafe707414793500059c6a387e
+    owner: 20b
+    status: open
+    former_defaults:
+      p: None
+  - name: phonation_hum
+    task: audio.background_floor
+    params:
+      scope: residual
+      exclude: none
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/voice_phonation.py:hum_of
+    line: 223
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/voice_phonation.py
+    sha256: 230405451b2d85b94656207c6a23b08a514904814843f34138b08b739956fd85
+    pool_sha256: 17e9e161e8931b1e842ff817d2ec657d74c056277b36f88a87c3551d7a183c09
+    owner: 20b
+    status: open
+    former_defaults: {}
+- id: C-10
+  replacement: audio.speaker_enrollment
+  version: '1'
+  owner: 20c
+  status: open
+  members:
+  - name: estimate_speaker_embedding
+    task: audio.speaker_enrollment
+    params:
+      aggregate: mean
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speaker_embeddings/api.py:estimate_speaker_embedding_from_audios
+    line: 142
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_embeddings/api.py
+    sha256: acf21509beda121f67ec4c06b06e180cc9d4a4c45e91a5d660af9b71fbe7dcb3
+    owner: 20c
+    status: open
+    former_defaults:
+      model: None
+      window_s: PROFILE_WINDOW_S
+      hop_s: PROFILE_HOP_S
+      aggregator: "'spherical_mean'"
+      reject_contamination: 'False'
+      created_at: None
+      file_ids: None
+  - name: enroll_session
+    task: audio.speaker_enrollment
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/cohort_stage.py:enroll_session
+    line: 1153
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/cohort_stage.py
+    sha256: 1c67daa926f52675e7b2158713861816054ec81f82284867925baa7ea4ca3863
+    pool_sha256: 0bd300d9f1f504fd18ad21ce2565e8bfbe5090d4ea11299f288a545a19359c64
+    owner: 20c
+    status: open
+    former_defaults:
+      parameters: None
+  - name: enroll_participant
+    task: audio.speaker_enrollment
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/cohort_stage.py:enroll_participant
+    line: 1266
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/cohort_stage.py
+    sha256: 1c67daa926f52675e7b2158713861816054ec81f82284867925baa7ea4ca3863
+    pool_sha256: 0bd300d9f1f504fd18ad21ce2565e8bfbe5090d4ea11299f288a545a19359c64
+    owner: 20c
+    status: open
+    former_defaults:
+      parameters: None
+  - name: speaker_vectors_embed_subject
+    task: audio.speaker_enrollment
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/speaker_vectors.py:embed_subject
+    line: 592
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/speaker_vectors.py
+    sha256: ab8412cb14edd17b03c732baff2ec969ff4e2ed9f932a473d6387507ae698b69
+    pool_sha256: 5677ab71bf0db4d46f5293c213480d4090bcf75fde5a270efa34bfb03c92dd1f
+    owner: 20c
+    status: open
+    former_defaults:
+      created_at: None
+- id: C-11
+  replacement: pipelines/voice_activity.py
+  version: '-'
+  owner: 19b
+  status: open
+  members:
+  - name: detect_voice_activity
+    task: pipelines/voice_activity.py
+    params:
+      strategy: diarization
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/voice_activity_detection/api.py:detect_human_voice_activity_in_audios
+    line: 27
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/voice_activity_detection/api.py
+    sha256: 14a79f9ec948132936537abd84eb478b54db64f1175f4355a83fe7600b87488b
+    owner: 19b
+    status: open
+    former_defaults:
+      model: None
+  - name: speech_presence_evidence
+    task: pipelines/voice_activity.py
+    params:
+      strategy: diarization
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/speech_presence.py:harvest_speech_presence_evidence
+    line: 148
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/speech_presence.py
+    sha256: 7d09fb110244d902a32771af37f284ec524c636d78c9c7ea7468f60b938b4913
+    owner: 19b
+    status: open
+    former_defaults:
+      frame_posteriors: None
+      waveform: None
+      sampling_rate: None
+  - name: loudness_confidence_track
+    task: pipelines/voice_activity.py
+    params:
+      strategy: energy
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/acoustic.py:loudness_confidence_track
+    line: 105
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/acoustic.py
+    sha256: 22e1a0095c243d80fe4a3c8c3158c556d7cd60e99a87b80b8b24ed1393ce4496
+    owner: 19b
+    status: open
+    former_defaults:
+      hop_s: '0.1'
+  - name: adaptive_speech_posteriors
+    task: pipelines/voice_activity.py
+    params:
+      strategy: diarization
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py:speech_posteriors
+    line: 195
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py
+    sha256: 6f3f76dc1709935efe0fce8aecab2a7f2b4eb4b7a98557ec18853a0aae09a685
+    owner: 19b
+    status: open
+    former_defaults: {}
+  - name: qc_voice_activity_detection
+    task: pipelines/voice_activity.py
+    params:
+      strategy: diarization
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/quality_control/metrics.py:voice_activity_detection_metric
+    line: 596
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/quality_control/metrics.py
+    sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+- id: C-12
+  replacement: audio.redact
+  version: '1'
+  owner: 29a
+  status: open
+  members:
+  - name: apply_redactions
+    task: audio.redact
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/redaction/api.py:apply_redactions
+    line: 71
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/redaction/api.py
+    sha256: e22577fa247d73c3245f0e30aaf71fb78c8ab76ac6c7f3725d8fe244ac95682a
+    owner: 29a
+    status: open
+    former_defaults:
+      bleep_hz: None
+  - name: triage_redact
+    task: audio.redact
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/nodes/redact.py:redact
+    line: 899
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/nodes/redact.py
+    sha256: 56cae1af1068fa48db9c443dab1fd113ff884af9780199755d91d5abea191b3d
+    pool_sha256: 15d69d794542ed2088bb5f26cbbae73a07b01f3ce8e4a12bc9815668e275e8fd
+    owner: 29a
+    status: open
+    former_defaults:
+      hint: None
+      task_family: None
+- id: C-13
+  replacement: signal.channels
+  version: '1'
+  owner: 11a
+  status: open
+  members:
+  - name: downmix_audios_to_mono
+    task: signal.channels
+    params:
+      op: mean
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/preprocessing/preprocessing.py:downmix_audios_to_mono
+    line: 100
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/preprocessing/preprocessing.py
+    sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
+    owner: 11a
+    status: open
+    former_defaults: {}
+  - name: select_channel_from_audios
+    task: signal.channels
+    params:
+      op: select
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/preprocessing/preprocessing.py:select_channel_from_audios
+    line: 135
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/preprocessing/preprocessing.py
+    sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
+    owner: 11a
+    status: open
+    former_defaults: {}
+- id: C-14
+  replacement: signal.windows
+  version: '1'
+  owner: 11c
+  status: open
+  members:
+  - name: window_starts
+    task: signal.windows
+    params:
+      align: start
+    backend:
+    model:
+    replaces: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py:window_starts
+    line: 22
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py
+    sha256: febfd6f557dfd1f0d0fb5938971d1838ba7c84218a9d0d45bfe5f96d308248eb
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: squim_plan_windows
+    task: signal.windows
+    params:
+      align: start
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio_squim.py:plan_windows
+    line: 53
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio_squim.py
+    sha256: 8fe4574fc484db2af0a24952c2bbc1bdbb7b2e42bbb98f3b23cc69d9943d2dec
+    owner: 11c
+    status: open
+    former_defaults:
+      short_tail: "'fold'"
+  - name: task_squim_windows
+    task: signal.windows
+    params:
+      align: start
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/task_squim.py:task_windows
+    line: 121
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/task_squim.py
+    sha256: 0d566b02cbb54daef2fa4c2cafae53c0b64d2022c8159ee4be3920106444d26b
+    pool_sha256: 06356448e8f064c58e3694480c81c26b16a960a1e970764e011712e58e227029
+    owner: 11c
+    status: open
+    former_defaults: {}
+  - name: hear_scan_windows
+    task: signal.windows
+    params:
+      align: start
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/health_acoustics/hear.py:plan_scan_windows
+    line: 619
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/health_acoustics/hear.py
+    sha256: afc40421c54f9ff4f5f0aec8f30c71f87e59f28db4f227b5b7d25e54f2ae9eec
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: hear_centred_windows
+    task: signal.windows
+    params:
+      align: events
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/health_acoustics/hear.py:plan_centred_windows
+    line: 648
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/health_acoustics/hear.py
+    sha256: afc40421c54f9ff4f5f0aec8f30c71f87e59f28db4f227b5b7d25e54f2ae9eec
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+- id: C-15
+  replacement: signal.activity
+  version: '1'
+  owner: 12a
+  status: open
+  members:
+  - name: propose_spans
+    task: signal.activity
+    params:
+      relative: true
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/spans/api.py:propose_spans
+    line: 42
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/spans/api.py
+    sha256: b496571bb37d98a8f35f90655fbb10df81b9ed5dfb371f948193538a46bbe2c0
+    owner: 12a
+    status: open
+    former_defaults: {}
+  - name: segments_between_change_points
+    task: signal.activity
+    params:
+      relative: true
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/spans/api.py:segments_between_change_points
+    line: 185
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/spans/api.py
+    sha256: b496571bb37d98a8f35f90655fbb10df81b9ed5dfb371f948193538a46bbe2c0
+    owner: 12a
+    status: open
+    former_defaults: {}
+  - name: adaptive_propose_regions
+    task: signal.activity
+    params:
+      relative: false
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/regions.py:propose_regions
+    line: 11
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/regions.py
+    sha256: eea437c8ffad5bb865c55fa42ccef3558ee7832bece5c4bdac0ebfcae4b918fd
+    owner: '23'
+    status: open
+    former_defaults: {}
+- id: C-16
+  replacement: signal.spans
+  version: '1'
+  owner: 12a
+  status: open
+  members:
+  - name: group_extents_into_runs
+    task: signal.spans
+    params:
+      op: merge_gaps
+      gap_s: 0.0
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/spans/api.py:group_extents_into_runs
+    line: 223
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/spans/api.py
+    sha256: b496571bb37d98a8f35f90655fbb10df81b9ed5dfb371f948193538a46bbe2c0
+    owner: 12a
+    status: open
+    former_defaults: {}
+  - name: plan_redactions
+    task: signal.spans
+    params:
+      op: merge_gaps
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/redaction/api.py:plan_redactions
+    line: 29
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/redaction/api.py
+    sha256: e22577fa247d73c3245f0e30aaf71fb78c8ab76ac6c7f3725d8fe244ac95682a
+    owner: 29a
+    status: open
+    former_defaults: {}
+  - name: speaker_share_merge
+    task: signal.spans
+    params:
+      op: union
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/speaker_share.py:merge_intervals
+    line: 16
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/speaker_share.py
+    sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
+    pool_sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
+    owner: 27a
+    status: open
+    former_defaults: {}
+  - name: speaker_share_subtract
+    task: signal.spans
+    params:
+      op: subtract
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/speaker_share.py:subtract_intervals
+    line: 34
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/speaker_share.py
+    sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
+    pool_sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
+    owner: 27a
+    status: open
+    former_defaults: {}
+  - name: adaptive_overlap_track
+    task: signal.spans
+    params:
+      op: intersect
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py:overlap_track_from_spans
+    line: 237
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py
+    sha256: 6f3f76dc1709935efe0fce8aecab2a7f2b4eb4b7a98557ec18853a0aae09a685
+    owner: '23'
+    status: open
+    former_defaults:
+      hop: '0.016875'
+- id: C-17
+  replacement: labels.membership
+  version: '1'
+  owner: '16'
+  status: open
+  members:
+  - name: label_membership
+    task: labels.membership
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/label_membership.py:LabelMembership.members
+    line: 35
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/label_membership.py
+    sha256: 3c8236dfb45d95897ef15b0c8ac7aea5cf807dd8b1d715fb82fb8238de62da24
+    pool_sha256: 3c8236dfb45d95897ef15b0c8ac7aea5cf807dd8b1d715fb82fb8238de62da24
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: top_label
+    task: labels.membership
+    params:
+      top_k: 1
+      floor:
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/classification/label_scores.py:top_label
+    line: 50
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/label_scores.py
+    sha256: 8e89f18dfd95dece91f6223e1781f957984ed37c69a3f61ffb86f03c92cf50c7
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: level_probe_top_k_labels
+    task: labels.membership
+    params:
+      floor:
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/classification/level_probe.py:top_k_labels
+    line: 71
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/level_probe.py
+    sha256: 507b55d10e413d621b475b4c8c6cb9b04524d860a865cd826b6b3e6e03597da4
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: classification_window_top1
+    task: labels.membership
+    params:
+      top_k: 1
+      floor:
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/harvesters.py:classification_window_top1
+    line: 366
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/harvesters.py
+    sha256: 9fa79a47b55f5c1c1d81dcc695232b120286c44e679b53ce7d461c8479c6c01f
+    owner: '16'
+    status: open
+    former_defaults: {}
+- id: C-18
+  replacement: labels.ontology
+  version: '1'
+  owner: '16'
+  status: open
+  members:
+  - name: load_classifier_ontology
+    task: labels.ontology
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/classifier_ontology.py:load_classifier_ontology
+    line: 112
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/classifier_ontology.py
+    sha256: 492e62ff0f045e2f906bac32da1a4b2aa3e2a55c8a17de61023359201bbe5f0f
+    pool_sha256: f7d52fa0682ccd942f8abe0c65e8a5ccc70dd0821e0a6e1ce91dd79b0a3720ea
+    owner: '16'
+    status: open
+    former_defaults:
+      path: None
+  - name: corroboration_sets
+    task: labels.ontology
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/classifier_ontology.py:corroboration_sets
+    line: 146
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/classifier_ontology.py
+    sha256: 492e62ff0f045e2f906bac32da1a4b2aa3e2a55c8a17de61023359201bbe5f0f
+    pool_sha256: f7d52fa0682ccd942f8abe0c65e8a5ccc70dd0821e0a6e1ce91dd79b0a3720ea
+    owner: '16'
+    status: open
+    former_defaults:
+      path: None
+  - name: source_category_map
+    task: labels.ontology
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/sound_sources.py:load_source_category_map
+    line: 59
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/sound_sources.py
+    sha256: 6b338151f0e92a7ed191adbfe6bd76cdd7a384092bacc6b9bea6664ed896bd43
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: harvest_source_categories
+    task: labels.ontology
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/sound_sources.py:harvest_source_categories
+    line: 175
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/sound_sources.py
+    sha256: 6b338151f0e92a7ed191adbfe6bd76cdd7a384092bacc6b9bea6664ed896bd43
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: window_label_mass
+    task: labels.ontology
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/sound_sources.py:window_label_mass
+    line: 94
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/sound_sources.py
+    sha256: 6b338151f0e92a7ed191adbfe6bd76cdd7a384092bacc6b9bea6664ed896bd43
+    owner: '16'
+    status: open
+    former_defaults: {}
+  - name: scene_composition
+    task: labels.ontology
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/l1_plot.py:scene_composition
+    line: 107
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/l1_plot.py
+    sha256: 05d16f1fe8e9e04c3751ca7bd0eb415381f22197cd7d1d6f65b911952939f3d6
+    owner: '16'
+    status: open
+    former_defaults:
+      hop_s: '0.1'
+      categories: None
+  - name: target_labels_for
+    task: labels.ontology
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/background_mask.py:target_labels_for
+    line: 214
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/background_mask.py
+    sha256: dc30feba82b8bd2b8181aeba6bc12cfbaded79987bf0385db95158374417a1c4
+    owner: '16'
+    status: open
+    former_defaults: {}
+- id: C-19
+  replacement: audio.speaker_similarity
+  version: '1'
+  owner: 20c
+  status: open
+  members:
+  - name: verify_speaker
+    task: audio.speaker_similarity
+    params:
+      measure: cosine
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speaker_verification/speaker_verification.py:verify_speaker
+    line: 19
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_verification/speaker_verification.py
+    sha256: 83a3471db7921a06e1f161dbde960a1a8f796caecd1a1e81c09af808e6598b48
+    owner: 20c
+    status: open
+    former_defaults:
+      model: None
+      threshold: '0.25'
+  - name: centred_cosine_similarity
+    task: audio.speaker_similarity
+    params:
+      measure: centred_cosine
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/health_acoustics/api.py:centred_cosine_similarity
+    line: 310
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/health_acoustics/api.py
+    sha256: 819d58060c3a87814450e74e1dc5514f6a5f0f47f33f4dfbe5821eb7f17e301e
+    owner: 20c
+    status: open
+    former_defaults:
+      reference: None
+      mean: None
+- id: C-20
+  replacement: signal.resample
+  version: '2'
+  owner: 1b
+  status: open
+  members:
+  - name: resample_audios
+    task: signal.resample
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/preprocessing/preprocessing.py:resample_audios
+    line: 32
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/preprocessing/preprocessing.py
+    sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
+    owner: 1b
+    status: open
+    former_defaults:
+      lowcut: None
+      order: '4'
+- id: C-21
+  replacement: signal.crop
+  version: '1'
+  owner: 11a
+  status: open
+  members:
+  - name: chunk_audios
+    task: signal.crop
+    params:
+      pad_s: 0.0
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/preprocessing/preprocessing.py:chunk_audios
+    line: 171
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/preprocessing/preprocessing.py
+    sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
+    owner: 11a
+    status: open
+    former_defaults: {}
+  - name: extract_segments
+    task: signal.crop
+    params:
+      pad_s: 0.0
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/preprocessing/preprocessing.py:extract_segments
+    line: 229
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/preprocessing/preprocessing.py
+    sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
+    owner: 11a
+    status: open
+    former_defaults: {}
+  - name: adaptive_crop
+    task: signal.crop
+    params:
+      pad_s: 0.0
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/audio_io.py:crop
+    line: 104
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/audio_io.py
+    sha256: a66eaaa28f0924cecfe83db2f7c1e77eb0ff4eaca2c6e572c68d7484db4863ef
+    owner: '23'
+    status: open
+    former_defaults: {}
+  - name: task_audio_cut
+    task: signal.crop
+    params:
+      pad_s: 0.0
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/task_audio.py:cut
+    line: 202
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/task_audio.py
+    sha256: 1ca447a8bf46239f0abb3114d0e59cd8a2e86349021d161dce88f74dba003780
+    pool_sha256: 1ca447a8bf46239f0abb3114d0e59cd8a2e86349021d161dce88f74dba003780
+    owner: 26b
+    status: open
+    former_defaults: {}
+- id: C-22
+  replacement: audio.diarize
+  version: '1'
+  owner: 1b, 18
+  status: open
+  members:
+  - name: diarize
+    task: audio.diarize
+    params:
+      num_speakers:
+      min_speakers:
+      max_speakers:
+    backend: pyannote
+    model:
+    replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
+    line: 60
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: packages/senselab/src/senselab/_api/declarations.py
+    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    owner: 1b
+    status: open
+    former_defaults: {}
+    registered: diarize
+  - name: diarize_sortformer
+    task: audio.diarize
+    params: {}
+    backend: sortformer
+    model:
+    replaces: src/senselab/audio/tasks/speaker_diarization/nvidia.py:diarize_audios_with_nvidia_sortformer
+    line: 118
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_diarization/nvidia.py
+    sha256: 54872170f41c3747bbba480eb8c56ee51371ef63048fd5b36683ed62c6000064
+    owner: '18'
+    status: open
+    former_defaults:
+      model: None
+  - name: diarize_diarizen
+    task: audio.diarize
+    params: {}
+    backend: diarizen
+    model:
+    replaces: src/senselab/audio/tasks/speaker_diarization/diarizen.py:diarize_audios_with_diarizen
+    line: 178
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_diarization/diarizen.py
+    sha256: d5047117e4b2d89a5862735a0517f1a775c21fc165fdd6ceed75a67df3d9452f
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+  - name: diarize_moss
+    task: audio.diarize
+    params: {}
+    backend: moss
+    model:
+    replaces: src/senselab/audio/tasks/speaker_diarization/moss.py:diarize_audios_with_moss
+    line: 132
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_diarization/moss.py
+    sha256: 21471fe9231c7bc1403a366013f912cea58ef8842cfec96e7f2252b9e7e40edf
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+      max_new_tokens: '4096'
+  - name: diarize_vibevoice
+    task: audio.diarize
+    params: {}
+    backend: vibevoice
+    model:
+    replaces: src/senselab/audio/tasks/speaker_diarization/vibevoice.py:diarize_audios_with_vibevoice
+    line: 140
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_diarization/vibevoice.py
+    sha256: 62609f6ea58d855b829500968bc0c11d7806f6f21205c3c976d157e4926e2f17
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+      max_new_tokens: '4096'
+  - name: diarize_child_adult
+    task: audio.diarize
+    params: {}
+    backend: child-adult
+    model:
+    replaces: src/senselab/audio/tasks/speaker_diarization/child_adult.py:diarize_audios_with_child_adult
+    line: 190
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_diarization/child_adult.py
+    sha256: ddcaea864ea8ad6eff024bd4d665774ed751dd00bed0695a61110719fc51f9f9
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+- id: C-23
+  replacement: audio.align
+  version: '1'
+  owner: '19'
+  status: open
+  members:
+  - name: align_words_mms_fa
+    task: audio.align
+    params: {}
+    backend: mms
+    model:
+    replaces: src/senselab/audio/tasks/forced_alignment/mms_fa.py:align_words_mms_fa
+    line: 24
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/forced_alignment/mms_fa.py
+    sha256: 3b6f947b155e20f6d02f2362ff9ae2f99af8623501d393f86c73888b2e4779c3
+    owner: '19'
+    status: open
+    former_defaults:
+      timeout_s: '600.0'
+  - name: adaptive_consensus_align
+    task: audio.align
+    params: {}
+    backend: mms
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py:consensus_align
+    line: 285
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py
+    sha256: 6f3f76dc1709935efe0fce8aecab2a7f2b4eb4b7a98557ec18853a0aae09a685
+    owner: '19'
+    status: open
+    former_defaults:
+      timeout_s: '600.0'
+      backend: "'qwen'"
+      aligner_model: "'Qwen/Qwen3-ForcedAligner-0.6B'"
+  - name: align_transcriptions
+    task: audio.align
+    params: {}
+    backend: wav2vec2
+    model:
+    replaces: src/senselab/audio/tasks/forced_alignment/forced_alignment.py:align_transcriptions
+    line: 691
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/forced_alignment/forced_alignment.py
+    sha256: 47a77348af5a27f99ec4717e4de3262e6040303664042b9ed6c26158fb4b6de2
+    owner: Phase 5
+    status: open
+    former_defaults:
+      levels_to_keep: "{'asr': False, 'word': False, 'char': …"
+      aligner_model: None
+- id: C-24
+  replacement: audio.enhance
+  version: '1'
+  owner: '17'
+  status: open
+  members:
+  - name: enhance_audios
+    task: audio.enhance
+    params: {}
+    backend: sepformer
+    model:
+    replaces: src/senselab/audio/tasks/speech_enhancement/api.py:enhance_audios
+    line: 25
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_enhancement/api.py
+    sha256: 2c5a527a18ef823edd0216d9ada49c96002c013b3d436499de7b8475e2acc58c
+    owner: '17'
+    status: open
+    former_defaults:
+      model: None
+      parameters: None
+  - name: suppress_foreground
+    task: audio.enhance
+    params: {}
+    backend: sepformer
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/foreground.py:suppress_foreground
+    line: 141
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/foreground.py
+    sha256: 2d3629ae55048838ce9d3ef8aab2268056ec8aa73f4839165a1b64a4c75592f8
+    owner: '17'
+    status: open
+    former_defaults:
+      model: None
+  - name: compute_residual
+    task: audio.enhance
+    params: {}
+    backend: sepformer
+    model:
+    replaces: src/senselab/audio/tasks/speech_enhancement/residual.py:compute_residual
+    line: 176
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_enhancement/residual.py
+    sha256: fe39fe3db4bc81f87edf3a1908c03e8ed929fc183e1c0b17105d48b4c5173044
+    owner: '17'
+    status: open
+    former_defaults: {}
+  - name: enhance_clearvoice
+    task: audio.enhance
+    params: {}
+    backend: clearvoice
+    model:
+    replaces: src/senselab/audio/tasks/speech_enhancement/clearvoice.py:enhance_audios_with_clearvoice
+    line: 21
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_enhancement/clearvoice.py
+    sha256: a39ff57bb83f2ca523beaa4b302a9edab66ad08a713e20e7d8c550d701a80779
+    owner: Phase 5
+    status: open
+    former_defaults:
+      timeout_s: None
+  - name: enhance_driftse
+    task: audio.enhance
+    params: {}
+    backend: driftse
+    model:
+    replaces: src/senselab/audio/tasks/speech_enhancement/driftse.py:enhance_audios_with_driftse
+    line: 331
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_enhancement/driftse.py
+    sha256: a01b4e9be3883bb00a09e08cdecf6ffedfb3864261ec73269c7d3978c29b72b8
+    owner: Phase 5
+    status: open
+    former_defaults:
+      seed: '0'
+      sigma: _DRIFTSE_DEFAULT_SIGMA
+      variant: _DRIFTSE_DEFAULT_VARIANT
+      chunk_s: '20.0'
+      overlap_s: '2.0'
+      timeout_s: None
+- id: C-25
+  replacement: audio.speech_quality
+  version: '1'
+  owner: 27d
+  status: open
+  members:
+  - name: squim_objective
+    task: audio.speech_quality
+    params: {}
+    backend: squim
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio_squim.py:extract_objective_quality_features_from_audios
+    line: 137
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio_squim.py
+    sha256: 8fe4574fc484db2af0a24952c2bbc1bdbb7b2e42bbb98f3b23cc69d9943d2dec
+    owner: 27d
+    status: open
+    former_defaults:
+      window_s: DEFAULT_WINDOW_S
+      min_window_s: DEFAULT_MIN_WINDOW_S
+      start_s: None
+      end_s: None
+      floor_s: DEFAULT_FLOOR_S
+  - name: task_squim
+    task: audio.speech_quality
+    params: {}
+    backend: squim
+    model:
+    replaces: src/senselab/audio/workflows/triage/task_squim.py:measure_task_squim
+    line: 336
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/task_squim.py
+    sha256: 0d566b02cbb54daef2fa4c2cafae53c0b64d2022c8159ee4be3920106444d26b
+    pool_sha256: 06356448e8f064c58e3694480c81c26b16a960a1e970764e011712e58e227029
+    owner: 27d
+    status: open
+    former_defaults:
+      scorer: None
+      parameters: None
+  - name: squim_subjective
+    task: audio.speech_quality
+    params: {}
+    backend: squim
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio_squim.py:extract_subjective_quality_features_from_audios
+    line: 229
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio_squim.py
+    sha256: 8fe4574fc484db2af0a24952c2bbc1bdbb7b2e42bbb98f3b23cc69d9943d2dec
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: speechscore
+    task: audio.speech_quality
+    params: {}
+    backend: speechscore
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/clearvoice_speechscore.py:extract_speechscore_metrics_from_audios
+    line: 257
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/clearvoice_speechscore.py
+    sha256: 77dede3b733cb424e431e981a3a3451ab1a1d730e3c85bdf6da08fa53a0fd77a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      reference_audios: None
+      metrics: None
+      score_rate: '16000'
+      timeout_s: None
+- id: C-26
+  replacement: signal.detect_peaks
+  version: '1'
+  owner: 12b
+  status: open
+  members:
+  - name: detect_change_points
+    task: signal.detect_peaks
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/identity_repair.py:detect_change_points
+    line: 81
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/identity_repair.py
+    sha256: 09174185fd38cde833b3a55d3fce1bc0ec39d7c2322063fd351f88bbeab97e15
+    owner: '23'
+    status: open
+    former_defaults: {}
+  - name: turn_taking_find_peaks
+    task: signal.detect_peaks
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/turn_taking_projection/measures.py:find_peaks
+    line: 186
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/turn_taking_projection/measures.py
+    sha256: f1d9f685e183700dffee22ed9da1307ff9f32153a53702cbc84b8115447e0a9d
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: breath_find_bursts
+    task: signal.detect_peaks
+    params:
+      profile: breath
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/breath_pattern.py:find_bursts
+    line: 934
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/breath_pattern.py
+    sha256: 6a5f79a0e7ffcc18c9efd191e2a8b506d90b53db8c3b57600a3e95a3191ad6db
+    pool_sha256: e7e9ed6cad16a11f73b89ad4d44f1a1ad67a76e73cce1790b6edb03eb75d45c9
+    owner: 25b
+    status: open
+    former_defaults:
+      sustained: ()
+      speech: ()
+  - name: ddk_syllable_runs
+    task: signal.detect_peaks
+    params:
+      profile: speech_syllable
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/triage/ddk_task.py:syllable_runs
+    line: 156
+    mark: 90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7
+    source: src/senselab/audio/workflows/triage/ddk_task.py
+    sha256: 838f4611cc4e9f94854c5d5c2d31f93597bfc821d3c38677c03a41fb3b909ef4
+    pool_sha256: 960cb302538449985d98c4496aa58f48b1d35cb987a877b2b7335674a5e58507
+    owner: 27b
+    status: open
+    former_defaults: {}
+- id: C-27
+  replacement: audio.loudness
+  version: '1'
+  owner: '21'
+  status: open
+  members:
+  - name: lufs_track
+    task: audio.loudness
+    params:
+      measures:
+      - short_term_lufs
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/acoustic.py:lufs_track
+    line: 50
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/acoustic.py
+    sha256: 22e1a0095c243d80fe4a3c8c3158c556d7cd60e99a87b80b8b24ed1393ce4496
+    owner: '21'
+    status: open
+    former_defaults:
+      hop_s: '0.1'
+  - name: integrated_lufs
+    task: audio.loudness
+    params:
+      measures:
+      - integrated_lufs
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/level.py:integrated_lufs
+    line: 138
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/level.py
+    sha256: ae71d0591d26104f3ec0853311eeb6e73db0494a3d0ca22c3d2c7e5ed62c4cde
+    owner: '21'
+    status: open
+    former_defaults: {}
+  - name: loudness_range_lu
+    task: audio.loudness
+    params:
+      measures:
+      - loudness_range_lu
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/level.py:loudness_range_lu
+    line: 159
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/level.py
+    sha256: ae71d0591d26104f3ec0853311eeb6e73db0494a3d0ca22c3d2c7e5ed62c4cde
+    owner: '21'
+    status: open
+    former_defaults: {}
+  - name: true_peak_dbtp
+    task: audio.loudness
+    params:
+      measures:
+      - true_peak_dbtp
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/level.py:true_peak_dbtp
+    line: 191
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/level.py
+    sha256: ae71d0591d26104f3ec0853311eeb6e73db0494a3d0ca22c3d2c7e5ed62c4cde
+    owner: '21'
+    status: open
+    former_defaults: {}
+- id: C-28
+  replacement: audio.uncertainty.speaker_count
+  version: '1'
+  owner: '21'
+  status: open
+  members:
+  - name: occupancy_count_posterior
+    task: audio.uncertainty.speaker_count
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/occupancy.py:count_posterior
+    line: 185
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/occupancy.py
+    sha256: e5e7b27739cd1f795fa0be1e09b278ed97df9ceaec72357103a53adbb36ada6b
+    owner: '21'
+    status: open
+    former_defaults: {}
+  - name: occupancy_count_posterior_in_window
+    task: audio.uncertainty.speaker_count
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/occupancy.py:count_posterior_in_window
+    line: 255
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/occupancy.py
+    sha256: e5e7b27739cd1f795fa0be1e09b278ed97df9ceaec72357103a53adbb36ada6b
+    owner: '21'
+    status: open
+    former_defaults:
+      step: '0.01'
+  - name: speaker_count_posterior
+    task: audio.uncertainty.speaker_count
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/speaker_identity.py:speaker_count_posterior
+    line: 117
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/speaker_identity.py
+    sha256: 6b2bacdcd3bf773b42d753202eed675d57b910e04f254c66230b7f2f4e1273f7
+    owner: '21'
+    status: open
+    former_defaults:
+      gates: None
+      multimodal_threshold: '0.15'
+  - name: build_speaker_identity
+    task: audio.uncertainty.speaker_count
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/speaker_identity.py:build_speaker_identity
+    line: 495
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/speaker_identity.py
+    sha256: 6b2bacdcd3bf773b42d753202eed675d57b910e04f254c66230b7f2f4e1273f7
+    owner: '21'
+    status: open
+    former_defaults:
+      speaker_votes: None
+      support: None
+      policy: None
+      gates: None
+- id: C-29
+  replacement: audio.speaker_harmonize
+  version: '1'
+  owner: '21'
+  status: open
+  members:
+  - name: harmonize_speaker_labels
+    task: audio.speaker_harmonize
+    params:
+      method: overlap
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/harmonize.py:harmonize_speaker_labels
+    line: 214
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/harmonize.py
+    sha256: d8e7a6cf92dc309e0f769dba6a3739e04a443da2b02e3e1b926b4531399e3753
+    owner: '21'
+    status: open
+    former_defaults:
+      centroids: None
+      min_similarity: MIN_CENTROID_SIMILARITY
+  - name: harmonize_from_diarization
+    task: audio.speaker_harmonize
+    params:
+      method: overlap
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/harmonize.py:harmonize_from_diarization
+    line: 309
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/harmonize.py
+    sha256: d8e7a6cf92dc309e0f769dba6a3739e04a443da2b02e3e1b926b4531399e3753
+    owner: '21'
+    status: open
+    former_defaults:
+      per_window_embeddings: None
+      min_similarity: MIN_CENTROID_SIMILARITY
+  - name: assign_unified_clusters
+    task: audio.speaker_harmonize
+    params:
+      method: cluster
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/clustering.py:assign_unified_clusters_with_seed_phase
+    line: 86
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/clustering.py
+    sha256: ad938d0b36878e9447e4a88e44e13fbde6822466b5db2703a4981509e850fa21
+    owner: '21'
+    status: open
+    former_defaults:
+      cosine_threshold: '0.5'
+      cross_group_threshold: '0.75'
+  - name: bind_labels
+    task: audio.speaker_harmonize
+    params:
+      method: spans
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/identity_binding.py:bind_labels
+    line: 34
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/identity_binding.py
+    sha256: d0077943516173813d24021380d80b044ee38a0a19bffb8b490db005d8c2943e
+    owner: '21'
+    status: open
+    former_defaults: {}
+- id: C-30
+  replacement: audio.speaker_clusters
+  version: '1'
+  owner: '21'
+  status: open
+  members:
+  - name: cluster_pass_speakers
+    task: audio.speaker_clusters
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/embeddings.py:cluster_pass_speakers
+    line: 97
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/embeddings.py
+    sha256: 16ef0a733e5fd2f9c323ae21a9758afd5379c9b7fd73ee305ea86360f9dd903e
+    owner: '21'
+    status: open
+    former_defaults:
+      n_clusters_max: '6'
+      min_windows_for_clustering: '4'
+      coherent_silhouette_threshold: '0.1'
+      failures: None
+      failure_key: "'embedding_clustering'"
+      is_speech_per_window: None
+      algorithm: "'spectral'"
+  - name: derive_window_clusters
+    task: audio.speaker_clusters
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/speech_presence_link.py:derive_window_clusters
+    line: 377
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/speech_presence_link.py
+    sha256: 5dc80e63cbd288b45ea7814b7554b4180d59d167be25c31c79f81cda277e8733
+    owner: '21'
+    status: open
+    former_defaults: {}
+  - name: repair_identity
+    task: audio.speaker_clusters
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/identity_repair.py:repair_identity
+    line: 152
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/identity_repair.py
+    sha256: 09174185fd38cde833b3a55d3fce1bc0ec39d7c2322063fd351f88bbeab97e15
+    owner: '23'
+    status: open
+    former_defaults: {}
+- id: C-31
+  replacement: audio.speaker_change
+  version: '1'
+  owner: '21'
+  status: open
+  members:
+  - name: speaker_change_series
+    task: audio.speaker_change
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/joint.py:speaker_change_series
+    line: 45
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/joint.py
+    sha256: 8fda8e3b7b5c9e10366a1576f74e81cf765adbc5b751fdbbab3170f709d2c742
+    owner: '21'
+    status: open
+    former_defaults: {}
+  - name: change_point_trajectory
+    task: audio.speaker_change
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/identity_repair.py:change_point_trajectory
+    line: 53
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/identity_repair.py
+    sha256: 09174185fd38cde833b3a55d3fce1bc0ec39d7c2322063fd351f88bbeab97e15
+    owner: '23'
+    status: open
+    former_defaults: {}
+- id: C-32
+  replacement: audio.speaker_presence
+  version: '1'
+  owner: 22b
+  status: open
+  members:
+  - name: per_speaker_presence
+    task: audio.speaker_presence
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/identity_binding.py:per_speaker_presence
+    line: 98
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/identity_binding.py
+    sha256: d0077943516173813d24021380d80b044ee38a0a19bffb8b490db005d8c2943e
+    owner: 22b
+    status: open
+    former_defaults: {}
+  - name: per_speaker_tracks
+    task: audio.speaker_presence
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/speaker.py:per_speaker_tracks
+    line: 646
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/speaker.py
+    sha256: 38bd8c526aa198fbbe897064e71875b51dde0afcc486fe5765244d5eb8b3f8a5
+    owner: 22b
+    status: open
+    former_defaults:
+      speaker_ids: None
+      silent_cluster_id: SILENT_CLUSTER_ID
+  - name: build_speech_presence_tracks
+    task: audio.speaker_presence
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/speaker_identity.py:build_speech_presence_tracks
+    line: 616
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/speaker_identity.py
+    sha256: 6b2bacdcd3bf773b42d753202eed675d57b910e04f254c66230b7f2f4e1273f7
+    owner: 22b
+    status: open
+    former_defaults:
+      round_index: '0'
+      resolution_kind: "'unresolved'"
+- id: C-33
+  replacement: audio.uncertainty.fold
+  version: '1'
+  owner: 22a
+  status: open
+  members:
+  - name: fuse_axis
+    task: audio.uncertainty.fold
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/fuse.py:fuse_axis
+    line: 317
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/fuse.py
+    sha256: 1cc4957c62b2f6c1a7ecc1767eadf1d5c13a73502ee9e9ce39e121cdfb798a4e
+    owner: 22a
+    status: open
+    former_defaults:
+      aggregator: "'mean'"
+      weight_basis: None
+      round_index: '0'
+  - name: fuse_axes
+    task: audio.uncertainty.fold
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/fuse.py:fuse_axes
+    line: 816
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/fuse.py
+    sha256: 1cc4957c62b2f6c1a7ecc1767eadf1d5c13a73502ee9e9ce39e121cdfb798a4e
+    owner: 22a
+    status: open
+    former_defaults:
+      aggregator: "'mean'"
+      weight_basis_by_axis: None
+      mask_regions: ()
+      speaker_claims: None
+      max_rounds: '1'
+      tolerance: '0.001'
+      speaker_assignment_by_axis: None
+      untried_actions: None
+      derive: derive_mask_from_axes
+      couple_axes: 'True'
+      remeasure: None
+      unsettled_above: '0.6'
+      return_history: 'False'
+  - name: fuse_rounds
+    task: audio.uncertainty.fold
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/fuse.py:fuse_rounds
+    line: 1185
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/fuse.py
+    sha256: 1cc4957c62b2f6c1a7ecc1767eadf1d5c13a73502ee9e9ce39e121cdfb798a4e
+    owner: 22a
+    status: open
+    former_defaults:
+      aggregator: "'mean'"
+      weight_basis: None
+      mask_regions: ()
+      speaker_claims: None
+      max_rounds: '1'
+      tolerance: '0.001'
+      speaker_assignment: None
+      untried_actions: None
+  - name: fold_run_axes
+    task: audio.uncertainty.fold
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/fuse.py:fold_run_axes
+    line: 1411
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/fuse.py
+    sha256: 1cc4957c62b2f6c1a7ecc1767eadf1d5c13a73502ee9e9ce39e121cdfb798a4e
+    owner: 22a
+    status: open
+    former_defaults:
+      speaker_assignment: None
+      aggregator: "'mean'"
+      weight_basis_by_axis: None
+      mask_regions: ()
+      speaker_claims: None
+      max_rounds: '1'
+      scene_rows: ()
+      comparator_params: None
+  - name: apply_aggregator
+    task: audio.uncertainty.fold
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/aggregators.py:apply_aggregator
+    line: 25
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/aggregators.py
+    sha256: 3c5e56f27d3e997f71a8a27452d19a047ce475bd19a470ece6557d7d6c1a71de
+    owner: 22a
+    status: open
+    former_defaults:
+      weights: None
+- id: C-34
+  replacement: audio.uncertainty.converged
+  version: '1'
+  owner: '23'
+  status: open
+  members:
+  - name: round_converged
+    task: audio.uncertainty.converged
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/rounds.py:round_converged
+    line: 101
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/rounds.py
+    sha256: bd203a962a49d073ae66411aa51ac690ce299703a3aebc20fc53cd0579037aab
+    owner: '23'
+    status: open
+    former_defaults:
+      tolerance: '0.001'
+      field: "'uncertainty'"
+  - name: detect_non_convergence
+    task: audio.uncertainty.converged
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/rounds.py:detect_non_convergence
+    line: 160
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/rounds.py
+    sha256: bd203a962a49d073ae66411aa51ac690ce299703a3aebc20fc53cd0579037aab
+    owner: '23'
+    status: open
+    former_defaults: {}
+  - name: assess_convergence
+    task: audio.uncertainty.converged
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/rounds.py:assess_convergence
+    line: 250
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/rounds.py
+    sha256: bd203a962a49d073ae66411aa51ac690ce299703a3aebc20fc53cd0579037aab
+    owner: '23'
+    status: open
+    former_defaults:
+      tolerance: EPISTEMIC_TOLERANCE
+      max_rounds: DEFAULT_MAX_ROUNDS
+      cycle_window: DEFAULT_CYCLE_WINDOW
+  - name: apply_convergence_marks
+    task: audio.uncertainty.converged
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/convergence.py:apply_convergence_marks
+    line: 20
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/convergence.py
+    sha256: 7684650ce842aecab09e2226c8f5a338475595d255bda873687e5b2eaec9937b
+    owner: '23'
+    status: open
+    former_defaults: {}
+- id: C-35
+  replacement: audio.uncertainty.support
+  version: '1'
+  owner: 22a
+  status: open
+  members:
+  - name: bucket_corroboration
+    task: audio.uncertainty.support
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/support.py:bucket_corroboration
+    line: 120
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/support.py
+    sha256: 303480df0cd30c453ec31f05a6af294e872e1b464959a0310ec469f91eb6f47d
+    owner: 22a
+    status: open
+    former_defaults: {}
+  - name: signal_support
+    task: audio.uncertainty.support
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/support.py:signal_support
+    line: 179
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/support.py
+    sha256: 303480df0cd30c453ec31f05a6af294e872e1b464959a0310ec469f91eb6f47d
+    owner: 22a
+    status: open
+    former_defaults:
+      floor: SUPPORT_FLOOR
+  - name: evidence_signal_names
+    task: audio.uncertainty.support
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/support.py:evidence_signal_names
+    line: 238
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/support.py
+    sha256: 303480df0cd30c453ec31f05a6af294e872e1b464959a0310ec469f91eb6f47d
+    owner: 22a
+    status: open
+    former_defaults: {}
+  - name: independent_presence_pool
+    task: audio.uncertainty.support
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/corroboration.py:independent_presence_pool
+    line: 43
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/corroboration.py
+    sha256: 3e079ec02da254ccf1105dca24e176a84122d572d26d6e940a422096a388db21
+    owner: '23'
+    status: open
+    former_defaults: {}
+  - name: corroboration_in_bucket
+    task: audio.uncertainty.support
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/corroboration.py:corroboration_in_bucket
+    line: 65
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/corroboration.py
+    sha256: 3e079ec02da254ccf1105dca24e176a84122d572d26d6e940a422096a388db21
+    owner: '23'
+    status: open
+    former_defaults: {}
+  - name: corroboration_over_span
+    task: audio.uncertainty.support
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/adaptive/corroboration.py:corroboration_over_span
+    line: 76
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/adaptive/corroboration.py
+    sha256: 3e079ec02da254ccf1105dca24e176a84122d572d26d6e940a422096a388db21
+    owner: '23'
+    status: open
+    former_defaults: {}
+- id: C-36
+  replacement: audio.uncertainty.scene_degradation
+  version: '1'
+  owner: 22a
+  status: open
+  members:
+  - name: snr_degradation
+    task: audio.uncertainty.scene_degradation
+    params:
+      measure: snr
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/degradation.py:snr_degradation
+    line: 66
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/degradation.py
+    sha256: e543d81f8ea9d33c0111ad4d55326b6432abbbe4aca7c767bb61133cdc438e26
+    owner: 22a
+    status: open
+    former_defaults:
+      clean_db: DEFAULT_ANCHORS['snr_clean_db']
+      floor_db: DEFAULT_ANCHORS['snr_floor_db']
+  - name: reverb_degradation
+    task: audio.uncertainty.scene_degradation
+    params:
+      measure: reverb
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/degradation.py:reverb_degradation
+    line: 76
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/degradation.py
+    sha256: e543d81f8ea9d33c0111ad4d55326b6432abbbe4aca7c767bb61133cdc438e26
+    owner: 22a
+    status: open
+    former_defaults:
+      clean_db: DEFAULT_ANCHORS['c50_clean_db']
+      floor_db: DEFAULT_ANCHORS['c50_floor_db']
+  - name: bandwidth_degradation
+    task: audio.uncertainty.scene_degradation
+    params:
+      measure: bandwidth
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/degradation.py:bandwidth_degradation
+    line: 86
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/degradation.py
+    sha256: e543d81f8ea9d33c0111ad4d55326b6432abbbe4aca7c767bb61133cdc438e26
+    owner: 22a
+    status: open
+    former_defaults: {}
+  - name: clip_degradation
+    task: audio.uncertainty.scene_degradation
+    params:
+      measure: clip
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/degradation.py:clip_degradation
+    line: 110
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/degradation.py
+    sha256: e543d81f8ea9d33c0111ad4d55326b6432abbbe4aca7c767bb61133cdc438e26
+    owner: 22a
+    status: open
+    former_defaults: {}
+  - name: scene_degradation
+    task: audio.uncertainty.scene_degradation
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/degradation.py:scene_degradation
+    line: 129
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/degradation.py
+    sha256: e543d81f8ea9d33c0111ad4d55326b6432abbbe4aca7c767bb61133cdc438e26
+    owner: 22a
+    status: open
+    former_defaults:
+      calibration: None
+  - name: linear_db_to_unit
+    task: audio.uncertainty.scene_degradation
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/calibration.py:linear_db_to_unit
+    line: 62
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/calibration.py
+    sha256: 9aa00d421a49d609ccfe2a9caa47164f91f498cac135b9de18328a8a1880e224
+    owner: 22a
+    status: open
+    former_defaults: {}
+- id: C-37
+  replacement: audio.uncertainty.background_mask
+  version: '1'
+  owner: '21'
+  status: open
+  members:
+  - name: build_mask
+    task: audio.uncertainty.background_mask
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/background_mask.py:build_mask
+    line: 267
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/background_mask.py
+    sha256: dc30feba82b8bd2b8181aeba6bc12cfbaded79987bf0385db95158374417a1c4
+    owner: '21'
+    status: open
+    former_defaults:
+      long_window_s: '10.24'
+  - name: derive_mask_from_axes
+    task: audio.uncertainty.background_mask
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/fuse.py:derive_mask_from_axes
+    line: 555
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/fuse.py
+    sha256: 1cc4957c62b2f6c1a7ecc1767eadf1d5c13a73502ee9e9ce39e121cdfb798a4e
+    owner: '21'
+    status: open
+    former_defaults:
+      settled_below: '0.35'
+  - name: intensity_mask
+    task: audio.uncertainty.background_mask
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/votes.py:intensity_mask
+    line: 151
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/votes.py
+    sha256: ff97f4181593d33d053a95566002bc9b4770bee49dae0e2c158152fb11ab30fb
+    owner: '21'
+    status: open
+    former_defaults: {}
+- id: C-38
+  replacement: audio.phone_events
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: extract_ppg_segments
+    task: audio.phone_events
+    params:
+      method: argmax
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/ppg.py:extract_ppg_segments
+    line: 481
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/ppg.py
+    sha256: edc428d640463177ab1c04bde618ead8845741e3f57375e5e05ca285893b5766
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: ppg_phone_events
+    task: audio.phone_events
+    params:
+      method: logistic
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/ppg_events.py:ppg_phone_events
+    line: 170
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/ppg_events.py
+    sha256: 370473aad1361b45225462fd32ea9eb9d8fa192226ab9fcf8db1fb7a5e181cbc
+    owner: Phase 5
+    status: open
+    former_defaults:
+      frame_rate: None
+      phones: PHONEME_LABELS
+      level: '0.8'
+- id: C-39
+  replacement: wer
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: wer
+    task: wer
+    params:
+      measure: wer
+    backend:
+    model:
+    replaces: packages/senselab/src/senselab/metrics/wer.py:<module>
+    line: 30
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: packages/senselab/src/senselab/metrics/wer.py
+    sha256: ee1d0f2a6fdd70a3c2fa17683e6d2e1a4bd2f390473338ad18f5980de678fa93
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+    registered: wer
+  - name: calculate_wer
+    task: wer
+    params:
+      measure: wer
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py:calculate_wer
+    line: 74
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py
+    sha256: 4544f8aeb80b9e1b35178c9381efa90324da7bc891dafca24d9db536e82a2674
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: calculate_mer
+    task: wer
+    params:
+      measure: mer
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py:calculate_mer
+    line: 96
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py
+    sha256: 4544f8aeb80b9e1b35178c9381efa90324da7bc891dafca24d9db536e82a2674
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: calculate_wil
+    task: wer
+    params:
+      measure: wil
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py:calculate_wil
+    line: 117
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py
+    sha256: 4544f8aeb80b9e1b35178c9381efa90324da7bc891dafca24d9db536e82a2674
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: calculate_wip
+    task: wer
+    params:
+      measure: wip
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py:calculate_wip
+    line: 138
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py
+    sha256: 4544f8aeb80b9e1b35178c9381efa90324da7bc891dafca24d9db536e82a2674
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: calculate_cer
+    task: wer
+    params:
+      measure: cer
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py:calculate_cer
+    line: 159
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_to_text_evaluation/utils.py
+    sha256: 4544f8aeb80b9e1b35178c9381efa90324da7bc891dafca24d9db536e82a2674
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+- id: C-40
+  replacement: der
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: der
+    task: der
+    params: {}
+    backend:
+    model:
+    replaces: packages/senselab/src/senselab/metrics/der.py:<module>
+    line: 39
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: packages/senselab/src/senselab/metrics/der.py
+    sha256: 24e4aace3a2f5f0c2025888b0cff0054c9b2cf2fd856a11a321e5d57b8e35ed7
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+    registered: der
+  - name: calculate_diarization_error_rate
+    task: der
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speaker_diarization_evaluation/utils.py:calculate_diarization_error_rate
+    line: 16
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speaker_diarization_evaluation/utils.py
+    sha256: 43b06155d484b27e9cdcf8c97fae27316ee8bbd46316ded4ea0243afd5344416
+    owner: Phase 5
+    status: open
+    former_defaults:
+      greedy: 'False'
+      return_speaker_mapping: 'False'
+      detailed: 'False'
+- id: C-41
+  replacement: audio.augment
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: augment_audios
+    task: audio.augment
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/data_augmentation/api.py:augment_audios
+    line: 27
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/data_augmentation/api.py
+    sha256: c8111cc0402fd6a54a3f1a12ea60625b05cf0fd486075cb91e6252b608e2f0e8
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: augment_audiomentations
+    task: audio.augment
+    params: {}
+    backend: audiomentations
+    model:
+    replaces: src/senselab/audio/tasks/data_augmentation/audiomentations.py:augment_audios_with_audiomentations
+    line: 17
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/data_augmentation/audiomentations.py
+    sha256: a668032cb2f4364485ad3ac02e2585cf807480dbf1c0dd991e841f766cf53937
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: augment_torch_audiomentations
+    task: audio.augment
+    params: {}
+    backend: torch-audiomentations
+    model:
+    replaces: src/senselab/audio/tasks/data_augmentation/torch_audiomentations.py:augment_audios_with_torch_audiomentations
+    line: 18
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/data_augmentation/torch_audiomentations.py
+    sha256: bd9a4ea3b67e58593b1c8fcdde76dc4dfbc572f579a46d0a196abbfa11771688
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+- id: C-42
+  replacement: audio.separate
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: separate_audios
+    task: audio.separate
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/source_separation/api.py:separate_audios
+    line: 41
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/source_separation/api.py
+    sha256: ece5d2fd2b3aeef678ed15c239ab5ec47c21c27000608ad5e024e4dbce37a20d
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+      n_sources: '2'
+      mode: _MODE_SPEECH_SOUND
+      source_classes: None
+      parameters: None
+      seed: '17'
+      diffusion_steps: _DIFFUSION_STEPS
+      timeout_s: None
+  - name: separate_clearvoice
+    task: audio.separate
+    params: {}
+    backend: clearvoice
+    model:
+    replaces: src/senselab/audio/tasks/source_separation/clearvoice.py:separate_audios_with_clearvoice
+    line: 24
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/source_separation/clearvoice.py
+    sha256: c98fb68d165eedc823d15a8b5044a9a37dc21c147a6de8cce833347b2caf4a22
+    owner: Phase 5
+    status: open
+    former_defaults:
+      timeout_s: None
+  - name: separate_unasdiff
+    task: audio.separate
+    params: {}
+    backend: unasdiff
+    model:
+    replaces: src/senselab/audio/tasks/source_separation/unasdiff.py:separate_with_unasdiff
+    line: 748
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/source_separation/unasdiff.py
+    sha256: add53617494ed4ed7bc67fdc73e803d6165d980802fb33117f237e067cac4844
+    owner: Phase 5
+    status: open
+    former_defaults:
+      mode: _MODE_SPEECH_SOUND
+      checkpoint_dir: None
+      seed: '17'
+      diffusion_steps: _DIFFUSION_STEPS
+      timeout_s: None
+      source_classes: None
+- id: C-43
+  replacement: audio.super_resolve
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: super_resolve_audios
+    task: audio.super_resolve
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/speech_super_resolution/api.py:super_resolve_audios
+    line: 21
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_super_resolution/api.py
+    sha256: eee18017555ddb32f943a2252d8e28fd34e0226f0c6fdd35d91a127830623492
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+      parameters: None
+  - name: super_resolve_clearvoice
+    task: audio.super_resolve
+    params: {}
+    backend: clearvoice
+    model:
+    replaces: src/senselab/audio/tasks/speech_super_resolution/clearvoice.py:super_resolve_audios_with_clearvoice
+    line: 20
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_super_resolution/clearvoice.py
+    sha256: 231836b04270717b39be536083a8c04204bb5da2e4869ef189d5defd978b767a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      timeout_s: None
+- id: C-44
+  replacement: audio.synthesize
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: synthesize_texts
+    task: audio.synthesize
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/text_to_speech/api.py:synthesize_texts
+    line: 19
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/text_to_speech/api.py
+    sha256: d62ee08d2a9b962b2c773e15d82f9f763ebfe0516b70d99e5f7671a8229370dd
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+      language: None
+      targets: None
+  - name: synthesize_qwen
+    task: audio.synthesize
+    params: {}
+    backend: qwen-tts
+    model:
+    replaces: src/senselab/audio/tasks/text_to_speech/qwen_tts.py:synthesize_texts_with_qwen
+    line: 228
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/text_to_speech/qwen_tts.py
+    sha256: 1911df815a525c6bdfa9f5e6dd4eec9e06a5900c1fc0f78b1cc739403a4bb39a
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+      language: "'Auto'"
+      speaker: None
+      instruct: None
+- id: C-45
+  replacement: signal.spectrogram
+  version: '1'
+  owner: Phase 5
+  status: open
+  members:
+  - name: torchaudio_spectrogram
+    task: signal.spectrogram
+    params:
+      scale: linear
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio.py:extract_spectrogram_from_audios
+    line: 20
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio.py
+    sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
+    owner: Phase 5
+    status: open
+    former_defaults:
+      n_fft: '1024'
+      win_length: None
+      hop_length: None
+  - name: torchaudio_mel_spectrogram
+    task: signal.spectrogram
+    params:
+      scale: mel
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio.py:extract_mel_spectrogram_from_audios
+    line: 60
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio.py
+    sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
+    owner: Phase 5
+    status: open
+    former_defaults:
+      n_fft: '1024'
+      win_length: None
+      hop_length: None
+      n_mels: '128'
+  - name: torchaudio_mfcc
+    task: signal.spectrogram
+    params:
+      scale: mfcc
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio.py:extract_mfcc_from_audios
+    line: 107
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio.py
+    sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
+    owner: Phase 5
+    status: open
+    former_defaults:
+      n_mfcc: '40'
+      n_ftt: '400'
+      win_length: None
+      hop_length: None
+      n_mels: '128'
+  - name: torchaudio_mel_filter_bank
+    task: signal.spectrogram
+    params:
+      scale: mel
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio.py:extract_mel_filter_bank_from_audios
+    line: 154
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio.py
+    sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
+    owner: Phase 5
+    status: open
+    former_defaults:
+      n_mels: '128'
+      n_fft: '1024'
+      win_length: None
+      hop_length: None
+  - name: spectrogram_db
+    task: signal.spectrogram
+    params:
+      scale: db
+    backend:
+    model:
+    replaces: src/senselab/audio/workflows/audio_analysis/l1_plot.py:spectrogram_db
+    line: 72
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/workflows/audio_analysis/l1_plot.py
+    sha256: 05d16f1fe8e9e04c3751ca7bd0eb415381f22197cd7d1d6f65b911952939f3d6
+    owner: Phase 5
+    status: open
+    former_defaults:
+      n_fft: '1024'
+      hop_s: '0.01'
+      floor_db: '-80.0'
