@@ -1,11 +1,29 @@
-"""A pool session whose workers run on threads of this process, for tests: `served`, `Served` and `POOL_PROFILE`."""
+"""Pydra pool helpers for tests and benchmarks.
+
+A pool served on threads (`served`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over measured values
+(`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), and a
+pydra cache migration (`migrate_pickle_cache`).
+"""
 
 import contextlib
+import json
+import statistics
+import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
+from pydra.compose import python
+from pydra.engine.portable.migrate import migrate
+from pydra.engine.portable.store import PortableStore
+from pydra.engine.store import PickleStore
+from pydra.engine.submitter import Submitter
+from pydra.utils.resources import ComputeResources
+from pydra.workers.pool.calibration import DirectoryCalibration, MemoryFit, Sample, TimeRecord, hardware_of
 from pydra.workers.pool.classes import WorkerClass
+from pydra.workers.pool.fit import MeasuredFit, probe_batch
+from pydra.workers.pool.placement import FitRequest
 from pydra.workers.pool.substrate import ExternalSubstrate
 from pydra.workers.pool.worker import Worker
 
@@ -130,3 +148,127 @@ def served(
         session.close()
         pool.close()
         release_process_caches()
+
+
+def probe_size(per_unit_s: Mapping[int, Sequence[float]], bound: int, samples: int, gain: float) -> int:
+    """Return pydra's `probe_batch` size from seconds per unit measured at each batch size (median per size)."""
+    times = [TimeRecord(b, statistics.median(v), len(v)) for b, v in per_unit_s.items() if v]
+    return int(probe_batch(times, bound, samples, gain))
+
+
+@dataclass(frozen=True)
+class _OneFit:
+    """A pydra `Calibration` holding one memory fit, or none."""
+
+    fit: MemoryFit | None
+
+    def memory(self, key: str, hardware: object, task: str | None = None) -> MemoryFit | None:  # noqa: ARG002
+        """Return the fit."""
+        return self.fit
+
+    def unfit(self, key: str) -> list[object]:  # noqa: ARG002
+        """Return no unfit record."""
+        return []
+
+    def times(self, key: str, hardware: object, task: str | None = None) -> list[TimeRecord]:  # noqa: ARG002
+        """Return no time record."""
+        return []
+
+
+@dataclass(frozen=True)
+class DeviceFit:
+    """Device memory measured for one residency: resident bytes, and the peak above them as `m0 + m1 × units`."""
+
+    resident: int
+    m0: float
+    m1: float | None
+    n: int
+
+
+MEASURED = "measured"
+"""The residency key and worker token the measured device calls are recorded under."""
+
+
+def _measured_class(device_bytes: int, profile: ExecutionProfile) -> WorkerClass:
+    """Return a one-GPU class of `device_bytes` whose `quantum_jobs` is the profile's `quantum_items`."""
+    return WorkerClass(
+        name=MEASURED, device="cuda", gpus=1, gpu_mem=device_bytes, quantum_jobs=profile.pool.quantum_items
+    )
+
+
+def device_fit(
+    calls: Sequence[tuple[float, int]], resident: int, device_bytes: int, profile: ExecutionProfile
+) -> DeviceFit | None:
+    """Return pydra's own device-memory fit (`DirectoryCalibration.memory`) of calls, or None where it fits nothing.
+
+    Each call is `(units, peak bytes above resident)`, recorded as a warm sample on a one-GPU class of `device_bytes`.
+    """
+    hardware = hardware_of(_measured_class(device_bytes, profile))
+    with tempfile.TemporaryDirectory() as root:
+        calibration = DirectoryCalibration(root)
+        for units, extra in calls:
+            calibration.record(
+                Sample(
+                    wall_s=0.0,
+                    claim_s=0.0,
+                    batch_size=1,
+                    units=units,
+                    baseline_bytes=None,
+                    resident_bytes=None,
+                    peak_bytes=None,
+                    device_baseline_bytes=0,
+                    device_bytes=resident,
+                    device_peak_bytes=resident + extra,
+                    load_s=0.0,
+                    cold=False,
+                    since_load=1,
+                    reload=False,
+                    worker=MEASURED,
+                    ended=0.0,
+                    key=MEASURED,
+                    hardware=hardware,
+                )
+            )
+        fit = calibration.memory(MEASURED, hardware)
+    return None if fit is None else DeviceFit(fit.resident, fit.m0, fit.m1, fit.n)
+
+
+def memory_bound(fit: DeviceFit | None, device_bytes: int, profile: ExecutionProfile, longest: float) -> int:
+    """Return pydra's `MeasuredFit.memory_bound` of `fit` on a one-GPU class of `device_bytes` under `profile`.
+
+    The headroom is the profile's `memory_headroom`; `longest` is the longest job's units; no fit gives 1.
+    """
+    cls = _measured_class(device_bytes, profile)
+    request = FitRequest(residency=(), resources=ComputeResources(), units=longest, key=MEASURED)
+    measured = None if fit is None else MemoryFit(fit.resident, fit.m0, fit.m1, fit.n)
+    rule = MeasuredFit(_OneFit(measured), headroom=profile.sizing.memory_headroom)
+    return int(rule.memory_bound(request, cls, [longest]))
+
+
+def _double(x: int) -> int:
+    return 2 * x
+
+
+def migrate_pickle_cache(cache: Path, store: PortableStore) -> list[tuple[str, str]]:
+    """Run one task into a pydra `PickleStore` at `cache`, migrate the cache into `store`, return each slot's status."""
+    with Submitter(worker="debug", store=PickleStore(cache), telemetry=False) as submitter:
+        submitter(python.define(_double)(x=3))
+    return [(s.checksum, s.status) for s in migrate(cache, store, trust_source=True).slots]
+
+
+def worker_peaks(roots: Sequence[Path], since: float, until: float) -> dict[str, int]:
+    """Return each pool worker's highest host peak bytes over the calibration samples under `roots`.
+
+    Only samples that settled in `[since, until]` (`time.time()` seconds) count, so a shared calibration root's other
+    runs are left out; a sample with no per-call peak is skipped.
+    """
+    peaks: dict[str, int] = {}
+    for root in roots:
+        for path in sorted(Path(root).glob("**/samples/*.jsonl")):
+            for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
+                if not line.endswith("\n"):
+                    break
+                sample = Sample.from_json(json.loads(line))
+                if sample.peak_bytes is not None and since <= sample.ended <= until:
+                    peaks[sample.worker] = max(peaks.get(sample.worker, 0), sample.peak_bytes)
+    return peaks

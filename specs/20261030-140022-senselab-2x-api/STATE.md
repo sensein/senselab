@@ -135,6 +135,7 @@ match what was built), plus **fix round 1** (`b76681a9`): a holder is identified
 
 ## Log
 
+- **2026-11-28 (route-B S4):** repinned to pydra `integration/senselab-r3` @`d8fdeaa5` (the restacked RFC chain plus pydra `main`). The store, identity, lease and substrate members are declared, not probed. No key changed. Batched calls (R-327, S4 note) and `workers_per_device` (R-328) are not wired.
 - **2026-11-28 (Phase 4 plan drafted, revised after the architect pre-flight):** `plans/phase-4.md` on
   `2x/phase-4-spec` (draft #663): 55 tasks counting lettered ones. Task 0 lands the pydra repin #662 (r3 @`d8fdeaa5`),
   Task 0b batched calls, `workers_per_device` and the batch-invariance contract; Task 1b the consolidation inventory,

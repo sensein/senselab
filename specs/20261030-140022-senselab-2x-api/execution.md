@@ -906,3 +906,49 @@ roots (P9, P7). What changed for senselab:
   measured N to give it.
 - **`legacy=` roots do not replace the @1 header upgrade.** They read pydra's flat `<root>/<checksum>` caches, not a
   `PortableStore` written under another identity.
+
+## Amendment 2026-11-28 (route-B S4): the repin to pydra `integration/senselab-r3` @`d8fdeaa5`
+
+The new branch is the restacked RFC series (one linear chain) with pydra `main` merged in. What changed for senselab:
+
+- **Protocol members are declared, not probed.** `SenselabStore` subclasses pydra's `ResultStore` and inherits its
+  optional members' defaults, none of which serves anything but `lookup`'s own-slot record (`finds` is False and
+  the inherited `read_succeeded` returns None), and its `acquire` takes `resumable`. `SenselabIdentity` declares
+  `scheme` None (its checksums are not `pydra-identity` digests) and `supplied_key` None (it holds no supplied
+  checksum); its `check_key` refuses a key that is not a mapping, so `pydracli store migrate` into a senselab store
+  reports each slot skipped and writes nothing. `_EpochLease` declares `exclusive` True, so a lookup is made again
+  under it. `PoolSession` calls the substrate's declared `check_root` instead of probing for it.
+- **No key changed.** senselab supplies every pydra checksum. So pydra's `class@1` values, the `batched` code digest
+  and `fill` absence suffixes do not reach a senselab key, and the digest contract tests pass unchanged. senselab
+  produces no `Absent`, so pydra's default `propagate` mode and `AbsentNotAccepted` do not apply.
+- **`max_concurrent` is unused.** senselab bounds pool work by its profile's worker classes, not the submitter cap.
+- **Batched calls, `gpu_mem` and `workers_per_device` are not wired** (R-327, R-328). `MeasuredFit` probes a batch
+  for a task with a residency key whose calibration holds a memory fit with `m1`, against the class's grant: a GPU
+  class's device share (`gpu_mem`), a CPU class's host `mem`; otherwise its batch is the declared one or 1. senselab's
+  GPU classes set no `gpu_mem`, so they would batch nothing, but its CPU classes set `mem`, so declaring `batched` on
+  `WorkerCall` would batch CPU backends, batch-variant ones included. Task 0b's batch-invariance gate covers CPU
+  backends as well.
+
+- **Batched encoding, measured (Phase 4 Task 0 Step 4).** The plan names the speechbrain embeddings worker; the
+  review of #662 replaced it with `transformers` `speech_to_text` (`openai/whisper-large-v3-turbo` at its catalogue
+  commit), the one packaged backend whose `handle` encodes a request together. `benchmarks/scale/batch_sizes.py` at
+  `1825d0bc`, ORCD job 30846257 (one H100, 79 GiB), 256 one-to-four-second tones, sizes 1 to 64, three seeded shuffled
+  rounds; pass, batch-variant (agreement reported, not judged):
+
+  | size | s per audio s | agree with size 1 (of 256) | note |
+  |---|---|---|---|
+  | 1 | 0.355 | 256 | |
+  | 2 | 0.300 | 255 | |
+  | 4 | 0.262 | 254 | `probe_batch` chose 4 (bound 20) |
+  | 8 | 0.391 | 253 | |
+  | 16 | 0.531 | 253 | |
+  | 32 | out of memory | | every item skipped |
+  | 64 | out of memory | | every item skipped |
+
+  Peak device memory above the model is about 2.8 GiB per item whatever its duration. That run's memory fit was a
+  least-squares fit, not pydra's estimator (the script now uses pydra's): resident 1.6e9 B, `m0` 1.97e9 B, `m1`
+  0.89e9 B per second of the longest record times the size. At size 32 the device ran out for every longest duration
+  (1, 2, 3, 4 s), where `MeasuredFit.memory_bound` of that fit gives 81, 40, 27 and 20: it would have prevented the
+  3 s and 4 s requests but allowed the 1 s and 2 s ones (R-329). The document keeps only each size's largest peak, so
+  pydra's fit cannot be recomputed from it; the script now writes every request's peak. Throughput is best at
+  size 4, 26 % below size 1 per audio second; past 8 a request is slower than at size 1.
