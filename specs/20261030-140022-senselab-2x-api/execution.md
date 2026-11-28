@@ -882,7 +882,7 @@ and `workflow.loop` (R11). What changed for senselab:
 - **Per-element release past a gather source holds (E2).** A node feeding both a gather and a mapped node runs as its
   combined copy `g_<node>`, and the mapped node's element `i` is released once element `i` of the source ends
   (`runner_test::test_a_mapped_node_after_a_gather_source_is_released_per_element_and_the_gather_after_all`). A map over
-  a node's list output is refused at planning (`UnmappedOutput`).
+  a node's list output is refused at planning (`NotRunYet`, graph@2.0).
 - **Driver overhead at 10⁴ leaf jobs** (a probe outside the tree, as `benchmarks` may not import pydra: leaf jobs with
   supplied checksums driven by the driver loop on `SenselabStore`, each completed at once; one laptop under load,
   so upper bounds):
