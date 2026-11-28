@@ -22,7 +22,7 @@ import senselab as sl
 needs_runner = pytest.mark.skipif(importlib.util.find_spec("pydra") is None, reason="the pydra extra is not installed")
 
 
-SPEECH_TO_TEXT_PLAN = "7bf52ad0f8e735cba424cf45ba77d71f5346b336dea10de155782696f00da8c6"
+SPEECH_TO_TEXT_PLAN = "02f758d3d0083ac81b3bb3a112ffee8646bc6cbb24a89f62851f6accab92ee0b"
 """The plan hash of `SpeechToText` over the one-recording BIDS tree of the BIDS binding test."""
 
 
