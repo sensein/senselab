@@ -43,6 +43,13 @@ are not listed.
 `signal.embeddings`, the generic sibling of `audio.embeddings` (Phase 5), not backends of `audio.embeddings`, so C-1
 is not re-keyed for them.
 
+**The rename (Task 1b Step 5).** One commit re-keys every shipped task: `speech_to_text`, `diarize`,
+`speaker_embeddings` and `pii_spans` become `audio.speech_to_text`, `audio.diarize`, `audio.embeddings` and
+`text.pii_spans`; the five metrics become `metrics.*`; `signal.resample` becomes version 2. `audio.embeddings` has its
+final `Params` and `speechbrain` declares `supports` (`layers="output"`, `pool="mean"`, no window), refused otherwise
+at plan time. The C-1, C-7, C-14, C-22, C-39 and C-40 members in `packages/` were re-pinned to the changed sources;
+their `registered` names stay the bare names they held, which the registry now refuses naming the replacement.
+
 ## Groups
 
 | Id | Replacement | `Params` and backends | Owner | Members | Status | Note |
@@ -66,7 +73,7 @@ is not re-keyed for them.
 | C-17 | `labels.membership`@1 | `top_k`, `floor`; host | 16 | 4 | open | split from C-6 |
 | C-18 | `labels.ontology`@1 | `map` (a file in `labels/data/ontologies/`); host | 16 | 7 | open | split from C-6 |
 | C-19 | `audio.speaker_similarity`@1 | `measure` (`cosine`, `centred_cosine`); a score only, the 1.x threshold verdict is decision layer; host | 20c | 2 | open | split from C-10 |
-| C-20 | `signal.resample`@2 | `rate`; output `like="series"`; backend `numpy` | 1b | 1 | open | split from C-13; v2 lands with the rename (1b Step 5) |
+| C-20 | `signal.resample`@2 | `target_rate`; output `like="series"`; backend `numpy-sinc`@2 | 1b | 1 | open | split from C-13; v2 declared with the rename (1b Step 5); the 1.x member's parity is still owed |
 | C-21 | `signal.crop`@1 | `pad_s`; output `list[like=series]`; backend `numpy` | 11a | 4 | open | new |
 | C-22 | `audio.diarize`@1 | `num_speakers`, `min_speakers`, `max_speakers`; backends `pyannote` (Phase 3), `sortformer` (18), `diarizen`, `moss`, `vibevoice`, `child-adult` (Phase 5) | 1b, 18 | 6 | open | split from C-7 |
 | C-23 | `audio.align`@1 | `language`; backends `mms`, `qwen-aligner` (19), `wav2vec2` (Phase 5) | 19 | 3 | open | split from C-7 |

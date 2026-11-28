@@ -372,6 +372,21 @@ are wrappers of the `drivers/` modules, classed with them.
 | `types.py` | drop | - | workflow dataclasses, superseded by kernel result types |
 | `votes.py` | task | - | linking and scene coupling (Task 21) |
 
+## Retired task names (Phase 4 Task 1b Step 5)
+
+Every task is namespaced (owner decision 10; metrics by controller ruling, 2026-11-28). A bare name is refused with
+`RetiredTask` naming its replacement; no alias serves it and no stored entry under it is read (P-14). Each
+replacement is a new task name, so every key changes.
+
+| Retired | Replacement | Version |
+|---|---|---|
+| `speech_to_text` | `audio.speech_to_text` | 1 |
+| `diarize` | `audio.diarize` | 1 |
+| `speaker_embeddings` | `audio.embeddings` (package `audio/tasks/embeddings/`) | 1 |
+| `pii_spans` | `text.pii_spans` (its profile slice keeps the name `pii_spans`) | 1 |
+| `wer`, `der`, `eer`, `span_f1`, `resample_error` | `metrics.wer`, `metrics.der`, `metrics.eer`, `metrics.span_f1`, `metrics.resample_error` | 1 |
+| `signal.resample`@1 | `signal.resample`@2 (output `like="series"`; backend `numpy-sinc`@2) | 2 |
+
 ## Retired provenance formats
 
 2.x reads only `provenance@3.0` (ADR-010). Two formats are retired, and no converter exists for either (H-R47,
