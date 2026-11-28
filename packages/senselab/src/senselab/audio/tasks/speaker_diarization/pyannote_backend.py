@@ -1,4 +1,4 @@
-"""Backend `pyannote` of `diarize`: the pyannote.audio pipeline in its locked isolated env."""
+"""Backend `pyannote` of `audio.diarize`: the pyannote.audio pipeline in its locked isolated env."""
 
 from pathlib import Path
 
@@ -20,7 +20,7 @@ class PyannoteParams(BackendParams):
 
 
 @backend(
-    task="diarize",
+    task="audio.diarize",
     name="pyannote",
     version="1",
     stack="pyannote",

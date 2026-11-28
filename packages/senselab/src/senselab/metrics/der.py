@@ -1,4 +1,4 @@
-"""`der`: diarization error rate of hypothesis speaker turns against a reference, as pyannote.metrics defines it.
+"""`metrics.der`: diarization error rate of hypothesis speaker turns against a reference, as pyannote.metrics has it.
 
 `DER = (missed speech + false alarm + speaker confusion) / reference speech`, with every duration summed over
 speakers (overlap counts once per speaker). Reference and hypothesis speakers are matched one to one to maximise
@@ -24,14 +24,15 @@ _NS = 1e9
 
 
 class DerParams(TaskParams):
-    """Params of `der`: `collar` in seconds, split over both sides of each reference boundary; `skip_overlap`."""
+    """Params of `metrics.der`: `collar` in s, split over both sides of each reference boundary; `skip_overlap`."""
 
     collar: float = Field(default=0.0, ge=0.0)
     skip_overlap: bool = False
 
 
 @task(
-    name="der",
+    name="metrics.der",
+    replaces=("der",),
     version="1",
     kind="transform",
     constraints=(InputsAgree(ports=("reference", "hypothesis"), property="clock_id"),),
@@ -44,7 +45,7 @@ class Der:
     Params = DerParams
 
 
-@backend(task="der", name="numpy-der", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
+@backend(task="metrics.der", name="numpy-der", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
 class NumpyDer:
     """Elementary-segment accounting with a Hungarian speaker matching, in numpy."""
 
@@ -114,7 +115,7 @@ def diarization_error(ref: Intervals, hyp: Intervals, params: DerParams) -> tupl
 
 
 def score(inputs: Mapping[str, Any], params: DerParams) -> Metric:
-    """Return the `der` of `inputs["hypothesis"]` against `inputs["reference"]`."""
+    """Return the `metrics.der` of `inputs["hypothesis"]` against `inputs["reference"]`."""
     ref: Intervals = inputs["reference"]
     errors, speech = diarization_error(ref, inputs["hypothesis"], params)
     return Metric(

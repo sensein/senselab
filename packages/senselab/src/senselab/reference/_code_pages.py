@@ -344,7 +344,7 @@ def example_page(root: Path | None = None) -> str:
     step = exit_checks(root)["steps"][EXAMPLE_STEP]
     items, name = step["items"], step["manifest"]
     manifest = DataManifest.load(root / "benchmarks" / "manifests" / f"{name}.yaml")
-    default = CATALOGUE.default("speech_to_text")
+    default = CATALOGUE.default("audio.speech_to_text")
     run = EXAMPLE_RUN
     return f"""{BADGES["2x"]}
 

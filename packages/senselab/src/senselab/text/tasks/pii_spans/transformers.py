@@ -1,4 +1,4 @@
-"""Worker of backend `transformers` of `pii_spans`: a causal language model answering the engine's prompt.
+"""Worker of backend `transformers` of `text.pii_spans`: a causal language model answering the engine's prompt.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` is the engine's.
 Each item is generated alone. `torch` and `transformers` load when the model is built.

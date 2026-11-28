@@ -22,11 +22,11 @@ groups:
       hop_s:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
-    replaces: packages/senselab/src/senselab/_api/declarations.py:SpeakerEmbeddings
-    line: 69
+    replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
+    line: 79
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    sha256: 2472b560e0fc40adbc33a541fd975b269c7ef92d837ca00597ac24194fc30744
     owner: 1b
     status: open
     former_defaults: {}
@@ -38,11 +38,11 @@ groups:
       pool: mean
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
-    replaces: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py:embed_windows
+    replaces: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py:embed_windows
     line: 44
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
-    source: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py
-    sha256: febfd6f557dfd1f0d0fb5938971d1838ba7c84218a9d0d45bfe5f96d308248eb
+    source: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py
+    sha256: d78c578cd787ec2b617078514f8d7802227fc6bd190b4a81042d91fe50651ae0
     owner: '14'
     status: open
     former_defaults:
@@ -1122,7 +1122,7 @@ groups:
     line: 38
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    sha256: 2472b560e0fc40adbc33a541fd975b269c7ef92d837ca00597ac24194fc30744
     owner: 1b
     status: open
     former_defaults: {}
@@ -1606,11 +1606,11 @@ groups:
       align: start
     backend:
     model:
-    replaces: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py:window_starts
+    replaces: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py:window_starts
     line: 22
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
-    source: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py
-    sha256: febfd6f557dfd1f0d0fb5938971d1838ba7c84218a9d0d45bfe5f96d308248eb
+    source: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py
+    sha256: d78c578cd787ec2b617078514f8d7802227fc6bd190b4a81042d91fe50651ae0
     owner: 11c
     status: open
     former_defaults: {}
@@ -2075,10 +2075,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 60
+    line: 61
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    sha256: 2472b560e0fc40adbc33a541fd975b269c7ef92d837ca00597ac24194fc30744
     owner: 1b
     status: open
     former_defaults: {}
@@ -2997,7 +2997,7 @@ groups:
     line: 30
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: packages/senselab/src/senselab/metrics/wer.py
-    sha256: ee1d0f2a6fdd70a3c2fa17683e6d2e1a4bd2f390473338ad18f5980de678fa93
+    sha256: 32631da08f601eed8a8a263d9116072ab723862dfbbe22a426193d64b7e52335
     owner: Phase 5
     status: open
     former_defaults: {}
@@ -3084,10 +3084,10 @@ groups:
     backend:
     model:
     replaces: packages/senselab/src/senselab/metrics/der.py:<module>
-    line: 39
+    line: 40
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: packages/senselab/src/senselab/metrics/der.py
-    sha256: 24e4aace3a2f5f0c2025888b0cff0054c9b2cf2fd856a11a321e5d57b8e35ed7
+    sha256: 94c3fd7d06007a97222b4a6b7336dad8fe89becd43735052e61b48e1a65078d2
     owner: Phase 5
     status: open
     former_defaults: {}

@@ -1,10 +1,10 @@
-"""Backend `speechbrain` of `speaker_embeddings`: the SpeechBrain ECAPA encoder in its locked isolated env."""
+"""Backend `speechbrain` of `audio.embeddings`: the SpeechBrain ECAPA encoder in its locked isolated env."""
 
 from pathlib import Path
 
 from senselab_core.kernel.declare import Env, backend
 
-from senselab.audio.tasks.speaker_embeddings.speechbrain import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.embeddings.speechbrain import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -14,7 +14,7 @@ _WORKER_SOURCES = {
 
 
 @backend(
-    task="speaker_embeddings",
+    task="audio.embeddings",
     name="speechbrain",
     version="1",
     stack="speechbrain",
@@ -26,6 +26,7 @@ _WORKER_SOURCES = {
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     min_input_ns=MIN_INPUT_NS,
+    supports={"layers": ("output",), "pool": ("mean",), "window_s": (None,), "hop_s": (None,)},
 )
 class SpeechBrain:
     """The SpeechBrain speaker encoder over the pinned catalogue model it is called with; each item is encoded alone."""

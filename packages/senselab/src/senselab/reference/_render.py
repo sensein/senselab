@@ -226,7 +226,7 @@ is committed; an unavailable source fails the build.
 
 ## Example
 
-Fetch LibriSpeech test-clean, then transcribe one utterance on the default model of `speech_to_text`:
+Fetch LibriSpeech test-clean, then transcribe one utterance on the default model of `audio.speech_to_text`:
 
 ```bash
 uv run senselab data fetch benchmarks/manifests/librispeech-test-clean.yaml
@@ -253,7 +253,7 @@ def task_states(registry: Registry = REGISTRY, ledger: str = "", root: Path | No
     """Return each declared task's state: `{task, declared, implemented, ported, benchmarked}`.
 
     Declared: in `registry`. Implemented: a backend is declared. Ported: a row of the ledger's moved-in-Phase-2 table
-    names the task by name. Benchmarked: a benchmark suite names it.
+    names the task by its last dotted segment. Benchmarked: a benchmark suite names it.
     """
     moved = " ".join(" ".join(r.values()) for r in _specs.moved_in_phase(ledger, 2))
     benchmarked = _smoke_tasks(root)
@@ -262,7 +262,7 @@ def task_states(registry: Registry = REGISTRY, ledger: str = "", root: Path | No
             "task": s.name,
             "declared": True,
             "implemented": bool(registry.backends(s.name)),
-            "ported": re.search(rf"[`/]{re.escape(s.name)}[`/]", moved) is not None,
+            "ported": re.search(rf"[`/]{re.escape(s.name.rsplit('.', 1)[-1])}[`/]", moved) is not None,
             "benchmarked": s.name in benchmarked,
         }
         for s in registry.tasks()

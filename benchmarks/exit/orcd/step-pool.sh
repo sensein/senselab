@@ -1,5 +1,5 @@
 #!/bin/bash
-# Step pool (route-B S1b): a senselab run on pydra's warm pool, at the head SHA. `speaker_embeddings` (speechbrain)
+# Step pool (route-B S1b): a senselab run on pydra's warm pool, at the head SHA. `audio.embeddings` (speechbrain)
 # over ITEMS synthetic recordings (default 200), run by `benchmarks/scale/one_load.py` on the site profile's
 # `gpu:h100` class (`gres: gpu:h100:1`, `max_workers: 1`, its partition). Without LOCAL, this CPU job is the
 # coordinator and the pool's `SlurmSubstrate` submits the H100 worker as its own job (`--gres=gpu:h100:1`, no QOS);
@@ -38,7 +38,7 @@ for i, audio in enumerate(tone_set(items, (1.0, 2.0, 3.0, 4.0), amplitude=0.1)):
 EOF
 set +e
 uv run --no-sync python benchmarks/scale/one_load.py --profile "$PROFILE" --audio "$AUDIO" --items "$ITEMS" \
-  --task speaker_embeddings --stack speechbrain ${LOCAL:+--local} --out "$OUT/one-load.json" 2>&1 | tee "$OUT/run.log"
+  --task audio.embeddings --stack speechbrain ${LOCAL:+--local} --out "$OUT/one-load.json" 2>&1 | tee "$OUT/run.log"
 cp "$OUT/one-load.json" "$WORK/verdict.json" 2>/dev/null
 tail -n 1 "$WORK/verdict.json"
 grep -q '"pass": true' "$WORK/verdict.json"

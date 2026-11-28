@@ -42,7 +42,7 @@ class ResampleParams(TaskParams):
     )
 
 
-@task(name="signal.resample", version="1", kind="transform")
+@task(name="signal.resample", version="2", kind="transform", like={"series": "series"})
 class Resample:
     """Resample a regularly sampled series to `target_rate`, keeping its channels and gain."""
 
@@ -54,7 +54,7 @@ class Resample:
 @backend(
     task="signal.resample",
     name="numpy-sinc",
-    version="1",
+    version="2",
     stack="dsp",
     worker=WORKER_MODULE,
     load_stub={},

@@ -1,4 +1,4 @@
-"""The engine of `pii_spans`, shared by its backends; imports only numpy, `senselab_worker` and `senselab.item_faults`.
+"""The engine of `text.pii_spans`, shared by its backends; imports numpy, `senselab_worker` and `senselab.item_faults`.
 
 `build_prompt` turns the profile slice, the optional task family and a text into one prompt; `parse_completion`
 turns a model's JSON answer into spans located in the text; `spans_wire_form` writes them as `text-spans@1.0`.

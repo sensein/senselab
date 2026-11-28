@@ -15,7 +15,7 @@ import senselab.metrics.resample_error
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
-import senselab.audio.tasks.speaker_embeddings.speechbrain_backend
+import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.vllm_backend
 
@@ -35,30 +35,30 @@ __all__ = [
     "Der",
     "Diarize",
     "Eer",
+    "Embeddings",
     "PiiSpans",
     "Resample",
     "ResampleError",
     "SpanF1",
-    "SpeakerEmbeddings",
     "SpeechToText",
     "Wer",
     "der",
     "diarize",
     "eer",
+    "embeddings",
     "pii_spans",
     "resample",
     "resample_error",
     "span_f1",
-    "speaker_embeddings",
     "speech_to_text",
     "wer",
 ]
 
 
 class SpeechToText(ConfiguredTask):
-    """The configured, immutable task speech_to_text v1 (transform): audio -> transcript."""
+    """The configured, immutable task audio.speech_to_text v1 (transform): audio -> transcript."""
 
-    name = "speech_to_text"
+    name = "audio.speech_to_text"
 
     def __init__(
         self,
@@ -146,9 +146,9 @@ def speech_to_text(
 
 
 class Diarize(ConfiguredTask):
-    """The configured, immutable task diarize v1 (transform): audio -> turns."""
+    """The configured, immutable task audio.diarize v1 (transform): audio -> turns."""
 
-    name = "diarize"
+    name = "audio.diarize"
 
     def __init__(
         self,
@@ -241,30 +241,49 @@ def diarize(
     )(audio)
 
 
-class SpeakerEmbeddings(ConfiguredTask):
-    """The configured, immutable task speaker_embeddings v1 (transform): audio -> embedding."""
+class Embeddings(ConfiguredTask):
+    """The configured, immutable task audio.embeddings v1 (transform): audio -> embedding."""
 
-    name = "speaker_embeddings"
+    name = "audio.embeddings"
 
     def __init__(
         self,
         model: ModelRef | str | None = None,
         *,
+        layers: Literal["output", "last", "all"] | tuple[int, ...] = "output",
+        pool: Literal["mean", "none"] = "mean",
+        window_s: float | None = None,
+        hop_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> None:
         """Configure the task; params are validated now."""
         super().__init__(
             model,
-            {},
+            {
+                "layers": layers,
+                "pool": pool,
+                "window_s": window_s,
+                "hop_s": hop_s,
+            },
             backend_params,
         )
 
     def with_params(
         self,
-    ) -> "SpeakerEmbeddings":
+        *,
+        layers: Literal["output", "last", "all"] | tuple[int, ...] = UNSET,
+        pool: Literal["mean", "none"] = UNSET,
+        window_s: float | None = UNSET,
+        hop_s: float | None = UNSET,
+    ) -> "Embeddings":
         """Return a new task with these params changed; this one is unchanged."""
         return self._replace(
-            {},
+            {
+                "layers": layers,
+                "pool": pool,
+                "window_s": window_s,
+                "hop_s": hop_s,
+            },
         )
 
     def call(
@@ -303,23 +322,31 @@ class SpeakerEmbeddings(ConfiguredTask):
         return self._map(dataset, bind)
 
 
-def speaker_embeddings(
+def embeddings(
     audio: Audio | str | PathLike[str],
     *,
     model: ModelRef | str | None = None,
+    layers: Literal["output", "last", "all"] | tuple[int, ...] = "output",
+    pool: Literal["mean", "none"] = "mean",
+    window_s: float | None = None,
+    hop_s: float | None = None,
     backend_params: Mapping[str, Any] | None = None,
 ) -> Result:
-    """Run `SpeakerEmbeddings` on the inputs: exactly `SpeakerEmbeddings(model, **params)(...)`."""
-    return SpeakerEmbeddings(
+    """Run `Embeddings` on the inputs: exactly `Embeddings(model, **params)(...)`."""
+    return Embeddings(
         model,
+        layers=layers,
+        pool=pool,
+        window_s=window_s,
+        hop_s=hop_s,
         backend_params=backend_params,
     )(audio)
 
 
 class PiiSpans(ConfiguredTask):
-    """The configured, immutable task pii_spans v1 (transform): text -> spans."""
+    """The configured, immutable task text.pii_spans v1 (transform): text -> spans."""
 
-    name = "pii_spans"
+    name = "text.pii_spans"
 
     def __init__(
         self,
@@ -407,7 +434,7 @@ def pii_spans(
 
 
 class Resample(ConfiguredTask):
-    """The configured, immutable task signal.resample v1 (transform): series -> series."""
+    """The configured, immutable task signal.resample v2 (transform): series -> series."""
 
     name = "signal.resample"
 
@@ -491,9 +518,9 @@ def resample(
 
 
 class Wer(ConfiguredTask):
-    """The configured, immutable task wer v1 (transform): reference, hypothesis -> metric."""
+    """The configured, immutable task metrics.wer v1 (transform): reference, hypothesis -> metric."""
 
-    name = "wer"
+    name = "metrics.wer"
 
     def __init__(
         self,
@@ -580,9 +607,9 @@ def wer(
 
 
 class Der(ConfiguredTask):
-    """The configured, immutable task der v1 (transform): reference, hypothesis -> metric."""
+    """The configured, immutable task metrics.der v1 (transform): reference, hypothesis -> metric."""
 
-    name = "der"
+    name = "metrics.der"
 
     def __init__(
         self,
@@ -675,9 +702,9 @@ def der(
 
 
 class Eer(ConfiguredTask):
-    """The configured, immutable task eer v1 (transform): trials -> metric."""
+    """The configured, immutable task metrics.eer v1 (transform): trials -> metric."""
 
-    name = "eer"
+    name = "metrics.eer"
 
     def __init__(
         self,
@@ -750,9 +777,9 @@ def eer(
 
 
 class SpanF1(ConfiguredTask):
-    """The configured, immutable task span_f1 v1 (transform): reference, hypothesis -> metric."""
+    """The configured, immutable task metrics.span_f1 v1 (transform): reference, hypothesis -> metric."""
 
-    name = "span_f1"
+    name = "metrics.span_f1"
 
     def __init__(
         self,
@@ -830,9 +857,9 @@ def span_f1(
 
 
 class ResampleError(ConfiguredTask):
-    """The configured, immutable task resample_error v1 (transform): reference, hypothesis -> metric."""
+    """The configured, immutable task metrics.resample_error v1 (transform): reference, hypothesis -> metric."""
 
-    name = "resample_error"
+    name = "metrics.resample_error"
 
     def __init__(
         self,

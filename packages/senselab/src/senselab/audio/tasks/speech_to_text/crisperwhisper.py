@@ -1,4 +1,4 @@
-"""Worker of backend `crisperwhisper` of `speech_to_text`: the CrisperWhisper library, verbatim and word-timed.
+"""Worker of backend `crisperwhisper` of `audio.speech_to_text`: the CrisperWhisper library, verbatim and word-timed.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds nothing; `handle`
 builds the engine `backend_params["engine"]` names (`ct2` or `transformers`) on first use and answers one

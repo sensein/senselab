@@ -1,4 +1,4 @@
-"""Uniform windows over mono audio and the speaker embedding of each, through the `speaker_embeddings` task."""
+"""Uniform windows over mono audio and the speaker embedding of each, through the `audio.embeddings` task."""
 
 import math
 from collections.abc import Callable

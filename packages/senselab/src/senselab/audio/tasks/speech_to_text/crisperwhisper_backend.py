@@ -1,4 +1,4 @@
-"""Backend `crisperwhisper` of `speech_to_text`: the CrisperWhisper library in its locked isolated env."""
+"""Backend `crisperwhisper` of `audio.speech_to_text`: the CrisperWhisper library in its locked isolated env."""
 
 from pathlib import Path
 
@@ -33,7 +33,7 @@ class CrisperWhisperParams(BackendParams):
 
 
 @backend(
-    task="speech_to_text",
+    task="audio.speech_to_text",
     name="crisperwhisper",
     version="1",
     stack="crisperwhisper",

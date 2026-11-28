@@ -3,8 +3,8 @@
 Runs under the pinned `alpha` checkout in its own locked env; it imports 1.x senselab and nothing from 2.x.
 Each 1.x call is given the 2.x task and backend params of the items file, the file `parity_reference.py run` also
 reads them from. Writes one `<item id>.json` per item under `--out`: `{"task", "lines": [ScriptLine
-fields]}` for speech_to_text and diarize, `{"task", "vector": [...]}` for speaker_embeddings, each item embedded
-alone. `parity_reference.py convert` reads them.
+fields]}` for audio.speech_to_text and audio.diarize, `{"task", "vector": [...]}` for audio.embeddings, each
+item embedded alone. `parity_reference.py convert` reads them.
 
     python parity_reference_1x.py --items items.json --out records/ [--device cpu|cuda]
 """
@@ -32,13 +32,15 @@ def _lines(lines: list[Any]) -> list[dict[str, Any]]:
 TIMESTAMPS = {"none": False, "segment": True, "word": "word"}
 """1.x `return_timestamps` of each 2.x `timestamps`."""
 PASSED = {
-    "speech_to_text": {"max_new_tokens", "chunk_length_s", "batch_size"},
-    "diarize": {"num_speakers", "min_speakers", "max_speakers", "exclusive"},
-    "speaker_embeddings": set(),
+    "audio.speech_to_text": {"max_new_tokens", "chunk_length_s", "batch_size"},
+    "audio.diarize": {"num_speakers", "min_speakers", "max_speakers", "exclusive"},
+    "audio.embeddings": set(),
 }
 """The 2.x task and backend params each task's 1.x call takes under the same name."""
-MAPPED = {"speech_to_text": {"language", "timestamps"}}
+MAPPED = {"audio.speech_to_text": {"language", "timestamps"}}
 """The 2.x params each task's 1.x call takes in another form."""
+FIXED = {"audio.embeddings": {"layers": "output", "pool": "mean", "window_s": None, "hop_s": None}}
+"""The 2.x params each task's 1.x call has at one value only; any other value is a param it is not given."""
 
 
 def call_params(task: str, params: dict[str, Any], backend_params: dict[str, Any]) -> dict[str, Any]:
@@ -50,11 +52,13 @@ def call_params(task: str, params: dict[str, Any], backend_params: dict[str, Any
     if task not in PASSED:
         raise SystemExit(f"no 1.x reference for task {task!r}")
     given = {**params, **{k: v for k, v in backend_params.items() if v is not None}}
+    fixed = FIXED.get(task, {})
+    given = {k: v for k, v in given.items() if k not in fixed or v != fixed[k]}
     dropped = sorted(set(given) - PASSED[task] - MAPPED.get(task, set()))
     if dropped:
         raise SystemExit(f"the 1.x {task} call is not given the params {dropped}")
     kwargs = {k: v for k, v in given.items() if k in PASSED[task]}
-    if task == "speech_to_text":
+    if task == "audio.speech_to_text":
         kwargs |= {"language": given["language"], "return_timestamps": TIMESTAMPS[given["timestamps"]]}
     return kwargs
 
@@ -68,7 +72,7 @@ def produce(
     where = DeviceType(device)
     audios = _audios(items)
     ids = list(items)
-    if task == "speech_to_text":
+    if task == "audio.speech_to_text":
         from senselab.audio.tasks.speech_to_text import transcribe_audios
         from senselab.utils.data_structures import Language
 
@@ -81,7 +85,7 @@ def produce(
             **kwargs,
         )
         return {i: {"task": task, "lines": _lines([line])} for i, line in zip(ids, lines, strict=True)}
-    if task == "diarize":
+    if task == "audio.diarize":
         from senselab.audio.tasks.speaker_diarization import diarize_audios
         from senselab.utils.data_structures import PyannoteAudioModel
 

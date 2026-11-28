@@ -1,4 +1,4 @@
-"""The `crisperwhisper` backend of `speech_to_text`: its engines, model, faults and the isolated worker's imports."""
+"""The `crisperwhisper` backend of `audio.speech_to_text`: engines, model, faults and the isolated worker's imports."""
 
 import json
 from pathlib import Path
@@ -171,23 +171,25 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 @pytest.mark.contract
 def test_backend_serves_only_the_crisperwhisper_model_and_declares_its_isolated_env() -> None:
     """One backend, isolated, over the one catalogue model that names it; Whisper models are not served by it."""
-    (spec,) = [b for b in REGISTRY.backends("speech_to_text") if b.name == "crisperwhisper"]
+    (spec,) = [b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "crisperwhisper"]
     assert spec.models == (cw.MODEL_ID,) and spec.env.kind == "isolated" and spec.env.name == "crisperwhisper"
     assert spec.min_input_ns == MIN_INPUT_NS
     assert spec.params.model_fields["engine"].default == cw.DEFAULT_ENGINE and spec.batch_invariant
     entry = CATALOGUE.entry(cw.MODEL_ID)
     assert list(entry.backends) == ["crisperwhisper"] and list(entry.stacks) == [spec.stack]
     profile = ExecutionProfile.load()
-    placed = resolve_execution(REGISTRY.spec("speech_to_text"), entry, profile, HOST, REGISTRY, CATALOGUE)
+    placed = resolve_execution(REGISTRY.spec("audio.speech_to_text"), entry, profile, HOST, REGISTRY, CATALOGUE)
     assert placed.backend.name == "crisperwhisper"
     assert "crisperwhisper" not in CATALOGUE.entry(WHISPER).backends
     whisper = resolve_execution(
-        REGISTRY.spec("speech_to_text"), CATALOGUE.entry(WHISPER), profile, HOST, REGISTRY, CATALOGUE
+        REGISTRY.spec("audio.speech_to_text"), CATALOGUE.entry(WHISPER), profile, HOST, REGISTRY, CATALOGUE
     )
     assert whisper.backend.name == "transformers"
-    only = profile.model_copy(update={"stack_preferences": {"speech_to_text": ("crisperwhisper",)}})
+    only = profile.model_copy(update={"stack_preferences": {"audio.speech_to_text": ("crisperwhisper",)}})
     with pytest.raises(NoBackend):
-        resolve_execution(REGISTRY.spec("speech_to_text"), CATALOGUE.entry(WHISPER), only, HOST, REGISTRY, CATALOGUE)
+        resolve_execution(
+            REGISTRY.spec("audio.speech_to_text"), CATALOGUE.entry(WHISPER), only, HOST, REGISTRY, CATALOGUE
+        )
 
 
 @pytest.mark.contract
@@ -196,7 +198,7 @@ def test_backend_serves_only_the_crisperwhisper_model_and_declares_its_isolated_
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("speech_to_text::", "crisperwhisper::"))
+        if name.startswith(("audio.speech_to_text::", "crisperwhisper::"))
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
@@ -211,7 +213,7 @@ def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers, engi
     """On the pinned model, in its env, each engine isolates a content fault: batch-mates' transcripts are unchanged."""
     items = [_item(i, _tone(1.0 + n)) for n, i in enumerate("abc")]
     params = {**PARAMS, "backend_params": {"engine": engine}}
-    worker = real_worker("speech_to_text", "crisperwhisper")
+    worker = real_worker("audio.speech_to_text", "crisperwhisper")
     clean = worker.run(items, params)
     faulted = worker.run(items, {**params, FAULT_KEY: {"fail_items": ["b"]}})
     assert all("outputs" in r for r in clean)
@@ -224,7 +226,7 @@ def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers, engi
 @pytest.mark.parametrize("engine", cw.ENGINES)
 def test_edge_inputs_with_real_weights(real_worker: RealWorkers, engine: str) -> None:
     """One sample, silence, clipping, long input and wrong rates each give a transcript or a typed fault."""
-    worker = real_worker("speech_to_text", "crisperwhisper")
+    worker = real_worker("audio.speech_to_text", "crisperwhisper")
     params = {**PARAMS, "backend_params": {"engine": engine}}
     cases = {
         "one-sample": _tone(1 / 16000),
@@ -252,7 +254,7 @@ def _long_speech() -> Audio:
 def test_long_form_decode_is_scored_with_real_weights(real_worker: RealWorkers, engine: str) -> None:
     """A real item over 30 s has several windows, as many chunks, every confidence, and no second encoder pass."""
     params = {**PARAMS, "backend_params": {"engine": engine}, cw.DIAGNOSTICS_KEY: True}
-    [result] = real_worker("speech_to_text", "crisperwhisper").run([_item("long", _long_speech())], params)
+    [result] = real_worker("audio.speech_to_text", "crisperwhisper").run([_item("long", _long_speech())], params)
     diagnostics = result["outputs"]["diagnostics"]
     assert diagnostics["windows"] >= 2 and diagnostics["chunks"] == diagnostics["windows"], diagnostics
     assert 0 < diagnostics["encode_reused"] <= diagnostics["windows"], diagnostics

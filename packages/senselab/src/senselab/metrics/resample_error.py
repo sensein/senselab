@@ -1,4 +1,4 @@
-"""`resample_error`: how far a resampled series is from its reference, as a fraction of the reference's RMS.
+"""`metrics.resample_error`: how far a resampled series is from its reference, as a fraction of the reference's RMS.
 
 The two series must have the same channels, rate and length. The value is the root of the summed squared
 difference over every channel and sample, divided by the root of the summed squared reference.
@@ -25,7 +25,7 @@ SAME = tuple(
 )
 
 
-@task(name="resample_error", version="1", kind="transform", constraints=SAME)
+@task(name="metrics.resample_error", version="1", kind="transform", constraints=SAME, replaces=("resample_error",))
 class ResampleError:
     """Score a resampled series against its reference: the relative RMS error."""
 
@@ -33,7 +33,7 @@ class ResampleError:
     outputs = {"metric": Metric}
 
 
-@backend(task="resample_error", name="numpy-resample-error", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
+@backend(task="metrics.resample_error", name="numpy-resample-error", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
 class NumpyResampleError:
     """Relative L2 distance of the two sample arrays, in numpy."""
 
@@ -56,7 +56,7 @@ def relative_rms_error(reference: RegularSeries, hypothesis: RegularSeries) -> t
 
 
 def score(inputs: Mapping[str, Any], params: object) -> Metric:  # noqa: ARG001 - the task takes no params
-    """Return the `resample_error` of `inputs["hypothesis"]` against `inputs["reference"]`."""
+    """Return the `metrics.resample_error` of `inputs["hypothesis"]` against `inputs["reference"]`."""
     value, count = relative_rms_error(inputs["reference"], inputs["hypothesis"])
     return Metric(name="resample_error", value=value, unit="ratio", items=count)
 

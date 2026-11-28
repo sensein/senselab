@@ -1,10 +1,10 @@
 """Per-item time and device memory of one host backend at explicit request sizes, and pydra's batch probe over them.
 
 `uv run python benchmarks/scale/batch_sizes.py --profile PROFILE --items N --sizes 1,2,4,... --seconds 1,2,3,4
---rounds R --seed S [--task speech_to_text --backend transformers] [--out FILE]`
+--rounds R --seed S [--task audio.speech_to_text --backend transformers] [--out FILE]`
 
 The backend's worker module runs in this process on `cuda`, loaded from its catalogue model by commit. It must be a
-host backend whose `handle` encodes a request's items together; the default, `transformers` of `speech_to_text`,
+host backend whose `handle` encodes a request's items together; the default, `transformers` of `audio.speech_to_text`,
 runs one pipeline call per request. The records are `tone_set(N, seconds)` sorted by duration, so a request holds
 neighbours in length as a pool's call does. Before timing, every size is sent once per distinct duration. Then for R
 rounds the sizes run in a seeded shuffled order, recorded in the document. Per size it reports the medians over rounds
@@ -342,7 +342,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--seconds", required=True, help="comma-separated record durations, cycled")
     parser.add_argument("--rounds", type=int, required=True, help="timed rounds over every size")
     parser.add_argument("--seed", type=int, required=True, help="the seed of each round's size order")
-    parser.add_argument("--task", default="speech_to_text", help="the task")
+    parser.add_argument("--task", default="audio.speech_to_text", help="the task")
     parser.add_argument("--backend", default="transformers", help="the task's host backend")
     parser.add_argument("--out", type=Path, default=None, help="where to write the document")
     args = parser.parse_args(argv)

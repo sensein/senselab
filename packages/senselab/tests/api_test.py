@@ -5,6 +5,7 @@ import inspect
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -21,7 +22,16 @@ from pydantic import Field
 from senselab._api.call import ERROR_CODES, ApiError, api_error
 from senselab._api.describe import JSON_FORM, PORT_FORMS, describe, models, tasks, validate
 from senselab._api.packaged import CATALOGUE, register
-from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec, kernel_types
+from senselab_core.kernel.declare import (
+    REGISTRY,
+    BackendSpec,
+    Env,
+    Registry,
+    RetiredTask,
+    TaskParams,
+    TaskSpec,
+    kernel_types,
+)
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
 from senselab_core.kernel.results import TextSpans, Transcript
@@ -263,8 +273,8 @@ def test_describe_lists_catalogue_models() -> None:
 def test_packaged_catalogue_is_what_the_runtime_and_models_read() -> None:
     """Importing `senselab` hands the runtime the packaged catalogue, which `models()` lists."""
     assert packaged().catalogue is CATALOGUE
-    assert [m["id"] for m in models("speech_to_text")] == [
-        e.id for e in CATALOGUE.entries if "speech_to_text" in e.tasks
+    assert [m["id"] for m in models("audio.speech_to_text")] == [
+        e.id for e in CATALOGUE.entries if "audio.speech_to_text" in e.tasks
     ]
 
 
@@ -436,7 +446,7 @@ _ID = PlainText(content="hello").identity
 @pytest.mark.logic
 def test_text_spans_text_states_both_forms_from_the_rule() -> None:
     """The `text` of span inputs is described as exactly the two forms the rule accepts."""
-    prop = describe("span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]["text"]
+    prop = describe("metrics.span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]["text"]
     forms = [f["description"] for f in prop["oneOf"]]
     assert tuple(forms) == TEXT_IDENTITY_FORMS and all(f["examples"] for f in prop["oneOf"])
 
@@ -504,18 +514,18 @@ def _assert_port_schema(inputs: dict[str, Any], port: str, takes_string: bool) -
 @pytest.mark.logic
 def test_array_fields_state_element_rank_and_unit() -> None:
     """An array field's schema is generated from its declaration: element type, rank and unit where it has one."""
-    defs = describe("der")["inputs"]["$defs"]["Intervals"]["properties"]
+    defs = describe("metrics.der")["inputs"]["$defs"]["Intervals"]["properties"]
     assert defs["start_ns"]["items"] == {"type": "integer"} and defs["start_ns"]["x-senselab-unit"] == "ns"
-    trials = describe("eer")["inputs"]["$defs"]["Trials"]["properties"]["first"]
+    trials = describe("metrics.eer")["inputs"]["$defs"]["Trials"]["properties"]["first"]
     assert trials["x-senselab-ndim"] == 2 and trials["items"]["items"] == {"type": "number"}
-    spans = describe("span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]
+    spans = describe("metrics.span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]
     assert spans["start"]["x-senselab-unit"] == "characters" and spans["length"]["description"]
 
 
 @pytest.mark.logic
 def test_params_omission_is_stated_from_the_declaration() -> None:
     """`params` may be omitted exactly when every param has a default; otherwise the required ones are named."""
-    assert "may be omitted" in describe("pii_spans")["call"]["keys"]["params"]
+    assert "may be omitted" in describe("text.pii_spans")["call"]["keys"]["params"]
     assert "['target_rate'] must be given" in describe("signal.resample")["call"]["keys"]["params"]
 
 
@@ -533,14 +543,14 @@ def test_run_calls_reports_one_line_per_call_and_fails_on_any(
     sys.modules["run_calls"] = module
     _RUN_CALLS.loader.exec_module(module)  # type: ignore[union-attr]
     transcript = {"segments": [{"text": "hello world"}]}
-    good = {"task": "wer", "inputs": {"reference": transcript, "hypothesis": transcript}, "params": {}}
-    bad = {"task": "wer", "inputs": {}, "params": {"nope": 1}}
+    good = {"task": "metrics.wer", "inputs": {"reference": transcript, "hypothesis": transcript}, "params": {}}
+    bad = {"task": "metrics.wer", "inputs": {}, "params": {"nope": 1}}
     for calls, code in (([good], 0), ([good, bad], 1)):
         path = tmp_path / "calls.json"
         path.write_text(json.dumps(calls))
         assert module.main([str(path)]) == code
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("wer: ok ") and lines[-1].startswith("wer: FAILED ")
+    assert lines[0].startswith("metrics.wer: ok ") and lines[-1].startswith("metrics.wer: FAILED ")
 
 
 @pytest.mark.logic
@@ -548,7 +558,7 @@ def test_a_fresh_process_finds_the_packaged_tasks_without_importing_senselab() -
     """`packaged()` loads the `senselab.packages` entry points itself, so a call needs no `import senselab`."""
     code = "from senselab_core.runtime.call import packaged; print(sorted(packaged().registry._tasks))"
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120)  # noqa: S603
-    assert "'wer'" in run.stdout and "'speech_to_text'" in run.stdout
+    assert "'metrics.wer'" in run.stdout and "'audio.speech_to_text'" in run.stdout
 
 
 _SENSELAB_ENTRY = "senselab = senselab._api.packaged:register\n"
@@ -596,7 +606,7 @@ def test_concurrent_first_calls_all_see_the_full_registry() -> None:
         "seen = []\n"
         "def first():\n"
         "    gate.wait()\n"
-        "    seen.append('speech_to_text' in packaged().registry._tasks)\n"
+        "    seen.append('audio.speech_to_text' in packaged().registry._tasks)\n"
         "threads = [threading.Thread(target=first) for _ in range(8)]\n"
         "[t.start() for t in threads]\n"
         "[t.join() for t in threads]\n"
@@ -662,6 +672,35 @@ def _documented_errors() -> list[str]:
     return [n.strip() for n in names]
 
 
+RETIRED = {
+    "speech_to_text": "audio.speech_to_text",
+    "diarize": "audio.diarize",
+    "speaker_embeddings": "audio.embeddings",
+    "pii_spans": "text.pii_spans",
+    "wer": "metrics.wer",
+    "der": "metrics.der",
+    "eer": "metrics.eer",
+    "span_f1": "metrics.span_f1",
+    "resample_error": "metrics.resample_error",
+}
+"""Each bare name the namespaced tasks replaced, and its replacement."""
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("old", "new"), RETIRED.items())
+def test_bare_task_names_refused_naming_replacement(old: str, new: str) -> None:
+    """A bare name is no task: a call, `describe` and a graph each refuse it naming the namespaced replacement."""
+    assert REGISTRY.replacement(old) == new and new in {s.name for s in REGISTRY.tasks()}
+    with pytest.raises(RetiredTask, match=rf"'{old}'.*'{re.escape(new)}'"):
+        TaskCall.model_validate({"task": old, "inputs": {}})
+    with pytest.raises(ApiError) as refused:
+        describe(old)
+    assert (refused.value.envelope.code, refused.value.envelope.suggestions) == ("retired_task", (new,))
+    graph = Graph.model_validate({"inputs": {}, "nodes": [{"id": "n", "task": old, "task_version": "1"}], "edges": []})
+    (issue,) = [i for i in validate(graph) if i.code == "unknown_task"]
+    assert new in issue.message
+
+
 @pytest.mark.contract
 def test_every_error_a_call_documents_has_an_envelope_code() -> None:
     """Each exception class in `calls.call`'s `Raises:` section is a row of the error-code table."""
@@ -694,10 +733,10 @@ def test_a_call_error_leaves_a_configured_task_as_the_envelope() -> None:
 @pytest.mark.logic
 def test_describe_states_the_constraints_and_the_call_path_enforces_them() -> None:
     """`describe` renders a task's declared constraints; inputs or params that break one are refused before a call."""
-    assert describe("span_f1")["constraints"] == [
+    assert describe("metrics.span_f1")["constraints"] == [
         {"kind": "inputs_agree", "ports": ["reference", "hypothesis"], "property": "text"}
     ]
-    assert describe("diarize")["constraints"] == [
+    assert describe("audio.diarize")["constraints"] == [
         {"kind": "params_ordered", "low": "min_speakers", "high": "max_speakers"}
     ]
     with pytest.raises(ApiError) as inputs:
@@ -725,7 +764,7 @@ def test_a_failed_plugin_that_imported_senselab_leaves_its_declarations_to_the_r
     script = (
         "from senselab_core.runtime.call import packaged\n"
         "try:\n    packaged()\nexcept Exception as e:\n    print('first', type(e).__name__)\n"
-        "print('second', 'speech_to_text' in packaged().registry._tasks, len(packaged().catalogue.entries) > 0)\n"
+        "print('second', 'audio.speech_to_text' in packaged().registry._tasks, len(packaged().catalogue.entries) > 0)\n"
     )
     run = _child(tmp_path, {"aaa_plug": plugin}, script, then=_SENSELAB_ENTRY)
     assert run.stdout.splitlines() == ["first PackageLoadError", "second True True"], run.stderr

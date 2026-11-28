@@ -20,7 +20,10 @@ environments.
   execution profile, `Plan.explain` shows where each node runs, `Plan.run` starts a run, and `senselab.resume`
   continues one. A run's jobs run on pydra's warm worker pool: workers started locally or one Slurm job each load a
   backend's model once and run job after job, and results go to a pydra `PortableStore` under senselab's identity.
-- Pipelines are not ported yet.
+- Phase 4 namespaces every task: `audio.speech_to_text`, `audio.diarize`, `audio.embeddings` (with `layers`,
+  `pool` and a window, each backend declaring the values it supports, checked at plan time), `text.pii_spans`,
+  `signal.resample` (version 2, output typed like its input) and `metrics.*`. A bare name is refused naming its
+  replacement. Pipelines are not ported yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.

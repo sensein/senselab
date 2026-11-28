@@ -1,5 +1,6 @@
 """Declaration registry: task and backend specs, refusal of duplicates (P-37), the logical key builder."""
 
+import types
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -23,12 +24,14 @@ from senselab_core.kernel.declare import (
     NonCanonicalParams,
     ParamsOrdered,
     Registry,
+    RetiredTask,
     ServerConfig,
     TaskParams,
     TaskSpec,
     UnknownTask,
     backend,
     check_canonical_params,
+    declare_module,
     json_schema,
     kernel_types,
     key_for,
@@ -682,3 +685,56 @@ def test_constraints_name_declared_ports_and_params_and_are_checked_as_data() ->
     with pytest.raises(InconsistentInputs, match="exceeds"):
         spec.check_params(_Bounds(lo=3, hi=2))
     assert TaskSpec.model_validate(spec.model_dump()) == spec
+
+
+@pytest.mark.logic
+def test_a_replaced_name_is_refused_naming_its_replacement() -> None:
+    """A name a task declares it replaces is no task: looking it up raises `RetiredTask` naming the replacement."""
+    registry = Registry()
+    registry.add_task(_task(), replaces=("measure",))
+    for lookup in (registry.spec, registry.backends):
+        with pytest.raises(RetiredTask, match="'measure'.*'t.measure'") as info:
+            lookup("measure")
+        assert isinstance(info.value, UnknownTask)
+        assert info.value.replacement == "t.measure"
+    assert registry.replacement("measure") == "t.measure"
+    assert registry.replacement("t.measure") is None
+    with pytest.raises(DuplicateDeclaration, match="'measure'"):
+        registry.add_task(_task(name="measure", kind="fit"))
+    with pytest.raises(DuplicateDeclaration, match="'t.measure'"):
+        registry.add_task(_task(name="t.other", kind="fit"), replaces=("t.measure",))
+    copy = Registry()
+    copy.restore(registry.snapshot())
+    assert copy.replacement("measure") == "t.measure"
+
+
+@pytest.mark.logic
+def test_the_task_decorator_declares_what_it_replaces() -> None:
+    """`task(replaces=...)` reaches the registry through `registry=` and through `declare_module`."""
+    registry = Registry()
+
+    @task(name="t.renamed", version="1", kind="transform", replaces=("old",), registry=registry)
+    class Renamed:
+        inputs = {"audio": Audio}
+        outputs = {"text": Text}
+
+    assert registry.replacement("old") == "t.renamed"
+    module = types.ModuleType("declared_elsewhere")
+    Renamed.__module__ = module.__name__
+    module.Renamed = Renamed  # type: ignore[attr-defined]
+    other = Registry()
+    declare_module(other, module)
+    assert other.replacement("old") == "t.renamed"
+
+
+@pytest.mark.logic
+def test_backend_supports_names_task_params_and_reports_unsupported_values() -> None:
+    """`supports` maps a task param to the values a backend takes; another value is named, a non-param refused."""
+    registry = Registry()
+    registry.add_task(_task())
+    capped = _backend(supports={"window": (3,)})
+    registry.add_backend(capped)
+    assert capped.unsupported(_Params()) == []
+    assert capped.unsupported(_Params(window=5)) == ["window=5 (supports 3)"]
+    with pytest.raises(ValueError, match="'b2'.*'hop'"):
+        registry.add_backend(_backend(name="b2", supports={"hop": (1,)}))

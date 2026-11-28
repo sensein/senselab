@@ -16,7 +16,12 @@ from typing import Any, Literal
 import numpy
 import pytest
 from senselab.cli import main
-from senselab.metrics import der, eer, span_f1, wer  # noqa: F401 - declares the `wer` task and backend in REGISTRY
+from senselab.metrics import (  # noqa: F401 - declares the `metrics.wer` task and backend in REGISTRY
+    der,
+    eer,
+    span_f1,
+    wer,
+)
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskSpec
 from senselab_core.kernel.results import Embedding, Intervals, Metric, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText
@@ -82,8 +87,8 @@ def _registry() -> Registry:
             load_stub={},
         )
     )
-    registry.add_task(REGISTRY.spec("wer"))
-    for backend in REGISTRY.backends("wer"):
+    registry.add_task(REGISTRY.spec("metrics.wer"))
+    for backend in REGISTRY.backends("metrics.wer"):
         registry.add_backend(backend)
     return registry
 
@@ -100,7 +105,7 @@ def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: s
 
 @pytest.fixture(autouse=True)
 def packaged() -> Iterator[None]:
-    """The executor reads the toy registry (and `wer`) and opens every env as this interpreter."""
+    """The executor reads the toy registry (and `metrics.wer`) and opens every env as this interpreter."""
     previous = use_packaged(Packaged(Catalogue(entries=()), _this_interpreter, _registry(), mit_lock_records))
     yield
     use_packaged(previous)
@@ -174,7 +179,7 @@ def _toy_suite() -> Any:  # noqa: ANN401
                 adapter="toy",
                 items=4,
                 task=TRANSCRIBE.name,
-                metric="wer",
+                metric="metrics.wer",
                 manifest="toy",
                 params={"outputs_json": json.dumps({"transcript": wire_form(HYPOTHESIS)})},
             ),
@@ -209,7 +214,7 @@ def test_harness_records_provenance(tmp_path: Path) -> None:
     assert all(r.fault is None and r.value is not None for r in entry.rows)
     assert {r.label: r.value for r in entry.rows}["u1"] == 0.0
     calls = [c for r in entry.rows for c in r.calls]
-    assert [c.task for c in calls[:2]] == ["bench_test.transcribe", "wer"]
+    assert [c.task for c in calls[:2]] == ["bench_test.transcribe", "metrics.wer"]
     assert {c.context for c in calls} == {c.fingerprint() for c in result.contexts}
     activities = ProvStore.read(run).activities()
     assert (
@@ -275,7 +280,7 @@ def test_bench_cli_runs_toy_suite(tmp_path: Path, capsys: pytest.CaptureFixture[
     suite.write_text(
         "format: benchmark-suite@1.0\nname: tones\nbenchmarks:\n"
         "  - {name: tones, adapter: synthetic_tones, items: 2, task: signal.resample,"
-        " params: {target_rate: 16000}, metric: resample_error}\n"
+        " params: {target_rate: 16000}, metric: metrics.resample_error}\n"
     )
     code = main(
         [
@@ -308,7 +313,7 @@ def test_bench_cli_names_each_not_placeable_benchmark_on_stderr(
     suite = tmp_path / "gpu.yaml"
     suite.write_text(
         "format: benchmark-suite@1.0\nname: gpu\nbenchmarks:\n"
-        "  - {name: gretel-pii, adapter: gretel_pii, items: 2, task: pii_spans, metric: span_f1}\n"
+        "  - {name: gretel-pii, adapter: gretel_pii, items: 2, task: text.pii_spans, metric: metrics.span_f1}\n"
     )
     args = ["bench", "run", str(suite), "--benchmarks", str(BENCHMARKS), "--out", str(tmp_path / "out")]
     code = main([*args, "--execution", str(_cpu_profile(tmp_path))])
@@ -417,7 +422,7 @@ def test_cuda_only_backend_on_cpu_host_is_not_placeable_and_the_rest_runs(tmp_pa
         return io.BytesIO(TOY_ROWS.encode())
 
     gpu = harness.Benchmark(
-        name="gpu-asr", adapter="toy", items=4, task="bench_test.gpu_transcribe", metric="wer", manifest="toy"
+        name="gpu-asr", adapter="toy", items=4, task="bench_test.gpu_transcribe", metric="metrics.wer", manifest="toy"
     )
     suite = harness.Suite("mixed", (gpu, *_toy_suite().benchmarks))
     run = harness.run_suite(
@@ -439,10 +444,10 @@ def test_cuda_only_backend_on_cpu_host_is_not_placeable_and_the_rest_runs(tmp_pa
 
 @pytest.mark.logic
 def test_pii_spans_transformers_backend_is_cuda_only() -> None:
-    """The 31B catalogue model of `pii_spans` is declared runnable on cuda alone."""
+    """The 31B catalogue model of `text.pii_spans` is declared runnable on cuda alone."""
     from senselab.text.tasks.pii_spans import transformers_backend  # noqa: F401, PLC0415 - declares the backend
 
-    [spec] = [b for b in REGISTRY.backends("pii_spans") if b.name == "transformers"]
+    [spec] = [b for b in REGISTRY.backends("text.pii_spans") if b.name == "transformers"]
     assert spec.devices == ("cuda",)
 
 
@@ -620,7 +625,9 @@ def test_malformed_reference_is_item_fault(tmp_path: Path) -> None:
         def scoring(self, items: Sequence[Any], outputs: Mapping[str, Mapping[str, Any]]) -> list[Any]:  # noqa: ARG002
             return []
 
-    suite = harness.Suite("m", (harness.Benchmark(name="m", adapter="m", items=3, task=TRANSCRIBE.name, metric="wer"),))
+    suite = harness.Suite(
+        "m", (harness.Benchmark(name="m", adapter="m", items=3, task=TRANSCRIBE.name, metric="metrics.wer"),)
+    )
     run = harness.run_suite(
         suite,
         execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}),

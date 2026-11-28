@@ -109,8 +109,8 @@ def test_task_state_follows_the_ledger_and_the_registry() -> None:
     """Task state follows the ledger and the registry."""
     states = {s["task"]: s for s in _render.task_states(REGISTRY, LEDGER, root=None)}
     assert set(states) == set(_tasks())
-    assert states["speech_to_text"]["ported"]
-    assert not states["diarize"]["ported"]
+    assert states["audio.speech_to_text"]["ported"]
+    assert not states["audio.diarize"]["ported"]
     assert all(s["declared"] and s["implemented"] for s in states.values())
     assert not any(s["benchmarked"] for s in states.values())
 
@@ -118,7 +118,7 @@ def test_task_state_follows_the_ledger_and_the_registry() -> None:
 @pytest.mark.contract
 def test_describe_names_a_task_with_a_text_port() -> None:
     """Describe names a task with a text port."""
-    inputs = describe("pii_spans")["inputs"]["properties"]
+    inputs = describe("text.pii_spans")["inputs"]["properties"]
     assert "description" in inputs["text"]
 
 
@@ -308,11 +308,11 @@ def test_librispeech_example_code_plans_and_explains(tmp_path: Path) -> None:
     with senselab.use(execution="laptop"):
         placed = senselab.plan(senselab.SpeechToText(), senselab.Dataset.bids(root))
         text = placed.explain()
-    default = senselab.describe("speech_to_text")["default_model"]
+    default = senselab.describe("audio.speech_to_text")["default_model"]
     assert placed.hash in text
     assert default in text
     assert default.split("@")[0] in page
-    assert "node call (speech_to_text)" in text
+    assert "node call (audio.speech_to_text)" in text
 
 
 @pytest.mark.contract
@@ -338,7 +338,7 @@ def test_librispeech_example_constants_still_describe_the_run_the_page_shows() -
     assert root is not None
     step = load_yaml(root / "benchmarks" / "exit" / "exit.yaml", "exit checks")["steps"][_code_pages.EXAMPLE_STEP]
     run = _code_pages.EXAMPLE_RUN
-    default = senselab.describe("speech_to_text")["default_model"]
+    default = senselab.describe("audio.speech_to_text")["default_model"]
     assert default == run["model"]
     assert step["items"] == run["items"]
     page = _render_page("librispeech_example")

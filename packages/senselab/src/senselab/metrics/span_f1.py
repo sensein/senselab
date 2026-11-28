@@ -1,4 +1,4 @@
-"""`span_f1`: micro F1 of hypothesis `TextSpans` against reference spans of the same text.
+"""`metrics.span_f1`: micro F1 of hypothesis `TextSpans` against reference spans of the same text.
 
 A hypothesis span is correct when a reference span has the same start, end and label; each reference span
 is matched at most once. Precision is correct over hypothesis spans, recall correct over reference spans.
@@ -19,7 +19,8 @@ EMPTY_VALUE = 1.0
 
 
 @task(
-    name="span_f1",
+    name="metrics.span_f1",
+    replaces=("span_f1",),
     version="1",
     kind="transform",
     constraints=(InputsAgree(ports=("reference", "hypothesis"), property="text"),),
@@ -31,7 +32,7 @@ class SpanF1:
     outputs = {"metric": Metric}
 
 
-@backend(task="span_f1", name="numpy-span-f1", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
+@backend(task="metrics.span_f1", name="numpy-span-f1", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
 class NumpySpanF1:
     """Multiset intersection of `(start, end, label)` triples."""
 
@@ -57,7 +58,7 @@ def f1_parts(ref: TextSpans, hyp: TextSpans) -> tuple[float, float]:
 
 
 def score(inputs: Mapping[str, Any], params: object) -> Metric:  # noqa: ARG001 - the task takes no params
-    """Return the `span_f1` of `inputs["hypothesis"]` against `inputs["reference"]`."""
+    """Return the `metrics.span_f1` of `inputs["hypothesis"]` against `inputs["reference"]`."""
     ref: TextSpans = inputs["reference"]
     hyp: TextSpans = inputs["hypothesis"]
     numerator, denominator = f1_parts(ref, hyp)

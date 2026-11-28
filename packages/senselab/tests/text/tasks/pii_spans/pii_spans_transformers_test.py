@@ -1,4 +1,4 @@
-"""The `transformers` backend of `pii_spans`: prompt from the profile slice, parsed spans, faults and the worker."""
+"""The `transformers` backend of `text.pii_spans`: prompt from the profile slice, parsed spans, faults, worker."""
 
 from typing import Any
 
@@ -188,8 +188,8 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 @pytest.mark.logic
 def test_profile_edit_changes_the_key() -> None:
     """The profile is a param of the call, so a different instruction is a different logical key."""
-    spec = REGISTRY.spec("pii_spans")
-    backend = next(b for b in REGISTRY.backends("pii_spans") if b.name == "transformers")
+    spec = REGISTRY.spec("text.pii_spans")
+    backend = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "transformers")
     entry = CATALOGUE.entry(worker.MODEL_ID)
     placed = resolve_execution(spec, entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE)
     context = ExecutionContext.model_validate(BASE_CONTEXT)
@@ -205,14 +205,16 @@ def test_profile_edit_changes_the_key() -> None:
 
 @pytest.mark.contract
 def test_backend_serves_the_catalogue_model_and_declares_its_isolated_env() -> None:
-    """One isolated backend `transformers` over the catalogue's default `pii_spans` model, pinned by commit."""
-    spec = next(b for b in REGISTRY.backends("pii_spans") if b.name == "transformers")
+    """One isolated backend `transformers` over the catalogue's default `text.pii_spans` model, pinned by commit."""
+    spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "transformers")
     assert spec.name == "transformers" and spec.models == (worker.MODEL_ID,) and spec.batch_invariant
     assert spec.env.kind == "isolated" and spec.env.name == "pii-spans" and spec.worker in spec.worker_sources
     entry = CATALOGUE.entry(worker.MODEL_ID)
     assert list(entry.backends) == ["transformers", "vllm"] and spec.stack in entry.stacks
-    assert list(entry.default_for) == ["pii_spans"]
-    placed = resolve_execution(REGISTRY.spec("pii_spans"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE)
+    assert list(entry.default_for) == ["text.pii_spans"]
+    placed = resolve_execution(
+        REGISTRY.spec("text.pii_spans"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE
+    )
     assert placed.backend.name == "transformers"
 
 
@@ -222,7 +224,7 @@ def test_backend_serves_the_catalogue_model_and_declares_its_isolated_env() -> N
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("pii_spans::", "pii_spans/transformers::", "transformers::"))
+        if name.startswith(("text.pii_spans::", "text.pii_spans/transformers::", "transformers::"))
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
@@ -237,7 +239,7 @@ def test_pii_spans_transformers_finds_the_identifying_span_with_real_weights(rea
     """On the pinned model a name and a number are covered by spans; a content fault leaves batch-mates unchanged."""
     text = "My name is Margaret Hollis and you can reach me on 617-555-0142."
     items = [_item("a", text), _item("b", text), _item("c", "The sky is blue today.")]
-    pii = real_worker("pii_spans", "transformers")
+    pii = real_worker("text.pii_spans", "transformers")
     clean = pii.run(items, PARAMS)
     covered = {text[a:b] for a, b in zip(_spans(clean[0]).start, _spans(clean[0]).end, strict=True)}
     assert any("Hollis" in c for c in covered) and any("555-0142" in c for c in covered), covered
@@ -252,7 +254,7 @@ def test_pii_spans_transformers_finds_the_identifying_span_with_real_weights(rea
 @pytest.mark.gpu
 def test_pii_spans_transformers_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
     """Empty, non-BMP, repeated and long texts each give spans inside the text or a typed fault."""
-    client = real_worker("pii_spans", "transformers")
+    client = real_worker("text.pii_spans", "transformers")
     cases = {
         "empty": "",
         "emoji": "😀😀 I am Dana Wu 😀",

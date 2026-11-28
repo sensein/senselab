@@ -1,4 +1,4 @@
-"""The `pyannote` backend of `diarize`: its turns, faults, model and the isolated worker's contract."""
+"""The `pyannote` backend of `audio.diarize`: its turns, faults, model and the isolated worker's contract."""
 
 import subprocess
 from typing import Any
@@ -123,14 +123,16 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 
 @pytest.mark.contract
 def test_backend_serves_the_community_model_and_declares_its_isolated_env() -> None:
-    """One isolated backend `pyannote` over the catalogue's default `diarize` model, placed by its worker sources."""
-    (spec,) = REGISTRY.backends("diarize")
+    """One isolated backend `pyannote` over the default `audio.diarize` model, placed by its worker sources."""
+    (spec,) = REGISTRY.backends("audio.diarize")
     assert spec.name == "pyannote" and spec.models == (pa.MODEL_ID,) and spec.batch_invariant
     assert spec.min_input_ns == pa.MIN_INPUT_NS
     assert spec.env.kind == "isolated" and spec.env.name == "pyannote" and spec.worker in spec.worker_sources
     entry = CATALOGUE.entry(pa.MODEL_ID)
     assert list(entry.backends) == ["pyannote"] and list(entry.stacks) == [spec.stack] and entry.license.gated
-    placed = resolve_execution(REGISTRY.spec("diarize"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE)
+    placed = resolve_execution(
+        REGISTRY.spec("audio.diarize"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE
+    )
     assert placed.backend.name == "pyannote"
 
 
@@ -140,7 +142,7 @@ def test_backend_serves_the_community_model_and_declares_its_isolated_env() -> N
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("diarize::", "pyannote::"))
+        if name.startswith(("audio.diarize::", "pyannote::"))
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
@@ -153,7 +155,7 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
 def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> None:
     """On the pinned model, in its env, a content fault leaves batch-mates' turns unchanged."""
     items = [_item(i, _tone(2.0 + n)) for n, i in enumerate("abc")]
-    worker = real_worker("diarize", "pyannote")
+    worker = real_worker("audio.diarize", "pyannote")
     clean = worker.run(items, PARAMS)
     faulted = worker.run(items, {**PARAMS, FAULT_KEY: {"fail_items": ["b"]}})
     assert all("outputs" in r for r in clean) and faulted[1]["error"]["fault"] is FaultClass.CONTENT
@@ -165,7 +167,7 @@ def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> N
 @pytest.mark.parametrize("exclusive", [True, False])
 def test_edge_inputs_with_real_weights(real_worker: RealWorkers, exclusive: bool) -> None:
     """One sample, silence, clipping, long input and wrong rates each give turns or a typed fault."""
-    worker = real_worker("diarize", "pyannote")
+    worker = real_worker("audio.diarize", "pyannote")
     params = {**PARAMS, "backend_params": {"exclusive": exclusive}}
     cases = {
         "one-sample": _tone(1 / 16000),
@@ -182,7 +184,7 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers, exclusive: bool
 @pytest.mark.model
 def test_declared_minimum_is_the_loaded_models_receptive_field(real_worker: RealWorkers) -> None:
     """In the backend's env, the segmentation model's receptive field is `SEGMENTATION_RECEPTIVE_FIELD_SAMPLES`."""
-    (spec,) = REGISTRY.backends("diarize")
+    (spec,) = REGISTRY.backends("audio.diarize")
     entry = CATALOGUE.entry(pa.MODEL_ID)
     python = packaged().open_env(spec, real_worker.profile, real_worker.device).python
     code = (

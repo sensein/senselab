@@ -1,4 +1,4 @@
-"""Backend `transformers` of `pii_spans`: a pinned instruction-tuned language model in its locked isolated env."""
+"""Backend `transformers` of `text.pii_spans`: a pinned instruction-tuned language model in its locked isolated env."""
 
 from pathlib import Path
 
@@ -15,7 +15,7 @@ _WORKER_SOURCES = {
 
 
 @backend(
-    task="pii_spans",
+    task="text.pii_spans",
     name="transformers",
     version="1",
     stack="transformers",

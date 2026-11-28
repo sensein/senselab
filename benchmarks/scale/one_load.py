@@ -62,7 +62,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--profile", type=Path, required=True, help="a whole execution profile file")
     parser.add_argument("--audio", type=Path, required=True, help="a directory of .wav or .flac recordings")
     parser.add_argument("--items", type=int, required=True, help="how many recordings to map the task over")
-    parser.add_argument("--task", default="speaker_embeddings", help="the task, whose first input is audio")
+    parser.add_argument("--task", default="audio.embeddings", help="the task, whose first input is audio")
     parser.add_argument("--stack", default=None, help="the stack to prefer for the task")
     parser.add_argument("--local", action="store_true", help="start the worker on this host, not by the substrate")
     parser.add_argument("--out", type=Path, default=None, help="where to write the verdict")

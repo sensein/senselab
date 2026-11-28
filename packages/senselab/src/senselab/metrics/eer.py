@@ -1,4 +1,4 @@
-"""`eer`: equal error rate of the cosine similarities of `Trials`.
+"""`metrics.eer`: equal error rate of the cosine similarities of `Trials`.
 
 A trial scores the cosine of its two embeddings; a pair is accepted at threshold `t` when its score is at least `t`.
 The value is the mean of the false-accept and false-reject rates at the threshold, taken over the trials' own
@@ -19,7 +19,7 @@ WORKER_MODULE = "senselab.metrics.eer"
 load = _worker.load
 
 
-@task(name="eer", version="1", kind="transform")
+@task(name="metrics.eer", version="1", kind="transform", replaces=("eer",))
 class Eer:
     """Score speaker-verification trials: the equal error rate of the cosine similarity of each pair."""
 
@@ -27,7 +27,7 @@ class Eer:
     outputs = {"metric": Metric}
 
 
-@backend(task="eer", name="numpy-eer", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
+@backend(task="metrics.eer", name="numpy-eer", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
 class NumpyEer:
     """Threshold sweep over the sorted scores, in numpy."""
 
@@ -63,7 +63,7 @@ def equal_error_rate(scores: numpy.ndarray, same: numpy.ndarray) -> float:
 
 
 def score(inputs: Mapping[str, Any], params: object) -> Metric:  # noqa: ARG001 - the task takes no params
-    """Return the `eer` of `inputs["trials"]`."""
+    """Return the `metrics.eer` of `inputs["trials"]`."""
     trials: Trials = inputs["trials"]
     return Metric(
         name="eer",

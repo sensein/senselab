@@ -1,4 +1,4 @@
-"""Backend `transformers` of `speech_to_text`: the transformers ASR pipeline over a Whisper-family model, in-process.
+"""Backend `transformers` of `audio.speech_to_text`: the transformers ASR pipeline over a Whisper model, in-process.
 
 `load` builds the pipeline from the pinned model in `init["model"]`, or the stub pipeline under `init["stub"]`;
 `handle` transcribes a batch of mono 16 kHz audio and answers one `Transcript` wire form, or one typed fault, per item.
@@ -56,7 +56,7 @@ class TransformersParams(BackendParams):
 
 
 @backend(
-    task="speech_to_text",
+    task="audio.speech_to_text",
     name="transformers",
     version="1",
     stack="transformers",

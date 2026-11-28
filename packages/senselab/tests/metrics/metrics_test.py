@@ -259,7 +259,9 @@ def test_input_with_nothing_to_score_is_a_content_fault(
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("wer::", "der::", "eer::", "span_f1::", "resample_error::"))
+        if name.startswith(
+            ("metrics.wer::", "metrics.der::", "metrics.eer::", "metrics.span_f1::", "metrics.resample_error::")
+        )
         or name.startswith(("numpy-wer::", "numpy-der::", "numpy-eer::", "numpy-span-f1::", "numpy-resample-error::"))
     ],
 )
@@ -288,6 +290,6 @@ def test_a_scorer_bug_is_infrastructure_with_a_gap_not_a_content_fault() -> None
 
 @pytest.mark.logic
 def test_der_uses_core_assignment() -> None:
-    """`der` matches speakers with core's `best_assignment`; it carries no assignment routine of its own."""
+    """`metrics.der` matches speakers with core's `best_assignment`; it carries no assignment routine of its own."""
     assert vars(der)["best_assignment"] is compare.best_assignment
     assert "assign" not in vars(der)

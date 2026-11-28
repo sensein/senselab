@@ -1,4 +1,4 @@
-"""Worker of backend `speechbrain` of `speaker_embeddings`: a SpeechBrain `EncoderClassifier`, one vector per item.
+"""Worker of backend `speechbrain` of `audio.embeddings`: a SpeechBrain `EncoderClassifier`, one vector per item.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one
 `embedding@1.0` wire form, or one typed fault, per item. Each item is encoded alone: no item is padded to another's
@@ -18,7 +18,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import init_model, mono_samples
 
-WORKER_MODULE = "senselab.audio.tasks.speaker_embeddings.speechbrain"
+WORKER_MODULE = "senselab.audio.tasks.embeddings.speechbrain"
 MODEL_ID = "speechbrain/spkrec-ecapa-voxceleb"
 EXPECTED_RATE = 16_000
 STUB_DIMENSION = 192
