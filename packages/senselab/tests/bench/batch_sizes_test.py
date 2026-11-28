@@ -151,6 +151,7 @@ def test_a_device_oom_is_a_ceiling_recorded_with_its_memory_and_checked_against_
     assert ceilings == {(4, 2.0)}
     [event] = [e for e in doc["oom"] if e["size"] == 4]
     assert event["peak_extra_bytes"] == TOTAL - RESIDENT and event["device_bytes"] == TOTAL
+    assert event["type"] == "OutOfMemoryError"
     assert isinstance(event["bound"], int) and event["bound_prevents"] is (event["bound"] < event["size"])
     first = handle.calls.index((4, 2.0))
     assert all(not (n >= 4 and longest == 2.0) for n, longest in handle.calls[first + 1 :])
@@ -168,3 +169,37 @@ def test_an_error_that_is_not_a_resource_fault_ends_the_run() -> None:
 
     with pytest.raises(ValueError, match="a bug"):
         module.run(module.Loaded(broken, True), device, POOL_PROFILE, recs, module.Plan([1, 2], 1, 0))
+
+
+def test_a_resource_fault_that_is_not_a_device_oom_ends_the_run() -> None:
+    """A timeout is a resource fault but no memory ceiling: it ends the run instead of being recorded as one."""
+    module = _module()
+    recs = module.records(4, [1.0])
+
+    def slow(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if len(items) > 1:
+            raise TimeoutError("the pipeline took too long")
+        return [{"outputs": {"id": i["id"]}} for i in items]
+
+    with pytest.raises(TimeoutError):
+        module.run(module.Loaded(slow, True), _Device(), POOL_PROFILE, recs, module.Plan([1, 2], 1, 0))
+
+
+class _Shrinking(_Handle):
+    """Leaves less memory the larger the request, so a least-squares slope would be negative."""
+
+    def __call__(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        results = super().__call__(items)
+        self.device.peak_bytes = RESIDENT + round(M0 * 100 / len(items))
+        return results
+
+
+def test_the_memory_fit_is_pydras_and_a_falling_one_is_no_fit() -> None:
+    """Peaks that fall with size give pydra no fit, so the bound is 1, not the class's quantum; each request is kept."""
+    module = _module()
+    recs = module.records(8, [1.0])
+    device = _Device()
+    handle = _Shrinking(device, {r[0]["id"]: r[1] for r in recs})
+    doc = module.run(module.Loaded(handle, True), device, POOL_PROFILE, recs, module.Plan([1, 2, 4], 1, 0))
+    assert doc["memory_fit"] is None and doc["probe"]["bound"] == 1
+    assert {(r["size"], r["longest_s"]) for r in doc["requests"]} >= {(1, 1.0), (2, 1.0), (4, 1.0)}

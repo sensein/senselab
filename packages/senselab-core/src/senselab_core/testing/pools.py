@@ -1,13 +1,14 @@
 """Pydra pool helpers for tests and benchmarks.
 
-A pool served on threads (`served`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over measured
-values (`probe_size`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), and a pydra
-cache migration (`migrate_pickle_cache`).
+A pool served on threads (`served`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over measured values
+(`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), and a
+pydra cache migration (`migrate_pickle_cache`).
 """
 
 import contextlib
 import json
 import statistics
+import tempfile
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -19,7 +20,7 @@ from pydra.engine.portable.store import PortableStore
 from pydra.engine.store import PickleStore
 from pydra.engine.submitter import Submitter
 from pydra.utils.resources import ComputeResources
-from pydra.workers.pool.calibration import MemoryFit, Sample, TimeRecord
+from pydra.workers.pool.calibration import DirectoryCalibration, MemoryFit, Sample, TimeRecord, hardware_of
 from pydra.workers.pool.classes import WorkerClass
 from pydra.workers.pool.fit import MeasuredFit, probe_batch
 from pydra.workers.pool.placement import FitRequest
@@ -157,11 +158,11 @@ def probe_size(per_unit_s: Mapping[int, Sequence[float]], bound: int, samples: i
 
 @dataclass(frozen=True)
 class _OneFit:
-    """A pydra `Calibration` holding one memory fit."""
+    """A pydra `Calibration` holding one memory fit, or none."""
 
-    fit: MemoryFit
+    fit: MemoryFit | None
 
-    def memory(self, key: str, hardware: object, task: str | None = None) -> MemoryFit:  # noqa: ARG002
+    def memory(self, key: str, hardware: object, task: str | None = None) -> MemoryFit | None:  # noqa: ARG002
         """Return the fit."""
         return self.fit
 
@@ -184,17 +185,63 @@ class DeviceFit:
     n: int
 
 
-def memory_bound(fit: DeviceFit, device_bytes: int, profile: ExecutionProfile, longest: float) -> int:
+MEASURED = "measured"
+"""The residency key and worker token the measured device calls are recorded under."""
+
+
+def _measured_class(device_bytes: int, profile: ExecutionProfile) -> WorkerClass:
+    """Return a one-GPU class of `device_bytes` whose `quantum_jobs` is the profile's `quantum_items`."""
+    return WorkerClass(
+        name=MEASURED, device="cuda", gpus=1, gpu_mem=device_bytes, quantum_jobs=profile.pool.quantum_items
+    )
+
+
+def device_fit(
+    calls: Sequence[tuple[float, int]], resident: int, device_bytes: int, profile: ExecutionProfile
+) -> DeviceFit | None:
+    """Return pydra's own device-memory fit (`DirectoryCalibration.memory`) of calls, or None where it fits nothing.
+
+    Each call is `(units, peak bytes above resident)`, recorded as a warm sample on a one-GPU class of `device_bytes`.
+    """
+    hardware = hardware_of(_measured_class(device_bytes, profile))
+    with tempfile.TemporaryDirectory() as root:
+        calibration = DirectoryCalibration(root)
+        for units, extra in calls:
+            calibration.record(
+                Sample(
+                    wall_s=0.0,
+                    claim_s=0.0,
+                    batch_size=1,
+                    units=units,
+                    baseline_bytes=None,
+                    resident_bytes=None,
+                    peak_bytes=None,
+                    device_baseline_bytes=0,
+                    device_bytes=resident,
+                    device_peak_bytes=resident + extra,
+                    load_s=0.0,
+                    cold=False,
+                    since_load=1,
+                    reload=False,
+                    worker=MEASURED,
+                    ended=0.0,
+                    key=MEASURED,
+                    hardware=hardware,
+                )
+            )
+        fit = calibration.memory(MEASURED, hardware)
+    return None if fit is None else DeviceFit(fit.resident, fit.m0, fit.m1, fit.n)
+
+
+def memory_bound(fit: DeviceFit | None, device_bytes: int, profile: ExecutionProfile, longest: float) -> int:
     """Return pydra's `MeasuredFit.memory_bound` of `fit` on a one-GPU class of `device_bytes` under `profile`.
 
-    The class's `quantum_jobs` is the profile's `quantum_items` and the headroom its `memory_headroom`; `longest` is
-    the longest job's units.
+    The headroom is the profile's `memory_headroom`; `longest` is the longest job's units; no fit gives 1.
     """
-    cls = WorkerClass(
-        name="measured", device="cuda", gpus=1, gpu_mem=device_bytes, quantum_jobs=profile.pool.quantum_items
-    )
-    request = FitRequest(residency=(), resources=ComputeResources(), units=longest, key="measured")
-    rule = MeasuredFit(_OneFit(MemoryFit(fit.resident, fit.m0, fit.m1, fit.n)), headroom=profile.sizing.memory_headroom)
+    cls = _measured_class(device_bytes, profile)
+    request = FitRequest(residency=(), resources=ComputeResources(), units=longest, key=MEASURED)
+    measured = None if fit is None else MemoryFit(fit.resident, fit.m0, fit.m1, fit.n)
+    rule = MeasuredFit(_OneFit(measured), headroom=profile.sizing.memory_headroom)
     return int(rule.memory_bound(request, cls, [longest]))
 
 

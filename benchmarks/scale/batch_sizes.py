@@ -12,12 +12,14 @@ of seconds per item and per audio second, the peak device bytes above the loaded
 outputs agree with their size-1 output under the packaged run config's thresholds (`compare`).
 
 Probe: pydra's `probe_batch` over this run's medians (not a pool's calibration), with the pool settings senselab gives
-a pool (`warm.settings`). Its bound is `MeasuredFit.memory_bound` of the memory fit measured here, on a class of this
-device's memory with the profile's `quantum_items` and `memory_headroom`.
+a pool (`warm.settings`). Its bound is `MeasuredFit.memory_bound` of pydra's own memory fit (`Calibration.memory`)
+of this run's requests, on a class of this device's memory with the profile's `quantum_items` and `memory_headroom`;
+no fit gives 1. After a refused request the probe halves its bound (`probe.final_bound`).
 
-A request the backend refuses with a resource fault (device out of memory) is a ceiling: it is recorded with the
-device's peak and total memory and with `MeasuredFit.memory_bound`'s prediction for its longest record, and no larger
-request of that longest duration is sent. Any other exception ends the run.
+A request that runs the device out of memory (a framework's `OutOfMemoryError`) is a ceiling: it is recorded with
+its type, the device's peak and total memory and `MeasuredFit.memory_bound`'s prediction for its longest record, and
+no larger request of that longest duration is sent. Any other exception, another resource fault included, ends the
+run.
 
 PASS: every item of every request sent has outputs, and for a batch-invariant backend every such output agrees with
 its size-1 output. A batch-variant backend's agreement is reported, not judged.
@@ -35,21 +37,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-import numpy
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.compare import compare
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution.warm import settings
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.pools import DeviceFit, memory_bound, probe_size
+from senselab_core.testing.pools import DeviceFit, device_fit, memory_bound, probe_size
 from senselab_core.testing.synth import tone_set
-from senselab_worker.faults import FaultClass, classify
+from senselab_worker.faults import is_out_of_memory
 
 AMPLITUDE = 0.1
 """The tones' amplitude: well inside full scale, as recorded speech is."""
-
-LINE_POINTS = 2
-"""Distinct units a memory fit needs: two points fix a line."""
 
 Record = tuple[dict[str, Any], float]
 Handle = Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
@@ -178,7 +176,7 @@ class Bench:
         """Send one request and return what it cost; None when it is at or above a ceiling, or the device ran out.
 
         Raises:
-            Exception: whatever the handle raised that is not a resource fault.
+            Exception: whatever the handle raised that is not a device out-of-memory error.
         """
         lengths = [s for _, s in chunk]
         longest = max(lengths)
@@ -189,10 +187,11 @@ class Bench:
         try:
             results = self.handle([item for item, _ in chunk])
         except Exception as exc:
-            if classify(exc) is not FaultClass.RESOURCE:
+            if not is_out_of_memory(exc):
                 raise
             self.ooms.append(
                 {
+                    "type": type(exc).__name__,
                     "size": len(chunk),
                     "longest_s": longest,
                     "peak_extra_bytes": self.device.peak() - self.resident,
@@ -247,17 +246,21 @@ class Bench:
         return found, orders, [c for calls in runs.values() for run in calls for c in run]
 
     def probed(self, recs: Sequence[Record], bound: int, samples: int, gain: float) -> dict[str, Any]:
-        """Run `recs` call by call at the size pydra's probe asks for; its calls and the size it settles on."""
+        """Run `recs` call by call at the size pydra's probe asks for; its calls and the size it settles on.
+
+        A refused request halves the bound the probe runs under from then on.
+        """
         per_unit: dict[int, list[float]] = {}
         calls: list[int] = []
+        limit = bound
         i = 0
         while i < len(recs):
-            size = probe_size(per_unit, bound, samples, gain)
+            size = probe_size(per_unit, limit, samples, gain)
             call = self.send(recs[i : i + size])
             if call is None:
                 if size == 1:
                     i += 1  # a single record the device cannot hold is skipped
-                bound = max(1, size // 2)
+                limit = max(1, size // 2)
                 continue
             if call.size == size:
                 per_unit.setdefault(size, []).append(call.wall_s / call.audio_s)
@@ -265,22 +268,18 @@ class Bench:
             i += call.size
         return {
             "calls": calls,
-            "chosen": probe_size(per_unit, bound, samples, gain),
+            "chosen": probe_size(per_unit, limit, samples, gain),
             "per_audio_s": {str(b): statistics.median(v) for b, v in sorted(per_unit.items())},
             "samples": samples,
             "gain": gain,
             "bound": bound,
+            "final_bound": limit,
         }
 
 
-def memory_fit(resident: int, calls: Sequence[Call]) -> DeviceFit:
-    """Fit each call's peak above the model as `m0 + m1 × (size × longest)`; `m1` None under two distinct units."""
-    units = numpy.array([c.size * c.longest_s for c in calls])
-    extra = numpy.array([c.extra_bytes for c in calls], dtype=float)
-    if len(set(units.tolist())) < LINE_POINTS:
-        return DeviceFit(resident, float(extra.max()), None, len(calls))
-    m1, m0 = numpy.polyfit(units, extra, 1)
-    return DeviceFit(resident, float(m0), float(m1), len(calls))
+def memory_fit(resident: int, calls: Sequence[Call], device_bytes: int, profile: ExecutionProfile) -> DeviceFit | None:
+    """Return pydra's fit of each call's peak above the model against its padded units (size × longest)."""
+    return device_fit([(c.size * c.longest_s, c.extra_bytes) for c in calls], resident, device_bytes, profile)
 
 
 def loaded(task: str, backend_name: str) -> Loaded:
@@ -310,7 +309,7 @@ def run(
     bench = Bench(loaded.handle, device, device.allocated())
     warmed = bench.warm_up(recs, plan.sizes)
     per_size, orders, calls = bench.explicit(recs, plan)
-    fit = memory_fit(bench.resident, calls)
+    fit = memory_fit(bench.resident, calls, device.total(), profile)
     bound = memory_bound(fit, device.total(), profile, max(s for _, s in recs))
     pool = settings(profile)
     probe = bench.probed(recs, bound, pool.probe_samples, pool.probe_gain)
@@ -326,7 +325,8 @@ def run(
         "orders": orders,
         "seed": plan.seed,
         "explicit": per_size,
-        "memory_fit": {"resident": fit.resident, "m0": fit.m0, "m1": fit.m1, "n": fit.n},
+        "memory_fit": None if fit is None else {"resident": fit.resident, "m0": fit.m0, "m1": fit.m1, "n": fit.n},
+        "requests": [{"size": c.size, "longest_s": c.longest_s, "extra_bytes": c.extra_bytes} for c in calls],
         "probe": probe,
         "oom": bench.ooms,
         "pass": errors == 0 and (agree or not loaded.batch_invariant),

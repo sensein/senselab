@@ -3,12 +3,12 @@
 `uv run python benchmarks/scale/warm_pool.py run --profile PROFILE --task TASK --items N --jobs K --params JSON
 --vary NAME=V0,V1,... --data DIR --out FILE`
 
-plans TASK over N records with K nodes of it per record (node i takes `NAME` = `Vi`, so their keys differ), runs it
-on the profile's warm pool into this process's cache root, and writes one document. For each job, the wait is the time
-from the coordinator sending it to the pool (its `started` event) to its call starting in a worker (the `started` its
-store entry records), so it holds the queue wait plus the claim. Per-job time is that call's own duration. Each pool
-worker's peak RSS is the highest host peak its calibration samples of this run record. A `fake.echo` record is a
-`payload` mapping; any other task's first input is a one-second tone file written under DIR.
+plans TASK over N records with K nodes of it per record (node i takes `NAME` = `Vi`, so their keys differ), runs it on
+the profile's warm pool into this process's cache root, and writes one document. For each job, the wait is the time from
+the coordinator forming it for the pool (its `started` event) to its call starting in a worker (the `started` its store
+entry records), so it holds the rest of its batch's forming, the queue wait and the claim. Per-job time is that call's
+own duration. Each pool worker's peak RSS is the highest host peak its calibration samples of this run record. A
+`fake.echo` record is a `payload` mapping; any other task's first input is a one-second tone file written under DIR.
 
 `uv run python benchmarks/scale/warm_pool.py verdict --small N --large M --jobs K --rss-ratio R FILE...`
 
