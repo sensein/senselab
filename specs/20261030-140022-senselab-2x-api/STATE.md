@@ -142,7 +142,9 @@ match what was built), plus **fix round 1** (`b76681a9`): a holder is identified
   content rule with pydra's splits, result scalars and one-element reads (R-208, ADR-002 amendment); second revision
   after the architect re-review of `fc8edb86` (`collect` fan-in, `like=` ports, the anchor rule P4-14). Third revision (owner decisions 14-16): every edge keys on content
   identity under named identity policies (`exact`, `tolerant`, user-registered) with registered per-type comparison
-  confirming through the store's `VERIFY`; 56 tasks. Owner decisions 1-13 of 2026-11-28 are recorded in the plan; the triage
+  confirming candidates. Fourth revision after the identity check: identity work split into 4b-1 (kernel), 4b-2
+  (content keys under `bytes`) and 4b-3 (`close`, the confirm, cross-policy serving); policies renamed `bytes` and
+  `close`; 58 tasks. Owner decisions 1-13 of 2026-11-28 are recorded in the plan; the triage
   stack is ported from a pinned top `T` with no wait. Open 1.x work recorded in `migration-ledger.md`.
 - **2026-11-23 (route-B S3):** repinned to pydra `integration/senselab` @`79227e32` (W3/W5b, W10, T4, T1/T2, I9, Windows lease and drain, P9/P7). No key changed; every profile passes `LocalSubstrate`'s new stop bound. W10's batched calls are not declared: no N exists to give pydra's per-class `batch` (R-327). R-319 stays open.
 - **2026-11-22 (route-B S2):** repinned to pydra `integration/senselab` @`f191eb6c` (RFC 0004 identity group;
