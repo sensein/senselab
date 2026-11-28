@@ -1,7 +1,7 @@
 # ADR-001: senselab owns the graph format; it compiles to pydra
 
 **Status:** accepted, 2026-10-30 (owner: "senselab owns the graph format but make it compatible with
-pydra"). Amended 2026-11-01, 2026-11-05.
+pydra"). Amended 2026-11-01, 2026-11-05, 2026-11-28.
 
 ## Context
 - Architect review §1 (R-38): keys passed through pydra's hashing hooks, and `Executor` was a name
@@ -144,6 +144,45 @@ recomputes nothing (UX-61).
 Authority: route-B task S2, the repin to pydra `integration/senselab` @`f191eb6c` (RFC 0004 identity group), and the
 controller's UX-61 ruling of 2026-11-22.
 
+## Amendment 2026-11-28: `graph@2.0`, ordered-case routes, loops, `over`, element fan-out, `collect`, `like=`
+
+Replaces, in the Decision, the bullets "Routing and loops" and "Nesting", and in the 2026-11-05 amendment the bullets
+on nested fan-outs and the Phase 3 limit on a map over a node's list output. The format is `graph@2.0` (ADR-006).
+
+- **Nesting.** A `pipeline` node holds its graph inline; its ports are that graph's inputs and outputs. Node ids are
+  unique per level; a nested node's path is `<outer>/<inner>`, and node ids are distinct across one route's branches so
+  a path names one node. `graph_digest` covers every level.
+- **Routes are ordered cases.** A `route` node holds `cases`, each a `bool` output `when` (any declared task's, of the
+  enclosing level) and a graph, and an optional `otherwise`. The first case whose `when` is true runs; with none true
+  and no `otherwise`, every output is `Absent(content, not-routed)`. Every case and `otherwise` declare the same output
+  names and types (`route_outputs_differ`). They compile onto pydra's `when=` and `select(n)`; a two-way route is the
+  two-case form (owner decision 11).
+- **Loops are pydra's `workflow.loop`.** A `loop` node holds `body`, `until` (a body output typed `bool`,
+  `until_not_bool`), `carry` (a body input fed by the previous round's body output, `carry_unknown_port`) and
+  `max_rounds` (≥ 1, a safety stop). Its outputs are the last round's body outputs plus `rounds: int`,
+  `converged: bool` and `stopped`, one of pydra's reasons `until`, `max-rounds`, `cycle` or `absent`. senselab adds no
+  convergence mechanics; what it requires of pydra's loop is the plan's § Loop requirements, L1-L7 (owner
+  decision 12).
+- **`over`.** A node with `over` runs once per group of that dataset grouping key; its record-bound inputs arrive as a
+  list per group, in record order. The key is checked against the dataset's entities when a plan is made
+  (`unknown_grouping_key`).
+- **Element fan-out.** A `map` over a node's `list[T]` output is a split over that output, nested in the node's own
+  splits. A node's splits are the longest of its inputs', every other a prefix of it; `nested_fan_out` remains only for
+  splits that do not nest (two lists that would cross), a `gather` into a node still split over what it gathers, an
+  `over` node fed per element, and a nested graph's output from a split node. Element identity is the content rule of
+  owner decision 9; the format names no index.
+- **`collect`.** Several `collect` edges into one `list[T]` port, with distinct positions dense from 0, give the port
+  their sources in position order; its input identity is `gather_identity` over the sources' port identities in that
+  order. Only `collect` edges share a port.
+- **`like=`.** A task output declared `like=<input port>` is declared as that input's type or a list of it; in a graph
+  its type is the concrete type wired into the input (`validate` resolves it in topological order), and the worker
+  returns the input's class. So `signal.resample` of an `Audio` feeds an `Audio` port.
+- `Graph.input_absent` gives a graph input `accept` or `drop`; every other input propagates an `Absent`.
+- Until the runner runs them, the planner refuses a pipeline, route or loop node, `over`, a `collect` edge, a map over
+  a node's output and `input_absent` with `NotRunYet` (Tasks 4b-4c, 6b, 6c).
+
+Authority: owner decisions 11 and 12 (plan, Phase 4), Phase 4 Task 3.
+
 ## Amendment log
 
 - 2026-11-01: route and loop predicates are any declared task with a `bool` output; no `decide` kind (owner, leakage audit).
@@ -151,3 +190,4 @@ controller's UX-61 ruling of 2026-11-22.
 - 2026-11-21: `PydraRunner` drives pydra's `GraphRunner` by the RFC 0002 §3.5 loop in place of `ExecutorWorker`; the protocol lists `poll`, `fragment_size`, `bind_epoch` and `submit_many(fragments, stop)` (route-B S1a).
 - 2026-11-21: jobs run on pydra's `WarmPool` through a caller-owned `PoolSession`, results on a fresh `PortableStore` under senselab's identity and reuse rule; senselab's `Executor` protocol, `InProcess` and `Pool` are gone (route-B S1b).
 - 2026-11-22: the store identity is `senselab-identity@2`, accepting pydra's absence-suffixed checksums; an @1 store header is upgraded in place, so an upgrade recomputes nothing (route-B S2).
+- 2026-11-28: `graph@2.0`: pipeline nodes, routes as ordered cases onto `when=`/`select(n)`, loops as pydra's `workflow.loop` under § Loop requirements, `over`, a map over a node's list output as a nested split, `collect` edges, `like=` outputs; constructs not yet run are refused at planning (Phase 4 Task 3).

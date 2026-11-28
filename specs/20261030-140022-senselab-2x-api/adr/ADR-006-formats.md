@@ -757,3 +757,25 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   so every `TaskSpec` digest changes. No key or stored record reads a `TaskSpec` digest.
 - An entry whose outputs hold an environment absence is never served: its recorded context notes the classes and the
   reuse hook refuses it (`REPLACE` once the pinned pydra has it).
+
+## Amendment 2026-11-28: the graph document `graph@2.0` (Phase 4 Task 3)
+
+Replaces the 2026-11-04 amendment "the graph document".
+
+- Data format `graph@2.0`, the graph document of ADR-001 as amended 2026-11-28: `{format, inputs, input_absent, nodes,
+  edges, outputs}`. A node is told apart by `kind` (`task` when absent): `task` (`task`, `task_version`, `params`,
+  `backend_params`, `model`), `pipeline` (`graph`), `route` (`cases: [{when, graph}]`, at least one, in order;
+  `otherwise`) or `loop` (`body`, `until`, `carry`, `max_rounds` ≥ 1). Every node may carry `over`, a dataset grouping
+  key. An edge's `kind` is `plain`, `map`, `gather` or `collect`; a `collect` edge, and only it, carries `position`,
+  dense from 0 over the edges into one port, and only `collect` edges share a port. `input_absent` gives a graph input
+  `accept` or `drop`. A nested graph is the same document; its `format` is not part of any identity. Published as
+  `runtime/data/graph@2.0.schema.json` (2020-12, regenerated and drift-checked); a reader reads any minor of `graph@2`,
+  later minors may add fields at any level, and a document without `format` is read as `graph@2.0`.
+- `graph@1` is retired: `read_graph` refuses it with `GraphFormatRetired` naming `graph@2.0`, under which every
+  `graph@1.0` field reads unchanged. `graph@1.0.schema.json` is deleted.
+- Identity tag `graph@2` replaces `graph@1`: the digest of the canonical JSON without `format` at any level, nodes sorted
+  by id at every level, edges by source, target, kind and position, a route's cases in their order. A graph holding a
+  later minor at any level has no digest under a `graph@2.0` reader. `logical-plan@1` keeps its tag: the graph enters
+  as its `graph@2` digest, so every plan hash changes with the tag.
+- `TaskSpec` gains `like` (output port to the input port whose concrete type it takes), so every `TaskSpec` digest
+  changes; no key or stored record reads one. A task port may be `bool`.
