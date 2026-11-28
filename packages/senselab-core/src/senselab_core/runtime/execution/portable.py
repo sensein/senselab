@@ -54,7 +54,7 @@ from senselab_core.runtime.equivalence import (
     read_evidence,
 )
 from senselab_core.runtime.equivalence import split as split_class
-from senselab_core.runtime.execution.absence import refused
+from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.job import Job, job_context
@@ -177,7 +177,8 @@ def _verifies(checksum: str) -> str | None:
         return _VERIFIED.pop(checksum, None)
 
 
-def _ran(checksum: str) -> dict[str, Any]:
+def noted(checksum: str) -> dict[str, Any]:
+    """Return, and forget, what `ran` noted for job `checksum` here; a job that noted nothing has no output."""
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
     return found if found is not None else {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
@@ -249,7 +250,7 @@ class SenselabIdentity:
         section = doc.section()
         if phase == "lookup":
             return {**doc.context.model_dump(mode="json"), JOB: section}
-        section.update(_ran(job.checksum), profile=doc.profile.identity_digest())
+        section.update(noted(job.checksum), profile=doc.profile.identity_digest())
         return {**doc.execute_context().model_dump(mode="json"), JOB: section}
 
     def fingerprint(self, context: Mapping[str, Any]) -> str:
@@ -286,15 +287,10 @@ def ranked(
     backend: str,
     equivalence: Equivalence,
 ) -> list[Candidate]:
-    """Return the stored entries admitted for `here`: the equal fingerprint first, then those `policy` accepts.
-
-    An entry whose outputs hold an environment absence is never admitted.
-    """
+    """Return the stored entries admitted for `here`: the equal fingerprint first, then those `policy` accepts."""
     mine = here.fingerprint()
     found: list[Candidate] = []
     for entry, context, digest in stored:
-        if refused(context.get(JOB, {}).get(ABSENT_SECTION)):
-            continue
         try:
             theirs = stored_context(context)
         except ValueError as err:
@@ -305,6 +301,16 @@ def ranked(
         elif acceptable(theirs, here, policy, backend=backend, equivalence=equivalence):
             found.append(Candidate(entry, context, digest, 1, policy.value))
     return found
+
+
+def refuses(context: Mapping[str, Any]) -> bool:
+    """Whether the recorded `context` of an entry says its outputs hold an environment absence, so it is never served.
+
+    A context whose absence record is not a list of classes is refused as well.
+    """
+    section = context.get(JOB, {})
+    classes = section.get(ABSENT_SECTION, []) if isinstance(section, Mapping) else None
+    return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
 def serving(  # noqa: PLR0913 - the store and key, then the job's context, run, backend and classes
@@ -318,10 +324,10 @@ def serving(  # noqa: PLR0913 - the store and key, then the job's context, run, 
     """Return the entry `store` would serve the job of key digest `key` in `here` under `run`, or None.
 
     The first admitted entry is the one a lookup takes; it is served unless the run refuses its license or samples it
-    for verification. Only each entry's `context.json` is read.
+    for verification. An entry that `refuses` is not served. Only each entry's `context.json` is read.
     """
     found = ranked(store.stored(key), here, ReusePolicy(run.reuse), backend, store.reuse.equivalence(equivalence))
-    if not found:
+    if not found or refuses(found[0].context):
         return None
     first = found[0]
     entry = StoredContext(first.entry.fingerprint, stored_context(first.context), ReusePolicy(first.admitted_by))
@@ -391,7 +397,13 @@ class SenselabReuse:
         return ranked(stored, doc.execute_context(), ReusePolicy(doc.run.reuse), doc.key.backend, table)
 
     def verdict(self, candidate: Candidate, current: Mapping[str, Any], task: object) -> Verdict:  # noqa: ARG002
-        """Return what the run does with `candidate`: refuse a refused license, verify a sampled hit, else serve."""
+        """Return what the run does with `candidate`.
+
+        An entry that `refuses` is replaced by the job's own result; otherwise a refused license is refused, a sampled
+        hit verified and any other served.
+        """
+        if refuses(candidate.context):
+            return Verdict["REPLACE"]  # by name: the pinned pydra gains REPLACE with its next pin
         doc = doc_of(task)
         entry = StoredContext(
             candidate.entry.fingerprint, stored_context(candidate.context), ReusePolicy(candidate.admitted_by)

@@ -2,26 +2,53 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, ReusePolicy
+from senselab_core.kernel.declare import TaskParams, TaskSpec
+from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, LogicalKey, ReusePolicy
 from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import absence
-from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port
+from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, decoded, read_port
+from senselab_core.runtime.licenses import LicensePolicy
+from senselab_core.runtime.store import key_record, output_identity
 from senselab_core.testing.values import samples_of
 from senselab_worker import codec
+from senselab_worker.faults import ContentFault
 
 HERE = cast(ExecutionContext, samples_of(ExecutionContext)[0])
 CONTENT = ("unfitted", "not-routed", "no-speech", "out-of-protocol")
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]
+UNLICENSED_OK = RunConfig(licenses=LicensePolicy(allow_unlicensed_hits=True))
+SPEC = TaskSpec(
+    name="absence_test.t",
+    version="1",
+    kind="transform",
+    inputs={"text": "json"},
+    outputs={"v": "Metric", "many": "list[Metric]", "j": "json"},
+    params=TaskParams,
+)
+KEY = LogicalKey(
+    task="t.score",
+    task_version="1",
+    backend="b",
+    backend_version="1",
+    model=None,
+    params={},
+    backend_params={},
+    inputs={},
+)
 
 
 def _absent(cause_class: str, cause: str, source: str | None = None) -> Absent:
     return Absent.model_validate({"cause_class": cause_class, "cause": cause, "source": source})
+
+
+def _form(cause_class: str, cause: str, source: str | None = None) -> dict[str, Any]:
+    return wire_form(_absent(cause_class, cause, source))
 
 
 @pytest.mark.logic
@@ -51,31 +78,53 @@ def test_unknown_cause_refused_naming_vocabulary(cause_class: str, cause: str) -
 
 
 @pytest.mark.logic
-def test_an_absence_is_read_at_any_declared_port_and_checked() -> None:
-    """Any declared port reads an absence form as an `Absent`; a cause outside the vocabulary is refused."""
-    form = wire_form(_absent("content", "no-speech", "n/1"))
+def test_any_declared_port_reads_an_absence_form() -> None:
+    """A port declared with a kernel type, a list or a plain type reads an absence form as an `Absent`."""
+    form = _form("content", "no-speech", "n/1")
     for declared in ("Metric", "list[Metric]", "sha256", "json"):
         read = read_port("t", "v", declared, form)
         assert isinstance(read, Absent)
         assert (read.cause_class, read.cause, read.source) == ("content", "no-speech", "n/1")
-    with pytest.raises(OutputTypeMismatch, match="bogus"):
-        read_port("t", "v", "Metric", {**form, "cause": "bogus"})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "outputs",
+    [
+        {"v": _form("content", "bogus")},
+        {"many": [_form("content", "no-speech"), _form("environment", "unfitted")]},
+        {"j": {"x": [{"y": _form("content", "bogus")}]}},
+        {"j": {"x": {"format": "absent@1.0", "cause": "unfitted"}}},
+    ],
+)
+def test_an_invalid_absence_anywhere_in_the_outputs_is_a_content_fault(outputs: dict[str, Any]) -> None:
+    """A cause outside the vocabulary, or a malformed form, at a port or nested in a list or object is refused."""
+    with pytest.raises(OutputTypeMismatch) as caught:
+        decoded(SPEC, outputs)
+    assert isinstance(caught.value, ContentFault)
+
+
+@pytest.mark.logic
+def test_the_same_absence_from_two_nodes_has_one_stored_identity() -> None:
+    """`source` is provenance: stored outputs drop it, so two node names give one output identity."""
+    identities = {
+        output_identity(as_stored(SPEC, {"v": _form("content", "unfitted", source), "j": 1}, ())[1])
+        for source in ("node/1", "node/2", None)
+    }
+    assert len(identities) == 1
 
 
 @pytest.mark.logic
 def test_the_worker_codec_carries_an_absence_form_unchanged(tmp_path: Path) -> None:
     """A backend returns an absence as its wire form, an object of a result message; the codec adds nothing to it."""
-    form = wire_form(_absent("environment", "resource-unavailable"))
-    message = {"id": "r", "item": "0", "outputs": {"value": form}}
+    message = {"id": "r", "item": "0", "outputs": {"value": _form("environment", "resource-unavailable")}}
     assert codec.decode(codec.encode(message, "result", array_dir=tmp_path), "result", array_dir=tmp_path) == message
 
 
 @pytest.mark.logic
 def test_classes_in_finds_each_class_held_in_outputs() -> None:
     """The classes of every absence in an outputs mapping, nested in lists and objects, as a sorted tuple."""
-    content, environment = (
-        wire_form(_absent(*c)) for c in (("content", "unfitted"), ("environment", "awaiting-review"))
-    )
+    content, environment = _form("content", "unfitted"), _form("environment", "awaiting-review")
     assert absence.classes_in({"a": 1, "b": [content, {"x": content}]}) == ("content",)
     assert absence.classes_in({"a": [{"x": environment}], "b": content}) == ("content", "environment")
     assert absence.classes_in({"a": [1, "x"], "b": {"c": None}}) == ()
@@ -88,24 +137,26 @@ def _pydra() -> Any:  # noqa: ANN401 - the pydra module
 @pytest.mark.logic
 @pytest.mark.parametrize(("cause_class", "cause"), CAUSES)
 def test_absent_round_trips_wire_and_pydra(cause_class: str, cause: str) -> None:
-    """Through the wire form and through pydra's `Absent` (cause `<class>:<cause>`), class, cause and source survive."""
+    """Through the wire form and through pydra's `Absent`, class, cause and source survive."""
     pydra = _pydra()
     given = _absent(cause_class, cause, "node/2")
     assert isinstance(read_port("t", "v", "json", wire_form(given)), Absent)
     there = absence.to_pydra(given)
     assert isinstance(there, pydra.Absent)
-    assert (there.cause, there.source) == (f"{cause_class}:{cause}", "node/2")
+    assert there.source == "node/2"
     back = absence.from_pydra(there)
     assert back == given
     assert back.source == "node/2"
 
 
 @pytest.mark.logic
-def test_pydras_own_not_routed_is_a_content_absence() -> None:
-    """Pydra writes `not-routed` with no class; it is a content cause."""
+def test_not_routed_is_pydras_own_cause_both_ways() -> None:
+    """Pydra writes `not-routed` with no class: it is a content cause, and goes back to pydra as that same cause."""
     pydra = _pydra()
-    back = absence.from_pydra(pydra.Absent(cause=pydra.NOT_ROUTED, source="gate"))
-    assert (back.cause_class, back.cause, back.source) == ("content", "not-routed", "gate")
+    mine = absence.from_pydra(pydra.Absent(cause=pydra.NOT_ROUTED, source="gate"))
+    assert (mine.cause_class, mine.cause, mine.source) == ("content", "not-routed", "gate")
+    assert absence.to_pydra(mine) == pydra.Absent(cause=pydra.NOT_ROUTED, source="gate")
+    assert absence.to_pydra(_absent("content", "unfitted")).cause == "content:unfitted"
 
 
 @pytest.mark.logic
@@ -117,99 +168,81 @@ def test_a_pydra_cause_outside_the_vocabulary_is_refused(cause: str) -> None:
         absence.from_pydra(pydra.Absent(cause=cause))
 
 
-def _store_entry(cause_class: str | None) -> tuple[Any, dict[str, Any]]:
-    """A stored entry under the context `here`, and its recorded context, noting `cause_class` as an output's class."""
+def _context(classes: object) -> dict[str, Any]:
     from senselab_core.runtime.execution import portable
 
-    here = HERE
-    section = {portable.ABSENT_SECTION: [] if cause_class is None else [cause_class]}
-    return SimpleNamespace(fingerprint=here.fingerprint()), {**here.model_dump(mode="json"), portable.JOB: section}
-
-
-def _ranked(cause_class: str | None) -> list[Any]:
-    from senselab_core.runtime.execution import portable
-
-    here = HERE
-    entry, context = _store_entry(cause_class)
-    return portable.ranked([(entry, context, "d")], here, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
+    return {**HERE.model_dump(mode="json"), portable.JOB: {portable.ABSENT_SECTION: classes}}
 
 
 @pytest.mark.logic
-def test_environment_absent_never_served() -> None:
-    """An entry whose outputs hold an environment absence is not a candidate, though its context is the job's own."""
-    pytest.importorskip("pydra")
-    assert _ranked("environment") == []
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize("cause_class", [None, "content"])
-def test_content_absent_served(cause_class: str | None) -> None:
-    """An entry with no absence, or only a content one, is a candidate: a content absence is a result."""
-    pytest.importorskip("pydra")
-    assert len(_ranked(cause_class)) == 1
-
-
-@pytest.mark.logic
-def test_a_job_notes_the_classes_of_its_outputs_in_its_recorded_context(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The context a job commits records the absence classes its outputs hold, which `ranked` reads."""
+@pytest.mark.parametrize(
+    ("classes", "refused"),
+    [([], False), (["content"], False), (["environment"], True), (["content", "environment"], True), ("x", True)],
+)
+def test_a_context_refuses_what_holds_an_environment_absence(classes: object, refused: bool) -> None:
+    """Only an entry whose outputs hold no environment absence may be served; a malformed record is not served."""
     pytest.importorskip("pydra")
     from senselab_core.runtime.execution import portable
 
-    here = HERE
-    doc = SimpleNamespace(
-        section=lambda: {},
-        execute_context=lambda: here,
-        profile=SimpleNamespace(identity_digest=lambda: "p"),
-    )
-    monkeypatch.setattr(portable, "doc_of", lambda _task: doc)
+    assert portable.refuses(_context(classes)) is refused
+    assert portable.refuses(HERE.model_dump(mode="json")) is False
+    assert portable.refuses({**HERE.model_dump(mode="json"), portable.JOB: "x"}) is True
+
+
+@pytest.mark.logic
+def test_a_job_notes_the_classes_of_its_outputs() -> None:
+    """What a job's call notes for its recorded context holds the absence classes of its outputs."""
+    pytest.importorskip("pydra")
+    from senselab_core.runtime.execution import portable
+
     portable.ran("k" * 64, datetime.now(timezone.utc), "output:x", ("environment",))
-    job = SimpleNamespace(task=None, checksum="k" * 64)
-    context = portable.SenselabIdentity().context(job, "execute")
-    assert context[portable.JOB][portable.ABSENT_SECTION] == ["environment"]
+    assert portable.noted("k" * 64)[portable.ABSENT_SECTION] == ["environment"]
+    assert portable.noted("k" * 64)[portable.ABSENT_SECTION] == []
 
 
-@pytest.mark.logic
-@pytest.mark.xfail(strict=True, reason="pydra keeps the first writer of an address (F1)")
-def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The entry pydra wrote and senselab refuses is replaced by the recomputed result, which is then served."""
-    pytest.importorskip("pydra")
-    from pydra.engine.portable.store import PortableStore
-    from senselab_core.kernel.identity import LogicalKey
-    from senselab_core.runtime.call import RunConfig
+def _store(tmp_path: Path, name: str) -> Any:  # noqa: ANN401 - a pydra PortableStore
+    store_type = pytest.importorskip("pydra.engine.portable.store").PortableStore
     from senselab_core.runtime.execution import portable
-    from senselab_core.runtime.store import key_record
 
-    here = HERE
-    key = LogicalKey(
-        task="t.score",
-        task_version="1",
-        backend="b",
-        backend_version="1",
-        model=None,
-        params={},
-        backend_params={},
-        inputs={},
-    )
-    doc = SimpleNamespace(equivalence=NO_EQUIVALENCE, execute_context=lambda: here, run=RunConfig(), key=key)
-    monkeypatch.setattr(portable, "doc_of", lambda _task: doc)
-    monkeypatch.setattr(portable, "record_reuse", lambda *_a, **_k: None)
-    store = PortableStore(
-        tmp_path / "store",
+    return store_type(
+        tmp_path / name,
         trust="shared",
         identity=portable.SenselabIdentity(),
         reuse=portable.SenselabReuse(),
         work_dir=lambda _c, _f, attempt: tmp_path / "work" / attempt,
     )
 
-    def context(classes: list[str]) -> dict[str, Any]:
-        return {**here.model_dump(mode="json"), portable.JOB: {portable.ABSENT_SECTION: classes}}
 
-    def publish(classes: list[str], value: object) -> None:
-        store.publish(key.digest(), key_record(key), context(classes), {portable.OUTPUTS: {"v": value}}, None, None)
+def _publish(store: Any, classes: list[str], value: object) -> None:  # noqa: ANN401
+    from senselab_core.runtime.execution import portable
 
-    publish(["environment"], wire_form(_absent("environment", "awaiting-review")))
-    assert store.lookup(key.digest(), context([]), SimpleNamespace()) is None
-    publish([], 1)
-    served = store.lookup(key.digest(), context([]), SimpleNamespace())
-    assert served is not None
-    assert served.outputs[portable.OUTPUTS] == {"v": 1}
+    store.publish(KEY.digest(), key_record(KEY), _context(classes), {portable.OUTPUTS: {"v": value}}, None, None)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("classes", "served"), [(["environment"], False), (["content"], True), ([], True)])
+def test_environment_absent_never_served_and_content_absent_served(
+    tmp_path: Path, classes: list[str], served: bool
+) -> None:
+    """A probe finds an entry unless its outputs hold an environment absence; a content absence is a result."""
+    pytest.importorskip("pydra")
+    from senselab_core.runtime.execution import portable
+
+    store = _store(tmp_path, "s")
+    _publish(store, classes, _form("environment" if classes == ["environment"] else "content", "unfitted"))
+    found = portable.serving(store, KEY.digest(), HERE, UNLICENSED_OK, "b")
+    assert (found is not None) is served
+
+
+@pytest.mark.logic
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the pinned pydra has no Verdict.REPLACE (F1)")
+def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> None:
+    """The reuse hook answers REPLACE for the job's own environment-absent entry, so pydra commits over it."""
+    verdict = pytest.importorskip("pydra.engine.portable.reuse").Verdict
+    from senselab_core.runtime.execution import portable
+
+    store = _store(tmp_path, "s")
+    _publish(store, ["environment"], _form("environment", "awaiting-review"))
+    [candidate] = portable.ranked(store.stored(KEY.digest()), HERE, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
+    assert "REPLACE" in verdict.__members__, "pydra has no Verdict.REPLACE"
+    assert portable.SenselabReuse().verdict(candidate, {}, None) is verdict["REPLACE"]

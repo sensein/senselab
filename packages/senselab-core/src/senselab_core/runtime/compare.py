@@ -171,13 +171,14 @@ def _known(what: str, given: object, known: Iterable[str]) -> None:
 
 @dataclass(frozen=True)
 class Rule:
-    """How one field compares: `exact`, `close` within the threshold named `threshold`, or `optional`.
+    """How one field compares: `exact`, `close` within the threshold named `threshold`, `optional` or `ignored`.
 
     `optional` marks the parent of an optional nested value (`span: Span | None`): absent it is one `[None]` leaf,
     present it is the leaves below it, so None against None agrees and None against a value differs at the parent.
+    `ignored` marks provenance a value carries and is not made of (`Absent.source`): it is never judged.
     """
 
-    kind: Literal["exact", "close", "optional"]
+    kind: Literal["exact", "close", "optional", "ignored"]
     threshold: str | None = None
 
 
@@ -201,12 +202,12 @@ def _pattern(text: str) -> re.Pattern[str]:
 def _rule(where: str, raw: object) -> Rule:
     if raw == "exact":
         return Rule("exact")
-    if raw == "optional":
-        return Rule("optional")
+    if raw in ("optional", "ignored"):
+        return Rule(raw)
     if isinstance(raw, Mapping) and set(raw) == {"close"} and isinstance(raw["close"], str) and raw["close"]:
         return Rule("close", raw["close"])
     raise ValueError(
-        f"{COMPARISON_FORMAT} {where}: a rule is 'exact', 'optional' or {{close: <threshold name>}}, got {raw!r}"
+        f"{COMPARISON_FORMAT} {where}: a rule is 'exact', 'optional', 'ignored' or {{close: <threshold>}}, got {raw!r}"
     )
 
 
@@ -616,7 +617,12 @@ def compare_fields(
     gaps = _optional_gaps(expected, actual, rules)
     found = list(gaps.values())
     for path in paths:
-        if path not in rules or path in gaps or any(path.startswith(f"{p}.") for p in gaps):
+        if (
+            path not in rules
+            or rules[path].kind == "ignored"
+            or path in gaps
+            or any(path.startswith(f"{p}.") for p in gaps)
+        ):
             continue
         a, b = expected.get(path), actual.get(path)
         if a is not None and a == b:

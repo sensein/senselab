@@ -4,8 +4,14 @@ format: comparison@1.0
 # are index-free paths below the type's own `format` leaf, `*` matching any characters; the first match wins.
 # `optional` marks the parent of an optional nested value (`span: Span | None`): absent it is one `[None]` leaf that
 # agrees with itself and differs from the value's leaves. `match_labels` names the label, start and end columns
-# compared under the optimal one-to-one label map.
+# compared under the optimal one-to-one label map. An `ignored` field is provenance and is never judged.
 types:
+  absent@1:
+    fields:
+      format: exact
+      cause_class: exact
+      cause: exact
+      source: ignored
   annotation@1:
     fields:
       format: exact

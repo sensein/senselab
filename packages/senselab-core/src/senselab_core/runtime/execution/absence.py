@@ -2,13 +2,13 @@
 
 `check_cause` refuses a cause outside `data/absent_causes.yaml` where an absence enters the runtime (a backend's
 output, a pydra `Absent`). `to_pydra` and `from_pydra` map a kernel `Absent` to pydra's, whose free-text cause is
-`<class>:<cause>`. `classes_in` reads the absence classes of a job's outputs, which its recorded context notes so that
-`refused` keeps an environment absence from being served.
+`<class>:<cause>`. `absences_in` finds every absence in a job's outputs and `classes_in` their classes, which the
+job's recorded context notes so that an environment absence is not served.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from functools import cache
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, get_args
 
 from pydantic import model_validator
 
@@ -82,15 +82,17 @@ def check_cause(absent: Absent) -> Absent:
 
 
 def to_pydra(absent: Absent) -> "PydraAbsent":
-    """Return pydra's `Absent` for `absent`: cause `<class>:<cause>`, the same source.
+    """Return pydra's `Absent` for `absent`: cause `<class>:<cause>` (`not-routed` as pydra spells it), same source.
 
     Raises:
         UnknownCause: the cause is not in the vocabulary.
     """
-    from pydra.engine.absent import Absent as PydraAbsent  # noqa: PLC0415 - pydra is an optional extra
+    from pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
+    from pydra.engine.absent import Absent as PydraAbsent  # noqa: PLC0415
 
     checked = check_cause(absent)
-    return PydraAbsent(cause=f"{checked.cause_class}:{checked.cause}", source=checked.source)
+    cause = NOT_ROUTED if (checked.cause_class, checked.cause) == ("content", NOT_ROUTED) else None
+    return PydraAbsent(cause=cause or f"{checked.cause_class}:{checked.cause}", source=checked.source)
 
 
 def from_pydra(absent: "PydraAbsent") -> Absent:
@@ -104,32 +106,30 @@ def from_pydra(absent: "PydraAbsent") -> Absent:
     cause_class, _, cause = absent.cause.partition(":")
     if absent.cause == NOT_ROUTED:
         cause_class, cause = "content", NOT_ROUTED
-    elif cause_class not in ("content", "environment") or not cause:
+    elif cause_class not in get_args(AbsentClass) or not cause:
         raise _unknown(f"{absent.cause!r} is not '<class>:<cause>'")
     return check_cause(Absent.model_validate({"cause_class": cause_class, "cause": cause, "source": absent.source}))
 
 
-def classes_in(outputs: object) -> tuple[AbsentClass, ...]:
-    """Return the sorted classes of the absences held in `outputs`, a value or wire form, however deeply nested.
+def absences_in(outputs: object) -> Iterator[Absent]:
+    """Yield each absence held in `outputs`, a value or wire form, however deeply nested.
 
     Raises:
         ValueError: a form of the absent format does not validate.
     """
-    found: set[AbsentClass] = set()
     pending: list[Any] = [outputs]
     while pending:
         item = pending.pop()
         if isinstance(item, Mapping) and readable(ABSENT_FORMAT, item.get("format")):
             item = from_wire_form(item)
         if isinstance(item, Absent):
-            found.add(item.cause_class)
+            yield item
         elif isinstance(item, Mapping):
             pending.extend(item.values())
         elif isinstance(item, (list, tuple)):
             pending.extend(item)
-    return tuple(sorted(found))
 
 
-def refused(classes: object) -> bool:
-    """Whether a recorded list of absence classes holds an environment one: its entry is never served."""
-    return isinstance(classes, (list, tuple)) and ENVIRONMENT in classes
+def classes_in(outputs: object) -> tuple[AbsentClass, ...]:
+    """Return the sorted classes of the absences held in `outputs` (`absences_in`)."""
+    return tuple(sorted({a.cause_class for a in absences_in(outputs)}))

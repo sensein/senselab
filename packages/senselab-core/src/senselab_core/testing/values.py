@@ -55,7 +55,6 @@ from senselab_worker.canonical import canonical_npy_bytes
 import senselab_core.kernel
 import senselab_core.runtime
 from senselab_core.kernel._base import Frozen, FrozenMapping, digest_of
-from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import FileInput, InputManifest, ManifestRow, Record, ValueInput
 from senselab_core.kernel.declare import (
     BackendSpec,
@@ -104,6 +103,7 @@ from senselab_core.runtime.fetch import DataFile, DataManifest
 from senselab_core.runtime.profiles import Envs, ExecutionProfile
 from senselab_core.runtime.retry import RetryPolicy
 from senselab_core.runtime.storage import StorePolicy
+from senselab_core.testing.absent_samples import register_absent_samples
 from senselab_core.testing.calibration_samples import register_calibration_samples
 from senselab_core.testing.execution_samples import register_execution_samples
 from senselab_core.testing.format_skew import later_minor_ignored
@@ -891,14 +891,6 @@ def _register_text_and_scoring_samples(span: Span) -> None:
         lambda: [Metric(name="wer", value=0.25, unit="1", items=4), Metric(name="der", value=0.1, unit="1", items=2)],
         invalid_updates=[{"items": 0}, {"value": float("nan")}, {"name": ""}],
     )
-    register_samples(
-        Absent,
-        lambda: [
-            Absent(cause_class="content", cause="unfitted", source="node/1"),
-            Absent(cause_class="environment", cause="awaiting-review"),
-        ],
-        invalid_updates=[{"cause_class": "other"}, {"cause": ""}],
-    )
 
 
 def _register_runtime_samples() -> None:
@@ -1182,4 +1174,5 @@ _register_plan_samples()
 _register_runtime_samples()
 register_placement_samples(register_samples, _license())
 register_execution_samples(register_samples)
+register_absent_samples(register_samples)
 register_calibration_samples(register_samples, ExecutionProfile.load().calibration)
