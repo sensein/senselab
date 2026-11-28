@@ -507,11 +507,11 @@ envs:
       version: 2.46.3
     pydra:
       expression: Apache-2.0
-      source: pydra 1.0a14.dev342+gd8fdeaa5d classifier
+      source: pydra 1.0a14.dev340+gbfdcfcdc5 classifier
       verified:
         date: '2026-11-28'
         how: classifier
-      version: 1.0a14.dev342+gd8fdeaa5d
+      version: 1.0a14.dev340+gbfdcfcdc5
     pyyaml:
       expression: MIT
       source: pyyaml 6.0.3 license-field
