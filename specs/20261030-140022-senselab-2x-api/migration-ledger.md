@@ -123,122 +123,254 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 4. When the last use case of a 1.x module has moved, delete what is left of it under `src/` and set
    its row to "moved".
 
-## Triage
+## Triage and audio_analysis: module classes (Phase 4 Task 1b)
 
-Triage is not migrated as a workflow (H-R48, H-R52). Its measurement tasks and its pipelines port
-like any other use case; its decision layer is superseded by the flywheel (`roadmap.md`) and is
-deleted when its last use case moves. Each module and script below has one class, decided from its
-code:
+Triage is not migrated as a workflow (H-R48, H-R52), and neither is audio_analysis: their tasks and pipelines port
+like any other use case, and triage's decision layer is superseded by the flywheel (`roadmap.md`). Every module has
+one class, decided from its code; a module that mixes measurement with decision is classed by the part that ports
+and its reason names the rest:
 
-- **task**: ports as a 2.x task (`git mv`, then modify);
-- **pipeline**: ports as a generic pipeline, reconfigured per dataset;
-- **decision layer**: superseded by the flywheel;
-- **split on port**: measurement and decision in one module; the measurement ports as the class
-  named, the decision part is decision layer.
+- **task**: written as a 2.x task (P3-31: rewritten, not moved), naming its group in
+  [`consolidation.md`](consolidation.md) when it holds members;
+- **pipeline**: a builder module under `senselab.pipelines`, or a pipeline over a dataset;
+- **plot**: not ported in Phase 4 (P4-11): plots, Label Studio, the run layout, review pages and viewers;
+- **drop**: superseded by the 2.x runtime (store, keys, loaders, provenance, kernel result types);
+- **decision layer**: superseded by the flywheel; stays on 1.x.
 
-Modules under `src/senselab/audio/workflows/triage/`:
+The row groups the port tasks take: Task 21 the audio_analysis L1 `task` rows (C-11, C-27..C-31, C-37 and the
+four vote tasks), Task 22a the L2 rows (C-33, C-35, C-36, `aggregate.py`, `influence.py`, `reliability.py`,
+`global_summary.py`, `floors.py`), Task 22b the `pipeline` rows of audio_analysis and C-32, Task 23 the `adaptive/`
+`task` and `pipeline` rows (C-34 and its members of C-15, C-16, C-21, C-26, C-30, C-31, C-35); Tasks 25a-27d the
+triage `task` rows named in their `Implements` lines, with the groups below.
 
-| Module | Class | Reason |
-|---|---|---|
-| `__init__.py` | pipeline | package entry of the graph |
-| `b2ai_hints.py` | pipeline | reads a Bridge2AI recording's declared task from its BIDS sidecars: a dataset adapter |
-| `background_model.py` | task | stationary floor, mains hum and impulses per recording: measurements |
-| `background_speech.py` | task | another voice read off the enhancement residual with YAMNet |
-| `breath_pattern.py` | task | breath-band envelope and pattern over the narrowband spectrogram |
-| `classifier_ontology.py` | task | maps HeAR labels onto AudioSet nodes; a classifier's label data |
-| `cohort.py` | decision layer | sorts reviewer-listed conditions into cohort and other by a study profile |
-| `cohort_fold.py` | decision layer | what VERDICT reads off COHORT: grounds and evidence items |
-| `cohort_stage.py` | split on port (task) | speaker enrollment and corpus quantiles are measurements; the readings it writes for VERDICT are decision |
-| `config.py` | pipeline | loads the workflow's configuration; the fitted values in it are decision layer |
-| `consensus.py` | task | consensus word stream over ASR hypotheses |
-| `corpus_report.py` | decision layer | counts the decisions of a corpus of runs |
-| `cough_pattern.py` | task | cough onsets from the narrowband spectrogram |
-| `ddk_task.py` | split on port (task) | syllable and cycle events are measurements; "the decision" is decision layer |
-| `decision.py` | decision layer | the decision table's reason vocabulary |
-| `decision_tables.py` | decision layer | one row per decision and per evidence item |
-| `discard_replaced_task.py` | decision layer | discard rules over fold readings |
-| `enrollment.py` | task | one subject's target-speaker vector across recordings |
-| `extend.py` | pipeline | read, write and re-export a finished run's store for extension drivers |
-| `finding_placement.py` | task | places a detector finding among transcript words |
-| `label_membership.py` | task | which labels a classifier window carries (top-K over a floor) |
-| `live_evidence.py` | decision layer | the live store read as routing evidence for the ruleset |
-| `measure_stats.py` | pipeline | distribution of every measurement over a corpus |
-| `nodes/__init__.py` | pipeline | node package |
-| `nodes/admit.py` | task | decode, all-zero, constant and changing-bytes checks on input |
-| `nodes/airway.py` | split on port (task) | breath and cough detection and alignment are measurements; the branch's task-conformance judgement is decision |
-| `nodes/airway_task.py` | task | breath train and cough onsets written as measurements |
-| `nodes/background.py` | task | own floor, session floor and background measurements |
-| `nodes/branches.py` | split on port (pipeline) | the align/detect dispatch is pipeline structure; expectations and proposals carry branch decisions |
-| `nodes/common.py` | split on port (pipeline) | node result shapes and store conventions; the decide/report split encodes the decision layer |
-| `nodes/ddk.py` | task | syllable-train events, rate and regularity |
-| `nodes/figure.py` | task | draws PREPROCESS and TAXONOMY outputs from the store; decides nothing |
-| `nodes/gates.py` | decision layer | gates and their bounds |
-| `nodes/preprocess.py` | task | the conditioning pass and every whole-file model (YAMNet, AST, HeAR, diarizer, recognizers) |
-| `nodes/quality.py` | split on port (task) | joins background against task spans; its verdict is decision |
-| `nodes/redact.py` | task | PII findings padded, merged, masked and verified |
-| `nodes/report.py` | split on port (pipeline) | renders a run's store; the decision summary it carries is decision layer |
-| `nodes/review.py` | task | LLM reader over releasable transcripts |
-| `nodes/routing.py` | decision layer | evaluates the taxonomy ruleset to choose branches |
-| `nodes/second_opinion.py` | task | a decision model's answers over the transcript, recorded as readings |
-| `nodes/speech.py` | split on port (task) | consensus transcript, speakers, PII and quality are measurements; the branch expectation and mode decision are decision |
-| `nodes/taxonomy.py` | task | consolidates classifier scores into measurements; decides nothing |
-| `nodes/verdict.py` | decision layer | the graph's only decision |
-| `nodes/voice.py` | split on port (task) | sustained phonation proposed from evidence; the branch judgement is decision |
-| `quality_join.py` | task | background read against each task span |
-| `recording_vectors.py` | pipeline | one row per recording over finished stores; its decision columns are decision layer |
-| `replay_diff.py` | decision layer | what re-deciding a run changed |
-| `residue.py` | task | the lexical residue: words neither task content nor non-lexical |
-| `review_page/__init__.py` | decision layer | review page over decisions and evidence |
-| `review_page/page.py` | decision layer | assembles the decision review page |
-| `review_page/records.py` | decision layer | one review record per decision |
-| `review_page/shards.py` | decision layer | side files of the review page |
-| `review_page/spectrogram.py` | task | a quantised spectrogram grid |
-| `routing_analysis/__init__.py` | decision layer | scores routing detectors over runs |
-| `routing_analysis/detectors.py` | decision layer | candidate routing detectors and their grids |
-| `routing_analysis/families.py` | pipeline | groups a BIDS task id into its elicitation family: a dataset adapter |
-| `routing_analysis/features.py` | decision layer | routing evidence parsed from stores |
-| `routing_analysis/gate_matrix.py` | decision layer | family x gate matrix |
-| `routing_analysis/gate_plot.py` | decision layer | draws the gate matrix |
-| `routing_analysis/labels.py` | decision layer | labels each routing detector reads |
-| `routing_analysis/report.py` | decision layer | scores detectors against reference standards |
-| `routing_analysis/ruleset.py` | decision layer | the family taxonomy ruleset |
-| `routing_analysis/tables.py` | decision layer | parquet tables of the routing analysis |
-| `run.py` | pipeline | drives one recording through the graph over one store |
-| `session_background.py` | task | session background read off the speech residual |
-| `speaker_share.py` | task | each diarized speaker's seconds in a task extent |
-| `speaker_vectors.py` | pipeline | one speaker embedding per subject over finished stores |
-| `stimulus.py` | task | consensus words aligned against the declared stimulus |
-| `task_audio.py` | task | streams cut to the task extent |
-| `task_content.py` | task | which transcript words are misreadings of task events |
-| `task_events.py` | task | task events over the background, their evidence and extent |
-| `task_extent.py` | task | where a task's extent begins and ends |
-| `task_lexicon.py` | task | a task's own vocabulary |
-| `task_registry.py` | pipeline | what a Bridge2AI task asks, from the study registry: a dataset adapter |
-| `task_speech.py` | task | speech outside the task's own content |
-| `task_squim.py` | task | SQUIM over fixed windows of the task extent |
-| `triage_table.py` | decision layer | `triage.tsv` over the decision tables |
-| `viewer/__init__.py` | pipeline | browser views over the recording vectors |
-| `viewer/build.py` | pipeline | inlines the viewer into one HTML file |
-| `vocabulary.py` | decision layer | the shared vocabulary and the file-level fold |
-| `voice_phonation.py` | task | phonation attempt off the plain, residual and enhanced streams |
-| `word_arbitration.py` | task | word timing arbitration across recognizers |
-| `data/` | split on port | the b2ai task registry, task lexicon and classifier ontology go with their tasks; config thresholds, detector, disagreement and recording-vector profiles, cohort conditions and decision reasons are decision layer |
+### Triage modules at `T` (`90ddfe50`)
 
-Triage scripts under `scripts/`:
+At `T`, `b2ai_hints.py`, `cohort.py` and `task_registry.py` are gone (#639) and the triage scripts under `scripts/`
+are wrappers of the `drivers/` modules, classed with them.
 
-| Script | Class | Reason |
-|---|---|---|
-| `triage_audio.py` | pipeline | runs one recording through the graph |
-| `extend_background_floor.py`, `extend_clip_amplitudes.py`, `extend_diarization.py`, `extend_ppg_praat.py`, `extend_reprocessed_outputs.py`, `extend_session_floor.py`, `extend_task_audio.py`, `extend_task_squim.py` | pipeline | add a measurement to finished runs in place |
-| `extend_llm_review.py`, `extend_second_opinion.py` | pipeline | run REVIEW or SECOND_OPINION over a finished corpus |
-| `extend_cohort.py` | split on port (pipeline) | corpus quantiles and enrollment are measurement; COHORT readings feed VERDICT |
-| `extend_quality.py`, `extend_refold.py`, `extend_replay_decisions.py`, `extend_withdraw_clips.py` | decision layer | re-decide or withdraw on fold readings |
-| `measure_session_background.py`, `triage_measure_stats.py` | pipeline | measurement distributions over a corpus |
-| `triage_recording_vectors.py`, `triage_speaker_vectors.py`, `triage_vectors_viewer.py`, `triage_viewer_fixture.py`, `triage_viewer_measure.mjs` | pipeline | corpus vectors and their viewer |
-| `build_classifier_ontology_map.py` | task | generates the classifier-ontology profile |
-| `triage_rerender.py` | split on port (pipeline) | re-renders REPORT from stores |
-| `select_replay_manifest.py`, `verify_task_squim.py` | pipeline | corpus manifests and a measurement comparison |
-| `analyze_routing_evidence.py`, `score_taxonomy_ruleset.py`, `gate_family_matrix.py`, `evaluate_task_events.py`, `triage_corpus_report.py`, `triage_gate_breakdown.py`, `triage_replay_diff.py`, `triage_table.py`, `triage_review_page.py`, `triage_review_serve.py`, `triage_review_cache_backfill.py`, `free_speech_review_page.py` | decision layer | routing, decisions and their review |
+| Module | Class | Groups | Reason |
+|---|---|---|---|
+| `__init__.py` | pipeline | - | package entry of the graph |
+| `background_model.py` | task | C-9 | recording floor, hum and impulses |
+| `background_speech.py` | task | - | another voice in the enhancement residual: `audio.classify(yamnet)` then `labels.membership` (Task 27c) |
+| `breath_pattern.py` | task | C-26 | breath bursts; the pattern and train are compositions (Task 25b) |
+| `classifier_ontology.py` | task | C-18 | HeAR to AudioSet label maps |
+| `cohort_fold.py` | decision layer | - | what VERDICT reads off COHORT |
+| `cohort_stage.py` | task | C-10 | speaker enrollment and corpus quantiles are measurements; its VERDICT readings are decision layer |
+| `config.py` | drop | - | the triage config loader, superseded by the merged loader (Task 7) |
+| `consensus.py` | task | C-8 | consensus word stream and time arbitration |
+| `corpus_report.py` | decision layer | - | counts a corpus's decisions |
+| `cough_pattern.py` | task | - | cough onsets over the narrowband spectrogram; a composition (Task 25b) |
+| `dataset_profile.py` | drop | - | the triage profile loader, superseded by `DatasetProfile` (Task 8) |
+| `ddk_task.py` | task | C-26 | syllable runs are measurements (C-26), cycles are `audio.event_rhythm` (Task 27b); the decision is decision layer |
+| `decision.py` | decision layer | - | the reason vocabulary |
+| `decision_tables.py` | decision layer | - | decision and evidence tables |
+| `discard_replaced_task.py` | decision layer | - | discard rules |
+| `drivers/__init__.py` | pipeline | - | driver package |
+| `drivers/analyze_routing_evidence.py` | decision layer | - | routing detector scoring |
+| `drivers/build_classifier_ontology_map.py` | task | - | generates C-18's ontology data |
+| `drivers/check_identity.py` | pipeline | - | a corpus identity check over a dataset |
+| `drivers/evaluate_task_events.py` | decision layer | - | scores decisions against listening labels |
+| `drivers/extend_background_floor.py` | pipeline | - | adds a measurement to finished runs: a pipeline over a dataset |
+| `drivers/extend_clip_amplitudes.py` | pipeline | - | adds a measurement to finished runs |
+| `drivers/extend_cohort.py` | pipeline | - | corpus quantiles and enrollment over a dataset; COHORT readings are decision layer |
+| `drivers/extend_diarization.py` | pipeline | - | adds a measurement to finished runs |
+| `drivers/extend_llm_review.py` | pipeline | - | REVIEW over a finished corpus |
+| `drivers/extend_ppg_praat.py` | pipeline | - | adds measurements to finished runs |
+| `drivers/extend_quality.py` | decision layer | - | re-decides QUALITY |
+| `drivers/extend_refold.py` | decision layer | - | re-decides a corpus |
+| `drivers/extend_replay_decisions.py` | decision layer | - | re-decides from TAXONOMY |
+| `drivers/extend_reprocessed_outputs.py` | pipeline | - | refreshes derivable measurements |
+| `drivers/extend_second_opinion.py` | pipeline | - | SECOND_OPINION over a finished corpus |
+| `drivers/extend_session_floor.py` | pipeline | - | session floor over a dataset (`over=` session) |
+| `drivers/extend_task_audio.py` | pipeline | - | task-extent cuts over a dataset |
+| `drivers/extend_task_squim.py` | pipeline | - | task-extent SQUIM over a dataset |
+| `drivers/extend_withdraw_clips.py` | decision layer | - | withdraws clip spans on fold readings |
+| `drivers/fit_profile.py` | pipeline | - | fits dataset-profile statistics from a pilot corpus |
+| `drivers/free_speech_review_page.py` | plot | - | a review page |
+| `drivers/gate_family_matrix.py` | decision layer | - | family x gate matrix |
+| `drivers/measure_session_background.py` | pipeline | - | measurement distribution over a corpus |
+| `drivers/score_taxonomy_ruleset.py` | decision layer | - | ruleset scoring |
+| `drivers/select_replay_manifest.py` | pipeline | - | a corpus manifest |
+| `drivers/triage_audio.py` | pipeline | - | runs one recording through the graph |
+| `drivers/triage_corpus.py` | pipeline | - | runs a corpus manifest |
+| `drivers/triage_corpus_report.py` | decision layer | - | corpus decision report |
+| `drivers/triage_gate_breakdown.py` | decision layer | - | gate breakdown |
+| `drivers/triage_measure_stats.py` | pipeline | - | measurement distributions |
+| `drivers/triage_profile_template.py` | drop | - | profile templates, superseded by `DatasetProfile` (Task 8) |
+| `drivers/triage_recording_vectors.py` | plot | - | corpus vectors for the viewer |
+| `drivers/triage_replay_diff.py` | decision layer | - | replay differences |
+| `drivers/triage_rerender.py` | plot | - | re-renders REPORT |
+| `drivers/triage_review_cache_backfill.py` | decision layer | - | reviewer cache |
+| `drivers/triage_review_page.py` | plot | - | the review page |
+| `drivers/triage_review_rows.py` | decision layer | - | reviewer rereads |
+| `drivers/triage_review_serve.py` | plot | - | serves the review page |
+| `drivers/triage_scan_audit.py` | decision layer | - | PII scan audit for release |
+| `drivers/triage_speaker_vectors.py` | pipeline | - | one speaker vector per subject: C-10 `over=` participant |
+| `drivers/triage_table.py` | decision layer | - | `triage.tsv` |
+| `drivers/triage_vectors_viewer.py` | plot | - | the vectors viewer |
+| `drivers/verify_derivatives_copy.py` | drop | - | a copy check of derivative trees, superseded by the store |
+| `drivers/verify_task_squim.py` | pipeline | - | a measurement comparison |
+| `enrollment.py` | task | - | the enrollment input type (a data model of C-10, no function) |
+| `extend.py` | drop | - | store reading and re-export for drivers, superseded by the store and pipelines over a dataset |
+| `finding_placement.py` | task | - | `audio.finding_placement` (Task 26b) |
+| `fit.py` | pipeline | - | fits a dataset profile's statistics from a pilot corpus |
+| `hint_record.py` | drop | - | the hint as recorded, superseded by runtime provenance and the protocol view (Task 8) |
+| `identity.py` | drop | - | recording identity, superseded by the dataset adapter's entities (Task 9) |
+| `identity_check.py` | pipeline | - | a corpus identity check over a dataset |
+| `label_membership.py` | task | C-17 | top-K over a floor |
+| `live_evidence.py` | decision layer | - | routing evidence |
+| `measure_stats.py` | pipeline | - | measurement distributions over a corpus |
+| `nodes/__init__.py` | pipeline | - | node package |
+| `nodes/admit.py` | task | C-4 | admit checks are `signal.qc` profiles (Task 25a) |
+| `nodes/airway.py` | task | - | breath and cough measurement (Task 25b); the branch judgement is decision layer |
+| `nodes/airway_task.py` | task | - | breath train and cough onsets (Task 25b) |
+| `nodes/background.py` | task | - | own floor, session floor, background (Task 25a, C-9) |
+| `nodes/branches.py` | pipeline | - | align/detect dispatch is pipeline structure; expectations are decision layer |
+| `nodes/common.py` | drop | - | node result shapes and store conventions, superseded by the runtime |
+| `nodes/ddk.py` | task | - | syllable-train measures (Task 27b) |
+| `nodes/figure.py` | plot | - | draws a run's store |
+| `nodes/gates.py` | decision layer | - | gates and bounds |
+| `nodes/preprocess.py` | task | C-4 | the conditioning pass: each whole-file model is its 2.x task; `clip_amplitudes` is C-4; the writers are dropped |
+| `nodes/quality.py` | task | - | the join is `audio.quality_join` (Task 27d); its verdict is decision layer |
+| `nodes/redact.py` | task | C-12 | masking is C-12; finding padding is C-16 |
+| `nodes/report.py` | plot | - | renders a run's store |
+| `nodes/review.py` | task | - | an LLM reader over releasable transcripts (Task 29c) |
+| `nodes/routing.py` | decision layer | - | branch choice |
+| `nodes/second_opinion.py` | task | - | a decision model's readings (Task 29c) |
+| `nodes/speech.py` | task | - | consensus, speakers, PII and quality measurements (Tasks 20a, 26a-27d); the expectation is decision layer |
+| `nodes/taxonomy.py` | task | - | `labels.ontology` and `labels.consolidate` over `audio.classify` (Task 27c) |
+| `nodes/verdict.py` | decision layer | - | the graph's decision |
+| `nodes/voice.py` | task | - | sustained phonation (Task 27a); the branch judgement is decision layer |
+| `profile_template.py` | drop | - | profile templates, superseded by `DatasetProfile` (Task 8) |
+| `prov_types.py` | drop | - | provenance entity types, superseded by runtime provenance |
+| `quality_join.py` | task | - | `audio.quality_join` (Task 27d) |
+| `recording_vectors.py` | plot | - | corpus vectors for the viewer |
+| `recruited_conditions.py` | decision layer | - | cohort conditions |
+| `replay_diff.py` | decision layer | - | replay differences |
+| `residue.py` | task | - | `text.residue` (Task 26b) |
+| `review_inputs.py` | task | - | the redaction lexicon (C-12 data) and the reviewer policy (a profile slice of Task 29c) |
+| `review_page/__init__.py` | plot | - | review page |
+| `review_page/page.py` | plot | - | review page |
+| `review_page/records.py` | plot | - | review page |
+| `review_page/shards.py` | plot | - | review page |
+| `review_page/spectrogram.py` | plot | C-3 | review page spectrogram; `band_powers` is C-3 |
+| `routing_analysis/__init__.py` | decision layer | - | routing analysis |
+| `routing_analysis/detectors.py` | decision layer | - | routing detectors |
+| `routing_analysis/families.py` | drop | - | task id to family, superseded by the protocol view (Task 8) |
+| `routing_analysis/features.py` | decision layer | - | routing evidence |
+| `routing_analysis/gate_matrix.py` | decision layer | - | gate matrix |
+| `routing_analysis/gate_plot.py` | plot | - | gate matrix heatmap |
+| `routing_analysis/labels.py` | decision layer | - | detector label sets |
+| `routing_analysis/report.py` | decision layer | - | detector scoring |
+| `routing_analysis/ruleset.py` | decision layer | - | the taxonomy ruleset |
+| `routing_analysis/tables.py` | decision layer | - | routing tables |
+| `run.py` | pipeline | - | drives one recording through the graph (Task 28) |
+| `session_background.py` | task | C-9 | session background off the speech residual |
+| `speaker_share.py` | task | C-16 | `audio.speaker_share` (Task 27a); its interval algebra is C-16 |
+| `speaker_vectors.py` | task | C-10 | per-subject vector pooling is C-10 |
+| `stimulus.py` | task | - | `audio.stimulus_alignment` (Task 26b) |
+| `task_audio.py` | task | C-21 | `signal.crop` over the extent (C-21, Task 26b) |
+| `task_catalogue.py` | drop | - | the task list, superseded by the profile's task protocol (Task 8) |
+| `task_content.py` | task | - | `audio.task_content` (Task 26a) |
+| `task_events.py` | task | - | `audio.task_events` (Task 26a) |
+| `task_extent.py` | task | - | `audio.task_extent` (Task 26a) |
+| `task_lexicon.py` | task | - | `text.task_lexicon` (Task 26b) |
+| `task_speech.py` | task | - | `audio.task_speech` (Task 26b) |
+| `task_squim.py` | task | C-14, C-25 | SQUIM over the extent |
+| `triage_table.py` | decision layer | - | `triage.tsv` |
+| `viewer/__init__.py` | plot | - | vectors viewer |
+| `viewer/build.py` | plot | - | vectors viewer |
+| `vocabulary.py` | decision layer | - | the shared vocabulary and file-level fold |
+| `voice_phonation.py` | task | C-5, C-9 | phonation attempt over C-5; hum is C-9 |
+| `word_arbitration.py` | task | C-8 | word timing arbitration |
+| `workflow.py` | drop | - | stage selection, superseded by the pipeline builder |
+
+### audio_analysis modules at the Task 1 mark (`b9b3aa7c`)
+
+| Module | Class | Groups | Reason |
+|---|---|---|---|
+| `__init__.py` | pipeline | - | package entry of the workflow |
+| `acoustic.py` | task | C-11, C-27 | loudness track and energy speech confidence; `level_above_floor_track` is a composition (C-2 then C-9) |
+| `adaptive/__init__.py` | pipeline | - | package entry of the loop |
+| `adaptive/audio_io.py` | drop | C-21 | file reads superseded by the runtime's fetch; `crop` is C-21 |
+| `adaptive/backends.py` | task | C-1, C-11, C-16, C-23 | gateways to model tasks; `transcribe_crop` is a composition (C-21, C-7, `signal.place`) |
+| `adaptive/belief.py` | drop | - | the loop's vote store, superseded by the result store and the loop carry |
+| `adaptive/convergence.py` | task | C-34 | convergence marks; round summaries are loop outputs (Task 23) |
+| `adaptive/corroboration.py` | task | C-35 | independent presence evidence |
+| `adaptive/evaluate.py` | plot | - | scores against a Label Studio export |
+| `adaptive/fusion.py` | task | C-8 | word-slot voting; `build_final_outputs` and the writers are dropped |
+| `adaptive/identity_repair.py` | task | C-26, C-30, C-31 | change points and re-clustering |
+| `adaptive/interventions.py` | task | - | `audio.uncertainty.interventions` (Task 23); the outcome loaders are dropped |
+| `adaptive/loop.py` | pipeline | - | `pipelines/adaptive.py`, a `p.loop` (Task 23) |
+| `adaptive/ls_final.py` | plot | - | Label Studio final tracks |
+| `adaptive/plot.py` | plot | - | loop timeline |
+| `adaptive/policy.py` | task | - | round planning is `audio.uncertainty.interventions` (Task 23); `load_policy` is the run config |
+| `adaptive/provenance.py` | drop | - | revision attribution, superseded by runtime provenance (ADR-010) |
+| `adaptive/regions.py` | task | C-15 | hysteresis region proposal |
+| `adaptive/triage.py` | decision layer | - | gate decisions over P(speech); `dsp_snr_series` is a composition (C-2 then C-9) |
+| `adaptive/types.py` | drop | - | internal record shapes, superseded by kernel result types |
+| `aggregate.py` | task | - | per-voter presence reading inside the fold (Task 22a) |
+| `aggregators.py` | task | C-33 | the fold's aggregator |
+| `asr.py` | task | C-8 | word consensus and the asr-axis vote (Task 21) |
+| `attribution.py` | task | - | speaker-axis composition measures (Task 21) |
+| `axes.py` | pipeline | - | axis declarations: pipeline structure and run config |
+| `background_mask.py` | task | C-18, C-37 | background-mask vote and target label sets |
+| `calibration.py` | task | C-36 | degradation mapping; profile loading is the merged loader (Task 7) |
+| `clustering.py` | task | C-29 | label harmonisation by embedding clusters |
+| `compute.py` | pipeline | - | `pipelines/audio_analysis.py` (Task 22b) |
+| `contracts.py` | drop | - | the stage-DAG conformance checker, superseded by `graph@2.0` validation |
+| `degradation.py` | task | C-36 | scene degradation scores |
+| `disagreements.py` | plot | - | a ranked report over the fused axes |
+| `embeddings.py` | task | C-30 | window speaker clustering; `calibrate_cosine_uncertainty` is its own task |
+| `estimates.py` | drop | - | the round-estimate artifact shape, superseded by the store |
+| `floors.py` | task | - | the fold's weight floor: a `data/` value of C-33, not a background level |
+| `foreground.py` | task | C-24 | foreground suppression is `audio.enhance`'s residual |
+| `fuse.py` | task | C-33, C-37 | the fold and the mask re-derivation |
+| `global_summary.py` | task | - | run-level scalar over the fold (Task 22a) |
+| `grid.py` | task | - | the grid library function of Task 21 (not a task) |
+| `harmonize.py` | task | C-29 | speaker label harmonisation; `harmonize_transcripts` is an asr-axis measure (Task 21) |
+| `harvesters.py` | task | C-17 | L1 reads of model outputs (Task 21) |
+| `identity_binding.py` | task | C-29, C-32 | label binding and per-speaker presence |
+| `influence.py` | task | - | uncertainty-gated weights inside the fold (Task 22a) |
+| `invariance.py` | pipeline | - | invariance probes: reruns of a model under perturbations |
+| `io.py` | drop | - | parquet writers, superseded by the store |
+| `joint.py` | task | C-31 | speaker change series |
+| `keys.py` | drop | - | measurement keys, superseded by content keys (ADR-002) |
+| `l1_plot.py` | plot | C-2, C-18, C-45 | the evidence figure; its measurement functions are members of C-2, C-18, C-45 |
+| `l2_plot.py` | plot | - | round timeline |
+| `labelstudio.py` | plot | - | Label Studio bundle |
+| `layout.py` | plot | - | run-directory layout |
+| `level.py` | task | C-4, C-27 | loudness measures and gains; `clipped_fraction` is C-4 |
+| `mask_harvest.py` | task | - | background-mask vote harvest (Task 21) |
+| `measurements.py` | drop | - | native-shape storage, superseded by the store |
+| `noise_floor.py` | task | C-9 | band floors, stationary sources, cross-recording baseline |
+| `occupancy.py` | task | C-28 | speaker occupancy and count posterior |
+| `perturbations.py` | pipeline | - | the perturbation set is the pass nested twice (Task 22b) |
+| `pii.py` | pipeline | - | a composition over `text.pii_spans` across recognizers (Tasks 22b, 29c) |
+| `plot.py` | plot | - | aggregate timeline |
+| `quality.py` | task | - | scene-quality harvest (Task 21) |
+| `reliability.py` | task | - | perturbation stability weights inside the fold (Task 22a) |
+| `resolution.py` | task | - | series resolution conversion: the grid library function of Task 21 |
+| `rounds.py` | task | C-34 | round convergence |
+| `run_config.py` | drop | - | the run-config loader, superseded by the merged loader (Task 7) |
+| `sampler.py` | drop | - | a cached query layer over signals, superseded by the store and the grid library |
+| `shapes.py` | drop | - | measurement shapes, superseded by kernel result types |
+| `signal.py` | drop | - | the measurement envelope, superseded by runtime provenance |
+| `sound_sources.py` | task | C-18 | AudioSet category map and label mass |
+| `sources.py` | task | C-3 | background source screening (Task 20b inputs); `spectral_flatness` is C-3 |
+| `speaker.py` | task | C-32 | speaker-axis vote and per-speaker tracks |
+| `speaker_identity.py` | task | C-28, C-32 | speaker count posterior and per-speaker presence |
+| `speech_presence.py` | task | C-11 | speech-presence evidence |
+| `speech_presence_link.py` | task | C-30 | presence linking (Task 21) and window clusters |
+| `stage_context.py` | drop | - | per-pass run environment, superseded by the runtime |
+| `stage_io.py` | drop | - | capability-passing I/O, superseded by the runtime |
+| `stages.py` | pipeline | - | per-task stages of one pass (Task 22b) |
+| `statistics.py` | task | - | confidence, variability and entropy estimators: library functions of Tasks 21, 22a |
+| `summary.py` | plot | - | run summary page |
+| `support.py` | task | C-35 | cross-signal corroboration |
+| `types.py` | drop | - | workflow dataclasses, superseded by kernel result types |
+| `votes.py` | task | C-37 | linking and scene coupling (Task 21) |
 
 ## Retired provenance formats
 

@@ -751,7 +751,8 @@ it is refreshed by merging `alpha`.
 - Campaigns that need a 1.x fix move to a newer pinned 1.x commit. The freeze tag is only the starting mark.
 
 **Consolidation inventory (P-37).** These are the known duplicates in 1.x. Each phase removes the
-ones it touches, and Phase 5's exit requires the list to be empty. Each consolidation keeps one
+ones it touches, and Phase 5's exit requires the list to be empty. The rows below are infrastructure; the task
+rows live in [`consolidation.md`](consolidation.md) (amended 2026-11-28, Phase 4 Task 1b). Each consolidation keeps one
 engine with typed variants, never a flag per former caller.
 
 | Behaviour | Copies today | One implementation in 2.x |

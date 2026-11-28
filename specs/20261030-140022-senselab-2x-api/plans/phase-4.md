@@ -1381,8 +1381,8 @@ list[Intervals]) -> Intervals` (`collect` from the classifier nodes); background
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD H100). **Implements:** triage rows
 `quality_join.py`, `task_squim.py`, `nodes/quality.py` (measurement part). **Depends on:** Task 27c.
 
-**Interfaces:** `audio.quality_join(floor: Intervals, extent: Intervals) -> Intervals`; `audio.squim` (`Audio` +
-`Intervals` → `Intervals` with STOI, PESQ, SI-SDR estimates per window), backend `squim` (torchaudio, env group per
+**Interfaces:** `audio.quality_join(floor: Intervals, extent: Intervals) -> Intervals`; `audio.speech_quality` (`Audio` +
+`Intervals` → `Intervals` with STOI, PESQ, SI-SDR estimates per window; C-25), backend `squim` (torchaudio, env group per
 Task 12c).
 
 - [ ] **Step 1–3:** parity at `T`; `test_batch_invariant_squim`; contract tests; review, commit, CI green, ledger rows.
@@ -1584,6 +1584,13 @@ the area touches it, reviewed against senselab's principles.
 | F13 | a hook on pydra's loop cycle stop (L3) to confirm under a policy | Task 4b-1, only if a coarse policy is needed for a loop-carried type | nothing (registration refuses such a policy) |
 
 ## Consolidation groups (initial, for Task 1b)
+
+Amended 2026-11-28 (Task 1b): superseded by [`consolidation.md`](../consolidation.md), 45 groups at file:line. Groups
+below that named several replacements are split so each has one (C-14..C-23); C-21, C-24..C-45 are new. Owners
+added: Task 11a C-21; 11c C-14 (and `flatness` in C-3's `measures`); 12a C-15, C-16; 12b C-26; 16 C-17, C-18;
+17 C-24; 18 C-22; 19 C-23; 20c C-19; 21 C-27..C-31, C-37; 22a C-33, C-35, C-36; 22b C-32; 23 C-34; 27d C-25.
+A merge task's "C-n closed" means its own members are ported; members owned by Phase 5 keep the group open
+(`consolidation.md` § Plan amendments). The table below is kept as the planning record.
 
 Candidates from a scan of `src/senselab/audio/tasks/*/api.py`, the two workflow trees and the 2.x registry; Task 1b
 verifies each with file:line, adds what the full scan finds and records "distinct" with a reason. Identity: every
