@@ -11,8 +11,8 @@
 # The first run downloads the model into $WORK_ROOT/hf.
 # Results in $WORK_ROOT/results/orcd-batch-<job>/: run.log, batch-sizes.json, verdict.json.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: the script exited 0 (every item of every request
-# answered with outputs; for a batch-invariant backend every output agrees with its size-1 output). The timings and
-# memory are the measurement; they are not judged.
+# sent answered with outputs; for a batch-invariant backend every output agrees with its size-1 output). A device
+# out-of-memory request is a measured ceiling (`oom` in the document), not a failure. Timings and memory are not judged.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }

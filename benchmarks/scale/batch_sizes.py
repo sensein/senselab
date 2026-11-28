@@ -15,8 +15,12 @@ Probe: pydra's `probe_batch` over this run's medians (not a pool's calibration),
 a pool (`warm.settings`). Its bound is `MeasuredFit.memory_bound` of the memory fit measured here, on a class of this
 device's memory with the profile's `quantum_items` and `memory_headroom`.
 
-PASS: every item of every request has outputs, and for a batch-invariant backend every output agrees with its size-1
-output. A batch-variant backend's agreement is reported, not judged.
+A request the backend refuses with a resource fault (device out of memory) is a ceiling: it is recorded with the
+device's peak and total memory and with `MeasuredFit.memory_bound`'s prediction for its longest record, and no larger
+request of that longest duration is sent. Any other exception ends the run.
+
+PASS: every item of every request sent has outputs, and for a batch-invariant backend every such output agrees with
+its size-1 output. A batch-variant backend's agreement is reported, not judged.
 """
 
 import argparse
@@ -39,6 +43,7 @@ from senselab_core.runtime.execution.warm import settings
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.pools import DeviceFit, memory_bound, probe_size
 from senselab_core.testing.synth import tone_set
+from senselab_worker.faults import FaultClass, classify
 
 AMPLITUDE = 0.1
 """The tones' amplitude: well inside full scale, as recorded speech is."""
@@ -69,6 +74,10 @@ class Device(Protocol):
         """Return the device's memory in bytes."""
         ...
 
+    def release(self) -> None:
+        """Return cached memory to the device after a failed request."""
+        ...
+
 
 class Cuda:
     """`Device` over `torch.cuda` on device 0, synchronised before each read."""
@@ -96,11 +105,16 @@ class Cuda:
         """Return the device's memory in bytes."""
         return int(self.torch.cuda.get_device_properties(0).total_memory)
 
+    def release(self) -> None:
+        """Return cached memory to the device after a failed request."""
+        self.torch.cuda.empty_cache()
+
 
 @dataclass
 class Call:
-    """One request: its size, wall seconds, audio seconds, longest record, peak bytes above the model, and results."""
+    """One request: its ids, size, wall seconds, audio seconds, longest record, peak bytes above the model, results."""
 
+    ids: list[str]
     size: int
     wall_s: float
     audio_s: float
@@ -140,13 +154,13 @@ class Loaded:
     batch_invariant: bool
 
 
-def agreement(alone: dict[str, Any], calls: Sequence[Call], recs: Sequence[Record]) -> int:
-    """Return how many results of `calls` (over `recs`, in order) have outputs agreeing with their size-1 outputs."""
+def agreement(alone: dict[str, Any], calls: Sequence[Call]) -> int:
+    """Return how many results of `calls` have outputs agreeing with their record's size-1 outputs."""
     thresholds = RunConfig().thresholds
-    results = [r for c in calls for r in c.results]
     return sum(
-        "outputs" in r and item["id"] in alone and compare(alone[item["id"]], r["outputs"], thresholds).agree
-        for (item, _), r in zip(recs, results, strict=True)
+        "outputs" in r and i in alone and compare(alone[i], r["outputs"], thresholds).agree
+        for c in calls
+        for i, r in zip(c.ids, c.results, strict=True)
     )
 
 
@@ -157,24 +171,49 @@ class Bench:
     handle: Handle
     device: Device
     resident: int
+    ceilings: dict[float, int] = field(default_factory=dict)
+    ooms: list[dict[str, Any]] = field(default_factory=list)
 
-    def send(self, chunk: Sequence[Record]) -> Call:
-        """Send one request and return what it cost."""
+    def send(self, chunk: Sequence[Record]) -> Call | None:
+        """Send one request and return what it cost; None when it is at or above a ceiling, or the device ran out.
+
+        Raises:
+            Exception: whatever the handle raised that is not a resource fault.
+        """
+        lengths = [s for _, s in chunk]
+        longest = max(lengths)
+        if len(chunk) >= self.ceilings.get(longest, len(chunk) + 1):
+            return None
         self.device.reset()
         started = time.perf_counter()
-        results = self.handle([item for item, _ in chunk])
+        try:
+            results = self.handle([item for item, _ in chunk])
+        except Exception as exc:
+            if classify(exc) is not FaultClass.RESOURCE:
+                raise
+            self.ooms.append(
+                {
+                    "size": len(chunk),
+                    "longest_s": longest,
+                    "peak_extra_bytes": self.device.peak() - self.resident,
+                    "device_bytes": self.device.total(),
+                    "message": str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
+                }
+            )
+            self.ceilings[longest] = min(len(chunk), self.ceilings.get(longest, len(chunk)))
+            self.device.release()
+            return None
         wall = time.perf_counter() - started
-        lengths = [s for _, s in chunk]
-        return Call(len(chunk), wall, sum(lengths), max(lengths), self.device.peak() - self.resident, results)
+        ids = [item["id"] for item, _ in chunk]
+        return Call(ids, len(chunk), wall, sum(lengths), longest, self.device.peak() - self.resident, results)
 
     def warm_up(self, recs: Sequence[Record], sizes: Sequence[int]) -> int:
-        """Send every size once per distinct duration; return the number of requests sent."""
+        """Send every size once per distinct duration, smallest first; return the number of requests answered."""
         sent = 0
         for duration in sorted({s for _, s in recs}):
             same = [r for r in recs if r[1] == duration]
-            for size in sizes:
-                self.send(same[:size])
-                sent += 1
+            for size in sorted(sizes):
+                sent += self.send(same[:size]) is not None
         return sent
 
     def explicit(self, recs: Sequence[Record], plan: Plan) -> tuple[dict[str, Any], list[list[int]], list[Call]]:
@@ -187,19 +226,23 @@ class Bench:
             rng.shuffle(order)
             orders.append(order)
             for size in order:
-                runs[size].append([self.send(c) for c in chunks(recs, size)])
-        alone_results = [r for c in runs[1][0] for r in c.results]
-        alone = {item["id"]: r["outputs"] for (item, _), r in zip(recs, alone_results, strict=True) if "outputs" in r}
-        found = {}
+                sent = [self.send(c) for c in chunks(recs, size)]
+                runs[size].append([c for c in sent if c is not None])
+        alone = {i: r["outputs"] for c in runs[1][0] for i, r in zip(c.ids, c.results, strict=True) if "outputs" in r}
+        found: dict[str, Any] = {}
         for size in plan.sizes:
+            first = runs[size][0]
+            answered = sum(c.size for c in first)
             walls = [sum(c.wall_s for c in calls) for calls in runs[size]]
-            audio = sum(c.audio_s for c in runs[size][0])
+            audio = sum(c.audio_s for c in first)
             found[str(size)] = {
-                "per_item_s": statistics.median(walls) / len(recs),
-                "per_audio_s": statistics.median(walls) / audio,
-                "peak_extra_bytes": max(c.extra_bytes for calls in runs[size] for c in calls),
+                "per_item_s": statistics.median(walls) / answered if answered else None,
+                "per_audio_s": statistics.median(walls) / audio if answered else None,
+                "peak_extra_bytes": max((c.extra_bytes for calls in runs[size] for c in calls), default=None),
+                "skipped_items": len(recs) - answered,
                 "errors": sum("outputs" not in r for calls in runs[size] for c in calls for r in c.results),
-                "agree_with_alone": agreement(alone, runs[size][0], recs),
+                "agree_with_alone": agreement(alone, first),
+                "answered": answered,
             }
         return found, orders, [c for calls in runs.values() for run in calls for c in run]
 
@@ -211,6 +254,11 @@ class Bench:
         while i < len(recs):
             size = probe_size(per_unit, bound, samples, gain)
             call = self.send(recs[i : i + size])
+            if call is None:
+                if size == 1:
+                    i += 1  # a single record the device cannot hold is skipped
+                bound = max(1, size // 2)
+                continue
             if call.size == size:
                 per_unit.setdefault(size, []).append(call.wall_s / call.audio_s)
             calls.append(call.size)
@@ -266,8 +314,11 @@ def run(
     bound = memory_bound(fit, device.total(), profile, max(s for _, s in recs))
     pool = settings(profile)
     probe = bench.probed(recs, bound, pool.probe_samples, pool.probe_gain)
+    for event in bench.ooms:
+        event["bound"] = memory_bound(fit, event["device_bytes"], profile, event["longest_s"])
+        event["bound_prevents"] = event["bound"] < event["size"]
     errors = sum(v["errors"] for v in per_size.values())
-    agree = all(v["agree_with_alone"] == len(recs) for v in per_size.values())
+    agree = all(v["agree_with_alone"] == v["answered"] for v in per_size.values())
     return {
         "batch_invariant": loaded.batch_invariant,
         "items": len(recs),
@@ -277,6 +328,7 @@ def run(
         "explicit": per_size,
         "memory_fit": {"resident": fit.resident, "m0": fit.m0, "m1": fit.m1, "n": fit.n},
         "probe": probe,
+        "oom": bench.ooms,
         "pass": errors == 0 and (agree or not loaded.batch_invariant),
     }
 

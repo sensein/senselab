@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from senselab_core.testing.pools import POOL_PROFILE
+from senselab_worker.fake import OutOfMemoryError
 
 pytestmark = pytest.mark.logic
 
@@ -40,6 +41,9 @@ class _Device:
 
     def total(self) -> int:
         return TOTAL
+
+    def release(self) -> None:
+        self.peak_bytes = RESIDENT
 
 
 class _Handle:
@@ -116,3 +120,51 @@ def test_the_probe_is_bounded_by_pydras_memory_bound_of_the_measured_fit() -> No
     calls = doc["probe"]["calls"]
     assert doc["probe"]["bound"] == expected and sum(calls) == 8
     assert all(c <= expected and c & (c - 1) == 0 for c in calls[:-1])
+
+
+class _Ceiling(_Handle):
+    """Raises the worker's out-of-memory resource fault for a request of `limit` units (size × longest) or more."""
+
+    def __init__(self, device: _Device, durations: dict[str, float], limit: float) -> None:
+        super().__init__(device, durations)
+        self.limit = limit
+        self.calls: list[tuple[int, float]] = []
+
+    def __call__(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        longest = max(self.durations[i["id"]] for i in items)
+        self.calls.append((len(items), longest))
+        if len(items) * longest >= self.limit:
+            self.device.peak_bytes = TOTAL
+            raise OutOfMemoryError(f"tried to allocate for {len(items)} items")
+        return super().__call__(items)
+
+
+def test_a_device_oom_is_a_ceiling_recorded_with_its_memory_and_checked_against_the_bound() -> None:
+    """An out-of-memory request is recorded, larger sizes of its duration are skipped, and the run still passes."""
+    module = _module()
+    recs = module.records(8, [2.0, 1.0])
+    device = _Device()
+    handle = _Ceiling(device, {r[0]["id"]: r[1] for r in recs}, limit=8.0)
+    doc = module.run(module.Loaded(handle, True), device, POOL_PROFILE, recs, module.Plan([1, 2, 4], 2, 0))
+    assert doc["pass"] is True
+    ceilings = {(e["size"], e["longest_s"]) for e in doc["oom"]}
+    assert ceilings == {(4, 2.0)}
+    [event] = [e for e in doc["oom"] if e["size"] == 4]
+    assert event["peak_extra_bytes"] == TOTAL - RESIDENT and event["device_bytes"] == TOTAL
+    assert isinstance(event["bound"], int) and event["bound_prevents"] is (event["bound"] < event["size"])
+    first = handle.calls.index((4, 2.0))
+    assert all(not (n >= 4 and longest == 2.0) for n, longest in handle.calls[first + 1 :])
+    assert doc["explicit"]["4"]["skipped_items"] > 0 and doc["explicit"]["4"]["errors"] == 0
+
+
+def test_an_error_that_is_not_a_resource_fault_ends_the_run() -> None:
+    """Only a resource fault is a measurement; any other exception propagates."""
+    module = _module()
+    recs = module.records(4, [1.0])
+    device = _Device()
+
+    def broken(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        raise ValueError("a bug in the backend")
+
+    with pytest.raises(ValueError, match="a bug"):
+        module.run(module.Loaded(broken, True), device, POOL_PROFILE, recs, module.Plan([1, 2], 1, 0))
