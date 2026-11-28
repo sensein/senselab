@@ -4,14 +4,15 @@
 `digest_mismatches` are the checks the inventory test runs over it.
 """
 
-import hashlib
 import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from senselab_worker.digest import file_digest
+
+from senselab_core.runtime.config import load_yaml
 
 FORMAT = "consolidation@1"
 _SHA1 = r"^[0-9a-f]{40}$"
@@ -105,7 +106,7 @@ class Inventory(BaseModel):
 
 def load_inventory(path: Path) -> Inventory:
     """Read and validate a `members.yaml`."""
-    return Inventory.model_validate(yaml.safe_load(path.read_text()))
+    return Inventory.model_validate(load_yaml(path, "consolidation inventory"))
 
 
 def open_groups(inventory: Inventory) -> list[Group]:
@@ -123,7 +124,7 @@ def digest_mismatches(inventory: Inventory, root: Path) -> list[str]:
     """Members whose source under `root` is not the one recorded: `sha256` at the pool mark, else `pool_sha256`."""
 
     def digest(path: Path) -> str | None:
-        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+        return file_digest("file@1", path) if path.is_file() else None
 
     return [
         m.name
