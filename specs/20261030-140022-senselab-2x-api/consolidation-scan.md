@@ -58,7 +58,7 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `gammatone/__init__.py` | - |
 | `gammatone/api.py` | erb_space:12, gammatone_filterbank:28 C-3 |
 | `health_acoustics/__init__.py` | - |
-| `health_acoustics/api.py` | extract_hear_embeddings_from_audios:101 C-1, extract_hear_embeddings_at_times:174 C-1, detect_health_acoustic_events:228 C-6, centred_cosine_similarity:310 C-19 |
+| `health_acoustics/api.py` | extract_hear_embeddings_from_audios:101 C-1, extract_hear_embeddings_at_times:174, detect_health_acoustic_events:228 C-6, centred_cosine_similarity:310 C-19 |
 | `health_acoustics/hear.py` | shutdown_hear_worker:492, resolve_event_detector:538, is_hear_encoder_spec:559, is_hear_event_detector_spec:564, seconds_to_hop_samples:569, plan_scan_windows:619 C-14, plan_centred_windows:648 C-14, span_to_hear_buffer:681, span_hear_input:720, hear_window_extent:743, stage_hear_snapshot:765, prepare_audio_for_hear:776, write_hear_wav:783, build_worker_payload:802, run_hear:831 |
 | `input_output/__init__.py` | - |
 | `input_output/utils.py` | read_audios:16, save_audios:43, get_valid_audio_paths:80, get_audio_files_from_directory:116 |
@@ -70,7 +70,7 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `plotting/plotting.py` | plot_waveform:703, plot_specgram:774, plot_waveform_and_specgram:896, plot_aligned_panels:1051, plot_range_with_ppg:1724, play_audio:1810 |
 | `preprocessing/__init__.py` | - |
 | `preprocessing/preprocessing.py` | resample_audios:32 C-20, downmix_audios_to_mono:100 C-13, select_channel_from_audios:135 C-13, chunk_audios:171 C-21, extract_segments:229 C-21, pad_audios:286, evenly_segment_audios:331, concatenate_audios:406 |
-| `preprocessing/silence_segmentation.py` | pause_aware_boundaries:186, segment_audios_at_pauses:230 |
+| `preprocessing/silence_segmentation.py` | pause_aware_boundaries:186 C-46, segment_audios_at_pauses:230 |
 | `quality_control/__init__.py` | - |
 | `quality_control/checks.py` | audio_length_zero_check:45, audio_intensity_zero_check:57, very_high_headroom_check:76, very_high_amplitude_interquartile_range_check:97, very_low_amplitude_kurtosis_check:118, very_high_amplitude_kurtosis_check:139, very_low_amplitude_modulation_depth_check:160, low_amplitude_modulation_depth_check:181, high_proportion_clipped_check:205, clipping_present_check:226, completely_silent_check:245, mostly_silent_check:267, high_amplitude_skew_magnitude_check:289, high_crest_factor_check:310, low_crest_factor_check:331, very_low_dynamic_range_check:352, very_low_mean_absolute_deviation_check:373, very_high_mean_absolute_deviation_check:394, very_low_peak_snr_from_spectral_check:415, low_peak_snr_from_spectral_check:436, very_high_peak_snr_from_spectral_check:460, low_phase_correlation_check:481, high_proportion_silence_at_beginning_check:502, high_proportion_silence_at_end_check:523, very_low_root_mean_square_energy_check:544, very_high_root_mean_square_energy_check:565, low_shannon_entropy_amplitude_check:586, high_shannon_entropy_amplitude_check:607, low_signal_variance_check:628, high_signal_variance_check:649, low_spectral_gating_snr_check:670, high_spectral_gating_snr_check:691, low_zero_crossing_rate_check:712, high_zero_crossing_rate_check:733, very_high_zero_crossing_rate_check:757, audio_intensity_positive_check:778, primary_speaker_ratio_check:797, voice_activity_detection_check:821, voice_signal_to_noise_power_ratio_check:842 |
 | `quality_control/evaluate.py` | get_evaluation:22, get_windowed_evaluation:83, evaluate_audio:127, evaluate_batch:205, evaluate_dataset:251 |
@@ -91,11 +91,11 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `source_separation/clearvoice.py` | separate_audios_with_clearvoice:24 C-42 |
 | `source_separation/unasdiff.py` | load_fsd_class_map_document:280, align_permutations:619, separate_with_unasdiff:748 C-42 |
 | `spans/__init__.py` | - |
-| `spans/api.py` | propose_spans:42 C-15, rank_cut_level:165, segments_between_change_points:185 C-15, group_extents_into_runs:223 C-16 |
+| `spans/api.py` | propose_spans:42 C-15, rank_cut_level:165, segments_between_change_points:185 C-46, group_extents_into_runs:223 C-16 |
 | `speaker_diarization/__init__.py` | - |
-| `speaker_diarization/api.py` | diarize_audios:65, capabilities_for:240 |
+| `speaker_diarization/api.py` | diarize_audios:65 C-22, capabilities_for:240 |
 | `speaker_diarization/capabilities.py` | - |
-| `speaker_diarization/child_adult.py` | diarize_audios_with_child_adult:190 C-22 |
+| `speaker_diarization/child_adult.py` | diarize_audios_with_child_adult:190 |
 | `speaker_diarization/diarizen.py` | diarize_audios_with_diarizen:178 C-22 |
 | `speaker_diarization/moss.py` | diarize_audios_with_moss:132 C-22 |
 | `speaker_diarization/nvidia.py` | diarize_audios_with_nvidia_sortformer:118 C-22 |
@@ -112,13 +112,13 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `speech_enhancement/api.py` | enhance_audios:25 C-24 |
 | `speech_enhancement/clearvoice.py` | enhance_audios_with_clearvoice:21 C-24 |
 | `speech_enhancement/driftse.py` | enhance_audios_with_driftse:331 C-24 |
-| `speech_enhancement/residual.py` | find_lag:20, align:44, fit_gain:63, band_energy_fractions:79, correlation:105, compute_residual:176 C-24 |
+| `speech_enhancement/residual.py` | find_lag:20, align:44, fit_gain:63, band_energy_fractions:79, correlation:105, compute_residual:176 |
 | `speech_enhancement/speechbrain.py` | - |
 | `speech_super_resolution/__init__.py` | - |
 | `speech_super_resolution/api.py` | super_resolve_audios:21 C-43 |
 | `speech_super_resolution/clearvoice.py` | super_resolve_audios_with_clearvoice:20 C-43 |
 | `speech_to_text/__init__.py` | - |
-| `speech_to_text/api.py` | transcribe_audios:59 |
+| `speech_to_text/api.py` | transcribe_audios:59 C-7 |
 | `speech_to_text/canary_qwen.py` | - |
 | `speech_to_text/granite.py` | - |
 | `speech_to_text/nemo.py` | - |
@@ -159,13 +159,13 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `acoustic.py` | lufs_track:50 C-27, loudness_confidence:79, loudness_confidence_track:105 C-11, level_above_floor_track:127 |
 | `adaptive/__init__.py` | - |
 | `adaptive/audio_io.py` | load_wav_16k_mono:19, crop:104 C-21, get_stream_wav:111 |
-| `adaptive/backends.py` | transcribe_crop:43, embed_windows:152 C-1, speech_posteriors:195 C-11, overlap_track_from_spans:237 C-16, consensus_align:285 C-23, senselab_transcribe_available:366 |
+| `adaptive/backends.py` | transcribe_crop:43, embed_windows:152 C-1, speech_posteriors:195 C-11, overlap_track_from_spans:237, consensus_align:285 C-23, senselab_transcribe_available:366 |
 | `adaptive/belief.py` | bucket_key:147, snr_gate_from_run:202 |
-| `adaptive/convergence.py` | apply_convergence_marks:20 C-34, round_summary:94, build_convergence_report:138, unresolved_quantities:243 |
-| `adaptive/corroboration.py` | independent_presence_pool:43 C-35, corroboration_in_bucket:65 C-35, corroboration_over_span:76 C-35, make_corroboration_lookup:104, apply_corroboration:113 |
+| `adaptive/convergence.py` | apply_convergence_marks:20, round_summary:94, build_convergence_report:138, unresolved_quantities:243 |
+| `adaptive/corroboration.py` | independent_presence_pool:43 C-47, corroboration_in_bucket:65 C-35, corroboration_over_span:76 C-35, make_corroboration_lookup:104, apply_corroboration:113 |
 | `adaptive/evaluate.py` | evaluate_against_ground_truth:65 |
 | `adaptive/fusion.py` | collect_word_streams:29, fuse_words:58 C-8, rollup_segments:100, make_speaker_lookup:149, make_p_voice_lookup:177, attenuation_columns:196, build_final_outputs:226, extract_final_estimates:375, write_speaker_outputs:418 |
-| `adaptive/identity_repair.py` | change_point_trajectory:53 C-31, detect_change_points:81 C-26, repair_identity:152 C-30, cluster_at:247 |
+| `adaptive/identity_repair.py` | change_point_trajectory:53 C-31, detect_change_points:81 C-26, repair_identity:152, cluster_at:247 |
 | `adaptive/interventions.py` | load_outcomes_dir:47, load_alignments_matched:84, build_cache_index:104 |
 | `adaptive/loop.py` | run_adaptive_loop:61 |
 | `adaptive/ls_final.py` | build_final_ls_bundle:60 |
@@ -190,8 +190,8 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `embeddings.py` | window_embedding_at:59, window_index_at:75, cluster_pass_speakers:97 C-30, calibrate_cosine_uncertainty:611 |
 | `estimates.py` | control_doubt:51, estimate_frame:158 |
 | `floors.py` | - |
-| `foreground.py` | project_onto:43, suppression_depth_db:71, leakage_margin_db:91, suppress_foreground:141 C-24 |
-| `fuse.py` | is_direction_only_claim:80, per_signal_uncertainty:121, per_signal_sources:175, fuse_axis:317 C-33, derive_mask_from_axes:555 C-37, project_axis_onto:620, cross_axis_inputs:666, measure_axis_overlap:736, fuse_axes:816 C-33, fuse_rounds:1185 C-33, mask_axis_votes:1300, mask_regions_from_rows:1343, speaker_claims_from_votes:1378, fold_run_axes:1411 C-33, write_final_uncertainty:1470 |
+| `foreground.py` | project_onto:43, suppression_depth_db:71, leakage_margin_db:91, suppress_foreground:141 |
+| `fuse.py` | is_direction_only_claim:80, per_signal_uncertainty:121, per_signal_sources:175, fuse_axis:317 C-33, derive_mask_from_axes:555, project_axis_onto:620, cross_axis_inputs:666, measure_axis_overlap:736, fuse_axes:816, fuse_rounds:1185 C-33, mask_axis_votes:1300, mask_regions_from_rows:1343, speaker_claims_from_votes:1378, fold_run_axes:1411, write_final_uncertainty:1470 |
 | `global_summary.py` | compute_run_global_summary:226 |
 | `grid.py` | - |
 | `harmonize.py` | overlap_assignment:160, centroid_assignment:188, harmonize_speaker_labels:214 C-29, harmonize_from_diarization:309 C-29, normalise_token:370, align_pair:446, harmonize_transcripts:523 |
@@ -209,7 +209,7 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `level.py` | apply_gain_db:129, integrated_lufs:138 C-27, loudness_range_lu:159 C-27, true_peak_dbtp:191 C-27, clipped_fraction:209 C-4, normalization_gain_db:221, peak_limited_gain_db:238, measure_variant:292, write_level_json:347 |
 | `mask_harvest.py` | harvest_background_mask_evidence:62 |
 | `measurements.py` | suffix_for:57, write_measurement:66, read_measurement:118 |
-| `noise_floor.py` | third_octave_bands:69, estimate_band_floor_db:134 C-9, resolvable_bands:231, estimate_noise_floor:257 C-9, band_excess_db:347, binding_floor:358, prominence_ratio_db:413, estimate_recorder_floor_db:439 C-9, detect_stationary_sources:456 C-9, foreground_background_ratio_db:522, cross_recording_baseline:598 C-9 |
+| `noise_floor.py` | third_octave_bands:69, estimate_band_floor_db:134 C-9, resolvable_bands:231, estimate_noise_floor:257 C-9, band_excess_db:347, binding_floor:358, prominence_ratio_db:413, estimate_recorder_floor_db:439, detect_stationary_sources:456, foreground_background_ratio_db:522, cross_recording_baseline:598 C-48 |
 | `occupancy.py` | capacity_for:68, spans_from_diarization:87, occupancy:133, count_at:172, count_posterior:185 C-28, count_posterior_in_window:255 C-28 |
 | `perturbations.py` | identity:169, speech_enhancement:174, register_payload:183, write_register:203, read_register:223, read_measurements:238, apply:274 |
 | `pii.py` | detect_pii_in_pass:77, report_to_dict:261 |
@@ -225,17 +225,17 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `sound_sources.py` | load_source_category_map:59 C-18, window_label_mass:94 C-18, harvest_source_categories:175 C-18 |
 | `sources.py` | assign_tier:113, spectral_flatness:134 C-3, is_noise_like:150, passes_pregain_gate:160, matches_floor_signature:170, is_quarantined:189, screen_candidate:194, plan_excision:275, route_classifier:324, recovery_delta:339, discount_for_mask_uncertainty:371, assert_comparable_levels:401, resolve_extent:421, modulation_depth:471 |
 | `speaker.py` | harvest_speaker_votes:143, per_speaker_tracks:646 C-32, cluster_active_time:704, label_correspondence_rows:722 |
-| `speaker_identity.py` | speaker_count_posterior:117 C-28, source_kind_for:292, perturbation_uncertainty:371, claims_from_perturbations:401, evidence_from_passes:469, build_speaker_identity:495 C-28, build_speech_presence_tracks:616 C-32 |
-| `speech_presence.py` | harvest_speech_presence_evidence:148 C-11 |
+| `speaker_identity.py` | speaker_count_posterior:117 C-28, source_kind_for:292, perturbation_uncertainty:371, claims_from_perturbations:401, evidence_from_passes:469, build_speaker_identity:495, build_speech_presence_tracks:616 C-32 |
+| `speech_presence.py` | harvest_speech_presence_evidence:148 |
 | `speech_presence_link.py` | policy_from_params:113, directed_presence_vote:189, derive_window_clusters:377 C-30, link_speech_presence:497, votes_for_harvest:558 |
 | `stage_context.py` | stage_code_version:97 |
 | `stage_io.py` | - |
 | `stages.py` | stage_diarization:136, stage_scene:170, stage_features:270, stage_asr:323, stage_alignment:363, stage_background_mask:493, run_pass:589, stage_background_sources:689 |
 | `statistics.py` | confidence:51, variability:81, entropy_uncertainty:112, epistemic_uncertainty:132 |
 | `summary.py` | build_run_summary:53, render_run_summary:93 |
-| `support.py` | presence_probability:95, bucket_corroboration:120 C-35, evidence_weight_from_corroboration:151, signal_support:179 C-35, evidence_signal_names:238 C-35, informative_evidence:301 |
+| `support.py` | presence_probability:95, bucket_corroboration:120 C-35, evidence_weight_from_corroboration:151, signal_support:179 C-35, evidence_signal_names:238 C-47, informative_evidence:301 |
 | `types.py` | - |
-| `votes.py` | buckets_for_axis:95, mask_from_pvoice:146, intensity_mask:151 C-37, scene_quality_coupling:185, apply_scene_coupling:261, link_pass:409 |
+| `votes.py` | buckets_for_axis:95, mask_from_pvoice:146, intensity_mask:151, scene_quality_coupling:185, apply_scene_coupling:261, link_pass:409 |
 
 ### `audio/workflows/explore_conversation.py` at M
 
@@ -255,9 +255,9 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | Module | Public functions (line, group) |
 |---|---|
 | `__init__.py` | - |
-| `background_model.py` | background_model_parameters:34, runs_of:43, bridge:50, floor_db:61, shutoff_runs:84, band_frames:136, active_mask:168, floor_of:199, impulses_of:283 C-9, regions_of:374, hum_of:429 C-9, background_reading_of:540, measure_background:574 C-9, own_floor_of:638 C-9, session_floor_db:668 C-9, write_view_arrays:698, read_view_arrays:735 |
+| `background_model.py` | background_model_parameters:34, runs_of:43, bridge:50, floor_db:61, shutoff_runs:84, band_frames:136, active_mask:168, floor_of:199, impulses_of:283 C-9, regions_of:374, hum_of:429 C-9, background_reading_of:540, measure_background:574, own_floor_of:638 C-9, session_floor_db:668 C-48, write_view_arrays:698, read_view_arrays:735 |
 | `background_speech.py` | background_speech_parameters:98, residual_floor_db:225, residual_harmonicity:261, measure_background_speech:310, background_speech_of:365 |
-| `breath_pattern.py` | modulation_parameters:131, breath_pattern_parameters:156, train_parameters:303, review_parameters:343, in_review_band:435, veto_parameters:510, breath_in_review:638, measure_breath_pattern:673, measure_modulation:799, voice_segments:877, find_bursts:934 C-26, placed_word:1099, speech_runs:1116, breath_train:1140, measure_breath_train:1232, train_extent:1288, breath_extent_fallback:1310, task_extent_bounds:1364, speech_words:1393, breath_veto_of:1417, breath_evidence:1472, breath_stops:1545, breath_pattern_of:1568 |
+| `breath_pattern.py` | modulation_parameters:131, breath_pattern_parameters:156, train_parameters:303, review_parameters:343, in_review_band:435, veto_parameters:510, breath_in_review:638, measure_breath_pattern:673, measure_modulation:799, voice_segments:877, find_bursts:934, placed_word:1099, speech_runs:1116, breath_train:1140, measure_breath_train:1232, train_extent:1288, breath_extent_fallback:1310, task_extent_bounds:1364, speech_words:1393, breath_veto_of:1417, breath_evidence:1472, breath_stops:1545, breath_pattern_of:1568 |
 | `classifier_ontology.py` | resolved_profile_path:96, load_classifier_ontology:112 C-18, hear_labels:134, corroboration_sets:146 C-18, canonical_names:159, hear_labels_in_group:181, audioset_labels_for_group:195, unemittable_by_yamnet:209, audioset_labels_under_roots:283, hear_labels_under_roots:304, airway_audioset_labels:327, airway_hear_labels:342 |
 | `cohort_fold.py` | other_speaker_block:112, pool_block:124, non_target_voice_block:143, self_talk:155, hot_or_clipped:199, condition_shift:216, shared_nonmatch:249, participant_matched:283, check_blocks:300, nonmatch_spans:312, non_task_speech_spans:328, cohort_grounds:343, cohort_annotations:382, cohort_evidence:436 |
 | `cohort_stage.py` | cohort_parameters:134, diarization_measurement:290, speech_regions:312, target_rule:342, lexical_task:367, speech_outside_task:379, task_text_words:412, target_words:432, non_task_words:453, spells_task_syllables:472, facts_of:502, keyed_members:566, activity_of:608, envelope_snr_db:641, condition_readings:661, exclusive_pieces:694, target_spans:712, non_task_spans:726, enrollment_spans:763, lexical_runs_of:794, cut_samples:816, ecapa_embedder:832, plain_loader:877, enrollment_candidates:1002, pool_enrollment:1073, enroll_session:1153 C-10, enroll_participant:1266 C-10, consistency_check:1338, pooled_samples:1388, pool_record:1404, pool_cosine_min:1430, compare_speaker:1447, recording_condition:1536, condition_summary:1552, condition_blocks:1571, cluster_voices:1604, non_target_voices:1631, participant_nonmatch:1680, family_quantiles:1715, build_quantile_artefact:1742, write_quantile_artefact:1772, read_quantile_artefact:1788, duration_outlier:1807, run_checks:1865, cohort_key:1901, cohort_attributes:1936, write_cohort_reading:1981, write_enrollment_entity:2018, unavailable_attributes:2060, write_cohort_unavailable:2082, stale_reading_facts:2103, enrollment_config:2167, consistency_bound:2189, read_participant:2199, with_cross_recording:2301 |
@@ -266,7 +266,7 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `corpus_report.py` | duration_bucket:38, reason_ground:114, decisions:142, aggregate:172, render_markdown:343 |
 | `cough_pattern.py` | cough_parameters:134, cough_extent_parameters:148, cough_review_parameters:158, band_levels_db:246, cough_extent:366, measure_cough_pattern:397, in_cough_review_band:443, speech_word_spans:456, cough_pattern_of:476 |
 | `dataset_profile.py` | canonical_json:163, content_digest:213, recorded_digest_matches:358, profile_directory:372, load_profile:396, unlisted_files:473, load_fitted:505, activate_profile:533, deactivate_profile:554, active_profile:560, data_path:565, newest_member:593, check_run_data:624, set_run_data:654, run_data:670, merge_values:675, open_mappings:752, data_values:770, profile_cache:826, is_template:866, stage_dataset_paths:886, profile_values:905, needed:921, required_profile_values:939, unfitted_values:959, lookup_value:984, missing_dataset_values:1001, require_dataset_values:1165 |
-| `ddk_task.py` | ddk_parameters:55, nucleus_score:135, syllable_runs:156 C-26, onset_intervals:201, cycle_period_s:213, cycles_of:239, identity_of:276, dispersion:337, trend:356, decide_ddk:436, ddk_reading_of:487, ddk_extent_check:601 |
+| `ddk_task.py` | ddk_parameters:55, nucleus_score:135, syllable_runs:156, onset_intervals:201, cycle_period_s:213, cycles_of:239, identity_of:276, dispersion:337, trend:356, decide_ddk:436, ddk_reading_of:487, ddk_extent_check:601 |
 | `decision.py` | reason_vocabulary:40, reviewed_releases:49, release_audible_share_min:59, second_opinion_withholds:68, reason_of:77, reasons_of:99, item:186, row_problems:226, decisive_items:262, records:274, from_records:286 |
 | `decision_tables.py` | evidence_vocabulary:64, item_group:74, decision_rows:163, decisions_schema:254, evidence_schema:292, tables:322, write_tables:346, flat_for_tsv:374 |
 | `discard_replaced_task.py` | parameters:42, enabled:51, rule_family:109, background_drowns:129, replaced_task:158 |
@@ -326,7 +326,7 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `live_evidence.py` | required_sources:59, recording_stem:73, declared_task_of:93, read_live_features:121, evaluate_live_routes:169, route_attributes:196 |
 | `measure_stats.py` | readings:80, collect:112, render_markdown:127 |
 | `nodes/__init__.py` | - |
-| `nodes/admit.py` | admit:45 C-4 |
+| `nodes/admit.py` | admit:45 |
 | `nodes/airway.py` | label_sets_by_classifier:166, candidate_spans:208, classifier_windows:225, evidence_ids:237, stream_entity:256, sampling_rate_of:270, silence_windows:285, inside_certified_silence:301, overlaps_transcript:322, hear_score_windows:337, content_band_hz:364, rounded:378, airway_events:399, decided_label_sets:442, event_proposals:468, event_measurements:510, lexical_intrusions:558, declared_route:587, route_findings:607, events_found:633, instrument_absent:653, coverage_denominator:670, absence_note:685, absent_instruments:698, align_airway:995, with_task_extent:1036, detect_airway:1068, airway:1131 |
 | `nodes/airway_task.py` | required_event:37, breath_attributes:54, cough_attributes:81, settle_task_extent:103, measure_airway_task:156 |
 | `nodes/background.py` | write_own_floor:85, session_attributes:105, declared_family:152, speech_residual_attributes:186, write_speech_residual:225, write_session_floor:245, write_background:281 |
@@ -335,9 +335,9 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `nodes/ddk.py` | read_voicing:182, read_ddk:201, ddk_carrier:257, read_posteriorgram:286, phoneme_classes:333, class_masses:350, position_masses:373, syllables_per_cycle:404, contradicted_words:422, instrument_authority:436, reading_findings:492, task_extent_span:557, ddk_reading:584, ddk_speech_runs:622, align_ddk:636, syllable_detail:746 |
 | `nodes/figure.py` | pages:260, taxonomy_summary_lines:713, cover_margins:890, wrap_measured:911, cover_body_capacity:962, paginate_body:977, monospace_columns:1005, cover_body_rect:1021, unreadable_gate_lines:1036, summary_panel_lines:1053, consensus_alignment_lines:1729, cover_lines:1792, summary_pages:1926, preprocess_figure:2163, branch_lanes:2361, rows_on_window:2518, rows_on_page:2534, lane_note:2547, initial_rows:2573, lane_roles:2592, initial_row_note:2604, span_axis_rows:2622, parent_anchor:2643, branch_report_lines:2824 |
 | `nodes/gates.py` | conformance_gate_names:257, load_gate_bounds:383, apply_gates:542, apply_flag_gates:595 |
-| `nodes/preprocess.py` | clip_amplitudes:446 C-4, reject_contradicted_clips:524, write_withdrawn_clips:575, write_clip_amplitudes:621, write_clip_spans:678, ppg_model_agent:732, ppg_input:744, write_ppg_posteriorgram:765, ppg_posteriorgram:823, stimulus_input:853, write_stimulus_alignment:893, stimulus_alignment:988, diarization_model:1026, diarization_parameters:1049, diarization_streams:1070, diarization_measurement:1088, diarization_input:1100, diarized_segments:1139, speaker_activity:1178, write_diarization:1231, diarization:1299, praat_features:1359, sharp_stream:1412, phonation_tracks:1433, extend_clip_amplitudes:1517, preprocess:1587 |
+| `nodes/preprocess.py` | clip_amplitudes:446, reject_contradicted_clips:524, write_withdrawn_clips:575, write_clip_amplitudes:621, write_clip_spans:678, ppg_model_agent:732, ppg_input:744, write_ppg_posteriorgram:765, ppg_posteriorgram:823, stimulus_input:853, write_stimulus_alignment:893, stimulus_alignment:988, diarization_model:1026, diarization_parameters:1049, diarization_streams:1070, diarization_measurement:1088, diarization_input:1100, diarized_segments:1139, speaker_activity:1178, write_diarization:1231, diarization:1299, praat_features:1359, sharp_stream:1412, phonation_tracks:1433, extend_clip_amplitudes:1517, preprocess:1587 |
 | `nodes/quality.py` | preceded_by:139, clip_spans:174, task_spans_of:221, task_events_of:234, spoken_task_words:259, measure_join:282, speech_quality_record:343, write_join:371, quality:388 |
-| `nodes/redact.py` | padding_ms:161, name_approvals:191, word_keys:557, finding_keys:571, task_content:620, mask_coverage:813, fold_mask_plan:850, shipped_texts:882, redact:899 C-12, same_extents:1291, name_families:1305, category_family:1315, time_by_kind:1361, quote_tokens:1908, placeable_tokens:1925, place_quote:1939, task_text_keys:2135, task_texts:2152, task_text_positions:2172, mask_plan:2345, released_masks:3151, released_audio:3258, settle_release:3293, planned_extents:3350, residue_words:3373, transcript_texts:3397 |
+| `nodes/redact.py` | padding_ms:161, name_approvals:191, word_keys:557, finding_keys:571, task_content:620, mask_coverage:813, fold_mask_plan:850, shipped_texts:882, redact:899, same_extents:1291, name_families:1305, category_family:1315, time_by_kind:1361, quote_tokens:1908, placeable_tokens:1925, place_quote:1939, task_text_keys:2135, task_texts:2152, task_text_positions:2172, mask_plan:2345, released_masks:3151, released_audio:3258, settle_release:3293, planned_extents:3350, residue_words:3373, transcript_texts:3397 |
 | `nodes/report.py` | report:2005 |
 | `nodes/review.py` | review_engine:275, configured_engine:287, task_context:299, consensus_transcript:352, bypass_reason:411, review_context:437, detector_state:456, review_cache_key:731, reading_key:773, reading_from_cache:793, migrated_fingerprint:832, read_under_this_policy:853, annotation_read_under_this_policy:879, cache_reading:904, restamp_reading:946, reading_runtime:982, backfill_from_store:1024, review:1133, refine_plan:1391, apply_proposal:1451, planned_extents_ids:1538 |
 | `nodes/routing.py` | routing:176 |
@@ -370,9 +370,9 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `routing_analysis/ruleset.py` | max_token_repeat:230, load_ruleset:269, evaluate_emptiness:337, gate_value:354, gate_outcome_of:372, unavailable_reason:395, evaluate_gate:413, critical_blocks:426, unreadable_branches:444, evaluate_routes:463, tally_families:527, score_branches:600, gate_recall:674, branch_recall_curves:727, branches_on:758 |
 | `routing_analysis/tables.py` | write_table:27, read_header:43, write_rows:60, flatten:75 |
 | `run.py` | entity_subdir:169, prepare_run_layout:190, drive_decisions:327, corpus_path_of:524, run_triage:548 |
-| `session_background.py` | session_background_parameters:52, kind_of:61, speech_mask:85, speech_residual_of:106, session_background_of:197 C-9, background_floor_for:268 |
+| `session_background.py` | session_background_parameters:52, kind_of:61, speech_mask:85, speech_residual_of:106, session_background_of:197 C-48, background_floor_for:268 |
 | `speaker_share.py` | merge_intervals:16 C-16, subtract_intervals:34 C-16, speakers_within:63 |
-| `speaker_vectors.py` | load_min_extent_s:83, tell_shared_stems_apart:168, read_task_extents:183, table_recordings:255, shard_of:297, gather:333, row_for:394, schema:552, to_table:574, embed_subject:592 C-10, scan:735 |
+| `speaker_vectors.py` | load_min_extent_s:83, tell_shared_stems_apart:168, read_task_extents:183, table_recordings:255, shard_of:297, gather:333, row_for:394, schema:552, to_table:574, embed_subject:592, scan:735 |
 | `stimulus.py` | near_match:313, split_prompts:332, align_stimulus:411 |
 | `task_audio.py` | task_extent:138, sample_bounds:181, cut:202 C-21, masks_in_cut:217, verify_masks:248, cut_key:272, cut_task_audio:336 |
 | `task_catalogue.py` | expectation_of:214, read_task_list:240, task_list:306, branch_rows:320, kinds_of_entry:332, kinds_of:359, tasks_of_kind:373, is_kind:414, voice_reading_text:432, task_carrier:445, item_category_rule:458, has_trait:472, has_own_words:491, generates_items:504, task_lexicon_file:517, unused_voice_rows:531, resolve_task:604, task_attributes:637, recorded_task:649, task_from_attributes:664 |
@@ -381,11 +381,11 @@ of its module's task unless `consolidation.md` lists it as distinct or as a comp
 | `task_extent.py` | task_extent_parameters:39, enabled:48, overlaps:61, median_interval_s:74, grow:130, reachable_outside:184, extent_check:231, modulation_events:261, trim_train:335, margined_extent:379, word_span:415, agreed_speech_runs:431, diarized_turns:457 |
 | `task_lexicon.py` | packaged_phrases:52, category_phrases:81, rule_member:107, category_members:127, recording_category:193, declared_names_lexicon:207, task_lexicon:224 |
 | `task_speech.py` | task_speech_parameters:56, voice_task_text:65, lexical_voice_family:77, non_lexical_family:89, item_set_family:104, narrative_family:116, speech_before:132, reads_task_speech:155, words_min_for:167, timed:271, task_text_ids:284, utterances:332, is_phrase:363, item_utterances:377, task_speech_of:410, after_last_event:489, category_member_ids:505, write_task_speech:524 |
-| `task_squim.py` | task_squim_parameters:74, task_windows:121 C-14, summarise:149, branch_of_family:170, declared_family:183, weights_path:201, verify_weights:215, squim_scorer:238, extent_bounds:285, measure_key:305, measure_task_squim:336 C-25 |
+| `task_squim.py` | task_squim_parameters:74, task_windows:121 C-14, summarise:149, branch_of_family:170, declared_family:183, weights_path:201, verify_weights:215, squim_scorer:238, extent_bounds:285, measure_key:305, measure_task_squim:336 |
 | `triage_table.py` | column_dictionary:71, columns:80, sidecar:109, write_sidecar:129, branch_of:139, compact:164, evidence_text:195, field_text:215, recording_key:235, acquisition_by_recording:252, acquisition:274, store_readings:350, manifest_sources:399, run_tree_facts:434, rows:480, vector_readings:522, row:539, coverage_problems:628, write_tsv:668 |
 | `viewer/__init__.py` | - |
 | `viewer/build.py` | build:66, write:89 |
 | `vocabulary.py` | breath_present:536, breath_conforms:549, breath_shortfall:566, breath_review_reading:591, cough_present:610, cough_conforms:622, cough_shortfall:638, cough_review_reading:653, ddk_present:669, ddk_shortfall:681, ddk_review_reading:698, release_ground_meanings:1187, is_operational:1198, ground_key:1213, release_value:1238, release_ground_key:1250, second_opinion_disagreements:1673, reviewer_quotes_unplaced:1773, second_opinion_phrases_predominant:1786, second_opinion_not_free:1800, opinion_reads_other_voice:1818, second_voice_signals:1839, probability_yes:1870, speaker_of:1884, reviewer_named_no_words:1902, deciding_reading:1939, reviewer_may_unmask:1971, final_release:2052, release_empty:2095, declared_task_performed:2257, declared_task_absent:2280, no_required_event:2318, ddk_absent_ground:2350, discard_contested:2364, nothing_captured:2396, task_event_heard:2409, join_unread:2429, speaker_explanations:3045, cohort_extent_fraction:3260, replaced_task_inputs:3279, fold_file_verdict:3318, standing_task_extents:4075 |
-| `voice_phonation.py` | voice_phonation_parameters:45, frames_of:71, pitch_of:97 C-5, octave_checked:135, hum_of:223 C-9, speech_words:279, speech_mask:290, extent_of:298, run_f0_hz:381, continues:402, voiced_onset:519, holds_and_breaks:561, glide_of:620, measure_phonation:765 C-5, voice_task_extent:1035, phonation_reading_of:1092 |
+| `voice_phonation.py` | voice_phonation_parameters:45, frames_of:71, pitch_of:97 C-5, octave_checked:135, hum_of:223, speech_words:279, speech_mask:290, extent_of:298, run_f0_hz:381, continues:402, voiced_onset:519, holds_and_breaks:561, glide_of:620, measure_phonation:765, voice_task_extent:1035, phonation_reading_of:1092 |
 | `word_arbitration.py` | activity_spans:51, held_voicing:69, phonation_holds:95, with_mask_gaps:137, arbitrate:201 C-8, arbitrate_words:258 |
 | `workflow.py` | check_stages:64, listed_stages:91, off_notes:104, running_stages:128, require_stage:141 |

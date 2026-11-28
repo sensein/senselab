@@ -137,10 +137,10 @@ and its reason names the rest:
 - **drop**: superseded by the 2.x runtime (store, keys, loaders, provenance, kernel result types);
 - **decision layer**: superseded by the flywheel; stays on 1.x.
 
-The row groups the port tasks take: Task 21 the audio_analysis L1 `task` rows (C-11, C-27..C-31, C-37 and the
-four vote tasks), Task 22a the L2 rows (C-33, C-35, C-36, `aggregate.py`, `influence.py`, `reliability.py`,
+The row groups the port tasks take: Task 21 the audio_analysis L1 `task` rows (C-27..C-31, C-37 and the four
+vote tasks), Task 22a the L2 rows (C-33, C-35, C-36, C-47, `aggregate.py`, `influence.py`, `reliability.py`,
 `global_summary.py`, `floors.py`), Task 22b the `pipeline` rows of audio_analysis and C-32, Task 23 the `adaptive/`
-`task` and `pipeline` rows (C-34 and its members of C-15, C-16, C-21, C-26, C-30, C-31, C-35); Tasks 25a-27d the
+`task` and `pipeline` rows (C-34 and its members of C-15, C-21, C-26, C-31, C-47); Tasks 25a-27d the
 triage `task` rows named in their `Implements` lines, with the groups below.
 
 ### Triage modules at `T` (`90ddfe50`)
@@ -151,9 +151,9 @@ are wrappers of the `drivers/` modules, classed with them.
 | Module | Class | Groups | Reason |
 |---|---|---|---|
 | `__init__.py` | pipeline | - | package entry of the graph |
-| `background_model.py` | task | C-9 | recording floor, hum and impulses |
+| `background_model.py` | task | C-9, C-48 | recording floor, hum and impulses |
 | `background_speech.py` | task | - | another voice in the enhancement residual: `audio.classify(yamnet)` then `labels.membership` (Task 27c) |
-| `breath_pattern.py` | task | C-26 | breath bursts; the pattern and train are compositions (Task 25b) |
+| `breath_pattern.py` | task | - | breath bursts are `audio.breath_bursts` (Task 25b); the pattern and train are compositions |
 | `classifier_ontology.py` | task | C-18 | HeAR to AudioSet label maps |
 | `cohort_fold.py` | decision layer | - | what VERDICT reads off COHORT |
 | `cohort_stage.py` | task | C-10 | speaker enrollment and corpus quantiles are measurements; its VERDICT readings are decision layer |
@@ -162,7 +162,7 @@ are wrappers of the `drivers/` modules, classed with them.
 | `corpus_report.py` | decision layer | - | counts a corpus's decisions |
 | `cough_pattern.py` | task | - | cough onsets over the narrowband spectrogram; a composition (Task 25b) |
 | `dataset_profile.py` | drop | - | the triage profile loader, superseded by `DatasetProfile` (Task 8) |
-| `ddk_task.py` | task | C-26 | syllable runs are measurements (C-26), cycles are `audio.event_rhythm` (Task 27b); the decision is decision layer |
+| `ddk_task.py` | task | - | syllable runs are a composition over C-26 and C-16, cycles are `audio.event_rhythm` (Task 27b); the decision is decision layer |
 | `decision.py` | decision layer | - | the reason vocabulary |
 | `decision_tables.py` | decision layer | - | decision and evidence tables |
 | `discard_replaced_task.py` | decision layer | - | discard rules |
@@ -222,7 +222,7 @@ are wrappers of the `drivers/` modules, classed with them.
 | `live_evidence.py` | decision layer | - | routing evidence |
 | `measure_stats.py` | pipeline | - | measurement distributions over a corpus |
 | `nodes/__init__.py` | pipeline | - | node package |
-| `nodes/admit.py` | task | C-4 | admit checks are `signal.qc` profiles (Task 25a) |
+| `nodes/admit.py` | task | - | admit measures are `signal.qc` profiles (Task 25a); the admit verdict is decision layer |
 | `nodes/airway.py` | task | - | breath and cough measurement (Task 25b); the branch judgement is decision layer |
 | `nodes/airway_task.py` | task | - | breath train and cough onsets (Task 25b) |
 | `nodes/background.py` | task | - | own floor, session floor, background (Task 25a, C-9) |
@@ -231,9 +231,9 @@ are wrappers of the `drivers/` modules, classed with them.
 | `nodes/ddk.py` | task | - | syllable-train measures (Task 27b) |
 | `nodes/figure.py` | plot | - | draws a run's store |
 | `nodes/gates.py` | decision layer | - | gates and bounds |
-| `nodes/preprocess.py` | task | C-4 | the conditioning pass: each whole-file model is its 2.x task; `clip_amplitudes` is C-4; the writers are dropped |
+| `nodes/preprocess.py` | task | - | the conditioning pass: each whole-file model is its 2.x task; `clip_amplitudes` is C-4; the writers are dropped |
 | `nodes/quality.py` | task | - | the join is `audio.quality_join` (Task 27d); its verdict is decision layer |
-| `nodes/redact.py` | task | C-12 | masking is C-12; finding padding is C-16 |
+| `nodes/redact.py` | task | - | a pipeline node over C-16 padding, C-12 masking and verification (Task 29a) |
 | `nodes/report.py` | plot | - | renders a run's store |
 | `nodes/review.py` | task | - | an LLM reader over releasable transcripts (Task 29c) |
 | `nodes/routing.py` | decision layer | - | branch choice |
@@ -266,9 +266,9 @@ are wrappers of the `drivers/` modules, classed with them.
 | `routing_analysis/ruleset.py` | decision layer | - | the taxonomy ruleset |
 | `routing_analysis/tables.py` | decision layer | - | routing tables |
 | `run.py` | pipeline | - | drives one recording through the graph (Task 28) |
-| `session_background.py` | task | C-9 | session background off the speech residual |
+| `session_background.py` | task | C-48 | session background over per-recording floors (C-48) |
 | `speaker_share.py` | task | C-16 | `audio.speaker_share` (Task 27a); its interval algebra is C-16 |
-| `speaker_vectors.py` | task | C-10 | per-subject vector pooling is C-10 |
+| `speaker_vectors.py` | task | - | per-subject vectors: C-1 then C-10 `over=` participant, with store I/O (Task 20c) |
 | `stimulus.py` | task | - | `audio.stimulus_alignment` (Task 26b) |
 | `task_audio.py` | task | C-21 | `signal.crop` over the extent (C-21, Task 26b) |
 | `task_catalogue.py` | drop | - | the task list, superseded by the profile's task protocol (Task 8) |
@@ -277,12 +277,12 @@ are wrappers of the `drivers/` modules, classed with them.
 | `task_extent.py` | task | - | `audio.task_extent` (Task 26a) |
 | `task_lexicon.py` | task | - | `text.task_lexicon` (Task 26b) |
 | `task_speech.py` | task | - | `audio.task_speech` (Task 26b) |
-| `task_squim.py` | task | C-14, C-25 | SQUIM over the extent |
+| `task_squim.py` | task | C-14 | SQUIM over the extent: C-14 then C-25 (Task 27d); its branch gating is decision layer |
 | `triage_table.py` | decision layer | - | `triage.tsv` |
 | `viewer/__init__.py` | plot | - | vectors viewer |
 | `viewer/build.py` | plot | - | vectors viewer |
 | `vocabulary.py` | decision layer | - | the shared vocabulary and file-level fold |
-| `voice_phonation.py` | task | C-5, C-9 | phonation attempt over C-5; hum is C-9 |
+| `voice_phonation.py` | task | C-5 | phonation attempt: a composition over C-5, C-24 and `signal.activity` (Task 27a); its f0-excluding hum is its own task |
 | `word_arbitration.py` | task | C-8 | word timing arbitration |
 | `workflow.py` | drop | - | stage selection, superseded by the pipeline builder |
 
@@ -294,13 +294,13 @@ are wrappers of the `drivers/` modules, classed with them.
 | `acoustic.py` | task | C-11, C-27 | loudness track and energy speech confidence; `level_above_floor_track` is a composition (C-2 then C-9) |
 | `adaptive/__init__.py` | pipeline | - | package entry of the loop |
 | `adaptive/audio_io.py` | drop | C-21 | file reads superseded by the runtime's fetch; `crop` is C-21 |
-| `adaptive/backends.py` | task | C-1, C-11, C-16, C-23 | gateways to model tasks; `transcribe_crop` is a composition (C-21, C-7, `signal.place`) |
+| `adaptive/backends.py` | task | C-1, C-11, C-23 | gateways to model tasks; `transcribe_crop` is a composition (C-21, C-7, `signal.place`) |
 | `adaptive/belief.py` | drop | - | the loop's vote store, superseded by the result store and the loop carry |
-| `adaptive/convergence.py` | task | C-34 | convergence marks; round summaries are loop outputs (Task 23) |
-| `adaptive/corroboration.py` | task | C-35 | independent presence evidence |
+| `adaptive/convergence.py` | task | - | convergence marks; round summaries are loop outputs (Task 23) |
+| `adaptive/corroboration.py` | task | C-35, C-47 | independent presence evidence |
 | `adaptive/evaluate.py` | plot | - | scores against a Label Studio export |
 | `adaptive/fusion.py` | task | C-8 | word-slot voting; `build_final_outputs` and the writers are dropped |
-| `adaptive/identity_repair.py` | task | C-26, C-30, C-31 | change points and re-clustering |
+| `adaptive/identity_repair.py` | task | C-26, C-31 | change points and re-clustering |
 | `adaptive/interventions.py` | task | - | `audio.uncertainty.interventions` (Task 23); the outcome loaders are dropped |
 | `adaptive/loop.py` | pipeline | - | `pipelines/adaptive.py`, a `p.loop` (Task 23) |
 | `adaptive/ls_final.py` | plot | - | Label Studio final tracks |
@@ -325,8 +325,8 @@ are wrappers of the `drivers/` modules, classed with them.
 | `embeddings.py` | task | C-30 | window speaker clustering; `calibrate_cosine_uncertainty` is its own task |
 | `estimates.py` | drop | - | the round-estimate artifact shape, superseded by the store |
 | `floors.py` | task | - | the fold's weight floor: a `data/` value of C-33, not a background level |
-| `foreground.py` | task | C-24 | foreground suppression is `audio.enhance`'s residual |
-| `fuse.py` | task | C-33, C-37 | the fold and the mask re-derivation |
+| `foreground.py` | task | - | foreground suppression: a composition over `audio.enhance` with an input fallback (Task 22b) |
+| `fuse.py` | task | C-33 | the fold and the mask re-derivation |
 | `global_summary.py` | task | - | run-level scalar over the fold (Task 22a) |
 | `grid.py` | task | - | the grid library function of Task 21 (not a task) |
 | `harmonize.py` | task | C-29 | speaker label harmonisation; `harmonize_transcripts` is an asr-axis measure (Task 21) |
@@ -344,7 +344,7 @@ are wrappers of the `drivers/` modules, classed with them.
 | `level.py` | task | C-4, C-27 | loudness measures and gains; `clipped_fraction` is C-4 |
 | `mask_harvest.py` | task | - | background-mask vote harvest (Task 21) |
 | `measurements.py` | drop | - | native-shape storage, superseded by the store |
-| `noise_floor.py` | task | C-9 | band floors, stationary sources, cross-recording baseline |
+| `noise_floor.py` | task | C-9, C-48 | band floors (C-9), cross-recording baseline (C-48); stationary-source detection and the recorder floor are their own tasks over C-9 (Task 20b) |
 | `occupancy.py` | task | C-28 | speaker occupancy and count posterior |
 | `perturbations.py` | pipeline | - | the perturbation set is the pass nested twice (Task 22b) |
 | `pii.py` | pipeline | - | a composition over `text.pii_spans` across recognizers (Tasks 22b, 29c) |
@@ -360,17 +360,17 @@ are wrappers of the `drivers/` modules, classed with them.
 | `sound_sources.py` | task | C-18 | AudioSet category map and label mass |
 | `sources.py` | task | C-3 | background source screening (Task 20b inputs); `spectral_flatness` is C-3 |
 | `speaker.py` | task | C-32 | speaker-axis vote and per-speaker tracks |
-| `speaker_identity.py` | task | C-28, C-32 | speaker count posterior and per-speaker presence |
-| `speech_presence.py` | task | C-11 | speech-presence evidence |
+| `speaker_identity.py` | task | C-28, C-32 | speaker count posterior and per-speaker presence; `build_speaker_identity` is a composition (Task 21) |
+| `speech_presence.py` | task | - | speech-presence evidence: the `audio.uncertainty.speech_presence` vote (Task 21) |
 | `speech_presence_link.py` | task | C-30 | presence linking (Task 21) and window clusters |
 | `stage_context.py` | drop | - | per-pass run environment, superseded by the runtime |
 | `stage_io.py` | drop | - | capability-passing I/O, superseded by the runtime |
 | `stages.py` | pipeline | - | per-task stages of one pass (Task 22b) |
 | `statistics.py` | task | - | confidence, variability and entropy estimators: library functions of Tasks 21, 22a |
 | `summary.py` | plot | - | run summary page |
-| `support.py` | task | C-35 | cross-signal corroboration |
+| `support.py` | task | C-35, C-47 | cross-signal corroboration |
 | `types.py` | drop | - | workflow dataclasses, superseded by kernel result types |
-| `votes.py` | task | C-37 | linking and scene coupling (Task 21) |
+| `votes.py` | task | - | linking and scene coupling (Task 21) |
 
 ## Retired provenance formats
 

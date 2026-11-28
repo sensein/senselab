@@ -331,7 +331,9 @@ declarations.py`, `audio/tasks/speaker_embeddings/` → `audio/tasks/embeddings/
   defaults kept) and per-backend capability declarations (`BackendSpec.supports: Mapping[str, tuple[object, ...]]`;
   speechbrain supports `layers=("output",)`; a plan with an unsupported value is refused naming the backend). The same
   commit bumps `signal.resample` to version 2 with its output declared `like="series"` (Task 3's type-preserving
-  ports), so every re-key of a shipped task lands once. Tests:
+  ports), so every re-key of a shipped task lands once. It also renames the metrics `wer`, `der`, `eer`,
+  `span_f1` and `resample_error` to `metrics.wer`, `metrics.der`, `metrics.eer`, `metrics.span_f1` and
+  `metrics.resample_error` (controller ruling, 2026-11-28). Tests:
   `test_bare_task_names_refused_naming_replacement`, `test_member_speaker_embeddings_parity` (Phase 3's recorded
   outputs at its parity configuration), `test_unsupported_layers_refused_at_plan`.
 - [ ] **Step 6: Failing test, then implement:** `consolidation_inventory_test.py`:
@@ -1047,7 +1049,7 @@ choice.
 
 - [ ] **Step 1–3:** contract tests; `test_praat_known_tone_f0`, `test_egemaps_columns_stable`,
   `test_feature_not_offered_by_backend_refused`; `test_member_<name>_parity` per C-5 member (at the Task 1 mark; the
-  triage `voice_phonation` member at `T`) on the LibriSpeech fixture (ORCD); `test_batch_invariant_praat`,
+  triage `voice_phonation_pitch` member at `T`; `measure_phonation` is Task 27a's composition) on the LibriSpeech fixture (ORCD); `test_batch_invariant_praat`,
   `test_batch_invariant_opensmile`; `test_defaults_declared_per_member`; review, commit, CI green; C-5 closed.
 
 ### Task 14: C-1 completed: SSL embeddings as a backend of `audio.embeddings`
@@ -1123,7 +1125,9 @@ moved), in the speechbrain env group.
 
 **Interfaces:** `audio.enhance` (`Audio` → outputs `enhanced: Audio` and `residual: Audio`, both the input's rate and
 length; the residual is input minus enhanced); backend `sepformer`. Both ports exist from version 1, so the triage
-residual readers (Tasks 27a, 27c) add no version.
+residual readers (Tasks 27a, 27c) add no version. Task 17 also ports Brouhaha as `audio.scene_quality` (`Audio` →
+`Intervals` of per-frame VAD, SNR and C50; backend `brouhaha`, isolated), a 1.x audio_analysis default model
+(controller ruling, 2026-11-28).
 
 - [ ] **Step 1–3:** contract tests (length and rate preserved; `test_residual_plus_enhanced_is_input`); ORCD parity against 1.x on the fixture;
   `test_batch_invariant_sepformer`; review, commit, CI green, ledger rows.
@@ -1162,7 +1166,7 @@ None`.
 ### Task 19b: Merge C-11: voice activity as pipelines
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** merge C-11: the 1.x
-`detect_human_voice_activity_in_audios`, audio_analysis's speech-presence evidence and the energy detector become
+`detect_human_voice_activity_in_audios`, audio_analysis's energy confidence track and the energy detector become
 compositions, not a task. **Depends on:** Tasks 5, 12a.
 
 **Files:** `pipelines/voice_activity.py`: `build(config) -> Pipeline`, branching in Python on the run config's
@@ -1194,8 +1198,9 @@ confidence); Params `grouping: Literal["sequence", "time"]`, `similarity: Litera
 12a.
 
 **Interfaces:** `audio.background_floor` (`Audio` + optional speech `Intervals` → `Intervals` with floor level, hum
-frequency and power, impulse events); Params `scope: Literal["recording", "residual", "session"]` (session runs with
-`over=` the session key), `exclude: Literal["none", "speech"]`; bounds in `data/` with derivations.
+frequency and power, impulse events); Params `scope: Literal["recording", "residual"]`, `exclude: Literal["none", "speech"]`; bounds in `data/` with
+derivations. The session scope is `audio.session_floor` (`list[Intervals]` of per-recording floors → `Intervals`,
+run `over=` the session key; C-48), since a replacement never calls another task.
 
 - [ ] **Step 1–3:** `test_member_<name>_parity` per member (1.x `global_floor_dbfs`; audio_analysis `noise_floor`,
   `floors`; triage `background_model`, `session_background` at `T`);
@@ -1233,6 +1238,14 @@ the run config with derivations from `doc.md`.
 - `audio.uncertainty.background_mask(scene: list[Intervals], floor: Intervals, words: list[Transcript])`.
 
 Every `list[...]` port above is fed by `collect` edges, one per voter node, in run-config voter order.
+- `audio.loudness(audio: Audio) -> Intervals` (C-27), Params `measures`, `hop_s`;
+- `audio.uncertainty.speaker_count(turns: list[Intervals]) -> Intervals` (C-28), a count posterior per bucket;
+- `audio.speaker_harmonize(turns: list[Intervals], embeddings: list[Embedding] | None) -> Intervals` (C-29), Params
+  `method: Literal["overlap", "centroid", "cluster", "spans"]`, each model's labels mapped to common ids;
+- `audio.speaker_clusters(embeddings: list[Embedding]) -> Intervals` (C-30), window cluster ids;
+- `audio.speaker_change(embeddings: list[Embedding]) -> Intervals` (C-31), Params `lag_s`;
+- `audio.uncertainty.background_mask` above is C-37's replacement; `audio.uncertainty.speech_presence` takes the
+  audio_analysis speech-presence evidence (moved from C-11).
 
 - [ ] **Step 1–3:** `test_every_axis_on_one_grid`, `test_no_vote_where_no_evidence`,
   `test_votes_match_1x_on_fixture` (per axis, recorded 1.x outputs under thresholds); contract tests; review, commit,
@@ -1245,7 +1258,11 @@ Every `list[...]` port above is fed by `collect` edges, one per voter node, in r
 
 **Interfaces:** `audio.uncertainty.fold(votes: list[Intervals]` (`collect` from the vote nodes), stability: list[Intervals] | None, support:
 list[Intervals] | None) -> Intervals` per axis with `triage_score`; Params `aggregator: Literal["min", "mean", ...]`
-from the run config.
+from the run config (C-33). Also:
+- `audio.uncertainty.support(votes: list[Intervals], pool: Annotation) -> Intervals` (C-35), corroboration per bucket;
+- `audio.uncertainty.evidence_pool(votes: list[Intervals]) -> Annotation` (C-47), the independent presence voters;
+- `audio.uncertainty.scene_degradation(quality: Intervals) -> Intervals` (C-36), Params `measures`, anchors from the
+  calibration profile; `MIN_EVIDENCE_WEIGHT` moves to `data/` (R-330).
 
 - [ ] **Step 1–3:** `test_fold_aggregator_from_run_config`, `test_unmeasured_factor_carries_full_weight`,
   `test_fold_matches_1x_on_fixture`; contract tests; review, commit, CI green.
@@ -1258,7 +1275,8 @@ port of `scripts/analyze_audio.py`'s run. **Depends on:** Tasks 5, 14, 16, 17, 1
 **Files:** `pipelines/audio_analysis.py`: `pass_pipeline(config) -> Pipeline` (diarizers, ASRs, `audio.word_consensus`,
 embeddings, `audio.classify`, alignment, background floor, the four vote tasks) and `build(config) -> Pipeline` (the
 pass on raw audio, the same pass on `audio.enhance`'s output, then the fold over both). Built on the fake stack first,
-so backends arrive as configuration.
+so backends arrive as configuration. It adds `audio.speaker_presence(turns: Intervals, bindings: Intervals) ->
+Intervals` (C-32), presence per fused speaker on the grid.
 
 - [ ] **Step 1–3:** `test_pass_nested_twice_keys_equal_standalone`, fake-stack end-to-end run (logic); ORCD usecase on
   the public fixture against `scripts/analyze_audio.py` at the Task 1 mark: every axis row equal under thresholds;
@@ -1272,7 +1290,9 @@ when a use case needs it). **Depends on:** Tasks 6c, 22b.
 
 **Files:** `pipelines/adaptive.py`: `build(config) -> Pipeline` whose body reads the previous round's fold, picks
 interventions (`audio.uncertainty.interventions`, a task), runs them through routes, refolds and outputs `done: bool`
-from `audio.uncertainty.converged` (a task holding the policy's fixed-point rule); `max_rounds` from the run config.
+from `audio.uncertainty.converged` (a task holding the policy's fixed-point rule; C-34: `(previous: Intervals,
+current: Intervals) -> Annotation` with `converged` and `stopped`); `max_rounds` from the run config. Per-bucket
+status transitions belong to `audio.uncertainty.interventions`.
 
 - [ ] **Step 1–3:** `test_round_k_reads_round_k_minus_1_fold`, `test_loop_converges_on_fixture_policy`,
   `test_resume_mid_loop_replays_rounds`; ORCD usecase against `scripts/adaptive_loop.py` on the fixture (same rounds,
@@ -1312,8 +1332,10 @@ profile's `fitted` section (#628's split of method and numbers).
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `breath_pattern.py`,
 `cough_pattern.py`, `nodes/airway_task.py` (measurement part). **Depends on:** Task 25a.
 
-**Interfaces:** breath and cough onsets are `signal.detect_peaks` (`breath`, `cough_onset` profiles) over
-`signal.envelope` of `signal.filter` (band from the profile); the breath train is `signal.spans` over the onsets.
+**Interfaces:** cough onsets are `signal.detect_peaks` (`cough_onset` profile) over `signal.envelope` of
+`signal.filter` (band from the profile); breath bursts are `audio.breath_bursts` (`Audio` → `Intervals`: coherent
+broadband rises split by voicing, with flatness tests; not a peak profile, Task 1b adjudication); the breath train is
+`signal.spans` over the bursts.
 
 - [ ] **Step 1–3:** parity at `T` on the fixture profile; `test_unfitted_cough_rise_is_absent_on_synthetic`; review,
   commit, CI green, ledger rows.
@@ -1585,10 +1607,11 @@ the area touches it, reviewed against senselab's principles.
 
 ## Consolidation groups (initial, for Task 1b)
 
-Amended 2026-11-28 (Task 1b): superseded by [`consolidation.md`](../consolidation.md), 45 groups at file:line. Groups
-below that named several replacements are split so each has one (C-14..C-23); C-21, C-24..C-45 are new. Owners
-added: Task 11a C-21; 11c C-14 (and `flatness` in C-3's `measures`); 12a C-15, C-16; 12b C-26; 16 C-17, C-18;
-17 C-24; 18 C-22; 19 C-23; 20c C-19; 21 C-27..C-31, C-37; 22a C-33, C-35, C-36; 22b C-32; 23 C-34; 27d C-25.
+Amended 2026-11-28 (Task 1b): superseded by [`consolidation.md`](../consolidation.md), 48 groups at file:line, after the
+verifier adjudication. Groups below that named several replacements are split so each has one (C-14..C-23, C-48);
+C-21, C-24..C-47 are new. Owners added: Task 11a C-21; 11c C-14 (and `flatness` in C-3's `measures`); 12a C-15,
+C-16; 12b C-26; 16 C-17, C-18; 17 C-24, `audio.scene_quality`; 18 C-22; 19 C-23; 20b C-48; 20c C-19; 21
+C-27..C-31, C-37; 22a C-33, C-35, C-36, C-47; 22b C-32; 23 C-34; 27d C-25.
 A merge task's "C-n closed" means its own members are ported; members owned by Phase 5 keep the group open
 (`consolidation.md` § Plan amendments). The table below is kept as the planning record.
 
