@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -189,15 +190,45 @@ def test_a_context_refuses_what_holds_an_environment_absence(classes: object, re
     assert portable.refuses({**HERE.model_dump(mode="json"), portable.JOB: "x"}) is True
 
 
+def _doc() -> Any:  # noqa: ANN401 - a JobDoc
+    """A real `JobDoc` whose only live parts are its key, run, section and execute context."""
+    from senselab_core.runtime.execution import portable
+
+    class Doc(portable.JobDoc):
+        def section(self) -> dict[str, Any]:
+            return {}
+
+        def execute_context(self) -> ExecutionContext:
+            return HERE
+
+    profile = SimpleNamespace(identity_digest=lambda: "p")
+    return Doc(
+        job=None,  # type: ignore[arg-type]
+        placement=None,  # type: ignore[arg-type]
+        env=None,  # type: ignore[arg-type]
+        expected=None,
+        profile=profile,  # type: ignore[arg-type]
+        code_license=None,
+        key=KEY,
+        context=HERE,
+        run=UNLICENSED_OK,
+        used=(),
+        attempt="a",
+    )
+
+
 @pytest.mark.logic
-def test_a_job_notes_the_classes_of_its_outputs() -> None:
-    """What a job's call notes for its recorded context holds the absence classes of its outputs."""
+def test_a_job_records_the_absence_classes_its_call_noted() -> None:
+    """The context a job commits holds the classes its call noted, once: the next job of the key notes none."""
     pytest.importorskip("pydra")
     from senselab_core.runtime.execution import portable
 
+    job = SimpleNamespace(task=SimpleNamespace(job=_doc()), checksum="k" * 64)
     portable.ran("k" * 64, datetime.now(timezone.utc), "output:x", ("environment",))
-    assert portable.noted("k" * 64)[portable.ABSENT_SECTION] == ["environment"]
-    assert portable.noted("k" * 64)[portable.ABSENT_SECTION] == []
+    recorded = portable.SenselabIdentity().context(job, "execute")
+    assert recorded[portable.JOB][portable.ABSENT_SECTION] == ["environment"]
+    again = portable.SenselabIdentity().context(job, "execute")
+    assert again[portable.JOB][portable.ABSENT_SECTION] == []
 
 
 def _store(tmp_path: Path, name: str) -> Any:  # noqa: ANN401 - a pydra PortableStore
@@ -237,7 +268,7 @@ def test_environment_absent_never_served_and_content_absent_served(
 @pytest.mark.logic
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="the pinned pydra has no Verdict.REPLACE (F1)")
 def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> None:
-    """The reuse hook answers REPLACE for the job's own environment-absent entry, so pydra commits over it."""
+    """The hook's verdict on the job's own environment-absent entry is pydra's REPLACE (the commit is not driven)."""
     verdict = pytest.importorskip("pydra.engine.portable.reuse").Verdict
     from senselab_core.runtime.execution import portable
 
@@ -246,3 +277,17 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
     [candidate] = portable.ranked(store.stored(KEY.digest()), HERE, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
     assert "REPLACE" in verdict.__members__, "pydra has no Verdict.REPLACE"
     assert portable.SenselabReuse().verdict(candidate, {}, None) is verdict["REPLACE"]
+
+
+@pytest.mark.logic
+def test_an_environment_absent_entry_is_refused_by_the_hook_and_misses_in_the_store(tmp_path: Path) -> None:
+    """On the pinned pydra the hook refuses the entry, and a lookup finds nothing instead of raising."""
+    verdict = pytest.importorskip("pydra.engine.portable.reuse").Verdict
+    from senselab_core.runtime.execution import portable
+
+    store = _store(tmp_path, "s")
+    _publish(store, ["environment"], _form("environment", "awaiting-review"))
+    task = SimpleNamespace(job=_doc())
+    [candidate] = portable.ranked(store.stored(KEY.digest()), HERE, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
+    assert portable.SenselabReuse().verdict(candidate, {}, task) is verdict.REFUSE
+    assert store.lookup(KEY.digest(), _context([]), task) is None
