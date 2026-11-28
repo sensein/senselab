@@ -926,3 +926,25 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   only on a class with a device share (`gpu_mem`), for a task with a residency key whose calibration holds a device
   memory fit with `m1`; otherwise its batch is the declared one or 1. senselab's GPU classes set no `gpu_mem`, so the
   pool batches nothing there even once `WorkerCall` declares `batched`.
+
+- **Batched encoding, measured (Phase 4 Task 0 Step 4).** The plan names the speechbrain embeddings worker; the
+  review of #662 replaced it with `transformers` `speech_to_text` (`openai/whisper-large-v3-turbo` at its catalogue
+  commit), the one packaged backend whose `handle` encodes a request together. `benchmarks/scale/batch_sizes.py` at
+  `1825d0bc`, ORCD job 30846257 (one H100, 79 GiB), 256 one-to-four-second tones, sizes 1 to 64, three seeded shuffled
+  rounds; pass, batch-variant (agreement reported, not judged):
+
+  | size | s per audio s | agree with size 1 (of 256) | note |
+  |---|---|---|---|
+  | 1 | 0.355 | 256 | |
+  | 2 | 0.300 | 255 | |
+  | 4 | 0.262 | 254 | `probe_batch` chose 4 (bound 20) |
+  | 8 | 0.391 | 253 | |
+  | 16 | 0.531 | 253 | |
+  | 32 | out of memory | | every item skipped |
+  | 64 | out of memory | | every item skipped |
+
+  Peak device memory above the model is about 2.8 GiB per item whatever its duration. The run's memory fit is
+  resident 1.6e9 B, `m0` 1.97e9 B, `m1` 0.89e9 B per second of the longest record times the size. At size 32 the
+  device ran out for every longest duration (1, 2, 3, 4 s), where `MeasuredFit.memory_bound` gives 81, 40, 27 and 20:
+  it would have prevented the 3 s and 4 s requests but allowed the 1 s and 2 s ones (R-329). Throughput is best at
+  size 4, 26 % below size 1 per audio second; past 8 a request is slower than at size 1.
