@@ -266,7 +266,7 @@ def test_environment_absent_never_served_and_content_absent_served(
 
 
 def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its job and its declared outputs
-    from pydra.compose import python
+    python = pytest.importorskip("pydra.compose.python")
     from senselab_core.runtime.execution import portable
 
     def nothing() -> dict[str, Any]:
