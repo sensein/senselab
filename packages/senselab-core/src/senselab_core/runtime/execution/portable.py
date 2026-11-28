@@ -399,11 +399,11 @@ class SenselabReuse:
     def verdict(self, candidate: Candidate, current: Mapping[str, Any], task: object) -> Verdict:  # noqa: ARG002
         """Return what the run does with `candidate`.
 
-        An entry that `refuses`, or whose license the run refuses, is refused; a sampled hit is verified; any other is
-        served.
+        An entry that `refuses` is replaced; one whose license the run refuses is refused; a sampled hit is verified;
+        any other is served.
         """
         if refuses(candidate.context):
-            return Verdict.REFUSE  # Verdict.REPLACE once the pin has it
+            return Verdict.REPLACE
         doc = doc_of(task)
         entry = StoredContext(
             candidate.entry.fingerprint, stored_context(candidate.context), ReusePolicy(candidate.admitted_by)

@@ -265,29 +265,53 @@ def test_environment_absent_never_served_and_content_absent_served(
     assert (found is not None) is served
 
 
+def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its job and its declared outputs
+    python = pytest.importorskip("pydra.compose.python")
+    from senselab_core.runtime.execution import portable
+
+    def nothing() -> dict[str, Any]:
+        return {}
+
+    declared = python.define(nothing, outputs={portable.OUTPUTS: dict}, name="Declared")
+    return SimpleNamespace(job=_doc(), Outputs=declared.Outputs)
+
+
 @pytest.mark.logic
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the pinned pydra has no Verdict.REPLACE (F1)")
 def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> None:
-    """The hook's verdict on the job's own environment-absent entry is pydra's REPLACE (the commit is not driven)."""
-    verdict = pytest.importorskip("pydra.engine.portable.reuse").Verdict
+    """An environment-absent entry is found as `Replace`, committed over, and the fresh entry is then served."""
+    reuse = pytest.importorskip("pydra.engine.portable.reuse")
     from senselab_core.runtime.execution import portable
 
     store = _store(tmp_path, "s")
     _publish(store, ["environment"], _form("environment", "awaiting-review"))
-    [candidate] = portable.ranked(store.stored(KEY.digest()), HERE, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
-    assert "REPLACE" in verdict.__members__, "pydra has no Verdict.REPLACE"
-    assert portable.SenselabReuse().verdict(candidate, {}, None) is verdict["REPLACE"]
+    job = SimpleNamespace(checksum=KEY.digest(), context=_context([]), task=_task())
+    found = store.find(job)
+    assert isinstance(found, reuse.Replace)
+    committed = store.publish(
+        KEY.digest(),
+        key_record(KEY),
+        _context([]),
+        {portable.OUTPUTS: {"v": 1}},
+        None,
+        None,
+        replace=True,
+        expected=found.replaces,
+    )
+    assert committed.stored
+    served = portable.serving(store, KEY.digest(), HERE, UNLICENSED_OK, "b")
+    assert served is not None
+    assert portable.entry_outputs(store, served.entry) == {"v": 1}
 
 
 @pytest.mark.logic
-def test_an_environment_absent_entry_is_refused_by_the_hook_and_misses_in_the_store(tmp_path: Path) -> None:
-    """On the pinned pydra the hook refuses the entry, and a lookup finds nothing instead of raising."""
+def test_an_environment_absent_entry_is_replaced_by_the_hook_and_misses_in_the_store(tmp_path: Path) -> None:
+    """The hook's verdict on an environment-absent entry is REPLACE, and a plain lookup finds nothing."""
     verdict = pytest.importorskip("pydra.engine.portable.reuse").Verdict
     from senselab_core.runtime.execution import portable
 
     store = _store(tmp_path, "s")
     _publish(store, ["environment"], _form("environment", "awaiting-review"))
-    task = SimpleNamespace(job=_doc())
+    task = _task()
     [candidate] = portable.ranked(store.stored(KEY.digest()), HERE, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
-    assert portable.SenselabReuse().verdict(candidate, {}, task) is verdict.REFUSE
+    assert portable.SenselabReuse().verdict(candidate, {}, task) is verdict.REPLACE
     assert store.lookup(KEY.digest(), _context([]), task) is None
