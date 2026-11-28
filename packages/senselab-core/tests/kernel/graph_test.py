@@ -578,6 +578,15 @@ def test_route_first_true_case_order_is_kept() -> None:
 
 
 @pytest.mark.logic
+def test_renaming_a_route_case_changes_the_digest() -> None:
+    """A case id names the case's nodes' paths, so it is part of the graph's identity."""
+    route = _examples()["route"]
+    document = route.model_dump(mode="json")
+    document["nodes"][2]["cases"][0]["id"] = "renamed"
+    assert graph_digest(Graph.model_validate(document)) != graph_digest(route)
+
+
+@pytest.mark.logic
 def test_loop_until_must_be_bool_output() -> None:
     """`until` naming a non-bool body output, or no output, is `until_not_bool`; a bool output is valid."""
     assert _codes(_looped(_loop())) == []

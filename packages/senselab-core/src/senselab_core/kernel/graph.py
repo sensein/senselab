@@ -62,8 +62,6 @@ LoopStop = Literal["until", "max-rounds", "cycle", "absent"]
 LOOP_OUTPUTS: Mapping[str, str] = FrozenMapping({"rounds": "int", "converged": "bool", "stopped": "LoopStop"})
 """The outputs a loop node adds to its body's, with their port types; `converged` is `Absent` when `stopped` is
 `absent`."""
-SCALAR_TYPES = frozenset({"bool", "int", "LoopStop"})
-"""The port types that are not kernel value types: a `bool` task output and a loop's own outputs."""
 
 _RECORD_AXIS = INPUT
 """The split of the root graph's `map`ped inputs: the records, which they zip into."""
