@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
-from pydantic.json_schema import GenerateJsonSchema
+from senselab_core.kernel._base import FrozenJsonSchema
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, read_graph
@@ -16,7 +16,7 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownMo
 from senselab._api.call import ApiError, callable_names, closest, task_spec
 
 
-class _KernelSchema(GenerateJsonSchema):
+class _KernelSchema(FrozenJsonSchema):
     """JSON Schema of a kernel type: an array field is an `array`."""
 
     def is_instance_schema(self, schema: Any) -> dict[str, Any]:  # noqa: ANN401, ARG002 - pydantic's hook signature
