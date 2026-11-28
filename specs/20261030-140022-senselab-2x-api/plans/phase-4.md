@@ -161,7 +161,7 @@ written into code, data or specs (P-28).
 8. **A near-equal value never wrongly hits, and a policy never serves a stricter one.** Content keys quantise at a
    type's precision and confirm by comparison, so a boundary value misses and reruns, a value under the right key that
    fails the comparison is skipped and reruns, and a `close` result never serves a `bytes` lookup. Pinned in Task 4b-3
-   (`test_boundary_value_misses_never_wrong_hit`, `test_exact_policy_never_served_tolerant_result`,
+   (`test_boundary_value_misses_never_wrong_hit`, `test_bytes_policy_never_served_close_result`,
    `test_float_output_within_tolerance_reuses_downstream`).
 
 ## File Structure
@@ -468,7 +468,8 @@ identity projection that P-14 needs. **Depends on:** Task 4.
 - `IdentityPolicy(Formatted)`, `format = "identity-policy@1.0"`: `name: str`, `types: Mapping[str, TypeIdentity]` (by
   kernel type `<name>@<major>`); a type without an entry is `canonical: "exact"`. `TypeIdentity(Frozen)`: `canonical:
   Literal["exact", "quantised", "sketch"]`, `precision: Mapping[str, Grid]` (field pattern → grid; the key),
-  `sketch: str | None` (a registered per-type function name), `comparison: str | None` (a `comparison.yaml` type entry
+  `sketch: str | None` (a registered per-type function name), `sketch_params: Mapping[str, int | float]`,
+  `comparison: str | None` (a `comparison.yaml` type entry
   or a user-registered one; the confirm), `thresholds: Mapping[str, Threshold]` (the confirm's tolerances, kept apart
   from `precision`). `Grid(Frozen){step: float, relative: float}`.
 - **Bucket rule, stated once:** for a float field the bucket of `x` is `floor(x / step)` while `|x| <= step / relative`,
@@ -478,8 +479,10 @@ identity projection that P-14 needs. **Depends on:** Task 4.
   indices are Python ints (no overflow). The canonical form holds bucket indices, not rounded floats.
 - **`sketch`:** a registered per-type function returning a short tuple of numbers, then quantised by `precision`;
   structure fields (sample rate, channel count, sample count, dtype) are always kept exactly. Packaged: `recording@3`
-  and `audio@3` sketch as per-channel block RMS in dB over a fixed number of blocks plus the structure fields; the
-  comparison stays the full per-sample one, so the confirm decides.
+  and `audio@3` sketch as per-channel block RMS in dB over `sketch_params.blocks` blocks plus the structure fields; the
+  comparison stays the full per-sample one, so the confirm decides. `TypeIdentity.sketch_params: Mapping[str, int |
+  float]` holds the sketch's parameters, is in the policy slice digest (a change re-keys) and has its derivation in
+  `config-derivations.md`.
 - **Identity projection:** `comparison@1.1` adds a per-type `identity_ignore: [<field pattern>, ...]`; `audio@3`,
   `recording@3`: `[identity, anchor.*]`. `canonical_form`, `exact_digest` and the confirm drop those fields; verify
   sampling and parity keep the full table. The lint requires every type with an `identity` leaf to list it.
@@ -487,15 +490,17 @@ identity projection that P-14 needs. **Depends on:** Task 4.
   `exact`) and `close` (per-type precisions from Task 4b-3's measurement; until 4b-3 lands, `close` is not shipped and
   the default is `bytes`). `register_identity_policy(policy)` and `register_comparison(type, rules)` (the
   `comparison.yaml` rule language) for user policies and types.
-- **Registration checks:** a policy entry is refused when, for a type a loop carries or a split yields as elements (declared in the kernel's type registry),
-  its canonical form is `sketch` or its precision is coarser than its comparison, because twins and the L3 stop
-  compare checksums alone (pydra follow-up F13 only if such a type is needed). `IdentityPolicy.expected_hit_rate(type,
+- **Registration checks:** a policy entry is refused when, for a type a loop carries (declared in the kernel's type
+  registry), its canonical form is `sketch` or its precision is coarser than its comparison, because the L3 stop is
+  pydra's checksum comparison with no senselab hook (pydra follow-up F13 only if such a type is needed). Twins are not
+  a reason: senselab serves a twin only on equal exact inputs (Task 4b-2). `IdentityPolicy.expected_hit_rate(type,
   noise) -> float` reports `prod_i (1 - |d_i| / step_i)` from recorded noise.
 
 - [ ] **Step 1: Failing tests:** `test_content_identity_equals_bind_input_rule`, `test_file_backed_identity_ignores_path`,
   `test_source_identity_is_bytes_under_every_policy`, `test_mixed_threshold_uses_relative_grid_above_the_seam`,
   `test_bucket_edges_not_on_frame_multiples`, `test_nan_and_negative_zero_canonical`, `test_large_value_bucket_no_overflow`,
-  `test_sketch_keeps_structure_fields_exact`, `test_tolerant_audio_identity_ignores_exact_identity_field`,
+  `test_sketch_keeps_structure_fields_exact`, `test_sketch_params_in_key_slice`,
+  `test_close_audio_identity_ignores_bytes_identity_field`,
   `test_confirm_ignores_anchor` (two equal-sample elements at two spans compare equal),
   `test_type_without_comparison_uses_exact_bytes`, `test_coarse_policy_refused_for_carried_type`,
   `test_policy_reports_expected_hit_rate_per_type`, `test_identity_leaf_listed_in_identity_ignore` (lint).
@@ -537,16 +542,18 @@ tests `runtime/execution/content_keys_test.py`, `runtime/keys_test.py`.
   (`UpstreamRef` with item, or `source` for a graph input).
 - `ResultRef.entry_key: Hex64`, the checksum the entry is stored under; equal to `key_digest` except on a cross-policy
   serve (Task 4b-3); `UpstreamRef.key_digest` is filled from it.
-- Twins: `_served(doc, twin=True)` compares the twin's exact input digests with the first job's; unequal is recorded as
-  a policy match with both digests, not `EXACT` (cannot happen under `bytes`; tested with a fake `close` entry).
+- Twins: senselab, not pydra, serves twins (`runner.py:517`, `:554`, `_Batch.served`). `_served(doc, twin=True)`
+  serves the first job's entry only when the twin's exact `inputs` digest equals the first job's; otherwise it returns
+  None and the job goes to the pool (`runner.py:587-611`), where Task 4b-3's confirm decides against the first job's
+  committed entry (`SERVE`, or run and store at its own address).
 - ADR-002 amendment: one identity rule, content under the identity policy; the key carries the policy slice of the
-  job's input types; the entry address carries the exact inputs; the identity policy decides twin sharing and the L3
-  stop, so it can change which rounds run, not only reuse; keys below a node not yet run are unknown at plan time.
+  job's input types; the entry address carries the exact inputs; twin sharing is by exact inputs; the identity policy
+  decides the L3 stop only, so it can change which rounds run, not only reuse; keys below a node not yet run are unknown at plan time.
 
 - [ ] **Step 1: Failing tests:** `test_every_result_records_port_identities`, `test_recomputed_equal_output_cuts_off_downstream`,
   `test_source_only_job_has_one_key_under_every_policy`, `test_policy_change_for_unread_type_does_not_rekey`,
   `test_policy_name_is_not_in_the_key`, `test_refused_candidate_rerun_is_stored_beside_it` (fake `close` entry),
-  `test_second_lookup_of_refused_value_is_served_exact`, `test_twin_with_other_exact_digest_recorded_as_policy_match`,
+  `test_second_lookup_of_refused_value_is_served_exact`, `test_twin_with_other_exact_digest_is_sent_to_the_pool`,
   `test_pydra_hash_change_does_not_rekey` (monkeypatched `hash_object`), `test_outputs_independent_of_input_anchor`
   (generated contract, fake tasks), `test_inputs_locators_recorded`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/execution/content_keys_test.py packages/senselab-core/tests/runtime/keys_test.py -m "logic or contract"` (CI `core-pydra`).
@@ -595,8 +602,9 @@ on:** Task 4b-2. Lands before Task 15.
   `test_confirm_skips_to_next_candidate`, `test_coordinator_never_decodes_to_confirm` (recorded store reads),
   `test_unreadable_recorded_input_is_a_miss`, `test_max_candidates_bounds_confirms`,
   `test_verify_sampling_still_runs_and_compares_outputs`, `test_agreeing_verify_does_not_rekey_downstream`,
-  `test_exact_policy_never_served_tolerant_result` (a `close` result never serves a `bytes` lookup),
-  `test_exact_result_serves_tolerant_lookup_when_plan_allows`, `test_serve_from_empty_refuses_exact_result_under_tolerant`,
+  `test_bytes_policy_never_served_close_result`, `test_bytes_result_serves_close_lookup_when_plan_allows`,
+  `test_serve_from_empty_refuses_bytes_result_under_close`, `test_unequal_twin_is_confirmed_or_runs` (two fake records
+  with one sketch and different samples get different results),
   `test_cross_policy_served_result_is_read_downstream`, `test_cross_policy_serve_on_a_pool_worker` (marked for F12),
   `test_cross_policy_port_identities_are_the_runs_policy`, `test_user_registered_policy_changes_keys`,
   `test_policy_recorded_in_provenance`, `test_confirm_recorded_with_both_digests_and_thresholds`.
@@ -638,8 +646,8 @@ source item); the gate values routes and loops read (L7). **Depends on:** Task 4
   `ElementRef` that yield the bytes of their `content_identity`; `hash_object`'s output never enters a senselab key.
 - **The anchor rule (P4-14, confirmed):** an element's identity is its samples under the policy (the identity
   projection drops `identity` and `anchor.*`), as for a graph input; equal-sample elements at different spans share one
-  job; `signal.place` (Task 11a) restores the parent clock. Equal elements in one list are pydra twins and run once
-  (R-305 closed for this case). ADR-010: provenance records the `ElementRef` an element job read.
+  job; `signal.place` (Task 11a) restores the parent clock. Elements of one list with equal exact inputs are twins and run once
+  (R-305 closed for this case); unequal elements under one key go to the confirm. ADR-010: provenance records the `ElementRef` an element job read.
 
 - [ ] **Step 1: Failing tests:** `test_element_identity_equals_graph_input_identity`,
   `test_equal_samples_at_two_spans_share_one_job`, `test_worker_reads_one_element_without_decoding_the_list` (recorded
@@ -1432,15 +1440,20 @@ measurement supports.
   CC-licensed clip (docs.md fixture policy); ORCD peak GPU memory of `text.pii_spans` recorded (must show ≤ 40 GiB on
   H100 for the transformers path, or the profile routes to vllm); review, commit, CI green; R-268 closed.
 
-### Task 30: Environment grouping measurement
+### Task 30: Environment grouping and identity-noise measurements
 
 **Model:** sonnet implements (ORCD submission); opus reviews. **Tier:** env (ORCD). **Implements:** owner decision 3
-(measurement late). **Depends on:** Tasks 13-19, 27d, 29b.
+(measurement late); the `close` precisions rederived over every shipped backend. **Depends on:** Tasks 4b-3, 13-19,
+27d, 29b.
 
 - [ ] **Step 1 (ORCD):** `scripts/env_grouping.py` over every lock; env count and per-worker resident memory of the
   audio_analysis pipeline with the grouping and with one env per backend, on one H100 node. Must show fewer envs and
   every member's parity test passing in its group env. The numbers go into `env_grouping.yaml`'s derivation.
-- [ ] **Step 2:** commit; spec: design §4.11 measured line.
+- [ ] **Step 2 (ORCD, H100 and a CPU partition):** `benchmarks/identity/noise.py` rerun over every shipped backend
+  (the Phase 4 types included: enhanced audio, NeMo and Qwen outputs, the new signal and label types); the `close`
+  precisions and sketch parameters rederived from the new noise in `config-derivations.md` (a policy-slice change, so
+  the affected keys change once). Must show every packaged type at or above floor `F`.
+- [ ] **Step 3:** commit; spec: design §4.11 measured line.
 
 ### Task 31: Phase 4 exit checks
 
@@ -1566,7 +1579,7 @@ the area touches it, reviewed against senselab's principles.
 | F10 | `SlurmSubstrate` reports a queued worker's expected start (R-267) | register | nothing |
 | F11 | `plan()` asks a supplied checksum's store for unreleased elements | Task 5, if needed | nothing (`explain` shows `deferred`) |
 | F12 | `PortableStore.find(job, also=<checksums>)`: aliases ranked and read under their own checksum and shard | Task 4b-3 | cross-policy serving on pool workers (coordinator path works meanwhile) |
-| F13 | a hook on pydra's twin settling and cycle stop to confirm under a policy | Task 4b-1, only if a coarse policy is needed for a carried or element type | nothing (registration refuses such a policy) |
+| F13 | a hook on pydra's loop cycle stop (L3) to confirm under a policy | Task 4b-1, only if a coarse policy is needed for a loop-carried type | nothing (registration refuses such a policy) |
 
 ## Consolidation groups (initial, for Task 1b)
 
@@ -1647,7 +1660,8 @@ PRs #524, #236 and #207 target other branches and are outside Phase 4's referenc
   is `SKIP`). B-3 → 4b-2 (`inputs` context section: a rerun has its own address). B-4 → 4b-1 (`precision` apart from
   `thresholds`, the bucket rule, `sketch`), 4b-3 Step 0 (measured noise, hit-rate floor). B-5 → 4b-1
   (`identity_ignore`, `comparison@1.1`). B-6 → 4b-2 (`entry_key`), 4b-3 (`lookup_keys`, F12, port-identities sidecar).
-  I-1 → 4b-1 (registration refusal, F13), 4b-2 (twin record). I-2 → 4b-3 (agreeing verify hands on the stored entry),
+  I-1 → 4b-1 (refusal for loop-carried types, F13 narrowed to L3), 4b-2 (twins served on equal exact inputs only,
+  else the confirm; revision 4 check R4-1). I-2 → 4b-3 (agreeing verify hands on the stored entry),
   31 Step 5. I-3 → 5, 31 Step 3. I-4 → 4b-2 (policy slice; all-exact slice constant). I-5 → `bytes`/`close`. I-6 →
   4b-1/4b-2/4b-3 split; tests moved to 4c and 6c. I-7 → 4b-3 ADR-010 row.
 - **Owner decisions 14-16 (revision 3).** Content identity on every edge with registered comparison and declared
