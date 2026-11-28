@@ -352,7 +352,7 @@ def test_compile_plan_refuses_a_gather_into_a_mapped_node(extra: Edge) -> None:
     placed, _ = _plan(_graph(GATHERED, GATHER_EDGES, text="list[json]"), [{"text": "one"}])
     nested = placed.logical.graph.model_copy(update={"edges": (*placed.logical.graph.edges, extra)})
     [issue] = fan_out_issues(nested)
-    assert (issue.code, issue.node, issue.port) == ("nested_fan_out", "g", "values")
+    assert (issue.code, issue.node, issue.port) == ("gather_into_split", "g", "values")
     unplanned = dataclasses.replace(placed, logical=placed.logical.model_copy(update={"graph": nested}))
     with pytest.raises(ValueError, match="runs once per element"):
         runner.compile_plan(unplanned)

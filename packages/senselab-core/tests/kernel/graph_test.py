@@ -893,7 +893,7 @@ def test_an_unknown_node_or_edge_kind_is_refused_naming_the_minor() -> None:
 def test_loop_outputs_and_stop_reasons_are_pydras() -> None:
     """`LOOP_OUTPUTS` are pydra's loop output names, and every reason pydra's `decide` gives is a `LoopStop`."""
     loop = pytest.importorskip("pydra.engine.loop")
-    from pydra.engine.absent import Absent as PydraAbsent
+    absent = pytest.importorskip("pydra.engine.absent")
 
     assert tuple(LOOP_OUTPUTS) == tuple(loop.LOOP_OUTPUTS)
 
@@ -903,7 +903,7 @@ def test_loop_outputs_and_stop_reasons_are_pydras() -> None:
         )
 
     reasons = {
-        loop.decide(state(None, set(), 1, None), PydraAbsent.__new__(PydraAbsent), "c"),
+        loop.decide(state(None, set(), 1, None), absent.Absent.__new__(absent.Absent), "c"),
         loop.decide(state(None, set(), 1, None), True, "c"),
         loop.decide(state(None, {"c"}, 2, None), False, "c"),
         loop.decide(state(None, set(), 3, 3), False, "c"),
