@@ -252,9 +252,11 @@ pydra's protocol members.
 - [ ] **Step 2:** CI green at the head, `core-pydra` included.
 - [ ] **Step 3 (ORCD, CPU and H100):** full packages suite, every tier, serial; env builds for every shipped lock.
   Must show: every populated tier passes, 0 env build failures.
-- [ ] **Step 4 (ORCD, H100):** `benchmarks/exit/orcd/step-batch.sh` (from #662): per-item time of the speechbrain
-  embeddings worker at request sizes 1, 4, 16, 64 and under pydra's `probe_batch`; every output equal to the record's
-  size-1 output under the run-config thresholds. Record the table in `execution.md` amendment "route-B S4".
+- [ ] **Step 4 (ORCD, H100):** `benchmarks/exit/orcd/step-batch.sh` (from #662): per-item time and device memory of
+  `transformers` `speech_to_text` (Whisper, in process: the one packaged backend whose `handle` encodes a request
+  together) at request sizes 1 to 64 and under pydra's `probe_batch`, a device out-of-memory request recorded as a
+  ceiling; agreement of each output with the record's size-1 output under the run-config thresholds, reported (the
+  backend is batch-variant). Record the table in `execution.md` amendment "route-B S4".
 - [ ] **Step 5 (ORCD, CPU, same campaign):** `fake.echo` and `signal.resample` at 10² and 10⁴ items on the warm pool,
   recording queue-to-claim wait (R-233), each pool worker's peak RSS (R-235) and per-item time for items of 1 and 8 jobs
   (R-264). Must show, for each row to close: median wait under one `poll_s` at 10² (R-233); peak RSS at 10⁴ within 1.2×

@@ -135,6 +135,7 @@ match what was built), plus **fix round 1** (`b76681a9`): a holder is identified
 
 ## Log
 
+- **2026-11-28 (Phase 4 Task 0, Steps 3-5):** at #662 (pydra r3 @`d8fdeaa5`) the ORCD packages suite passes every tier on CPU and H100 at `16197c1b` (jobs 30838820, 30838822). Step-batch at `1825d0bc` (job 30846257, Whisper on an H100) is best at size 4, runs out of memory at 32, and shows `MeasuredFit.memory_bound` over-allowing short records (R-329, on #662). The warm-pool step at `990dac73` (job 30849788, shared CPU node) closes R-233, R-235 and R-264. Task 0 Step 4 now names the Whisper run.
 - **2026-11-28 (Phase 4 plan drafted, revised after the architect pre-flight):** `plans/phase-4.md` on
   `2x/phase-4-spec` (draft #663): 55 tasks counting lettered ones. Task 0 lands the pydra repin #662 (r3 @`d8fdeaa5`),
   Task 0b batched calls, `workers_per_device` and the batch-invariance contract; Task 1b the consolidation inventory,
