@@ -202,8 +202,10 @@ def _pattern(text: str) -> re.Pattern[str]:
 def _rule(where: str, raw: object) -> Rule:
     if raw == "exact":
         return Rule("exact")
-    if raw in ("optional", "ignored"):
-        return Rule(raw)
+    if raw == "optional":
+        return Rule("optional")
+    if raw == "ignored":
+        return Rule("ignored")
     if isinstance(raw, Mapping) and set(raw) == {"close"} and isinstance(raw["close"], str) and raw["close"]:
         return Rule("close", raw["close"])
     raise ValueError(
