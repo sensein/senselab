@@ -28,7 +28,7 @@ jobs:
     - name: Install uv
       uses: astral-sh/setup-uv@v5
       with:
-        version: 0.13.6
+        version: 0.13.9
     - name: Install the 2.x packages and pdoc, from uv.lock
       env:
         UV_PROJECT_ENVIRONMENT: .docs
