@@ -140,6 +140,10 @@ match what was built), plus **fix round 1** (`b76681a9`): a holder is identified
 - **2026-11-28 (Phase 4 Task 1):** `origin/alpha` (`c4bb902b`) merged into `2x/phase-4` at `b9b3aa7c`, clean; three `src` commits (`d9556367`, `3300d8c9`, `c4bb902b`) recorded in `migration-ledger.md`. `2x/alpha-stack-ref` = `b9b3aa7c` + #642 head `90ddfe50` (`T`), head `365b9e9e`; triage parity names mark `T`.
 - **2026-11-28 (Phase 4 Task 0, Steps 3-5):** at #662 (pydra r3 @`d8fdeaa5`) the ORCD packages suite passes every tier on CPU and H100 at `16197c1b` (jobs 30838820, 30838822). Step-batch at `1825d0bc` (job 30846257, Whisper on an H100) is best at size 4, runs out of memory at 32, and shows `MeasuredFit.memory_bound` over-allowing short records (R-329, on #662). The warm-pool step at `990dac73` (job 30849788, shared CPU node) closes R-233, R-235 and R-264. Task 0 Step 4 now names the Whisper run.
 - **2026-11-28 (pydra r4 repin):** `integration/senselab-r4` @`bfdcfcdc` (r3 plus nipype/pydra#1121, `Verdict.REPLACE`) is pinned at `431c335f`; an environment-absent entry now answers `REPLACE`. The ORCD packages suite passes every tier on CPU (job 30878248: logic 3894, contract 3206, limits 65, env 59, envs pass). Merged into `2x/phase-4` at `f42349d5` by plain push.
+- **2026-11-29 (Phase 4 plan, identity revision 5):** owner decision 17: an identity policy is a set of registered
+  per-type hashers; matching is pydra's exact checksum comparison; `close` takes its precisions from
+  `comparison.yaml`'s tolerances; the confirm, cross-policy serving, sketches and F12/F13 are removed. The only owner
+  touchpoint is Task 4b-3's flag of a type whose cross-hardware difference exceeds its tolerance. 58 tasks.
 - **2026-11-28 (Phase 4 plan drafted, revised after the architect pre-flight):** `plans/phase-4.md` on
   `2x/phase-4-spec` (draft #663): 55 tasks counting lettered ones. Task 0 lands the pydra repin #662 (r3 @`d8fdeaa5`),
   Task 0b batched calls, `workers_per_device` and the batch-invariance contract; Task 1b the consolidation inventory,
