@@ -7,6 +7,8 @@ Subcommands, in the order a campaign runs them:
 `run` runs a 2.x backend over the same items, under the backend params of that `items` file, and writes
 `parity-outputs@3.0`; a backend the profile cannot place on this node is recorded as `not_placeable` with no outputs,
 never run;
+`resample-items` and `resample-run` do the same for `signal.resample` over the audio of an `audio.embeddings` items
+file at `--target-rate`, the 1.x reference being `resample_audios`;
 `compare` writes `parity-comparison@1.0`: a run's outputs against the 1.x reference, or alone against one request,
 by each kernel type's comparison (`runtime.compare`) under the thresholds of `--config`, a run config merged over the
 packaged one (`RunConfigFile.load`), whose digest the record carries. `packages/senselab/tests/parity` asserts the same.
@@ -50,6 +52,9 @@ ROOT = Path(__file__).resolve().parents[1]
 HELDOUT = "heldout"
 SINGLE, MANY = "1", "N"
 NS = 1e9
+RESAMPLE = "signal.resample"
+RESAMPLE_BACKEND = "numpy-sinc"
+REGULAR_GROUP = "regular-group@3.0"
 
 
 class ParityError(ValueError):
@@ -243,8 +248,16 @@ def _embedding(vector: Sequence[Any]) -> dict[str, Any]:
     return {"embedding": {"format": _tag(Embedding), "vector": numpy.asarray(vector, dtype=float).ravel().tolist()}}
 
 
+def _series(samples: Sequence[Any], rate: float) -> dict[str, Any]:
+    data = numpy.asarray(samples, dtype=float).tolist()
+    return {"series": {"format": REGULAR_GROUP, "data": data, "sampling_rate": rate}}
+
+
 def project(record: Mapping[str, Any]) -> Fields:
-    """Return the 2.x-keyed output fields of one 1.x output record (`{"task": ..., "lines" | "vector": ...}`)."""
+    """Return the 2.x-keyed output fields of one 1.x output record.
+
+    A record is `{"task": ..., "lines" | "vector" | "samples" with "sampling_rate": ...}`.
+    """
     task = record.get("task")
     if task == "audio.speech_to_text" and "lines" in record:
         shaped = _transcript(record["lines"])
@@ -252,6 +265,8 @@ def project(record: Mapping[str, Any]) -> Fields:
         shaped = _turns(record["lines"])
     elif task == "audio.embeddings" and "vector" in record:
         shaped = _embedding(record["vector"])
+    elif task == RESAMPLE and {"samples", "sampling_rate"} <= record.keys():
+        shaped = _series(record["samples"], float(record["sampling_rate"]))
     else:
         raise ParityError(
             f"a 1.x output record of task {task!r} with keys {sorted(record)} is not one the converter reads"
@@ -510,30 +525,81 @@ def _convert_cli(args: argparse.Namespace) -> None:
     out.write_text(reference.model_dump_json(indent=1), "utf-8")
 
 
-def _run_cli(args: argparse.Namespace) -> None:
-    from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415 - only a real run needs the runtime
-    from senselab_core.testing.workers import RealWorkers  # noqa: PLC0415
+def resample_items(embeddings: Mapping[str, Any], target_rate: int) -> dict[str, Any]:
+    """Return the `items` document of `signal.resample` at `target_rate` over the audio of an `audio.embeddings` one."""
+    return {
+        "benchmark": embeddings["benchmark"],
+        "backend": RESAMPLE_BACKEND,
+        "task": RESAMPLE,
+        "params": {"target_rate": target_rate},
+        "backend_params": {},
+        "model": None,
+        "items": {i: {"audio": spec["audio"]} for i, spec in embeddings["items"].items()},
+    }
 
+
+def _resample_items_cli(args: argparse.Namespace) -> None:
+    document = resample_items(json.loads(args.items.read_text("utf-8")), args.target_rate)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(document, indent=1, sort_keys=True), "utf-8")
+
+
+def _resample_prepared(document: Mapping[str, Any]) -> tuple[Any, dict[str, dict[str, object]], dict[str, Any]]:
+    """Return (backend spec, wired `series` inputs by id, call params) of a `resample-items` document."""
+    spec, backend = resolve(RESAMPLE, document["backend"])
+    wired = {i: {"series": _wired("series", spec.inputs["series"], f["audio"])} for i, f in document["items"].items()}
+    params = {
+        **spec.params.model_validate(document["params"]).model_dump(mode="json"),
+        "backend_params": backend.params.model_validate(document["backend_params"]).model_dump(mode="json"),
+    }
+    return backend, wired, params
+
+
+def _resample_run_cli(args: argparse.Namespace) -> None:
+    document = json.loads(args.items.read_text("utf-8"))
+    if document["task"] != RESAMPLE:
+        raise ParityError(f"the items file is of task {document['task']!r}; this run is of {RESAMPLE!r}")
+    backend, wired, params = _resample_prepared(document)
+    _execute(args, RESAMPLE, backend, wired, params, document["backend_params"], None, document["benchmark"])
+
+
+def _run_cli(args: argparse.Namespace) -> None:
     document = json.loads(args.items.read_text("utf-8"))
     tuning = recorded_backend_params(document, args.benchmark, args.backend)
     bench, backend, wired, params = prepare(
         args.suite, args.benchmark, args.backend, tuning, args.data_cache, args.work, HELDOUT
     )
     require_recorded_items(document, list(wired))
+    _execute(args, bench.task, backend, wired, params, tuning, bench.model, args.benchmark)
+
+
+def _execute(  # noqa: PLR0913 - what one 2.x parity run over prepared items fixes
+    args: argparse.Namespace,
+    task: str,
+    backend: Any,  # noqa: ANN401
+    wired: Mapping[str, Mapping[str, Any]],
+    params: dict[str, Any],
+    tuning: Mapping[str, Any],
+    bench_model: str | None,
+    benchmark: str,
+) -> None:
+    """Run `backend` of `task` over `wired` under `args.execution` and write its `parity-outputs@3.0` to `args.out`."""
+    from senselab_core.runtime.call import packaged  # noqa: PLC0415 - only a real run needs the runtime
+    from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415
+    from senselab_core.testing.workers import RealWorkers  # noqa: PLC0415
+
     profile = ExecutionProfile.load(args.execution)
     workers = RealWorkers(profile)
     stack = backend.stack + "".join(f" {k}={v}" for k, v in sorted(tuning.items()))
-    from senselab_core.runtime.call import packaged  # noqa: PLC0415
-
-    ref = model_of(bench.model, backend, packaged().catalogue)
+    ref = model_of(bench_model, backend, packaged().catalogue)
     model = None if ref is None else str(ref)
-    gap = placement_gap(bench.task, ref, backend, profile)
+    gap = placement_gap(task, ref, backend, profile)
     try:
         if gap is not None:
             outputs = ParityOutputs(
                 flatten=FLATTEN_VERSION,
-                task=bench.task,
-                backend=args.backend,
+                task=task,
+                backend=backend.name,
                 stack=stack,
                 device=workers.device,
                 model=model,
@@ -544,18 +610,18 @@ def _run_cli(args: argparse.Namespace) -> None:
             )
         else:
             outputs = run(
-                workers(bench.task, args.backend),
+                workers(task, backend.name),
                 wired,
                 params,
-                task=bench.task,
-                backend=args.backend,
+                task=task,
+                backend=backend.name,
                 stack=stack,
                 device=workers.device,
                 model=model,
                 sha=args.sha,
                 job=args.job,
                 claims_batch_invariance=args.claim_batch_invariance,
-                unit_of=unit_of_benchmark(args.suite, args.benchmark),
+                unit_of=unit_of_benchmark(args.suite, benchmark),
             )
     finally:
         workers.close()
@@ -568,6 +634,23 @@ def _compare_cli(args: argparse.Namespace) -> None:
     decision = decide(load_outputs(args.outputs), reference, RunConfigFile.load(args.config).thresholds)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(decision.model_dump_json(indent=1), "utf-8")
+
+
+def _add_resample_commands(sub: Any) -> None:  # noqa: ANN401 - argparse's private subparsers type
+    ri = sub.add_parser("resample-items")
+    ri.add_argument("items", type=Path, help="the `audio.embeddings` items file whose audio is resampled")
+    ri.add_argument("--target-rate", type=int, required=True)
+    ri.add_argument("--out", type=Path, required=True)
+    ri.set_defaults(func=_resample_items_cli)
+    rr = sub.add_parser("resample-run")
+    rr.add_argument("items", type=Path, help="the `resample-items` file; its benchmark, backend and rate are the run's")
+    rr.add_argument("--suite", type=Path, default=ROOT / "benchmarks" / "suites" / "smoke.yaml")
+    rr.add_argument("--out", type=Path, required=True)
+    rr.add_argument("--execution", required=True, help="a packaged execution profile, or a profile file")
+    rr.add_argument("--claim-batch-invariance", action="store_true")
+    rr.add_argument("--sha", required=True)
+    rr.add_argument("--job", required=True)
+    rr.set_defaults(func=_resample_run_cli)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -607,6 +690,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     r.add_argument("--sha", required=True)
     r.add_argument("--job", required=True)
     r.set_defaults(func=_run_cli)
+    _add_resample_commands(sub)
     m = sub.add_parser("compare")
     m.add_argument("outputs", type=Path)
     m.add_argument("--reference", type=Path)

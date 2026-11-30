@@ -24,12 +24,22 @@ STAND_IN = {
     ),
     "audio/__init__.py": "",
     "audio/data_structures/__init__.py": (
-        "class Audio:\n    def __init__(self, filepath):\n        self.filepath = filepath\n"
+        "class _Wave(list):\n    def tolist(self):\n        return [list(row) for row in self]\n"
+        "class Audio:\n"
+        "    def __init__(self, filepath=None, waveform=None, sampling_rate=16000, metadata=None):\n"
+        "        self.filepath = filepath\n"
+        "        self.waveform = _Wave(waveform if waveform is not None else [[float(len(str(filepath)))]])\n"
+        "        self.sampling_rate = sampling_rate\n"
     ),
     "audio/tasks/__init__.py": "",
     "audio/tasks/preprocessing/__init__.py": (
         "def downmix_audios_to_mono(audios):\n    return audios\n"
-        "def resample_audios(audios, rate):\n    return audios\n"
+        "from senselab._log import log\n"
+        "from senselab.audio.data_structures import Audio\n"
+        "def resample_audios(audios, resample_rate, lowcut=None, order=4):\n"
+        "    log('resample', paths=[a.filepath for a in audios], rate=resample_rate, lowcut=lowcut, order=order)\n"
+        "    return [Audio(filepath=a.filepath, waveform=[[v * 2 for v in a.waveform[0]]], sampling_rate=resample_rate)"
+        " for a in audios]\n"
     ),
     "audio/tasks/speaker_embeddings/__init__.py": (
         "from senselab._log import log\n"
@@ -57,8 +67,10 @@ STAND_IN = {
 }
 
 
-def _produce(tmp_path: Path, document: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Run the producer on `document`; return (the 1.x calls it made, the records it wrote by item id)."""
+def _produce(
+    tmp_path: Path, document: dict[str, Any], call: str | None = None
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run the producer on `document`; return (its 1.x calls named `call`, or all but `resample`; its records by id)."""
     fake = tmp_path / "fake1x"
     for name, body in STAND_IN.items():
         path = fake / "senselab" / name
@@ -75,7 +87,8 @@ def _produce(tmp_path: Path, document: dict[str, Any]) -> tuple[list[dict[str, A
         check=False,
     )
     assert done.returncode == 0, done.stderr[-3000:]
-    calls = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+    every = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+    calls = [c for c in every if (c["call"] == call if call else c["call"] != "resample")]
     records = {p.stem: json.loads(p.read_text("utf-8")) for p in out.glob("*.json")}
     return calls, records
 
@@ -171,3 +184,53 @@ def test_a_param_the_1x_call_is_not_given_is_refused(
         check=False,
     )
     assert done.returncode != 0 and f"not given the params {dropped}" in done.stderr
+
+
+def _producer_module() -> Any:  # noqa: ANN401
+    spec = importlib.util.spec_from_file_location("parity_reference_1x", PRODUCER)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+RESAMPLE = {"task": "signal.resample", "params": {"target_rate": 8000}, "backend_params": {}, "model": None}
+
+
+@pytest.mark.logic
+def test_resample_audios_runs_once_over_the_raw_audio_at_the_target_rate(tmp_path: Path) -> None:
+    """One 1.x `resample_audios` call takes the files as they are (no downmix, no 16 kHz step) to the target rate."""
+    calls, records = _produce(tmp_path, {**RESAMPLE, "items": ITEMS}, call="resample")
+    assert len(calls) == 1 and calls[0]["rate"] == 8000  # noqa: PLR2004 - the document's target_rate
+    assert sorted(calls[0]["paths"]) == sorted(i["audio"] for i in ITEMS.values())
+    assert set(records) == set(ITEMS)
+    for item, record in records.items():
+        assert record["task"] == "signal.resample" and record["sampling_rate"] == 8000  # noqa: PLR2004
+        assert record["samples"] == [[2.0 * len(ITEMS[item]["audio"])]]
+
+
+@pytest.mark.logic
+def test_member_resample_audios_parity(tmp_path: Path) -> None:
+    """C-20's `resample_audios` member is called at its `members.yaml` former defaults, passed as given."""
+    inventory = load_inventory(ROOT / "packages" / "senselab" / "tests" / "consolidation" / "members.yaml")
+    (member,) = [m for g in inventory.groups for m in g.members if m.name == "resample_audios"]
+    assert member.task == "signal.resample"
+    former = _producer_module().RESAMPLE_FORMER_DEFAULTS
+    assert {k: str(v) for k, v in former.items()} == member.former_defaults
+    (call,), _ = _produce(tmp_path, {**RESAMPLE, "items": ITEMS}, call="resample")
+    assert {k: call[k] for k in former} == former
+
+
+@pytest.mark.logic
+def test_a_resample_param_other_than_the_target_rate_is_refused(tmp_path: Path) -> None:
+    """A param of `signal.resample` the 1.x call is not given stops the run."""
+    document = {**RESAMPLE, "params": {"target_rate": 8000, "lowcut": 3000}, "items": ITEMS}
+    (tmp_path / "items.json").write_text(json.dumps(document), "utf-8")
+    done = subprocess.run(  # noqa: S603 - the repo's own script under this interpreter
+        [sys.executable, str(PRODUCER), "--items", str(tmp_path / "items.json"), "--out", str(tmp_path / "out")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert done.returncode != 0 and "not given the params ['lowcut']" in done.stderr

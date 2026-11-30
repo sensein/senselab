@@ -413,3 +413,78 @@ def test_cross_stack_speaker_embeddings_of_one_heldout_speaker_agree() -> None:
         )
 
     assert par.compare_stacks(stack("a"), stack("b"), THRESHOLDS) == {}
+
+
+def _series(samples: list[list[float]], rate: float) -> dict[str, Any]:
+    return {"series": {"format": "regular-group@3.0", "data": samples, "sampling_rate": rate}}
+
+
+def _resample_decision(reference_samples: list[list[float]], got: dict[str, Any], tmp_path: Path) -> Any:  # noqa: ANN401
+    held = _ids("heldout", 1)
+    records = tmp_path / "rec"
+    records.mkdir()
+    _records(records, "signal.resample", held, {"samples": reference_samples, "sampling_rate": 8000})
+    reference = par.convert(
+        records, task="signal.resample", backend="numpy-sinc", alpha_sha="f" * 40, job="1", unit_of=_OWN
+    )
+    outputs = par.ParityOutputs(
+        flatten="flatten@2",
+        task="signal.resample",
+        backend="numpy-sinc",
+        stack="dsp",
+        device="cpu",
+        model=None,
+        sha="a" * 40,
+        job="2",
+        items=(par.OutputItem(id=held[0], split="heldout", batches={"1": flatten(got)}),),
+    )
+    return par.decide(outputs, reference, RunConfigFile.load().thresholds)
+
+
+@pytest.mark.logic
+def test_resample_records_become_a_regular_group_the_worker_output_is_compared_to(tmp_path: Path) -> None:
+    """A 1.x resample record is the `series` regular group of the 2.x output, compared under the `samples` bound."""
+    samples = [[0.25, -0.5, 0.75]]
+    assert par.project({"task": "signal.resample", "samples": samples, "sampling_rate": 8000}) == flatten(
+        _series(samples, 8000.0)
+    )
+    assert _resample_decision(samples, _series(samples, 8000.0), tmp_path).agree
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "got",
+    [
+        _series([[0.25, -0.5, 0.75 + 1e-3]], 8000.0),
+        _series([[0.25, -0.5]], 8000.0),
+        _series([[0.25, -0.5, 0.75]], 16000.0),
+    ],
+    ids=["sample-beyond-bound", "shorter", "other-rate"],
+)
+def test_a_resample_that_disagrees_with_the_1x_samples_is_a_mismatch(got: dict[str, Any], tmp_path: Path) -> None:
+    """A different sample, length or rate is a mismatch of the item, so the decision does not agree."""
+    decision = _resample_decision([[0.25, -0.5, 0.75]], got, tmp_path)
+    assert not decision.agree and len(decision.mismatches) == 1
+
+
+@pytest.mark.logic
+def test_resample_items_are_the_embeddings_audio_for_the_resample_task() -> None:
+    """The resample items file keeps the benchmark and audio paths of the embeddings one and names the resample call."""
+    embeddings = {
+        "benchmark": "librispeech-speaker-trials",
+        "backend": "speechbrain",
+        "task": "audio.embeddings",
+        "params": {"layers": "output"},
+        "backend_params": {},
+        "model": {"id": "m", "revision": "0" * 40},
+        "items": {"u1": {"audio": "/d/u1.flac"}},
+    }
+    assert par.resample_items(embeddings, 8000) == {
+        "benchmark": "librispeech-speaker-trials",
+        "backend": "numpy-sinc",
+        "task": "signal.resample",
+        "params": {"target_rate": 8000},
+        "backend_params": {},
+        "model": None,
+        "items": {"u1": {"audio": "/d/u1.flac"}},
+    }

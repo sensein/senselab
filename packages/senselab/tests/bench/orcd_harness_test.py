@@ -555,6 +555,75 @@ def _compare_step2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_scale: f
     return orcd_driver._array_differences(laptop, run, cache["laptop"], cache["run"])  # type: ignore[no-any-return]  # noqa: SLF001
 
 
+def _parity_files(tmp_path: Path, label: str, *, mismatches: dict[str, list[str]], **outputs: Any) -> list[str]:  # noqa: ANN401
+    """Write one label's `parity-outputs` and `parity-comparison` stand-ins; return its `--check` arguments."""
+    document: dict[str, Any] = {
+        "task": "t",
+        "backend": "b",
+        "device": "cpu",
+        "sha": "a" * 40,
+        "not_placeable": None,
+        "items": [{}],
+    }
+    (tmp_path / f"{label}-outputs.json").write_text(json.dumps({**document, **outputs}))
+    (tmp_path / f"{label}-comparison.json").write_text(json.dumps({"thresholds": "d" * 64, "mismatches": mismatches}))
+    return ["--check", label, str(tmp_path / f"{label}-comparison.json"), str(tmp_path / f"{label}-outputs.json")]
+
+
+@pytest.mark.logic
+def test_the_parity_step_pins_the_1x_commit_and_ends_every_path_in_its_one_verdict() -> None:
+    """Both references come from the pinned 1.x commit, both comparisons use RUN_CONFIG, a failed stage is judged."""
+    commands = "\n".join(_commands(STEPS / "step-parity.sh"))
+    assert '[[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]]' in commands
+    assert '"$(git -C "$ONE_X" rev-parse HEAD)" = "$REF_1X_SHA"' in commands
+    assert commands.count('--alpha-sha "$REF_1X_SHA"') == 2  # noqa: PLR2004 - embeddings and resample
+    assert commands.count('${RUN_CONFIG:+--config "$RUN_CONFIG"}') == 2  # noqa: PLR2004
+    assert commands.count("orcd_driver parity ") == 1 and "PIPESTATUS[0]" in commands
+    assert re.search(r"stage\(\) \{.*?\|\| \{ STATUS=\$rc;.*?parity_verdict", commands, re.S)
+
+
+@pytest.mark.logic
+def test_parity_verdict_passes_only_when_every_check_ran_and_agrees(tmp_path: Path) -> None:
+    """Each label needs placed, non-empty outputs and a comparison without mismatches; the stages exit 0."""
+    out = tmp_path / "verdict.json"
+    both = [*_parity_files(tmp_path, "embeddings", mismatches={}), *_parity_files(tmp_path, "resample", mismatches={})]
+    assert _drive("parity", "--out", str(out), "--status", "0", *both) == 0
+    assert _verdict(out)["checks"] == 5  # noqa: PLR2004 - the stages, and two per label
+    assert _drive("parity", "--out", str(out), "--status", "2", *both) == 1
+    assert "every stage exited 0" in _verdict(out)["failed"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("mismatches", "outputs", "failed"),
+    [
+        ({"u1": ["series.data: 3 of 9 values beyond rtol 0 atol 1e-06 (close samples)"]}, {}, "agrees with 1.x"),
+        ({}, {"not_placeable": "no device"}, "ran on this node"),
+        ({}, {"items": []}, "ran on this node"),
+    ],
+    ids=["disagrees", "not-placeable", "no-items"],
+)
+def test_parity_verdict_fails_for_a_disagreeing_unplaced_or_empty_check(
+    tmp_path: Path, mismatches: dict[str, list[str]], outputs: dict[str, Any], failed: str
+) -> None:
+    """A check that disagrees with 1.x, was not placed, or compared no item fails the verdict, naming the label."""
+    out = tmp_path / "verdict.json"
+    good = _parity_files(tmp_path, "embeddings", mismatches={})
+    bad = _parity_files(tmp_path, "resample", mismatches=mismatches, **outputs)
+    assert _drive("parity", "--out", str(out), "--status", "0", *good, *bad) == 1
+    assert [f for f in _verdict(out)["failed"] if f.startswith("resample ")] == [f"resample {failed}"]
+
+
+@pytest.mark.logic
+def test_parity_verdict_fails_when_a_stage_wrote_no_file(tmp_path: Path) -> None:
+    """A check whose comparison or outputs file is absent fails; it does not read as agreement."""
+    out = tmp_path / "verdict.json"
+    args = _parity_files(tmp_path, "embeddings", mismatches={})
+    (tmp_path / "embeddings-comparison.json").unlink()
+    assert _drive("parity", "--out", str(out), "--status", "1", *args) == 1
+    assert "embeddings agrees with 1.x" in _verdict(out)["failed"]
+
+
 @pytest.mark.logic
 def test_suite_combine_and_crossnode_verdicts(tmp_path: Path) -> None:
     """A tier's junit file, the combination of tier verdicts, and the lease probe's verdict over three hosts."""
