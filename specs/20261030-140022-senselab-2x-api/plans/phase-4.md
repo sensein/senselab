@@ -435,23 +435,38 @@ deleted); tests `kernel/graph_test.py`.
 `_api/facade.py`; tests `kernel/pipeline_test.py`, `packages/senselab/tests/facade_test.py`.
 
 **Interfaces:**
-- `Composable` (kernel protocol): `spec: TaskSpec`, `params: Params`, `backend_params`, `model: str | None`. Every
-  `ConfiguredTask` and every `Pipeline` satisfies it.
-- `Pipeline(name: str)`; `input(name: str, type: str) -> Port`; `add(node: Composable, *, id: str | None = None, over:
-  str | None = None, **inputs: Port | Mapped | Gathered | list[Port]) -> NodeRef` (a `list[Port]` builds `collect`
-  edges in list order); `map(port: Port) -> Mapped`; `gather(port: Port)
-  -> Gathered`; `route(when: Port, then: "Pipeline", otherwise: "Pipeline | None" = None, **inputs) -> NodeRef` (the
-  two-case form); `cases(*cases: tuple[Port, "Pipeline"], otherwise: "Pipeline | None" = None, **inputs) -> NodeRef`;
-  `loop(body: "Pipeline", *, until: str, carry: Mapping[str, str], max_rounds: int | None = None, **inputs) -> NodeRef`;
-  `output(**ports: Port) -> None`; `graph() -> Graph`; `Pipeline.from_graph(name, graph) -> Pipeline`; `listing() ->
-  str`; `spec -> TaskSpec`.
-- `NodeRef.out.<port>` returns a `Port`; an unknown port raises at the call with close-match suggestions.
-- `sl.validate(target: Pipeline | Graph | str | Path) -> list[GraphIssue]`, no planning.
+- `Composable` (kernel protocol): `spec: TaskSpec`, `params` (a `Params` mapping or a params model), `backend_params`,
+  `model` (its `str` is the text form). Every `ConfiguredTask` (which gains `backend_params`) and every `Pipeline`
+  satisfies it. A pipeline's `spec` is its name, its graph digest as the version, its inputs and its typed outputs.
+- `Pipeline(name: str, *, registry: Registry = REGISTRY)`; `input(name: str, type: str) -> Port`; `add(node:
+  Composable, *, id: str | None = None, over: str | None = None, **inputs: Port | Mapped | Gathered | list[Port]) ->
+  NodeRef` (a `list[Port]` builds `collect` edges in list order); `map(port: Port) -> Mapped`; `gather(port: Port) ->
+  Gathered`; `route(when: Port, then: "Pipeline", otherwise: "Pipeline | None" = None, *, id: str | None = None,
+  **inputs) -> NodeRef` (the two-case form: `cases` with the one case id `then`); `cases(*cases: tuple[str, Port,
+  "Pipeline"], otherwise: "Pipeline | None" = None, id: str | None = None, **inputs) -> NodeRef`, each case an
+  `(id, gate, pipeline)` triple whose id is the route's `RouteCase.id` (distinct, never `otherwise`); `loop(body:
+  "Pipeline", *, until: str, carry: Mapping[str, str], max_rounds: int | None = None, id: str | None = None,
+  **inputs) -> NodeRef` (`carry` is required and names at least one pair); `output(**ports: Port) -> None`;
+  `graph(*, validate: bool = True) -> Graph` (raises `PipelineError` carrying the issues when it does not validate);
+  `Pipeline.from_graph(name, graph, *, registry) -> Pipeline`; `listing() -> str`; `spec -> TaskSpec`.
+- Build-time checks. `add` refuses an unknown or missing input (with the closest names), a port of another pipeline,
+  an empty or mapped `collect` list and a gate that is not `bool`; a pipeline, route or loop node is checked alone
+  against the rules of a nested level (`over`, a per-element output, `route_outputs_differ`, `until_not_bool`,
+  `carry_unknown_port`), so a graph valid at the root is refused as a node when it is not valid nested. The node is
+  added only if every check holds. `graph()` checks the whole document against the registry.
+- `NodeRef.out.<port>` returns a `Port`; an unknown port raises `UnknownPort` (an `AttributeError`) at the call with
+  close-match suggestions.
+- `sl.validate(target: Pipeline | Graph | str | Path | Mapping, registry=None) -> list[GraphIssue]`, no planning;
+  `sl.plan` and `sl.run` take a `Pipeline` as its checked graph; `sl.packaged_pipelines(package="senselab.pipelines")`
+  lists the modules' built pipelines as `{name, inputs, outputs, listing}` (a function, not `describe`, because
+  `senselab.pipelines` is the package of the builders); `typed_outputs(graph, registry)` in `kernel/graph.py` gives
+  `validate`'s output types and issues.
 
 - [ ] **Step 1: Failing tests:** `test_design_example_builds_and_validates`, `test_pipeline_is_composable_node`,
   `test_from_graph_round_trips`, `test_list_into_item_port_without_map_is_type_error`, `test_unknown_port_suggests`,
   `test_listing_shows_each_level_without_running`, `test_route_is_two_case_form_of_cases`,
-  `test_list_of_ports_builds_collect_edges`,
+  `test_list_of_ports_builds_collect_edges`, `test_cases_take_an_id_per_case`,
+  `test_nested_graph_rules_are_reported_when_the_node_is_added`, `test_loop_always_carries_explicitly`,
   `test_describe_lists_packaged_pipelines`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/pipeline_test.py packages/senselab/tests/facade_test.py -m "logic or contract"`.
 - [ ] **Step 3:** review, compact, commit `feat(core): Pipeline builder`; push; CI green.
