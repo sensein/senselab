@@ -2,9 +2,9 @@
 
 Task, pipeline, route and loop nodes are joined by plain, `map`, `gather` and `collect` edges. A graph is data:
 it is read from JSON with `read_graph`, checked against a registry with `validate` (and against a dataset's entities
-with `grouping_issues`), ordered with `order`, its per-element nodes named by `mapped_nodes`, its fan-out issues by
-`fan_out_issues`, its nodes at every level by `walk`, and identified by `graph_digest`. `graph_schema` is its
-published JSON Schema.
+with `grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its per-element nodes named
+by `mapped_nodes`, its fan-out issues by `fan_out_issues`, its nodes at every level by `walk`, and identified by
+`graph_digest`. `graph_schema` is its published JSON Schema.
 """
 
 import heapq
@@ -892,11 +892,15 @@ def _validate_level(graph: Graph, registry: Registry, prefix: str, issues: list[
     return found
 
 
+def typed_outputs(graph: Graph, registry: Registry) -> tuple[dict[str, str], list[GraphIssue]]:
+    """Return the output types of `graph` by name and its issues, as `validate` finds them."""
+    issues: list[GraphIssue] = []
+    return _validate_level(graph, registry, "", issues), issues
+
+
 def validate(graph: Graph, registry: Registry) -> list[GraphIssue]:
     """Return every issue of `graph`, nested graphs included, against `registry`; an empty list is a valid graph."""
-    issues: list[GraphIssue] = []
-    _validate_level(graph, registry, "", issues)
-    return issues
+    return typed_outputs(graph, registry)[1]
 
 
 def order(graph: Graph) -> tuple[str, ...]:

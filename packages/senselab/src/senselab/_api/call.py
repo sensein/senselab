@@ -254,6 +254,11 @@ class ConfiguredTask:
         """The validated params."""
         return self._params
 
+    @property
+    def backend_params(self) -> Mapping[str, Any]:
+        """The per-backend params, by backend name, as given."""
+        return self._backend_params
+
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError(f"{type(self).__name__} is immutable; use with_params")
 

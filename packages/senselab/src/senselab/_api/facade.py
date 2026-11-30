@@ -9,6 +9,7 @@ from typing import Any, TypedDict, Unpack
 
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.graph import Graph
+from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.bids import bids_dataset
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.datasets import from_records
@@ -96,7 +97,9 @@ class Dataset:
         raise TypeError("Dataset is a namespace of constructors; call Dataset.bids or Dataset.from_records")
 
 
-def _target(target: Graph | TaskCall | ConfiguredTask) -> Graph | TaskCall:
+def _target(target: Graph | TaskCall | ConfiguredTask | Pipeline) -> Graph | TaskCall:
+    if isinstance(target, Pipeline):
+        return target.graph()
     return target._task_call() if isinstance(target, ConfiguredTask) else target  # noqa: SLF001
 
 
@@ -114,12 +117,15 @@ class PlanKwargs(TypedDict, total=False):
 
 
 def plan(
-    target: Graph | TaskCall | ConfiguredTask, dataset: DatasetProtocol | None = None, **plan_kwargs: Unpack[PlanKwargs]
+    target: Graph | TaskCall | ConfiguredTask | Pipeline,
+    dataset: DatasetProtocol | None = None,
+    **plan_kwargs: Unpack[PlanKwargs],
 ) -> Plan:
     """Return `target` over `dataset` planned under the session's execution profile and run config.
 
     `plan_kwargs` are those of `senselab_core.runtime.planner.plan` (`bind`, `inputs`, `execution`, `config`, ...) and
-    override the session's. A configured task is planned as its call, over the dataset's records.
+    override the session's. A configured task is planned as its call, over the dataset's records, and a pipeline as
+    its checked graph.
     """
     current = session()
     plan_kwargs.setdefault("execution", current.execution)
@@ -128,7 +134,9 @@ def plan(
 
 
 def run(
-    target: Graph | TaskCall | ConfiguredTask, dataset: DatasetProtocol | None = None, **plan_kwargs: Unpack[PlanKwargs]
+    target: Graph | TaskCall | ConfiguredTask | Pipeline,
+    dataset: DatasetProtocol | None = None,
+    **plan_kwargs: Unpack[PlanKwargs],
 ) -> ResultSet:
     """Plan `target` over `dataset` (`plan`), run it on the session's pool, wait and return its results."""
     current = session()

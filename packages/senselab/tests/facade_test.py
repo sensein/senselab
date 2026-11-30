@@ -200,3 +200,65 @@ def test_to_frame_indexed_by_entities() -> None:
     assert frame.loc[("02", "x"), "fault"] == "content" and pandas.isna(frame.loc[("02", "x"), "score"])
     plain = ResultSet([(Record(id="r0"), Output({"v": 1})), (Record(id="r1"), NotRun("cancelled"))]).to_frame()
     assert list(plain.index) == ["r0", "r1"] and plain.index.name == "id" and plain.loc["r1", "not_run"] == "cancelled"
+
+
+def _resampled() -> sl.Pipeline:
+    p = sl.Pipeline("resampled")
+    resample = p.add(sl.signal.Resample(target_rate=16000), series=p.input("series", "RegularSeries"))
+    p.output(series=resample.out.series)
+    return p
+
+
+@pytest.mark.logic
+def test_a_configured_task_is_a_pipeline_node_and_validate_takes_every_form(tmp_path: Path) -> None:
+    """A configured task is a `Composable`; `sl.validate` takes the pipeline, its graph, its JSON text or its file."""
+    from senselab_core.kernel.pipeline import Composable  # noqa: PLC0415
+
+    task = sl.signal.Resample(target_rate=16000)
+    assert isinstance(task, Composable)
+    p = _resampled()
+    node = p.graph().nodes[0]
+    assert node.task == "signal.resample" and node.params == {"target_rate": 16000}  # type: ignore[union-attr]
+    text = p.graph().model_dump_json()
+    path = tmp_path / "graph.json"
+    path.write_text(text)
+    assert sl.validate(p) == sl.validate(p.graph()) == sl.validate(text) == sl.validate(path) == []
+
+
+@pytest.mark.logic
+def test_validate_lists_a_pipelines_issues_without_raising() -> None:
+    """`sl.validate(pipeline)` returns the issues `pipeline.graph()` raises, planning nothing."""
+    p = sl.Pipeline("bad")
+    p.add(sl.signal.Resample(target_rate=16000), series=p.input("series", "list[RegularSeries]"))
+    assert [i.code for i in sl.validate(p)] == ["unmapped_list"]
+
+
+@pytest.mark.logic
+def test_describe_lists_packaged_pipelines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`packaged_pipelines` lists each module of a package by its built pipeline's ports, with its listing."""
+    package = tmp_path / "demo_pipelines"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "resampling.py").write_text(
+        "import senselab as sl\n\n\ndef build(config=None):\n    p = sl.Pipeline('resampled')\n"
+        "    r = p.add(sl.signal.Resample(target_rate=16000), series=p.input('series', 'RegularSeries'))\n"
+        "    p.output(series=r.out.series)\n    return p\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    found = sl.packaged_pipelines("demo_pipelines")
+    assert [(f["name"], f["inputs"], f["outputs"]) for f in found] == [
+        ("resampling", {"series": "RegularSeries"}, {"series": "RegularSeries"})
+    ]
+    assert found[0]["listing"] == _resampled().listing()
+    assert sl.packaged_pipelines() == []
+
+
+@pytest.mark.logic
+@pytest.mark.usefixtures("fake_stack")
+def test_plan_takes_a_pipeline_as_its_checked_graph() -> None:
+    """`sl.plan(pipeline, dataset)` is the plan of `pipeline.graph()`."""
+    p = sl.Pipeline("echoing")
+    echo = p.add(_echo_namespace()["Echo"](salt="s"), payload=p.map(p.input("payload", "list[json]")))
+    p.output(value=echo.out.value)
+    dataset = sl.Dataset.from_records(_records(2))
+    assert sl.plan(p, dataset).hash == sl.plan(p.graph(), dataset).hash
