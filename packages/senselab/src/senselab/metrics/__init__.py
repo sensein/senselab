@@ -1,10 +1,47 @@
-"""Metric tasks: `senselab.metrics.<task>` and its configured class, generated from the declarations."""
+"""The `metrics.*` tasks, generated from the declarations; do not edit.
 
-from typing import Any
+Regenerate with `uv run python scripts/generate_task_api.py`.
+"""
+
+# ruff: noqa
+
+from typing import TYPE_CHECKING, Any
 
 from senselab._api.namespaces import generated_attribute
 
+__all__ = [
+    "Der",
+    "Eer",
+    "ResampleError",
+    "SpanF1",
+    "Wer",
+    "der",
+    "eer",
+    "resample_error",
+    "span_f1",
+    "wer",
+]
 
-def __getattr__(name: str) -> Any:  # noqa: ANN401 - a generated class or function
+if TYPE_CHECKING:
+    from senselab._api.generated import metrics as _namespace
+
+    Der = _namespace.Der
+    Eer = _namespace.Eer
+    ResampleError = _namespace.ResampleError
+    SpanF1 = _namespace.SpanF1
+    Wer = _namespace.Wer
+    der = _namespace.der
+    eer = _namespace.eer
+    resample_error = _namespace.resample_error
+    span_f1 = _namespace.span_f1
+    wer = _namespace.wer
+
+
+def __getattr__(name: str) -> Any:
     """Return the generated task class or function `name` of `metrics`."""
     return generated_attribute("metrics", name)
+
+
+def __dir__() -> list[str]:
+    """Return the module's names and its tasks."""
+    return sorted({*globals(), *__all__})

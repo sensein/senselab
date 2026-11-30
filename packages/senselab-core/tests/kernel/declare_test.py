@@ -760,8 +760,10 @@ def test_backend_supports_values_are_typed_values_of_the_param_and_keep_its_defa
     registry.add_task(_task())
     with pytest.raises(ValueError, match=re.escape(refusal)):
         registry.add_backend(_backend(supports=supports))
-    registry.add_backend(_backend(supports={"window": (3, 4)}))
-    assert registry.backends("t.measure")[0].unsupported(_Params(window=4)) == []
+    registry.add_backend(_backend(supports={"window": (1, 3)}))
+    capped = registry.backends("t.measure")[0]
+    assert capped.unsupported(_Params(window=1)) == []
+    assert capped.unsupported(_Params.model_construct(window=True)) == ["window=True (supports 1, 3)"]
 
 
 @pytest.mark.logic

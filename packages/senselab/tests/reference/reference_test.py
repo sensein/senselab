@@ -116,6 +116,13 @@ def test_task_state_follows_the_ledger_and_the_registry() -> None:
     assert not any(s["benchmarked"] for s in states.values())
 
 
+@pytest.mark.logic
+def test_backend_table_states_each_backends_supports() -> None:
+    """The backend table's Supports column names each declared value, or `every value` for a backend with none."""
+    assert _render._supports({}) == "every value"
+    assert _render._supports({"layers": ["output"], "w": [1, 3]}) == "`layers`: 'output'; `w`: 1, 3"
+
+
 @pytest.mark.contract
 def test_describe_names_a_task_with_a_text_port() -> None:
     """Describe names a task with a text port."""

@@ -117,9 +117,9 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
     cls, func = qualified.rsplit(".", 1)[-1], segment
     ports = list(spec.inputs)
     fields = spec.params.model_fields
-    clash = RESERVED & (set(fields) | set(ports))
-    if clash or not all(p.isidentifier() and not p.startswith("_") for p in [*ports, *fields]):
-        raise ValueError(f"task {spec.name!r}: names {sorted(clash)} are reserved or not identifiers")
+    refused = sorted(n for n in {*ports, *fields} if n in RESERVED or not n.isidentifier() or n.startswith("_"))
+    if refused:
+        raise ValueError(f"task {spec.name!r}: names {refused} are reserved, not identifiers, or start with '_'")
     for module, name in (
         ("senselab._api.call", "ConfiguredTask"),
         ("senselab_core.runtime.call", "Result"),
@@ -254,25 +254,67 @@ def render(registry: Registry = REGISTRY) -> str:
     return "\n\n".join(parts) + "\n\n" + all_ + "".join(f"\n\n\n{b}" for b in bodies) + tail + "\n"
 
 
+def render_namespace(registry: Registry, root: str) -> str:
+    """Return the source of the package `senselab.<root>`: its tasks re-exported for type checkers, `__all__` and
+    `__dir__` listing them, and `__getattr__` reading them from the generated module."""
+    members: set[str] = set()
+    for spec in registry.tasks():
+        parts = spec.name.split(".")
+        if parts[0] != root or len(parts) < 2:
+            continue
+        qualified, function = callable_names(spec)
+        members |= {parts[1]} if len(parts) > 2 else {qualified.rsplit(".", 1)[-1], function.rsplit(".", 1)[-1]}
+    names = sorted(members)
+    exported = "".join(f'    "{n}",\n' for n in names)
+    aliases = "".join(f"    {n} = _namespace.{n}\n" for n in names)
+    return (
+        f'"""The `{root}.*` tasks, generated from the declarations; do not edit.\n\n'
+        'Regenerate with `uv run python scripts/generate_task_api.py`.\n"""\n\n'
+        "# ruff: noqa\n\n"
+        "from typing import TYPE_CHECKING, Any\n\n"
+        "from senselab._api.namespaces import generated_attribute\n\n"
+        f"__all__ = [\n{exported}]\n\n"
+        "if TYPE_CHECKING:\n"
+        f"    from senselab._api.generated import {root} as _namespace\n\n"
+        f"{aliases}\n\n"
+        "def __getattr__(name: str) -> Any:\n"
+        f'    """Return the generated task class or function `name` of `{root}`."""\n'
+        f'    return generated_attribute("{root}", name)\n\n\n'
+        "def __dir__() -> list[str]:\n"
+        '    """Return the module\'s names and its tasks."""\n'
+        "    return sorted({*globals(), *__all__})\n"
+    )
+
+
+def namespace_outputs(registry: Registry, output: Path) -> dict[Path, str]:
+    """Return each namespace package's `__init__.py` beside the generated module `output`, with its source."""
+    roots = sorted({s.name.split(".")[0] for s in registry.tasks() if "." in s.name})
+    return {output.parents[1] / root / "__init__.py": render_namespace(registry, root) for root in roots}
+
+
 def is_current(registry: Registry, output: Path) -> bool:
     """Whether `output` holds exactly the module generated from `registry`."""
     return output.exists() and output.read_text() == render(registry)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Write the module of the declared tasks, or with `--check` compare it with the committed one."""
+    """Write the module of the declared tasks and its namespace packages, or with `--check` compare them."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="exit 1 if the module differs")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="the module to write or check")
     args = parser.parse_args(argv)
     for module in DECLARATION_MODULES:
         importlib.import_module(module)
+    packages = namespace_outputs(REGISTRY, args.output)
     if args.check:
-        if not is_current(REGISTRY, args.output):
-            print(f"{args.output} is out of date; run scripts/generate_task_api.py", file=sys.stderr)
+        stale = [p for p, text in packages.items() if not p.exists() or p.read_text() != text]
+        if not is_current(REGISTRY, args.output) or stale:
+            print(f"{[args.output, *stale]} out of date; run scripts/generate_task_api.py", file=sys.stderr)
             return 1
         return 0
     args.output.write_text(render(REGISTRY))
+    for path, text in packages.items():
+        path.write_text(text)
     return 0
 
 

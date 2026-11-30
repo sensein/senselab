@@ -4,6 +4,7 @@ import importlib.util
 import inspect
 import json
 import os
+import pkgutil
 import platform
 import re
 import subprocess
@@ -232,6 +233,29 @@ def _echo_namespace() -> dict[str, Any]:
     exec(compile(generator.render(registry), "generated_echo", "exec"), namespace)  # noqa: S102 - generated here
     root = namespace[fake.ECHO.name.split(".")[0]]
     return {name: getattr(root, name) for name in vars(root) if not name.startswith("__")}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("port", ["_audio_Listen", "_x"])
+def test_a_port_starting_with_underscore_is_refused_naming_it(port: str) -> None:
+    """A port starting with `_` could shadow a class alias inside its task function, so rendering refuses it."""
+    registry = Registry()
+    registry.add_task(fake.ECHO.model_copy(update={"name": "audio.listen", "inputs": {port: "json"}}))
+    with pytest.raises(ValueError, match=re.escape(f"names ['{port}']")):
+        generator.render(registry)
+
+
+@pytest.mark.contract
+def test_namespace_packages_list_their_tasks_and_hold_no_module_of_a_task_name() -> None:
+    """Each namespace package's `__all__` and `dir()` are its generated tasks; no submodule is named like one."""
+    from senselab._api import generated  # noqa: PLC0415
+
+    for root in generated.__all__:
+        package = getattr(senselab, root)
+        expected = sorted(n for n in vars(getattr(generated, root)) if not n.startswith("_"))
+        assert package.__all__ == expected and set(expected) <= set(dir(package)), root
+        submodules = {m.name for m in pkgutil.iter_modules(package.__path__)}
+        assert not submodules & set(expected), (root, sorted(submodules & set(expected)))
 
 
 @pytest.mark.logic
