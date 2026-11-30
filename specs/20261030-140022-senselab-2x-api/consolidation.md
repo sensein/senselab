@@ -45,16 +45,31 @@ is not re-keyed for them.
 
 **The rename (Task 1b Step 5).** One commit re-keys every shipped task: `speech_to_text`, `diarize`,
 `speaker_embeddings` and `pii_spans` become `audio.speech_to_text`, `audio.diarize`, `audio.embeddings` and
-`text.pii_spans`; the five metrics become `metrics.*`; `signal.resample` becomes version 2. `audio.embeddings` has its
-final `Params` and `speechbrain` declares `supports` (`layers="output"`, `pool="mean"`, no window), refused otherwise
-at plan time. The C-1, C-7, C-14, C-22, C-39 and C-40 members in `packages/` were re-pinned to the changed sources;
-their `registered` names stay the bare names they held, which the registry now refuses naming the replacement.
+`text.pii_spans`; the five metrics become `metrics.*`; `signal.resample` becomes version 2. The generated API is
+namespaced (`sl.audio.embeddings`, `sl.signal.resample`, `sl.metrics.wer`), so two namespaces never collide, and the
+signal and metrics task modules live under `signal/tasks/` and `metrics/tasks/`, so no module shares a task's name.
+A backend may declare `supports` (values typed as the param, the default included), checked at plan time. The C-1,
+C-7, C-14, C-22, C-39 and C-40 members in `packages/` carry the mark `tree`: their line and digest are of the file as
+committed with `members.yaml`, so a change to it reopens the member. Their `registered` names stay the bare names
+they held, which the registry now refuses naming the replacement. The `text.pii_spans` profile slice keeps the name
+`pii_spans` (`profiles/pii_spans.yaml`, `server_settings/pii_spans_vllm.yaml`): a slice names configuration, not a
+task, and renaming it would re-key its readers for no behaviour.
+
+**C-1's scope (controller ruling, 2026-11-29).** `audio.embeddings` keeps only what one `Embedding` vector represents:
+`layers="output"`, `pool="mean"`, no window. Unpooled frames, other layers and windowed vectors are other output
+types: each is a later task of its own, or a signal-level pooling task composed after a frame-level one. C-1's members
+at those configurations (`extract_ssl_embeddings`, `extract_ssl_embeddings_s3prl`, `hear_embeddings`,
+`speaker_embedding_windows`, `adaptive_embed_windows`) move to those tasks when Task 14 or Phase 5 declares them.
+
+**Parity evidence so far.** `test_member_speaker_embeddings_parity` is configuration-level: the member's
+configuration is Phase 3's parity call to 1.x. Output parity at the renamed key is an ORCD usecase run, owed before
+Task 1b closes; C-20's 1.x parity is owed too.
 
 ## Groups
 
 | Id | Replacement | `Params` and backends | Owner | Members | Status | Note |
 |---|---|---|---|---|---|---|
-| C-1 | `audio.embeddings`@1 | `layers`, `pool`, `window_s`, `hop_s`; backends `speechbrain`, `transformers` (14), `s3prl`, `hear` (Phase 5); per-backend `supports` | 1b, 14 | 7 | open |  |
+| C-1 | `audio.embeddings`@1 | `layers="output"`, `pool="mean"` (one vector); backends `speechbrain`, `transformers` (14); other layers, unpooled or windowed outputs are later tasks | 1b, 14 | 7 | open |  |
 | C-2 | `signal.envelope`@1 | `method` (`hilbert`, `rms`), `smooth_s`, `units` (`linear`, `dbfs`); backend `numpy` | 11b | 5 | open |  |
 | C-3 | `signal.spectrum`@1 | `representation`, `measures` (adds `flatness`), `bands` from `signal/data/spectrum.yaml`; backend `numpy` | 11c | 8 | open | `signal.windows` split to C-14 |
 | C-4 | `signal.qc`@1 | `measures` (one formula each, bounds in `signal/data/qc.yaml` per channel type), `window_s` (`None` = the whole recording); clip, gap and flatline `Intervals`; no verdict; backend `numpy` | 12a | 24 | open | activity and span algebra split to C-15, C-16 |

@@ -198,11 +198,11 @@ packages/senselab-core/src/senselab_core/
 packages/senselab/src/senselab/
   __init__.py                      # sl.Pipeline, sl.validate(pipeline|graph|json), sl.Dataset.*
   _api/declarations.py             # audio.speech_to_text, audio.diarize, audio.embeddings, text.pii_spans  Task 1b
-  signal/{channels,filter,rescale,crop,place}.py                                               Task 11a
-  signal/envelope.py                                                                           Task 11b
-  signal/{windows,spectrum}.py                                                                 Task 11c
-  signal/{activity,spans,qc,summarize}.py                                                      Task 12a
-  signal/{synchronize,impute,regularize,peaks}.py, signal/data/peak_profiles/                  Task 12b
+  signal/tasks/{channels,filter,rescale,crop,place}.py                                               Task 11a
+  signal/tasks/envelope.py                                                                           Task 11b
+  signal/tasks/{windows,spectrum}.py                                                                 Task 11c
+  signal/tasks/{activity,spans,qc,summarize}.py                                                      Task 12a
+  signal/tasks/{synchronize,impute,regularize,peaks}.py, signal/data/peak_profiles/                  Task 12b
   labels/{membership,ontology,protocol}.py                                                     Tasks 16, 28
   audio/tasks/voice_features/      # praat and opensmile backends                                Task 13
   audio/tasks/embeddings/          # speechbrain (moved in 1b), transformers (Task 14)          Tasks 1b, 14
@@ -342,6 +342,9 @@ declarations.py`, `audio/tasks/speaker_embeddings/` → `audio/tasks/embeddings/
   packages/senselab/tests/api_test.py -m "logic or contract"`.
 - [ ] **Step 7:** review, compact, commit the spec on `2x/phase-4-spec` and the code on `2x/phase-4`; push; CI green.
   design §6.1 amendment: task rows live in `consolidation.md`.
+- [ ] **Step 8 (orcd, before Task 1b closes):** a usecase run at the head: `audio.embeddings` at its defaults over Phase
+  3's parity items, vectors compared with Phase 3's recorded outcomes under the run-config `isclose` thresholds; and
+  C-20's member (`resample_audios`) against `signal.resample`@2. Cited `<sha> <job id> <summary>` with the mark.
 
 ### Task 2: `Absent` and its cause class (I-6)
 
@@ -875,7 +878,7 @@ tone_hz=None)`.
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** design §4.15 tier 1 (filter,
 units, channel ops); merge C-13; the slicing path B-1 lacked. **Depends on:** Tasks 1b, 10.
 
-**Files:** create `signal/{channels,filter,rescale,crop}.py`, `signal/data/filter.yaml`; scipy added to the root
+**Files:** create `signal/tasks/{channels,filter,rescale,crop}.py`, `signal/data/filter.yaml`; scipy added to the root
 `pyproject.toml` with its license record; tests under `packages/senselab/tests/signal/`.
 
 **Interfaces** (each `@task(name="signal.<name>", version="1", kind="transform")`, backend `numpy` on stack `dsp`, host,
@@ -1559,6 +1562,9 @@ the area touches it, reviewed against senselab's principles.
 | F12, F13 | withdrawn by owner decision 17 (no cross-policy serving; no confirm on the loop cycle stop) | — | — |
 
 ## Consolidation groups (initial, for Task 1b)
+
+Amended 2026-11-29 (Task 1b review): task modules live under `<namespace>/tasks/` (`signal/tasks/`,
+`metrics/tasks/`), so a namespace package's attribute is always its generated task, never a module.
 
 Amended 2026-11-28 (Task 1b): superseded by [`consolidation.md`](../consolidation.md), 48 groups at file:line, after the
 verifier adjudication. Groups below that named several replacements are split so each has one (C-14..C-23, C-48);
