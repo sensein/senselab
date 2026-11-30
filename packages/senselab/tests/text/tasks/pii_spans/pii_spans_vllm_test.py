@@ -1,4 +1,4 @@
-"""The `vllm` backend of `pii_spans`: the engine over an attested `VllmServer`, selected by the profile alone."""
+"""The `vllm` backend of `text.pii_spans`: the engine over an attested `VllmServer`, selected by the profile alone."""
 
 import json
 import os
@@ -61,7 +61,8 @@ def _run(task: TaskCall, *, execution: ExecutionProfile, store: Path) -> Result:
 
 def _profile(tmp_path: Path, *stacks: str, name: str = "laptop") -> ExecutionProfile:
     return ExecutionProfile.load(
-        name, {"stack_preferences": {"pii_spans": list(stacks)}, "env_roots": {"server": str(tmp_path / "servers")}}
+        name,
+        {"stack_preferences": {"text.pii_spans": list(stacks)}, "env_roots": {"server": str(tmp_path / "servers")}},
     )
 
 
@@ -117,9 +118,9 @@ def fake_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EnvHandle:
 def served(fake_env: EnvHandle) -> Iterator[Registry]:
     """The packaged catalogue and backends with `vllm` placeable on this host (CPU only) and its env the fake."""
     registry = Registry()
-    spec = REGISTRY.spec("pii_spans")
+    spec = REGISTRY.spec("text.pii_spans")
     registry.add_task(spec)
-    for backend in REGISTRY.backends("pii_spans"):
+    for backend in REGISTRY.backends("text.pii_spans"):
         registry.add_backend(backend.model_copy(update={"devices": ("cpu",)}) if backend.name == "vllm" else backend)
     opened = [fake_env]
     previous = use_packaged(
@@ -154,7 +155,7 @@ def _server(env: EnvHandle, tmp_path: Path) -> VllmServer:
 @pytest.mark.contract
 def test_backend_serves_the_catalogue_model_through_a_server_env() -> None:
     """One backend `vllm` of stack `vllm` over the catalogue's model, in `Env.server`, with its engine configuration."""
-    spec = next(b for b in REGISTRY.backends("pii_spans") if b.name == "vllm")
+    spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "vllm")
     assert (spec.stack, spec.models, spec.devices) == ("vllm", (engine.MODEL_ID,), ("cuda",))
     assert spec.env.kind == "server" and spec.env.name == "vllm-server" and spec.batch_invariant
     assert spec.server is not None and spec.server.settings == CONFIG.settings
@@ -164,8 +165,8 @@ def test_backend_serves_the_catalogue_model_through_a_server_env() -> None:
 
 @pytest.mark.contract
 def test_stack_switch_by_profile(tmp_path: Path) -> None:
-    """The profile's stack preference alone moves `pii_spans` between backends; the task and its outputs stay."""
-    spec = REGISTRY.spec("pii_spans")
+    """The profile's stack preference alone moves `text.pii_spans` between backends; the task and its outputs stay."""
+    spec = REGISTRY.spec("text.pii_spans")
     chosen = {}
     for stacks in (("transformers", "vllm"), ("vllm", "transformers"), ()):
         placed = resolve_execution(spec, ENTRY, _profile(tmp_path, *stacks), GPU_HOST, REGISTRY, CATALOGUE)
@@ -173,7 +174,7 @@ def test_stack_switch_by_profile(tmp_path: Path) -> None:
     assert chosen[("transformers", "vllm")] == ("transformers", "isolated")
     assert chosen[("vllm", "transformers")] == ("vllm", "server")
     assert chosen[()] == ("transformers", "isolated")
-    assert {b.task for b in REGISTRY.backends("pii_spans")} == {spec.name}
+    assert {b.task for b in REGISTRY.backends("text.pii_spans")} == {spec.name}
 
 
 @pytest.mark.logic
@@ -256,7 +257,7 @@ def test_load_takes_a_pinned_model_with_a_server_or_the_stub() -> None:
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("pii_spans/vllm::", "vllm::"))
+        if name.startswith(("text.pii_spans/vllm::", "vllm::"))
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
@@ -277,7 +278,7 @@ def test_pii_spans_vllm_on_the_h100_finds_spans_and_bounds_edge_inputs(
     Empty, non-BMP and long texts each give spans inside the text or a typed fault. Every call runs on the session's
     one server.
     """
-    profile = site_profile({"stack_preferences": {"pii_spans": ["vllm"]}})
+    profile = site_profile({"stack_preferences": {"text.pii_spans": ["vllm"]}})
     store = tmp_path / "results"
     with PoolSession(profile, tmp_path / "pool", store) as session:
 
@@ -305,7 +306,7 @@ def _served_spans_and_edges(run: Any, text: str) -> None:  # noqa: ANN401
 
 
 def _call_of(text: str) -> TaskCall:
-    return TaskCall.model_validate({"task": "pii_spans", "inputs": {"text": text}, "params": {}})
+    return TaskCall.model_validate({"task": "text.pii_spans", "inputs": {"text": text}, "params": {}})
 
 
 @pytest.mark.logic
@@ -327,8 +328,8 @@ def test_real_workers_close_and_the_next_start_stop_the_server(
     """A server backend's worker from `RealWorkers`: `close` stops its server, as does starting another worker."""
     workers = RealWorkers(_profile(tmp_path, "vllm"))
     seen: set[int] = set()
-    for stop in (workers.close, lambda: workers("pii_spans", "transformers")):
-        workers("pii_spans", "vllm")
+    for stop in (workers.close, lambda: workers("text.pii_spans", "transformers")):
+        workers("text.pii_spans", "vllm")
         (pgid,) = {json.loads(p.read_text())["pgid"] for p in (tmp_path / "fake").glob("*.json")} - seen
         seen.add(pgid)
         os.killpg(pgid, 0)

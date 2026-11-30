@@ -4,7 +4,9 @@ import importlib.util
 import inspect
 import json
 import os
+import pkgutil
 import platform
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -18,10 +20,21 @@ import numpy
 import pytest
 import senselab_core.runtime.fake_backend as fake
 from pydantic import Field
-from senselab._api.call import ERROR_CODES, ApiError, api_error
+from senselab._api.call import ERROR_CODES, ApiError, ConfiguredTask, api_error, callable_names
+from senselab._api.declarations import DECLARATION_MODULES
 from senselab._api.describe import JSON_FORM, PORT_FORMS, describe, models, tasks, validate
 from senselab._api.packaged import CATALOGUE, register
-from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec, kernel_types
+from senselab_core.kernel.declare import (
+    REGISTRY,
+    BackendSpec,
+    Env,
+    Registry,
+    RetiredTask,
+    TaskParams,
+    TaskSpec,
+    declare_module,
+    kernel_types,
+)
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
 from senselab_core.kernel.results import TextSpans, Transcript
@@ -91,7 +104,10 @@ def _registry() -> Registry:
             params=TaskParams,
         )
     )
-    for name, stack, devices in (("a", "ct2", ("cuda", "cpu")), ("b", "onnx", ("cpu",))):
+    for name, stack, devices, supports in (
+        ("a", "ct2", ("cuda", "cpu"), {}),
+        ("b", "onnx", ("cpu",), {"timestamps": ("word",)}),
+    ):
         registry.add_backend(
             BackendSpec(
                 task="speech.embed",
@@ -103,6 +119,7 @@ def _registry() -> Registry:
                 batch_invariant=True,
                 worker="senselab_worker.fake",
                 load_stub={},
+                supports=supports,
             )
         )
     return registry
@@ -120,8 +137,9 @@ def generated(tmp_path_factory: pytest.TempPathFactory) -> ModuleType:
     sys.modules["generated_api"] = module
     spec.loader.exec_module(module)
     for name in module.__all__:
-        if inspect.isclass(getattr(module, name)):
-            getattr(module, name).registry = registry
+        for each in vars(getattr(module, name)).values():
+            if inspect.isclass(each) and issubclass(each, ConfiguredTask):
+                each.registry = registry
     return module
 
 
@@ -213,7 +231,53 @@ def _echo_namespace() -> dict[str, Any]:
     registry.add_task(fake.ECHO)
     namespace: dict[str, Any] = {}
     exec(compile(generator.render(registry), "generated_echo", "exec"), namespace)  # noqa: S102 - generated here
-    return namespace
+    root = namespace[fake.ECHO.name.split(".")[0]]
+    return {name: getattr(root, name) for name in vars(root) if not name.startswith("__")}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("port", ["_audio_Listen", "_x"])
+def test_a_port_starting_with_underscore_is_refused_naming_it(port: str) -> None:
+    """A port starting with `_` could shadow a class alias inside its task function, so rendering refuses it."""
+    registry = Registry()
+    registry.add_task(fake.ECHO.model_copy(update={"name": "audio.listen", "inputs": {port: "json"}}))
+    with pytest.raises(ValueError, match=re.escape(f"names ['{port}']")):
+        generator.render(registry)
+
+
+@pytest.mark.contract
+def test_namespace_packages_list_their_tasks_and_hold_no_module_of_a_task_name() -> None:
+    """Each namespace package's `__all__` and `dir()` are its generated tasks; no submodule is named like one."""
+    from senselab._api import generated  # noqa: PLC0415
+
+    for root in generated.__all__:
+        package = getattr(senselab, root)
+        expected = sorted(n for n in vars(getattr(generated, root)) if not n.startswith("_"))
+        assert package.__all__ == expected and set(expected) <= set(dir(package)), root
+        submodules = {m.name for m in pkgutil.iter_modules(package.__path__)}
+        assert not submodules & set(expected), (root, sorted(submodules & set(expected)))
+
+
+@pytest.mark.logic
+def test_a_port_named_like_its_namespace_does_not_shadow_the_class() -> None:
+    """`audio.listen(audio)` calls `audio.Listen`, though its port `audio` hides the namespace inside the function."""
+    registry = Registry()
+    registry.add_task(fake.ECHO.model_copy(update={"name": "audio.listen", "inputs": {"audio": "json"}}))
+    namespace: dict[str, Any] = {}
+    exec(compile(generator.render(registry), "generated_listen", "exec"), namespace)  # noqa: S102 - generated here
+    seen: list[Any] = []
+
+    class Recorder:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            seen.append((args, kwargs))
+
+        def __call__(self, *inputs: object) -> str:
+            seen.append(inputs)
+            return "ran"
+
+    namespace["_audio_Listen"] = Recorder
+    assert namespace["audio"].listen({"v": 1}, salt="s") == "ran"
+    assert seen[-1] == ({"v": 1},) and seen[0][1]["salt"] == "s"
 
 
 @pytest.mark.logic
@@ -263,37 +327,37 @@ def test_describe_lists_catalogue_models() -> None:
 def test_packaged_catalogue_is_what_the_runtime_and_models_read() -> None:
     """Importing `senselab` hands the runtime the packaged catalogue, which `models()` lists."""
     assert packaged().catalogue is CATALOGUE
-    assert [m["id"] for m in models("speech_to_text")] == [
-        e.id for e in CATALOGUE.entries if "speech_to_text" in e.tasks
+    assert [m["id"] for m in models("audio.speech_to_text")] == [
+        e.id for e in CATALOGUE.entries if "audio.speech_to_text" in e.tasks
     ]
 
 
 @pytest.mark.logic
 def test_classes_are_immutable_and_with_params_returns_a_new_one(generated: ModuleType) -> None:
     """Objects never mutate; `with_params` changes only the params it names."""
-    embed = generated.Embed(model="org/name@main", required=1, language="en")
+    embed = generated.speech.Embed(model="org/name@main", required=1, language="en")
     other = embed.with_params(language="es")
     assert (embed.params.language, other.params.language) == ("en", "es")
     assert other.params.required == 1 and str(other.model) == "org/name@main"
     with pytest.raises(AttributeError):
         embed.language = "x"
-    assert generated.Embed(required=1).call(_AUDIO).inputs["audio"] is _AUDIO
+    assert generated.speech.Embed(required=1).call(_AUDIO).inputs["audio"] is _AUDIO
 
 
 @pytest.mark.logic
 def test_signatures_are_real(generated: ModuleType) -> None:
     """Class, `call` and function carry the declared params and ports as typed keywords."""
-    init = inspect.signature(generated.Embed.__init__).parameters
+    init = inspect.signature(generated.speech.Embed.__init__).parameters
     assert {"model", "language", "timestamps", "colour", "window", "pair", "required", "backend_params"} <= set(init)
     assert init["window"].default == 3 and init["required"].default is inspect.Parameter.empty
     assert init["colour"].default is Colour.RED and init["pair"].default == (1, "a")
     assert init["required"].kind is inspect.Parameter.KEYWORD_ONLY
     with pytest.raises(TypeError, match="windw"):
-        generated.Embed(required=1, windw=3)
-    assert list(inspect.signature(generated.Embed.call).parameters) == ["self", "audio"]
-    assert list(inspect.signature(generated.Embed.__call__).parameters) == ["self", "audio"]
-    assert list(inspect.signature(generated.FitSpace.call).parameters) == ["self", "first", "second"]
-    assert list(inspect.signature(generated.embed).parameters)[0] == "audio"
+        generated.speech.Embed(required=1, windw=3)
+    assert list(inspect.signature(generated.speech.Embed.call).parameters) == ["self", "audio"]
+    assert list(inspect.signature(generated.speech.Embed.__call__).parameters) == ["self", "audio"]
+    assert list(inspect.signature(generated.speech.FitSpace.call).parameters) == ["self", "first", "second"]
+    assert list(inspect.signature(generated.speech.embed).parameters)[0] == "audio"
 
 
 @pytest.mark.logic
@@ -317,9 +381,10 @@ def test_describe_is_valid_schema() -> None:
     assert "groups" in document["inputs"]["$defs"]["Audio"]["properties"]
     embedding = document["outputs"]["$defs"]["Embedding"]
     assert embedding["x-senselab-format"] == "embedding@1.0" and embedding["properties"]["vector"]["type"] == "array"
-    assert document["callable"] == {"class": "Embed", "function": "embed"}
-    assert describe("speech.fit_space", _registry())["callable"] == {"class": "FitSpace", "function": "fit_space"}
-    assert [b["name"] for b in document["backends"]] == ["a", "b"]
+    assert document["callable"] == {"class": "speech.Embed", "function": "speech.embed"}
+    fit = describe("speech.fit_space", _registry())["callable"]
+    assert fit == {"class": "speech.FitSpace", "function": "speech.fit_space"}
+    assert [(b["name"], b["supports"]) for b in document["backends"]] == [("a", {}), ("b", {"timestamps": ["word"]})]
     assert document["stacks"] == ["ct2", "onnx"] and document["devices"] == ["cpu", "cuda"]
     params = jsonschema.Draft202012Validator(document["params"])
     assert params.is_valid({"required": 1}) and not params.is_valid({"required": 1, "windw": 3})
@@ -350,7 +415,7 @@ def test_error_envelope_shape(generated: ModuleType) -> None:
     assert set(unknown_task.value.to_dict()) == keys
     assert unknown_task.value.to_dict()["suggestions"] == ["speech.embed"]
     with pytest.raises(ApiError) as unknown_param:
-        generated.Embed.from_mapping(params={"required": 1, "windw": 3})
+        generated.speech.Embed.from_mapping(params={"required": 1, "windw": 3})
     assert unknown_param.value.to_dict() == {
         **unknown_param.value.to_dict(),
         "code": "unknown_param",
@@ -358,29 +423,47 @@ def test_error_envelope_shape(generated: ModuleType) -> None:
         "suggestions": ["window"],
     }
     with pytest.raises(ApiError) as invalid:
-        generated.Embed.from_mapping(params={"required": 1, "window": 0})
+        generated.speech.Embed.from_mapping(params={"required": 1, "window": 0})
     assert (invalid.value.envelope.code, invalid.value.envelope.field) == ("invalid_param", "window")
     with pytest.raises(ApiError) as unknown_type:
         tasks("Audi", _registry())
     assert unknown_type.value.envelope.suggestions == ("Audio",)
     with pytest.raises(ApiError) as bad_model:
-        generated.Embed(model="no-revision", required=1)
+        generated.speech.Embed(model="no-revision", required=1)
     assert bad_model.value.envelope.field == "model"
     with pytest.raises(ApiError) as bad_input:
-        generated.Embed(required=1).call(3)
+        generated.speech.Embed(required=1).call(3)
     assert bad_input.value.envelope.code == "wrong_input_type"
     assert set(bad_input.value.to_dict()) == keys
 
 
 @pytest.mark.logic
 def test_facade_exposes_discovery_and_the_generated_names() -> None:
-    """The discovery functions and the run facade are exported; `__all__` adds the generated names."""
+    """The discovery functions and the run facade are exported, beside one package per task namespace."""
     from senselab._api import generated  # noqa: PLC0415
 
     assert senselab.tasks is tasks and senselab.describe is describe and senselab.models is models
     assert senselab.validate is validate
     facade = ["Dataset", "describe", "models", "plan", "resume", "run", "tasks", "use", "validate"]
-    assert senselab.__all__ == [*facade, *generated.__all__]
+    assert senselab.__all__ == sorted([*facade, *generated.__all__])
+    assert all(isinstance(getattr(senselab, n), ModuleType) for n in generated.__all__)
+
+
+@pytest.mark.contract
+def test_every_task_is_reached_through_its_namespace_never_a_module() -> None:
+    """`senselab.<namespace>.<Class>` and `.<function>` of every packaged task are the generated ones, not a module."""
+    from senselab._api import generated  # noqa: PLC0415
+
+    declared = Registry()
+    for module in DECLARATION_MODULES:
+        declare_module(declared, importlib.import_module(module))
+    for spec in declared.tasks():
+        for qualified in callable_names(spec):
+            via_package: object = senselab
+            via_generated: object = generated
+            for part in qualified.split("."):
+                via_package, via_generated = getattr(via_package, part), getattr(via_generated, part)
+            assert via_package is via_generated and not isinstance(via_package, ModuleType), qualified
 
 
 @pytest.mark.logic
@@ -436,7 +519,7 @@ _ID = PlainText(content="hello").identity
 @pytest.mark.logic
 def test_text_spans_text_states_both_forms_from_the_rule() -> None:
     """The `text` of span inputs is described as exactly the two forms the rule accepts."""
-    prop = describe("span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]["text"]
+    prop = describe("metrics.span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]["text"]
     forms = [f["description"] for f in prop["oneOf"]]
     assert tuple(forms) == TEXT_IDENTITY_FORMS and all(f["examples"] for f in prop["oneOf"])
 
@@ -504,18 +587,18 @@ def _assert_port_schema(inputs: dict[str, Any], port: str, takes_string: bool) -
 @pytest.mark.logic
 def test_array_fields_state_element_rank_and_unit() -> None:
     """An array field's schema is generated from its declaration: element type, rank and unit where it has one."""
-    defs = describe("der")["inputs"]["$defs"]["Intervals"]["properties"]
+    defs = describe("metrics.der")["inputs"]["$defs"]["Intervals"]["properties"]
     assert defs["start_ns"]["items"] == {"type": "integer"} and defs["start_ns"]["x-senselab-unit"] == "ns"
-    trials = describe("eer")["inputs"]["$defs"]["Trials"]["properties"]["first"]
+    trials = describe("metrics.eer")["inputs"]["$defs"]["Trials"]["properties"]["first"]
     assert trials["x-senselab-ndim"] == 2 and trials["items"]["items"] == {"type": "number"}
-    spans = describe("span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]
+    spans = describe("metrics.span_f1")["inputs"]["$defs"]["TextSpans"]["properties"]
     assert spans["start"]["x-senselab-unit"] == "characters" and spans["length"]["description"]
 
 
 @pytest.mark.logic
 def test_params_omission_is_stated_from_the_declaration() -> None:
     """`params` may be omitted exactly when every param has a default; otherwise the required ones are named."""
-    assert "may be omitted" in describe("pii_spans")["call"]["keys"]["params"]
+    assert "may be omitted" in describe("text.pii_spans")["call"]["keys"]["params"]
     assert "['target_rate'] must be given" in describe("signal.resample")["call"]["keys"]["params"]
 
 
@@ -533,14 +616,14 @@ def test_run_calls_reports_one_line_per_call_and_fails_on_any(
     sys.modules["run_calls"] = module
     _RUN_CALLS.loader.exec_module(module)  # type: ignore[union-attr]
     transcript = {"segments": [{"text": "hello world"}]}
-    good = {"task": "wer", "inputs": {"reference": transcript, "hypothesis": transcript}, "params": {}}
-    bad = {"task": "wer", "inputs": {}, "params": {"nope": 1}}
+    good = {"task": "metrics.wer", "inputs": {"reference": transcript, "hypothesis": transcript}, "params": {}}
+    bad = {"task": "metrics.wer", "inputs": {}, "params": {"nope": 1}}
     for calls, code in (([good], 0), ([good, bad], 1)):
         path = tmp_path / "calls.json"
         path.write_text(json.dumps(calls))
         assert module.main([str(path)]) == code
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("wer: ok ") and lines[-1].startswith("wer: FAILED ")
+    assert lines[0].startswith("metrics.wer: ok ") and lines[-1].startswith("metrics.wer: FAILED ")
 
 
 @pytest.mark.logic
@@ -548,7 +631,7 @@ def test_a_fresh_process_finds_the_packaged_tasks_without_importing_senselab() -
     """`packaged()` loads the `senselab.packages` entry points itself, so a call needs no `import senselab`."""
     code = "from senselab_core.runtime.call import packaged; print(sorted(packaged().registry._tasks))"
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120)  # noqa: S603
-    assert "'wer'" in run.stdout and "'speech_to_text'" in run.stdout
+    assert "'metrics.wer'" in run.stdout and "'audio.speech_to_text'" in run.stdout
 
 
 _SENSELAB_ENTRY = "senselab = senselab._api.packaged:register\n"
@@ -596,7 +679,7 @@ def test_concurrent_first_calls_all_see_the_full_registry() -> None:
         "seen = []\n"
         "def first():\n"
         "    gate.wait()\n"
-        "    seen.append('speech_to_text' in packaged().registry._tasks)\n"
+        "    seen.append('audio.speech_to_text' in packaged().registry._tasks)\n"
         "threads = [threading.Thread(target=first) for _ in range(8)]\n"
         "[t.start() for t in threads]\n"
         "[t.join() for t in threads]\n"
@@ -662,6 +745,37 @@ def _documented_errors() -> list[str]:
     return [n.strip() for n in names]
 
 
+RETIRED = {
+    "speech_to_text": "audio.speech_to_text",
+    "diarize": "audio.diarize",
+    "speaker_embeddings": "audio.embeddings",
+    "pii_spans": "text.pii_spans",
+    "wer": "metrics.wer",
+    "der": "metrics.der",
+    "eer": "metrics.eer",
+    "span_f1": "metrics.span_f1",
+    "resample_error": "metrics.resample_error",
+}
+"""Each bare name the namespaced tasks replaced, and its replacement."""
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("old", "new"), RETIRED.items())
+def test_bare_task_names_refused_naming_replacement(old: str, new: str) -> None:
+    """A bare name is no task: a call, `describe` and a graph each refuse it naming the namespaced replacement."""
+    assert REGISTRY.replacement(old) == new and new in {s.name for s in REGISTRY.tasks()}
+    with pytest.raises(RetiredTask, match=rf"'{old}'.*'{re.escape(new)}'"):
+        TaskCall.model_validate({"task": old, "inputs": {}})
+    with pytest.raises(ApiError) as refused:
+        describe(old)
+    assert (refused.value.envelope.code, refused.value.envelope.suggestions) == ("retired_task", (new,))
+    graph = Graph.model_validate({"inputs": {}, "nodes": [{"id": "n", "task": old, "task_version": "1"}], "edges": []})
+    (issue,) = [i for i in validate(graph) if i.code == "retired_task"]
+    assert new in issue.message
+    enveloped = api_error(RetiredTask(old, new))
+    assert enveloped is not None and enveloped.envelope.code == "retired_task" and new in enveloped.envelope.message
+
+
 @pytest.mark.contract
 def test_every_error_a_call_documents_has_an_envelope_code() -> None:
     """Each exception class in `calls.call`'s `Raises:` section is a row of the error-code table."""
@@ -686,7 +800,7 @@ def test_a_call_failure_carries_its_fault_class_in_the_envelope_code() -> None:
 def test_a_call_error_leaves_a_configured_task_as_the_envelope() -> None:
     """A backend refusal leaves a configured task as the `ApiError` of its fault class."""
     with pytest.raises(ApiError) as failed:
-        senselab.wer(Transcript(segments=()), Transcript(segments=()))
+        senselab.metrics.wer(Transcript(segments=()), Transcript(segments=()))
     assert failed.value.envelope.code == "content_fault"
     assert api_error(RuntimeError("bug")) is None
 
@@ -694,17 +808,17 @@ def test_a_call_error_leaves_a_configured_task_as_the_envelope() -> None:
 @pytest.mark.logic
 def test_describe_states_the_constraints_and_the_call_path_enforces_them() -> None:
     """`describe` renders a task's declared constraints; inputs or params that break one are refused before a call."""
-    assert describe("span_f1")["constraints"] == [
+    assert describe("metrics.span_f1")["constraints"] == [
         {"kind": "inputs_agree", "ports": ["reference", "hypothesis"], "property": "text"}
     ]
-    assert describe("diarize")["constraints"] == [
+    assert describe("audio.diarize")["constraints"] == [
         {"kind": "params_ordered", "low": "min_speakers", "high": "max_speakers"}
     ]
     with pytest.raises(ApiError) as inputs:
-        senselab.span_f1(_text_spans("red"), _text_spans("blue"))
+        senselab.metrics.span_f1(_text_spans("red"), _text_spans("blue"))
     assert inputs.value.envelope.code == "inconsistent_inputs" and "text" in inputs.value.envelope.message
     with pytest.raises(ApiError) as params:
-        senselab.Diarize(min_speakers=3, max_speakers=2)
+        senselab.audio.Diarize(min_speakers=3, max_speakers=2)
     assert params.value.envelope.code == "inconsistent_inputs"
 
 
@@ -725,7 +839,7 @@ def test_a_failed_plugin_that_imported_senselab_leaves_its_declarations_to_the_r
     script = (
         "from senselab_core.runtime.call import packaged\n"
         "try:\n    packaged()\nexcept Exception as e:\n    print('first', type(e).__name__)\n"
-        "print('second', 'speech_to_text' in packaged().registry._tasks, len(packaged().catalogue.entries) > 0)\n"
+        "print('second', 'audio.speech_to_text' in packaged().registry._tasks, len(packaged().catalogue.entries) > 0)\n"
     )
     run = _child(tmp_path, {"aaa_plug": plugin}, script, then=_SENSELAB_ENTRY)
     assert run.stdout.splitlines() == ["first PackageLoadError", "second True True"], run.stderr

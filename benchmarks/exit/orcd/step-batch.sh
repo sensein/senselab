@@ -1,7 +1,7 @@
 #!/bin/bash
 # Step batch: per-item time and device memory of one host backend whose handle encodes a request together, at explicit
 # request sizes and under pydra's batch probe, on one typed H100, at the head SHA (`benchmarks/scale/batch_sizes.py`).
-# TASK/BACKEND default to speech_to_text / transformers; ITEMS (default 256) records per size, SIZES (default
+# TASK/BACKEND default to audio.speech_to_text / transformers; ITEMS (default 256) records per size, SIZES (default
 # 1,2,4,8,16,32,64), DURATIONS (record seconds, default 1,2,3,4), ROUNDS (default 3) timed rounds, SEED (default 0).
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --dependency=afterok:<prepare job> --partition="$GPU_PARTITION" --gres=gpu:h100:1 --cpus-per-task=8 \
@@ -21,7 +21,7 @@ export SENSELAB_CACHE="$WORK/cache"
 set +e
 uv run --no-sync python benchmarks/scale/batch_sizes.py --profile "$PROFILE" --items "${ITEMS:-256}" \
   --sizes "${SIZES:-1,2,4,8,16,32,64}" --seconds "${DURATIONS:-1,2,3,4}" --rounds "${ROUNDS:-3}" --seed "${SEED:-0}" \
-  --task "${TASK:-speech_to_text}" --backend "${BACKEND:-transformers}" --out "$OUT/batch-sizes.json" \
+  --task "${TASK:-audio.speech_to_text}" --backend "${BACKEND:-transformers}" --out "$OUT/batch-sizes.json" \
   2>&1 | tee "$OUT/run.log"
 STATUS=${PIPESTATUS[0]}
 cp "$OUT/batch-sizes.json" "$WORK/verdict.json" 2>/dev/null

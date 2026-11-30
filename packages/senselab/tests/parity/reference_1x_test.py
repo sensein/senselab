@@ -1,5 +1,6 @@
 """The 1.x producer's calls into 1.x, run as a child process against a recording stand-in for the 1.x package."""
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from senselab_core.runtime.call import TaskCall
+from senselab_core.testing.consolidation import load_inventory
 
 ROOT = Path(__file__).resolve().parents[4]
 PRODUCER = ROOT / "benchmarks" / "parity_reference_1x.py"
@@ -85,10 +88,33 @@ ITEMS = {f"u{k}": {"audio": f"/data/u{k}.flac"} for k in range(3)}
 def test_speaker_embeddings_embed_each_item_alone(tmp_path: Path) -> None:
     """Every item is one 1.x call over that item alone, so no item is padded to another's length."""
     calls, records = _produce(
-        tmp_path, {"task": "speaker_embeddings", "params": {}, "backend_params": {}, "model": MODEL, "items": ITEMS}
+        tmp_path, {"task": "audio.embeddings", "params": {}, "backend_params": {}, "model": MODEL, "items": ITEMS}
     )
     assert sorted(c["audios"][0] for c in calls) == sorted(i["audio"] for i in ITEMS.values())
     assert all(len(c["audios"]) == 1 for c in calls)
+    assert {i: r["vector"] for i, r in records.items()} == {i: [1.0] for i in ITEMS}
+
+
+@pytest.mark.logic
+def test_member_speaker_embeddings_parity(tmp_path: Path) -> None:
+    """C-1's `speaker_embeddings` member at its `members.yaml` configuration is Phase 3's parity call to 1.x.
+
+    Its params are `audio.embeddings`' defaults, so the 1.x reference receives the call Phase 3's recorded parity ran
+    (each item alone, no keyword); any other `layers`, `pool` or window is refused rather than dropped.
+    """
+    inventory = load_inventory(ROOT / "packages" / "senselab" / "tests" / "consolidation" / "members.yaml")
+    (member,) = [m for g in inventory.groups for m in g.members if m.name == "speaker_embeddings"]
+    assert (member.task, member.backend) == ("audio.embeddings", "speechbrain")
+    assert member.params == TaskCall.parse_params(member.task, {}).model_dump(mode="json")
+    producer = importlib.util.spec_from_file_location("parity_reference_1x", PRODUCER)
+    assert producer and producer.loader
+    module = importlib.util.module_from_spec(producer)
+    producer.loader.exec_module(module)
+    assert module.FIXED[member.task] == member.params
+    document = {"task": member.task, "params": member.params, "backend_params": {}, "model": MODEL, "items": ITEMS}
+    calls, records = _produce(tmp_path, document)
+    baseline, _ = _produce(tmp_path / "phase-3", {**document, "params": {}})
+    assert calls == baseline and all(len(c["audios"]) == 1 for c in calls)
     assert {i: r["vector"] for i, r in records.items()} == {i: [1.0] for i in ITEMS}
 
 
@@ -109,7 +135,13 @@ def test_speech_to_text_decodes_under_the_benchmark_params(
 ) -> None:
     """The 1.x call is given the benchmark's language and timestamp mode, not 1.x's own defaults."""
     tuning = {"max_new_tokens": 64, "chunk_length_s": 30, "batch_size": 2}
-    document = {"task": "speech_to_text", "params": params, "backend_params": tuning, "model": MODEL, "items": ITEMS}
+    document = {
+        "task": "audio.speech_to_text",
+        "params": params,
+        "backend_params": tuning,
+        "model": MODEL,
+        "items": ITEMS,
+    }
     calls, records = _produce(tmp_path, document)
     expected["kwargs"] |= tuning
     assert [{k: c[k] for k in ("language", "kwargs")} for c in calls] == [expected]
@@ -120,8 +152,9 @@ def test_speech_to_text_decodes_under_the_benchmark_params(
 @pytest.mark.parametrize(
     ("task", "params", "backend_params", "dropped"),
     [
-        ("speaker_embeddings", {"pooling": "mean"}, {}, "['pooling']"),
-        ("speech_to_text", {"language": None, "timestamps": "none"}, {"engine": "ct2"}, "['engine']"),
+        ("audio.embeddings", {"pooling": "mean"}, {}, "['pooling']"),
+        ("audio.embeddings", {"layers": "all"}, {}, "['layers']"),
+        ("audio.speech_to_text", {"language": None, "timestamps": "none"}, {"engine": "ct2"}, "['engine']"),
     ],
 )
 def test_a_param_the_1x_call_is_not_given_is_refused(

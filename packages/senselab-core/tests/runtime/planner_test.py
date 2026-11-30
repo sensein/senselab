@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import senselab_core.runtime.fake_backend as fake
 from pydantic import ValidationError
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec, UnsupportedParams
 from senselab_core.kernel.graph import Graph, task_nodes
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.license import License
@@ -104,9 +104,10 @@ TAIL = SCORE.model_copy(update={"name": "planner_test.tail", "outputs": {"tail":
 SPLIT = SCORE.model_copy(update={"name": "planner_test.split", "outputs": {"items": "list[json]"}})
 GPU_ONLY = SCORE.model_copy(update={"name": "planner_test.gpu", "outputs": {"on_gpu": "json"}})
 ISOLATED = SCORE.model_copy(update={"name": "planner_test.isolated", "outputs": {"boxed": "json"}})
+CAPPED = SCORE.model_copy(update={"name": "planner_test.capped", "outputs": {"capped": "json"}})
 
 REGISTRY = Registry()
-for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT):
+for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED):
     REGISTRY.add_task(_task)
 REGISTRY.add_backend(_backend("alpha", SCORE))
 REGISTRY.add_backend(_backend("beta", SCORE))
@@ -114,6 +115,7 @@ REGISTRY.add_backend(_backend("alpha", READS))
 REGISTRY.add_backend(_backend("gamma", TAIL))
 REGISTRY.add_backend(_backend("cuda-only", GPU_ONLY, devices=("cuda",)))
 REGISTRY.add_backend(_backend("boxed", ISOLATED, env=Env.isolated("boxed")))
+REGISTRY.add_backend(_backend("capped", CAPPED).model_copy(update={"supports": {"w": (1,)}}))
 
 CATALOGUE = Catalogue.load(
     f"""
@@ -577,6 +579,14 @@ def test_backend_params_mismatch_at_plan_time() -> None:
     with pytest.raises(BackendParamsMismatch, match="declares no backend 'delta'") as raised:
         _plan(_call(backend_params={"delta": {}}), _records("x"))
     assert raised.value.backend == "delta"
+
+
+@pytest.mark.logic
+def test_unsupported_param_value_refused_at_plan() -> None:
+    """A param value the placed backend does not support is refused at plan time, naming the node and the backend."""
+    with pytest.raises(UnsupportedParams, match=r"node 'call'.*'capped'.*w=2 \(supports 1\)"):
+        _plan(_call(CAPPED, params={"w": 2}), _records("x"))
+    assert _plan(_call(CAPPED, params={"w": 1}), _records("x")).placement.nodes[CALL_NODE].backend == "capped"
 
 
 @pytest.mark.logic

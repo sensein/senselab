@@ -19,7 +19,15 @@ from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import AbsentMode
-from senselab_core.kernel.declare import PORT_PROTOCOLS, SCHEMA_DIALECT, Registry, TaskSpec, UnknownTask, kernel_types
+from senselab_core.kernel.declare import (
+    PORT_PROTOCOLS,
+    SCHEMA_DIALECT,
+    Registry,
+    RetiredTask,
+    TaskSpec,
+    UnknownTask,
+    kernel_types,
+)
 from senselab_core.kernel.formats import (
     GRAPH_FORMAT,
     RETIRED_GRAPH_FORMATS,
@@ -77,6 +85,7 @@ EdgeKind = Literal["plain", "map", "gather", "collect"]
 NodeKind = Literal["task", "pipeline", "route", "loop"]
 IssueCode = Literal[
     "unknown_task",
+    "retired_task",
     "version_mismatch",
     "unknown_port",
     "type_mismatch",
@@ -727,6 +736,9 @@ class _Level:
     def _declare_task(self, node: TaskNode) -> None:
         try:
             spec = self.registry.spec(node.task)
+        except RetiredTask as retired:
+            self.issue("retired_task", node.id, None, f"node {node.id!r}: {retired}")
+            return
         except UnknownTask:
             self.issue("unknown_task", node.id, None, f"node {node.id!r}: no task {node.task!r} is declared")
             return

@@ -20,7 +20,7 @@ from senselab_core.runtime.config import load_yaml
 from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
 
-WORKER_MODULE = "senselab.signal.resample"
+WORKER_MODULE = "senselab.signal.tasks.resample"
 _DESIGN: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/resample.yaml"), "resample.yaml")
 _STOPBAND_DB: float = float(_DESIGN["stopband_attenuation_db"])
 _TRANSITION: float = float(_DESIGN["transition_fraction"])
@@ -42,7 +42,7 @@ class ResampleParams(TaskParams):
     )
 
 
-@task(name="signal.resample", version="1", kind="transform")
+@task(name="signal.resample", version="2", kind="transform", like={"series": "series"})
 class Resample:
     """Resample a regularly sampled series to `target_rate`, keeping its channels and gain."""
 
@@ -54,7 +54,7 @@ class Resample:
 @backend(
     task="signal.resample",
     name="numpy-sinc",
-    version="1",
+    version="2",
     stack="dsp",
     worker=WORKER_MODULE,
     load_stub={},

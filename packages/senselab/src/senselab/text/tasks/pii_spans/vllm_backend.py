@@ -1,4 +1,4 @@
-"""Backend `vllm` of `pii_spans`: the catalogue's model served by `VllmServer` in the `vllm-server` env."""
+"""Backend `vllm` of `text.pii_spans`: the catalogue's model served by `VllmServer` in the `vllm-server` env."""
 
 from importlib import resources
 from pathlib import Path
@@ -29,7 +29,7 @@ def server_config(source: Path | None = None) -> ServerConfig:
 
 
 @backend(
-    task="pii_spans",
+    task="text.pii_spans",
     name="vllm",
     version="1",
     stack="vllm",

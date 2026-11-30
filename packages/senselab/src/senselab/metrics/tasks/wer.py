@@ -1,4 +1,4 @@
-"""`wer`: word error rate of a hypothesis `Transcript` against a reference, as the Open ASR Leaderboard scores it.
+"""`metrics.wer`: word error rate of a hypothesis `Transcript` against a reference, as the Open ASR Leaderboard has it.
 
 Each side is its segment texts joined by a space, normalised by the leaderboard's English normaliser (or left
 as written), split on whitespace, and aligned by word edit distance in which a run of words that concatenates to one
@@ -12,21 +12,21 @@ from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Metric, Transcript
 from senselab_worker.faults import ContentFault
 
-from senselab.metrics import _worker
 from senselab.metrics.open_asr.normalizer import EnglishTextNormalizer
+from senselab.metrics.tasks import _worker
 
-WORKER_MODULE = "senselab.metrics.wer"
+WORKER_MODULE = "senselab.metrics.tasks.wer"
 load = _worker.load
 _NORMALISER: Callable[[str], str] = EnglishTextNormalizer()  # type: ignore[no-untyped-call]
 
 
 class WerParams(TaskParams):
-    """Params of `wer`: `normalise` is `open_asr` (the leaderboard's English normaliser) or `none` (text as written)."""
+    """Params of `metrics.wer`: `normalise` is `open_asr` (the leaderboard's English normaliser) or `none`."""
 
     normalise: Literal["open_asr", "none"] = "open_asr"
 
 
-@task(name="wer", version="1", kind="transform")
+@task(name="metrics.wer", version="1", kind="transform", replaces=("wer",))
 class Wer:
     """Score a hypothesis transcript against a reference: the word error rate, over the reference's words."""
 
@@ -35,7 +35,7 @@ class Wer:
     Params = WerParams
 
 
-@backend(task="wer", name="numpy-wer", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
+@backend(task="metrics.wer", name="numpy-wer", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
 class NumpyWer:
     """Word edit distance with free compound merging, in pure Python."""
 
@@ -80,7 +80,7 @@ def edit_distance(ref: list[str], hyp: list[str]) -> int:
 
 
 def score(inputs: Mapping[str, Any], params: WerParams) -> Metric:
-    """Return the `wer` of `inputs["hypothesis"]` against `inputs["reference"]`.
+    """Return the `metrics.wer` of `inputs["hypothesis"]` against `inputs["reference"]`.
 
     Raises:
         ContentFault: if the reference has no words.

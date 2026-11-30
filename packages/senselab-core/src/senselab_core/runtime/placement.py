@@ -10,7 +10,7 @@ from typing import Final
 
 from pydantic import ValidationError
 
-from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry
+from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry, UnsupportedParams
 from senselab_core.kernel.graph import NodeId, TaskNode, split, task_nodes
 from senselab_core.kernel.graph import order as graph_order
 from senselab_core.kernel.identity import ResolvedModel
@@ -64,6 +64,7 @@ def place_nodes(
     Raises:
         BackendParamsMismatch: an entry names a backend the task does not declare, or the placed backend rejects it.
         NoBackend, NoDevice: as `resolve_execution`, naming the node.
+        UnsupportedParams: a param value the placed backend does not support; names the node and the backend.
     """
     here = None if profile.substrate.kind == "slurm" else hardware
     placed: dict[NodeId, Placement] = {}
@@ -75,6 +76,14 @@ def place_nodes(
             )
         except (NoBackend, NoDevice) as err:
             raise type(err)(f"node {node.id!r}: {err}") from err
+        refused = placement.backend.supports and placement.backend.unsupported(
+            spec.params.model_validate(dict(node.params))
+        )
+        if refused:
+            raise UnsupportedParams(
+                f"node {node.id!r}: backend {placement.backend.name!r} of {node.task!r} "
+                f"does not take {'; '.join(refused)}"
+            )
         params = _params(node, placement.backend, registry)
         placed[node.id] = replace(placement, backend_params=params, **request_components(placement.backend))
     return placed

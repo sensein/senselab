@@ -106,19 +106,27 @@ def test_absent_specs_read_as_empty() -> None:
 
 @pytest.mark.logic
 def test_task_state_follows_the_ledger_and_the_registry() -> None:
-    """Task state follows the ledger and the registry."""
-    states = {s["task"]: s for s in _render.task_states(REGISTRY, LEDGER, root=None)}
+    """A task is ported when a moved row names it or a name it retired (`speech_to_text`), never by a segment."""
+    ledger = LEDGER + "| `src/senselab/audio/tasks/preprocessing/` `preprocessing.py` | `signal.resample` | 15 |\n"
+    states = {s["task"]: s for s in _render.task_states(REGISTRY, ledger, root=None)}
     assert set(states) == set(_tasks())
-    assert states["speech_to_text"]["ported"]
-    assert not states["diarize"]["ported"]
+    ported = {"audio.speech_to_text", "signal.resample"}
+    assert {t: s["ported"] for t, s in states.items()} == {t: t in ported for t in states}
     assert all(s["declared"] and s["implemented"] for s in states.values())
     assert not any(s["benchmarked"] for s in states.values())
+
+
+@pytest.mark.logic
+def test_backend_table_states_each_backends_supports() -> None:
+    """The backend table's Supports column names each declared value, or `every value` for a backend with none."""
+    assert _render._supports({}) == "every value"
+    assert _render._supports({"layers": ["output"], "w": [1, 3]}) == "`layers`: 'output'; `w`: 1, 3"
 
 
 @pytest.mark.contract
 def test_describe_names_a_task_with_a_text_port() -> None:
     """Describe names a task with a text port."""
-    inputs = describe("pii_spans")["inputs"]["properties"]
+    inputs = describe("text.pii_spans")["inputs"]["properties"]
     assert "description" in inputs["text"]
 
 
@@ -306,13 +314,13 @@ def test_librispeech_example_code_plans_and_explains(tmp_path: Path) -> None:
     page = _render_page("librispeech_example")
     assert 'senselab.use(execution="laptop")' in page
     with senselab.use(execution="laptop"):
-        placed = senselab.plan(senselab.SpeechToText(), senselab.Dataset.bids(root))
+        placed = senselab.plan(senselab.audio.SpeechToText(), senselab.Dataset.bids(root))
         text = placed.explain()
-    default = senselab.describe("speech_to_text")["default_model"]
+    default = senselab.describe("audio.speech_to_text")["default_model"]
     assert placed.hash in text
     assert default in text
     assert default.split("@")[0] in page
-    assert "node call (speech_to_text)" in text
+    assert "node call (audio.speech_to_text)" in text
 
 
 @pytest.mark.contract
@@ -338,7 +346,7 @@ def test_librispeech_example_constants_still_describe_the_run_the_page_shows() -
     assert root is not None
     step = load_yaml(root / "benchmarks" / "exit" / "exit.yaml", "exit checks")["steps"][_code_pages.EXAMPLE_STEP]
     run = _code_pages.EXAMPLE_RUN
-    default = senselab.describe("speech_to_text")["default_model"]
+    default = senselab.describe("audio.speech_to_text")["default_model"]
     assert default == run["model"]
     assert step["items"] == run["items"]
     page = _render_page("librispeech_example")

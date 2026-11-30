@@ -18,6 +18,8 @@ from pydantic import (
     Field,
     PlainSerializer,
     StringConstraints,
+    TypeAdapter,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -58,6 +60,19 @@ class DuplicateDeclaration(ValueError):
 
 class UnknownTask(LookupError):
     """A task name that no declaration in the registry carries."""
+
+
+class RetiredTask(UnknownTask):
+    """A task name a declared task replaced; `replacement` is that task's name."""
+
+    def __init__(self, name: str, replacement: str) -> None:
+        """Name the retired name and its replacement."""
+        super().__init__(f"task {name!r} is retired; call {replacement!r}")
+        self.replacement = replacement
+
+
+class UnsupportedParams(ValueError):
+    """A call's param value that its placed backend does not support (`BackendSpec.supports`): a configuration error."""
 
 
 class InconsistentInputs(ContentFault, ValueError):
@@ -320,6 +335,13 @@ class ServerConfig(Frozen):
 
 
 TunableValue = bool | int | float | str
+SupportedValue = bool | int | float | str | None
+Supports = Annotated[
+    Mapping[str, tuple[SupportedValue, ...]],
+    AfterValidator(lambda v: FrozenMapping({k: _non_empty(k, x) for k, x in v.items()})),
+    PlainSerializer(dict),
+]
+"""A read-only mapping of task param name to the values a backend takes, at least one each."""
 Tunables = Annotated[
     Mapping[str, tuple[TunableValue, ...]],
     AfterValidator(lambda v: FrozenMapping({k: _non_empty(k, x) for k, x in v.items()})),
@@ -328,9 +350,9 @@ Tunables = Annotated[
 """A read-only mapping of tunable name to its declared values, at least one each."""
 
 
-def _non_empty(name: str, values: tuple[TunableValue, ...]) -> tuple[TunableValue, ...]:
+def _non_empty(name: str, values: tuple[SupportedValue, ...]) -> tuple[SupportedValue, ...]:
     if not values:
-        raise ValueError(f"tunable {name!r} declares no values")
+        raise ValueError(f"{name!r} declares no values")
     return values
 
 
@@ -352,7 +374,8 @@ class BackendSpec(Frozen):
     unless that lock covers each). `output_affecting` names the components of `OUTPUT_AFFECTING` that change this
     backend's outputs and so enter its logical key, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
-    its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum).
+    its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum). `supports`
+    maps a task param to the only values this backend takes (every value when the param is absent).
     """
 
     task: NonEmptyStr
@@ -373,6 +396,7 @@ class BackendSpec(Frozen):
     requirements: tuple[NonEmptyStr, ...] = ()
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
+    supports: Supports = FrozenMapping({})
 
     @field_validator("output_affecting")
     @classmethod
@@ -405,6 +429,14 @@ class BackendSpec(Frozen):
             raise ValueError("a server backend's worker runs in the senselab venv and places no worker sources")
         return self
 
+    def unsupported(self, params: BaseModel) -> list[str]:
+        """Return `name=value (supports a, b)` for each of `params`' values outside `supports`."""
+        return [
+            f"{name}={getattr(params, name)!r} (supports {', '.join(repr(v) for v in allowed)})"
+            for name, allowed in self.supports.items()
+            if not any(_same(getattr(params, name), value) for value in allowed)
+        ]
+
     @model_validator(mode="after")
     def _check_batching(self) -> "BackendSpec":
         if self.batch_invariant and "batch_formation" in self.output_affecting:
@@ -423,15 +455,26 @@ class Registry:
         """Start empty."""
         self._tasks: dict[str, TaskSpec] = {}
         self._backends: dict[str, dict[str, BackendSpec]] = {}
+        self._retired: dict[str, str] = {}
 
-    def add_task(self, spec: TaskSpec) -> None:
-        """Declare `spec`.
+    def add_task(self, spec: TaskSpec, replaces: tuple[str, ...] = ()) -> None:
+        """Declare `spec`, and each name in `replaces` as retired in its favour (`RetiredTask` on lookup).
 
         Raises:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
-            DuplicateDeclaration: if its name or its signature is already declared.
+            DuplicateDeclaration: if its name or its signature is already declared, or a name in `replaces` is a
+                declared or retired name.
         """
         check_canonical_params(spec.params)
+        for name in (spec.name, *replaces):
+            if name in self._retired:
+                existing = self._tasks[self._retired[name]]
+                raise DuplicateDeclaration(f"task name {name!r} is retired in favour of {existing.name!r}", existing)
+        if spec.name in replaces:
+            raise ValueError(f"task {spec.name!r} cannot replace itself")
+        taken = [n for n in replaces if n in self._tasks]
+        if taken:
+            raise DuplicateDeclaration(f"task {taken[0]!r} is declared and cannot be retired", self._tasks[taken[0]])
         if spec.name in self._tasks:
             raise DuplicateDeclaration(f"task {spec.name!r} is already declared", self._tasks[spec.name])
         for existing in self._tasks.values():
@@ -443,6 +486,7 @@ class Registry:
                 )
         self._tasks[spec.name] = spec
         self._backends[spec.name] = {}
+        self._retired.update(dict.fromkeys(replaces, spec.name))
 
     def add_backend(self, spec: BackendSpec) -> None:
         """Declare `spec` for its task.
@@ -451,23 +495,27 @@ class Registry:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
             UnknownTask: if its task is not declared.
             DuplicateDeclaration: if the task already has a backend of that name.
+            ValueError: if `supports` names a field its task's params lack, lists a value that field does not take,
+                or leaves out the field's default.
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
+        _check_supports(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
             )
         backends[spec.name] = spec
 
-    def snapshot(self) -> tuple[dict[str, TaskSpec], dict[str, dict[str, BackendSpec]]]:
+    def snapshot(self) -> "RegistrySnapshot":
         """Return a copy of the declarations, for `restore`."""
-        return dict(self._tasks), {t: dict(b) for t, b in self._backends.items()}
+        return dict(self._tasks), {t: dict(b) for t, b in self._backends.items()}, dict(self._retired)
 
-    def restore(self, snapshot: tuple[dict[str, TaskSpec], dict[str, dict[str, BackendSpec]]]) -> None:
+    def restore(self, snapshot: "RegistrySnapshot") -> None:
         """Make the declarations those `snapshot` took, dropping any declared since."""
-        tasks, backends = snapshot
+        tasks, backends, retired = snapshot
         self._tasks = dict(tasks)
+        self._retired = dict(retired)
         self._backends = {t: dict(b) for t, b in backends.items()}
 
     def tasks(self) -> list[TaskSpec]:
@@ -483,12 +531,51 @@ class Registry:
         """Return the backends of `task`, or raise `UnknownTask`."""
         return list(self._task_backends(task).values())
 
+    def retired(self, task: str) -> tuple[str, ...]:
+        """Return the retired names `task` replaced, in declaration order."""
+        return tuple(name for name, replacement in self._retired.items() if replacement == task)
+
+    def replacement(self, name: str) -> str | None:
+        """Return the task that replaced the retired name `name`, or None when `name` is not retired."""
+        return self._retired.get(name)
+
     def _task_backends(self, task: str) -> dict[str, BackendSpec]:
         try:
             return self._backends[task]
         except KeyError:
+            if task in self._retired:
+                raise RetiredTask(task, self._retired[task]) from None
             raise UnknownTask(f"no task {task!r} is declared; declared: {sorted(self._tasks)}") from None
 
+
+def _same(a: object, b: object) -> bool:
+    """Whether `a` and `b` are the same value of the same type (so `1`, `1.0` and `True` differ)."""
+    return type(a) is type(b) and a == b
+
+
+def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:
+    """Refuse a `supports` entry that is no param of `task`, lists a value it does not take, or omits its default."""
+    fields = task.params.model_fields
+    unknown = sorted(set(backend.supports) - set(fields))
+    if unknown:
+        raise ValueError(f"backend {backend.name!r} supports {unknown}, not params of {task.name!r}")
+    for name, allowed in backend.supports.items():
+        field = fields[name]
+        adapter: TypeAdapter[Any] = TypeAdapter(field.annotation)
+        for value in allowed:
+            try:
+                taken = adapter.validate_python(value, strict=True)
+            except ValidationError:
+                taken = None
+            if not _same(taken, value):
+                raise ValueError(f"backend {backend.name!r} supports {name}={value!r}, not a value of {name}")
+        default = field.get_default(call_default_factory=True)
+        if not field.is_required() and not any(_same(default, v) for v in allowed):
+            raise ValueError(f"backend {backend.name!r} leaves out the default {name}={default!r}")
+
+
+RegistrySnapshot = tuple[dict[str, TaskSpec], dict[str, dict[str, BackendSpec]], dict[str, str]]
+"""What `Registry.snapshot` returns: tasks, backends per task, retired names."""
 
 REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
@@ -525,13 +612,14 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     profile_slices: tuple[str, ...] = (),
     absent: Mapping[str, AbsentMode] = FrozenMapping({}),
     like: Mapping[str, str] = FrozenMapping({}),
+    replaces: tuple[str, ...] = (),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
 
     A package declares such classes in the registry its `register` is given, with `declare_module`. `absent` maps an
     input port to the mode it takes an `Absent` in (`TaskSpec.absent`); `like` maps an output port to the input port
-    whose type it preserves (`TaskSpec.like`).
+    whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -556,8 +644,9 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             like=like,
         )
         if registry is not None:
-            registry.add_task(spec)
+            registry.add_task(spec, replaces)
         cls.spec = spec  # type: ignore[attr-defined]
+        cls.replaces = replaces  # type: ignore[attr-defined]
         return cls
 
     return declare
@@ -619,9 +708,9 @@ def declare_module(registry: Registry, module: types.ModuleType) -> None:
     """
     defined = [o for o in vars(module).values() if isinstance(o, type) and o.__module__ == module.__name__]
     specs = [o.__dict__.get("spec") for o in defined]
-    for spec in specs:
+    for cls, spec in zip(defined, specs, strict=True):
         if isinstance(spec, TaskSpec):
-            registry.add_task(spec)
+            registry.add_task(spec, cls.__dict__.get("replaces", ()))
     for spec in specs:
         if isinstance(spec, BackendSpec):
             registry.add_backend(spec)

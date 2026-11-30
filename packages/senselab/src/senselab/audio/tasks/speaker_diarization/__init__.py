@@ -1,1 +1,1 @@
-"""`diarize`: the `pyannote` backend."""
+"""`audio.diarize`: the `pyannote` backend."""

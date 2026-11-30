@@ -1,4 +1,4 @@
-"""The Whisper front end shared by the Whisper backends of `speech_to_text`: the shortest input it takes."""
+"""The Whisper front end shared by the Whisper backends of `audio.speech_to_text`: the shortest input it takes."""
 
 from senselab_worker.units import NS_PER_S
 

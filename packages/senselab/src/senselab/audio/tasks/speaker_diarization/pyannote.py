@@ -1,4 +1,4 @@
-"""Worker of backend `pyannote` of `diarize`: the pyannote.audio diarization pipeline, one turn table per item.
+"""Worker of backend `pyannote` of `audio.diarize`: the pyannote.audio diarization pipeline, one turn table per item.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one
 `intervals@1.0` wire form of speaker turns, or one typed fault, per item. Imports are stdlib, numpy and

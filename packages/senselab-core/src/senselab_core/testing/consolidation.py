@@ -15,6 +15,8 @@ from senselab_worker.digest import file_digest
 from senselab_core.runtime.config import load_yaml
 
 FORMAT = "consolidation@1"
+TREE = "tree"
+"""The mark of a 2.x member: its source as committed beside the inventory."""
 _SHA1 = r"^[0-9a-f]{40}$"
 _SHA256 = r"^[0-9a-f]{64}$"
 _OWNER = re.compile(r"^(?:\d+[a-z]?(?:-\d+)?|Phase \d+)$")
@@ -27,7 +29,11 @@ def owners(owner: str) -> tuple[str, ...]:
 
 
 class Member(BaseModel):
-    """One former variant: the configuration of its replacement that reproduces it, and its pinned source."""
+    """One former variant: the configuration of its replacement that reproduces it, and its pinned source.
+
+    `mark` is the reference commit of a 1.x source (`src/`), or `tree` for a 2.x source (`packages/`), whose `line`
+    and `sha256` are of the file as committed with this inventory.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -38,7 +44,7 @@ class Member(BaseModel):
     model: str | None
     replaces: str
     line: int = Field(ge=1)
-    mark: str = Field(pattern=_SHA1)
+    mark: str = Field(pattern=r"^(?:[0-9a-f]{40}|tree)$")
     source: str
     sha256: str = Field(pattern=_SHA256)
     pool_sha256: str | None = Field(default=None, pattern=_SHA256)
@@ -95,13 +101,18 @@ class Inventory(BaseModel):
             if group.status == "closed" and any(m.status != "ported" for m in group.members):
                 raise ValueError(f"{group.id}: closed with members not yet ported")
             for m in group.members:
-                if m.mark == self.marks.pool and "pool_sha256" in m.model_fields_set:
-                    raise ValueError(f"{m.name}: pool_sha256 is only for a provisional mark")
-                if m.mark != self.marks.pool and (
-                    m.mark not in self.marks.provisional or "pool_sha256" not in m.model_fields_set
-                ):
-                    raise ValueError(f"{m.name}: a provisional mark is listed and carries pool_sha256")
+                _check_mark(m, self.marks)
         return self
+
+
+def _check_mark(m: Member, marks: Marks) -> None:
+    if (m.mark == TREE) != m.source.startswith("packages/"):
+        raise ValueError(f"{m.name}: a source in packages/ has the mark {TREE!r}, and only such a source")
+    if m.mark in (TREE, marks.pool):
+        if "pool_sha256" in m.model_fields_set:
+            raise ValueError(f"{m.name}: pool_sha256 is only for a provisional mark")
+    elif m.mark not in marks.provisional or "pool_sha256" not in m.model_fields_set:
+        raise ValueError(f"{m.name}: a provisional mark is listed and carries pool_sha256")
 
 
 def load_inventory(path: Path) -> Inventory:
@@ -121,7 +132,7 @@ def registered_in_closed(inventory: Inventory, declared: Iterable[str]) -> list[
 
 
 def digest_mismatches(inventory: Inventory, root: Path) -> list[str]:
-    """Members whose source under `root` is not the one recorded: `sha256` at the pool mark, else `pool_sha256`."""
+    """Members whose source under `root` differs from `sha256` (pool mark or tree) or else from `pool_sha256`."""
 
     def digest(path: Path) -> str | None:
         return file_digest("file@1", path) if path.is_file() else None
@@ -130,5 +141,5 @@ def digest_mismatches(inventory: Inventory, root: Path) -> list[str]:
         m.name
         for g in inventory.groups
         for m in g.members
-        if digest(root / m.source) != (m.sha256 if m.mark == inventory.marks.pool else m.pool_sha256)
+        if digest(root / m.source) != (m.sha256 if m.mark in (inventory.marks.pool, TREE) else m.pool_sha256)
     ]

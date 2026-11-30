@@ -46,7 +46,7 @@ def test_two_plans_share_one_pii_server_and_a_new_config_is_another_service(
         lease=profile.lease,
         device="cuda",
     )
-    entry = Catalogue.load(DATA / "catalogue.yaml").default("pii_spans")
+    entry = Catalogue.load(DATA / "catalogue.yaml").default("text.pii_spans")
     model = ResolvedModel(ref=ModelRef(source="hf", id=entry.id, ref=entry.revision), identity=entry.revision)
     settings = load_yaml(DATA / "server_settings/pii_spans_vllm.yaml", "pii_spans_vllm.yaml")["settings"]
     registry = service_registry(profile)

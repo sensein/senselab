@@ -246,11 +246,11 @@ def _embedding(vector: Sequence[Any]) -> dict[str, Any]:
 def project(record: Mapping[str, Any]) -> Fields:
     """Return the 2.x-keyed output fields of one 1.x output record (`{"task": ..., "lines" | "vector": ...}`)."""
     task = record.get("task")
-    if task == "speech_to_text" and "lines" in record:
+    if task == "audio.speech_to_text" and "lines" in record:
         shaped = _transcript(record["lines"])
-    elif task == "diarize" and "lines" in record:
+    elif task == "audio.diarize" and "lines" in record:
         shaped = _turns(record["lines"])
-    elif task == "speaker_embeddings" and "vector" in record:
+    elif task == "audio.embeddings" and "vector" in record:
         shaped = _embedding(record["vector"])
     else:
         raise ParityError(

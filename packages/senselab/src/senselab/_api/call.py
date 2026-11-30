@@ -13,9 +13,11 @@ from senselab_core.kernel.declare import (
     DeclaredParams,
     InconsistentInputs,
     Registry,
+    RetiredTask,
     TaskParams,
     TaskSpec,
     UnknownTask,
+    UnsupportedParams,
     kernel_types,
 )
 from senselab_core.kernel.identity import ModelRef
@@ -76,11 +78,15 @@ class ApiError(Exception):
         return self.envelope.model_dump(mode="json")
 
 
+_RETIRED_FIX = "call the task the message names; a retired name keys nothing"
+"""The fix of a `RetiredTask` envelope (`retired_task`)."""
+
 _LOAD_FIX = "the backend's worker did not start or load; this is a fault of the host or its env, not of the input"
 """The fix of a `WorkerLoadFailed` envelope (`worker_load_failed`)."""
 
 ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
     (InconsistentInputs, "inconsistent_inputs", "give inputs and params that agree; `describe` lists the constraints"),
+    (RetiredTask, "retired_task", _RETIRED_FIX),
     (UnknownTask, "unknown_task", "name a declared task; `tasks()` lists them"),
     (AmbiguousClock, "ambiguous_clock", "give the recordings of one content the same anchor"),
     (OutputTypeMismatch, "output_type_mismatch", "a backend returned a value of the wrong type; report the backend"),
@@ -90,6 +96,11 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
     (NoDevice, "no_device", "make a device the backend supports available, or change the execution profile"),
     (ModelResolutionError, "model_resolution_failed", "check the model reference and the network, then retry"),
     (BackendParamsMismatch, "invalid_backend_params", "give params only for a declared backend, as it declares them"),
+    (
+        UnsupportedParams,
+        "unsupported_params",
+        "give a value the placed backend supports, or prefer a backend that does",
+    ),
     (LicenseConflict, "license_conflict", "one subject has two license records; report the catalogue"),
     (MissingProfileSlice, "missing_profile_slice", "set the run settings or dataset profile value the task reads"),
     (VllmStartError, "server_start_failed", "see the server log; retry once the host has the resources it needs"),
@@ -151,20 +162,30 @@ def closest(word: str, known: Iterable[str], n: int = 3) -> list[str]:
 
 
 def callable_names(spec: TaskSpec) -> tuple[str, str]:
-    """Return the generated class name and function name of `spec`: its last dotted segment, in CamelCase and as is."""
-    segment = spec.name.rsplit(".", 1)[-1]
-    return "".join(w.capitalize() for w in segment.split("_")), segment
+    """Return `spec`'s generated class and function under `senselab`: `audio.Embeddings`, `audio.embeddings`."""
+    *namespace, segment = spec.name.split(".")
+    cls = "".join(w.capitalize() for w in segment.split("_"))
+    return ".".join([*namespace, cls]), ".".join([*namespace, segment])
 
 
 def task_spec(name: str, registry: Registry = REGISTRY) -> TaskSpec:
     """Return the declared task `name`.
 
     Raises:
-        ApiError: `unknown_task`, with the closest declared names.
+        ApiError: `retired_task` naming the replacement, or `unknown_task` with the closest declared names.
     """
     for spec in registry.tasks():
         if spec.name == name:
             return spec
+    replacement = registry.replacement(name)
+    if replacement is not None:
+        raise ApiError(
+            "retired_task",
+            f"task {name!r} is retired; call {replacement!r}",
+            _RETIRED_FIX,
+            field="task",
+            suggestions=[replacement],
+        )
     declared = [s.name for s in registry.tasks()]
     raise ApiError(
         "unknown_task",

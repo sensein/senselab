@@ -107,17 +107,24 @@ def test_member_source_digest_matches_reference(inventory: consolidation.Invento
     """Every member's source in this tree is the one its parity ran against; a changed one is named."""
     assert consolidation.digest_mismatches(inventory, ROOT) == []
     (tmp_path / "a.py").write_bytes(b"one")
+    (tmp_path / "packages").mkdir()
+    (tmp_path / "packages" / "p.py").write_bytes(b"in tree")
     (tmp_path / "b.py").write_bytes(b"pool copy")
     members = [
         _member("pinned", "a.py", b"one"),
         _member("provisional", "b.py", b"at T", mark=PROVISIONAL, pool_sha256=hashlib.sha256(b"pool copy").hexdigest()),
         _member("absent", "c.py", b"at T", mark=PROVISIONAL, pool_sha256=None),
+        _member("in_tree", "packages/p.py", b"in tree", mark="tree"),
     ]
     planted = consolidation.Inventory.model_validate(_inventory([_group(1, members)]))
     assert consolidation.digest_mismatches(planted, tmp_path) == []
     (tmp_path / "a.py").write_bytes(b"two")
     (tmp_path / "b.py").write_bytes(b"merged")
     (tmp_path / "c.py").write_bytes(b"arrived")
-    assert consolidation.digest_mismatches(planted, tmp_path) == ["pinned", "provisional", "absent"]
+    (tmp_path / "packages" / "p.py").write_bytes(b"edited")
+    assert consolidation.digest_mismatches(planted, tmp_path) == ["pinned", "provisional", "absent", "in_tree"]
+    for source, mark in (("packages/p.py", POOL), ("a.py", "tree")):
+        with pytest.raises(ValidationError, match="packages/"):
+            consolidation.Inventory.model_validate(_inventory([_group(1, [_member("m", source, b"", mark=mark)])]))
     with pytest.raises(ValidationError, match="pool_sha256"):
         consolidation.Inventory.model_validate(_inventory([_group(1, [_member("m", "a.py", b"", mark=PROVISIONAL)])]))

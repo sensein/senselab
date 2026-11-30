@@ -14,7 +14,7 @@ import typing
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
@@ -111,13 +111,15 @@ def _mapping(names: list[str]) -> list[str]:
     return ["{", *(f'    "{n}": {n},' for n in names), "}"] if names else ["{}"]
 
 
-def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[str, str, str]:
-    cls, func = callable_names(spec)
+def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str]:
+    qualified, _ = callable_names(spec)
+    *namespace, segment = spec.name.split(".")
+    cls, func = qualified.rsplit(".", 1)[-1], segment
     ports = list(spec.inputs)
     fields = spec.params.model_fields
-    clash = RESERVED & (set(fields) | set(ports))
-    if clash or not all(p.isidentifier() for p in [*ports, *fields]):
-        raise ValueError(f"task {spec.name!r}: names {sorted(clash)} are reserved or not identifiers")
+    refused = sorted(n for n in {*ports, *fields} if n in RESERVED or not n.isidentifier() or n.startswith("_"))
+    if refused:
+        raise ValueError(f"task {spec.name!r}: names {refused} are reserved, not identifiers, or start with '_'")
     for module, name in (
         ("senselab._api.call", "ConfiguredTask"),
         ("senselab_core.runtime.call", "Result"),
@@ -155,7 +157,7 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[str, str, str]:
         "            backend_params,",
         "        )",
         "",
-        *_signature("def with_params", ["self"], optional, f'"{cls}"', "    "),
+        *_signature("def with_params", ["self"], optional, f'"{qualified}"', "    "),
         '        """Return a new task with these params changed; this one is unchanged."""',
         "        return self._replace(",
         *_dict_arg(names, "            "),
@@ -182,17 +184,22 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[str, str, str]:
         "        records' single input when no other port reads it.",
         '        """',
         "        return self._map(dataset, bind)",
-        "",
-        "",
+        *([""] if namespace else ["", ""]),
+        *(["@staticmethod"] if namespace else []),
         *_signature(f"def {func}", data, [model, *params, backend], "Result"),
-        f'    """Run `{cls}` on the inputs: exactly `{cls}(model, **params)(...)`."""',
-        f"    return {cls}(",
+        f'    """Run `{qualified}` on the inputs: exactly `{qualified}(model, **params)(...)`."""',
+        f"    return {_alias(qualified)}(",
         "        model,",
         *(f"        {n}={n}," for n in names),
         "        backend_params=backend_params,",
         f"    )({', '.join(ports)})",
     ]
-    return "\n".join(lines), cls, func
+    return lines, qualified, ".".join([*namespace, func])
+
+
+def _alias(qualified: str) -> str:
+    """The module-level name a task function calls its class by: no port shadows it, since none starts with `_`."""
+    return "_" + qualified.replace(".", "_")
 
 
 def _dict_arg(names: list[str], indent: str) -> list[str]:
@@ -202,25 +209,87 @@ def _dict_arg(names: list[str], indent: str) -> list[str]:
     return [f"{indent}{body[0]}", *(f"{indent}{b}" for b in body[1:-1]), f"{indent}}},"]
 
 
+_TASKS = ""
+"""The key of a namespace's own tasks in the tree `render` builds; no namespace segment is empty."""
+
+
+def _blocks(node: Mapping[str, Any], path: str) -> list[str]:
+    """The source blocks of a namespace: its tasks, then one class per sub-namespace holding its blocks."""
+    blocks = ["\n".join(body) for body in node.get(_TASKS, [])]
+    for name in sorted(k for k in node if k != _TASKS):
+        inner = _blocks(node[name], f"{path}{name}.")
+        indented = ["\n".join(f"    {line}" if line else "" for line in b.split("\n")) for b in inner]
+        head = f'class {name}:\n    """The `{path}{name}.*` tasks."""'
+        blocks.append(head + "".join(f"\n\n{b}" for b in indented))
+    return blocks
+
+
 def render(registry: Registry = REGISTRY) -> str:
     """Return the source of the generated module for the tasks of `registry`."""
     imports = _Imports()
-    bodies, exported = [], []
+    tree: dict[str, Any] = {}
+    exported: list[str] = []
     for spec in registry.tasks():
         body, cls, func = _render_task(spec, imports)
-        bodies.append(body)
+        node = tree
+        for part in spec.name.split(".")[:-1]:
+            node = node.setdefault(part, {})
+        node.setdefault(_TASKS, []).append(body)
         exported += [cls, func]
     if len(set(exported)) != len(exported):
         raise ValueError(f"two tasks share a class or function name: {sorted(exported)}")
+    bodies = _blocks(tree, "")
     head = (
         '"""Task classes and functions generated from the task declarations; do not edit.\n\n'
         'Regenerate with `uv run python scripts/generate_task_api.py`.\n"""\n\n# ruff: noqa'
     )
     modules = [f"import {m}" for m in DECLARATION_MODULES]
-    names = "".join(f'    "{n}",\n' for n in sorted(exported))
+    top = sorted({n.split(".", 1)[0] for n in exported})
+    names = "".join(f'    "{n}",\n' for n in top)
     all_ = f"__all__ = [\n{names}]" if exported else "__all__: list[str] = []"
     parts = [head, *(["\n".join(modules)] if modules else []), *(["\n".join(imports.lines())] if exported else [])]
-    return "\n\n".join(parts) + "\n\n" + all_ + "".join(f"\n\n\n{b}" for b in bodies) + "\n"
+    classes = sorted(c for c in exported if c.split(".")[-1][:1].isupper())
+    aliases = "".join(f"\n{_alias(c)} = {c}" for c in classes)
+    tail = f"\n\n{aliases}" if aliases else ""
+    return "\n\n".join(parts) + "\n\n" + all_ + "".join(f"\n\n\n{b}" for b in bodies) + tail + "\n"
+
+
+def render_namespace(registry: Registry, root: str) -> str:
+    """Return the source of the package `senselab.<root>`: its tasks re-exported for type checkers, `__all__` and
+    `__dir__` listing them, and `__getattr__` reading them from the generated module."""
+    members: set[str] = set()
+    for spec in registry.tasks():
+        parts = spec.name.split(".")
+        if parts[0] != root or len(parts) < 2:
+            continue
+        qualified, function = callable_names(spec)
+        members |= {parts[1]} if len(parts) > 2 else {qualified.rsplit(".", 1)[-1], function.rsplit(".", 1)[-1]}
+    names = sorted(members)
+    exported = "".join(f'    "{n}",\n' for n in names)
+    aliases = "".join(f"    {n} = _namespace.{n}\n" for n in names)
+    return (
+        f'"""The `{root}.*` tasks, generated from the declarations; do not edit.\n\n'
+        'Regenerate with `uv run python scripts/generate_task_api.py`.\n"""\n\n'
+        "# ruff: noqa\n\n"
+        "from typing import TYPE_CHECKING, Any\n\n"
+        "from senselab._api.namespaces import generated_attribute\n\n"
+        f"__all__ = [\n{exported}]\n\n"
+        "if TYPE_CHECKING:\n"
+        f"    from senselab._api.generated import {root} as _namespace\n\n"
+        f"{aliases}\n\n"
+        "def __getattr__(name: str) -> Any:\n"
+        f'    """Return the generated task class or function `name` of `{root}`."""\n'
+        f'    return generated_attribute("{root}", name)\n\n\n'
+        "def __dir__() -> list[str]:\n"
+        '    """Return the module\'s names and its tasks."""\n'
+        "    return sorted({*globals(), *__all__})\n"
+    )
+
+
+def namespace_outputs(registry: Registry, output: Path) -> dict[Path, str]:
+    """Return each namespace package's `__init__.py` beside the generated module `output`, with its source."""
+    roots = sorted({s.name.split(".")[0] for s in registry.tasks() if "." in s.name})
+    return {output.parents[1] / root / "__init__.py": render_namespace(registry, root) for root in roots}
 
 
 def is_current(registry: Registry, output: Path) -> bool:
@@ -229,19 +298,23 @@ def is_current(registry: Registry, output: Path) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Write the module of the declared tasks, or with `--check` compare it with the committed one."""
+    """Write the module of the declared tasks and its namespace packages, or with `--check` compare them."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="exit 1 if the module differs")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="the module to write or check")
     args = parser.parse_args(argv)
     for module in DECLARATION_MODULES:
         importlib.import_module(module)
+    packages = namespace_outputs(REGISTRY, args.output)
     if args.check:
-        if not is_current(REGISTRY, args.output):
-            print(f"{args.output} is out of date; run scripts/generate_task_api.py", file=sys.stderr)
+        stale = [p for p, text in packages.items() if not p.exists() or p.read_text() != text]
+        if not is_current(REGISTRY, args.output) or stale:
+            print(f"{[args.output, *stale]} out of date; run scripts/generate_task_api.py", file=sys.stderr)
             return 1
         return 0
     args.output.write_text(render(REGISTRY))
+    for path, text in packages.items():
+        path.write_text(text)
     return 0
 
 

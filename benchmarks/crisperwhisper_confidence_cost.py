@@ -166,7 +166,7 @@ def long_form_transcript(engine: str, device: str, execution: str) -> dict[str, 
     params = {"language": None, "timestamps": "word", "backend_params": {"engine": engine}, "_diagnostics": True}
     real = workers.RealWorkers(profiles.ExecutionProfile.load(execution), device)
     try:
-        [result] = real("speech_to_text", "crisperwhisper").run([item], params)
+        [result] = real("audio.speech_to_text", "crisperwhisper").run([item], params)
     finally:
         real.close()
     if "error" in result:
@@ -208,7 +208,7 @@ def measure(engine: str, device: str, count: int, execution: str) -> dict[str, A
     chosen = select_items(_archive(), count + 1)
     warmup, measured = chosen[0], chosen[1:]
     real = workers.RealWorkers(profiles.ExecutionProfile.load(execution), device)
-    backend = next(b for b in call.packaged().registry.backends("speech_to_text") if b.name == "crisperwhisper")
+    backend = next(b for b in call.packaged().registry.backends("audio.speech_to_text") if b.name == "crisperwhisper")
     entry = call.packaged().catalogue.backend_entry(backend)
     params: dict[str, Any] = {
         "language": None,
@@ -218,7 +218,7 @@ def measure(engine: str, device: str, count: int, execution: str) -> dict[str, A
     }
     try:
         started = time.perf_counter()
-        worker = real("speech_to_text", "crisperwhisper")
+        worker = real("audio.speech_to_text", "crisperwhisper")
         first = _decode(worker, *warmup, params, True)
         load_s = time.perf_counter() - started
         _decode(worker, *warmup, params, False)

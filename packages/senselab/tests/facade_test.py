@@ -3,6 +3,7 @@
 import importlib.util
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import numpy
 import pytest
@@ -22,7 +23,7 @@ import senselab as sl
 needs_runner = pytest.mark.skipif(importlib.util.find_spec("pydra") is None, reason="the pydra extra is not installed")
 
 
-SPEECH_TO_TEXT_PLAN = "4e905241aa6732c6e849388f31bd30c33341d455f08da7d0e407e76e0193972e"
+SPEECH_TO_TEXT_PLAN = "8b24b7d9c7ff4fdc191e29b305e7d96aa5a79110344125e8ab8db59b5cbefd96"
 """The plan hash of `SpeechToText` over the one-recording BIDS tree of the BIDS binding test."""
 
 
@@ -152,12 +153,21 @@ def test_a_task_over_bids_binds_its_single_input(tmp_path: Path) -> None:
     path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
     path.parent.mkdir(parents=True)
     soundfile.write(path, numpy.zeros(160, dtype=numpy.float32), 16000)
-    dataset, resample = sl.Dataset.bids(tmp_path / "bids"), sl.Resample(target_rate=8000)
+    dataset, resample = sl.Dataset.bids(tmp_path / "bids"), sl.signal.Resample(target_rate=8000)
     auto = sl.plan(resample, dataset)
     assert dict(auto.logical.bind) == {"series": "audio"}
     assert auto.hash == sl.plan(resample, dataset, bind={"series": "audio"}).hash
-    by_name = sl.plan(sl.SpeechToText(), dataset)
+    by_name = sl.plan(sl.audio.SpeechToText(), dataset)
     assert dict(by_name.logical.bind) == {} and by_name.hash == SPEECH_TO_TEXT_PLAN
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("params", [{"layers": "all"}, {"pool": "none"}, {"window_s": 1.0}, {"layers": (2, 3)}])
+def test_embeddings_params_admit_one_vector_only(params: dict[str, Any]) -> None:
+    """`audio.embeddings` takes only the output layer, mean-pooled: another layer, pooling or a window is refused."""
+    with pytest.raises(ApiError):
+        sl.audio.Embeddings.from_mapping(params=params)
+    sl.audio.Embeddings(layers="output", pool="mean")
 
 
 @pytest.mark.logic
@@ -165,7 +175,7 @@ def test_a_second_port_never_binds_to_the_input_the_first_reads() -> None:
     """`Wer` over records holding only `reference` refuses; `hypothesis` does not read `reference` too."""
     records = sl.Dataset.from_records([{"id": "r", "inputs": {"reference": "a b"}}])
     with pytest.raises(ApiError, match=r"no input 'hypothesis'.*another port reads \['reference'\]"):
-        sl.Wer().map(records)
+        sl.metrics.Wer().map(records)
 
 
 @pytest.mark.logic

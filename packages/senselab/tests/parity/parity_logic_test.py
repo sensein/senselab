@@ -55,16 +55,16 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
     asr, dia, emb = tmp_path / "asr", tmp_path / "dia", tmp_path / "emb"
     for d in (asr, dia, emb):
         d.mkdir()
-    _records(asr, "speech_to_text", ids, {"lines": [{"text": " hello ", "avg_logprob": -0.1}]})
+    _records(asr, "audio.speech_to_text", ids, {"lines": [{"text": " hello ", "avg_logprob": -0.1}]})
     _records(
         dia,
-        "diarize",
+        "audio.diarize",
         ids,
         {"lines": [{"speaker": "B", "start": 1.0, "end": 2.0}, {"speaker": "A", "start": 0.0, "end": 0.5}]},
     )
-    _records(emb, "speaker_embeddings", ids, {"vector": [[0.5, 1.5]]})
+    _records(emb, "audio.embeddings", ids, {"vector": [[0.5, 1.5]]})
     kwargs = {"backend": "b", "alpha_sha": "f" * 40, "job": "9", "unit_of": _OWN}
-    ref = par.convert(asr, task="speech_to_text", **kwargs)
+    ref = par.convert(asr, task="audio.speech_to_text", **kwargs)
     assert ref.format == PARITY_REFERENCE_FORMAT and ref.alpha_sha == "f" * 40 and ref.flatten == "flatten@2"
     written = tmp_path / "reference.json"
     written.write_text(ref.model_dump_json(), "utf-8")
@@ -78,7 +78,7 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
     fields = ref.items[0].fields
     assert fields["transcript.segments[0].text"] == '"hello"' and fields["transcript.format"] == '"transcript@2.0"'
     assert fields["transcript.segments[0].confidence"][0] == pytest.approx(0.9048374, abs=1e-6)
-    turns = par.convert(dia, task="diarize", **kwargs).items[0].fields
+    turns = par.convert(dia, task="audio.diarize", **kwargs).items[0].fields
     assert turns == flatten(
         {
             "turns": {
@@ -89,7 +89,7 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
             }
         }
     )
-    assert par.convert(emb, task="speaker_embeddings", **kwargs).items[0].fields == {
+    assert par.convert(emb, task="audio.embeddings", **kwargs).items[0].fields == {
         "embedding.format": '"embedding@1.0"',
         "embedding.vector": [0.5, 1.5],
     }
@@ -99,21 +99,21 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
 def test_converter_refuses_unreadable_records(tmp_path: Path) -> None:
     """A record of another task, or one with neither lines nor a vector, is not converted."""
     ids = _ids("heldout", 1)
-    _records(tmp_path, "diarize", ids, {"lines": []})
+    _records(tmp_path, "audio.diarize", ids, {"lines": []})
     with pytest.raises(par.ParityError, match="another task"):
-        par.convert(tmp_path, task="speech_to_text", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
-    _records(tmp_path, "diarize", ids, {"other": 1})
+        par.convert(tmp_path, task="audio.speech_to_text", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+    _records(tmp_path, "audio.diarize", ids, {"other": 1})
     with pytest.raises(par.ParityError, match="not one the converter reads"):
-        par.convert(tmp_path, task="diarize", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(tmp_path, task="audio.diarize", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
 
 
 @pytest.mark.logic
 def test_parity_uses_heldout_only(tmp_path: Path) -> None:
     """Calibration items are refused by the converter, the 2.x run and the comparison."""
     cal, held = _ids("calibration", 2), _ids("heldout", 2)
-    _records(tmp_path, "speaker_embeddings", cal[:1], {"vector": [1.0]})
+    _records(tmp_path, "audio.embeddings", cal[:1], {"vector": [1.0]})
     with pytest.raises(par.ParityError, match="held-out items only"):
-        par.convert(tmp_path, task="speaker_embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
 
     class Worker:
         def run(self, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG002
@@ -196,7 +196,7 @@ def test_real_script_path_resolves_every_suite_task() -> None:
     seen: dict[str, Any] = {}
     for bench in suite.benchmarks:
         seen.setdefault(bench.task, bench)
-    assert {"speech_to_text", "diarize", "speaker_embeddings", "pii_spans"} <= set(seen)
+    assert {"audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"} <= set(seen)
     importlib.import_module("senselab")
     from senselab_core.runtime.call import packaged  # noqa: PLC0415
 
@@ -284,8 +284,8 @@ def test_a_backend_runs_its_own_model_not_the_benchmarks_default() -> None:
     """`crisperwhisper` serves its own model, so a benchmark pinned to another model does not apply to it."""
     importlib.import_module("senselab")
     catalogue = importlib.import_module("senselab_core.runtime.call").packaged().catalogue
-    _, crisper = par.resolve("speech_to_text", "crisperwhisper")
-    _, other = par.resolve("speech_to_text", "transformers")
+    _, crisper = par.resolve("audio.speech_to_text", "crisperwhisper")
+    _, other = par.resolve("audio.speech_to_text", "transformers")
     own = catalogue.backend_entry(crisper).ref
     turbo = f"openai/whisper-large-v3-turbo@{'a' * 40}"
     assert own.id != "openai/whisper-large-v3-turbo"
@@ -300,7 +300,7 @@ def test_cross_stack_pairs_are_one_task_and_model_whatever_the_backend() -> None
 
     def out(backend: str, stack: str, model: str | None, device: str = "cuda") -> Any:  # noqa: ANN401
         return par.ParityOutputs(
-            flatten="flatten@2", task="pii_spans", backend=backend, stack=stack, device=device, model=model,
+            flatten="flatten@2", task="text.pii_spans", backend=backend, stack=stack, device=device, model=model,
             sha="a" * 40, job="1", items=(),
         )  # fmt: skip
 
@@ -317,11 +317,11 @@ def test_convert_writes_the_reference_where_the_parity_test_reads_it(tmp_path: P
     ids = _ids("heldout", 1)
     records = tmp_path / "rec"
     records.mkdir()
-    _records(records, "speaker_embeddings", ids, {"vector": [1.0]})
-    argv = ["convert", str(records), "--benchmark", "librispeech-speaker-trials", "--task", "speaker_embeddings"]
+    _records(records, "audio.embeddings", ids, {"vector": [1.0]})
+    argv = ["convert", str(records), "--benchmark", "librispeech-speaker-trials", "--task", "audio.embeddings"]
     argv += ["--backend", "speechbrain", "--alpha-sha", "f" * 40, "--job", "1", "--parity-dir", str(tmp_path / "p")]
     par.main(argv)
-    assert par.load_reference(par.reference_path(tmp_path / "p", "speaker_embeddings", "speechbrain")).items
+    assert par.load_reference(par.reference_path(tmp_path / "p", "audio.embeddings", "speechbrain")).items
 
 
 @pytest.mark.logic
@@ -402,7 +402,7 @@ def test_cross_stack_speaker_embeddings_of_one_heldout_speaker_agree() -> None:
         items = tuple(par.OutputItem(id=i, split="heldout", batches={"1": fields}) for i in ids)
         return par.ParityOutputs(
             flatten=par.FLATTEN_VERSION,
-            task="speaker_embeddings",
+            task="audio.embeddings",
             backend=name,
             stack=name,
             device="cpu",

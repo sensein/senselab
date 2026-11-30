@@ -7,7 +7,7 @@ import numpy
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from senselab.signal import resample as rs
+from senselab.signal.tasks import resample as rs
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import RegularGroup, audio_channels
 from senselab_core.kernel.wire import from_wire_form

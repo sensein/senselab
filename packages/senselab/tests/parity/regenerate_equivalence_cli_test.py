@@ -1,7 +1,7 @@
 """`regenerate_equivalence.py sample` and `regenerate` end to end, as subprocesses, on the plumbing suite.
 
 The fake task is declared only when `senselab` registers its packaged tasks (the runner's `use_packaged` hook), as
-`diarize` is, so a script that never imports `senselab` fails here with `UnknownTask`, not on the cluster.
+`audio.diarize` is, so a script that never imports `senselab` fails here with `UnknownTask`, not on the cluster.
 """
 
 import subprocess

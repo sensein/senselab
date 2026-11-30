@@ -40,7 +40,7 @@ def test_vllm_server_attests_the_pii_model_and_a_restart_with_new_config_changes
         lease=profile.lease,
         device="cuda",
     )
-    entry = Catalogue.load(DATA / "catalogue.yaml").default("pii_spans")
+    entry = Catalogue.load(DATA / "catalogue.yaml").default("text.pii_spans")
     model = ResolvedModel(ref=ModelRef(source="hf", id=entry.id, ref=entry.revision), identity=entry.revision)
     digests = []
     for seqs in (2, 4):

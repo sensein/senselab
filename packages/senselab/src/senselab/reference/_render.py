@@ -71,12 +71,20 @@ def _model_row(model: Mapping[str, Any]) -> tuple[object, ...]:
     return (f"`{model['id']}`", f"`{model['revision'][:12]}`", ", ".join(model["backends"]), lic["expression"])
 
 
+def _supports(supports: dict[str, list[Any]]) -> str:
+    """A backend's `supports` as `param: a, b` per param, or `every value` when it declares none."""
+    return "; ".join(f"`{k}`: {', '.join(repr(v) for v in vs)}" for k, vs in supports.items()) or "every value"
+
+
 def _task_section(name: str, registry: Registry, catalogue: Catalogue) -> str:
     d = describe(name, registry, catalogue)
     function = d["callable"]["function"]
     backends = table(
-        ["Backend", "Version", "Stack", "Devices"],
-        [(f"`{b['name']}`", b["version"], b["stack"], ", ".join(b["devices"])) for b in d["backends"]],
+        ["Backend", "Version", "Stack", "Devices", "Supports"],
+        [
+            (f"`{b['name']}`", b["version"], b["stack"], ", ".join(b["devices"]), _supports(b["supports"]))
+            for b in d["backends"]
+        ],
     )
     backend_params = "\n\n".join(
         f"`{b}` backend params\n\n{_params(schema)}" for b, schema in d["backend_params"].items()
@@ -226,7 +234,7 @@ is committed; an unavailable source fails the build.
 
 ## Example
 
-Fetch LibriSpeech test-clean, then transcribe one utterance on the default model of `speech_to_text`:
+Fetch LibriSpeech test-clean, then transcribe one utterance on the default model of `audio.speech_to_text`:
 
 ```bash
 uv run senselab data fetch benchmarks/manifests/librispeech-test-clean.yaml
@@ -235,7 +243,7 @@ uv run senselab data fetch benchmarks/manifests/librispeech-test-clean.yaml
 ```python
 import senselab
 
-result = senselab.speech_to_text("path/to/an/extracted/utterance.flac", timestamps="word")
+result = senselab.audio.speech_to_text("path/to/an/extracted/utterance.flac", timestamps="word")
 ```
 
 ## Terms
@@ -253,7 +261,7 @@ def task_states(registry: Registry = REGISTRY, ledger: str = "", root: Path | No
     """Return each declared task's state: `{task, declared, implemented, ported, benchmarked}`.
 
     Declared: in `registry`. Implemented: a backend is declared. Ported: a row of the ledger's moved-in-Phase-2 table
-    names the task by name. Benchmarked: a benchmark suite names it.
+    names the task or a name it retired. Benchmarked: a benchmark suite names it.
     """
     moved = " ".join(" ".join(r.values()) for r in _specs.moved_in_phase(ledger, 2))
     benchmarked = _smoke_tasks(root)
@@ -262,7 +270,7 @@ def task_states(registry: Registry = REGISTRY, ledger: str = "", root: Path | No
             "task": s.name,
             "declared": True,
             "implemented": bool(registry.backends(s.name)),
-            "ported": re.search(rf"[`/]{re.escape(s.name)}[`/]", moved) is not None,
+            "ported": any(re.search(rf"[`/]{re.escape(n)}[`/]", moved) for n in (s.name, *registry.retired(s.name))),
             "benchmarked": s.name in benchmarked,
         }
         for s in registry.tasks()

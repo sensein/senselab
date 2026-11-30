@@ -1,4 +1,4 @@
-"""The `transformers` backend of `speech_to_text`: transcript construction, typed faults and batch isolation."""
+"""The `transformers` backend of `audio.speech_to_text`: transcript construction, typed faults and batch isolation."""
 
 import gc
 import importlib
@@ -253,7 +253,7 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 CASES = {
     name: c
     for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-    if name.startswith(("speech_to_text::", "speech_to_text/transformers::"))
+    if name.startswith(("audio.speech_to_text::", "audio.speech_to_text/transformers::"))
 }
 
 
@@ -267,7 +267,7 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
 @pytest.mark.contract
 def test_contract_selects_the_backend() -> None:
     """The backend's cases, `output_affecting_produced` among them, are selected, not filtered away."""
-    assert "speech_to_text/transformers::output_affecting_produced" in CASES
+    assert "audio.speech_to_text/transformers::output_affecting_produced" in CASES
 
 
 @pytest.mark.contract
@@ -276,7 +276,7 @@ def test_backend_is_a_host_backend_the_senselab_lock_covers() -> None:
     from senselab._api.packaged import host_lock
     from senselab_core.runtime.envs import host_lock_gaps
 
-    (spec,) = [b for b in REGISTRY.backends("speech_to_text") if b.name == "transformers"]
+    (spec,) = [b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "transformers"]
     assert spec.env.kind == "host" and spec.requirements and not spec.batch_invariant
     lock = host_lock()
     assert lock is not None and host_lock_gaps(lock, spec.requirements) == []
@@ -284,7 +284,7 @@ def test_backend_is_a_host_backend_the_senselab_lock_covers() -> None:
 
 @pytest.fixture
 def real_state() -> Iterator[Any]:
-    """Load the catalogue's default `speech_to_text` model by its pinned commit on CUDA; skip the test without it.
+    """Load the catalogue's default `audio.speech_to_text` model by its pinned commit on CUDA; skip the test without it.
 
     The default is Whisper large, which a CPU does not run in bounded time. The model is released at teardown,
     with the allocator's cache, so the next test on the card finds it free.
@@ -295,7 +295,7 @@ def real_state() -> Iterator[Any]:
     if not torch.cuda.is_available():
         pytest.skip("the default speech_to_text model is Whisper large: real weights need a GPU")
 
-    entry = CATALOGUE.default("speech_to_text")
+    entry = CATALOGUE.default("audio.speech_to_text")
     model = {"source": "hf", "id": entry.id, "identity": entry.revision}
     state = hf.load({"model": model, "device": "cuda"})
     yield state
@@ -370,7 +370,7 @@ def test_torch_extra_is_the_backends_requirements() -> None:
 
     root = Path(__file__).resolve().parents[6]
     extra = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))["project"]["optional-dependencies"]["torch"]
-    (spec,) = [b for b in REGISTRY.backends("speech_to_text") if b.name == "transformers"]
+    (spec,) = [b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "transformers"]
     assert set(extra) <= set(spec.requirements)
 
 

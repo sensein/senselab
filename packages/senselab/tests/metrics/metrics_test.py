@@ -5,7 +5,7 @@ from typing import Any
 import numpy
 import pytest
 from pydantic import BaseModel
-from senselab.metrics import der, eer, resample_error, span_f1, wer
+from senselab.metrics.tasks import der, eer, resample_error, span_f1, wer
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals, Metric, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText, RegularGroup, audio_channels
@@ -259,7 +259,9 @@ def test_input_with_nothing_to_score_is_a_content_fault(
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("wer::", "der::", "eer::", "span_f1::", "resample_error::"))
+        if name.startswith(
+            ("metrics.wer::", "metrics.der::", "metrics.eer::", "metrics.span_f1::", "metrics.resample_error::")
+        )
         or name.startswith(("numpy-wer::", "numpy-der::", "numpy-eer::", "numpy-span-f1::", "numpy-resample-error::"))
     ],
 )
@@ -275,7 +277,7 @@ class _NoParams(BaseModel):
 @pytest.mark.logic
 def test_a_scorer_bug_is_infrastructure_with_a_gap_not_a_content_fault() -> None:
     """A bare `RuntimeError` out of a scorer is infrastructure with `gap: true`, never the item's content."""
-    from senselab.metrics._worker import serve
+    from senselab.metrics.tasks._worker import serve
     from senselab_worker.faults import error_record
 
     def broken(inputs: Any, params: Any) -> Any:  # noqa: ANN401
@@ -288,6 +290,6 @@ def test_a_scorer_bug_is_infrastructure_with_a_gap_not_a_content_fault() -> None
 
 @pytest.mark.logic
 def test_der_uses_core_assignment() -> None:
-    """`der` matches speakers with core's `best_assignment`; it carries no assignment routine of its own."""
+    """`metrics.der` matches speakers with core's `best_assignment`; it carries no assignment routine of its own."""
     assert vars(der)["best_assignment"] is compare.best_assignment
     assert "assign" not in vars(der)

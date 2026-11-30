@@ -18,15 +18,13 @@ groups:
     params:
       layers: output
       pool: mean
-      window_s:
-      hop_s:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
-    replaces: packages/senselab/src/senselab/_api/declarations.py:SpeakerEmbeddings
-    line: 69
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
+    line: 77
+    mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
     owner: 1b
     status: open
     former_defaults: {}
@@ -38,11 +36,11 @@ groups:
       pool: mean
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
-    replaces: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py:embed_windows
+    replaces: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py:embed_windows
     line: 44
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
-    source: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py
-    sha256: febfd6f557dfd1f0d0fb5938971d1838ba7c84218a9d0d45bfe5f96d308248eb
+    mark: tree
+    source: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py
+    sha256: d78c578cd787ec2b617078514f8d7802227fc6bd190b4a81042d91fe50651ae0
     owner: '14'
     status: open
     former_defaults:
@@ -53,8 +51,6 @@ groups:
     params:
       layers: output
       pool: mean
-      window_s:
-      hop_s:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
     replaces: src/senselab/audio/tasks/speaker_embeddings/api.py:extract_speaker_embeddings_from_audios
@@ -1120,9 +1116,9 @@ groups:
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
     line: 38
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
     owner: 1b
     status: open
     former_defaults: {}
@@ -1606,11 +1602,11 @@ groups:
       align: start
     backend:
     model:
-    replaces: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py:window_starts
+    replaces: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py:window_starts
     line: 22
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
-    source: packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py
-    sha256: febfd6f557dfd1f0d0fb5938971d1838ba7c84218a9d0d45bfe5f96d308248eb
+    mark: tree
+    source: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py
+    sha256: d78c578cd787ec2b617078514f8d7802227fc6bd190b4a81042d91fe50651ae0
     owner: 11c
     status: open
     former_defaults: {}
@@ -2075,10 +2071,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 60
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    line: 61
+    mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf60c49ff2a33c1892674d34c1a25f13cd0db010a2b7bb5d07cd78b873e92a63
+    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
     owner: 1b
     status: open
     former_defaults: {}
@@ -2993,11 +2989,11 @@ groups:
       measure: wer
     backend:
     model:
-    replaces: packages/senselab/src/senselab/metrics/wer.py:<module>
+    replaces: packages/senselab/src/senselab/metrics/tasks/wer.py:<module>
     line: 30
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
-    source: packages/senselab/src/senselab/metrics/wer.py
-    sha256: ee1d0f2a6fdd70a3c2fa17683e6d2e1a4bd2f390473338ad18f5980de678fa93
+    mark: tree
+    source: packages/senselab/src/senselab/metrics/tasks/wer.py
+    sha256: 189763211a222348df1ea5bc0737071e718538d19a38f64d39c0faf41cfc155a
     owner: Phase 5
     status: open
     former_defaults: {}
@@ -3083,11 +3079,11 @@ groups:
     params: {}
     backend:
     model:
-    replaces: packages/senselab/src/senselab/metrics/der.py:<module>
-    line: 39
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
-    source: packages/senselab/src/senselab/metrics/der.py
-    sha256: 24e4aace3a2f5f0c2025888b0cff0054c9b2cf2fd856a11a321e5d57b8e35ed7
+    replaces: packages/senselab/src/senselab/metrics/tasks/der.py:<module>
+    line: 40
+    mark: tree
+    source: packages/senselab/src/senselab/metrics/tasks/der.py
+    sha256: f1ae7d68f291d53d6a9351bf93deb94f9552ac7c7a0988958b554eb2ad01beac
     owner: Phase 5
     status: open
     former_defaults: {}

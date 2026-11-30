@@ -1,4 +1,4 @@
-"""Worker of backend `vllm` of `pii_spans`: the engine's prompt answered by a running `VllmServer`.
+"""Worker of backend `vllm` of `text.pii_spans`: the engine's prompt answered by a running `VllmServer`.
 
 Runs in the calling process. `load` takes the running server in `init["server"]` (or `"stub": True` for the stub
 model); `handle` is the engine's. Each item is one chat request, greedy and bounded by `MAX_NEW_TOKENS`.

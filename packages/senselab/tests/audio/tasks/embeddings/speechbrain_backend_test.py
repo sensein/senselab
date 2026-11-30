@@ -1,4 +1,4 @@
-"""The `speechbrain` backend of `speaker_embeddings`: its vectors, faults, model and the isolated worker's contract."""
+"""The `speechbrain` backend of `audio.embeddings`: its vectors, faults, model and the isolated worker's contract."""
 
 import os
 import sys
@@ -9,11 +9,11 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
-from senselab.audio.tasks.speaker_embeddings import speechbrain as sb
-from senselab.audio.tasks.speaker_embeddings import (
+from senselab.audio.tasks.embeddings import speechbrain as sb
+from senselab.audio.tasks.embeddings import (
     speechbrain_backend,  # noqa: F401 - declares the backend
 )
-from senselab.audio.tasks.speaker_embeddings.windowing import embed_windows, slice_audio, window_starts
+from senselab.audio.tasks.embeddings.windowing import embed_windows, slice_audio, window_starts
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.signals import Audio
@@ -240,15 +240,15 @@ def test_the_encoder_loads_at_the_commit_with_its_checkpoints_overridden_to_the_
 
 @pytest.mark.contract
 def test_backend_serves_the_ecapa_model_and_declares_its_isolated_env() -> None:
-    """One isolated backend `speechbrain` over the catalogue's default `speaker_embeddings` model."""
-    (spec,) = REGISTRY.backends("speaker_embeddings")
+    """One isolated backend `speechbrain` over the catalogue's default `audio.embeddings` model."""
+    (spec,) = REGISTRY.backends("audio.embeddings")
     assert spec.name == "speechbrain" and spec.models == (sb.MODEL_ID,) and spec.batch_invariant
     assert spec.min_input_ns == sb.MIN_INPUT_NS
     assert spec.env.kind == "isolated" and spec.env.name == "speechbrain" and spec.worker in spec.worker_sources
     entry = CATALOGUE.entry(sb.MODEL_ID)
     assert list(entry.backends) == ["speechbrain"] and list(entry.stacks) == [spec.stack]
     placed = resolve_execution(
-        REGISTRY.spec("speaker_embeddings"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE
+        REGISTRY.spec("audio.embeddings"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE
     )
     assert placed.backend.name == "speechbrain"
 
@@ -259,7 +259,7 @@ def test_backend_serves_the_ecapa_model_and_declares_its_isolated_env() -> None:
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("speaker_embeddings::", "speechbrain::"))
+        if name.startswith(("audio.embeddings::", "speechbrain::"))
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
@@ -272,7 +272,7 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
 def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> None:
     """On the pinned model, in its env, a content fault leaves batch-mates' vectors unchanged."""
     items = [_item(i, _tone(2.0 + n)) for n, i in enumerate("abc")]
-    worker = real_worker("speaker_embeddings", "speechbrain")
+    worker = real_worker("audio.embeddings", "speechbrain")
     clean = worker.run(items, PARAMS)
     faulted = worker.run(items, {**PARAMS, FAULT_KEY: {"fail_items": ["b"]}})
     assert all("outputs" in r for r in clean) and faulted[1]["error"]["fault"] is FaultClass.CONTENT
@@ -284,7 +284,7 @@ def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> N
 @pytest.mark.model
 def test_short_span_keeps_its_vector_inside_a_batch_with_long_recordings(real_worker: RealWorkers) -> None:
     """A 0.5 s span embedded alone and inside a batch with 8 s and 2 s recordings gives the identical vector."""
-    worker = real_worker("speaker_embeddings", "speechbrain")
+    worker = real_worker("audio.embeddings", "speechbrain")
     short = _item("s", _tone(0.5, hz=300))
     mixed = worker.run([short, _item("l", _tone(8.0)), _item("m", _tone(2.0, hz=500))], PARAMS)
     alone = worker.run([short], PARAMS)
@@ -295,7 +295,7 @@ def test_short_span_keeps_its_vector_inside_a_batch_with_long_recordings(real_wo
 @pytest.mark.model
 def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
     """One sample, silence, clipping, long input and wrong rates each give a vector or a typed fault."""
-    worker = real_worker("speaker_embeddings", "speechbrain")
+    worker = real_worker("audio.embeddings", "speechbrain")
     cases = {
         "one-sample": _tone(1 / 16000),
         "silence": _tone(2.0, gain=0.0),
