@@ -334,7 +334,9 @@ declarations.py`, `audio/tasks/speaker_embeddings/` → `audio/tasks/embeddings/
   `span_f1` and `resample_error` to `metrics.wer`, `metrics.der`, `metrics.eer`, `metrics.span_f1` and
   `metrics.resample_error` (controller ruling, 2026-11-28). Tests:
   `test_bare_task_names_refused_naming_replacement`, `test_member_speaker_embeddings_parity` (Phase 3's recorded
-  outputs at its parity configuration), `test_unsupported_layers_refused_at_plan`.
+  outputs at its parity configuration), `test_unsupported_layers_refused_at_plan` (amended 2026-11-30: after the one-vector ruling it is
+  `test_embeddings_params_admit_one_vector_only`, values refused when the task is configured; the plan-time check of
+  `supports` is core's `test_unsupported_param_value_refused_at_plan`).
 - [ ] **Step 6: Failing test, then implement:** `consolidation_inventory_test.py`:
   `test_every_open_group_names_an_owner_task`, `test_closed_group_members_absent_from_registry`,
   `test_open_group_count_never_increases`, `test_member_source_digest_matches_reference` (a changed member source
