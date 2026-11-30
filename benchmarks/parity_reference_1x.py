@@ -39,7 +39,7 @@ PASSED = {
 """The 2.x task and backend params each task's 1.x call takes under the same name."""
 MAPPED = {"audio.speech_to_text": {"language", "timestamps"}}
 """The 2.x params each task's 1.x call takes in another form."""
-FIXED = {"audio.embeddings": {"layers": "output", "pool": "mean", "window_s": None, "hop_s": None}}
+FIXED = {"audio.embeddings": {"layers": "output", "pool": "mean"}}
 """The 2.x params each task's 1.x call has at one value only; any other value is a param it is not given."""
 
 

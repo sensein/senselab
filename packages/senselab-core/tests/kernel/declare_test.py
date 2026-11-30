@@ -1,5 +1,6 @@
 """Declaration registry: task and backend specs, refusal of duplicates (P-37), the logical key builder."""
 
+import re
 import types
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
@@ -738,3 +739,37 @@ def test_backend_supports_names_task_params_and_reports_unsupported_values() -> 
     assert capped.unsupported(_Params(window=5)) == ["window=5 (supports 3)"]
     with pytest.raises(ValueError, match="'b2'.*'hop'"):
         registry.add_backend(_backend(name="b2", supports={"hop": (1,)}))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("supports", "refusal"),
+    [
+        ({"window": ("3",)}, "window='3', not a value of window"),
+        ({"window": (3.0,)}, "window=3.0, not a value of window"),
+        ({"window": (True,)}, "window=True, not a value of window"),
+        ({"window": (4,)}, "leaves out the default window=3"),
+    ],
+    ids=["str", "float", "bool", "default_left_out"],
+)
+def test_backend_supports_values_are_typed_values_of_the_param_and_keep_its_default(
+    supports: dict[str, tuple[object, ...]], refusal: str
+) -> None:
+    """A supported value must validate strictly as the param's type, and the param's default must be supported."""
+    registry = Registry()
+    registry.add_task(_task())
+    with pytest.raises(ValueError, match=re.escape(refusal)):
+        registry.add_backend(_backend(supports=supports))
+    registry.add_backend(_backend(supports={"window": (3, 4)}))
+    assert registry.backends("t.measure")[0].unsupported(_Params(window=4)) == []
+
+
+@pytest.mark.logic
+def test_a_task_cannot_replace_itself_and_lists_what_it_retired() -> None:
+    """`replaces` never names the task itself; `retired` lists the names a task replaced."""
+    registry = Registry()
+    with pytest.raises(ValueError, match="cannot replace itself"):
+        registry.add_task(_task(), replaces=("t.measure",))
+    registry.add_task(_task(), replaces=("measure", "old_measure"))
+    assert registry.retired("t.measure") == ("measure", "old_measure")
+    assert registry.retired("t.other") == ()

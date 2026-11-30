@@ -5,7 +5,7 @@ from typing import Any
 import numpy
 import pytest
 from pydantic import BaseModel
-from senselab.metrics import der, eer, resample_error, span_f1, wer
+from senselab.metrics.tasks import der, eer, resample_error, span_f1, wer
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals, Metric, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText, RegularGroup, audio_channels
@@ -277,7 +277,7 @@ class _NoParams(BaseModel):
 @pytest.mark.logic
 def test_a_scorer_bug_is_infrastructure_with_a_gap_not_a_content_fault() -> None:
     """A bare `RuntimeError` out of a scorer is infrastructure with `gap: true`, never the item's content."""
-    from senselab.metrics._worker import serve
+    from senselab.metrics.tasks._worker import serve
     from senselab_worker.faults import error_record
 
     def broken(inputs: Any, params: Any) -> Any:  # noqa: ANN401

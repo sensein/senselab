@@ -85,6 +85,7 @@ EdgeKind = Literal["plain", "map", "gather", "collect"]
 NodeKind = Literal["task", "pipeline", "route", "loop"]
 IssueCode = Literal[
     "unknown_task",
+    "retired_task",
     "version_mismatch",
     "unknown_port",
     "type_mismatch",
@@ -736,7 +737,7 @@ class _Level:
         try:
             spec = self.registry.spec(node.task)
         except RetiredTask as retired:
-            self.issue("unknown_task", node.id, None, f"node {node.id!r}: {retired}")
+            self.issue("retired_task", node.id, None, f"node {node.id!r}: {retired}")
             return
         except UnknownTask:
             self.issue("unknown_task", node.id, None, f"node {node.id!r}: no task {node.task!r} is declared")

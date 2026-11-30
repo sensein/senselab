@@ -14,9 +14,9 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_core.runtime.audio_io import READER
 from senselab_worker.faults import ContentFault
 
-from senselab.metrics import _worker
+from senselab.metrics.tasks import _worker
 
-WORKER_MODULE = "senselab.metrics.resample_error"
+WORKER_MODULE = "senselab.metrics.tasks.resample_error"
 load = _worker.load
 
 

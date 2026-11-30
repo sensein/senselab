@@ -20,7 +20,7 @@ from senselab_core.runtime.config import load_yaml
 from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
 
-WORKER_MODULE = "senselab.signal.resample"
+WORKER_MODULE = "senselab.signal.tasks.resample"
 _DESIGN: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/resample.yaml"), "resample.yaml")
 _STOPBAND_DB: float = float(_DESIGN["stopband_attenuation_db"])
 _TRANSITION: float = float(_DESIGN["transition_fraction"])

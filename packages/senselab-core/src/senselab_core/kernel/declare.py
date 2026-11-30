@@ -18,6 +18,8 @@ from pydantic import (
     Field,
     PlainSerializer,
     StringConstraints,
+    TypeAdapter,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -69,8 +71,8 @@ class RetiredTask(UnknownTask):
         self.replacement = replacement
 
 
-class UnsupportedParams(ContentFault, ValueError):
-    """A call's param value that its placed backend does not support (`BackendSpec.supports`)."""
+class UnsupportedParams(ValueError):
+    """A call's param value that its placed backend does not support (`BackendSpec.supports`): a configuration error."""
 
 
 class InconsistentInputs(ContentFault, ValueError):
@@ -432,7 +434,7 @@ class BackendSpec(Frozen):
         return [
             f"{name}={getattr(params, name)!r} (supports {', '.join(repr(v) for v in allowed)})"
             for name, allowed in self.supports.items()
-            if getattr(params, name) not in allowed
+            if not any(_same(getattr(params, name), value) for value in allowed)
         ]
 
     @model_validator(mode="after")
@@ -468,6 +470,8 @@ class Registry:
             if name in self._retired:
                 existing = self._tasks[self._retired[name]]
                 raise DuplicateDeclaration(f"task name {name!r} is retired in favour of {existing.name!r}", existing)
+        if spec.name in replaces:
+            raise ValueError(f"task {spec.name!r} cannot replace itself")
         taken = [n for n in replaces if n in self._tasks]
         if taken:
             raise DuplicateDeclaration(f"task {taken[0]!r} is declared and cannot be retired", self._tasks[taken[0]])
@@ -491,13 +495,12 @@ class Registry:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
             UnknownTask: if its task is not declared.
             DuplicateDeclaration: if the task already has a backend of that name.
-            ValueError: if `supports` names a field its task's params lack.
+            ValueError: if `supports` names a field its task's params lack, lists a value that field does not take,
+                or leaves out the field's default.
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
-        unknown = sorted(set(spec.supports) - set(self._tasks[spec.task].params.model_fields))
-        if unknown:
-            raise ValueError(f"backend {spec.name!r} supports {unknown}, not params of {spec.task!r}")
+        _check_supports(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
@@ -528,6 +531,10 @@ class Registry:
         """Return the backends of `task`, or raise `UnknownTask`."""
         return list(self._task_backends(task).values())
 
+    def retired(self, task: str) -> tuple[str, ...]:
+        """Return the retired names `task` replaced, in declaration order."""
+        return tuple(name for name, replacement in self._retired.items() if replacement == task)
+
     def replacement(self, name: str) -> str | None:
         """Return the task that replaced the retired name `name`, or None when `name` is not retired."""
         return self._retired.get(name)
@@ -539,6 +546,32 @@ class Registry:
             if task in self._retired:
                 raise RetiredTask(task, self._retired[task]) from None
             raise UnknownTask(f"no task {task!r} is declared; declared: {sorted(self._tasks)}") from None
+
+
+def _same(a: object, b: object) -> bool:
+    """Whether `a` and `b` are the same value of the same type (so `1`, `1.0` and `True` differ)."""
+    return type(a) is type(b) and a == b
+
+
+def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:
+    """Refuse a `supports` entry that is no param of `task`, lists a value it does not take, or omits its default."""
+    fields = task.params.model_fields
+    unknown = sorted(set(backend.supports) - set(fields))
+    if unknown:
+        raise ValueError(f"backend {backend.name!r} supports {unknown}, not params of {task.name!r}")
+    for name, allowed in backend.supports.items():
+        field = fields[name]
+        adapter: TypeAdapter[Any] = TypeAdapter(field.annotation)
+        for value in allowed:
+            try:
+                taken = adapter.validate_python(value, strict=True)
+            except ValidationError:
+                taken = None
+            if not _same(taken, value):
+                raise ValueError(f"backend {backend.name!r} supports {name}={value!r}, not a value of {name}")
+        default = field.get_default(call_default_factory=True)
+        if not field.is_required() and not any(_same(default, v) for v in allowed):
+            raise ValueError(f"backend {backend.name!r} leaves out the default {name}={default!r}")
 
 
 RegistrySnapshot = tuple[dict[str, TaskSpec], dict[str, dict[str, BackendSpec]], dict[str, str]]

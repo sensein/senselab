@@ -16,9 +16,9 @@ from senselab_core.kernel.results import Intervals, Metric
 from senselab_core.runtime.compare import best_assignment
 from senselab_worker.faults import ContentFault
 
-from senselab.metrics import _worker
+from senselab.metrics.tasks import _worker
 
-WORKER_MODULE = "senselab.metrics.der"
+WORKER_MODULE = "senselab.metrics.tasks.der"
 load = _worker.load
 _NS = 1e9
 

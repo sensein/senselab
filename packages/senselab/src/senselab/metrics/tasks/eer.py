@@ -13,9 +13,9 @@ from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Metric, Trials
 from senselab_worker.faults import ContentFault
 
-from senselab.metrics import _worker
+from senselab.metrics.tasks import _worker
 
-WORKER_MODULE = "senselab.metrics.eer"
+WORKER_MODULE = "senselab.metrics.tasks.eer"
 load = _worker.load
 
 

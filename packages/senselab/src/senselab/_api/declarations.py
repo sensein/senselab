@@ -11,12 +11,12 @@ from senselab.text.tasks.pii_spans.profile import PiiProfile, packaged_profile
 
 DECLARATION_MODULES: tuple[str, ...] = (
     "senselab._api.declarations",
-    "senselab.signal.resample",
-    "senselab.metrics.wer",
-    "senselab.metrics.der",
-    "senselab.metrics.eer",
-    "senselab.metrics.span_f1",
-    "senselab.metrics.resample_error",
+    "senselab.signal.tasks.resample",
+    "senselab.metrics.tasks.wer",
+    "senselab.metrics.tasks.der",
+    "senselab.metrics.tasks.eer",
+    "senselab.metrics.tasks.span_f1",
+    "senselab.metrics.tasks.resample_error",
     "senselab.audio.tasks.speech_to_text.huggingface",
     "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
     "senselab.audio.tasks.speaker_diarization.pyannote_backend",
@@ -67,12 +67,10 @@ class Diarize:
 
 
 class EmbeddingsParams(TaskParams):
-    """Params of `audio.embeddings`: the model `layers` read, how frames `pool`, and an optional window and hop in s."""
+    """Params of `audio.embeddings`: the model's `output` layer, `mean`-pooled into one vector."""
 
-    layers: Literal["output", "last", "all"] | tuple[int, ...] = "output"
-    pool: Literal["mean", "none"] = "mean"
-    window_s: float | None = Field(default=None, gt=0)
-    hop_s: float | None = Field(default=None, gt=0)
+    layers: Literal["output"] = "output"
+    pool: Literal["mean"] = "mean"
 
 
 @task(name="audio.embeddings", version="1", kind="transform", replaces=("speaker_embeddings",))

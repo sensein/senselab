@@ -46,9 +46,10 @@ def call(
 
     Raises:
         UnknownTask, InconsistentInputs: the task is not declared; the inputs contradict a constraint it declares.
+        RetiredTask: the task name is retired; names its replacement.
         AmbiguousClock: two recording inputs of one content carry different anchors.
-        UnlistedSource, NoBackend, NoDevice, BackendParamsMismatch, LicenseRefused, LicenseConflict,
-            MissingProfileSlice, ModelResolutionError: as `plan`.
+        UnlistedSource, NoBackend, NoDevice, BackendParamsMismatch, UnsupportedParams, LicenseRefused,
+            LicenseConflict, MissingProfileSlice, ModelResolutionError: as `plan`.
         ValueError: the call names another task version or other inputs than the task's.
         CallFailed: the backend failed the item, or a hold or cancellation kept it from running.
     """

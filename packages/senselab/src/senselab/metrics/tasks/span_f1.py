@@ -11,9 +11,9 @@ from typing import Any
 from senselab_core.kernel.declare import InputsAgree, TaskParams, backend, task
 from senselab_core.kernel.results import Metric, TextSpans
 
-from senselab.metrics import _worker
+from senselab.metrics.tasks import _worker
 
-WORKER_MODULE = "senselab.metrics.span_f1"
+WORKER_MODULE = "senselab.metrics.tasks.span_f1"
 load = _worker.load
 EMPTY_VALUE = 1.0
 

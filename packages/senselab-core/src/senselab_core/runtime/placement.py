@@ -76,7 +76,9 @@ def place_nodes(
             )
         except (NoBackend, NoDevice) as err:
             raise type(err)(f"node {node.id!r}: {err}") from err
-        refused = placement.backend.unsupported(spec.params.model_validate(dict(node.params)))
+        refused = placement.backend.supports and placement.backend.unsupported(
+            spec.params.model_validate(dict(node.params))
+        )
         if refused:
             raise UnsupportedParams(
                 f"node {node.id!r}: backend {placement.backend.name!r} of {node.task!r} "

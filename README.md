@@ -13,17 +13,17 @@ environments.
 - Phase 1 delivered `senselab-worker`, the subprocess worker runtime (standard library and numpy), and
   `senselab-core`, the kernel (values, identity, formats) and the runtime (result store, data fetch, locks,
   provenance, worker client).
-- Phase 2 adds `senselab`, the public package: declared tasks and backends (`speech_to_text`, `diarize`,
-  `speaker_embeddings`, `pii_spans`, `signal.resample`, and the metric tasks), a catalogue of models pinned by
-  commit, the benchmark harness and its smoke suite. A backend is a code path; a model is a catalogue entry.
+- Phase 2 adds `senselab`, the public package: declared tasks and backends (today `audio.speech_to_text`,
+  `audio.diarize`, `audio.embeddings`, `text.pii_spans`, `signal.resample` and `metrics.*`), a catalogue of models
+  pinned by commit, the benchmark harness and its smoke suite. A backend is a code path; a model is a catalogue entry.
 - Phase 3 adds plans and executors: `senselab.plan` turns a task and a dataset into a plan with one hash under every
   execution profile, `Plan.explain` shows where each node runs, `Plan.run` starts a run, and `senselab.resume`
   continues one. A run's jobs run on pydra's warm worker pool: workers started locally or one Slurm job each load a
   backend's model once and run job after job, and results go to a pydra `PortableStore` under senselab's identity.
-- Phase 4 namespaces every task: `audio.speech_to_text`, `audio.diarize`, `audio.embeddings` (with `layers`,
-  `pool` and a window, each backend declaring the values it supports, checked at plan time), `text.pii_spans`,
-  `signal.resample` (version 2, output typed like its input) and `metrics.*`. A bare name is refused naming its
-  replacement. Pipelines are not ported yet.
+- Phase 4 namespaces every task and its generated API (`sl.audio.speech_to_text`, `sl.signal.resample`,
+  `sl.metrics.wer`, ...); `signal.resample` is version 2, its output typed like its input. A bare name is refused
+  naming its replacement. A backend may declare the param values it supports, checked at plan time. Pipelines are
+  not ported yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.

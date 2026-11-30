@@ -380,7 +380,7 @@ from pathlib import Path
 import senselab
 
 dataset = senselab.Dataset.bids(Path("work/data/librispeech-{items}"))
-task = senselab.SpeechToText()
+task = senselab.audio.SpeechToText()
 
 with senselab.use(execution="laptop"):
     placed = senselab.plan(task, dataset)

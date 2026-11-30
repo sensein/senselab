@@ -16,7 +16,7 @@ from typing import Any, Literal
 import numpy
 import pytest
 from senselab.cli import main
-from senselab.metrics import (  # noqa: F401 - declares the `metrics.wer` task and backend in REGISTRY
+from senselab.metrics.tasks import (  # noqa: F401 - declares the `metrics.wer` task and backend in REGISTRY
     der,
     eer,
     span_f1,

@@ -26,7 +26,6 @@ _WORKER_SOURCES = {
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     min_input_ns=MIN_INPUT_NS,
-    supports={"layers": ("output",), "pool": ("mean",), "window_s": (None,), "hop_s": (None,)},
 )
 class SpeechBrain:
     """The SpeechBrain speaker encoder over the pinned catalogue model it is called with; each item is encoded alone."""

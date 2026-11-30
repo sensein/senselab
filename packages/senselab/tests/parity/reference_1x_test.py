@@ -1,5 +1,6 @@
 """The 1.x producer's calls into 1.x, run as a child process against a recording stand-in for the 1.x package."""
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -105,6 +106,11 @@ def test_member_speaker_embeddings_parity(tmp_path: Path) -> None:
     (member,) = [m for g in inventory.groups for m in g.members if m.name == "speaker_embeddings"]
     assert (member.task, member.backend) == ("audio.embeddings", "speechbrain")
     assert member.params == TaskCall.parse_params(member.task, {}).model_dump(mode="json")
+    producer = importlib.util.spec_from_file_location("parity_reference_1x", PRODUCER)
+    assert producer and producer.loader
+    module = importlib.util.module_from_spec(producer)
+    producer.loader.exec_module(module)
+    assert module.FIXED[member.task] == member.params
     document = {"task": member.task, "params": member.params, "backend_params": {}, "model": MODEL, "items": ITEMS}
     calls, records = _produce(tmp_path, document)
     baseline, _ = _produce(tmp_path / "phase-3", {**document, "params": {}})

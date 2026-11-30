@@ -42,15 +42,17 @@ def agent_input(dataset: Path) -> dict[str, Any]:
 
 
 def task_classes() -> dict[str, type[ConfiguredTask]]:
-    """Return the generated task classes by declared task name and by class name."""
-    import senselab  # noqa: PLC0415 - the agent's own toolkit
+    """Return the generated task classes by declared task name and by qualified class name (`audio.SpeechToText`)."""
+    from senselab._api import generated  # noqa: PLC0415 - the generated namespaces
 
     found: dict[str, type[ConfiguredTask]] = {}
-    for name in senselab.generated.__all__:
-        each = getattr(senselab.generated, name)
-        declared = getattr(each, "name", None)
-        if isinstance(each, type) and issubclass(each, ConfiguredTask) and isinstance(declared, str):
-            found[declared] = found[each.__name__] = each
+    pending: list[type] = [getattr(generated, name) for name in generated.__all__]
+    while pending:
+        for each in vars(pending.pop()).values():
+            if isinstance(each, type) and issubclass(each, ConfiguredTask):
+                found[each.name] = found[each.__qualname__] = each
+            elif isinstance(each, type) and each.__module__ == generated.__name__:
+                pending.append(each)
     return found
 
 

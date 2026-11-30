@@ -13,7 +13,6 @@ from senselab._api.call import ApiError
 from senselab._api.facade import PlanKwargs, session
 from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.dataset import Record
-from senselab_core.kernel.declare import UnsupportedParams
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import InputsUnavailable, NotRun, Output, ResultSet, Run
 from senselab_core.runtime.planner import Plan
@@ -154,25 +153,21 @@ def test_a_task_over_bids_binds_its_single_input(tmp_path: Path) -> None:
     path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
     path.parent.mkdir(parents=True)
     soundfile.write(path, numpy.zeros(160, dtype=numpy.float32), 16000)
-    dataset, resample = sl.Dataset.bids(tmp_path / "bids"), sl.Resample(target_rate=8000)
+    dataset, resample = sl.Dataset.bids(tmp_path / "bids"), sl.signal.Resample(target_rate=8000)
     auto = sl.plan(resample, dataset)
     assert dict(auto.logical.bind) == {"series": "audio"}
     assert auto.hash == sl.plan(resample, dataset, bind={"series": "audio"}).hash
-    by_name = sl.plan(sl.SpeechToText(), dataset)
+    by_name = sl.plan(sl.audio.SpeechToText(), dataset)
     assert dict(by_name.logical.bind) == {} and by_name.hash == SPEECH_TO_TEXT_PLAN
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize("params", [{"layers": "all"}, {"pool": "none"}, {"window_s": 1.0}, {"layers": (2, 3)}])
-def test_unsupported_layers_refused_at_plan(tmp_path: Path, params: dict[str, Any]) -> None:
-    """`audio.embeddings` with a value `speechbrain` does not take is refused at plan time, naming the backend."""
-    path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
-    path.parent.mkdir(parents=True)
-    soundfile.write(path, numpy.zeros(16000, dtype=numpy.float32), 16000)
-    dataset = sl.Dataset.bids(tmp_path / "bids")
-    with pytest.raises(UnsupportedParams, match=r"node 'call': backend 'speechbrain' of 'audio.embeddings'"):
-        sl.plan(sl.Embeddings(**params), dataset)
-    assert sl.plan(sl.Embeddings(), dataset).placement.nodes["call"].backend == "speechbrain"
+def test_embeddings_params_admit_one_vector_only(params: dict[str, Any]) -> None:
+    """`audio.embeddings` takes only the output layer, mean-pooled: another layer, pooling or a window is refused."""
+    with pytest.raises(ApiError):
+        sl.audio.Embeddings.from_mapping(params=params)
+    sl.audio.Embeddings(layers="output", pool="mean")
 
 
 @pytest.mark.logic
@@ -180,7 +175,7 @@ def test_a_second_port_never_binds_to_the_input_the_first_reads() -> None:
     """`Wer` over records holding only `reference` refuses; `hypothesis` does not read `reference` too."""
     records = sl.Dataset.from_records([{"id": "r", "inputs": {"reference": "a b"}}])
     with pytest.raises(ApiError, match=r"no input 'hypothesis'.*another port reads \['reference'\]"):
-        sl.Wer().map(records)
+        sl.metrics.Wer().map(records)
 
 
 @pytest.mark.logic

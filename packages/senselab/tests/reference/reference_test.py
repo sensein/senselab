@@ -106,11 +106,12 @@ def test_absent_specs_read_as_empty() -> None:
 
 @pytest.mark.logic
 def test_task_state_follows_the_ledger_and_the_registry() -> None:
-    """Task state follows the ledger and the registry."""
-    states = {s["task"]: s for s in _render.task_states(REGISTRY, LEDGER, root=None)}
+    """A task is ported when a moved row names it or a name it retired (`speech_to_text`), never by a segment."""
+    ledger = LEDGER + "| `src/senselab/audio/tasks/preprocessing/` `preprocessing.py` | `signal.resample` | 15 |\n"
+    states = {s["task"]: s for s in _render.task_states(REGISTRY, ledger, root=None)}
     assert set(states) == set(_tasks())
-    assert states["audio.speech_to_text"]["ported"]
-    assert not states["audio.diarize"]["ported"]
+    ported = {"audio.speech_to_text", "signal.resample"}
+    assert {t: s["ported"] for t, s in states.items()} == {t: t in ported for t in states}
     assert all(s["declared"] and s["implemented"] for s in states.values())
     assert not any(s["benchmarked"] for s in states.values())
 
@@ -306,7 +307,7 @@ def test_librispeech_example_code_plans_and_explains(tmp_path: Path) -> None:
     page = _render_page("librispeech_example")
     assert 'senselab.use(execution="laptop")' in page
     with senselab.use(execution="laptop"):
-        placed = senselab.plan(senselab.SpeechToText(), senselab.Dataset.bids(root))
+        placed = senselab.plan(senselab.audio.SpeechToText(), senselab.Dataset.bids(root))
         text = placed.explain()
     default = senselab.describe("audio.speech_to_text")["default_model"]
     assert placed.hash in text

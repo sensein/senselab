@@ -45,7 +45,7 @@ ENV = MeasureEnv(
     threads={"OMP_NUM_THREADS": 8},
 )
 UNIT = MeasureUnit(
-    task="speech_to_text",
+    task="audio.speech_to_text",
     task_version="1",
     backend="whisper",
     backend_version="3",

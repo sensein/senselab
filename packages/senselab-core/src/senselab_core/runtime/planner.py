@@ -683,7 +683,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as `resolve`.
         PlacementAnswerRefused: `placement` names no class of the profile or holds a refused value.
         UnlistedSource: a model's organisation is not an allowed source.
-        BackendParamsMismatch, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
+        BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
         StorageUnsupported: the run directory's or the result store's root lacks a primitive the leases need.
         LeaseBoundError: the effective attribute delay breaks the profile's lease bound.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
@@ -786,6 +786,7 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch: a node's backend params name an undeclared backend, or its placed backend rejects them.
         NoBackend, NoDevice: no backend or resource class runs a node; the error names the node.
+        UnsupportedParams: a node's param value its placed backend does not support; names the node.
         LicenseRefused: the run config's license policy refuses a record of a node's license set.
         LicenseConflict: one subject reaches a node with two license records.
         QosCapTooSmall: a placed resource class needs more CPUs than the substrate's QOS CPU cap.
@@ -849,7 +850,8 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         LaxerLicensePolicy: `config`'s license policy allows what the run's refuses.
         InputChanged: an input changed since the plan was made; it names every record, and nothing is written.
         InputsUnavailable: an input was held in memory by the process that planned the run.
-        UnlistedSource, BackendParamsMismatch, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
+        UnlistedSource, BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused,
+            LicenseConflict: as `place`.
         MissingExtra: as `Plan.run`.
     """
     from senselab_core.runtime.execution.events import run_dir_of  # noqa: PLC0415 - execution imports the planner

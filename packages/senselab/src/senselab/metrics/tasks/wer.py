@@ -12,10 +12,10 @@ from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Metric, Transcript
 from senselab_worker.faults import ContentFault
 
-from senselab.metrics import _worker
 from senselab.metrics.open_asr.normalizer import EnglishTextNormalizer
+from senselab.metrics.tasks import _worker
 
-WORKER_MODULE = "senselab.metrics.wer"
+WORKER_MODULE = "senselab.metrics.tasks.wer"
 load = _worker.load
 _NORMALISER: Callable[[str], str] = EnglishTextNormalizer()  # type: ignore[no-untyped-call]
 
