@@ -795,8 +795,8 @@ senselab is pinned to pydra `integration/senselab` @`b98cb8a0` (#988, the pool f
   a memory filesystem, and accepts a temp directory on a network filesystem, R-311) before it writes anything, so a
   refused root is left unmade and the error is pydra's `NodeLocalStorage`. senselab's `node_local` and
   `NodeLocalRoot` are deleted.
-- **Profile variables expand at load.** `ExecutionProfile.load` expands `${VAR}`, `$VAR` and `${VAR:-fallback}` in every
-  string value (`expand_profile`) and refuses a variable that is unset or empty with `UnsetProfileVariable` naming the
+- **Profile variables expand at load.** `ExecutionProfile.load` expands `${VAR}` and `${VAR:-fallback}` in every
+  string value (`layers.expand_document`; a bare `$VAR` stays text since `execution-profile@7.0`) and refuses a variable that is unset or empty with `layers.UnsetProfileVariable` naming the
   key path and the variable. A list item that holds a variable and expands empty is left out, so `${VAR:-}` is an
   optional measures root; `${cache_root}` is senselab's token and stays for `resolve_roots`. Before, env roots and
   measures roots were expanded where used and a partition not at all, so a site profile's `${GPU_PARTITION}` reached
