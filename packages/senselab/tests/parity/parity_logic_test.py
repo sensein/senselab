@@ -7,7 +7,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
+import soundfile
 from senselab_core.kernel.formats import PARITY_OUTPUTS_FORMAT, PARITY_REFERENCE_FORMAT
 from senselab_core.runtime.compare import RunConfigFile, Threshold, Thresholds, flatten
 
@@ -535,3 +537,17 @@ def test_a_record_that_names_no_import_origin_is_refused(tmp_path: Path) -> None
         par.convert(
             tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
         )
+
+
+@pytest.mark.logic
+def test_sources_are_derived_at_the_source_rate_and_left_alone_at_their_own(tmp_path: Path) -> None:
+    """`derive_sources` writes each item's audio at the source rate, keeps a file already at it, and keeps the ids."""
+    native, other = tmp_path / "native.wav", tmp_path / "other.wav"
+    soundfile.write(native, numpy.sin(numpy.arange(1600) / 7.0), 16000, subtype="FLOAT")
+    soundfile.write(other, numpy.sin(numpy.arange(441) / 7.0), 44100, subtype="FLOAT")
+    items = {"a": {"audio": str(native)}, "b": {"audio": str(other)}}
+    made = par.derive_sources(items, 44100, tmp_path / "derived")
+    assert made["b"]["audio"] == str(other) and set(made) == {"a", "b"}
+    info = soundfile.info(made["a"]["audio"])
+    assert (info.samplerate, info.frames, info.channels) == (44100, 4410, 1)
+    assert made["a"]["audio"].startswith(str(tmp_path / "derived"))

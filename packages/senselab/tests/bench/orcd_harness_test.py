@@ -581,16 +581,16 @@ def _parity_files(  # noqa: PLR0913 - one label's stand-ins
 
 @pytest.mark.logic
 def test_the_parity_step_pins_the_1x_commit_and_ends_every_path_in_its_one_verdict() -> None:
-    """Both references come from the pinned 1.x commit, both comparisons use RUN_CONFIG, a failed stage is judged."""
+    """Each reference comes from its pinned 1.x commit, every comparison uses RUN_CONFIG, a failed stage is judged."""
     commands = "\n".join(_commands(STEPS / "step-parity.sh"))
-    assert '[[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]]' in commands
-    assert '"$(git -C "$ONE_X" rev-parse HEAD)" = "$REF_1X_SHA"' in commands
-    assert commands.count('--alpha-sha "$REF_1X_SHA"') == 2  # noqa: PLR2004 - embeddings and resample
+    assert 'for sha in "$REF_1X_SHA" "$RESAMPLE_1X_SHA"' in commands and "=~ ^[0-9a-f]{40}$" in commands
+    assert '"$(git -C "$1" rev-parse HEAD)" = "$2"' in commands
+    assert commands.count('--alpha-sha "$REF_1X_SHA"') == 1 and commands.count('--alpha-sha "$RESAMPLE_1X_SHA"') == 1
     assert commands.count('${RUN_CONFIG:+--config "$RUN_CONFIG"}') == 2  # noqa: PLR2004
     assert commands.count("orcd_driver parity ") == 1 and "PIPESTATUS[0]" in commands
     assert "${SYNC_ARGS_1X:---locked --all-extras}" in commands
     assert commands.count("env -u VIRTUAL_ENV -u PYTHONPATH uv ") == 2  # noqa: PLR2004 - the sync and the producer
-    assert commands.count('--checkout-1x "$ONE_X"') == 2  # noqa: PLR2004 - each convert checks the import origin
+    assert commands.count('--checkout-1x "$ONE_X"') == 1 and commands.count('--checkout-1x "$ONE_X_RS"') == 1
     assert re.search(r"stage\(\) \{.*?\|\| \{ STATUS=\$rc;.*?parity_verdict", commands, re.S)
 
 

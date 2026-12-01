@@ -549,8 +549,32 @@ def resample_items(embeddings: Mapping[str, Any], target_rate: int) -> dict[str,
     }
 
 
+def derive_sources(
+    items: Mapping[str, Mapping[str, str]], source_rate: int, directory: Path
+) -> dict[str, dict[str, str]]:
+    """Return `items` with each audio at `source_rate`: a file of another rate becomes a float WAV in `directory`."""
+    import soundfile  # noqa: PLC0415 - only a real run needs the audio stack
+    from senselab.signal.tasks.resample import resample_array  # noqa: PLC0415
+
+    directory.mkdir(parents=True, exist_ok=True)
+    derived = {}
+    for item_id, spec in items.items():
+        samples, rate = soundfile.read(spec["audio"], dtype="float64", always_2d=True)
+        if rate == source_rate:
+            derived[item_id] = {"audio": spec["audio"]}
+            continue
+        path = directory / f"{item_id}.wav"
+        soundfile.write(path, resample_array(samples.T, int(rate), source_rate).T, source_rate, subtype="FLOAT")
+        derived[item_id] = {"audio": str(path)}
+    return derived
+
+
 def _resample_items_cli(args: argparse.Namespace) -> None:
     document = resample_items(json.loads(args.items.read_text("utf-8")), args.target_rate)
+    if args.source_rate is not None:
+        if args.audio_dir is None:
+            raise ParityError("--source-rate needs --audio-dir")
+        document["items"] = derive_sources(document["items"], args.source_rate, args.audio_dir)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(document, indent=1, sort_keys=True), "utf-8")
 
@@ -651,6 +675,10 @@ def _add_resample_commands(sub: Any) -> None:  # noqa: ANN401 - argparse's priva
     ri = sub.add_parser("resample-items")
     ri.add_argument("items", type=Path, help="the `audio.embeddings` items file whose audio is resampled")
     ri.add_argument("--target-rate", type=int, required=True)
+    ri.add_argument(
+        "--source-rate", type=int, help="the rate the items are resampled from; files of another rate are derived"
+    )
+    ri.add_argument("--audio-dir", type=Path, help="where derived files are written; required with --source-rate")
     ri.add_argument("--out", type=Path, required=True)
     ri.set_defaults(func=_resample_items_cli)
     rr = sub.add_parser("resample-run")
