@@ -1,0 +1,11 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Prefix of the split unit of the synthetic items, completed with the least number that holds it out.
+unit_prefix: synthetic
+# Seed of the noise clip.
+seed: 0
+# Length of each clip, in seconds.
+duration_s: 2.0
+# Frequency the chirp starts at, in Hz.
+chirp_start_hz: 50.0
+# Frequency the chirp ends at, as a fraction of the source Nyquist frequency.
+chirp_stop_fraction: 0.98
