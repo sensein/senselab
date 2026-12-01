@@ -833,7 +833,7 @@ and no sketch, and a result is never served across policies.
   it: a hasher has no field for it. `Recording` (and so audio) declares `identity` and `anchor.*`, `PlainText` declares
   `identity`; a lint requires every kernel type with an `identity` leaf to declare it, and an `anchor` if it has one.
   A recording's identity is its samples, not its place.
-- **Content identity.** `content_identity(value, hasher)` (`kernel/content.py`; the hasher defaults to `EXACT`, so one
+- **Content identity.** `input_identity(value, hasher)` (`kernel/content.py`; the hasher defaults to `EXACT`, so one
   exact rule remains) is `"content:" + value_digest("identity-form", {"hasher": <the hasher>, "form": <the canonical
   form>})`, the hasher in the digest so an exact and a quantised identity of one input differ. The form is the value's
   wire form without the type's `identity_ignore` and with bucketed leaves replaced; a kernel value held in a list or
@@ -843,6 +843,11 @@ and no sketch, and a result is never served across policies.
     stamped group has its own identity, a stamped regular group the digest of its fields with the file's content
     root. The path and the stamp's stat fields never enter it, so one file at two paths is one identity, and a source
     not decoded is identified without being read.
+  - **Bind-time identities change once (no back-compat).** `bind_input` names an input by `input_identity`, so every
+    input identity except a text's and a source's moves, from `canonical_digest`, `value_digest("json")` or `audio@4`
+    to the `identity-form` digest (289 of 293 value-contract samples). A store written before this misses on those
+    inputs and never hits wrongly, because the digests differ. The store and key tag bump happens in Task 4b-2, when
+    keys start using the new identities.
 - **Data format `identity-policies@1.0`**, `runtime/data/identity_policies.yaml`: `{format, policies}`, a policy's name
   to its types, each `{canonical}` with `canonical` `exact` (the default) or `quantised`. A `quantised` type takes its
   precision from that type's `close` fields in `comparison@1.0`, each field's run-config threshold read as `atol` to
@@ -853,8 +858,15 @@ and no sketch, and a result is never served across policies.
   use, or a different policy under a registered name, is refused. The default is `bytes`.
 - **Policy slice.** `policy_slice(applied)` is `identity_digest("identity-slice@1", {type: hasher})` over the
   non-exact hashers of `applied`, a mapping from kernel type to the hasher actually applied (`effective_hasher`: `EXACT`
-  for a source and a text, else the policy's). Task 4b-2 passes every input and every output of a job. An exact hasher
-  contributes nothing, so the slice is one constant whenever every hasher applied is exact: a job whose inputs are
-  sources has one key under every policy, and the slice names no policy.
+  for a source and a text, else the policy's). An exact hasher contributes nothing, so the slice is one constant
+  whenever every hasher applied is exact, and it names no policy.
+  - **A job's slice covers its inputs' effective hashers only.** A job whose inputs are all exact computes the same
+    result under any policy, so a job reading sources has one key under every policy.
+  - **Output port identities are policy-specific.** They are derived under the consuming job's policy, or stored in a
+    sidecar keyed by that policy's slice of the output types, and never shared across policies: a downstream job reads
+    identities under its own policy's hashers.
+  - **The slice is per input port, not per type.** A port holding a source and a port holding an in-memory value of one
+    type contribute `EXACT` and the policy's hasher; a `collect` gives one entry per member port. Task 4b-2 builds
+    `applied` keyed by port, so two inputs of one type with different effective hashers both reach the slice.
 - **Identity tags** `identity-slice@1` (above) and `identity-policy@1` (`identity_digest` of a policy's `model_dump`,
   name included) are registered.
