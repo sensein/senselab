@@ -746,13 +746,15 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
 ## Amendment 2026-12-01: one profile loader (Phase 4 Task 7)
 
 - `execution-profile@7.0` replaces `@6.2`. A profile file may `extends:` a packaged profile (`name:version`) or a file,
-  `exclude` and `exclude_nodes` lists add across layers, and `resource_classes.<name>.workers_per_device` (at least 1,
+  `substrate.exclude_nodes` lists add across layers (placement `exclude` adds in `site_placement`), and `resource_classes.<name>.workers_per_device` (at least 1,
   default 1) is read. `execution-profile@6` is retired, refused with `ProfileFormatRetired` naming the new keys and that a bare `$VAR` no longer expands. `env_roots` must be absolute after expansion, and a profile file that extends another states its own `name`. Packaged
   profiles are `profiles/<name>@<version>.yaml`.
 - `run-config@2.2` (additive minor of `run-config@2.1`): the file may carry an `identity` section: `policy`, the name of the
   identity policy in force, and `policies`, the user's own, by name. The packaged file is `run/default@1.yaml` and sets
-  `identity.policy: bytes`. A run config is read through `layers.load_profile`; `RunConfigFile.config_hash` is the digest of
-  its merged unexpanded document, the one identity of the config, read by `RunConfig.config_hash`.
+  `identity.policy: bytes`. A run config is read through `layers.load_profile`; `RunConfigFile.config_hash` is the
+  digest of the validated config's values (`canonical_digest()`, computed, never stored), so configs that validate to the
+  same values share it however written; `RunConfig.config_hash` reads it. `measures_roots` and `env_roots` must be
+  absolute, `~` or (measures only) the `${cache_root}` token after expansion.
 
 ## Amendment 2026-11-28: typed absence (Phase 4 Task 2)
 
