@@ -801,46 +801,60 @@ checksum comparison over the digests the hashers give; a policy holds no compari
 and no sketch, and a result is never served across policies.
 
 - **Data format `identity-policy@1.0`**: `{format, name, types}`; `types` maps a kernel type `<name>@<major>` to a
-  hasher `{canonical, precision, ignore}`. `canonical` is `exact` (every leaf as it is) or `quantised` (a numeric leaf
-  whose index-free path matches a key of `precision` becomes its bucket index under that key's grid `{step,
-  relative}`). A `quantised` hasher has a non-empty `precision` and an `exact` one has none. A type without an entry is
-  hashed exact with nothing ignored. `ignore` lists field patterns left out of the form.
+  hasher `{canonical, precision}`. `canonical` is `exact` (every leaf as it is) or `quantised` (a numeric leaf whose
+  index-free path matches a key of `precision` becomes its bucket index under that key's grid `{step, relative}`). A
+  `quantised` hasher has a non-empty `precision` and an `exact` one has none. A type without an entry is hashed exact.
   - A field path is dotted below the type's own `format` leaf, a list index written `[n]` and matched as `[*]`; `*`
     matches any characters. Where several `precision` patterns match, the one with the most literal characters wins,
     then the first in sorted order, so the order a policy lists them in carries no meaning.
 - **The bucket rule.** A grid is a tolerance as a precision: `step` is `np.allclose`'s `atol`, `relative` its `rtol`.
   With `r = max(relative, 2**-40)`, `seam = step / r` and `S = floor(1 / r) + 1`, the bucket of a float `x` is
-  `floor(x / step)` while `|x| <= seam` and `sign(x) * (S + floor(log(|x| * r / step) / log(1 + r)))` above. `S` is
-  the first index above the linear range, so linear and logarithmic indices never meet.
+  `floor(x / step)` while `|x| <= seam` and `sign(x) * (S + floor(log(|x| * r / step) / log(1 + r)))` above.
   - `r` has the floor `2**-40` because a float64 logarithm cannot resolve a relative bucket narrower than that; it is
     also what keeps every index below `2**53` in magnitude, so no index overflows and each is exact in float64. A grid
-    with `relative` 0 is therefore linear to `2**40` steps and logarithmic above.
+    with `relative` 0 is therefore linear to `2**40` steps and relative above: past `2**40 * step` a bucket is wider
+    than `step`, so a hit there can be farther apart than the tolerance. No full-scale signal reaches it.
+  - `S` is the first index above the positive linear range, so on the positive side linear and logarithmic indices
+    never meet. On the negative side the last linear bucket and the first logarithmic one share the index `-S` when
+    `1 / r` is not a whole number; the merged bucket is narrower than `atol + rtol * |x|`, so it admits no hit the
+    tolerance would refuse.
   - NaN is the bucket `-2**63`, `+inf` is `2**63 - 1` and `-inf` is `-2**63 + 1`, none of them an index. `-0.0` is
-    `0.0`. `step` is at least the smallest normal float.
-  - An integer leaf (an int64 `*_ns`) under a grid with `relative` 0 and a whole-number `step` has the bucket
-    `(x + step // 2) // step`, computed without overflow, so a bucket is centred on each multiple of `step` and an edge
-    never sits on a frame multiple. Any other integer is bucketed as a float.
+    `0.0`. `step` is at least the smallest normal float; a threshold with `atol` 0 is not a grid, and its field is kept
+    exact.
+  - An integer leaf, an int64 array or a Python or numpy integer alike (a `*_ns`), under a grid with `relative` 0 and a
+    whole-number `step`, has the bucket `(x + step // 2) // step`, computed without overflow, so a bucket is centred
+    on each multiple of `step` and an edge never sits on a frame multiple. Any other integer is bucketed as a float.
+  - Elements are bucketed `2**16` at a time, so the temporaries do not grow with the array.
   - The canonical form holds bucket indices, not rounded floats, so outputs that differ by far less than the precision
     hash equal. Two values in one linear bucket differ by less than `step`, so a hit is never farther apart than the
     tolerance; two values within the tolerance that straddle an edge miss, which costs a recompute and nothing else.
-- **Content identity.** `content_identity(value, hasher)` is `"content:" + value_digest("identity-form", {"hasher":
-  <the hasher>, "form": <the canonical form>})`. The form is the value's wire form with `ignore`d leaves removed and
-  bucketed leaves replaced; the hasher is in the digest so an exact and a quantised identity of one input differ.
-  Without a hasher it is the rule `bind_input` has always applied. A text, and a recording read from a file, keep their
-  own identity (the digest of their bytes) under every hasher. No new tag: `value@2`.
-- **Identity projection (P-14).** A recording's identity is its samples, not its place. `identity-policies@1.0` lists,
-  for every policy, `ignore: [identity, anchor.*]` for `audio@3` and `recording@3` and `ignore: [identity]` for
-  `text@1`. `identity` is a digest of the type's own bytes, so under a tolerance it would make equal samples differ;
-  `anchor.*` is the clock the recording sits on. A lint requires every kernel type with an `identity` leaf to list it.
+- **What a type is not made of (P-14)** is declared by the type, `Frozen.identity_ignore`, and left out under every
+  hasher of every policy, the exact fallback for a type a policy does not name included. A policy cannot omit or change
+  it: a hasher has no field for it. `Recording` (and so audio) declares `identity` and `anchor.*`, `PlainText` declares
+  `identity`; a lint requires every kernel type with an `identity` leaf to declare it, and an `anchor` if it has one.
+  A recording's identity is its samples, not its place.
+- **Content identity.** `content_identity(value, hasher)` (`kernel/content.py`; the hasher defaults to `EXACT`, so one
+  exact rule remains) is `"content:" + value_digest("identity-form", {"hasher": <the hasher>, "form": <the canonical
+  form>})`, the hasher in the digest so an exact and a quantised identity of one input differ. The form is the value's
+  wire form without the type's `identity_ignore` and with bucketed leaves replaced; a kernel value held in a list or
+  mapping is projected the same way, its paths relative to its own root. No new tag: `value@2`.
+  - A text keeps its own identity under every hasher.
+  - A file-backed value is a source, and its identity is its content digest under every hasher: a recording holding a
+    stamped group has its own identity, a stamped regular group the digest of its fields with the file's content
+    root. The path and the stamp's stat fields never enter it, so one file at two paths is one identity, and a source
+    not decoded is identified without being read.
 - **Data format `identity-policies@1.0`**, `runtime/data/identity_policies.yaml`: `{format, policies}`, a policy's name
-  to its types, each `{canonical, ignore}` with `canonical` `exact` (the default) or `close`. A `close` type takes its
+  to its types, each `{canonical}` with `canonical` `exact` (the default) or `quantised`. A `quantised` type takes its
   precision from that type's `close` fields in `comparison@1.0`, each field's run-config threshold read as `atol` to
-  `step` and `rtol` to `relative`, so a policy states no tolerance the comparison does not. A `close` type with no
-  `close` field is refused.
+  `step` and `rtol` to `relative`, so a policy states no tolerance the comparison does not. A `quantised` type with no
+  `close` field, and a type that is not a kernel type, are refused. A policy is built when asked for, so one that
+  cannot be built blocks no other.
 - **Packaged policies**: `bytes` and `close`; their names are disjoint from `ReusePolicy`'s, and registering a name in
   use, or a different policy under a registered name, is refused. The default is `bytes`.
-- **Policy slice.** `IdentityPolicy.slice(types)` is `identity_digest("identity-slice@1", {type: hasher})` over the
-  given types in sorted order: no policy name, so two policies with the same hashers share it, and the same value for
-  every policy that hashes the given types exact with the same `ignore`. Task 4b-2 puts it in the key.
+- **Policy slice.** `policy_slice(applied)` is `identity_digest("identity-slice@1", {type: hasher})` over the
+  non-exact hashers of `applied`, a mapping from kernel type to the hasher actually applied (`effective_hasher`: `EXACT`
+  for a source and a text, else the policy's). Task 4b-2 passes every input and every output of a job. An exact hasher
+  contributes nothing, so the slice is one constant whenever every hasher applied is exact: a job whose inputs are
+  sources has one key under every policy, and the slice names no policy.
 - **Identity tags** `identity-slice@1` (above) and `identity-policy@1` (`identity_digest` of a policy's `model_dump`,
   name included) are registered.
