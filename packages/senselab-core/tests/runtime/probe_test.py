@@ -1110,6 +1110,6 @@ def test_a_lone_candidate_plans_its_load_request_and_no_single() -> None:
 def test_packaged_profiles_carry_the_floor_rules() -> None:
     """Every packaged profile: warmup_requests 1, single_item_jobs 2, and no fitted probe_items."""
     for name in ("laptop", "slurm"):
-        section = yaml.safe_load((PROFILES / f"{name}.yaml").read_text())["calibration"]
+        section = yaml.safe_load((PROFILES / f"{name}@1.yaml").read_text())["calibration"]
         assert (section["warmup_requests"], section["single_item_jobs"]) == (1, 2) and "probe_items" not in section
     assert "probe_items" not in CalibrationSettings.model_fields

@@ -141,12 +141,22 @@ def process_attempt_id() -> str:
     return chosen
 
 
+class CacheRootError(ValueError):
+    """``SENSELAB_CACHE`` is not an absolute path without surrounding whitespace."""
+
+
 def cache_root() -> Path:
-    """Return senselab's cache root: ``SENSELAB_CACHE``, else ``~/.cache/senselab/hf``."""
+    """Return senselab's cache root: ``SENSELAB_CACHE``, else ``~/.cache/senselab/hf``; always absolute.
+
+    Raises:
+        CacheRootError: ``SENSELAB_CACHE`` is relative or padded with whitespace.
+    """
     override = os.environ.get("SENSELAB_CACHE")
-    if override:
-        return Path(override)
-    return Path.home() / ".cache" / "senselab" / "hf"
+    if not override:
+        return Path.home() / ".cache" / "senselab" / "hf"
+    if override != override.strip() or not Path(override).is_absolute():
+        raise CacheRootError(f"SENSELAB_CACHE={override!r} is not absolute; set it to an absolute path, unpadded")
+    return Path(override)
 
 
 def manifest_path(run: Optional[str] = None, *, root: Optional[Path] = None) -> Path:

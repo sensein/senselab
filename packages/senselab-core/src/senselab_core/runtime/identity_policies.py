@@ -1,7 +1,8 @@
 """Identity policies: the packaged `bytes` and `close`, and the registry of user policies.
 
 `runtime/data/identity_policies.yaml` (`identity-policies@1.0`) lists, per policy and kernel type, whether the type's
-hasher is `exact` or `quantised`. A `quantised` type takes its precision from that type's `close` fields in
+hasher is `exact` or `quantised`; a run config's `identity` section chooses one and may define more
+(`config_policy`). A `quantised` type takes its precision from that type's `close` fields in
 `runtime/data/comparison.yaml` at the run config's thresholds: a field's `atol` is the grid's `step` and its `rtol`
 the grid's `relative`; a field whose `atol` is 0 is kept exact. A policy is built when it is asked for, so one that
 cannot be built blocks no other. `register_identity_policy` adds a user's policy, user types included.
@@ -17,9 +18,6 @@ from senselab_core.kernel.identity import Grid, IdentityPolicy, ReusePolicy, Typ
 from senselab_core.kernel.wire import WIRE_FORMATS
 from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, Thresholds, TypeComparison
 from senselab_core.runtime.config import load_yaml
-
-DEFAULT_IDENTITY_POLICY = "bytes"
-"""The packaged policy a call uses when none is chosen."""
 
 _ENTRY_KEYS = frozenset({"canonical"})
 _KERNEL_TYPES = frozenset(t.split(".", 1)[0] for t in WIRE_FORMATS)
@@ -56,6 +54,15 @@ def _hasher(
     return TypeHasher(canonical="quantised", precision=precision) if precision else TypeHasher()
 
 
+def _bodies(policies: Mapping[str, Any]) -> dict[str, dict[str, object]]:
+    for name, types in policies.items():
+        if not isinstance(types, Mapping):
+            raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: a mapping of kernel types")
+        if unknown := sorted(str(t) for t in types if t not in _KERNEL_TYPES):
+            raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: unknown kernel types {unknown}")
+    return {str(n): dict(t) for n, t in policies.items()}
+
+
 def _table(text: str) -> dict[str, dict[str, object]]:
     raw: dict[str, Any] = load_yaml(text, "identity policies")
     policies = raw.get("policies")
@@ -67,12 +74,7 @@ def _table(text: str) -> dict[str, dict[str, object]]:
         raise IdentityPolicyError(
             f"identity policies are a mapping of format {IDENTITY_POLICIES_FORMAT!r} and 'policies'"
         )
-    for name, types in policies.items():
-        if not isinstance(types, dict):
-            raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: a mapping of kernel types")
-        if unknown := sorted(str(t) for t in types if t not in _KERNEL_TYPES):
-            raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: unknown kernel types {unknown}")
-    return {str(n): t for n, t in policies.items()}
+    return _bodies(policies)
 
 
 def parse_policies(
@@ -90,11 +92,22 @@ def parse_policies(
     table = _table(text)
     if missing := sorted(set(names or ()) - set(table)):
         raise IdentityPolicyError(f"no packaged identity policy {missing}; known: {sorted(table)}")
-    out = {}
-    for name in names if names is not None else table:
-        hashers = {t: _hasher(f"{name}.{t}", t, e, comparisons, thresholds) for t, e in table[name].items()}
-        out[name] = IdentityPolicy(name=name, types=hashers)
-    return out
+    return _built(table, names if names is not None else list(table), comparisons, thresholds)
+
+
+def _built(
+    table: Mapping[str, Mapping[str, object]],
+    names: list[str],
+    comparisons: Mapping[str, TypeComparison],
+    thresholds: Thresholds,
+) -> dict[str, IdentityPolicy]:
+    return {
+        name: IdentityPolicy(
+            name=name,
+            types={tag: _hasher(f"{name}.{tag}", tag, e, comparisons, thresholds) for tag, e in table[name].items()},
+        )
+        for name in names
+    }
 
 
 @functools.cache
@@ -160,3 +173,22 @@ def unregister_identity_policy(name: str) -> None:
     """
     if _USER.pop(name, None) is None:
         raise IdentityPolicyError(f"no registered identity policy {name!r}")
+
+
+def config_policy(config: RunConfigFile) -> IdentityPolicy:
+    """Return the policy a run config's `identity` section chooses.
+
+    The name is one of the section's own `policies`, a packaged policy or a registered one; the section's policies are
+    built at the config's thresholds.
+
+    Raises:
+        IdentityPolicyError: a policy of the section is malformed or has the name of a reuse, packaged or registered
+            policy, or the chosen name is none of them.
+    """
+    own = _bodies(config.identity.policies)
+    if taken := sorted(set(own) & ({p.value for p in ReusePolicy} | set(identity_policy_names()))):
+        raise IdentityPolicyError(f"identity policies {taken} are reuse, packaged or registered names; choose others")
+    name = config.identity.policy
+    if name not in own:
+        return identity_policy(name, config.thresholds)
+    return _built(own, [name], COMPARISONS, config.thresholds)[name]

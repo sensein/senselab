@@ -1,13 +1,7 @@
-"""The one YAML reader: dates stay text, a repeated key is refused, a non-mapping document is refused.
-
-`merge_over` deep-merges a user's config mapping over a packaged one.
-"""
+"""The one YAML reader: dates stay text, a repeated key is refused, a non-mapping document is refused."""
 
 from __future__ import annotations
 
-import os
-import re
-from collections.abc import Mapping
 from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any
@@ -83,36 +77,3 @@ def load_yaml(source: str | Path | Traversable, what: str) -> dict[str, Any]:
 def dump_yaml(document: dict[str, Any]) -> str:
     """Return `document` as YAML text, keys in insertion order and no line wrapping."""
     return yaml.safe_dump(document, sort_keys=False, width=float("inf"))
-
-
-def merge_over(base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
-    """Return `top` deep-merged over `base`: a key both hold as mappings merges, any other key of `top` replaces."""
-    return {
-        k: merge_over(base[k], top[k])
-        if isinstance(base.get(k), Mapping) and isinstance(top.get(k), Mapping)
-        else top[k]
-        if k in top
-        else base[k]
-        for k in {**base, **top}
-    }
-
-
-_DEFAULTED = re.compile(r"\$\{(\w+):-([^}]*)\}")
-
-
-def expand_variables(raw: str) -> str:
-    """Return `raw` with `${VAR:-fallback}`, then `~` and `$VAR`, expanded; a variable that is not set stays."""
-    chosen = _DEFAULTED.sub(lambda m: os.environ.get(m[1]) or m[2], raw)
-    return os.path.expanduser(os.path.expandvars(chosen))
-
-
-def expand(raw: str) -> str:
-    """Return `raw` with `${VAR:-fallback}`, then `~` and `$VAR`, expanded from the environment.
-
-    Raises:
-        ValueError: `raw` names a variable that is not set.
-    """
-    text = expand_variables(raw)
-    if "$" in text:
-        raise ValueError(f"{raw!r} names a variable that is not set")
-    return text

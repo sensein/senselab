@@ -41,8 +41,9 @@ from senselab_core.runtime.measures import (
     resolve_roots,
 )
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.revision import cache_root
+from senselab_core.runtime.revision import CacheRootError, cache_root
 from senselab_core.runtime.storage import StorageDir, StorePolicy
+from senselab_core.runtime.units import measure_roots
 from senselab_core.testing.calibration_samples import UNIT, observation
 from syscall_faults_fixture import fail_at
 
@@ -568,20 +569,48 @@ def test_an_unset_group_root_variable_is_no_root_and_blank_or_repeated_roots_are
         profile.calibration, POLICY, stale_after_s=profile.lease.stale_after_s, cache=cache_root()
     )
     assert roots.roots == (tmp_path / "group", tmp_path / "cache" / "2x" / "measures") and roots.trust == "group"
-    assert resolve_roots(["${SENSELAB_MEASURES_ROOT}", str(tmp_path / "group")], cache_root()) == (tmp_path / "group",)
+    assert resolve_roots([str(tmp_path / "group"), str(tmp_path / "group")], cache_root()) == (tmp_path / "group",)
     for bad in (["a", "a"], ["/a", "  "], ["relative/root"], ["./x"]):
         with pytest.raises(ValueError, match="measures_roots"):
             ExecutionProfile.load("laptop", {"calibration": {"measures_roots": bad}})
 
 
 @pytest.mark.contract
-def test_an_empty_variable_and_a_relative_root_are_no_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An empty-valued variable is unset, so `${X}` is never the current directory and `${X}/m` never `/m`."""
-    monkeypatch.setenv("SENSELAB_MEASURES_ROOT", "")
+@pytest.mark.parametrize("value", ["relcache", "./relcache", "~/relcache", " /abs", "/abs "])
+def test_a_relative_or_padded_cache_is_refused_naming_the_variable(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A profile with the cache-root token loads; resolving it under a bad `SENSELAB_CACHE` names the variable."""
+    monkeypatch.setenv("SENSELAB_CACHE", value)
+    profile = ExecutionProfile.load("laptop", {})
+    with pytest.raises(CacheRootError, match="SENSELAB_CACHE"):
+        measure_roots(profile)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("root", ["${cache_root}", "${cache_root}/m", "${cache_root}/m ", "${cache_root}x/m", "/x/m"])
+def test_the_load_check_and_a_real_cache_agree(root: str, tmp_path: Path) -> None:
+    """Every root the load check accepts resolves under an absolute cache, and every root it refuses is refused."""
+    try:
+        ExecutionProfile.load("laptop", {"calibration": {"measures_roots": [root]}})
+        accepted = True
+    except ValueError:
+        accepted = False
+    try:
+        resolve_roots([root], tmp_path)
+        resolved = True
+    except ValueError:
+        resolved = False
+    assert accepted == resolved
+
+
+@pytest.mark.contract
+def test_resolve_roots_expands_home_and_the_cache_token(tmp_path: Path) -> None:
+    """`~` is the home directory and the cache-root token is the cache; a repeated root is left out."""
     own = str(tmp_path / "own")
-    assert resolve_roots(["${SENSELAB_MEASURES_ROOT}", "${SENSELAB_MEASURES_ROOT}/m", own], tmp_path) == (Path(own),)
-    monkeypatch.setenv("SENSELAB_MEASURES_ROOT", "rel")
-    assert resolve_roots(["${SENSELAB_MEASURES_ROOT}", "~/m"], tmp_path) == (Path.home() / "m",)
+    assert resolve_roots([own, own, "~/m", "${cache_root}/c"], tmp_path / "cache") == (
+        Path(own),
+        Path.home() / "m",
+        tmp_path / "cache" / "c",
+    )
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])

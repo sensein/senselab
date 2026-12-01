@@ -95,11 +95,12 @@ from senselab_core.runtime import audio_io
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
-from senselab_core.runtime.compare import Difference, RunConfigFile, Threshold, Thresholds
+from senselab_core.runtime.compare import Difference, IdentitySection, RunConfigFile, Threshold, Thresholds
 from senselab_core.runtime.envs import EnvRecord
 from senselab_core.runtime.equivalence import EquivalenceEvidence, EvidenceSide
 from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.fetch import DataFile, DataManifest
+from senselab_core.runtime.layers import LoadedProfile
 from senselab_core.runtime.profiles import Envs, ExecutionProfile
 from senselab_core.runtime.retry import RetryPolicy
 from senselab_core.runtime.storage import StorePolicy
@@ -982,7 +983,7 @@ def _register_runtime_samples() -> None:
         invalid_updates=[
             {"network": "maybe"},
             {"devices": ("tpu",)},
-            {"format": "execution-profile@7.0"},
+            {"format": "execution-profile@8.0"},
             {"resource_classes": {"gpu:h100": ResourceClass(device="cpu", max_workers=1)}},
         ],
     )
@@ -1071,6 +1072,10 @@ def _register_comparison_samples() -> None:
         ],
         invalid_updates=[{"format": "equivalence-evidence@2.0"}, {"key": "short"}, {"run": ""}, {"thresholds": "p"}],
     )
+    _register_run_config_samples()
+
+
+def _register_run_config_samples() -> None:
     bounds = (Threshold(rtol=0.0, atol=0.5), Threshold(rtol=1e-6, atol=0.0))
     register_samples(Threshold, lambda: bounds, invalid_updates=[{"rtol": -1.0}, {"atol": float("inf")}])
     register_samples(
@@ -1078,13 +1083,39 @@ def _register_comparison_samples() -> None:
         lambda: [Thresholds(by_name={"a": bounds[0]}), Thresholds(by_name={"a": bounds[0], "b": bounds[1]})],
         invalid_updates=[{"by_name": {"a": 1}}],
     )
+    own = IdentitySection(policy="mine", policies={"mine": {"audio@3": {"canonical": "exact"}}})
+    register_samples(
+        IdentitySection,
+        lambda: [IdentitySection(policy="bytes"), own],
+        invalid_updates=[{"policy": ""}, {"policies": 3}],
+    )
     register_samples(
         RunConfigFile,
         lambda: [
-            RunConfigFile(thresholds=Thresholds(by_name={"a": bounds[0]})),
-            RunConfigFile(thresholds={"a": bounds[1]}, calibration=RunCalibration(trust="own")),
+            RunConfigFile(
+                thresholds=Thresholds(by_name={"a": bounds[0]}),
+                identity=IdentitySection(policy="bytes"),
+            ),
+            RunConfigFile(
+                thresholds={"a": bounds[1]},
+                calibration=RunCalibration(trust="own"),
+                identity=own,
+            ),
         ],
-        invalid_updates=[{"calibration": {"trust": "all"}}, {"thresholds": "a"}, {"format": "run-config@3.0"}],
+        invalid_updates=[
+            {"calibration": {"trust": "all"}},
+            {"thresholds": "a"},
+            {"format": "run-config@3.0"},
+            {"identity": {"policy": ""}},
+        ],
+    )
+    register_samples(
+        LoadedProfile,
+        lambda: [
+            LoadedProfile(kind="run", ref="default:1", document={"a": {"b": [1, "x"]}}, layers=("default:1",)),
+            LoadedProfile(kind="dataset", ref=None, document={}, layers=("site.yaml", "overrides")),
+        ],
+        invalid_updates=[{"kind": "other"}, {"layers": ("",)}, {"document": 3}, {"ref": ""}],
     )
 
 

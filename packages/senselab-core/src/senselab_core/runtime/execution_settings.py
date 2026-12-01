@@ -4,6 +4,9 @@ Classes, substrate, pool, calibration, leases, faults and timeouts. Each is a `F
 `ExecutionProfile` checks that each resource class's name matches its device.
 """
 
+import os
+from collections.abc import Iterable
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
@@ -13,6 +16,40 @@ from senselab_core.kernel._base import Frozen, NonEmptyStr
 PositiveInt = Annotated[int, Field(ge=1)]
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
+CACHE_ROOT_VARIABLE = "cache_root"
+"""The variable of a profile's `measures_roots` that stands for the cache root; profile loading leaves it unexpanded."""
+CACHE_ROOT_TOKEN = f"${{{CACHE_ROOT_VARIABLE}}}"
+"""Stands for the cache root at the start of a `measures_roots` entry, as a whole path segment."""
+_PLACEHOLDER_CACHE = Path("/")  # invariant: `cache_root()` is absolute and unpadded, so any such path checks the same
+
+
+def resolve_root(root: str, cache: Path | None = None) -> Path:
+    """Return the directory `root` names: `cache` for a leading cache-root token segment, then `~` expanded.
+
+    Every consumer of a root and the profile check use this value. With `cache` None the token is not accepted.
+
+    Raises:
+        ValueError: the result is not absolute: a bare `$VAR`, surrounding whitespace, a relative path, an
+            unresolvable `~user` or a token that is not a whole segment.
+    """
+    text = root
+    if cache is not None and (root == CACHE_ROOT_TOKEN or root.startswith(f"{CACHE_ROOT_TOKEN}/")):
+        text = str(cache) + root[len(CACHE_ROOT_TOKEN) :]
+    path = Path(os.path.expanduser(text))
+    if text != text.strip() or not path.is_absolute():
+        raise ValueError(f"{root!r} is not an absolute path")
+    return path
+
+
+def check_roots(key: str, roots: Iterable[str], *, cache_token: bool = False) -> None:
+    """Raise `ValueError` naming `key` for a root that `resolve_root` refuses."""
+    for root in roots:
+        try:
+            resolve_root(root, _PLACEHOLDER_CACHE if cache_token else None)
+        except ValueError as err:
+            raise ValueError(f"{key} holds {root!r}, which is not an absolute path") from err
 
 
 SERVICE_CLASS = "svc"
@@ -36,6 +73,7 @@ class ResourceClass(Frozen):
         partition: The scheduler partition, its variables expanded at load; None off a scheduler.
         gres: The scheduler's generic-resource request, such as `gpu:h100:1`; None for none.
         max_workers: Workers of the class alive at once.
+        workers_per_device: Workers that share one device of the class; 1 where each holds its own.
         memory_cap_bytes: The static memory the models resident at once on one worker may hold; None for no cap.
     """
 
@@ -47,6 +85,7 @@ class ResourceClass(Frozen):
     partition: NonEmptyStr | None = None
     gres: NonEmptyStr | None = None
     max_workers: PositiveInt
+    workers_per_device: PositiveInt = 1
     memory_cap_bytes: PositiveInt | None = None
 
     @model_validator(mode="after")
@@ -183,10 +222,7 @@ class CalibrationSettings(Frozen):
 
     @model_validator(mode="after")
     def _check_roots(self) -> "CalibrationSettings":
-        if blank := [r for r in self.measures_roots if not r.strip()]:
-            raise ValueError(f"measures_roots holds a blank root {blank[0]!r}")
-        if relative := [r for r in self.measures_roots if r.strip() and r.strip()[0] not in "/~$"]:
-            raise ValueError(f"measures_roots holds {relative[0]!r}, which is not an absolute path")
+        check_roots("measures_roots", self.measures_roots, cache_token=True)
         if repeated := sorted({r for r in self.measures_roots if self.measures_roots.count(r) > 1}):
             raise ValueError(f"measures_roots holds {repeated[0]!r} twice")
         return self

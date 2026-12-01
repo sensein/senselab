@@ -2,7 +2,7 @@
 
 `runtime/data/comparison.yaml` (`comparison@1.0`) declares, per kernel type, how each field of its wire form
 compares (`COMPARISONS`); the thresholds its rules name are the run config's (`RunConfigFile.load`, over the packaged
-`runtime/data/run_config.yaml`). `compare` decides whether two outputs agree and returns the field-level
+`runtime/data/run/default@1.yaml`). `compare` decides whether two outputs agree and returns the field-level
 differences, each with the threshold it was judged by. Outputs are compared as their flattened leaves (`flatten`).
 """
 
@@ -20,12 +20,13 @@ from typing import Annotated, Any, ClassVar, Literal
 import numpy
 from pydantic import Field, field_serializer, field_validator
 
-from senselab_core.kernel._base import FiniteFloat, Frozen, value_digest
+from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
 from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import field_pattern, index_free
 from senselab_core.kernel.wire import WIRE_FORMATS
 from senselab_core.runtime.calibration import RunCalibration
-from senselab_core.runtime.config import load_yaml, merge_over
+from senselab_core.runtime.config import load_yaml
+from senselab_core.runtime.layers import BASE_PROFILE, JsonDocument, load_profile
 
 COMPARISON_FORMAT = "comparison@1.0"
 
@@ -107,15 +108,31 @@ class Thresholds(Frozen):
     by_name: Mapping[str, Threshold]
 
 
-class RunConfigFile(Formatted):
-    """A run config: the comparison `thresholds`, by name as the file writes them, and the `calibration` overrides.
+class IdentitySection(Frozen):
+    """The run config's `identity` section: the identity policy in force and the user's own policies.
 
-    `load` is the one reader: the packaged `runtime/data/run_config.yaml` with a user's run config merged over it.
+    Attributes:
+        policy: The name of the policy a run keys inputs under: a packaged one, a registered one or one of `policies`.
+        policies: The user's policies by name, each a mapping of kernel type to `{canonical: exact | quantised}`,
+            read by `identity_policies.config_policy`.
+    """
+
+    policy: NonEmptyStr
+    policies: JsonDocument = FrozenMapping({})
+
+
+class RunConfigFile(Formatted):
+    """A run config: the comparison `thresholds`, the `calibration` overrides and the `identity` section.
+
+    `load` is the one reader: a user's run config, through its `extends:` chain, over the packaged
+    `runtime/data/run/default@1.yaml`. `config_hash` is the identity of the validated config, so configs that
+    validate to the same values share it however they were written.
     """
 
     format: FormatTag = RUN_CONFIG_FORMAT
     thresholds: Thresholds
     calibration: RunCalibration = RunCalibration()
+    identity: IdentitySection
 
     port_value: ClassVar[bool] = False
 
@@ -130,29 +147,44 @@ class RunConfigFile(Formatted):
 
     @classmethod
     def load(cls, override: Mapping[str, Any] | Path | None = None) -> "RunConfigFile":
-        """Return the packaged run config with `override` (a run config mapping or YAML file) deep-merged over it.
+        """Return the run config `override` names (a run config mapping or YAML file) over the packaged one.
 
-        A threshold of `override` may set `rtol`, `atol` or both; `calibration` may set `trust`.
+        A threshold of `override` may set `rtol`, `atol` or both; `calibration` may set `trust`; `identity` may set
+        `policy` and `policies`.
 
         Raises:
-            UnknownThreshold: a key, threshold or calibration key the packaged run config lacks, naming the closest.
+            UnknownThreshold: a key, threshold, calibration or identity key the packaged run config lacks.
+            ExtendsCycle: the file's `extends:` chain comes back to a file it already reads.
             pydantic.ValidationError: a format of another name or major, a section that is not a mapping, or an
                 invalid bound or calibration value.
         """
-        packaged = _packaged_run_config()
-        raw = load_yaml(override, "run config") if isinstance(override, Path) else dict(override or {})
-        merged = merge_over(packaged, raw)
+        if override is None:
+            return _packaged_config()
+        source = override if isinstance(override, Path) else str(BASE_PROFILE["run"])
+        loaded = load_profile("run", source, overrides=None if isinstance(override, Path) else override)
+        merged: dict[str, Any] = thawed(loaded.document)
         _known("run config key", merged, cls.model_fields)
-        _known("threshold", merged.get("thresholds"), packaged["thresholds"])
+        _known("threshold", merged.get("thresholds"), _packaged_thresholds())
         for name, bound in (merged["thresholds"] if isinstance(merged.get("thresholds"), Mapping) else {}).items():
             _known(f"key of threshold {name!r}", bound, Threshold.model_fields)
         _known("calibration key", merged.get("calibration"), RunCalibration.model_fields)
+        _known("identity key", merged.get("identity"), IdentitySection.model_fields)
         return cls.model_validate(merged)
+
+    @property
+    def config_hash(self) -> str:
+        """The digest of this config's values, which a run stamps and keys read."""
+        return self.canonical_digest()
 
 
 @functools.cache
-def _packaged_run_config() -> dict[str, Any]:
-    return load_yaml(resources.files("senselab_core.runtime").joinpath("data", "run_config.yaml"), "run_config.yaml")
+def _packaged_config() -> RunConfigFile:
+    return RunConfigFile.load({})
+
+
+@functools.cache
+def _packaged_thresholds() -> tuple[str, ...]:
+    return tuple(thawed(load_profile("run", str(BASE_PROFILE["run"])).document)["thresholds"])
 
 
 def _known(what: str, given: object, known: Iterable[str]) -> None:

@@ -55,8 +55,13 @@ from senselab_core.runtime.calibration import (
     UnfitRecord,
 )
 from senselab_core.runtime.clock import Clock, SystemClock
-from senselab_core.runtime.config import expand
-from senselab_core.runtime.execution_settings import CalibrationSettings, JobLease, ResourceClass, Trust
+from senselab_core.runtime.execution_settings import (
+    CalibrationSettings,
+    JobLease,
+    ResourceClass,
+    Trust,
+    resolve_root,
+)
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.locks import Lease
 from senselab_core.runtime.storage import (
@@ -249,8 +254,6 @@ class MeasureSource:
 MEASURES_DIR = MEASURES_LAYOUT_TAG
 UNIT_FILE = "unit.json"
 PROBE_LEASE = "probe"
-CACHE_ROOT_TOKEN = "${cache_root}"
-"""Stands in a profile's `measures_roots` for the cache root (`revision.cache_root()`), so the default lives once."""
 RECORD_FORMATS: Mapping[str, str] = FrozenMapping(
     {
         "drift": MEASURE_DRIFT_FORMAT,
@@ -385,33 +388,9 @@ def class_digest(seen: HardwareClass) -> str:
     return identity_digest(MEASURE_CLASS_TAG, seen.model_dump(mode="json"))
 
 
-_VARIABLE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
-
-
 def resolve_roots(raw: Sequence[str], cache: Path) -> tuple[Path, ...]:
-    """Return the roots `raw` names, in order: `cache` for the cache-root token, then `expand`.
-
-    A root naming a variable that is unset or empty, a root that is not absolute, a blank one and a repeat are left
-    out, logged and never raised.
-    """
-    roots: list[Path] = []
-    for entry in raw:
-        text = entry.replace(CACHE_ROOT_TOKEN, str(cache))
-        if empty := [n for m in _VARIABLE.finditer(text) for n in m.groups() if n and os.environ.get(n) == ""]:
-            logger.info("measures root %r is not a root: %s is empty", entry, empty[0])
-            continue
-        try:
-            path = Path(expand(text))
-        except ValueError as err:
-            logger.info("measures root %r is not a root: %s", entry, err)
-            continue
-        if not entry.strip() or path in roots:
-            continue
-        if not path.is_absolute():
-            logger.info("measures root %r is not a root: %s is not absolute", entry, path)
-            continue
-        roots.append(path)
-    return tuple(roots)
+    """Return the roots `raw` names in order (`resolve_root`), a repeat left out."""
+    return tuple(dict.fromkeys(resolve_root(entry, cache) for entry in raw))
 
 
 @dataclass(frozen=True)
