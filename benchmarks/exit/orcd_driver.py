@@ -95,8 +95,8 @@ def cmd_profile(args: argparse.Namespace) -> int:
     Slurm keys dropped); `--no-progress-s` sets the copy's `pool.no_progress_s`.
     """
     from senselab_core.kernel._base import thawed  # noqa: PLC0415
+    from senselab_core.runtime.execution_settings import CACHE_ROOT_VARIABLE  # noqa: PLC0415
     from senselab_core.runtime.layers import UnsetProfileVariable, expand_document, load_profile  # noqa: PLC0415
-    from senselab_core.runtime.measures import CACHE_ROOT_VARIABLE  # noqa: PLC0415
 
     try:
         merged = thawed(load_profile("execution", args.src).document)
