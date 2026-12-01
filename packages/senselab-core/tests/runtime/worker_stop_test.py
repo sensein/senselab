@@ -1,6 +1,7 @@
 """A worker that times out or is closed is stopped in order, each grace read on the test clock."""
 
 import contextlib
+import logging
 import os
 import signal
 import subprocess
@@ -21,6 +22,7 @@ from senselab_core.runtime.worker_client import (
     WorkerClient,
     WorkerTimeout,
 )
+from senselab_core.runtime.worker_pipes import Pump
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.processes import alive, group_alive, state
 from senselab_worker.fake import FAULT_KEY
@@ -285,6 +287,37 @@ def test_idle_crash_keeps_the_leader_unreaped_until_close(array_parent: Path, ti
     assert client.returncode is None and state(pid).startswith("Z")
     client.close()
     assert client.returncode == -signal.SIGKILL
+
+
+@pytest.mark.logic
+def test_a_sigkilled_leader_is_reaped_though_its_group_outlives_the_kill_grace(
+    array_parent: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, hang_s: float
+) -> None:
+    """A group whose members outlast SIGKILL's grace is logged, and its SIGKILLed leader is still reaped.
+
+    The leader's exit stays unobserved until the pipe readers are stopped, and the group never reads as gone.
+    """
+    unobserved = threading.Event()
+
+    def exit_unobserved(pid: int, *, block: bool = True) -> bool:
+        if block:
+            unobserved.wait()
+        return block
+
+    real_finish = Pump.finish
+
+    def finish(pump: Pump) -> None:
+        unobserved.set()
+        real_finish(pump)
+
+    monkeypatch.setattr(worker_client, "_wait_exit", exit_unobserved)
+    monkeypatch.setattr(worker_client, "_members_gone", lambda *args: False)
+    monkeypatch.setattr(Pump, "finish", finish)
+    graces = ShutdownGraces(stop=STOP_STEP_S, term=STOP_STEP_S, kill=STOP_STEP_S, join=hang_s)
+    client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=graces)
+    client.close()
+    errors = [r.args for r in caplog.records if r.name == worker_client.__name__ and r.levelno == logging.ERROR]
+    assert client.returncode is not None and errors == [(client.hello["pid"],)]
 
 
 @pytest.mark.contract

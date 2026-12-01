@@ -273,7 +273,8 @@ def _leader_held(pid: int, exited: threading.Event, timeout: float) -> bool | No
     return out.stdout.strip() == str(os.getpid())
 
 
-def _signal_group(pgid: int, sig: signal.Signals, *, leader_exited: bool) -> None:
+def _signal_group(pgid: int, sig: signal.Signals, *, leader_exited: bool) -> bool:
+    """Send `sig` to group `pgid`; return whether every running member was sent it (true for an empty group)."""
     try:
         os.killpg(pgid, sig)
     except ProcessLookupError:
@@ -282,6 +283,8 @@ def _signal_group(pgid: int, sig: signal.Signals, *, leader_exited: bool) -> Non
         # macOS answers EPERM for a group whose members are all zombies or exiting.
         if not (isinstance(exc, PermissionError) and leader_exited and sys.platform == "darwin"):
             logger.warning("signal %s to worker process group %d failed: %s", sig.name, pgid, exc)
+            return False
+    return True
 
 
 def _members_gone(  # noqa: PLR0913 - the group, its exit, the bound, the liveness test, the clock and the poll
@@ -964,10 +967,19 @@ class WorkerClient:
         if not _exit_seen(proc.pid, self._exited) or _leader_held(
             proc.pid, self._exited, self._settings.leader_probe_s
         ):
-            self._sigkill_group(proc.pid)
+            self._sigkill_group(proc)
 
-    def _sigkill_group(self, pgid: int) -> None:
-        _signal_group(pgid, signal.SIGKILL, leader_exited=_exit_seen(pgid, self._exited))
+    def _sigkill_group(self, proc: subprocess.Popen[bytes]) -> None:
+        """SIGKILL the group of `proc`, this client's unreaped leader, and once the signal is sent, reap `proc`."""
+        if _signal_group(proc.pid, signal.SIGKILL, leader_exited=_exit_seen(proc.pid, self._exited)):
+            self._reap_leader(proc)
+
+    def _reap_leader(self, proc: subprocess.Popen[bytes]) -> None:
+        """Drop the leader's group from the supervisor, then reap `proc`, which has exited or been sent SIGKILL."""
+        if proc.returncode is None:
+            self._supervisor.released(proc.pid)
+            proc.wait()
+        self._exited.set()
 
     def _release(self) -> None:
         self._remove_arrays(keep=set())
@@ -984,29 +996,30 @@ class WorkerClient:
         self._close_wake()
         self._released = True
 
-    def _signal_group_until_gone(self, pgid: int, stop: Deadline) -> None:
+    def _signal_group_until_gone(self, proc: subprocess.Popen[bytes], stop: Deadline) -> None:
+        pgid = proc.pid
         exited = self._exited
         _signal_group(pgid, signal.SIGTERM, leader_exited=_exit_seen(pgid, exited))
         _signal_group(pgid, signal.SIGCONT, leader_exited=_exit_seen(pgid, exited))
         live = self._supervisor.group_live
         poll_max_s = self._settings.group_poll_max_s
         if not _members_gone(pgid, exited, stop, live, self._clock, poll_max_s):
-            self._sigkill_group(pgid)
+            self._sigkill_group(proc)
             if not _members_gone(
                 pgid, exited, Deadline(self._graces.kill, self._clock.now), live, self._clock, poll_max_s
             ):
                 logger.error("worker process group %d still has members after SIGKILL", pgid)
 
     def _stop_group(self, proc: subprocess.Popen[bytes], stop: Deadline) -> None:
-        """Signal the unreaped leader's group until it is gone within `stop`, then reap the leader if it exited."""
+        """Signal the unreaped leader's group until gone in `stop`; reap the leader once it exited or was SIGKILLed."""
         pgid = proc.pid
         held = _leader_held(pgid, self._exited, self._settings.leader_probe_s)
         if held:
             try:
-                self._signal_group_until_gone(pgid, stop)
+                self._signal_group_until_gone(proc, stop)
             except Exception:
                 logger.exception("stopping worker process group %d failed; sending SIGKILL", pgid)
-                self._sigkill_group(pgid)
+                self._sigkill_group(proc)
                 _wait_for_exit(pgid, self._exited, self._graces.kill, self._clock, self._settings.group_poll_max_s)
         elif held is None:
             logger.warning(
@@ -1015,9 +1028,8 @@ class WorkerClient:
         else:
             logger.warning("worker %d was reaped outside this client; its process group is not signalled", pgid)
             self._supervisor.released(pgid)
-        if self._exited.is_set() and proc.returncode is None:
-            self._supervisor.released(pgid)
-            proc.wait()
+        if self._exited.is_set():
+            self._reap_leader(proc)
 
     def _terminate(self, *, graceful: bool) -> None:
         """Stop the group and reap its leader, then stop the pipe readers; each part may be run again."""
