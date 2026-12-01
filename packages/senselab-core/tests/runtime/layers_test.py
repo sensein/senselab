@@ -206,6 +206,8 @@ def test_identity_section_merges_user_policies_into_config_hash(tmp_path: Path) 
     chosen = load_profile("run", "default:1", overrides=own)
     close = load_profile("run", "default:1", overrides={"identity": {"policy": "close"}})
     assert len({packaged.digest(), chosen.digest(), close.digest()}) == 3
+    hashes = {RunConfigFile.load(o).config_hash for o in ({}, own, {"identity": {"policy": "close"}})}
+    assert len(hashes) == 3
     assert config_policy(RunConfigFile.load(own)).name == "mine"
     assert config_policy(RunConfigFile.load({"identity": {"policy": "close"}})).name == "close"
     assert RunConfigFile.load(own).canonical_digest() != RunConfigFile.load().canonical_digest()
@@ -313,9 +315,16 @@ def test_a_root_must_be_absolute_a_home_path_or_the_cache_token(monkeypatch: pyt
         ExecutionProfile.load("laptop", {"env_roots": {"isolated": "$SENSELAB_ROOT_VAR/envs"}})
     with pytest.raises(ValueError, match="env_roots.*not an absolute path"):
         ExecutionProfile.load("laptop", {"env_roots": {"isolated": "${cache_root}/envs"}})
-    roots = ["${cache_root}/m", "~/m", "${SENSELAB_ROOT_VAR}/m"]
+    for bad in (" /x/m", "/x/m ", "~nouser_zz/m", "${cache_root}x/m"):
+        with pytest.raises(ValueError, match="measures_roots.*not an absolute path"):
+            ExecutionProfile.load("laptop", {"calibration": {"measures_roots": [bad]}})
+    for bad in (" /envs", "/envs ", "~nouser_zz/envs", "envs"):
+        with pytest.raises(ValueError, match="env_roots.*not an absolute path"):
+            ExecutionProfile.load("laptop", {"env_roots": {"isolated": bad}})
+    roots = ["${cache_root}/m", "${cache_root}", "~/m", "${SENSELAB_ROOT_VAR}/m"]
     assert ExecutionProfile.load("laptop", {"calibration": {"measures_roots": roots}}).calibration.measures_roots == (
         "${cache_root}/m",
+        "${cache_root}",
         "~/m",
         "/shared/m",
     )

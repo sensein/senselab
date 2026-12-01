@@ -576,9 +576,9 @@ def test_an_unset_group_root_variable_is_no_root_and_blank_or_repeated_roots_are
 
 @pytest.mark.contract
 def test_resolve_roots_expands_home_and_the_cache_token(tmp_path: Path) -> None:
-    """`~` is the home directory and the cache-root token is the cache; blank and repeated roots are left out."""
+    """`~` is the home directory and the cache-root token is the cache; a repeated root is left out."""
     own = str(tmp_path / "own")
-    assert resolve_roots([own, "  ", own, "~/m", "${cache_root}/c"], tmp_path / "cache") == (
+    assert resolve_roots([own, own, "~/m", "${cache_root}/c"], tmp_path / "cache") == (
         Path(own),
         Path.home() / "m",
         tmp_path / "cache" / "c",

@@ -48,6 +48,7 @@ from senselab_core.runtime.execution_settings import (
     WorkerSettings,
     check_roots,
     is_service_class,
+    resolve_root,
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Placement
@@ -334,12 +335,12 @@ class ExecutionProfile(Formatted):
         return ENV_BUILDS_BEFORE_READY * (self.lease.stale_after_s + self.lease.wait_s)
 
     def env_root(self, kind: str) -> Path:
-        """Return the root for env `kind`, `~` expanded; its variables were expanded at load.
+        """Return the root for env `kind` (`resolve_root`); its variables were expanded at load.
 
         Raises:
             KeyError: the profile has no root for `kind`.
         """
-        return Path(os.path.expanduser(self.env_roots[kind]))
+        return resolve_root(self.env_roots[kind])
 
     def check_source(self, model_id: str, catalogue: Catalogue) -> None:
         """Raise `UnlistedSource` unless `model_id`'s organisation is allowed.

@@ -56,11 +56,11 @@ from senselab_core.runtime.calibration import (
 )
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import (
-    CACHE_ROOT_TOKEN,
     CalibrationSettings,
     JobLease,
     ResourceClass,
     Trust,
+    resolve_root,
 )
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.locks import Lease
@@ -254,7 +254,6 @@ class MeasureSource:
 MEASURES_DIR = MEASURES_LAYOUT_TAG
 UNIT_FILE = "unit.json"
 PROBE_LEASE = "probe"
-"""Stands in a profile's `measures_roots` for the cache root (`revision.cache_root()`), so the default lives once."""
 RECORD_FORMATS: Mapping[str, str] = FrozenMapping(
     {
         "drift": MEASURE_DRIFT_FORMAT,
@@ -390,17 +389,8 @@ def class_digest(seen: HardwareClass) -> str:
 
 
 def resolve_roots(raw: Sequence[str], cache: Path) -> tuple[Path, ...]:
-    """Return the roots `raw` names, in order: `cache` for the cache-root token, `~` expanded.
-
-    A blank root and a repeat are left out.
-    """
-    roots: list[Path] = []
-    for entry in raw:
-        path = Path(os.path.expanduser(entry.replace(CACHE_ROOT_TOKEN, str(cache))))
-        if not entry.strip() or path in roots:
-            continue
-        roots.append(path)
-    return tuple(roots)
+    """Return the roots `raw` names in order (`resolve_root`), a repeat left out."""
+    return tuple(dict.fromkeys(resolve_root(entry, cache) for entry in raw))
 
 
 @dataclass(frozen=True)

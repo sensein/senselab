@@ -4,7 +4,9 @@ Classes, substrate, pool, calibration, leases, faults and timeouts. Each is a `F
 `ExecutionProfile` checks that each resource class's name matches its device.
 """
 
+import os
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
@@ -19,20 +21,35 @@ PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 CACHE_ROOT_VARIABLE = "cache_root"
 """The variable of a profile's `measures_roots` that stands for the cache root; profile loading leaves it unexpanded."""
 CACHE_ROOT_TOKEN = f"${{{CACHE_ROOT_VARIABLE}}}"
+"""Stands for the cache root at the start of a `measures_roots` entry, as a whole path segment."""
+_PLACEHOLDER_CACHE = Path("/")  # invariant: any absolute path stands for the cache when only the form is checked
+
+
+def resolve_root(root: str, cache: Path | None = None) -> Path:
+    """Return the directory `root` names: `cache` for a leading cache-root token segment, then `~` expanded.
+
+    Every consumer of a root and the profile check use this value. With `cache` None the token is not accepted.
+
+    Raises:
+        ValueError: the result is not absolute: a bare `$VAR`, surrounding whitespace, a relative path, an
+            unresolvable `~user` or a token that is not a whole segment.
+    """
+    text = root
+    if cache is not None and (root == CACHE_ROOT_TOKEN or root.startswith(f"{CACHE_ROOT_TOKEN}/")):
+        text = str(cache) + root[len(CACHE_ROOT_TOKEN) :]
+    path = Path(os.path.expanduser(text))
+    if text != text.strip() or not path.is_absolute():
+        raise ValueError(f"{root!r} is not an absolute path")
+    return path
 
 
 def check_roots(key: str, roots: Iterable[str], *, cache_token: bool = False) -> None:
-    """Raise `ValueError` naming `key` for a root that is blank or does not start with `/` or `~`.
-
-    A root starting with the cache-root token passes when `cache_token`; any other `$` is a variable that was not
-    expanded.
-    """
+    """Raise `ValueError` naming `key` for a root that `resolve_root` refuses."""
     for root in roots:
-        text = root.strip()
-        if not text:
-            raise ValueError(f"{key} holds a blank root {root!r}")
-        if text[0] not in "/~" and not (cache_token and text.startswith(CACHE_ROOT_TOKEN)):
-            raise ValueError(f"{key} holds {root!r}, which is not an absolute path")
+        try:
+            resolve_root(root, _PLACEHOLDER_CACHE if cache_token else None)
+        except ValueError as err:
+            raise ValueError(f"{key} holds {root!r}, which is not an absolute path") from err
 
 
 SERVICE_CLASS = "svc"
