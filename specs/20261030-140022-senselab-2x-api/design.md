@@ -284,7 +284,7 @@ class CrisperWhisperCt2: ...
 p = sl.Pipeline("conversation")
 audio = p.input("audio", "Audio")  # an input declares its port type, once
 seg = p.add(sl.audio.Diarize(), audio=audio)
-clips = p.add(sl.signal.Crop(), series=audio, spans=seg.out.segments)  # one clip per segment: list[Audio]
+clips = p.add(sl.signal.Crop(), series=audio, spans=seg.out.turns)  # one clip per segment: list[Audio]
 asr = p.add(sl.audio.SpeechToText(language="en"), audio=p.map(clips.out.clips))  # explicit fan-out
 joined = p.add(sl.audio.JoinTranscripts(), transcripts=p.gather(asr.out.transcript))  # collect the results
 clean = p.add(denoise_then_asr, audio=audio)  # nested Pipeline
@@ -296,7 +296,11 @@ list, and declared `audio` twice without a type. The builder as built (`kernel/p
 
 - Every `add`, `route`, `cases` and `loop` builds the candidate graph, checks it against the registry (types resolved,
   every edge, nested levels), and adds the node only if the node has no issue. `p.graph()` checks the whole document.
+  `sl.signal.Crop` (C-21, Phase 4 Task 11a) and `sl.audio.JoinTranscripts` are stand-ins: neither is declared yet, and
   `JoinTranscripts` stands for any task with a `list[...]` input.
+- Cost. Each `add` checks the whole candidate graph, so building n nodes costs O(n²). Measured on a loaded laptop (an
+  upper bound): 0.5 s at 100 nodes, 1.7 s at 200, 6.4 s at 400, 25.6 s at 800. Packaged pipelines have tens of nodes;
+  the exit register carries making the check incremental (R-331).
 - `p.cases((id, gate, pipeline), ..., otherwise=pipeline_or_None, **inputs)` takes a case id per case (the route's
   `RouteCase.id`); `p.route(when, then, otherwise)` is the one case `then`. `p.loop(body, until=output_name,
   carry={body_input: body_output}, max_rounds=n, **inputs)` always names a carry.
@@ -1001,3 +1005,4 @@ R-n in [`review-register.md`](review-register.md).
 - 2026-11-03: a lease is a directory taken by `mkdir`, renewed by beat directories (ADR-003, owner item 58).
 - 2026-11-08: a single unnamed record-bound input binds to the records' single input; the plan's `bind` records it (§ Binding, ADR-006; Phase 3 Task 21b).
 - 2026-11-10: Phase 3 spec pass (Task 22a): the pydra gate outcome as built and the carried proposals (§4.9, §6.2); agreement is the P2-95 comparisons, not a measured tolerance (§4.8 I-3 and I-4, §6.2; P3-46); the pool executors are queues of plan fragments (§4.9).
+- 2026-12-01: the §4.5 example runs on the built `Pipeline` builder: typed inputs, a crop to a list before the fan-out, `gather`, `cases` with ids, loops with a carry, `sl.packaged_pipelines` (Phase 4 Task 4); each `add` checks the candidate graph, O(n²) over a pipeline's nodes (R-331).
