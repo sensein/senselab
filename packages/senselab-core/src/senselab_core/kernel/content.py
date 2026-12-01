@@ -15,7 +15,9 @@ from senselab_core.kernel.identity import (
     index_free,
 )
 from senselab_core.kernel.signals import PlainText, Recording, RegularGroup, group_content
-from senselab_core.kernel.wire import wire_form
+from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
+
+_WIRE_TYPES = tuple(WIRE_FORMATS.values())
 
 
 def source_identity(value: object) -> str | None:
@@ -49,11 +51,17 @@ def _ignored(path: str, patterns: tuple[str, ...]) -> bool:
     return any(field_pattern(p).fullmatch(free) for p in patterns)
 
 
+def _kernel_form(node: Frozen, hasher: TypeHasher) -> object:
+    if (own := source_identity(node)) is not None:
+        return {"source": own}
+    if not isinstance(node, _WIRE_TYPES):
+        return {"value": node.canonical_digest()}
+    return _canonical(wire_form(node), "", hasher, type(node).identity_ignore)
+
+
 def _canonical(node: object, path: str, hasher: TypeHasher, ignore: tuple[str, ...]) -> object:
     if isinstance(node, Frozen):
-        if (own := source_identity(node)) is not None:
-            return {"source": own}
-        return _canonical(wire_form(node), "", hasher, type(node).identity_ignore)
+        return _kernel_form(node, hasher)
     if isinstance(node, Mapping):
         children = ((str(k), v, f"{path}.{k}" if path else str(k)) for k, v in node.items())
         return {k: _canonical(v, p, hasher, ignore) for k, v, p in children if not _ignored(p, ignore)}
@@ -69,8 +77,8 @@ def canonical_form(value: object, hasher: TypeHasher = EXACT) -> object:
     """Return `value`'s canonical form under `hasher`.
 
     A kernel value is its wire form without what its type is not made of (`Frozen.identity_ignore`), also when it is
-    held in a list or mapping; a file-backed one is its source identity. A leaf matching a precision of `hasher`
-    is its bucket index.
+    held in a list or mapping; a file-backed one is its source identity, and one no port carries (no wire form) its
+    canonical digest. A leaf matching a precision of `hasher` is its bucket index.
     """
     return _canonical(value, "", hasher, ())
 

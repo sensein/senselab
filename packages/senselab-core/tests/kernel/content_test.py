@@ -179,3 +179,12 @@ def test_an_exact_hash_sees_any_change() -> None:
     two = Embedding(vector=numpy.array([1.0, 2.0 + 1e-12], dtype=numpy.float64), space="s")
     assert content_identity(one) != content_identity(two)
     assert content_identity(one) == content_identity(one.model_copy())
+
+
+def test_a_kernel_value_without_a_wire_form_is_hashed_by_its_canonical_digest() -> None:
+    """A value no port carries (`TypeHasher` here) has no wire form: it is exact, equal when its fields are."""
+    one = TypeHasher(canonical="quantised", precision={"x": SAMPLES})
+    other = TypeHasher(canonical="quantised", precision={"x": Grid(step=1e-3, relative=0.0)})
+    assert content_identity(one, AUDIO_HASHER) == content_identity(one.model_copy(), AUDIO_HASHER)
+    assert content_identity(one) != content_identity(other)
+    assert content_identity([one]) != content_identity([other])
