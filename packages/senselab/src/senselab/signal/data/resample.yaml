@@ -11,5 +11,7 @@ passband_edge_fraction: 0.88
 passband_ripple_db: 2.0e-05
 # Least attenuation, in dB, above the mirror of the pass-band edge about the lower Nyquist frequency.
 stopband_attenuation_db: 149.0
+# Most filters one process keeps designed, by ratio, least recently used first out.
+filter_cache_entries: 42
 # Most (channels x outputs x taps) values one gather holds.
 max_block_elements: 4194304
