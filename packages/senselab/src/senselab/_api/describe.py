@@ -1,19 +1,23 @@
-"""`tasks`, `describe`, `models` and `validate`: discovery and graph checks over the declarations and the catalogue."""
+"""`tasks`, `describe`, `models`, `validate`, `packaged_pipelines`: discovery and graph checks over declarations."""
 
+import importlib
+import pkgutil
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from senselab_core.kernel._base import FrozenJsonSchema
+from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types
 from senselab_core.kernel.formats import Formatted
-from senselab_core.kernel.graph import Graph, GraphIssue, read_graph
+from senselab_core.kernel.graph import Graph, GraphIssue, read_graph, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
+from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import env_license, input_binding, input_model, packaged
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 
-from senselab._api.call import ApiError, callable_names, closest, task_spec
+from senselab._api.call import ApiError, callable_names, task_spec
 
 
 class _KernelSchema(FrozenJsonSchema):
@@ -263,11 +267,44 @@ def _default_model(task: str, catalogue: Catalogue) -> str | None:
     return f"{entry.id}@{entry.revision}"
 
 
-def validate(graph: Graph | str | Mapping[str, Any], registry: Registry = REGISTRY) -> list[GraphIssue]:
-    """Return the issues of a graph, given as a `Graph`, its JSON text or its JSON mapping; empty when it is valid.
+def validate(
+    target: Pipeline | Graph | str | Path | Mapping[str, Any], registry: Registry | None = None
+) -> list[GraphIssue]:
+    """Return the issues of a pipeline, graph, graph JSON text, JSON mapping or JSON file; empty when it is valid.
+
+    Nothing is planned or run. `registry` is the declared tasks, the pipeline's own for a `Pipeline`.
 
     Raises:
         GraphFormatRetired: if the JSON declares a retired format.
+        UnknownGraphKind: if the JSON names a node or edge kind this reader does not know.
         pydantic.ValidationError: if the JSON is not a `graph@2` document.
     """
-    return validate_graph(graph if isinstance(graph, Graph) else read_graph(graph), registry)
+    if isinstance(target, Pipeline):
+        return validate_graph(target.graph(validate=False), registry or target.registry)
+    if isinstance(target, Path):
+        target = target.read_text(encoding="utf-8")
+    return validate_graph(target if isinstance(target, Graph) else read_graph(target), registry or REGISTRY)
+
+
+def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
+    """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, listing}`.
+
+    Each module's `build()` is called with no config; `listing` is the pipeline's `listing()`, nothing runs.
+
+    Raises:
+        PipelineError: a module's pipeline is not valid.
+    """
+    root = importlib.import_module(package)
+    found = []
+    for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
+        built = importlib.import_module(f"{package}.{module.name}").build()
+        graph = built.graph()
+        found.append(
+            {
+                "name": module.name,
+                "inputs": dict(graph.inputs),
+                "outputs": typed_outputs(graph, built.registry)[0],
+                "listing": built.listing(),
+            }
+        )
+    return found

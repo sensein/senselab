@@ -19,7 +19,16 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
 from senselab_core.kernel.declare import Registry, TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, GraphIssue, TaskNode, grouping_issues, task_nodes, validate
+from senselab_core.kernel.graph import (
+    Edge,
+    Graph,
+    GraphIssue,
+    TaskNode,
+    grouping_issues,
+    task_node,
+    task_nodes,
+    validate,
+)
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash
@@ -140,13 +149,13 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         Edge(source=f"input.{port}", target=f"{CALL_NODE}.{port}", kind="map" if m else "plain")
         for m, (port, _) in zip(mapped, ports, strict=True)
     )
-    node = TaskNode(
-        id=CALL_NODE,
+    node = task_node(
+        CALL_NODE,
         task=call.task,
         task_version=call.task_version,
-        params=call.params.model_dump(mode="json"),
+        params=call.params,
         backend_params=call.backend_params,
-        model=None if call.model is None else str(call.model),
+        model=call.model,
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
     return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs)

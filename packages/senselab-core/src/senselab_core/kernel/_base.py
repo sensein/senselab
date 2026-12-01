@@ -1,8 +1,9 @@
 """Shared base model and field types of the kernel."""
 
+import difflib
 import math
 import weakref
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -230,6 +231,15 @@ def _carry(reads: Sequence["ReadUnder | None"], built: F) -> F:
 def _rebuild(cls: type[F], fields: dict[str, Any], reads: Sequence["ReadUnder | None"] = ()) -> F:
     built = cls.model_validate(fields)
     return _carry(reads, built) if any(reads) else built
+
+
+SUGGESTIONS = 3
+"""How many close names an error suggests."""
+
+
+def closest(word: str, known: Iterable[str], n: int = SUGGESTIONS) -> list[str]:
+    """Return up to `n` of `known` closest to `word`."""
+    return difflib.get_close_matches(word, sorted(known), n=n)
 
 
 def thawed(value: object, walk: Walk | None = None) -> Any:  # noqa: ANN401

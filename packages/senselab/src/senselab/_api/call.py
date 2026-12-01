@@ -1,12 +1,11 @@
 """The base of every generated task class and the error envelope; a configured task runs on a warm pool (`call`)."""
 
-import difflib
 from collections.abc import Iterable, Mapping
 from os import PathLike
 from typing import Any, ClassVar, NoReturn, Self
 
 from pydantic import BaseModel, ConfigDict, ValidationError
-from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
+from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import (
     REGISTRY,
@@ -156,11 +155,6 @@ def reraise(error: Exception) -> NoReturn:
     raise envelope from error
 
 
-def closest(word: str, known: Iterable[str], n: int = 3) -> list[str]:
-    """Return up to `n` of `known` closest to `word`."""
-    return difflib.get_close_matches(word, sorted(known), n=n)
-
-
 def callable_names(spec: TaskSpec) -> tuple[str, str]:
     """Return `spec`'s generated class and function under `senselab`: `audio.Embeddings`, `audio.embeddings`."""
     *namespace, segment = spec.name.split(".")
@@ -253,6 +247,11 @@ class ConfiguredTask:
     def params(self) -> TaskParams:
         """The validated params."""
         return self._params
+
+    @property
+    def backend_params(self) -> Mapping[str, Any]:
+        """The per-backend params, by backend name, as given."""
+        return self._backend_params
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError(f"{type(self).__name__} is immutable; use with_params")
