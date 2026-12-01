@@ -87,7 +87,8 @@ _DROPPED_KEYS: Final = {
         " pool.{first_poll_s,presence_refresh_s,segment_items}, which nothing reads since the pool is pydra's"
     ),
     "execution-profile@6": (
-        "; it adds `extends`, `resource_classes.<name>.workers_per_device`, and exclusion lists that add across layers"
+        "; it adds `extends`, `resource_classes.<name>.workers_per_device` and exclusion lists that add across layers,"
+        " and a bare `$VAR` is no longer expanded: write `${VAR}`"
     ),
 }
 
@@ -124,9 +125,9 @@ class IncompleteProfile(ValueError):
     def __init__(self, source: str, missing: list[str]) -> None:
         """Name the file and the keys it lacks."""
         super().__init__(
-            f"{source}: a profile file must be complete, and this one lacks {', '.join(missing)}. To change a few"
-            " values of a packaged profile, pass them as an override: `ExecutionProfile.load(name, file)`,"
-            " or `--override FILE` where a command takes one"
+            f"{source}: the profile lacks {', '.join(missing)}. To change a few values of a packaged profile,"
+            " start the file with `extends: laptop:1` and `name:`, or pass them as an override:"
+            " `ExecutionProfile.load(name, file)`, or `--override FILE` where a command takes one"
         )
         self.source, self.missing = source, missing
 
@@ -230,6 +231,8 @@ class ExecutionProfile(Formatted):
         wrong = sorted(name for name, c in self.resource_classes.items() if not c.matches(name))
         if wrong:
             raise ValueError(f"resource classes {wrong} are not named for their device and GPU type")
+        if relative := {k: r for k, r in self.env_roots.items() if r.strip()[:1] not in {"/", "~"}}:
+            raise ValueError(f"env_roots {relative} are not absolute paths after expansion")
         return self
 
     def check_qos_cap(self, placed: Mapping[str, str]) -> None:
@@ -256,8 +259,8 @@ class ExecutionProfile(Formatted):
         """Return the profile `source` names with `override` (a mapping or a YAML file) merged over it.
 
         `source` is a packaged profile (`laptop`, `slurm`, or `name:version`) or a path to a profile file, which may
-        `extends:` another; the merged mapping must hold a whole profile. Every string value of it has its variables
-        expanded (`layers.expand_document`). `name` is that of the last layer that states one.
+        `extends:` another and then states its own `name:`; the merged mapping must hold a whole profile. Every string
+        value of it has its variables expanded (`layers.expand_document`). A packaged profile's `name` is its own.
 
         Raises:
             FileNotFoundError: `source` is neither a packaged profile nor a file.
@@ -272,7 +275,8 @@ class ExecutionProfile(Formatted):
             ValueError: the merged mapping is invalid.
         """
         extra = override if isinstance(override, Mapping) or override is None else load_yaml(override, "profile")
-        merged = thawed(load_profile("execution", source, overrides=extra).document)
+        loaded = load_profile("execution", source, overrides=extra, require=("name",))
+        merged = thawed(loaded.document)
         if check(EXECUTION_PROFILE_FORMAT, merged.get("format"), RETIRED_EXECUTION_PROFILE_FORMATS) is (
             FormatVerdict.RETIRED
         ):

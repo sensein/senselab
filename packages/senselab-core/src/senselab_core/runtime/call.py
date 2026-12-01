@@ -154,6 +154,11 @@ class RunConfig:
         return self.config.thresholds
 
     @property
+    def config_hash(self) -> str:
+        """The run config's hash, `RunConfigFile.config_hash`."""
+        return self.config.config_hash
+
+    @property
     def identity_policy(self) -> IdentityPolicy:
         """The identity policy the run config's `identity` section chooses (`identity_policies.config_policy`)."""
         return config_policy(self.config)

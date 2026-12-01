@@ -6,8 +6,10 @@ from typing import Any
 
 import pytest
 from senselab_core.kernel._base import thawed
+from senselab_core.runtime import layers
 from senselab_core.runtime.calibration import RunCalibration
-from senselab_core.runtime.compare import RunConfigFile
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.compare import RunConfigFile, UnknownThreshold
 from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.identity_policies import IdentityPolicyError, config_policy
 from senselab_core.runtime.layers import (
@@ -17,7 +19,14 @@ from senselab_core.runtime.layers import (
     load_profile,
 )
 from senselab_core.runtime.profiles import ExecutionProfile, ProfileFormatRetired
-from senselab_core.runtime.site_placement import PlacementValues, Placer
+from senselab_core.runtime.site_placement import (
+    ClassNeeds,
+    CurrentValues,
+    PlacementAnswer,
+    PlacementRequest,
+    PlacementValues,
+    Placer,
+)
 
 CLUSTER = (
     next(p for p in Path(__file__).resolve().parents if p.name == "packages")
@@ -62,16 +71,27 @@ def test_extends_cycle_refused(tmp_path: Path) -> None:
 
 @pytest.mark.logic
 def test_exclusions_are_a_floor(tmp_path: Path) -> None:
-    """An `exclude` list of a later layer adds to the earlier ones' and never removes a name; other lists replace."""
-    _write(tmp_path, "base.yaml", "substrate: {exclude_nodes: [n1, n2]}\nexclude: [a]\nlist: [1]\n")
-    top = _write(
-        tmp_path, "top.yaml", "extends: base.yaml\nsubstrate: {exclude_nodes: [n2, n3]}\nexclude: [b]\nlist: [2]\n"
-    )
-    document = load_profile("dataset", top, overrides={"exclude": []}).document
-    assert document["exclude"] == ["a", "b"]
+    """A later layer's `exclude_nodes` adds to the earlier ones' and never removes a name; other lists replace."""
+    _write(tmp_path, "base.yaml", "substrate: {exclude_nodes: [n1, n2]}\nlist: [1]\n")
+    top = _write(tmp_path, "top.yaml", "extends: base.yaml\nsubstrate: {exclude_nodes: [n2, n3]}\nlist: [2]\n")
+    document = thawed(load_profile("execution", top, overrides={"substrate": {"exclude_nodes": ["n4"]}}).document)
+    assert document["substrate"]["exclude_nodes"] == ["n1", "n2", "n3", "n4"]
     assert document["list"] == [2]
-    execution = thawed(load_profile("execution", top, overrides={"substrate": {"exclude_nodes": ["n4"]}}).document)
-    assert execution["substrate"]["exclude_nodes"] == ["n1", "n2", "n3", "n4"]
+    lifted_by: tuple[Any, ...] = ([], ())
+    for lifted in lifted_by:
+        floor = thawed(load_profile("execution", top, overrides={"substrate": {"exclude_nodes": lifted}}).document)
+        assert floor["substrate"]["exclude_nodes"] == ["n1", "n2", "n3"]
+
+
+@pytest.mark.logic
+def test_a_sequence_override_is_read_as_a_list() -> None:
+    """The tuples a loaded profile holds are valid overrides, and a tuple of excluded nodes adds like a list."""
+    other = ExecutionProfile.load("laptop", {"devices": ("cpu",)})
+    assert other.devices == ("cpu",)
+    again = ExecutionProfile.load("laptop", {"devices": ExecutionProfile.load("laptop").devices})
+    assert again == ExecutionProfile.load("laptop")
+    base = ExecutionProfile.load(CLUSTER, {"substrate": {"exclude_nodes": ("n1",)}})
+    assert base.substrate.exclude_nodes == ("n1",)
 
 
 @pytest.mark.logic
@@ -115,9 +135,15 @@ def test_bare_dollar_not_expanded(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.logic
 def test_execution_profile_loads_through_layers(tmp_path: Path) -> None:
     """A site file that extends a packaged profile states only its differences; the layers say where each came from."""
-    site = _write(tmp_path, "site.yaml", "format: execution-profile@7.0\nextends: laptop:1\nnetwork: offline\n")
+    site = _write(
+        tmp_path, "site.yaml", "format: execution-profile@7.0\nextends: laptop:1\nname: mine\nnetwork: offline\n"
+    )
     loaded = ExecutionProfile.load(site)
-    assert loaded.network == "offline" and loaded.devices == ExecutionProfile.load("laptop").devices
+    assert (
+        loaded.name == "mine"
+        and loaded.network == "offline"
+        and loaded.devices == ExecutionProfile.load("laptop").devices
+    )
     assert ExecutionProfile.load("laptop:1") == ExecutionProfile.load("laptop")
     document = load_profile("execution", site)
     assert document.layers[0] == "laptop:1" and Path(document.layers[1]).name == "site.yaml"
@@ -195,3 +221,86 @@ def test_identity_section_merges_user_policies_into_config_hash(tmp_path: Path) 
     ):
         with pytest.raises(IdentityPolicyError, match=match):
             config_policy(RunConfigFile.load(bad))
+
+
+@pytest.mark.logic
+def test_a_profile_file_that_extends_another_names_itself(tmp_path: Path) -> None:
+    """Without its own `name:` a site file would record as the profile it extends."""
+    site = _write(tmp_path, "site.yaml", "extends: laptop:1\nnetwork: offline\n")
+    with pytest.raises(ConfigError, match=r"states its own \['name'\]"):
+        ExecutionProfile.load(site)
+    site.write_text("extends: laptop:1\nname: mine\n")
+    assert ExecutionProfile.load(site).name == "mine"
+
+
+@pytest.mark.logic
+def test_a_hook_answer_adds_to_the_excluded_nodes_and_never_lifts_one() -> None:
+    """A hook that answers `exclude=()` leaves the profile's node excluded; one that names another adds it."""
+    profile = ExecutionProfile.load(CLUSTER, {"substrate": {"exclude_nodes": ["n1"]}})
+    needs = ClassNeeds(
+        resource_class="cpu",
+        device="cpu",
+        workers=1,
+        workers_max=1,
+        current=CurrentValues(max_workers=1, layers={}),
+    )
+    for answered, expected in (((), ("n1",)), (("n2",), ("n1", "n2"))):
+        hook = lambda _request, given=answered: PlacementAnswer(classes={"cpu": PlacementValues(exclude=given)})  # noqa: E731
+        placer = Placer(profile, {}, hook, request=lambda: PlacementRequest(classes=(needs,)))
+        assert placer.for_class("cpu", 0).exclude == expected
+
+
+@pytest.mark.logic
+def test_env_roots_that_are_not_absolute_after_expansion_are_refused() -> None:
+    """A root left as `$VAR/envs` would be a directory under the job's working directory; the profile is refused."""
+    with pytest.raises(ValueError, match="env_roots.*not absolute"):
+        ExecutionProfile.load("laptop", {"env_roots": {"isolated": "$HOME/envs"}})
+    with pytest.raises(ValueError, match="env_roots.*not absolute"):
+        ExecutionProfile.load("laptop", {"env_roots": {"isolated": "envs"}})
+    assert ExecutionProfile.load("laptop", {"env_roots": {"isolated": "~/envs"}}).env_root("isolated").name == "envs"
+
+
+@pytest.mark.logic
+def test_a_6x_profile_is_told_a_bare_dollar_no_longer_expands() -> None:
+    """The migration note names the retired `$VAR` form with the replacement."""
+    with pytest.raises(ProfileFormatRetired, match=r"bare `\$VAR`.*\$\{VAR\}"):
+        ExecutionProfile.load("laptop", {"format": "execution-profile@6.2"})
+
+
+@pytest.mark.logic
+def test_the_run_config_carries_one_hash_of_its_merged_document() -> None:
+    """The hash is the merged document's digest: a run reads it, and an override of any section changes it."""
+    packaged = RunConfigFile.load()
+    assert packaged.config_hash == load_profile("run", "default:1").digest() == RunConfig().config_hash
+    overrides: tuple[dict[str, Any], ...] = (
+        {"calibration": {"trust": "own"}},
+        {"identity": {"policy": "close"}},
+        {"calibration": {}},
+    )
+    for override in overrides:
+        changed = RunConfigFile.load(override)
+        assert changed.config_hash == load_profile("run", "default:1", overrides=override).digest()
+        assert changed.config_hash != packaged.config_hash
+    with pytest.raises(UnknownThreshold, match="config_hash"):
+        RunConfigFile.load({"config_hash": "x"})
+
+
+@pytest.mark.logic
+def test_a_run_whose_identity_policy_cannot_be_built_is_refused_at_construction() -> None:
+    """The run is refused when it is built, not when its first key is."""
+    with pytest.raises(IdentityPolicyError, match="no identity policy 'nope'"):
+        RunConfig(config=RunConfigFile.load({"identity": {"policy": "nope"}}))
+    assert RunConfig().identity_policy.name == "bytes"
+
+
+@pytest.mark.logic
+def test_a_non_string_extends_and_an_ambiguous_bare_name_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`extends` is a name or a path; a bare name with several packaged versions says which to write."""
+    bad = _write(tmp_path, "bad.yaml", "extends: [a, b]\n")
+    with pytest.raises(ConfigError, match="extends is a profile"):
+        load_profile("dataset", bad)
+    monkeypatch.setattr(layers, "_versions", lambda _kind: {"laptop": ["1", "2"]})
+    with pytest.raises(FileNotFoundError, match=r"laptop:1.*laptop:2"):
+        load_profile("execution", "laptop")

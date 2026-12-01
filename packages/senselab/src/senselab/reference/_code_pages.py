@@ -256,7 +256,8 @@ An execution profile (`execution-profile@7`) says where and how a plan runs: dev
 that starts workers, the pool, calibration, leases and fault budgets. It is recorded with each result and never
 reaches a key, so a plan has one hash under every profile. The packaged profiles are
 {", ".join(f"`{p}`" for p in packaged_profiles())}. `ExecutionProfile.load(name_or_path)` reads one; a mapping or file
-given with it is deep-merged over the profile it names, and a key the format does not define is refused.
+given with it is merged over the profile it names, a profile file may `extends:` another and then names itself,
+an `exclude_nodes` list adds to the earlier layers' and never lifts a node, and an unknown key is refused.
 
 {_api.entry("ExecutionProfile.load", ExecutionProfile.load, level=2)}
 ## Site profiles

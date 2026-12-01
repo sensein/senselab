@@ -1,7 +1,7 @@
 """The one loader of the three profile kinds (run config, dataset profile, execution profile).
 
 `load_profile(kind, source, overrides=...)` merges layers in order: the kind's packaged default (a run config has
-one), the `extends:` chain of `source`, `source` itself, then `overrides`. Mappings deep-merge and lists replace,
+one), the `extends:` chain of `source`, `source` itself, then `overrides`. Mappings merge key by key and lists replace,
 except the lists named in `ADDITIVE_KEYS`, which take the union: an exclusion is a floor that no later layer lifts.
 `LoadedProfile.document` is the merged mapping as written; `expand_document` expands the variables of its values.
 """
@@ -22,12 +22,8 @@ from senselab_core.runtime.config import ConfigError, load_yaml
 
 ProfileKind = Literal["run", "dataset", "execution"]
 
-ADDITIVE_KEYS: Final[Mapping[ProfileKind, frozenset[str]]] = {
-    "run": frozenset({"exclude"}),
-    "dataset": frozenset({"exclude"}),
-    "execution": frozenset({"exclude", "exclude_nodes"}),
-}
-"""Per kind, the keys whose lists add across layers."""
+ADDITIVE_KEYS: Final[Mapping[ProfileKind, frozenset[str]]] = {"execution": frozenset({"exclude_nodes"})}
+"""Per kind, the keys of its schema whose lists add across layers."""
 
 _EXTENDS = "extends"
 _WHAT: Final[Mapping[ProfileKind, str]] = {"run": "run config", "dataset": "dataset profile", "execution": "profile"}
@@ -61,7 +57,7 @@ class ProfileRef:
         return f"{self.name}:{self.version}"
 
 
-_BASE: Final[Mapping[ProfileKind, ProfileRef]] = {"run": ProfileRef("default", "1")}
+BASE_PROFILE: Final[Mapping[ProfileKind, ProfileRef]] = {"run": ProfileRef("default", "1")}
 """Per kind, the packaged profile that lies under every chain."""
 
 
@@ -163,21 +159,25 @@ def _refs(known: Mapping[str, list[str]]) -> list[str]:
     return [f"{n}:{v}" for n, vs in sorted(known.items()) for v in vs]
 
 
-def _chain(kind: ProfileKind, source: _Source, stack: tuple[_Source, ...]) -> list[tuple[str, dict[str, Any]]]:
+def _chain(
+    kind: ProfileKind, source: _Source, stack: tuple[_Source, ...], require: Collection[str]
+) -> list[tuple[_Source, dict[str, Any]]]:
     if any(s.key == source.key for s in stack):
         raise ExtendsCycle(f"extends cycle: {' -> '.join(s.label for s in (*stack, source))}")
     document = load_yaml(source.where, _WHAT[kind])
     parent = document.pop(_EXTENDS, None)
     if parent is None:
-        return [(source.label, document)]
+        return [(source, document)]
     if not isinstance(parent, str) or not parent:
         raise ConfigError(_WHAT[kind], source.label, "extends is a profile name:version or a path")
-    return [*_chain(kind, _locate(kind, parent, source.directory), (*stack, source)), (source.label, document)]
+    if missing := sorted(set(require) - set(document)):
+        raise ConfigError(_WHAT[kind], source.label, f"a file that extends another states its own {missing}")
+    return [*_chain(kind, _locate(kind, parent, source.directory), (*stack, source), require), (source, document)]
 
 
 def merge_layers(kind: ProfileKind, base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
     """Return `top` merged over `base`: mappings merge, lists replace, and the kind's additive lists take the union."""
-    additive = ADDITIVE_KEYS[kind]
+    additive = ADDITIVE_KEYS.get(kind, frozenset())
     merged = dict(base)
     for key, value in top.items():
         held = merged.get(key)
@@ -190,29 +190,42 @@ def merge_layers(kind: ProfileKind, base: Mapping[str, Any], top: Mapping[str, A
     return merged
 
 
-def load_profile(kind: ProfileKind, source: str | Path, *, overrides: Mapping[str, Any] | None = None) -> LoadedProfile:
+def load_profile(
+    kind: ProfileKind,
+    source: str | Path,
+    *,
+    overrides: Mapping[str, Any] | None = None,
+    require: Collection[str] = (),
+) -> LoadedProfile:
     """Return the profile `source` names, merged through its layers.
 
     `source` is a packaged profile (`name:version`, or a bare name when one version is packaged) or a path to a file.
     The layers are the kind's packaged default, the `extends:` chain of `source` (each `extends` a `name:version` or a
-    path relative to the file that names it), `source`, then `overrides`.
+    path relative to the file that names it), `source`, then `overrides`; a sequence in `overrides` is read as a list.
+    A file that extends another states each key in `require` itself.
 
     Raises:
         FileNotFoundError: `source` or an `extends` is neither a packaged profile nor a file.
         ExtendsCycle: an `extends:` chain comes back to a profile it already reads.
-        ConfigError: a layer cannot be read, is not a mapping, or holds an `extends` that is not a string.
+        ConfigError: a layer cannot be read, is not a mapping, holds an `extends` that is not a string, or extends
+            another without stating a key in `require`.
     """
     chosen = _locate(kind, source, None)
-    layers = _chain(kind, chosen, ())
-    base = _BASE.get(kind)
-    if base is not None and layers[0][0] != str(base):
-        layers.insert(0, (str(base), load_yaml(_packaged(kind, base).where, _WHAT[kind])))
+    layers = _chain(kind, chosen, (), require)
+    base = BASE_PROFILE.get(kind)
+    if base is not None:
+        packaged = _packaged(kind, base)
+        if layers[0][0].key != packaged.key:
+            layers.insert(0, (packaged, load_yaml(packaged.where, _WHAT[kind])))
+    labels = [source.label for source, _ in layers]
+    documents = [document for _, document in layers]
     if overrides is not None:
-        layers.append(("overrides", dict(overrides)))
-    document: dict[str, Any] = {}
-    for _, layer in layers:
-        document = merge_layers(kind, document, layer)
-    return LoadedProfile(kind=kind, ref=chosen.ref, document=document, layers=tuple(label for label, _ in layers))
+        labels.append("overrides")
+        documents.append(thawed(overrides))
+    merged: dict[str, Any] = {}
+    for document in documents:
+        merged = merge_layers(kind, merged, document)
+    return LoadedProfile(kind=kind, ref=chosen.ref, document=merged, layers=tuple(labels))
 
 
 def expand_variables(raw: str) -> str:

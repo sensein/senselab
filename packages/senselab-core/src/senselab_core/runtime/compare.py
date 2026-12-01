@@ -26,7 +26,7 @@ from senselab_core.kernel.identity import field_pattern, index_free
 from senselab_core.kernel.wire import WIRE_FORMATS
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.config import load_yaml
-from senselab_core.runtime.layers import JsonDocument, load_profile
+from senselab_core.runtime.layers import BASE_PROFILE, JsonDocument, load_profile
 
 COMPARISON_FORMAT = "comparison@1.0"
 
@@ -125,13 +125,15 @@ class RunConfigFile(Formatted):
     """A run config: the comparison `thresholds`, the `calibration` overrides and the `identity` section.
 
     `load` is the one reader: a user's run config, through its `extends:` chain, over the packaged
-    `runtime/data/run/default@1.yaml`. The merged document's `LoadedProfile.digest()` is the run's config hash.
+    `runtime/data/run/default@1.yaml`. `config_hash` is `LoadedProfile.digest()` of the merged document: the one
+    identity of the run config, which a run stamps and keys read.
     """
 
     format: FormatTag = RUN_CONFIG_FORMAT
     thresholds: Thresholds
     calibration: RunCalibration = RunCalibration()
     identity: IdentitySection
+    config_hash: NonEmptyStr
 
     port_value: ClassVar[bool] = False
 
@@ -157,24 +159,28 @@ class RunConfigFile(Formatted):
             pydantic.ValidationError: a format of another name or major, a section that is not a mapping, or an
                 invalid bound or calibration value.
         """
-        source = override if isinstance(override, Path) else _PACKAGED_RUN
+        if override is None:
+            return _packaged_config()
+        source = override if isinstance(override, Path) else str(BASE_PROFILE["run"])
         loaded = load_profile("run", source, overrides=None if isinstance(override, Path) else override)
         merged: dict[str, Any] = thawed(loaded.document)
-        _known("run config key", merged, cls.model_fields)
+        _known("run config key", merged, set(cls.model_fields) - {"config_hash"})
         _known("threshold", merged.get("thresholds"), _packaged_thresholds())
         for name, bound in (merged["thresholds"] if isinstance(merged.get("thresholds"), Mapping) else {}).items():
             _known(f"key of threshold {name!r}", bound, Threshold.model_fields)
         _known("calibration key", merged.get("calibration"), RunCalibration.model_fields)
         _known("identity key", merged.get("identity"), IdentitySection.model_fields)
-        return cls.model_validate(merged)
+        return cls.model_validate({**merged, "config_hash": loaded.digest()})
 
 
-_PACKAGED_RUN = "default:1"
+@functools.cache
+def _packaged_config() -> RunConfigFile:
+    return RunConfigFile.load({})
 
 
 @functools.cache
 def _packaged_thresholds() -> tuple[str, ...]:
-    return tuple(thawed(load_profile("run", _PACKAGED_RUN).document)["thresholds"])
+    return tuple(thawed(load_profile("run", str(BASE_PROFILE["run"])).document)["thresholds"])
 
 
 def _known(what: str, given: object, known: Iterable[str]) -> None:

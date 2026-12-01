@@ -441,7 +441,7 @@ def test_a_partial_file_passed_as_a_profile_says_to_use_an_override(tmp_path: Pa
     """One clear error, not a list of missing fields, and `load(name, file)` is the layering that works."""
     partial = tmp_path / "partial.yaml"
     partial.write_text("format: execution-profile@7.0\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
-    with pytest.raises(IncompleteProfile, match=r"must be complete.*override"):
+    with pytest.raises(IncompleteProfile, match=r"lacks name.*extends: laptop:1.*override"):
         ExecutionProfile.load(partial)
     assert ExecutionProfile.load("laptop", partial).retry.attempts == 6
 
