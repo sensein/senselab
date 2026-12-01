@@ -382,6 +382,14 @@ samples: A signal sample. Resampled series did not differ across repeat and batc
 
 value: Any other number a kernel type holds: a metric or annotation value, an uncertainty or a clock drift. Nothing was measured for these; the bound is agreement to six significant digits.
 
+## packages/senselab-core/src/senselab_core/runtime/data/identity_policies.yaml
+
+### policies
+
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. `absent@1` has no `close` field and is exact in both. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+
+`ignore` is the identity projection of P-14, a recording's identity being its samples and not its place. `identity` is a digest of the recording's own bytes, so under `close` it would make equal samples differ by their rounding; `anchor.*` is where the recording sits on a clock, which is the clock's name and start and no part of the samples. The text type lists `identity` for the same reason, the content that identity is derived from staying in the form. A type with an `identity` leaf that does not list it fails `tests/lint/identity_ignore_test.py`.
+
 ## benchmarks/data/equivalence.yaml
 
 ### backends

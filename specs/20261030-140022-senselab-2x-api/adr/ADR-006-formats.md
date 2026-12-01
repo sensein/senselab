@@ -793,3 +793,54 @@ This amendment replaces the 2026-11-04 amendment "the graph document".
   changes with the tag.
 - **`TaskSpec` gains `like`**: an output port mapped to the input port whose concrete type it takes. Every `TaskSpec`
   digest changes, but no key or stored record reads one. A task port may be `bool`.
+
+## Amendment 2026-12-01: identity policies (Phase 4 Task 4b-1)
+
+An identity policy is a name for a set of registered per-type hashers, and nothing more. Matching stays pydra's exact
+checksum comparison over the digests the hashers give; a policy holds no comparison, no threshold, no candidate set
+and no sketch, and a result is never served across policies.
+
+- **Data format `identity-policy@1.0`**: `{format, name, types}`; `types` maps a kernel type `<name>@<major>` to a
+  hasher `{canonical, precision, ignore}`. `canonical` is `exact` (every leaf as it is) or `quantised` (a numeric leaf
+  whose index-free path matches a key of `precision` becomes its bucket index under that key's grid `{step,
+  relative}`). A `quantised` hasher has a non-empty `precision` and an `exact` one has none. A type without an entry is
+  hashed exact with nothing ignored. `ignore` lists field patterns left out of the form.
+  - A field path is dotted below the type's own `format` leaf, a list index written `[n]` and matched as `[*]`; `*`
+    matches any characters. Where several `precision` patterns match, the one with the most literal characters wins,
+    then the first in sorted order, so the order a policy lists them in carries no meaning.
+- **The bucket rule.** A grid is a tolerance as a precision: `step` is `np.allclose`'s `atol`, `relative` its `rtol`.
+  With `r = max(relative, 2**-40)`, `seam = step / r` and `S = floor(1 / r) + 1`, the bucket of a float `x` is
+  `floor(x / step)` while `|x| <= seam` and `sign(x) * (S + floor(log(|x| * r / step) / log(1 + r)))` above. `S` is
+  the first index above the linear range, so linear and logarithmic indices never meet.
+  - `r` has the floor `2**-40` because a float64 logarithm cannot resolve a relative bucket narrower than that; it is
+    also what keeps every index below `2**53` in magnitude, so no index overflows and each is exact in float64. A grid
+    with `relative` 0 is therefore linear to `2**40` steps and logarithmic above.
+  - NaN is the bucket `-2**63`, `+inf` is `2**63 - 1` and `-inf` is `-2**63 + 1`, none of them an index. `-0.0` is
+    `0.0`. `step` is at least the smallest normal float.
+  - An integer leaf (an int64 `*_ns`) under a grid with `relative` 0 and a whole-number `step` has the bucket
+    `(x + step // 2) // step`, computed without overflow, so a bucket is centred on each multiple of `step` and an edge
+    never sits on a frame multiple. Any other integer is bucketed as a float.
+  - The canonical form holds bucket indices, not rounded floats, so outputs that differ by far less than the precision
+    hash equal. Two values in one linear bucket differ by less than `step`, so a hit is never farther apart than the
+    tolerance; two values within the tolerance that straddle an edge miss, which costs a recompute and nothing else.
+- **Content identity.** `content_identity(value, hasher)` is `"content:" + value_digest("identity-form", {"hasher":
+  <the hasher>, "form": <the canonical form>})`. The form is the value's wire form with `ignore`d leaves removed and
+  bucketed leaves replaced; the hasher is in the digest so an exact and a quantised identity of one input differ.
+  Without a hasher it is the rule `bind_input` has always applied. A text, and a recording read from a file, keep their
+  own identity (the digest of their bytes) under every hasher. No new tag: `value@2`.
+- **Identity projection (P-14).** A recording's identity is its samples, not its place. `identity-policies@1.0` lists,
+  for every policy, `ignore: [identity, anchor.*]` for `audio@3` and `recording@3` and `ignore: [identity]` for
+  `text@1`. `identity` is a digest of the type's own bytes, so under a tolerance it would make equal samples differ;
+  `anchor.*` is the clock the recording sits on. A lint requires every kernel type with an `identity` leaf to list it.
+- **Data format `identity-policies@1.0`**, `runtime/data/identity_policies.yaml`: `{format, policies}`, a policy's name
+  to its types, each `{canonical, ignore}` with `canonical` `exact` (the default) or `close`. A `close` type takes its
+  precision from that type's `close` fields in `comparison@1.0`, each field's run-config threshold read as `atol` to
+  `step` and `rtol` to `relative`, so a policy states no tolerance the comparison does not. A `close` type with no
+  `close` field is refused.
+- **Packaged policies**: `bytes` and `close`; their names are disjoint from `ReusePolicy`'s, and registering a name in
+  use, or a different policy under a registered name, is refused. The default is `bytes`.
+- **Policy slice.** `IdentityPolicy.slice(types)` is `identity_digest("identity-slice@1", {type: hasher})` over the
+  given types in sorted order: no policy name, so two policies with the same hashers share it, and the same value for
+  every policy that hashes the given types exact with the same `ignore`. Task 4b-2 puts it in the key.
+- **Identity tags** `identity-slice@1` (above) and `identity-policy@1` (`identity_digest` of a policy's `model_dump`,
+  name included) are registered.
