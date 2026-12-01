@@ -1,6 +1,7 @@
 """A worker that times out or is closed is stopped in order, each grace read on the test clock."""
 
 import contextlib
+import errno
 import logging
 import os
 import signal
@@ -289,17 +290,28 @@ def test_idle_crash_keeps_the_leader_unreaped_until_close(array_parent: Path, ti
     assert client.returncode == -signal.SIGKILL
 
 
-class _GroupNeverGone(Supervisor):
-    """A supervisor whose groups always read as live; each probe records whether `leader_reaped()` held."""
+class _ScriptedSupervisor(Supervisor):
+    """A supervisor whose `group_live` answers `probe()` (its own probe when None) and which records `released`."""
 
-    def __init__(self, reaped: Callable[[], bool]) -> None:
+    def __init__(self, probe: Callable[[], bool] | None = None) -> None:
         super().__init__(subreaper=False)
-        self.leader_reaped = reaped
-        self.probes: list[bool] = []
+        self.probe = probe
+        self.released_groups: list[int] = []
 
     def group_live(self, pgid: int) -> bool:
-        self.probes.append(self.leader_reaped())
-        return True
+        return super().group_live(pgid) if self.probe is None else self.probe()
+
+    def released(self, pgid: int) -> None:
+        self.released_groups.append(pgid)
+        super().released(pgid)
+
+
+SHORT = ShutdownGraces(stop=STOP_STEP_S, term=STOP_STEP_S, kill=STOP_STEP_S)
+"""Graces whose stop window is all SIGTERM's, so a close signals the group at once."""
+
+
+def _sigkills(sent: list[tuple[float, int, int]]) -> int:
+    return sum(sig == signal.SIGKILL for _, _, sig in sent)
 
 
 @pytest.mark.logic
@@ -313,21 +325,93 @@ def test_a_sigkilled_leader_is_reaped_though_its_group_outlives_the_kill_grace(
     clock = lease_clock()
     sent = _record_killpg(monkeypatch, clock)
     clients: list[WorkerClient] = []
-    killed: list[bool] = []
+    probes: list[tuple[bool, bool]] = []
 
-    def reaped() -> bool:
-        killed.append(any(sig == signal.SIGKILL for _, _, sig in sent))
-        return clients[0].returncode is not None
+    def probe() -> bool:
+        probes.append((_sigkills(sent) > 0, clients[0].returncode is not None))
+        return True
 
-    sup = _GroupNeverGone(reaped)
-    graces = ShutdownGraces(stop=STOP_STEP_S, term=STOP_STEP_S, kill=STOP_STEP_S)
+    sup = _ScriptedSupervisor(probe)
     clients.append(
-        WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=graces, supervisor=sup, clock=clock)
+        WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=SHORT, supervisor=sup, clock=clock)
     )
     clients[0].close()
-    after_kill = [was_reaped for was_reaped, kill in zip(sup.probes, killed, strict=True) if kill]
+    after_kill = [reaped for killed, reaped in probes if killed]
     errors = [r.args for r in caplog.records if r.name == worker_client.__name__ and r.levelno == logging.ERROR]
     assert after_kill and all(after_kill) and errors == [(clients[0].hello["pid"],)]
+
+
+@pytest.mark.logic
+def test_a_probe_failing_after_sigkill_sends_no_second_sigkill(
+    array_parent: Path, monkeypatch: pytest.MonkeyPatch, lease_clock: Callable[..., ManualClock]
+) -> None:
+    """A group probe that raises once SIGKILL was sent does not signal the group of the leader already reaped."""
+    clock = lease_clock()
+    sent = _record_killpg(monkeypatch, clock)
+    clients: list[WorkerClient] = []
+    reaped_at_raise: list[bool] = []
+
+    def probe() -> bool:
+        if _sigkills(sent):
+            reaped_at_raise.append(clients[0].returncode is not None)
+            raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+        return True
+
+    sup = _ScriptedSupervisor(probe)
+    clients.append(
+        WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=SHORT, supervisor=sup, clock=clock)
+    )
+    clients[0].close()
+    assert reaped_at_raise == [True] and _sigkills(sent) == 1
+
+
+REAP_CAP_S = 0.2
+"""A SIGKILL reap cap short enough for the test that waits it out in real time."""
+
+
+@pytest.mark.contract
+def test_a_leader_that_outlives_sigkill_is_left_to_the_supervisor(  # noqa: PLR0913 - the fixtures of a stopped worker
+    array_parent: Path,
+    backends_importable: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
+) -> None:
+    """A leader that has not exited `sigkill_reap_cap_s` after SIGKILL is logged once and stays the supervisor's.
+
+    The worker is stopped and every signal but the liveness probe is withheld, so SIGKILL never ends it; `close()`
+    still returns, and the supervisor's exit kills and reaps the leader.
+    """
+    clock = lease_clock(spends="park")
+    real_killpg = os.killpg
+
+    def withheld(pgid: int, sig: int) -> None:
+        if sig == 0:
+            real_killpg(pgid, sig)
+
+    settings = ExecutionProfile.packaged().worker.model_copy(update={"sigkill_reap_cap_s": REAP_CAP_S})
+    with _ScriptedSupervisor() as sup:
+        client = WorkerClient(
+            PYTHON,
+            "backends.slow_reader_backend_fixture",
+            init={},
+            array_parent=array_parent,
+            graces=SHORT,
+            settings=settings,
+            supervisor=sup,
+            clock=clock,
+        )
+        pid = client.hello["pid"]
+        client.run([{"id": "a", "inputs": {}}], {"mode": "stop_reading"})
+        _wait_stopped(pid, clock.hang_s)
+        monkeypatch.setattr(os, "killpg", withheld)
+        call = Called(client.close, hang_s=clock.hang_s)
+        clock.drive(call.thread, STOP_STEP_S)
+        call.result()
+        monkeypatch.setattr(os, "killpg", real_killpg)
+        assert client.returncode is None and pid not in sup.released_groups
+    unkilled = [r.args for r in caplog.records if r.msg == worker_client.UNKILLED_LEADER]
+    assert unkilled == [(pid,)] and client.returncode == -signal.SIGKILL
 
 
 @pytest.mark.contract

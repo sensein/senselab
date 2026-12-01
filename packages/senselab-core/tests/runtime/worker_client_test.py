@@ -819,17 +819,17 @@ def test_unexpected_signal_errors_are_logged(monkeypatch: pytest.MonkeyPatch, ca
 
     with caplog.at_level(logging.WARNING):
         fail(errno.ESRCH)
-        assert worker_client._signal_group(4242, signal.SIGTERM, leader_exited=False)
+        assert worker_client._signal_group(4242, signal.SIGTERM, leader_exited=lambda: False)
         assert caplog.text == ""
         fail(errno.EINVAL)
-        assert not worker_client._signal_group(4242, signal.SIGTERM, leader_exited=True)
+        assert not worker_client._signal_group(4242, signal.SIGTERM, leader_exited=lambda: True)
         assert "SIGTERM" in caplog.text and "4242" in caplog.text
         caplog.clear()
         fail(errno.EPERM)
-        assert not worker_client._signal_group(4242, signal.SIGKILL, leader_exited=False)
+        assert not worker_client._signal_group(4242, signal.SIGKILL, leader_exited=lambda: False)
         assert "SIGKILL" in caplog.text
         caplog.clear()
-        sent = worker_client._signal_group(4242, signal.SIGKILL, leader_exited=True)
+        sent = worker_client._signal_group(4242, signal.SIGKILL, leader_exited=lambda: True)
         assert (caplog.text == "") is (sys.platform == "darwin") is sent
 
 
