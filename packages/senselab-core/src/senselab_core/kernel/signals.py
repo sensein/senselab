@@ -317,6 +317,7 @@ class Recording(Frozen):
     """
 
     IDENTITY_TYPE: ClassVar[str] = "recording"
+    identity_ignore: ClassVar[tuple[str, ...]] = ("identity", "anchor.*")
 
     groups: Groups
     anchor: TimeAnchor
@@ -352,7 +353,7 @@ class Recording(Frozen):
         Raises:
             ValueError: if `groups` is not a layout this type holds.
         """
-        fields = {name: _group_content(g) for name, g in groups.items()}
+        fields = {name: group_content(g) for name, g in groups.items()}
         return "content:" + value_digest(cls.IDENTITY_TYPE, {"groups": fields})
 
 
@@ -362,7 +363,8 @@ def _source_root(group: RegularGroup) -> str:
     return group.source_stamp.content
 
 
-def _group_content(group: RegularGroup | IrregularGroup) -> object:
+def group_content(group: RegularGroup | IrregularGroup) -> object:
+    """Return what a group's identity covers: its fields, a file-backed one standing as its file's content root."""
     if isinstance(group, RegularGroup) and group.source_stamp is not None:
         held = group.model_dump(exclude={"source", "source_stamp", "decoded"})
         return {**held, "data": None, "content": _source_root(group)}
@@ -532,6 +534,7 @@ class PlainText(Formatted):
     """
 
     IDENTITY_TYPE: ClassVar[str] = "text"
+    identity_ignore: ClassVar[tuple[str, ...]] = ("identity",)
 
     format: FormatTag = "text@1.0"
     content: str

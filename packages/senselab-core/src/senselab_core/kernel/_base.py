@@ -365,6 +365,9 @@ class Frozen(BaseModel):
     digest_excluded: ClassVar[frozenset[str]] = frozenset()
     """The fields left out of the digest, and so out of equality: provenance a value carries and is not made of."""
 
+    identity_ignore: ClassVar[tuple[str, ...]] = ()
+    """Field patterns left out of the content identity under every identity policy: what a value is not made of."""
+
     clock_fields: ClassVar[tuple[str, ...] | None] = None
     """The fields a re-bind to another clock shifts; a type with a `clock_id` must declare them (`()` for none)."""
 

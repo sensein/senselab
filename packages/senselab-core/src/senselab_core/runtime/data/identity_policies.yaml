@@ -1,44 +1,32 @@
 format: identity-policies@1.0
-# Per policy and kernel type (`<name>@<major>`): `canonical` is `exact` (the default) or `close`, whose precision is the
-# type's close fields in comparison.yaml at the run config's thresholds; `ignore` lists the wire-form fields left out of
-# the identity. A type a policy does not list is hashed exact with nothing ignored.
+# Per policy and kernel type (`<name>@<major>`): `canonical` is `exact` (the default) or `quantised`, whose precision is
+# the type's close fields in comparison.yaml at the run config's thresholds. A type a policy does not list is hashed
+# exact. What a type is not made of (a recording's `identity` and `anchor.*`) is left out under every policy and is
+# declared by the type, not here.
 policies:
-  bytes:
-    audio@3:
-      ignore: &recording
-      - identity
-      - anchor.*
-    recording@3:
-      ignore: *recording
-    text@1:
-      ignore: &text
-      - identity
+  bytes: {}
   close:
     annotation@1:
-      canonical: close
+      canonical: quantised
     audio@3:
-      canonical: close
-      ignore: *recording
+      canonical: quantised
     embedding@1:
-      canonical: close
+      canonical: quantised
     events@1:
-      canonical: close
+      canonical: quantised
     intervals@1:
-      canonical: close
+      canonical: quantised
     metric@2:
-      canonical: close
+      canonical: quantised
     recording@3:
-      canonical: close
-      ignore: *recording
+      canonical: quantised
     regular-group@3:
-      canonical: close
+      canonical: quantised
     text-spans@1:
-      canonical: close
-    text@1:
-      ignore: *text
+      canonical: quantised
     timemap@1:
-      canonical: close
+      canonical: quantised
     transcript@2:
-      canonical: close
+      canonical: quantised
     trials@1:
-      canonical: close
+      canonical: quantised

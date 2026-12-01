@@ -14,11 +14,11 @@ def register_identity_samples(register: Register) -> None:
         lambda: [Grid(step=1e-6, relative=0.0), Grid(step=1e-9, relative=1e-6)],
         invalid_updates=[{"step": 0.0}, {"relative": -1.0}, {"step": float("inf")}],
     )
-    quantised = TypeHasher(canonical="quantised", precision={"a.*": Grid(step=0.5, relative=0.0)}, ignore=("id",))
+    quantised = TypeHasher(canonical="quantised", precision={"a.*": Grid(step=0.5, relative=0.0)})
     register(
         TypeHasher,
         lambda: [TypeHasher(), quantised],
-        invalid_updates=[{"canonical": "fuzzy"}, {"ignore": 5}],
+        invalid_updates=[{"canonical": "fuzzy"}, {"precision": 5}],
     )
     register(
         IdentityPolicy,

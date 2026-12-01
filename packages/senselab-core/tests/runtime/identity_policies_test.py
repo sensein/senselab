@@ -5,12 +5,13 @@ from pathlib import Path
 
 import numpy
 import pytest
-from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, ReusePolicy, TypeHasher, content_identity
-from senselab_core.kernel.signals import Audio, Recording
+from senselab_core.kernel.content import content_identity
+from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, ReusePolicy, TypeHasher
+from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime import identity_policies
 from senselab_core.runtime.call import bind_input
-from senselab_core.runtime.compare import COMPARISONS, RunConfigFile
+from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, Threshold, Thresholds
 from senselab_core.runtime.config import ConfigError, load_yaml
 from senselab_core.runtime.identity_policies import (
     IdentityPolicyError,
@@ -49,8 +50,8 @@ def user_policies() -> Iterator[list[str]]:
 
 
 def _register(names: list[str], policy: IdentityPolicy) -> None:
-    register_identity_policy(policy)
     names.append(policy.name)
+    register_identity_policy(policy)
 
 
 def test_bind_input_identity_is_the_kernel_rule() -> None:
@@ -68,9 +69,8 @@ def test_packaged_policy_names_are_not_reuse_policies() -> None:
 
 def test_bytes_hashes_every_type_exact() -> None:
     """`bytes` quantises no type."""
-    assert all(
-        h.canonical == "exact" and not h.precision for h in packaged_policies(THRESHOLDS)["bytes"].types.values()
-    )
+    bytes_policy = packaged_policies(THRESHOLDS)["bytes"]
+    assert all(bytes_policy.hasher(tag) == EXACT for tag in COMPARISONS)
 
 
 def test_close_takes_each_precision_from_the_comparison_of_its_type() -> None:
@@ -106,31 +106,48 @@ def test_close_audio_identity_ignores_bytes_identity_field() -> None:
     """Audio within the sample tolerance shares an identity under `close` though its bytes differ; not under `bytes`."""
     policies = packaged_policies(THRESHOLDS)
     samples = _centres()
-    nudged = samples + THRESHOLDS.by_name["samples"].atol / 1000
-    a, b = _audio(samples), _audio(nudged)
+    a, b = _audio(samples), _audio(samples + THRESHOLDS.by_name["samples"].atol / 1000)
     assert a.identity != b.identity
-    assert content_identity(a, policies["close"].hasher("audio@3")) == content_identity(
-        b, policies["close"].hasher("audio@3")
-    )
-    assert content_identity(a, policies["bytes"].hasher("audio@3")) != content_identity(
-        b, policies["bytes"].hasher("audio@3")
-    )
+    close, exact = policies["close"].hasher("audio@3"), policies["bytes"].hasher("audio@3")
+    assert content_identity(a, close) == content_identity(b, close)
+    assert content_identity(a, exact) != content_identity(b, exact)
 
 
-def test_a_recording_is_its_samples_not_its_place() -> None:
-    """Equal samples on two clocks have one identity under every packaged policy."""
+def test_a_recording_is_its_samples_not_its_place_under_every_packaged_policy() -> None:
+    """Equal samples on two clocks have one identity under `bytes` and `close`, as audio and as a generic recording."""
     samples = _centres()
+    channels = (ChannelInfo(name="e", type="ecg", units="mV"),)
+
+    def recording(clock: str) -> Recording:
+        group = RegularGroup(channels=channels, sampling_rate=100.0, data=samples.astype(numpy.float32).reshape(1, -1))
+        return Recording(groups={"e": group}, anchor=TimeAnchor(clock_id=clock, absolute_start_ns=None))
+
     for policy in packaged_policies(THRESHOLDS).values():
-        for tag, kind in (("audio@3", _audio), ("recording@3", _audio)):
-            hasher = policy.hasher(tag)
-            assert content_identity(kind(samples, "clock-a"), hasher) == content_identity(
-                kind(samples, "clock-b"), hasher
-            )
+        audio, generic = policy.hasher("audio@3"), policy.hasher("recording@3")
+        assert content_identity(_audio(samples, "a"), audio) == content_identity(_audio(samples, "b"), audio)
+        assert content_identity(recording("a"), generic) == content_identity(recording("b"), generic)
 
 
 def test_a_type_without_an_entry_is_exact() -> None:
     """`absent@1` has no `close` field, so `close` hashes it as `bytes` does."""
     assert packaged_policies(THRESHOLDS)["close"].hasher("absent@1") == EXACT
+
+
+def test_a_zero_atol_keeps_the_field_exact_and_blocks_no_policy() -> None:
+    """A threshold with `atol` 0 is an exact field, and `bytes` and `close` still build."""
+    zero = Thresholds(by_name={**THRESHOLDS.by_name, "score": Threshold(rtol=1e-6, atol=0.0)})
+    close = identity_policy("close", zero)
+    assert close.hasher("text-spans@1") == EXACT
+    assert close.hasher("annotation@1").grid("span.start_ns") is not None
+    assert identity_policy("bytes", zero).hasher("audio@3") == EXACT
+
+
+def test_a_policy_that_cannot_be_built_blocks_no_other() -> None:
+    """Only the policy asked for is built: a broken `close` leaves `bytes` available."""
+    text = "format: identity-policies@1.0\npolicies:\n  bytes: {}\n  close:\n    text@1: {canonical: quantised}\n"
+    assert parse_policies(text, COMPARISONS, THRESHOLDS, ["bytes"])["bytes"].types == {}
+    with pytest.raises(IdentityPolicyError, match="text@1"):
+        parse_policies(text, COMPARISONS, THRESHOLDS, ["close"])
 
 
 def test_a_user_policy_registers_and_resolves(user_policies: list[str]) -> None:
@@ -142,11 +159,21 @@ def test_a_user_policy_registers_and_resolves(user_policies: list[str]) -> None:
     assert "mine" in identity_policy_names()
 
 
+def test_a_user_policy_cannot_unignore_what_a_type_ignores(user_policies: list[str]) -> None:
+    """A user's hasher for `audio@3` still leaves out the identity leaf and the anchor."""
+    mine = IdentityPolicy(name="mine", types={"audio@3": TypeHasher()})
+    _register(user_policies, mine)
+    hasher = identity_policy("mine").hasher("audio@3")
+    assert content_identity(_audio(_centres(), "a"), hasher) == content_identity(_audio(_centres(), "b"), hasher)
+    with pytest.raises(ValueError, match="ignore"):
+        TypeHasher.model_validate({"ignore": []})
+
+
 @pytest.mark.parametrize("name", ["exact", "equivalent", "tolerant", "bytes", "close"])
 def test_a_policy_cannot_take_a_name_in_use(name: str, user_policies: list[str]) -> None:
     """A reuse-policy name or a packaged policy's name is refused."""
     with pytest.raises(IdentityPolicyError, match=name):
-        _register(user_policies, IdentityPolicy(name=name, types={"x@1": TypeHasher()}))
+        register_identity_policy(IdentityPolicy(name=name, types={"x@1": TypeHasher()}))
     assert not user_policies
 
 
@@ -163,10 +190,11 @@ def test_an_unknown_policy_names_the_known_ones() -> None:
         identity_policy("nope")
 
 
-def test_a_registered_policy_can_be_removed_and_a_packaged_one_cannot() -> None:
+def test_a_registered_policy_can_be_removed_and_a_packaged_one_cannot(user_policies: list[str]) -> None:
     """Unregistering frees the name; a packaged policy is not registered, so it is not removable."""
-    register_identity_policy(IdentityPolicy(name="gone", types={}))
+    _register(user_policies, IdentityPolicy(name="gone", types={}))
     unregister_identity_policy("gone")
+    user_policies.clear()
     assert "gone" not in identity_policy_names()
     with pytest.raises(IdentityPolicyError, match="bytes"):
         unregister_identity_policy("bytes")
@@ -180,14 +208,18 @@ def _table(body: str) -> str:
     "text",
     [
         "format: identity-policies@2.0\npolicies: {}\n",
-        _table("  close:\n    text@1: {canonical: close}\n"),
+        _table("  close:\n    text@1: {canonical: quantised}\n"),
         _table("  close:\n    audio@3: {canonical: fuzzy}\n"),
-        _table("  close:\n    audio@3: {ignore: identity}\n"),
+        _table("  close:\n    audio@3: {canonical: close}\n"),
+        _table("  close:\n    audio@3: {ignore: [identity]}\n"),
         _table("  close:\n    audio@3: {extra: 1}\n"),
+        _table("  close:\n    audio@33: {canonical: quantised}\n"),
+        _table("  close: [audio@3]\n"),
+        _table("  bytes:\n    audio@33: {}\n"),
     ],
 )
 def test_a_malformed_table_is_refused(text: str) -> None:
-    """A `close` type needs a `close` field, and every shape is checked."""
+    """A `quantised` type needs a `close` field, a type must be a kernel type, and every shape is checked."""
     with pytest.raises((IdentityPolicyError, ConfigError)):
         parse_policies(text, COMPARISONS, THRESHOLDS)
 
@@ -197,10 +229,3 @@ def test_the_packaged_table_is_the_one_loaded() -> None:
     path = Path(identity_policies.__file__).parent / "data" / "identity_policies.yaml"
     assert parse_policies(path.read_text("utf-8"), COMPARISONS, THRESHOLDS) == packaged_policies(THRESHOLDS)
     assert load_yaml(path, "identity policies")["format"] == "identity-policies@1.0"
-
-
-def test_a_recording_type_is_a_recording() -> None:
-    """The recording and audio types are listed together, as they share an identity rule."""
-    close = packaged_policies(THRESHOLDS)["close"]
-    assert close.hasher("recording@3").ignore == close.hasher("audio@3").ignore
-    assert issubclass(Audio, Recording)

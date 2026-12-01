@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal, get_type_hints
 from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, ValidationInfo, model_validator
 
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, thawed
+from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import (
     REGISTRY,
     BackendSpec,
@@ -36,7 +37,6 @@ from senselab_core.kernel.identity import (
     Params,
     ResolvedModel,
     ReusePolicy,
-    content_identity,
     text_identity_fields,
 )
 from senselab_core.kernel.license import License
