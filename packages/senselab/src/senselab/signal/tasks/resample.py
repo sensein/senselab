@@ -1,11 +1,11 @@
-"""`signal.resample`: rational-ratio resampling of a regularly sampled series by a Kaiser-windowed sinc.
+"""`signal.resample`: rational-ratio resampling of a regularly sampled series by torchaudio's `kaiser_best` kernel.
 
-The backend `numpy-sinc` and its worker (`load`, `handle`) are this module. Filter parameters are in
-`data/resample.yaml`; `design_bounds` returns the pass-band ripple and stop-band attenuation the design
-targets, and `resample_array` is the filter.
+The backend `numpy-sinc` and its worker (`load`, `handle`) are this module. Kernel parameters and the bounds the
+kernel is held to are in `data/resample.yaml` (`KERNEL`); `design_bounds` returns the pass-band ripple and
+stop-band attenuation, `passband_edge` the highest frequency the ripple bound covers, and `resample_array` is the
+filter, in numpy alone.
 """
 
-import math
 from dataclasses import dataclass
 from fractions import Fraction
 from importlib import resources
@@ -21,14 +21,12 @@ from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
 
 WORKER_MODULE = "senselab.signal.tasks.resample"
-_DESIGN: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/resample.yaml"), "resample.yaml")
-_STOPBAND_DB: float = float(_DESIGN["stopband_attenuation_db"])
-_TRANSITION: float = float(_DESIGN["transition_fraction"])
-_RIPPLE_MARGIN: float = float(_DESIGN["ripple_margin"])
-_MAX_BLOCK: int = int(_DESIGN["max_block_elements"])
+KERNEL: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/resample.yaml"), "resample.yaml")
+_WIDTH: int = int(KERNEL["lowpass_filter_width"])
+_ROLLOFF: float = float(KERNEL["rolloff"])
+_BETA: float = float(KERNEL["beta"])
+_MAX_BLOCK: int = int(KERNEL["max_block_elements"])
 _INIT_KEYS = frozenset({"array_dir", "device", "model"})
-_KAISER_HIGH_DB = 50.0
-_KAISER_LOW_DB = 21.0
 
 
 class ResampleParams(TaskParams):
@@ -42,7 +40,7 @@ class ResampleParams(TaskParams):
     )
 
 
-@task(name="signal.resample", version="2", kind="transform", like={"series": "series"})
+@task(name="signal.resample", version="3", kind="transform", like={"series": "series"})
 class Resample:
     """Resample a regularly sampled series to `target_rate`, keeping its channels and gain."""
 
@@ -54,7 +52,7 @@ class Resample:
 @backend(
     task="signal.resample",
     name="numpy-sinc",
-    version="2",
+    version="3",
     stack="dsp",
     worker=WORKER_MODULE,
     load_stub={},
@@ -64,7 +62,7 @@ class Resample:
     requirements=("numpy", "pyyaml"),
 )
 class NumpySinc:
-    """Kaiser-windowed sinc over the reduced ratio `target / rate`, in numpy alone."""
+    """The `kaiser_best` windowed sinc over the reduced ratio `target / rate`, in numpy alone."""
 
 
 @dataclass(frozen=True)
@@ -77,48 +75,30 @@ class Design:
 
 
 def design_bounds() -> tuple[float, float]:
-    """Return `(passband_ripple_db, stopband_db)`, the filter's Kaiser design targets.
+    """Return `(passband_ripple_db, stopband_db)`: the kernel's pass-band deviation and stop-band floor, as measured.
 
-    The pass band is designed to deviate from unit gain by at most `passband_ripple_db` dB; the stop band to lie at
-    least `stopband_db` dB below it.
+    The pass band is held to unit gain within `passband_ripple_db` dB up to `passband_edge`; the stop band, from
+    the lower Nyquist frequency to the image of it, lies at least `stopband_db` dB below it.
     """
-    delta = 10.0 ** (-_STOPBAND_DB / 20.0)
-    return -20.0 * math.log10(1.0 - delta), _STOPBAND_DB
-
-
-def ripple_margin() -> float:
-    """Return the factor by which the realised filter's worst ripple may exceed the Kaiser target `delta`."""
-    return _RIPPLE_MARGIN
+    return float(KERNEL["passband_ripple_db"]), float(KERNEL["stopband_attenuation_db"])
 
 
 def passband_edge(rate: float, target: float) -> float:
-    """Return the highest frequency, in Hz, the design holds within `design_bounds()`."""
-    return (1.0 - _TRANSITION) * 0.5 * min(rate, target)
-
-
-def _kaiser_beta(attenuation_db: float) -> float:
-    if attenuation_db > _KAISER_HIGH_DB:
-        return 0.1102 * (attenuation_db - 8.7)
-    if attenuation_db >= _KAISER_LOW_DB:
-        excess = attenuation_db - _KAISER_LOW_DB
-        return 0.5842 * math.pow(excess, 0.4) + 0.07886 * excess
-    return 0.0
+    """Return the highest frequency, in Hz, the kernel holds within `design_bounds()`."""
+    return float(KERNEL["passband_edge_fraction"]) * 0.5 * min(rate, target)
 
 
 def design(rate: int, up: int, down: int) -> Design:
     """Return the lowpass for resampling `rate` Hz by `up / down`, sampled at `rate * up` Hz.
 
-    The cutoff is the middle of a transition band of `transition_fraction` of the lower Nyquist, ending at that
-    Nyquist; the length is Kaiser's `(A - 7.95) / (14.36 * width)` taps for transition `width` in cycles per sample.
+    The taps are the kernel's `sinc(u)` times its Kaiser window, `u = rolloff * n / max(up, down)` for tap `n` from
+    the centre, over `|u| < lowpass_filter_width`, scaled to a gain of `up` at DC.
     """
-    nyquist = 0.5 * min(rate, rate * up / down)
-    width = _TRANSITION * nyquist / (rate * up)
-    half = math.ceil((_STOPBAND_DB - 7.95) / (14.36 * width) / 2.0)
-    cutoff = (nyquist - 0.5 * _TRANSITION * nyquist) / (rate * up)
-    beta = _kaiser_beta(_STOPBAND_DB)
-    j = numpy.arange(-half, half + 1, dtype=numpy.float64)
-    taps = 2.0 * cutoff * numpy.sinc(2.0 * cutoff * j) * numpy.kaiser(2 * half + 1, beta)
-    return Design(taps * (up / taps.sum()), half, beta)
+    big = max(up, down)
+    half = int(_WIDTH * big / _ROLLOFF)
+    u = _ROLLOFF * numpy.arange(-half, half + 1, dtype=numpy.float64) / big
+    window = numpy.i0(_BETA * numpy.sqrt(numpy.maximum(0.0, 1.0 - (u / _WIDTH) ** 2))) / numpy.i0(_BETA)
+    return Design(_ROLLOFF * min(up, down) / down * numpy.sinc(u) * window, half, _BETA)
 
 
 def resample_array(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:

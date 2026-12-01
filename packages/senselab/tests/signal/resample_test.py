@@ -1,10 +1,12 @@
 """`signal.resample`: duration, pass band, stop band and linearity follow from the filter's design."""
 
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
+import soundfile
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from senselab.signal.tasks import resample as rs
@@ -20,7 +22,6 @@ RATES = [8000, 11025, 16000, 22050, 32000, 44100, 48000]
 ALL_PAIRS = [(a, b) for a in RATES for b in RATES if a != b]
 PAIRS = st.sampled_from(ALL_PAIRS)
 SLOW = settings(max_examples=20, deadline=None)
-DELTA = 10.0 ** (-rs.design_bounds()[1] / 20.0)
 N_IN = 4000
 EPS = float(numpy.finfo(numpy.float64).eps)
 
@@ -65,6 +66,62 @@ def _tone(rate: int, f: float, n: int = N_IN) -> numpy.ndarray:
     return numpy.sin(2 * numpy.pi * f * numpy.arange(n) / rate)[None, :]
 
 
+SPEECH = Path(__file__).resolve().parents[4] / "src" / "tests" / "data_for_testing" / "had_that_curiosity.wav"
+KAISER_BEST = {"lowpass_filter_width": 64, "rolloff": 0.9475937167399596, "beta": 14.769656459379492}
+"""torchaudio's `kaiser_best` resampling kernel, the one 1.x `resample_audios` applies."""
+REFERENCE_ATOL = 1e-9
+"""The float64 direct sum equals `resample_array` to rounding; torchaudio's float32 run is a few float32 steps off."""
+
+
+def _kaiser_best(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
+    """Return `x` `(channels, samples)` resampled by the `kaiser_best` windowed sinc, summed directly in float64."""
+    width, rolloff, beta = (KAISER_BEST[k] for k in ("lowpass_filter_width", "rolloff", "beta"))
+    base = min(rate, target) * rolloff
+    n = x.shape[1]
+    out = numpy.zeros((x.shape[0], -(-n * target // rate)))
+    j = numpy.arange(n)
+    for m in range(out.shape[1]):
+        u = base * (j / rate - m / target)
+        near = numpy.abs(u) < width
+        u = u[near]
+        window = numpy.i0(beta * numpy.sqrt(1 - (u / width) ** 2)) / numpy.i0(beta)
+        out[:, m] = x[:, j[near]] @ (base / rate * numpy.sinc(u) * window)
+    return out
+
+
+def _speech(seconds: float = 0.4) -> numpy.ndarray:
+    samples, rate = soundfile.read(SPEECH, dtype="float64")
+    assert rate == 16000  # noqa: PLR2004 - the fixture's rate
+    return numpy.asarray(samples[None, : int(seconds * rate)])
+
+
+def _kaiser_best_cases() -> list[Any]:
+    tones = [(0.5, 0.5), (0.5, 0.97)]
+    cases = [pytest.param(_speech(), 16000, t, id=f"speech-{t}") for t in (8000, 11025, 22050, 16000 * 3)]
+    for amplitude, fraction in tones:
+        for rate, target in ((16000, 8000), (48000, 44100), (8000, 12000)):
+            f = fraction * min(rate, target) / 2
+            cases.append(
+                pytest.param(amplitude * _tone(rate, f, 3000), rate, target, id=f"tone-{f:.0f}-{rate}-{target}")
+            )
+    return cases
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("x", "rate", "target"), _kaiser_best_cases())
+def test_numpy_sinc_is_the_kaiser_best_kernel(x: numpy.ndarray, rate: int, target: int) -> None:
+    """Speech and tones, in the pass band and in the transition band, equal the `kaiser_best` resampling."""
+    numpy.testing.assert_allclose(
+        rs.resample_array(x, rate, target), _kaiser_best(x, rate, target), rtol=0, atol=REFERENCE_ATOL
+    )
+
+
+@pytest.mark.logic
+def test_the_kernel_data_is_the_kaiser_best_parameters() -> None:
+    """The packaged filter parameters are torchaudio's `kaiser_best` ones."""
+    assert {k: rs.KERNEL[k] for k in KAISER_BEST} == KAISER_BEST
+
+
 @pytest.mark.logic
 @SLOW
 @given(pair=PAIRS, n=st.integers(1, 3000))
@@ -86,7 +143,7 @@ def test_passband_within_design_ripple(pair: tuple[int, int], fraction: float) -
     f = fraction * rs.passband_edge(rate, target)
     y = rs.resample_array(_tone(rate, f), rate, target)[0]
     amplitude = _tone_amplitude(y[_interior(rate, target, y.size)], target, f)
-    assert abs(20 * math.log10(amplitude)) <= -20 * math.log10(1 - rs.ripple_margin() * DELTA)
+    assert abs(20 * math.log10(amplitude)) <= rs.design_bounds()[0]
 
 
 def _residual(rate: int, target: int, f: float) -> float:
@@ -183,14 +240,15 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
 
 @pytest.mark.logic
 @pytest.mark.parametrize("pair", ALL_PAIRS, ids=lambda p: f"{p[0]}-{p[1]}")
-def test_realised_ripple_within_margin(pair: tuple[int, int]) -> None:
-    """The taps' pass-band deviation and stop-band peak are each within `ripple_margin` times the Kaiser target."""
+def test_realised_gain_within_design_bounds(pair: tuple[int, int]) -> None:
+    """The taps hold `design_bounds()` ripple to `passband_edge` and its stop-band level above the edge's mirror."""
     rate, target = pair
     up, down = _ratio(rate, target)
     h = rs.design(rate, up, down).taps / up
     gain = numpy.abs(numpy.fft.rfft(h, 1 << 21))
     freq = numpy.arange(gain.size) / (1 << 21) * rate * up
-    nyquist = min(rate, target) / 2
-    limit = rs.ripple_margin() * DELTA
-    assert numpy.abs(gain[freq <= rs.passband_edge(rate, target)] - 1).max() <= limit
-    assert gain[(freq >= nyquist) & (freq <= rate * up - nyquist)].max() <= limit
+    ripple_db, stopband_db = rs.design_bounds()
+    edge = rs.passband_edge(rate, target)
+    band = gain[freq <= edge]
+    assert max(abs(20 * math.log10(band.max())), abs(20 * math.log10(band.min()))) <= ripple_db
+    assert gain[freq >= min(rate, target) - edge].max() <= 10.0 ** (-stopband_db / 20.0)
