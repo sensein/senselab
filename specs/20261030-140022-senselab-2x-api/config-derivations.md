@@ -392,6 +392,30 @@ pyannote.class-0: verify sampling: 2 agreements and 0 disagreements over 2 keys,
 
 transformers.class-0: verify sampling: 6 agreements and 0 disagreements over 6 keys, runs p2cmd-27735057, p2cmd-27735059, thresholds 674c9fc33cbd23871f5e182c9fc244d562a2fbdff4b66d31d201cc5cc72045c7
 
+## benchmarks/data/parity_broadband.yaml
+
+The broadband items the Step 8 parity adds at each source rate other than the held-out audio's own, so the anti-aliasing band of the resampler is exercised (the speech there has no content above 8 kHz).
+
+### unit_prefix
+
+The split unit of an item is the id up to its first `-`; the prefix with the least number that makes the harness's split put it in `heldout` (parity is held-out only).
+
+### seed
+
+Seed of `synth.noise`, so the clip is the same on every run and in both the 1.x and 2.x runs; 0 is `synth`'s own default.
+
+### duration_s
+
+Two seconds: long enough that the filter's start and end transients, about 4 ms at 16 kHz, are a small part of it, short enough for a 44.1 kHz pair to run in seconds.
+
+### chirp_start_hz
+
+50 Hz, the bottom of the speech fundamental range, so the sweep covers the whole band.
+
+### chirp_stop_fraction
+
+0.98 of the source Nyquist frequency: as near it as a linear sweep goes without aliasing in the source, reaching past the stop-band edge of the resampler's lower Nyquist for every target below the source rate.
+
 ## benchmarks/scale/budgets.yaml
 
 ### flat_ratio

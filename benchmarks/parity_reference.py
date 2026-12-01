@@ -17,6 +17,7 @@ Calibration items are refused everywhere.
 
 import argparse
 import importlib.util
+import itertools
 import json
 import math
 import sys
@@ -47,11 +48,13 @@ from senselab_core.runtime.compare import (
     index_free,
     stale_flatten,
 )
+from senselab_core.runtime.config import load_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 HELDOUT = "heldout"
 SINGLE, MANY = "1", "N"
 NS = 1e9
+BROADBAND = ROOT / "benchmarks" / "data" / "parity_broadband.yaml"
 RESAMPLE = "signal.resample"
 RESAMPLE_BACKEND = "numpy-sinc"
 REGULAR_GROUP = "regular-group@3.0"
@@ -569,12 +572,40 @@ def derive_sources(
     return derived
 
 
+def broadband_items(source_rate: int, directory: Path) -> dict[str, dict[str, str]]:
+    """Return held-out items of seeded noise and a chirp to the Nyquist frequency, written at `source_rate`."""
+    from senselab_core.testing import synth  # noqa: PLC0415 - only a real run needs the audio stack
+
+    design = load_yaml(BROADBAND, "parity_broadband.yaml")
+    unit = next(u for u in (f"{design['unit_prefix']}{k}" for k in itertools.count()) if split_of(u) == HELDOUT)
+    seconds = float(design["duration_s"])
+    clips = {
+        "noise": synth.noise(duration_s=seconds, sampling_rate=source_rate, seed=int(design["seed"])),
+        "chirp": synth.chirp(
+            float(design["chirp_start_hz"]),
+            float(design["chirp_stop_fraction"]) * source_rate / 2,
+            duration_s=seconds,
+            sampling_rate=source_rate,
+        ),
+    }
+    directory.mkdir(parents=True, exist_ok=True)
+    return {
+        f"{unit}-{kind}-{source_rate}": {
+            "audio": str(synth.write_wav(audio, directory / f"{unit}-{kind}-{source_rate}.wav"))
+        }
+        for kind, audio in clips.items()
+    }
+
+
 def _resample_items_cli(args: argparse.Namespace) -> None:
     document = resample_items(json.loads(args.items.read_text("utf-8")), args.target_rate)
     if args.source_rate is not None:
         if args.audio_dir is None:
             raise ParityError("--source-rate needs --audio-dir")
-        document["items"] = derive_sources(document["items"], args.source_rate, args.audio_dir)
+        derived = derive_sources(document["items"], args.source_rate, args.audio_dir)
+        if derived != document["items"]:
+            derived |= broadband_items(args.source_rate, args.audio_dir)
+        document["items"] = derived
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(document, indent=1, sort_keys=True), "utf-8")
 

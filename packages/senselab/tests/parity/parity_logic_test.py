@@ -551,3 +551,21 @@ def test_sources_are_derived_at_the_source_rate_and_left_alone_at_their_own(tmp_
     info = soundfile.info(made["a"]["audio"])
     assert (info.samplerate, info.frames, info.channels) == (44100, 4410, 1)
     assert made["a"]["audio"].startswith(str(tmp_path / "derived"))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("rate", [11025, 22050, 44100])
+def test_broadband_items_fill_the_band_to_the_nyquist_frequency_and_are_held_out(tmp_path: Path, rate: int) -> None:
+    """A seeded noise clip and a chirp are written at `rate`, held-out by id, and carry energy up to 0.98 Nyquist."""
+    items = par.broadband_items(rate, tmp_path / "a")
+    assert sorted(items) and all(par.split_of(i.split("-", 1)[0]) == "heldout" for i in items)
+    assert {i.split("-")[1] for i in items} == {"noise", "chirp"}
+    for spec in items.values():
+        samples, got = soundfile.read(spec["audio"])
+        assert got == rate and samples.ndim == 1
+        power = numpy.abs(numpy.fft.rfft(samples)) ** 2
+        freq = numpy.fft.rfftfreq(samples.size, 1 / rate)
+        assert power[freq > 0.9 * rate / 2].sum() > 1e-3 * power.sum()
+    again = par.broadband_items(rate, tmp_path / "b")
+    for i, spec in items.items():
+        assert Path(spec["audio"]).read_bytes() == Path(again[i]["audio"]).read_bytes()

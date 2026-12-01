@@ -162,6 +162,47 @@ def _resampled_run(tmp_path: Path) -> tuple[Path, list[str]]:
 
 
 @pytest.mark.logic
+def test_cli_resample_items_adds_broadband_items_only_where_the_source_rate_is_not_the_audios_own(
+    tmp_path: Path,
+) -> None:
+    """At a source rate other than the audio's, the items are the derived audio plus noise and a chirp at that rate."""
+    audio = tmp_path / "a.wav"
+    soundfile.write(audio, numpy.sin(numpy.arange(1600) / 7.0), SOURCE_RATE, subtype="FLOAT")
+    (tmp_path / "e.json").write_text(json.dumps({"benchmark": "echo", "items": {"u": {"audio": str(audio)}}}), "utf-8")
+    base: list[str | Path] = [
+        "resample-items",
+        tmp_path / "e.json",
+        "--target-rate",
+        "8000",
+    ]
+    own, other = tmp_path / "own.json", tmp_path / "other.json"
+    _cli(
+        "benchmarks/parity_reference.py",
+        *base,
+        "--source-rate",
+        str(SOURCE_RATE),
+        "--audio-dir",
+        tmp_path / "d1",
+        "--out",
+        own,
+    )
+    _cli(
+        "benchmarks/parity_reference.py",
+        *base,
+        "--source-rate",
+        "44100",
+        "--audio-dir",
+        tmp_path / "d2",
+        "--out",
+        other,
+    )
+    assert list(json.loads(own.read_text("utf-8"))["items"]) == ["u"]
+    items = json.loads(other.read_text("utf-8"))["items"]
+    assert sorted(i.split("-", 1)[1] for i in items if i != "u") == ["chirp-44100", "noise-44100"] and "u" in items
+    assert all(soundfile.info(v["audio"]).samplerate == 44100 for v in items.values())  # noqa: PLR2004
+
+
+@pytest.mark.logic
 def test_cli_resample_run_answers_each_item_at_the_target_rate(tmp_path: Path) -> None:
     """`resample-run` runs the real `numpy-sinc` worker over the files: each item is a regular group at the new rate."""
     outputs, ids = _resampled_run(tmp_path)

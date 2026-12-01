@@ -4,7 +4,7 @@
 # held-out items of librispeech-speaker-trials, each against a live 1.x run in its own checkout and `uv sync`ed env
 # (SYNC_ARGS_1X, default `--locked --all-extras`): embeddings at REF_1X_SHA, resample at RESAMPLE_1X_SHA (both 40-hex,
 # pushed; the same checkout is used when they are equal). Items of a source rate other than their own are derived
-# from the held-out audio. Each is compared by `parity_reference.py compare` under RUN_CONFIG (a run config YAML over
+# from the held-out audio and joined by the noise and chirp items of benchmarks/data/parity_broadband.yaml. Each is compared by `parity_reference.py compare` under RUN_CONFIG (a run config YAML over
 # the packaged one), with one verdict.
 # Optional: REF_1X_SRC (clone source of the 1.x checkouts; default CHECKOUT_SRC, else GitHub), DATA_CACHE (default
 # $WORK_ROOT/data-cache).
