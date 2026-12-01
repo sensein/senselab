@@ -14,6 +14,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import RegularGroup, audio_channels
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
 
 LOCK_RECORDS = packaged_lock_records("senselab")
@@ -67,6 +68,7 @@ def _tone(rate: int, f: float, n: int = N_IN) -> numpy.ndarray:
 
 
 SPEECH = Path(__file__).resolve().parents[4] / "src" / "tests" / "data_for_testing" / "had_that_curiosity.wav"
+MEMBERS = Path(__file__).resolve().parents[1] / "consolidation" / "members.yaml"
 KAISER_BEST = {"lowpass_filter_width": 64, "rolloff": 0.9475937167399596, "beta": 14.769656459379492}
 """torchaudio's `kaiser_best` resampling kernel, the one 1.x `resample_audios` applies."""
 REFERENCE_ATOL = 1e-12
@@ -113,6 +115,19 @@ def test_numpy_sinc_is_the_kaiser_best_kernel(x: numpy.ndarray, rate: int, targe
     """Speech and tones, in the pass band and in the transition band, equal the `kaiser_best` resampling."""
     numpy.testing.assert_allclose(
         rs.resample_array(x, rate, target), _kaiser_best(x, rate, target), rtol=0, atol=REFERENCE_ATOL
+    )
+
+
+@pytest.mark.logic
+def test_member_resample_audios_parity() -> None:
+    """C-20's `resample_audios` member, ported at its inventoried configuration, resamples as its reference kernel."""
+    inventory = load_inventory(MEMBERS)
+    (member,) = [m for g in inventory.groups for m in g.members if m.name == "resample_audios"]
+    assert (member.task, member.backend, member.status) == ("signal.resample", None, "ported")
+    assert member.former_defaults == {"lowcut": "None", "order": "4"}
+    x = _speech()
+    numpy.testing.assert_allclose(
+        rs.resample_array(x, 16000, 8000), _kaiser_best(x, 16000, 8000), rtol=0, atol=REFERENCE_ATOL
     )
 
 
