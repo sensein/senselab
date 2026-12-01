@@ -1095,13 +1095,11 @@ def _register_run_config_samples() -> None:
             RunConfigFile(
                 thresholds=Thresholds(by_name={"a": bounds[0]}),
                 identity=IdentitySection(policy="bytes"),
-                config_hash="sha256:" + "ab" * 32,
             ),
             RunConfigFile(
                 thresholds={"a": bounds[1]},
                 calibration=RunCalibration(trust="own"),
                 identity=own,
-                config_hash="sha256:" + "cd" * 32,
             ),
         ],
         invalid_updates=[
@@ -1109,7 +1107,6 @@ def _register_run_config_samples() -> None:
             {"thresholds": "a"},
             {"format": "run-config@3.0"},
             {"identity": {"policy": ""}},
-            {"config_hash": ""},
         ],
     )
     register_samples(

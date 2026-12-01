@@ -32,6 +32,7 @@ from senselab_core.kernel.formats import (
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution_settings import (
+    CACHE_ROOT_VARIABLE,
     CalibrationSettings,
     FaultBudgets,
     JobLease,
@@ -45,12 +46,12 @@ from senselab_core.runtime.execution_settings import (
     Timeouts,
     VllmSettings,
     WorkerSettings,
+    check_roots,
     is_service_class,
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.layers import expand_document, load_profile, packaged_refs
-from senselab_core.runtime.measures import CACHE_ROOT_VARIABLE
 from senselab_core.runtime.network import Network
 from senselab_core.runtime.retry import RetryPolicy
 
@@ -231,8 +232,7 @@ class ExecutionProfile(Formatted):
         wrong = sorted(name for name, c in self.resource_classes.items() if not c.matches(name))
         if wrong:
             raise ValueError(f"resource classes {wrong} are not named for their device and GPU type")
-        if relative := {k: r for k, r in self.env_roots.items() if r.strip()[:1] not in {"/", "~"}}:
-            raise ValueError(f"env_roots {relative} are not absolute paths after expansion")
+        check_roots("env_roots", self.env_roots.values())
         return self
 
     def check_qos_cap(self, placed: Mapping[str, str]) -> None:

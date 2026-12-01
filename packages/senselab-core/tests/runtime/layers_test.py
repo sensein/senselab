@@ -8,7 +8,7 @@ import pytest
 from senselab_core.kernel._base import thawed
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.call import RunConfig
-from senselab_core.runtime.compare import RunConfigFile, UnknownThreshold
+from senselab_core.runtime.compare import IdentitySection, RunConfigFile, UnknownThreshold
 from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.identity_policies import IdentityPolicyError, config_policy
 from senselab_core.runtime.layers import (
@@ -252,9 +252,9 @@ def test_a_hook_answer_adds_to_the_excluded_nodes_and_never_lifts_one() -> None:
 @pytest.mark.logic
 def test_env_roots_that_are_not_absolute_after_expansion_are_refused() -> None:
     """A root left as `$VAR/envs` would be a directory under the job's working directory; the profile is refused."""
-    with pytest.raises(ValueError, match="env_roots.*not absolute"):
+    with pytest.raises(ValueError, match="env_roots.*not an absolute path"):
         ExecutionProfile.load("laptop", {"env_roots": {"isolated": "$HOME/envs"}})
-    with pytest.raises(ValueError, match="env_roots.*not absolute"):
+    with pytest.raises(ValueError, match="env_roots.*not an absolute path"):
         ExecutionProfile.load("laptop", {"env_roots": {"isolated": "envs"}})
     assert ExecutionProfile.load("laptop", {"env_roots": {"isolated": "~/envs"}}).env_root("isolated").name == "envs"
 
@@ -267,21 +267,58 @@ def test_a_6x_profile_is_told_a_bare_dollar_no_longer_expands() -> None:
 
 
 @pytest.mark.logic
-def test_the_run_config_carries_one_hash_of_its_merged_document() -> None:
-    """The hash is the merged document's digest: a run reads it, and an override of any section changes it."""
+def test_the_run_config_hash_is_the_identity_of_the_validated_config() -> None:
+    """Configs that validate to the same model share a hash however written; one value that differs changes it."""
     packaged = RunConfigFile.load()
-    assert packaged.config_hash == load_profile("run", "default:1").digest() == RunConfig().config_hash
-    overrides: tuple[dict[str, Any], ...] = (
+    assert packaged.config_hash == packaged.canonical_digest() == RunConfig().config_hash
+    same: tuple[dict[str, Any], ...] = (
+        {"calibration": {}},
+        {"calibration": {"trust": None}},
+        {"identity": {"policies": {}}},
+        {"identity": {"policy": "bytes"}},
+    )
+    for override in same:
+        assert RunConfigFile.load(override).config_hash == packaged.config_hash
+    differs: tuple[dict[str, Any], ...] = (
         {"calibration": {"trust": "own"}},
         {"identity": {"policy": "close"}},
-        {"calibration": {}},
+        {"thresholds": {"embedding": {"atol": 3}}},
     )
-    for override in overrides:
-        changed = RunConfigFile.load(override)
-        assert changed.config_hash == load_profile("run", "default:1", overrides=override).digest()
-        assert changed.config_hash != packaged.config_hash
+    hashes = {RunConfigFile.load(override).config_hash for override in differs}
+    assert len(hashes | {packaged.config_hash}) == len(differs) + 1
     with pytest.raises(UnknownThreshold, match="config_hash"):
         RunConfigFile.load({"config_hash": "x"})
+
+
+@pytest.mark.logic
+def test_the_run_config_hash_follows_the_model_however_it_is_built() -> None:
+    """Direct construction and `model_copy` cannot go stale: the hash is computed from the held values."""
+    packaged = RunConfigFile.load()
+    rebuilt = RunConfigFile(
+        thresholds=packaged.thresholds, calibration=packaged.calibration, identity=packaged.identity
+    )
+    assert rebuilt.config_hash == packaged.config_hash
+    copied = packaged.model_copy(update={"identity": IdentitySection(policy="close")})
+    assert copied.config_hash != packaged.config_hash
+    assert copied.config_hash == RunConfigFile.load({"identity": {"policy": "close"}}).config_hash
+
+
+@pytest.mark.logic
+def test_a_root_must_be_absolute_a_home_path_or_the_cache_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A bare `$VAR` root, which no longer expands, is refused for measures and env roots alike, not dropped."""
+    monkeypatch.setenv("SENSELAB_ROOT_VAR", "/shared")
+    with pytest.raises(ValueError, match="measures_roots.*not an absolute path"):
+        ExecutionProfile.load("laptop", {"calibration": {"measures_roots": ["$SENSELAB_ROOT_VAR/m"]}})
+    with pytest.raises(ValueError, match="env_roots.*not an absolute path"):
+        ExecutionProfile.load("laptop", {"env_roots": {"isolated": "$SENSELAB_ROOT_VAR/envs"}})
+    with pytest.raises(ValueError, match="env_roots.*not an absolute path"):
+        ExecutionProfile.load("laptop", {"env_roots": {"isolated": "${cache_root}/envs"}})
+    roots = ["${cache_root}/m", "~/m", "${SENSELAB_ROOT_VAR}/m"]
+    assert ExecutionProfile.load("laptop", {"calibration": {"measures_roots": roots}}).calibration.measures_roots == (
+        "${cache_root}/m",
+        "~/m",
+        "/shared/m",
+    )
 
 
 @pytest.mark.logic

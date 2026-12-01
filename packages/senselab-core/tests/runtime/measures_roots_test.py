@@ -575,10 +575,14 @@ def test_an_unset_group_root_variable_is_no_root_and_blank_or_repeated_roots_are
 
 
 @pytest.mark.contract
-def test_a_relative_root_is_no_root(tmp_path: Path) -> None:
-    """A relative root is left out and `~` is the home directory; variables were expanded when the profile loaded."""
+def test_resolve_roots_expands_home_and_the_cache_token(tmp_path: Path) -> None:
+    """`~` is the home directory and the cache-root token is the cache; blank and repeated roots are left out."""
     own = str(tmp_path / "own")
-    assert resolve_roots(["rel", "./x", own, "~/m"], tmp_path) == (Path(own), Path.home() / "m")
+    assert resolve_roots([own, "  ", own, "~/m", "${cache_root}/c"], tmp_path / "cache") == (
+        Path(own),
+        Path.home() / "m",
+        tmp_path / "cache" / "c",
+    )
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])

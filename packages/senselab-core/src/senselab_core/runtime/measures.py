@@ -55,7 +55,13 @@ from senselab_core.runtime.calibration import (
     UnfitRecord,
 )
 from senselab_core.runtime.clock import Clock, SystemClock
-from senselab_core.runtime.execution_settings import CalibrationSettings, JobLease, ResourceClass, Trust
+from senselab_core.runtime.execution_settings import (
+    CACHE_ROOT_TOKEN,
+    CalibrationSettings,
+    JobLease,
+    ResourceClass,
+    Trust,
+)
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.locks import Lease
 from senselab_core.runtime.storage import (
@@ -248,9 +254,6 @@ class MeasureSource:
 MEASURES_DIR = MEASURES_LAYOUT_TAG
 UNIT_FILE = "unit.json"
 PROBE_LEASE = "probe"
-CACHE_ROOT_VARIABLE = "cache_root"
-"""The variable of a profile's `measures_roots` that stands for the cache root; `profiles` leaves it unexpanded."""
-CACHE_ROOT_TOKEN = f"${{{CACHE_ROOT_VARIABLE}}}"
 """Stands in a profile's `measures_roots` for the cache root (`revision.cache_root()`), so the default lives once."""
 RECORD_FORMATS: Mapping[str, str] = FrozenMapping(
     {
@@ -389,15 +392,12 @@ def class_digest(seen: HardwareClass) -> str:
 def resolve_roots(raw: Sequence[str], cache: Path) -> tuple[Path, ...]:
     """Return the roots `raw` names, in order: `cache` for the cache-root token, `~` expanded.
 
-    A root that is not absolute, a blank one and a repeat are left out, logged and never raised.
+    A blank root and a repeat are left out.
     """
     roots: list[Path] = []
     for entry in raw:
         path = Path(os.path.expanduser(entry.replace(CACHE_ROOT_TOKEN, str(cache))))
         if not entry.strip() or path in roots:
-            continue
-        if not path.is_absolute():
-            logger.info("measures root %r is not a root: %s is not absolute", entry, path)
             continue
         roots.append(path)
     return tuple(roots)

@@ -4,6 +4,7 @@ Classes, substrate, pool, calibration, leases, faults and timeouts. Each is a `F
 `ExecutionProfile` checks that each resource class's name matches its device.
 """
 
+from collections.abc import Iterable
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
@@ -13,6 +14,25 @@ from senselab_core.kernel._base import Frozen, NonEmptyStr
 PositiveInt = Annotated[int, Field(ge=1)]
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
+CACHE_ROOT_VARIABLE = "cache_root"
+"""The variable of a profile's `measures_roots` that stands for the cache root; profile loading leaves it unexpanded."""
+CACHE_ROOT_TOKEN = f"${{{CACHE_ROOT_VARIABLE}}}"
+
+
+def check_roots(key: str, roots: Iterable[str], *, cache_token: bool = False) -> None:
+    """Raise `ValueError` naming `key` for a root that is blank or does not start with `/` or `~`.
+
+    A root starting with the cache-root token passes when `cache_token`; any other `$` is a variable that was not
+    expanded.
+    """
+    for root in roots:
+        text = root.strip()
+        if not text:
+            raise ValueError(f"{key} holds a blank root {root!r}")
+        if text[0] not in "/~" and not (cache_token and text.startswith(CACHE_ROOT_TOKEN)):
+            raise ValueError(f"{key} holds {root!r}, which is not an absolute path")
 
 
 SERVICE_CLASS = "svc"
@@ -185,10 +205,7 @@ class CalibrationSettings(Frozen):
 
     @model_validator(mode="after")
     def _check_roots(self) -> "CalibrationSettings":
-        if blank := [r for r in self.measures_roots if not r.strip()]:
-            raise ValueError(f"measures_roots holds a blank root {blank[0]!r}")
-        if relative := [r for r in self.measures_roots if r.strip() and r.strip()[0] not in "/~$"]:
-            raise ValueError(f"measures_roots holds {relative[0]!r}, which is not an absolute path")
+        check_roots("measures_roots", self.measures_roots, cache_token=True)
         if repeated := sorted({r for r in self.measures_roots if self.measures_roots.count(r) > 1}):
             raise ValueError(f"measures_roots holds {repeated[0]!r} twice")
         return self

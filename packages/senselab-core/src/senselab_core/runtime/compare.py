@@ -125,15 +125,14 @@ class RunConfigFile(Formatted):
     """A run config: the comparison `thresholds`, the `calibration` overrides and the `identity` section.
 
     `load` is the one reader: a user's run config, through its `extends:` chain, over the packaged
-    `runtime/data/run/default@1.yaml`. `config_hash` is `LoadedProfile.digest()` of the merged document: the one
-    identity of the run config, which a run stamps and keys read.
+    `runtime/data/run/default@1.yaml`. `config_hash` is the identity of the validated config, so configs that
+    validate to the same values share it however they were written.
     """
 
     format: FormatTag = RUN_CONFIG_FORMAT
     thresholds: Thresholds
     calibration: RunCalibration = RunCalibration()
     identity: IdentitySection
-    config_hash: NonEmptyStr
 
     port_value: ClassVar[bool] = False
 
@@ -164,13 +163,18 @@ class RunConfigFile(Formatted):
         source = override if isinstance(override, Path) else str(BASE_PROFILE["run"])
         loaded = load_profile("run", source, overrides=None if isinstance(override, Path) else override)
         merged: dict[str, Any] = thawed(loaded.document)
-        _known("run config key", merged, set(cls.model_fields) - {"config_hash"})
+        _known("run config key", merged, cls.model_fields)
         _known("threshold", merged.get("thresholds"), _packaged_thresholds())
         for name, bound in (merged["thresholds"] if isinstance(merged.get("thresholds"), Mapping) else {}).items():
             _known(f"key of threshold {name!r}", bound, Threshold.model_fields)
         _known("calibration key", merged.get("calibration"), RunCalibration.model_fields)
         _known("identity key", merged.get("identity"), IdentitySection.model_fields)
-        return cls.model_validate({**merged, "config_hash": loaded.digest()})
+        return cls.model_validate(merged)
+
+    @property
+    def config_hash(self) -> str:
+        """The digest of this config's values, which a run stamps and keys read."""
+        return self.canonical_digest()
 
 
 @functools.cache
