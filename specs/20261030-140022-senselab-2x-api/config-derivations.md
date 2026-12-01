@@ -459,7 +459,7 @@ Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and opt
 
 ## packages/senselab/src/senselab/signal/data/resample.yaml
 
-`signal.resample`@3 reproduces 1.x `resample_audios` as 1.x PR #650 (`87401965`) computes it: torchaudio's `kaiser_best` resampling in float64, output float32. The owner ruled the kernel on 2026-12-01 after the Task 1b Step 8 parity run (job 31045362) found the @2 Kaiser design (A = 80 dB, 10 % transition) 3e-3 away on speech, far beyond the `samples` bound of 1e-6, and ruled float64 after the review found the float32 run of `c4bb902b` 3e-6 to 1e-5 away from the kernel at 44.1, 22.05 and 11.025 kHz (float32 kernel evaluation, a difference between CPU vendors that #650 measured). The kernel's three parameters are torchaudio's constants as 1.x passes them (`RESAMPLE_KAISER_PARAMS`). The output differs from @2, so the task and backend are version 3 and a result keyed under 2 is not reused; the output dtype is float32 whatever the input's.
+`signal.resample`@3 reproduces 1.x `resample_audios` as 1.x PR #660 (`87401965`) computes it: torchaudio's `kaiser_best` resampling in float64, output float32. The owner ruled the kernel on 2026-12-01 after the Task 1b Step 8 parity run (job 31045362) found the @2 Kaiser design (A = 80 dB, 10 % transition) 3e-3 away on speech, far beyond the `samples` bound of 1e-6, and ruled float64 after the review found the float32 run of `c4bb902b` 3e-6 to 1e-5 away from the kernel at 44.1, 22.05 and 11.025 kHz (float32 kernel evaluation, a difference between CPU vendors that #660 measured). The kernel's three parameters are torchaudio's constants as 1.x passes them (`RESAMPLE_KAISER_PARAMS`). The output differs from @2, so the task and backend are version 3 and a result keyed under 2 is not reused; the output dtype is float32 whatever the input's.
 
 ### lowpass_filter_width
 
@@ -484,6 +484,10 @@ The worst deviation from unit gain over those pairs up to `passband_edge_fractio
 ### stopband_attenuation_db
 
 The least attenuation, over the same pairs, of the taps above 2 - `passband_edge_fraction` of the lower Nyquist frequency, where a component aliases into the pass band: 149.34 dB, rounded down to 149. The bound does not hold below that frequency: the transition band straddles the Nyquist frequency, and the gain at the FFT bin nearest it is at worst 61.8 dB below the pass band over the same pairs, so a component at Nyquist is not claimed to be rejected.
+
+### filter_cache_entries
+
+The filters one process keeps designed, one per ratio, the least recently used going first. 42 is the number of ordered pairs of the seven standard rates 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz, so a worker resampling between any of them designs each filter once. One filter is `2 * int(64 * max(up, down) / 0.9476) + 1` float64 taps: at most 1.32 MiB over those pairs (32000 to 11025 Hz), 56 MiB for all 42; a ratio of two coprime rates near 48 kHz is about 50 MiB, and the bound is a count, not bytes, so a run that feeds many such ratios holds at most 42 of them.
 
 ### max_block_elements
 

@@ -34,7 +34,7 @@ def _ratio(rate: int, target: int) -> tuple[int, int]:
 def _interior(rate: int, target: int, n_out: int) -> slice:
     """The output samples whose filter support lies wholly inside the signal."""
     up, _ = _ratio(rate, target)
-    edge = math.ceil(rs.design(rate, *_ratio(rate, target)).delay / (rate * up) * target) + 2
+    edge = math.ceil(rs.design(*_ratio(rate, target)).delay / (rate * up) * target) + 2
     return slice(edge, n_out - edge)
 
 
@@ -48,7 +48,7 @@ def _tone_amplitude(y: numpy.ndarray, target: int, f: float) -> float:
 def _image_gains(rate: int, target: int, f: float) -> tuple[float, float, float]:
     """The filter's gain at a unit tone `f`, the summed gain at its other images, and the float64 rounding."""
     up, down = _ratio(rate, target)
-    h = rs.design(rate, up, down).taps / up
+    h = rs.design(up, down).taps / up
     j = numpy.arange(h.size) - (h.size - 1) // 2
     k = numpy.arange(up + 1)
     images = numpy.concatenate([k * rate + f, k[1:] * rate - f])
@@ -70,7 +70,7 @@ SPEECH = Path(__file__).resolve().parents[4] / "src" / "tests" / "data_for_testi
 KAISER_BEST = {"lowpass_filter_width": 64, "rolloff": 0.9475937167399596, "beta": 14.769656459379492}
 """torchaudio's `kaiser_best` resampling kernel, the one 1.x `resample_audios` applies."""
 REFERENCE_ATOL = 1e-12
-"""A float64 sum of at most 405 terms of magnitude 1 rounds within 405 eps, 9e-14; this is that, rounded up."""
+"""271 terms of magnitude 1 (16000 to 8000) round within 6e-14 in float64; the bound adds the taps' rounding."""
 
 
 def _kaiser_best(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
@@ -244,7 +244,7 @@ def test_realised_gain_within_design_bounds(pair: tuple[int, int]) -> None:
     """The taps hold `design_bounds()` ripple to `passband_edge` and its stop-band level above the edge's mirror."""
     rate, target = pair
     up, down = _ratio(rate, target)
-    h = rs.design(rate, up, down).taps / up
+    h = rs.design(up, down).taps / up
     gain = numpy.abs(numpy.fft.rfft(h, 1 << 21))
     freq = numpy.arange(gain.size) / (1 << 21) * rate * up
     ripple_db, stopband_db = rs.design_bounds()
@@ -266,6 +266,14 @@ def test_the_sum_is_float64_and_the_output_float32(dtype: Any) -> None:  # noqa:
         data, rs.resample_array(x.astype(numpy.float64), 16000, 11025).astype(numpy.float32)
     )
     assert data.dtype == numpy.float32
+
+
+@pytest.mark.logic
+def test_the_cached_taps_cannot_be_written_to() -> None:
+    """The filter shared by every resample at a ratio is read-only, so no caller can change it for the next."""
+    taps = rs.design(1, 2).taps
+    with pytest.raises(ValueError, match="read-only"):
+        taps[0] = 0.0
 
 
 @pytest.mark.logic

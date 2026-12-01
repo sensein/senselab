@@ -27,6 +27,7 @@ _WIDTH: int = int(KERNEL["lowpass_filter_width"])
 _ROLLOFF: float = float(KERNEL["rolloff"])
 _BETA: float = float(KERNEL["beta"])
 _MAX_BLOCK: int = int(KERNEL["max_block_elements"])
+_FILTER_CACHE: int = int(KERNEL["filter_cache_entries"])
 _INIT_KEYS = frozenset({"array_dir", "device", "model"})
 
 
@@ -83,7 +84,7 @@ def design_bounds() -> tuple[float, float]:
 
     The pass band is held to unit gain within `passband_ripple_db` dB up to `passband_edge`. The stop band is held
     only above `(2 - passband_edge_fraction)` times the lower Nyquist frequency, where it lies at least `stopband_db`
-    dB below the pass band; at the Nyquist frequency itself the gain is about -61 dB.
+    dB below the pass band; it is not bounded at the Nyquist frequency itself.
     """
     return float(KERNEL["passband_ripple_db"]), float(KERNEL["stopband_attenuation_db"])
 
@@ -93,9 +94,9 @@ def passband_edge(rate: float, target: float) -> float:
     return float(KERNEL["passband_edge_fraction"]) * 0.5 * min(rate, target)
 
 
-@lru_cache(maxsize=32)
-def design(rate: int, up: int, down: int) -> Design:
-    """Return the lowpass for resampling `rate` Hz by `up / down`, sampled at `rate * up` Hz.
+@lru_cache(maxsize=_FILTER_CACHE)
+def design(up: int, down: int) -> Design:
+    """Return the lowpass for resampling by `up / down`, sampled at the input rate times `up`.
 
     The taps are the kernel's `sinc(u)` times its Kaiser window, `u = rolloff * n / max(up, down)` for tap `n` from
     the centre, over `|u| < lowpass_filter_width`, scaled to a gain of `up` at DC.
@@ -120,7 +121,7 @@ def resample_array(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
     n_out = -(-n * up // down)
     if up == down:
         return x.astype(numpy.float64)
-    d = design(rate, up, down)
+    d = design(up, down)
     q = -(-len(d.taps) // up)
     padded = numpy.zeros(q * up)
     padded[: len(d.taps)] = d.taps
