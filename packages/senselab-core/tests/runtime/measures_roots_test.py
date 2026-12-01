@@ -41,8 +41,9 @@ from senselab_core.runtime.measures import (
     resolve_roots,
 )
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.revision import cache_root
+from senselab_core.runtime.revision import CacheRootError, cache_root
 from senselab_core.runtime.storage import StorageDir, StorePolicy
+from senselab_core.runtime.units import measure_roots
 from senselab_core.testing.calibration_samples import UNIT, observation
 from syscall_faults_fixture import fail_at
 
@@ -572,6 +573,33 @@ def test_an_unset_group_root_variable_is_no_root_and_blank_or_repeated_roots_are
     for bad in (["a", "a"], ["/a", "  "], ["relative/root"], ["./x"]):
         with pytest.raises(ValueError, match="measures_roots"):
             ExecutionProfile.load("laptop", {"calibration": {"measures_roots": bad}})
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("value", ["relcache", "./relcache", "~/relcache", " /abs", "/abs "])
+def test_a_relative_or_padded_cache_is_refused_naming_the_variable(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A profile with the cache-root token loads; resolving it under a bad `SENSELAB_CACHE` names the variable."""
+    monkeypatch.setenv("SENSELAB_CACHE", value)
+    profile = ExecutionProfile.load("laptop", {})
+    with pytest.raises(CacheRootError, match="SENSELAB_CACHE"):
+        measure_roots(profile)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("root", ["${cache_root}", "${cache_root}/m", "${cache_root}/m ", "${cache_root}x/m", "/x/m"])
+def test_the_load_check_and_a_real_cache_agree(root: str, tmp_path: Path) -> None:
+    """Every root the load check accepts resolves under an absolute cache, and every root it refuses is refused."""
+    try:
+        ExecutionProfile.load("laptop", {"calibration": {"measures_roots": [root]}})
+        accepted = True
+    except ValueError:
+        accepted = False
+    try:
+        resolve_roots([root], tmp_path)
+        resolved = True
+    except ValueError:
+        resolved = False
+    assert accepted == resolved
 
 
 @pytest.mark.contract

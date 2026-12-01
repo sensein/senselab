@@ -22,7 +22,7 @@ CACHE_ROOT_VARIABLE = "cache_root"
 """The variable of a profile's `measures_roots` that stands for the cache root; profile loading leaves it unexpanded."""
 CACHE_ROOT_TOKEN = f"${{{CACHE_ROOT_VARIABLE}}}"
 """Stands for the cache root at the start of a `measures_roots` entry, as a whole path segment."""
-_PLACEHOLDER_CACHE = Path("/")  # invariant: any absolute path stands for the cache when only the form is checked
+_PLACEHOLDER_CACHE = Path("/")  # invariant: `cache_root()` is absolute and unpadded, so any such path checks the same
 
 
 def resolve_root(root: str, cache: Path | None = None) -> Path:
