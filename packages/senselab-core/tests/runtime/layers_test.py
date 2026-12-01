@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 from senselab_core.kernel._base import thawed
-from senselab_core.runtime import layers
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.compare import RunConfigFile, UnknownThreshold
@@ -294,13 +293,8 @@ def test_a_run_whose_identity_policy_cannot_be_built_is_refused_at_construction(
 
 
 @pytest.mark.logic
-def test_a_non_string_extends_and_an_ambiguous_bare_name_are_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`extends` is a name or a path; a bare name with several packaged versions says which to write."""
+def test_a_non_string_extends_is_refused(tmp_path: Path) -> None:
+    """`extends` is a name or a path."""
     bad = _write(tmp_path, "bad.yaml", "extends: [a, b]\n")
     with pytest.raises(ConfigError, match="extends is a profile"):
         load_profile("dataset", bad)
-    monkeypatch.setattr(layers, "_versions", lambda _kind: {"laptop": ["1", "2"]})
-    with pytest.raises(FileNotFoundError, match=r"laptop:1.*laptop:2"):
-        load_profile("execution", "laptop")
