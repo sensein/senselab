@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -365,8 +365,46 @@ def test_a_probe_failing_after_sigkill_sends_no_second_sigkill(
     assert reaped_at_raise == [True] and _sigkills(sent) == 1
 
 
-REAP_CAP_S = 0.2
-"""A SIGKILL reap cap short enough for the test that waits it out in real time."""
+CAP_S = ExecutionProfile.packaged().worker.sigkill_reap_cap_s
+
+
+@contextlib.contextmanager
+def _unkillable(
+    array_parent: Path, monkeypatch: pytest.MonkeyPatch, clock: ManualClock, reap_clock: ManualClock
+) -> Iterator[tuple[WorkerClient, _ScriptedSupervisor, int]]:
+    """A client, its supervisor and its stopped leader's pid; no signal but the liveness probe reaches the group.
+
+    The supervisor's exit kills and reaps the leader.
+    """
+    real_killpg = os.killpg
+
+    def withheld(pgid: int, sig: int) -> None:
+        if sig == 0:
+            real_killpg(pgid, sig)
+
+    with _ScriptedSupervisor() as sup:
+        client = WorkerClient(
+            PYTHON,
+            "backends.slow_reader_backend_fixture",
+            init={},
+            array_parent=array_parent,
+            graces=SHORT,
+            supervisor=sup,
+            clock=clock,
+            reap_clock=reap_clock,
+        )
+        pid = client.hello["pid"]
+        client.run([{"id": "a", "inputs": {}}], {"mode": "stop_reading"})
+        _wait_stopped(pid, clock.hang_s)
+        monkeypatch.setattr(os, "killpg", withheld)
+        try:
+            yield client, sup, pid
+        finally:
+            monkeypatch.setattr(os, "killpg", real_killpg)
+
+
+def _unkilled(caplog: pytest.LogCaptureFixture) -> list[object]:
+    return [r.args for r in caplog.records if r.msg == worker_client.UNKILLED_LEADER]
 
 
 @pytest.mark.contract
@@ -377,41 +415,56 @@ def test_a_leader_that_outlives_sigkill_is_left_to_the_supervisor(  # noqa: PLR0
     caplog: pytest.LogCaptureFixture,
     lease_clock: Callable[..., ManualClock],
 ) -> None:
-    """A leader that has not exited `sigkill_reap_cap_s` after SIGKILL is logged once and stays the supervisor's.
+    """A leader not seen to exit `sigkill_reap_cap_s` on the reap clock after SIGKILL is logged and left registered.
 
-    The worker is stopped and every signal but the liveness probe is withheld, so SIGKILL never ends it; `close()`
-    still returns, and the supervisor's exit kills and reaps the leader.
+    The cap is spent on the reap clock, never on the grace clock; `close()` returns.
     """
-    clock = lease_clock(spends="park")
-    real_killpg = os.killpg
-
-    def withheld(pgid: int, sig: int) -> None:
-        if sig == 0:
-            real_killpg(pgid, sig)
-
-    settings = ExecutionProfile.packaged().worker.model_copy(update={"sigkill_reap_cap_s": REAP_CAP_S})
-    with _ScriptedSupervisor() as sup:
-        client = WorkerClient(
-            PYTHON,
-            "backends.slow_reader_backend_fixture",
-            init={},
-            array_parent=array_parent,
-            graces=SHORT,
-            settings=settings,
-            supervisor=sup,
-            clock=clock,
-        )
-        pid = client.hello["pid"]
-        client.run([{"id": "a", "inputs": {}}], {"mode": "stop_reading"})
-        _wait_stopped(pid, clock.hang_s)
-        monkeypatch.setattr(os, "killpg", withheld)
+    clock, reap_clock = lease_clock(spends="park"), lease_clock(waits="spend")
+    with _unkillable(array_parent, monkeypatch, clock, reap_clock) as (client, sup, pid):
         call = Called(client.close, hang_s=clock.hang_s)
         clock.drive(call.thread, STOP_STEP_S)
         call.result()
-        monkeypatch.setattr(os, "killpg", real_killpg)
         assert client.returncode is None and pid not in sup.released_groups
-    unkilled = [r.args for r in caplog.records if r.msg == worker_client.UNKILLED_LEADER]
-    assert unkilled == [(pid,)] and client.returncode == -signal.SIGKILL
+        assert reap_clock.now() >= CAP_S > clock.now()
+    assert _unkilled(caplog) == [(pid,)] and client.returncode == -signal.SIGKILL
+
+
+class _InterruptOnUnkilled(logging.Handler):
+    """Raise `KeyboardInterrupt` from the first `UNKILLED_LEADER` record, as a Ctrl-C right after the cap."""
+
+    fired = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.msg == worker_client.UNKILLED_LEADER and not self.fired:
+            self.fired = True
+            raise KeyboardInterrupt
+
+
+@pytest.mark.contract
+def test_an_interrupt_after_the_reap_cap_waits_and_signals_no_more(  # noqa: PLR0913 - the fixtures of a stopped worker
+    array_parent: Path,
+    backends_importable: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
+) -> None:
+    """The cap is the leader's: once spent, the finishing pass and a later `close()` neither wait on nor signal it."""
+    clock, reap_clock = lease_clock(spends="park"), lease_clock(waits="spend")
+    interrupt = _InterruptOnUnkilled()
+    logging.getLogger().addHandler(interrupt)
+    try:
+        with _unkillable(array_parent, monkeypatch, clock, reap_clock) as (client, sup, pid):
+            sent = _record_killpg(monkeypatch, clock)
+            call = Called(client.close, hang_s=clock.hang_s)
+            clock.drive(call.thread, STOP_STEP_S)
+            with pytest.raises(KeyboardInterrupt):
+                call.result()
+            client.close()
+            assert pid not in sup.released_groups and _sigkills(sent) == 1
+            assert CAP_S <= reap_clock.now() < 2 * CAP_S
+    finally:
+        logging.getLogger().removeHandler(interrupt)
+    assert _unkilled(caplog) == [(pid,)] and client.returncode == -signal.SIGKILL
 
 
 @pytest.mark.contract
