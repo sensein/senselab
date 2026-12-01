@@ -400,6 +400,30 @@ pyannote.class-0: verify sampling: 2 agreements and 0 disagreements over 2 keys,
 
 transformers.class-0: verify sampling: 6 agreements and 0 disagreements over 6 keys, runs p2cmd-27735057, p2cmd-27735059, thresholds 674c9fc33cbd23871f5e182c9fc244d562a2fbdff4b66d31d201cc5cc72045c7
 
+## benchmarks/data/parity_broadband.yaml
+
+The broadband items the Step 8 parity adds at each source rate other than the held-out audio's own, so the anti-aliasing band of the resampler is exercised (the speech there has no content above 8 kHz).
+
+### unit_prefix
+
+The split unit of an item is the id up to its first `-`; the prefix with the least number that makes the harness's split put it in `heldout` (parity is held-out only).
+
+### seed
+
+Seed of `synth.noise`, so the clip is the same on every run and in both the 1.x and 2.x runs; 0 is `synth`'s own default.
+
+### duration_s
+
+Two seconds: long enough that the filter's start and end transients, about 4 ms at 16 kHz, are a small part of it, short enough for a 44.1 kHz pair to run in seconds.
+
+### chirp_start_hz
+
+50 Hz, the bottom of the speech fundamental range, so the sweep covers the whole band.
+
+### chirp_stop_fraction
+
+0.98 of the source Nyquist frequency: as near it as a linear sweep goes without aliasing in the source, reaching past the stop-band edge of the resampler's lower Nyquist for every target below the source rate.
+
 ## benchmarks/scale/budgets.yaml
 
 ### flat_ratio
@@ -467,21 +491,35 @@ Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and opt
 
 ## packages/senselab/src/senselab/signal/data/resample.yaml
 
-### kaiser
+`signal.resample`@3 reproduces 1.x `resample_audios` as 1.x PR #660 (`87401965`) computes it: torchaudio's `kaiser_best` resampling in float64, output float32. The owner ruled the kernel on 2026-12-01 after the Task 1b Step 8 parity run (job 31045362) found the @2 Kaiser design (A = 80 dB, 10 % transition) 3e-3 away on speech, far beyond the `samples` bound of 1e-6, and ruled float64 after the review found the float32 run of `c4bb902b` 3e-6 to 1e-5 away from the kernel at 44.1, 22.05 and 11.025 kHz (float32 kernel evaluation, a difference between CPU vendors that #660 measured). The kernel's three parameters are torchaudio's constants as 1.x passes them (`RESAMPLE_KAISER_PARAMS`). The output differs from @2, so the task and backend are version 3 and a result keyed under 2 is not reused; the output dtype is float32 whatever the input's.
 
-Window shape beta and length follow Kaiser's design formulas (Kaiser and Schafer 1980, IEEE Trans. ASSP 28(1)): beta = 0.1102 (A - 8.7) for A > 50, 0.5842 (A - 21)^0.4 + 0.07886 (A - 21) for 21 <= A <= 50, else 0; taps = (A - 7.95) / (14.36 * width) for transition width in cycles per sample.
+### lowpass_filter_width
+
+`lowpass_filter_width` of `kaiser_best`: the kernel is the sinc truncated at 64 zero crossings of the cutoff on each side, and zero beyond.
+
+### rolloff
+
+`rolloff` of `kaiser_best`, 0.9475937167399596: the cutoff as a fraction of the lower of the two Nyquist frequencies. The value is torchaudio's, not fitted here.
+
+### beta
+
+`beta` of `kaiser_best`, 14.769656459379492: the Kaiser window's shape. Kaiser's formula A = 8.7 + beta / 0.1102 puts its stop-band level near 143 dB.
+
+### passband_edge_fraction
+
+The fraction of the lower Nyquist frequency up to which the ripple bound is stated, the widest on a grid whose worst deviation from unit gain is below one 16-bit step at full scale, 20 * log10(1 + 2^-15) = 2.65e-4 dB: a gain error under the step is not representable in a 16-bit output. Measured on the FFT (2^22 points) of the taps of every pair of 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz and of ratios 2, 3, 5 and 8 each way from 8000 and 22050 Hz, the worst deviation is 5.0e-7 dB up to 0.85, 5.7e-7 up to 0.87, 1.19e-5 up to 0.88, 1.6e-3 up to 0.89, 6.8e-3 up to 0.895 and 0.0223 up to 0.90. 0.88 is the widest below the step.
+
+### passband_ripple_db
+
+The worst deviation from unit gain over those pairs up to `passband_edge_fraction`, 1.19e-5 dB, rounded up to 2.0e-05 (a headroom of 68 %).
 
 ### stopband_attenuation_db
 
-The Kaiser design target A: the filter's stop band lies at least this far below its pass band, and its pass-band ripple is at most -20*log10(1 - delta) dB with delta = 10**(-A/20), the Kaiser target for the ripple in both bands; the realised ripple is within ripple_margin times it. 80 dB puts delta at 1e-4, a ripple of 0.00087 dB and an aliasing floor below the 16-bit quantisation floor of 98 dB relative to full scale for content within 18 dB of full scale; it is a design choice, not a fit to any recording.
+The least attenuation, over the same pairs, of the taps above 2 - `passband_edge_fraction` of the lower Nyquist frequency, where a component aliases into the pass band: 149.34 dB, rounded down to 149. The bound does not hold below that frequency: the transition band straddles the Nyquist frequency, and the gain at the FFT bin nearest it is at worst 61.8 dB below the pass band over the same pairs, so a component at Nyquist is not claimed to be rejected.
 
-### transition_fraction
+### filter_cache_entries
 
-The transition band's width as a fraction of the lower of the two Nyquist frequencies. It ends at that Nyquist (the stop-band edge) and starts below it, so a component that aliases lands at or above the pass-band edge and is attenuated by A. 0.1 keeps the pass band flat to 90 % of the lower Nyquist (14.4 kHz of 16 kHz audio resampled to 32 kHz) at about 16 000 taps for 44.1 to 48 kHz.
-
-### ripple_margin
-
-The factor by which the realised filter's worst ripple, in either band, may exceed the Kaiser target delta. Kaiser's length and beta formulas are an approximation and `ceil` rounds the length up; measured on the FFT of the taps of every pair of 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz, the worst pass-band deviation is 1.160 delta (16000 to 48000 Hz) and the worst stop-band peak 1.040 delta. The worst over every up and down ratio up to 8, for five further base rates, is the same 1.160. 1.2 is that maximum rounded up to one decimal, a headroom of 3.5 %.
+The filters one process keeps designed, one per ratio, the least recently used going first. 42 is the number of ordered pairs of the seven standard rates 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz, so a worker resampling between any of them designs each filter once. One filter is `2 * int(64 * max(up, down) / 0.9476) + 1` float64 taps: at most 1.32 MiB over those pairs (32000 to 11025 Hz), 56 MiB for all 42; a ratio of two coprime rates near 48 kHz is about 50 MiB, and the bound is a count, not bytes, so a run that feeds many such ratios holds at most 42 of them.
 
 ### max_block_elements
 

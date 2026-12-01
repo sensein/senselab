@@ -738,7 +738,7 @@ class signal:
     """The `signal.*` tasks."""
 
     class Resample(ConfiguredTask):
-        """The configured, immutable task signal.resample v2 (transform): series -> series."""
+        """The configured, immutable task signal.resample v3 (transform): series -> series."""
 
         name = "signal.resample"
 

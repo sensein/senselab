@@ -1,9 +1,17 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
-# Kaiser design target A, in dB below the pass band.
-stopband_attenuation_db: 80.0
-# Transition width as a fraction of the lower Nyquist frequency.
-transition_fraction: 0.1
+# Half-width of the windowed sinc, in zero crossings of the lower-rate cutoff.
+lowpass_filter_width: 64
+# Cutoff as a fraction of the lower Nyquist frequency.
+rolloff: 0.9475937167399596
+# Kaiser window shape.
+beta: 14.769656459379492
+# Fraction of the lower Nyquist frequency up to which the pass-band ripple bound holds.
+passband_edge_fraction: 0.88
+# Largest deviation from unit gain, in dB, up to the pass-band edge.
+passband_ripple_db: 2.0e-05
+# Least attenuation, in dB, above the mirror of the pass-band edge about the lower Nyquist frequency.
+stopband_attenuation_db: 149.0
+# Most filters one process keeps designed, by ratio, least recently used first out.
+filter_cache_entries: 42
 # Most (channels x outputs x taps) values one gather holds.
 max_block_elements: 4194304
-# Factor by which the realised ripple may exceed the Kaiser target.
-ripple_margin: 1.2

@@ -14,6 +14,7 @@ prints one `PASS <check>` or `FAIL <check>: <why>` line per check and, last, one
     envs         build every shipped env lock under SENSELAB_ENV_ROOT and import its packages
     crossnode    verdict of the lease cross-node probe, from its verdict file
     prov         verdict of the post-hoc provenance read of Step 4's store
+    parity       verdict of Step parity: each label's outputs ran, the reference covers them, and none differs
     combine      one verdict over the `*-verdict.json` files of a directory
     agent-prepared, agent-ran    verdicts of Step 6's two phases
     watch        run a command under the no-progress watchdog (`stall.py`)
@@ -584,6 +585,46 @@ def cmd_tree(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_parity(args: argparse.Namespace) -> int:
+    """Verdict of the parity step: every stage exited 0, and each label ran on this node and agrees with 1.x."""
+    check = Checks()
+    check("every stage exited 0", args.status == 0, f"exit {args.status}")
+    summary: dict[str, Any] = {}
+    for label, comparison_path, outputs_path, reference_path in args.check:
+        outputs, comparison = _read(Path(outputs_path)), _read(Path(comparison_path))
+        reference = _read(Path(reference_path))
+        ran = bool(outputs) and outputs["not_placeable"] is None and bool(outputs["items"])
+        check(
+            f"{label} ran on this node",
+            ran,
+            "no outputs file" if not outputs else str(outputs["not_placeable"] or "no items were run"),
+        )
+        ran_ids = {i["id"] for i in outputs["items"]} if outputs else set()
+        held = {i["id"] for i in reference["items"]} if reference else None
+        check(
+            f"{label} compared every item", held == ran_ids and bool(held), f"reference {held}, run {sorted(ran_ids)}"
+        )
+        found = None if comparison is None else comparison["mismatches"]
+        shown = "no comparison file" if found is None else "; ".join(f"{i}: {m[0]}" for i, m in list(found.items())[:3])
+        against = comparison and comparison["against"]
+        check(
+            f"{label} agrees with 1.x",
+            found == {} and against == "reference",
+            f"{len(found or {})} items differ against {against}: {shown}",
+        )
+        if outputs and comparison:
+            summary[label] = {
+                "task": outputs["task"],
+                "backend": outputs["backend"],
+                "device": outputs["device"],
+                "sha": outputs["sha"],
+                "items": len(outputs["items"]),
+                "thresholds": comparison["thresholds"],
+            }
+            print(f"{label}: {json.dumps(summary[label])}")
+    return check.verdict(args.out, parity=summary)
+
+
 def cmd_combine(args: argparse.Namespace) -> int:
     """One verdict over every `*-verdict.json` of `--dir`: it passes when each of them does and at least one exists."""
     check = Checks()
@@ -654,6 +695,21 @@ def build_parser() -> argparse.ArgumentParser:
         ("--start-json", path),
         ("--resume-json", path),
         ("--quantum-items", status),
+    )
+    add(
+        "parity",
+        cmd_parity,
+        ("--out", path),
+        ("--status", status),
+        (
+            "--check",
+            {
+                "nargs": 4,
+                "action": "append",
+                "required": True,
+                "metavar": ("LABEL", "COMPARISON", "OUTPUTS", "REFERENCE"),
+            },
+        ),
     )
     add("combine", cmd_combine, ("--out", path), ("--dir", path))
     add("crossnode", cmd_crossnode, ("--out", path), ("--dir", path))

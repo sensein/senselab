@@ -4,7 +4,9 @@ Runs under the pinned `alpha` checkout in its own locked env; it imports 1.x sen
 Each 1.x call is given the 2.x task and backend params of the items file, the file `parity_reference.py run` also
 reads them from. Writes one `<item id>.json` per item under `--out`: `{"task", "lines": [ScriptLine
 fields]}` for audio.speech_to_text and audio.diarize, `{"task", "vector": [...]}` for audio.embeddings, each
-item embedded alone. `parity_reference.py convert` reads them.
+item embedded alone, `{"task", "samples", "sampling_rate"}` for signal.resample, one `resample_audios` call
+over the files. Each record also names `senselab_file`, the file 1.x `senselab` was imported from.
+`parity_reference.py convert` reads them.
 
     python parity_reference_1x.py --items items.json --out records/ [--device cpu|cuda]
 """
@@ -17,12 +19,16 @@ from typing import Any
 RATE = 16000
 
 
-def _audios(items: dict[str, dict[str, str]]) -> list[Any]:
+def _loaded(items: dict[str, dict[str, str]]) -> list[Any]:
     from senselab.audio.data_structures import Audio
+
+    return [Audio(filepath=spec["audio"]) for spec in items.values()]
+
+
+def _audios(items: dict[str, dict[str, str]]) -> list[Any]:
     from senselab.audio.tasks.preprocessing import downmix_audios_to_mono, resample_audios
 
-    loaded = [Audio(filepath=spec["audio"]) for spec in items.values()]
-    return resample_audios(downmix_audios_to_mono(loaded), RATE)
+    return resample_audios(downmix_audios_to_mono(_loaded(items)), RATE)
 
 
 def _lines(lines: list[Any]) -> list[dict[str, Any]]:
@@ -35,12 +41,15 @@ PASSED = {
     "audio.speech_to_text": {"max_new_tokens", "chunk_length_s", "batch_size"},
     "audio.diarize": {"num_speakers", "min_speakers", "max_speakers", "exclusive"},
     "audio.embeddings": set(),
+    "signal.resample": set(),
 }
 """The 2.x task and backend params each task's 1.x call takes under the same name."""
-MAPPED = {"audio.speech_to_text": {"language", "timestamps"}}
+MAPPED = {"audio.speech_to_text": {"language", "timestamps"}, "signal.resample": {"target_rate"}}
 """The 2.x params each task's 1.x call takes in another form."""
 FIXED = {"audio.embeddings": {"layers": "output", "pool": "mean"}}
 """The 2.x params each task's 1.x call has at one value only; any other value is a param it is not given."""
+RESAMPLE_FORMER_DEFAULTS = {"lowcut": None, "order": 4}
+"""The `resample_audios` arguments besides the target rate, passed as 1.x defaults them."""
 
 
 def call_params(task: str, params: dict[str, Any], backend_params: dict[str, Any]) -> dict[str, Any]:
@@ -60,6 +69,8 @@ def call_params(task: str, params: dict[str, Any], backend_params: dict[str, Any
     kwargs = {k: v for k, v in given.items() if k in PASSED[task]}
     if task == "audio.speech_to_text":
         kwargs |= {"language": given["language"], "return_timestamps": TIMESTAMPS[given["timestamps"]]}
+    if task == "signal.resample":
+        kwargs |= {"resample_rate": given["target_rate"], **RESAMPLE_FORMER_DEFAULTS}
     return kwargs
 
 
@@ -67,6 +78,14 @@ def produce(
     task: str, kwargs: dict[str, Any], model: dict[str, str], items: dict[str, dict[str, str]], device: str
 ) -> dict[str, dict[str, Any]]:
     """Return one output record per item id, the 1.x call given `kwargs` from `call_params`."""
+    if task == "signal.resample":
+        from senselab.audio.tasks.preprocessing import resample_audios
+
+        resampled = resample_audios(_loaded(items), **kwargs)
+        return {
+            i: {"task": task, "samples": a.waveform.tolist(), "sampling_rate": a.sampling_rate}
+            for i, a in zip(items, resampled, strict=True)
+        }
     from senselab.utils.data_structures import DeviceType, HFModel
 
     where = DeviceType(device)
@@ -117,8 +136,10 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     kwargs = call_params(document["task"], document["params"], document["backend_params"])
     found = produce(document["task"], kwargs, document["model"], document["items"], args.device)
+    import senselab
+
     for item_id, record in found.items():
-        (args.out / f"{item_id}.json").write_text(json.dumps(record), "utf-8")
+        (args.out / f"{item_id}.json").write_text(json.dumps({**record, "senselab_file": senselab.__file__}), "utf-8")
 
 
 if __name__ == "__main__":

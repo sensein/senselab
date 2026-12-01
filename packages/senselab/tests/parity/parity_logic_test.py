@@ -7,7 +7,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
+import soundfile
 from senselab_core.kernel.formats import PARITY_OUTPUTS_FORMAT, PARITY_REFERENCE_FORMAT
 from senselab_core.runtime.compare import RunConfigFile, Threshold, Thresholds, flatten
 
@@ -39,9 +41,13 @@ def _ids(split: str, n: int) -> list[str]:
     return found
 
 
-def _records(directory: Path, task: str, ids: list[str], record: dict[str, Any]) -> None:
+CHECKOUT = Path("/checkout-1x")
+IMPORTED = str(CHECKOUT / "src" / "senselab" / "__init__.py")
+
+
+def _records(directory: Path, task: str, ids: list[str], record: dict[str, Any], imported: str = IMPORTED) -> None:
     for i in ids:
-        (directory / f"{i}.json").write_text(json.dumps({"task": task, **record}), "utf-8")
+        (directory / f"{i}.json").write_text(json.dumps({"task": task, "senselab_file": imported, **record}), "utf-8")
 
 
 THRESHOLDS = RunConfigFile.load({"thresholds": {"embedding": {"rtol": 0.0, "atol": 0.25}}}).thresholds
@@ -63,7 +69,7 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
         {"lines": [{"speaker": "B", "start": 1.0, "end": 2.0}, {"speaker": "A", "start": 0.0, "end": 0.5}]},
     )
     _records(emb, "audio.embeddings", ids, {"vector": [[0.5, 1.5]]})
-    kwargs = {"backend": "b", "alpha_sha": "f" * 40, "job": "9", "unit_of": _OWN}
+    kwargs = {"backend": "b", "alpha_sha": "f" * 40, "job": "9", "unit_of": _OWN, "checkout": CHECKOUT}
     ref = par.convert(asr, task="audio.speech_to_text", **kwargs)
     assert ref.format == PARITY_REFERENCE_FORMAT and ref.alpha_sha == "f" * 40 and ref.flatten == "flatten@2"
     written = tmp_path / "reference.json"
@@ -101,10 +107,20 @@ def test_converter_refuses_unreadable_records(tmp_path: Path) -> None:
     ids = _ids("heldout", 1)
     _records(tmp_path, "audio.diarize", ids, {"lines": []})
     with pytest.raises(par.ParityError, match="another task"):
-        par.convert(tmp_path, task="audio.speech_to_text", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(
+            tmp_path,
+            task="audio.speech_to_text",
+            backend="b",
+            alpha_sha="f" * 40,
+            job="1",
+            unit_of=_OWN,
+            checkout=CHECKOUT,
+        )
     _records(tmp_path, "audio.diarize", ids, {"other": 1})
     with pytest.raises(par.ParityError, match="not one the converter reads"):
-        par.convert(tmp_path, task="audio.diarize", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(
+            tmp_path, task="audio.diarize", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )
 
 
 @pytest.mark.logic
@@ -113,7 +129,9 @@ def test_parity_uses_heldout_only(tmp_path: Path) -> None:
     cal, held = _ids("calibration", 2), _ids("heldout", 2)
     _records(tmp_path, "audio.embeddings", cal[:1], {"vector": [1.0]})
     with pytest.raises(par.ParityError, match="held-out items only"):
-        par.convert(tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(
+            tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )
 
     class Worker:
         def run(self, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG002
@@ -320,6 +338,7 @@ def test_convert_writes_the_reference_where_the_parity_test_reads_it(tmp_path: P
     _records(records, "audio.embeddings", ids, {"vector": [1.0]})
     argv = ["convert", str(records), "--benchmark", "librispeech-speaker-trials", "--task", "audio.embeddings"]
     argv += ["--backend", "speechbrain", "--alpha-sha", "f" * 40, "--job", "1", "--parity-dir", str(tmp_path / "p")]
+    argv += ["--checkout-1x", str(CHECKOUT)]
     par.main(argv)
     assert par.load_reference(par.reference_path(tmp_path / "p", "audio.embeddings", "speechbrain")).items
 
@@ -413,3 +432,234 @@ def test_cross_stack_speaker_embeddings_of_one_heldout_speaker_agree() -> None:
         )
 
     assert par.compare_stacks(stack("a"), stack("b"), THRESHOLDS) == {}
+
+
+def _series(samples: list[list[float]], rate: float) -> dict[str, Any]:
+    return {"series": {"format": "regular-group@3.0", "data": samples, "sampling_rate": rate}}
+
+
+def _resample_decision(reference_samples: list[list[float]], got: dict[str, Any], tmp_path: Path) -> Any:  # noqa: ANN401
+    held = _ids("heldout", 1)
+    records = tmp_path / "rec"
+    records.mkdir()
+    _records(records, "signal.resample", held, {"samples": reference_samples, "sampling_rate": 8000})
+    reference = par.convert(
+        records,
+        task="signal.resample",
+        backend="numpy-sinc",
+        alpha_sha="f" * 40,
+        job="1",
+        unit_of=_OWN,
+        checkout=CHECKOUT,
+    )
+    outputs = par.ParityOutputs(
+        flatten="flatten@2",
+        task="signal.resample",
+        backend="numpy-sinc",
+        stack="dsp",
+        device="cpu",
+        model=None,
+        sha="a" * 40,
+        job="2",
+        items=(par.OutputItem(id=held[0], split="heldout", batches={"1": flatten(got)}),),
+    )
+    return par.decide(outputs, reference, RunConfigFile.load().thresholds)
+
+
+@pytest.mark.logic
+def test_resample_records_become_a_regular_group_the_worker_output_is_compared_to(tmp_path: Path) -> None:
+    """A 1.x resample record is the `series` regular group of the 2.x output, compared under the `samples` bound."""
+    samples = [[0.25, -0.5, 0.75]]
+    assert par.project({"task": "signal.resample", "samples": samples, "sampling_rate": 8000}) == flatten(
+        _series(samples, 8000.0)
+    )
+    assert _resample_decision(samples, _series(samples, 8000.0), tmp_path).agree
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "got",
+    [
+        _series([[0.25, -0.5, 0.75 + 1e-3]], 8000.0),
+        _series([[0.25, -0.5]], 8000.0),
+        _series([[0.25, -0.5, 0.75]], 16000.0),
+    ],
+    ids=["sample-beyond-bound", "shorter", "other-rate"],
+)
+def test_a_resample_that_disagrees_with_the_1x_samples_is_a_mismatch(got: dict[str, Any], tmp_path: Path) -> None:
+    """A different sample, length or rate is a mismatch of the item, so the decision does not agree."""
+    decision = _resample_decision([[0.25, -0.5, 0.75]], got, tmp_path)
+    assert not decision.agree and len(decision.mismatches) == 1
+
+
+@pytest.mark.logic
+def test_resample_items_are_the_embeddings_audio_for_the_resample_task() -> None:
+    """The resample items file keeps the benchmark and audio paths of the embeddings one and names the resample call."""
+    embeddings = {
+        "benchmark": "librispeech-speaker-trials",
+        "backend": "speechbrain",
+        "task": "audio.embeddings",
+        "params": {"layers": "output"},
+        "backend_params": {},
+        "model": {"id": "m", "revision": "0" * 40},
+        "items": {"u1": {"audio": "/d/u1.flac"}},
+    }
+    assert par.resample_items(embeddings, 8000) == {
+        "benchmark": "librispeech-speaker-trials",
+        "backend": "numpy-sinc",
+        "task": "signal.resample",
+        "params": {"target_rate": 8000},
+        "backend_params": {},
+        "model": None,
+        "items": {"u1": {"audio": "/d/u1.flac"}},
+    }
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "imported",
+    [
+        "/elsewhere/senselab/__init__.py",
+        "/checkout-1x-other/src/senselab/__init__.py",
+        "/checkout-1x/../x",
+        "/checkout-1x/.venv/lib/python3.12/site-packages/senselab/__init__.py",
+    ],
+)
+def test_a_record_from_senselab_outside_the_1x_checkout_is_refused(tmp_path: Path, imported: str) -> None:
+    """A record whose `senselab` was imported from outside the 1.x checkout does not become a reference."""
+    _records(tmp_path, "audio.embeddings", _ids("heldout", 1), {"vector": [1.0]}, imported)
+    with pytest.raises(par.ParityError, match="not under the 1.x checkout"):
+        par.convert(
+            tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )
+
+
+@pytest.mark.logic
+def test_a_record_that_names_no_import_origin_is_refused(tmp_path: Path) -> None:
+    """A 1.x record without `senselab_file` cannot be shown to come from the checkout, so it is refused."""
+    (held,) = _ids("heldout", 1)
+    (tmp_path / f"{held}.json").write_text(json.dumps({"task": "audio.embeddings", "vector": [1.0]}), "utf-8")
+    with pytest.raises(par.ParityError, match="not under the 1.x checkout"):
+        par.convert(
+            tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )
+
+
+@pytest.mark.logic
+def test_sources_are_derived_at_the_source_rate_and_left_alone_at_their_own(tmp_path: Path) -> None:
+    """`derive_sources` writes each item's audio at the source rate, keeps a file already at it, and keeps the ids."""
+    native, other = tmp_path / "native.wav", tmp_path / "other.wav"
+    soundfile.write(native, numpy.sin(numpy.arange(1600) / 7.0), 16000, subtype="FLOAT")
+    soundfile.write(other, numpy.sin(numpy.arange(441) / 7.0), 44100, subtype="FLOAT")
+    items = {"a": {"audio": str(native)}, "b": {"audio": str(other)}}
+    made = par.derive_sources(items, 44100, tmp_path / "derived")
+    assert made["b"]["audio"] == str(other) and set(made) == {"a", "b"}
+    info = soundfile.info(made["a"]["audio"])
+    assert (info.samplerate, info.frames, info.channels) == (44100, 4410, 1)
+    assert made["a"]["audio"].startswith(str(tmp_path / "derived"))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("rate", [11025, 22050, 44100])
+def test_broadband_items_fill_the_band_to_the_nyquist_frequency_and_are_held_out(tmp_path: Path, rate: int) -> None:
+    """A seeded noise clip and a chirp are written at `rate`, held-out by id, and carry energy up to 0.98 Nyquist."""
+    items = par.broadband_items(rate, tmp_path / "a")
+    assert sorted(items) and all(par.split_of(i.split("-", 1)[0]) == "heldout" for i in items)
+    assert {i.split("-")[1] for i in items} == {"noise", "chirp"}
+    for spec in items.values():
+        samples, got = soundfile.read(spec["audio"])
+        assert got == rate and samples.ndim == 1
+        power = numpy.abs(numpy.fft.rfft(samples)) ** 2
+        freq = numpy.fft.rfftfreq(samples.size, 1 / rate)
+        assert power[freq > 0.9 * rate / 2].sum() > 1e-3 * power.sum()
+    again = par.broadband_items(rate, tmp_path / "b")
+    for i, spec in items.items():
+        assert Path(spec["audio"]).read_bytes() == Path(again[i]["audio"]).read_bytes()
+
+
+class _Worker:
+    """A worker that answers each item with `outputs(item id)`."""
+
+    def __init__(self, outputs: Any) -> None:  # noqa: ANN401
+        self.outputs = outputs
+
+    def run(self, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG002
+        return [{"id": i["id"], "outputs": self.outputs(i["id"])} for i in items]
+
+
+def _run(outputs: Any, ids: list[str], arrays: Path | None) -> Any:  # noqa: ANN401
+    return par.run(
+        _Worker(outputs),
+        {i: {} for i in ids},
+        {},
+        unit_of=_OWN,
+        task="signal.resample",
+        backend="numpy-sinc",
+        stack="dsp",
+        device="cpu",
+        model=None,
+        sha="a" * 40,
+        job="2",
+        arrays=arrays,
+    )
+
+
+def _series_out(samples: numpy.ndarray) -> dict[str, Any]:
+    return {"series": {"format": "regular-group@3.0", "sampling_rate": 44100.0, "data": samples}}
+
+
+@pytest.mark.logic
+def test_outputs_too_large_to_inline_are_files_the_document_names_by_digest(tmp_path: Path) -> None:
+    """Four million samples, which inline exceed the 64 MiB canonical bound, make a small document and one file."""
+    (held,) = _ids("heldout", 1)
+    samples = (numpy.arange(4_000_000) % 1000).astype(numpy.float32)[None] / 1000
+    outputs = _run(lambda _: _series_out(samples), [held], tmp_path / "arrays")
+    assert len(outputs.model_dump_json()) < 10_000  # noqa: PLR2004 - far under the bound a 4 M-sample list exceeds
+    assert len(list((tmp_path / "arrays").glob("*.npy"))) == 1
+    fields = outputs.items[0].batches["1"]
+    assert fields["series.sampling_rate"] == [44100.0] and fields["series.data"].startswith(par.ARRAY_REF)
+    back = par.internalize(fields, [tmp_path / "arrays"])
+    assert back["series.data"] == samples.astype(float).ravel().tolist()
+
+
+@pytest.mark.logic
+def test_a_stored_array_that_is_not_its_digest_is_refused(tmp_path: Path) -> None:
+    """A file edited after it was written is refused rather than compared."""
+    (held,) = _ids("heldout", 1)
+    outputs = _run(lambda _: _series_out(numpy.arange(8.0)[None]), [held], tmp_path / "arrays")
+    (file,) = (tmp_path / "arrays").glob("*.npy")
+    numpy.save(file, numpy.zeros(8))
+    with pytest.raises(par.ParityError, match="digest"):
+        par.internalize(outputs.items[0].batches["1"], [tmp_path / "arrays"])
+    with pytest.raises(par.ParityError, match="no stored array"):
+        par.internalize(outputs.items[0].batches["1"], [tmp_path / "elsewhere"])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("shift", "agrees"), [(0.0, True), (1e-3, False)])
+def test_a_decision_reads_stored_arrays_of_both_sides(tmp_path: Path, shift: float, agrees: bool) -> None:
+    """Outputs and a reference both held as files are compared by value: equal agree, a shifted one does not."""
+    (held,) = _ids("heldout", 1)
+    samples = numpy.linspace(-0.5, 0.5, 64)
+    outputs = _run(lambda _: _series_out(samples[None]), [held], tmp_path / "out" / "arrays")
+    records = tmp_path / "rec"
+    records.mkdir()
+    _records(records, "signal.resample", [held], {"samples": [(samples + shift).tolist()], "sampling_rate": 44100})
+    reference = par.convert(
+        records,
+        task="signal.resample",
+        backend="numpy-sinc",
+        alpha_sha="f" * 40,
+        job="1",
+        unit_of=_OWN,
+        checkout=CHECKOUT,
+        arrays=tmp_path / "ref" / "arrays",
+    )
+    assert all(v.startswith(par.ARRAY_REF) for k, v in reference.items[0].fields.items() if k.endswith("data"))
+    decision = par.decide(
+        outputs,
+        reference,
+        RunConfigFile.load().thresholds,
+        arrays=[tmp_path / "out" / "arrays", tmp_path / "ref" / "arrays"],
+    )
+    assert decision.agree is agrees

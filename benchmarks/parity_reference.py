@@ -7,6 +7,8 @@ Subcommands, in the order a campaign runs them:
 `run` runs a 2.x backend over the same items, under the backend params of that `items` file, and writes
 `parity-outputs@3.0`; a backend the profile cannot place on this node is recorded as `not_placeable` with no outputs,
 never run;
+`resample-items` and `resample-run` do the same for `signal.resample` over the audio of an `audio.embeddings` items
+file at `--target-rate`, the 1.x reference being `resample_audios`;
 `compare` writes `parity-comparison@1.0`: a run's outputs against the 1.x reference, or alone against one request,
 by each kernel type's comparison (`runtime.compare`) under the thresholds of `--config`, a run config merged over the
 packaged one (`RunConfigFile.load`), whose digest the record carries. `packages/senselab/tests/parity` asserts the same.
@@ -15,6 +17,7 @@ Calibration items are refused everywhere.
 
 import argparse
 import importlib.util
+import itertools
 import json
 import math
 import sys
@@ -45,11 +48,19 @@ from senselab_core.runtime.compare import (
     index_free,
     stale_flatten,
 )
+from senselab_core.runtime.config import load_yaml
+from senselab_worker.digest import npy_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 HELDOUT = "heldout"
 SINGLE, MANY = "1", "N"
 NS = 1e9
+BROADBAND = ROOT / "benchmarks" / "data" / "parity_broadband.yaml"
+RESAMPLE = "signal.resample"
+ARRAYS = "arrays"
+ARRAY_REF = "npy@1:"
+RESAMPLE_BACKEND = "numpy-sinc"
+REGULAR_GROUP = "regular-group@3.0"
 
 
 class ParityError(ValueError):
@@ -243,8 +254,16 @@ def _embedding(vector: Sequence[Any]) -> dict[str, Any]:
     return {"embedding": {"format": _tag(Embedding), "vector": numpy.asarray(vector, dtype=float).ravel().tolist()}}
 
 
+def _series(samples: Sequence[Any], rate: float) -> dict[str, Any]:
+    data = numpy.asarray(samples, dtype=float).tolist()
+    return {"series": {"format": REGULAR_GROUP, "data": data, "sampling_rate": rate}}
+
+
 def project(record: Mapping[str, Any]) -> Fields:
-    """Return the 2.x-keyed output fields of one 1.x output record (`{"task": ..., "lines" | "vector": ...}`)."""
+    """Return the 2.x-keyed output fields of one 1.x output record.
+
+    A record is `{"task": ..., "lines" | "vector" | "samples" with "sampling_rate": ...}`.
+    """
     task = record.get("task")
     if task == "audio.speech_to_text" and "lines" in record:
         shaped = _transcript(record["lines"])
@@ -252,6 +271,8 @@ def project(record: Mapping[str, Any]) -> Fields:
         shaped = _turns(record["lines"])
     elif task == "audio.embeddings" and "vector" in record:
         shaped = _embedding(record["vector"])
+    elif task == RESAMPLE and {"samples", "sampling_rate"} <= record.keys():
+        shaped = _series(record["samples"], float(record["sampling_rate"]))
     else:
         raise ParityError(
             f"a 1.x output record of task {task!r} with keys {sorted(record)} is not one the converter reads"
@@ -267,21 +288,35 @@ def convert(  # noqa: PLR0913 - what one 1.x record directory is converted under
     alpha_sha: str,
     job: str,
     unit_of: Callable[[str], str],
+    checkout: Path,
+    arrays: Path | None = None,
 ) -> ParityReference:
-    """Read the `<id>.json` files `parity_reference_1x.py` wrote under `directory`.
+    """Read the `<id>.json` files `parity_reference_1x.py` wrote under `directory`, made by the 1.x at `checkout`.
 
     Raises:
-        ParityError: a file holds a calibration item or a record of another task.
+        ParityError: a file holds a calibration item or a record of another task, or its `senselab` was imported
+            from outside `checkout`.
     """
     records = {p.stem: json.loads(p.read_text("utf-8")) for p in sorted(directory.glob("*.json"))}
     require_heldout(list(records), unit_of)
+    root = checkout.resolve() / "src"
+    outside = sorted(i for i, r in records.items() if not _within(r.get("senselab_file"), root))
+    if outside:
+        raise ParityError(f"records whose senselab is not under the 1.x checkout's src {checkout}: {outside}")
     wrong = sorted(i for i, r in records.items() if r.get("task") != task)
     if wrong:
         raise ParityError(f"records of another task than {task!r}: {wrong}")
-    items = tuple(ReferenceItem(id=i, split=HELDOUT, fields=project(r)) for i, r in records.items())
+    held = {i: project(r) for i, r in records.items()}
+    if arrays is not None:
+        held = {i: externalize(f, arrays) for i, f in held.items()}
+    items = tuple(ReferenceItem(id=i, split=HELDOUT, fields=f) for i, f in held.items())
     return ParityReference(
         flatten=FLATTEN_VERSION, task=task, backend=backend, alpha_sha=alpha_sha, job=job, items=items
     )
+
+
+def _within(file: object, root: Path) -> bool:
+    return isinstance(file, str) and Path(file).resolve().is_relative_to(root)
 
 
 def load_reference(path: Path) -> ParityReference:
@@ -327,18 +362,67 @@ def require_recorded_heldout(items: Iterable[ReferenceItem | OutputItem]) -> Non
         raise ParityError(f"parity runs on held-out items only; not held out: {other}")
 
 
+def externalize(fields: Fields, directory: Path) -> Fields:
+    """Return `fields` with each leaf of several values written to `directory/<digest>.npy`, named `npy@1:<digest>`."""
+    stored: Fields = {}
+    for path, value in fields.items():
+        if isinstance(value, list) and len(value) > 1:
+            array = numpy.asarray([numpy.nan if x is None else x for x in value], dtype=numpy.float64)
+            digest = npy_digest("npy@1", array)
+            directory.mkdir(parents=True, exist_ok=True)
+            numpy.save(directory / f"{digest}.npy", array)
+            stored[path] = f"{ARRAY_REF}{digest}"
+        else:
+            stored[path] = value
+    return stored
+
+
+def internalize(fields: Fields, directories: Sequence[Path]) -> Fields:
+    """Return `fields` with each `npy@1:<digest>` leaf read from the first of `directories` that holds it.
+
+    Raises:
+        ParityError: a leaf's file is in none of them, or its array is not the one its digest names.
+    """
+    held: Fields = {}
+    for path, value in fields.items():
+        if not (isinstance(value, str) and value.startswith(ARRAY_REF)):
+            held[path] = value
+            continue
+        digest = value.removeprefix(ARRAY_REF)
+        found = next((d / f"{digest}.npy" for d in directories if (d / f"{digest}.npy").is_file()), None)
+        if found is None:
+            raise ParityError(f"{path}: no stored array {digest} under {[str(d) for d in directories]}")
+        array = numpy.load(found, allow_pickle=False)
+        if npy_digest("npy@1", array) != digest:
+            raise ParityError(f"{found} is not the array its digest {digest} names")
+        held[path] = [None if math.isnan(x) else x for x in array.tolist()]
+    return held
+
+
 def compare_items(
-    expected: Mapping[str, Fields], actual: Mapping[str, Fields], thresholds: Thresholds
+    expected: Mapping[str, Fields],
+    actual: Mapping[str, Fields],
+    thresholds: Thresholds,
+    arrays: Sequence[Path] = (),
 ) -> dict[str, list[str]]:
-    """Return per-item differences of the items of `expected`; an item `actual` lacks is a difference."""
+    """Return per-item differences of the items of `expected`; an item `actual` lacks is a difference.
+
+    Leaves held as files (`externalize`) are read from `arrays`, one item at a time.
+    """
     return {
         i: found
         for i in expected
-        if (found := compare(expected[i], actual[i], thresholds) if i in actual else ["item has no output"])
+        if (
+            found := compare(internalize(expected[i], arrays), internalize(actual[i], arrays), thresholds)
+            if i in actual
+            else ["item has no output"]
+        )
     }
 
 
-def compare_stacks(a: ParityOutputs, b: ParityOutputs, thresholds: Thresholds) -> dict[str, list[str]]:
+def compare_stacks(
+    a: ParityOutputs, b: ParityOutputs, thresholds: Thresholds, arrays: Sequence[Path] = ()
+) -> dict[str, list[str]]:
     """Return the differences of the alone-per-item outputs of `a` against `b`.
 
     Raises:
@@ -346,10 +430,12 @@ def compare_stacks(a: ParityOutputs, b: ParityOutputs, thresholds: Thresholds) -
     """
     require_recorded_heldout([*a.items, *b.items])
     alone = [{i.id: i.batches["1"] for i in o.items if "1" in i.batches} for o in (a, b)]
-    return compare_items(alone[0], alone[1], thresholds)
+    return compare_items(alone[0], alone[1], thresholds, arrays)
 
 
-def decide(outputs: ParityOutputs, reference: ParityReference | None, thresholds: Thresholds) -> ParityComparison:
+def decide(
+    outputs: ParityOutputs, reference: ParityReference | None, thresholds: Thresholds, arrays: Sequence[Path] = ()
+) -> ParityComparison:
     """Return the parity decision on `outputs`: alone against `reference`, or with none, one request against alone.
 
     Raises:
@@ -360,10 +446,11 @@ def decide(outputs: ParityOutputs, reference: ParityReference | None, thresholds
     require_recorded_heldout([*outputs.items, *(reference.items if reference else ())])
     alone = {i.id: i.batches["1"] for i in outputs.items if "1" in i.batches}
     if reference is not None:
-        against, found = "reference", compare_items({i.id: i.fields for i in reference.items}, alone, thresholds)
+        held = {i.id: i.fields for i in reference.items}
+        against, found = "reference", compare_items(held, alone, thresholds, arrays)
     else:
         together = {i.id: i.batches["N"] for i in outputs.items if "N" in i.batches}
-        against, found = "batch", compare_items(alone, together, thresholds)
+        against, found = "batch", compare_items(alone, together, thresholds, arrays)
     return ParityComparison(
         task=outputs.task,
         backend=outputs.backend,
@@ -431,8 +518,11 @@ def run(  # noqa: PLR0913 - what one 2.x parity run fixes
     sha: str,
     job: str,
     claims_batch_invariance: bool = False,
+    arrays: Path | None = None,
 ) -> ParityOutputs:
     """Run each held-out item alone and all in one request; an item the worker fails on has no output.
+
+    With `arrays`, each output leaf of more than one value is written there as a file (`externalize`).
 
     Raises:
         ParityError: `items` holds a calibration item.
@@ -443,7 +533,8 @@ def run(  # noqa: PLR0913 - what one 2.x parity run fixes
         for group in groups:
             for result in worker.run([{"id": i, "inputs": items[i]} for i in group], params):
                 if "outputs" in result:
-                    seen[result["id"]][batch] = flatten(result["outputs"])
+                    fields = flatten(result["outputs"])
+                    seen[result["id"]][batch] = fields if arrays is None else externalize(fields, arrays)
     return ParityOutputs(
         flatten=FLATTEN_VERSION,
         task=task,
@@ -504,36 +595,141 @@ def _convert_cli(args: argparse.Namespace) -> None:
         alpha_sha=args.alpha_sha,
         job=args.job,
         unit_of=unit_of_benchmark(args.suite, args.benchmark),
+        checkout=args.checkout_1x,
+        arrays=reference_path(args.parity_dir, args.task, args.backend).parent / ARRAYS,
     )
     out = reference_path(args.parity_dir, args.task, args.backend)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(reference.model_dump_json(indent=1), "utf-8")
 
 
-def _run_cli(args: argparse.Namespace) -> None:
-    from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415 - only a real run needs the runtime
-    from senselab_core.testing.workers import RealWorkers  # noqa: PLC0415
+def resample_items(embeddings: Mapping[str, Any], target_rate: int) -> dict[str, Any]:
+    """Return the `items` document of `signal.resample` at `target_rate` over the audio of an `audio.embeddings` one."""
+    return {
+        "benchmark": embeddings["benchmark"],
+        "backend": RESAMPLE_BACKEND,
+        "task": RESAMPLE,
+        "params": {"target_rate": target_rate},
+        "backend_params": {},
+        "model": None,
+        "items": {i: {"audio": spec["audio"]} for i, spec in embeddings["items"].items()},
+    }
 
+
+def derive_sources(
+    items: Mapping[str, Mapping[str, str]], source_rate: int, directory: Path
+) -> dict[str, dict[str, str]]:
+    """Return `items` with each audio at `source_rate`: a file of another rate becomes a float WAV in `directory`."""
+    import soundfile  # noqa: PLC0415 - only a real run needs the audio stack
+    from senselab.signal.tasks.resample import resample_array  # noqa: PLC0415
+
+    directory.mkdir(parents=True, exist_ok=True)
+    derived = {}
+    for item_id, spec in items.items():
+        samples, rate = soundfile.read(spec["audio"], dtype="float64", always_2d=True)
+        if rate == source_rate:
+            derived[item_id] = {"audio": spec["audio"]}
+            continue
+        path = directory / f"{item_id}.wav"
+        soundfile.write(path, resample_array(samples.T, int(rate), source_rate).T, source_rate, subtype="FLOAT")
+        derived[item_id] = {"audio": str(path)}
+    return derived
+
+
+def broadband_items(source_rate: int, directory: Path) -> dict[str, dict[str, str]]:
+    """Return held-out items of seeded noise and a chirp to the Nyquist frequency, written at `source_rate`."""
+    from senselab_core.testing import synth  # noqa: PLC0415 - only a real run needs the audio stack
+
+    design = load_yaml(BROADBAND, "parity_broadband.yaml")
+    unit = next(u for u in (f"{design['unit_prefix']}{k}" for k in itertools.count()) if split_of(u) == HELDOUT)
+    seconds = float(design["duration_s"])
+    clips = {
+        "noise": synth.noise(duration_s=seconds, sampling_rate=source_rate, seed=int(design["seed"])),
+        "chirp": synth.chirp(
+            float(design["chirp_start_hz"]),
+            float(design["chirp_stop_fraction"]) * source_rate / 2,
+            duration_s=seconds,
+            sampling_rate=source_rate,
+        ),
+    }
+    directory.mkdir(parents=True, exist_ok=True)
+    return {
+        f"{unit}-{kind}-{source_rate}": {
+            "audio": str(synth.write_wav(audio, directory / f"{unit}-{kind}-{source_rate}.wav"))
+        }
+        for kind, audio in clips.items()
+    }
+
+
+def _resample_items_cli(args: argparse.Namespace) -> None:
+    document = resample_items(json.loads(args.items.read_text("utf-8")), args.target_rate)
+    if args.source_rate is not None:
+        if args.audio_dir is None:
+            raise ParityError("--source-rate needs --audio-dir")
+        derived = derive_sources(document["items"], args.source_rate, args.audio_dir)
+        if derived != document["items"]:
+            derived |= broadband_items(args.source_rate, args.audio_dir)
+        document["items"] = derived
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(document, indent=1, sort_keys=True), "utf-8")
+
+
+def _resample_prepared(document: Mapping[str, Any]) -> tuple[Any, dict[str, dict[str, object]], dict[str, Any]]:
+    """Return (backend spec, wired `series` inputs by id, call params) of a `resample-items` document."""
+    spec, backend = resolve(RESAMPLE, document["backend"])
+    wired = {i: {"series": _wired("series", spec.inputs["series"], f["audio"])} for i, f in document["items"].items()}
+    params = {
+        **spec.params.model_validate(document["params"]).model_dump(mode="json"),
+        "backend_params": backend.params.model_validate(document["backend_params"]).model_dump(mode="json"),
+    }
+    return backend, wired, params
+
+
+def _resample_run_cli(args: argparse.Namespace) -> None:
+    document = json.loads(args.items.read_text("utf-8"))
+    if document["task"] != RESAMPLE:
+        raise ParityError(f"the items file is of task {document['task']!r}; this run is of {RESAMPLE!r}")
+    backend, wired, params = _resample_prepared(document)
+    _execute(args, RESAMPLE, backend, wired, params, document["backend_params"], None, document["benchmark"])
+
+
+def _run_cli(args: argparse.Namespace) -> None:
     document = json.loads(args.items.read_text("utf-8"))
     tuning = recorded_backend_params(document, args.benchmark, args.backend)
     bench, backend, wired, params = prepare(
         args.suite, args.benchmark, args.backend, tuning, args.data_cache, args.work, HELDOUT
     )
     require_recorded_items(document, list(wired))
+    _execute(args, bench.task, backend, wired, params, tuning, bench.model, args.benchmark)
+
+
+def _execute(  # noqa: PLR0913 - what one 2.x parity run over prepared items fixes
+    args: argparse.Namespace,
+    task: str,
+    backend: Any,  # noqa: ANN401
+    wired: Mapping[str, Mapping[str, Any]],
+    params: dict[str, Any],
+    tuning: Mapping[str, Any],
+    bench_model: str | None,
+    benchmark: str,
+) -> None:
+    """Run `backend` of `task` over `wired` under `args.execution` and write its `parity-outputs@3.0` to `args.out`."""
+    from senselab_core.runtime.call import packaged  # noqa: PLC0415 - only a real run needs the runtime
+    from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415
+    from senselab_core.testing.workers import RealWorkers  # noqa: PLC0415
+
     profile = ExecutionProfile.load(args.execution)
     workers = RealWorkers(profile)
     stack = backend.stack + "".join(f" {k}={v}" for k, v in sorted(tuning.items()))
-    from senselab_core.runtime.call import packaged  # noqa: PLC0415
-
-    ref = model_of(bench.model, backend, packaged().catalogue)
+    ref = model_of(bench_model, backend, packaged().catalogue)
     model = None if ref is None else str(ref)
-    gap = placement_gap(bench.task, ref, backend, profile)
+    gap = placement_gap(task, ref, backend, profile)
     try:
         if gap is not None:
             outputs = ParityOutputs(
                 flatten=FLATTEN_VERSION,
-                task=bench.task,
-                backend=args.backend,
+                task=task,
+                backend=backend.name,
                 stack=stack,
                 device=workers.device,
                 model=model,
@@ -544,18 +740,19 @@ def _run_cli(args: argparse.Namespace) -> None:
             )
         else:
             outputs = run(
-                workers(bench.task, args.backend),
+                workers(task, backend.name),
                 wired,
                 params,
-                task=bench.task,
-                backend=args.backend,
+                task=task,
+                backend=backend.name,
                 stack=stack,
                 device=workers.device,
                 model=model,
                 sha=args.sha,
                 job=args.job,
                 claims_batch_invariance=args.claim_batch_invariance,
-                unit_of=unit_of_benchmark(args.suite, args.benchmark),
+                unit_of=unit_of_benchmark(args.suite, benchmark),
+                arrays=args.out.parent / ARRAYS,
             )
     finally:
         workers.close()
@@ -565,9 +762,31 @@ def _run_cli(args: argparse.Namespace) -> None:
 
 def _compare_cli(args: argparse.Namespace) -> None:
     reference = None if args.reference is None else load_reference(args.reference)
-    decision = decide(load_outputs(args.outputs), reference, RunConfigFile.load(args.config).thresholds)
+    stores = [args.outputs.parent / ARRAYS] + ([] if args.reference is None else [args.reference.parent / ARRAYS])
+    decision = decide(load_outputs(args.outputs), reference, RunConfigFile.load(args.config).thresholds, stores)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(decision.model_dump_json(indent=1), "utf-8")
+
+
+def _add_resample_commands(sub: Any) -> None:  # noqa: ANN401 - argparse's private subparsers type
+    ri = sub.add_parser("resample-items")
+    ri.add_argument("items", type=Path, help="the `audio.embeddings` items file whose audio is resampled")
+    ri.add_argument("--target-rate", type=int, required=True)
+    ri.add_argument(
+        "--source-rate", type=int, help="the rate the items are resampled from; files of another rate are derived"
+    )
+    ri.add_argument("--audio-dir", type=Path, help="where derived files are written; required with --source-rate")
+    ri.add_argument("--out", type=Path, required=True)
+    ri.set_defaults(func=_resample_items_cli)
+    rr = sub.add_parser("resample-run")
+    rr.add_argument("items", type=Path, help="the `resample-items` file; its benchmark, backend and rate are the run's")
+    rr.add_argument("--suite", type=Path, default=ROOT / "benchmarks" / "suites" / "smoke.yaml")
+    rr.add_argument("--out", type=Path, required=True)
+    rr.add_argument("--execution", required=True, help="a packaged execution profile, or a profile file")
+    rr.add_argument("--claim-batch-invariance", action="store_true")
+    rr.add_argument("--sha", required=True)
+    rr.add_argument("--job", required=True)
+    rr.set_defaults(func=_resample_run_cli)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -593,6 +812,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     c.add_argument("--benchmark", required=True)
     c.add_argument("--task", required=True)
     c.add_argument("--backend", required=True)
+    c.add_argument("--checkout-1x", type=Path, required=True, help="the 1.x checkout the records' `senselab` is under")
     c.add_argument("--alpha-sha", required=True)
     c.add_argument("--job", required=True)
     c.add_argument(
@@ -607,6 +827,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     r.add_argument("--sha", required=True)
     r.add_argument("--job", required=True)
     r.set_defaults(func=_run_cli)
+    _add_resample_commands(sub)
     m = sub.add_parser("compare")
     m.add_argument("outputs", type=Path)
     m.add_argument("--reference", type=Path)

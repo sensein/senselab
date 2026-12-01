@@ -555,6 +555,119 @@ def _compare_step2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_scale: f
     return orcd_driver._array_differences(laptop, run, cache["laptop"], cache["run"])  # type: ignore[no-any-return]  # noqa: SLF001
 
 
+def _parity_files(  # noqa: PLR0913 - one label's stand-ins
+    tmp_path: Path,
+    label: str,
+    *,
+    mismatches: dict[str, list[str]],
+    reference_ids: tuple[str, ...] = ("u1",),
+    against: str = "reference",
+    **outputs: Any,  # noqa: ANN401
+) -> list[str]:
+    """Write one label's `parity-outputs`, `parity-comparison` and `parity-reference` stand-ins; return its check."""
+    document: dict[str, Any] = {
+        "task": "t",
+        "backend": "b",
+        "device": "cpu",
+        "sha": "a" * 40,
+        "not_placeable": None,
+        "items": [{"id": "u1"}],
+    }
+    (tmp_path / f"{label}-outputs.json").write_text(json.dumps({**document, **outputs}))
+    (tmp_path / f"{label}-comparison.json").write_text(
+        json.dumps({"thresholds": "d" * 64, "against": against, "mismatches": mismatches})
+    )
+    (tmp_path / f"{label}-reference.json").write_text(json.dumps({"items": [{"id": i} for i in reference_ids]}))
+    files = (f"{label}-comparison.json", f"{label}-outputs.json", f"{label}-reference.json")
+    return ["--check", label, *(str(tmp_path / f) for f in files)]
+
+
+@pytest.mark.logic
+def test_the_parity_step_pins_the_1x_commit_and_ends_every_path_in_its_one_verdict() -> None:
+    """Each reference comes from its pinned 1.x commit, every comparison uses RUN_CONFIG, a failed stage is judged."""
+    commands = "\n".join(_commands(STEPS / "step-parity.sh"))
+    assert 'for sha in "$REF_1X_SHA" "$RESAMPLE_1X_SHA"' in commands and "=~ ^[0-9a-f]{40}$" in commands
+    assert '"$(git -C "$1" rev-parse HEAD)" = "$2"' in commands
+    assert commands.count('--alpha-sha "$REF_1X_SHA"') == 1 and commands.count('--alpha-sha "$RESAMPLE_1X_SHA"') == 1
+    assert commands.count('${RUN_CONFIG:+--config "$RUN_CONFIG"}') == 2  # noqa: PLR2004
+    assert commands.count("orcd_driver parity ") == 1 and "PIPESTATUS[0]" in commands
+    assert "${SYNC_ARGS_1X:---locked --all-extras}" in commands
+    assert commands.count("env -u VIRTUAL_ENV -u PYTHONPATH uv ") == 2  # noqa: PLR2004 - the sync and the producer
+    assert commands.count('--checkout-1x "$ONE_X"') == 1 and commands.count('--checkout-1x "$ONE_X_RS"') == 1
+    assert "stage items " in commands and "|| parity_verdict" in commands
+    assert '[[ "$pair" =~ ^[0-9]+:[0-9]+$ ]]' in commands
+    assert commands.rstrip().endswith("parity_verdict")
+
+
+@pytest.mark.logic
+def test_a_failed_stage_stops_its_own_chain_and_no_other(tmp_path: Path) -> None:
+    """`stage` returns the failure, keeps the first nonzero status, and leaves the verdict to the script's end."""
+    text = (STEPS / "step-parity.sh").read_text(encoding="utf-8")
+    body = re.search(r"^stage\(\) \{.*?^\}", text, re.S | re.M)
+    assert body is not None
+    harness = (
+        f'OUT="{tmp_path}"; STATUS=0; parity_verdict() {{ echo VERDICT; }}\n{body.group(0)}\n'
+        'stage first bash -c "exit 3" && stage skipped true\n'
+        "stage second false\nstage independent true\n"
+        'echo "status=$STATUS"\n'
+    )
+    done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, check=False, timeout=30)
+    assert "VERDICT" not in done.stdout and "status=3" in done.stdout
+    assert sorted(p.name for p in tmp_path.glob("*.log")) == ["first.log", "independent.log", "second.log"]
+
+
+@pytest.mark.logic
+def test_parity_verdict_passes_only_when_every_check_ran_and_agrees(tmp_path: Path) -> None:
+    """Each label needs placed, non-empty outputs, a reference for each, and no mismatches; the stages exit 0."""
+    out = tmp_path / "verdict.json"
+    both = [*_parity_files(tmp_path, "embeddings", mismatches={}), *_parity_files(tmp_path, "resample", mismatches={})]
+    assert _drive("parity", "--out", str(out), "--status", "0", *both) == 0
+    assert _verdict(out)["checks"] == 7  # noqa: PLR2004 - the stages, and three per label
+    assert _drive("parity", "--out", str(out), "--status", "2", *both) == 1
+    assert "every stage exited 0" in _verdict(out)["failed"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("mismatches", "outputs", "failed"),
+    [
+        ({"u1": ["series.data: 3 of 9 values beyond rtol 0 atol 1e-06 (close samples)"]}, {}, ["agrees with 1.x"]),
+        ({}, {"not_placeable": "no device"}, ["ran on this node"]),
+        ({}, {"items": []}, ["ran on this node", "compared every item"]),
+        ({}, {"items": [{"id": "u1"}, {"id": "u2"}]}, ["compared every item"]),
+    ],
+    ids=["disagrees", "not-placeable", "no-items", "item-not-compared"],
+)
+def test_parity_verdict_fails_for_a_disagreeing_unplaced_or_empty_check(
+    tmp_path: Path, mismatches: dict[str, list[str]], outputs: dict[str, Any], failed: list[str]
+) -> None:
+    """A check that disagrees with 1.x, was not placed, or compared no item fails the verdict, naming the label."""
+    out = tmp_path / "verdict.json"
+    good = _parity_files(tmp_path, "embeddings", mismatches={})
+    bad = _parity_files(tmp_path, "resample", mismatches=mismatches, **outputs)
+    assert _drive("parity", "--out", str(out), "--status", "0", *good, *bad) == 1
+    assert [f for f in _verdict(out)["failed"] if f.startswith("resample ")] == [f"resample {f}" for f in failed]
+
+
+@pytest.mark.logic
+def test_parity_verdict_fails_for_a_comparison_not_made_against_the_reference(tmp_path: Path) -> None:
+    """A decision between batch shapes, with no 1.x reference behind it, is not agreement with 1.x."""
+    out = tmp_path / "verdict.json"
+    args = _parity_files(tmp_path, "embeddings", mismatches={}, against="batch")
+    assert _drive("parity", "--out", str(out), "--status", "0", *args) == 1
+    assert _verdict(out)["failed"] == ["embeddings agrees with 1.x"]
+
+
+@pytest.mark.logic
+def test_parity_verdict_fails_when_a_stage_wrote_no_file(tmp_path: Path) -> None:
+    """A check whose comparison or outputs file is absent fails; it does not read as agreement."""
+    out = tmp_path / "verdict.json"
+    args = _parity_files(tmp_path, "embeddings", mismatches={})
+    (tmp_path / "embeddings-comparison.json").unlink()
+    assert _drive("parity", "--out", str(out), "--status", "1", *args) == 1
+    assert "embeddings agrees with 1.x" in _verdict(out)["failed"]
+
+
 @pytest.mark.logic
 def test_suite_combine_and_crossnode_verdicts(tmp_path: Path) -> None:
     """A tier's junit file, the combination of tier verdicts, and the lease probe's verdict over three hosts."""
