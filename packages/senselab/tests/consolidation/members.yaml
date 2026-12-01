@@ -5,6 +5,7 @@ marks:
   pool: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
   provisional:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
+    87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
 ceiling: 48
 groups:
 - id: C-1
@@ -1984,10 +1985,11 @@ groups:
     backend:
     model:
     replaces: src/senselab/audio/tasks/preprocessing/preprocessing.py:resample_audios
-    line: 32
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    line: 36
+    mark: 87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd
     source: src/senselab/audio/tasks/preprocessing/preprocessing.py
-    sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
+    sha256: d17c0d2c14cde169872d408a4160600acb6e975f5c371eeb26a796d75482d85f
+    pool_sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
     owner: 1b
     status: open
     former_defaults:

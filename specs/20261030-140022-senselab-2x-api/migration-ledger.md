@@ -39,7 +39,7 @@ modify commit.
 |---|---|---|
 | `src/senselab/utils/subprocess_venv.py`, `uv_tools.py`, `venv_lock.py`, `cuda_probe.py` | folded into `packages/senselab-core/src/senselab_core/runtime/envs.py` | 9a1 |
 | `src/senselab/utils/vllm_server.py` | `packages/senselab-core/src/senselab_core/runtime/vllm_server.py` | 9b |
-| `src/senselab/audio/tasks/preprocessing/` `resample_audios` (torch, speechbrain) | rewritten, not ported: `packages/senselab/src/senselab/signal/resample.py` (numpy, torchaudio's `kaiser_best` kernel since version 3, task `signal.resample`, ruling P2-59) | 12 |
+| `src/senselab/audio/tasks/preprocessing/` `resample_audios` (torch, speechbrain) | rewritten, not ported: `packages/senselab/src/senselab/signal/tasks/resample.py` (numpy, torchaudio's `kaiser_best` kernel in float64 since version 3, task `signal.resample`, ruling P2-59) | 12 |
 | `src/senselab/audio/tasks/speech_to_text/` `huggingface.py`, `token_confidence.py` | `packages/senselab/src/senselab/audio/tasks/speech_to_text/` (backend `transformers`, host; `token_confidence` is the one word-confidence engine, P2-56) | 13 |
 | `src/senselab/audio/tasks/speech_to_text/crisperwhisper.py` | `packages/senselab/src/senselab/audio/tasks/speech_to_text/` (`crisperwhisper.py` the isolated worker, `crisperwhisper_backend.py` the declaration, `item_faults.py` the typed faults shared with `huggingface.py`; one backend `crisperwhisper`, `engine: ct2 \| transformers` a backend param) | 14 |
 | `src/senselab/text/tasks/pii_detection/` `redaction_review.py`, `redaction_policy.py`, `data/` | rewritten, not ported (moved whole then removed, P2-3): `packages/senselab/src/senselab/text/tasks/pii_spans/` (`engine.py` the prompt and parsing engine, `transformers.py` the isolated worker, `transformers_backend.py` the declaration; task `pii_spans`, Text in, TextSpans out; profile slice `data/profiles/pii_spans.yaml`) | 17a |
@@ -103,7 +103,7 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | PR | Area | Handling |
 |---|---|---|
 | the stack on #607 (#607, #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642) | `audio/workflows/triage/`, `scripts/` | ported from the stack top at a pinned SHA `T` (provisional mark, branch `2x/alpha-stack-ref`), no wait; reconciled when it merges (Phase 4 Task 1). Profile shape, triage members of merges, measurement tasks and pipeline ported; decision layer stays on 1.x; B2AI modules leave senselab (#639) |
-| #660 | `audio/tasks/preprocessing/`, `utils/` | already carried by `signal.resample` |
+| #660 (head `87401965`, `fix/resample-float64`) | `audio/tasks/preprocessing/`, `utils/` | carried by `signal.resample`@3 (float64 sum, float32 output); C-20's reference is its head, pinned like `T` (provisional mark in `members.yaml`); reconciled when it merges |
 | #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head (Phase 4 Task 14); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
 | #646, #636, #625 | `video/tasks/` | left on 1.x; Phase 5 |

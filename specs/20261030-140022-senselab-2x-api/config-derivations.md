@@ -459,7 +459,7 @@ Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and opt
 
 ## packages/senselab/src/senselab/signal/data/resample.yaml
 
-`signal.resample`@3 reproduces 1.x `resample_audios`, which calls torchaudio's `kaiser_best` resampling; the owner ruled this on 2026-12-01 after the Task 1b Step 8 parity run (job 31045362) found the @2 Kaiser design (A = 80 dB, 10 % transition) 3e-3 away from it on speech, far beyond the `samples` bound of 1e-6. The kernel's three parameters are torchaudio's constants as the 1.x mark (`c4bb902b`, `RESAMPLE_KAISER_PARAMS`) passes them; the output differs from @2, so the task and backend are version 3 and a result keyed under 2 is not reused.
+`signal.resample`@3 reproduces 1.x `resample_audios` as 1.x PR #650 (`87401965`) computes it: torchaudio's `kaiser_best` resampling in float64, output float32. The owner ruled the kernel on 2026-12-01 after the Task 1b Step 8 parity run (job 31045362) found the @2 Kaiser design (A = 80 dB, 10 % transition) 3e-3 away on speech, far beyond the `samples` bound of 1e-6, and ruled float64 after the review found the float32 run of `c4bb902b` 3e-6 to 1e-5 away from the kernel at 44.1, 22.05 and 11.025 kHz (float32 kernel evaluation, a difference between CPU vendors that #650 measured). The kernel's three parameters are torchaudio's constants as 1.x passes them (`RESAMPLE_KAISER_PARAMS`). The output differs from @2, so the task and backend are version 3 and a result keyed under 2 is not reused; the output dtype is float32 whatever the input's.
 
 ### lowpass_filter_width
 
@@ -475,7 +475,7 @@ Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and opt
 
 ### passband_edge_fraction
 
-The fraction of the lower Nyquist frequency up to which the ripple bound is stated. Measured on the FFT of the taps of every pair of 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz and of ratios 2, 3, 5 and 8 each way from 8000 and 22050 Hz: the worst deviation from unit gain is 5.0e-7 dB up to 0.85, 1.19e-5 dB up to 0.88 and 0.0223 dB up to 0.90. 0.88 is the widest of the three whose deviation is below 1e-4 dB, a hundredth of the 16-bit quantisation step at full scale.
+The fraction of the lower Nyquist frequency up to which the ripple bound is stated, the widest on a grid whose worst deviation from unit gain is below one 16-bit step at full scale, 20 * log10(1 + 2^-15) = 2.65e-4 dB: a gain error under the step is not representable in a 16-bit output. Measured on the FFT (2^22 points) of the taps of every pair of 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz and of ratios 2, 3, 5 and 8 each way from 8000 and 22050 Hz, the worst deviation is 5.0e-7 dB up to 0.85, 5.7e-7 up to 0.87, 1.19e-5 up to 0.88, 1.6e-3 up to 0.89, 6.8e-3 up to 0.895 and 0.0223 up to 0.90. 0.88 is the widest below the step.
 
 ### passband_ripple_db
 
@@ -483,7 +483,7 @@ The worst deviation from unit gain over those pairs up to `passband_edge_fractio
 
 ### stopband_attenuation_db
 
-The least attenuation, over the same pairs, of the taps above 2 - `passband_edge_fraction` of the lower Nyquist frequency, where a component aliases into the pass band: 149.34 dB, rounded down to 149. Attenuation at the Nyquist frequency itself is 61.7 dB (the transition band straddles it), so a component there is not claimed to be rejected.
+The least attenuation, over the same pairs, of the taps above 2 - `passband_edge_fraction` of the lower Nyquist frequency, where a component aliases into the pass band: 149.34 dB, rounded down to 149. The bound does not hold below that frequency: the transition band straddles the Nyquist frequency, and the gain at the FFT bin nearest it is at worst 61.8 dB below the pass band over the same pairs, so a component at Nyquist is not claimed to be rejected.
 
 ### max_block_elements
 

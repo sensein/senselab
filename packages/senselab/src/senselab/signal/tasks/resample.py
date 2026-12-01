@@ -8,6 +8,7 @@ filter, in numpy alone.
 
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache
 from importlib import resources
 from typing import Any
 
@@ -42,7 +43,10 @@ class ResampleParams(TaskParams):
 
 @task(name="signal.resample", version="3", kind="transform", like={"series": "series"})
 class Resample:
-    """Resample a regularly sampled series to `target_rate`, keeping its channels and gain."""
+    """Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
+
+    The sum is computed in float64, whatever the input's dtype, and the output is float32.
+    """
 
     inputs = {"series": RegularSeries}
     outputs = {"series": RegularSeries}
@@ -77,8 +81,9 @@ class Design:
 def design_bounds() -> tuple[float, float]:
     """Return `(passband_ripple_db, stopband_db)`: the kernel's pass-band deviation and stop-band floor, as measured.
 
-    The pass band is held to unit gain within `passband_ripple_db` dB up to `passband_edge`; the stop band, from
-    the lower Nyquist frequency to the image of it, lies at least `stopband_db` dB below it.
+    The pass band is held to unit gain within `passband_ripple_db` dB up to `passband_edge`. The stop band is held
+    only above `(2 - passband_edge_fraction)` times the lower Nyquist frequency, where it lies at least `stopband_db`
+    dB below the pass band; at the Nyquist frequency itself the gain is about -61 dB.
     """
     return float(KERNEL["passband_ripple_db"]), float(KERNEL["stopband_attenuation_db"])
 
@@ -88,6 +93,7 @@ def passband_edge(rate: float, target: float) -> float:
     return float(KERNEL["passband_edge_fraction"]) * 0.5 * min(rate, target)
 
 
+@lru_cache(maxsize=32)
 def design(rate: int, up: int, down: int) -> Design:
     """Return the lowpass for resampling `rate` Hz by `up / down`, sampled at `rate * up` Hz.
 
@@ -98,7 +104,9 @@ def design(rate: int, up: int, down: int) -> Design:
     half = int(_WIDTH * big / _ROLLOFF)
     u = _ROLLOFF * numpy.arange(-half, half + 1, dtype=numpy.float64) / big
     window = numpy.i0(_BETA * numpy.sqrt(numpy.maximum(0.0, 1.0 - (u / _WIDTH) ** 2))) / numpy.i0(_BETA)
-    return Design(_ROLLOFF * min(up, down) / down * numpy.sinc(u) * window, half, _BETA)
+    taps = _ROLLOFF * min(up, down) / down * numpy.sinc(u) * window
+    taps.flags.writeable = False
+    return Design(taps, half, _BETA)
 
 
 def resample_array(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
@@ -178,7 +186,7 @@ def _resampled(value: object, target: int) -> dict[str, Any]:
         "format": "regular-group@3.0",
         "channels": channels,
         "sampling_rate": float(target),
-        "data": out.astype(samples.dtype if samples.dtype in (numpy.float32, numpy.float64) else numpy.float64),
+        "data": out.astype(numpy.float32),
         "source": None,
         "source_stamp": None,
     }
