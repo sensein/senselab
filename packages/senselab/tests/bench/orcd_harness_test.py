@@ -561,6 +561,7 @@ def _parity_files(  # noqa: PLR0913 - one label's stand-ins
     *,
     mismatches: dict[str, list[str]],
     reference_ids: tuple[str, ...] = ("u1",),
+    against: str = "reference",
     **outputs: Any,  # noqa: ANN401
 ) -> list[str]:
     """Write one label's `parity-outputs`, `parity-comparison` and `parity-reference` stand-ins; return its check."""
@@ -573,7 +574,9 @@ def _parity_files(  # noqa: PLR0913 - one label's stand-ins
         "items": [{"id": "u1"}],
     }
     (tmp_path / f"{label}-outputs.json").write_text(json.dumps({**document, **outputs}))
-    (tmp_path / f"{label}-comparison.json").write_text(json.dumps({"thresholds": "d" * 64, "mismatches": mismatches}))
+    (tmp_path / f"{label}-comparison.json").write_text(
+        json.dumps({"thresholds": "d" * 64, "against": against, "mismatches": mismatches})
+    )
     (tmp_path / f"{label}-reference.json").write_text(json.dumps({"items": [{"id": i} for i in reference_ids]}))
     files = (f"{label}-comparison.json", f"{label}-outputs.json", f"{label}-reference.json")
     return ["--check", label, *(str(tmp_path / f) for f in files)]
@@ -592,6 +595,7 @@ def test_the_parity_step_pins_the_1x_commit_and_ends_every_path_in_its_one_verdi
     assert commands.count("env -u VIRTUAL_ENV -u PYTHONPATH uv ") == 2  # noqa: PLR2004 - the sync and the producer
     assert commands.count('--checkout-1x "$ONE_X"') == 1 and commands.count('--checkout-1x "$ONE_X_RS"') == 1
     assert "stage items " in commands and "|| parity_verdict" in commands
+    assert '[[ "$pair" =~ ^[0-9]+:[0-9]+$ ]]' in commands
     assert commands.rstrip().endswith("parity_verdict")
 
 
@@ -643,6 +647,15 @@ def test_parity_verdict_fails_for_a_disagreeing_unplaced_or_empty_check(
     bad = _parity_files(tmp_path, "resample", mismatches=mismatches, **outputs)
     assert _drive("parity", "--out", str(out), "--status", "0", *good, *bad) == 1
     assert [f for f in _verdict(out)["failed"] if f.startswith("resample ")] == [f"resample {f}" for f in failed]
+
+
+@pytest.mark.logic
+def test_parity_verdict_fails_for_a_comparison_not_made_against_the_reference(tmp_path: Path) -> None:
+    """A decision between batch shapes, with no 1.x reference behind it, is not agreement with 1.x."""
+    out = tmp_path / "verdict.json"
+    args = _parity_files(tmp_path, "embeddings", mismatches={}, against="batch")
+    assert _drive("parity", "--out", str(out), "--status", "0", *args) == 1
+    assert _verdict(out)["failed"] == ["embeddings agrees with 1.x"]
 
 
 @pytest.mark.logic

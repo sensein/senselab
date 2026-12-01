@@ -517,7 +517,13 @@ def test_resample_items_are_the_embeddings_audio_for_the_resample_task() -> None
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
-    "imported", ["/elsewhere/senselab/__init__.py", "/checkout-1x-other/src/senselab/__init__.py", "/checkout-1x/../x"]
+    "imported",
+    [
+        "/elsewhere/senselab/__init__.py",
+        "/checkout-1x-other/src/senselab/__init__.py",
+        "/checkout-1x/../x",
+        "/checkout-1x/.venv/lib/python3.12/site-packages/senselab/__init__.py",
+    ],
 )
 def test_a_record_from_senselab_outside_the_1x_checkout_is_refused(tmp_path: Path, imported: str) -> None:
     """A record whose `senselab` was imported from outside the 1.x checkout does not become a reference."""

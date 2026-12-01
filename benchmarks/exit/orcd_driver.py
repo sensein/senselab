@@ -606,7 +606,12 @@ def cmd_parity(args: argparse.Namespace) -> int:
         )
         found = None if comparison is None else comparison["mismatches"]
         shown = "no comparison file" if found is None else "; ".join(f"{i}: {m[0]}" for i, m in list(found.items())[:3])
-        check(f"{label} agrees with 1.x", found == {}, f"{len(found or {})} items differ: {shown}")
+        against = comparison and comparison["against"]
+        check(
+            f"{label} agrees with 1.x",
+            found == {} and against == "reference",
+            f"{len(found or {})} items differ against {against}: {shown}",
+        )
         if outputs and comparison:
             summary[label] = {
                 "task": outputs["task"],

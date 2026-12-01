@@ -299,10 +299,10 @@ def convert(  # noqa: PLR0913 - what one 1.x record directory is converted under
     """
     records = {p.stem: json.loads(p.read_text("utf-8")) for p in sorted(directory.glob("*.json"))}
     require_heldout(list(records), unit_of)
-    root = checkout.resolve()
+    root = checkout.resolve() / "src"
     outside = sorted(i for i, r in records.items() if not _within(r.get("senselab_file"), root))
     if outside:
-        raise ParityError(f"records whose senselab is not under the 1.x checkout {checkout}: {outside}")
+        raise ParityError(f"records whose senselab is not under the 1.x checkout's src {checkout}: {outside}")
     wrong = sorted(i for i, r in records.items() if r.get("task") != task)
     if wrong:
         raise ParityError(f"records of another task than {task!r}: {wrong}")
