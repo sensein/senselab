@@ -382,6 +382,14 @@ samples: A signal sample. Resampled series did not differ across repeat and batc
 
 value: Any other number a kernel type holds: a metric or annotation value, an uncertainty or a clock drift. Nothing was measured for these; the bound is agreement to six significant digits.
 
+## packages/senselab-core/src/senselab_core/runtime/data/identity_policies.yaml
+
+### policies
+
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+
+What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
+
 ## benchmarks/data/equivalence.yaml
 
 ### backends

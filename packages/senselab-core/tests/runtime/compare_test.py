@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
+from senselab_core.kernel.identity import index_free
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
 from senselab_core.runtime.audio_io import READER
@@ -25,7 +26,6 @@ from senselab_core.runtime.compare import (
     compare,
     compare_fields,
     flatten,
-    index_free,
     relabel,
 )
 from senselab_core.testing.values import samples_of

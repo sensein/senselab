@@ -54,6 +54,8 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "logical-plan@1",
         "port-output@1",
         "port-gather@1",
+        "identity-slice@1",
+        "identity-policy@1",
         "profile-slice@1",
         "plan-fragment@3",
         "run-licenses@1",

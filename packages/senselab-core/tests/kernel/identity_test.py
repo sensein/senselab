@@ -3,7 +3,10 @@
 import copy
 import math
 import pickle
+import sys
+import tracemalloc
 import unicodedata
+import warnings
 
 import numpy
 import pytest
@@ -12,16 +15,27 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab_core.kernel import identity
 from senselab_core.kernel.identity import (
+    BLOCK,
     DEFAULT_REUSE_POLICY,
+    EXACT,
+    NAN_BUCKET,
+    NEGATIVE_INFINITY_BUCKET,
+    POSITIVE_INFINITY_BUCKET,
     ExecutionContext,
+    Grid,
+    IdentityPolicy,
     LogicalKey,
     ModelIdentity,
     ModelRef,
     ResolvedModel,
     ReusePolicy,
+    TypeHasher,
     UnpinnedModel,
     acceptable,
+    bucket,
+    buckets,
     member_key,
+    policy_slice,
 )
 from senselab_core.kernel.license import License
 from senselab_worker.digest import identity_digest
@@ -566,3 +580,146 @@ def test_a_key_without_backend_params_is_refused() -> None:
     """A `logical-key@5` record, which has no `backend_params`, does not parse."""
     with pytest.raises(ValidationError, match="backend_params"):
         LogicalKey.model_validate({k: v for k, v in BASE.items() if k != "backend_params"})
+
+
+# Buckets, hashers and the policy slice
+
+
+@pytest.mark.logic
+def test_mixed_tolerance_uses_relative_grid_above_the_seam() -> None:
+    """Above `step / relative` a bucket is a relative width; below it a bucket is `step` wide."""
+    grid = Grid(step=1e-9, relative=1e-6)
+    assert bucket(1e3, grid) == bucket(1e3 * (1 + 1e-7), grid)
+    assert bucket(1e3, grid) != bucket(1e3 * (1 + 1e-5), grid)
+    assert bucket(1e-4, grid) != bucket(1e-4 + 3e-9, grid)
+    values = numpy.geomspace(1e-12, 1e12, 4001)
+    assert (numpy.diff(buckets(values, grid)) >= 0).all()
+
+
+@pytest.mark.logic
+def test_bucket_edges_not_on_frame_multiples() -> None:
+    """Integer nanoseconds bucket about each multiple of the step, so frame boundaries sit mid-bucket."""
+    grid = Grid(step=20_000_000.0, relative=0.0)
+    for k in (-3, 0, 1, 7):
+        assert bucket(k * 20_000_000, grid) == k
+        edge = k * 20_000_000 + 10_000_000
+        assert buckets(numpy.array([edge - 1, edge]), grid).tolist() == [k, k + 1]
+    extremes = numpy.array([2**63 - 1, -(2**63)], dtype=numpy.int64)
+    assert buckets(extremes, grid).dtype == numpy.int64
+
+
+@pytest.mark.logic
+def test_a_python_int_takes_the_integer_rule() -> None:
+    """A scalar integer is bucketed as an array of integers is, not as a float."""
+    grid = Grid(step=1_000_000.0, relative=0.0)
+    assert bucket(999_999, grid) == bucket(1_000_000, grid) == 1
+    assert bucket(numpy.int64(999_999), grid) == 1
+    assert bucket(499_999, grid) == 0 and bucket(500_000, grid) == 1
+
+
+@pytest.mark.logic
+def test_nan_and_negative_zero_canonical() -> None:
+    """NaN is one bucket of its own whatever its payload; `-0.0` is `0.0`; infinities are their own buckets."""
+    grid = Grid(step=0.5, relative=0.0)
+    bits = numpy.array([0x7FF8_0000_0000_0123], dtype=numpy.uint64)
+    other_nan = float(bits.view(numpy.float64)[0])
+    a = buckets(numpy.array([numpy.nan, other_nan, -0.0, 0.0, numpy.inf, -numpy.inf]), grid).tolist()
+    assert a[0] == a[1] == NAN_BUCKET
+    assert a[2] == a[3] == 0
+    assert len({a[0], a[4], a[5], 0}) == 4
+    assert bucket(-0.0, grid) == bucket(0.0, grid) == 0
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("relative", [0.0, 1e-6, 1.0])
+def test_large_value_bucket_no_overflow(relative: float) -> None:
+    """The largest and smallest floats under the smallest step give distinct in-range indices and raise nothing."""
+    grid = Grid(step=sys.float_info.min, relative=relative)
+    top, bottom = sys.float_info.max, -sys.float_info.max
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        high, low, tiny = (bucket(v, grid) for v in (top, bottom, sys.float_info.min))
+    special = {NAN_BUCKET, POSITIVE_INFINITY_BUCKET, NEGATIVE_INFINITY_BUCKET}
+    assert high > tiny > 0 > low
+    assert high not in special and low not in special and abs(high) < 2**53
+    assert bucket(top / 4, grid) < high
+
+
+@pytest.mark.logic
+def test_buckets_do_not_depend_on_where_a_block_ends() -> None:
+    """Elements either side of a block boundary have the buckets the single-number rule gives them."""
+    grid = Grid(step=1e-3, relative=1e-6)
+    values = numpy.linspace(-5.0, 5.0, 2 * BLOCK + 8)
+    got = buckets(values, grid)
+    for i in (0, BLOCK - 1, BLOCK, BLOCK + 1, 2 * BLOCK - 1, 2 * BLOCK, len(values) - 1):
+        assert got[i] == bucket(float(values[i]), grid)
+    assert buckets(values.reshape(2, -1)[:, :5], grid).shape == (2, 5)
+
+
+@pytest.mark.logic
+def test_bucket_temporaries_are_bounded_by_the_block_not_the_length() -> None:
+    """Peak memory above the result is a fixed multiple of `BLOCK`, however long the array."""
+    grid = Grid(step=1e-6, relative=0.0)
+    values = numpy.full(16 * BLOCK, 0.25, dtype=numpy.float32)
+    out_bytes = values.size * numpy.dtype(numpy.int64).itemsize
+    tracemalloc.start()
+    try:
+        buckets(values, grid)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak <= out_bytes + 32 * BLOCK * numpy.dtype(numpy.float64).itemsize
+
+
+@pytest.mark.logic
+def test_hasher_refuses_a_precision_that_contradicts_its_canonical_form() -> None:
+    """`exact` holds no precision and `quantised` needs one; a hasher has no way to unignore what a type ignores."""
+    with pytest.raises(ValidationError):
+        TypeHasher(canonical="exact", precision={"x": Grid(step=1.0, relative=0.0)})
+    with pytest.raises(ValidationError):
+        TypeHasher(canonical="quantised")
+    with pytest.raises(ValidationError):
+        TypeHasher.model_validate({"ignore": []})
+    with pytest.raises(ValidationError):
+        Grid(step=0.0, relative=0.0)
+
+
+@pytest.mark.logic
+def test_the_most_specific_precision_pattern_wins_whatever_the_order() -> None:
+    """Overlapping patterns resolve by literal length, so the order a policy lists them in carries no meaning."""
+    fine, coarse = Grid(step=1e-3, relative=0.0), Grid(step=1.0, relative=0.0)
+    a = TypeHasher(canonical="quantised", precision={"*": coarse, "a.b": fine})
+    b = TypeHasher(canonical="quantised", precision={"a.b": fine, "*": coarse})
+    assert a.grid("a.b") == b.grid("a.b") == fine
+    assert a.grid("c") == b.grid("c") == coarse
+    assert a == b
+
+
+QUANTISED = TypeHasher(canonical="quantised", precision={"x": Grid(step=1e-6, relative=0.0)})
+OTHER = TypeHasher(canonical="quantised", precision={"x": Grid(step=1e-3, relative=0.0)})
+
+
+@pytest.mark.logic
+def test_all_exact_slice_is_one_constant() -> None:
+    """Exact hashers contribute nothing, so any set of them, from any policy, is one slice."""
+    constant = policy_slice({})
+    assert policy_slice({"audio@3": EXACT}) == policy_slice({"a@1": EXACT, "b@1": TypeHasher()}) == constant
+    assert IdentityPolicy(name="one", types={"a@1": EXACT}).digest() != IdentityPolicy(name="two", types={}).digest()
+
+
+@pytest.mark.logic
+def test_the_slice_follows_the_hashers_applied_by_type() -> None:
+    """A tolerance changes the slice, and so does applying it to another type."""
+    assert policy_slice({"a@1": QUANTISED}) != policy_slice({})
+    assert policy_slice({"a@1": QUANTISED}) != policy_slice({"a@1": OTHER})
+    assert policy_slice({"a@1": QUANTISED}) != policy_slice({"b@1": QUANTISED})
+    assert policy_slice({"a@1": QUANTISED, "b@1": EXACT}) == policy_slice({"b@1": EXACT, "a@1": QUANTISED})
+    assert policy_slice({"a@1": QUANTISED, "b@1": EXACT}) == policy_slice({"a@1": QUANTISED})
+
+
+@pytest.mark.logic
+def test_a_policy_names_a_hasher_or_falls_back_to_exact() -> None:
+    """A type a policy does not name is hashed exact."""
+    policy = IdentityPolicy(name="p", types={"a@1": QUANTISED})
+    assert policy.hasher("a@1") == QUANTISED
+    assert policy.hasher("b@1") == EXACT

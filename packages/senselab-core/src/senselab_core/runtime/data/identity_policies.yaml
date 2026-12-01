@@ -1,0 +1,32 @@
+format: identity-policies@1.0
+# Per policy and kernel type (`<name>@<major>`): `canonical` is `exact` (the default) or `quantised`, whose precision is
+# the type's close fields in comparison.yaml at the run config's thresholds. A type a policy does not list is hashed
+# exact. What a type is not made of (a recording's `identity` and `anchor.*`) is left out under every policy and is
+# declared by the type, not here.
+policies:
+  bytes: {}
+  close:
+    annotation@1:
+      canonical: quantised
+    audio@3:
+      canonical: quantised
+    embedding@1:
+      canonical: quantised
+    events@1:
+      canonical: quantised
+    intervals@1:
+      canonical: quantised
+    metric@2:
+      canonical: quantised
+    recording@3:
+      canonical: quantised
+    regular-group@3:
+      canonical: quantised
+    text-spans@1:
+      canonical: quantised
+    timemap@1:
+      canonical: quantised
+    transcript@2:
+      canonical: quantised
+    trials@1:
+      canonical: quantised

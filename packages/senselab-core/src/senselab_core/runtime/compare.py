@@ -22,6 +22,7 @@ from pydantic import Field, field_serializer, field_validator
 
 from senselab_core.kernel._base import FiniteFloat, Frozen, value_digest
 from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted
+from senselab_core.kernel.identity import field_pattern, index_free
 from senselab_core.kernel.wire import WIRE_FORMATS
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.config import load_yaml, merge_over
@@ -35,7 +36,6 @@ Fields = dict[str, Value]
 
 FLATTEN_VERSION = "flatten@2"
 """The version of `flatten` and its path form, recorded with every flattened file; a change to either bumps it."""
-_INDEX = re.compile(r"\[\d+\]")
 
 
 def stale_flatten(raw: Mapping[str, object], fmt: str) -> str | None:
@@ -43,11 +43,6 @@ def stale_flatten(raw: Mapping[str, object], fmt: str) -> str | None:
     if raw.get("format") == fmt and raw.get("flatten") == FLATTEN_VERSION:
         return None
     return f"written by {raw.get('flatten', 'flatten@1')} as {raw.get('format')}, read {FLATTEN_VERSION} as {fmt}"
-
-
-def index_free(path: str) -> str:
-    """Return `path` with every `[n]` as `[*]`."""
-    return _INDEX.sub("[*]", path)
 
 
 def _numeric(value: object) -> bool:
@@ -192,11 +187,7 @@ class TypeComparison:
     def rule(self, relative: str) -> Rule | None:
         """Return the rule of the first pattern matching the index-free `relative` path, or None."""
         free = index_free(relative)
-        return next((r for p, r in self.fields if _pattern(p).fullmatch(free)), None)
-
-
-def _pattern(text: str) -> re.Pattern[str]:
-    return re.compile(".*".join(map(re.escape, text.split("*"))))
+        return next((r for p, r in self.fields if field_pattern(p).fullmatch(free)), None)
 
 
 def _rule(where: str, raw: object) -> Rule:
