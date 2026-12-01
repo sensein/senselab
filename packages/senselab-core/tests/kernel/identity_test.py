@@ -3,27 +3,47 @@
 import copy
 import math
 import pickle
+import shutil
+import sys
 import unicodedata
+import warnings
+from pathlib import Path
 
 import numpy
 import pytest
+import soundfile
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab_core.kernel import identity
+from senselab_core.kernel._base import Frozen, value_digest
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
+    EXACT,
+    NAN_BUCKET,
+    NEGATIVE_INFINITY_BUCKET,
+    POSITIVE_INFINITY_BUCKET,
     ExecutionContext,
+    Grid,
+    IdentityPolicy,
     LogicalKey,
     ModelIdentity,
     ModelRef,
     ResolvedModel,
     ReusePolicy,
+    TypeHasher,
     UnpinnedModel,
     acceptable,
+    bucket,
+    buckets,
+    content_identity,
     member_key,
 )
 from senselab_core.kernel.license import License
+from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.signals import Audio, PlainText, Recording
+from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime.audio_io import open_audio
 from senselab_worker.digest import identity_digest
 
 COMMIT = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
@@ -566,3 +586,193 @@ def test_a_key_without_backend_params_is_refused() -> None:
     """A `logical-key@5` record, which has no `backend_params`, does not parse."""
     with pytest.raises(ValidationError, match="backend_params"):
         LogicalKey.model_validate({k: v for k, v in BASE.items() if k != "backend_params"})
+
+
+# Content identity under a type hasher
+
+
+def _independent_rule(value: object) -> str:
+    """The rule `bind_input` applied before it moved to the kernel, restated."""
+    if isinstance(value, Recording | PlainText):
+        return value.identity
+    if isinstance(value, Frozen):
+        return "content:" + value.canonical_digest()
+    return "content:" + value_digest("json", {"value": value})
+
+
+def _audio(samples: numpy.ndarray, anchor: TimeAnchor | None = None) -> Audio:
+    held = Audio.from_array(samples.astype(numpy.float32), 8000)
+    if anchor is None:
+        return held
+    return Audio(groups=held.groups, anchor=anchor)
+
+
+def _centres(n: int = 64, step: float = 1e-6) -> numpy.ndarray:
+    """Samples at bucket centres of a `step` grid, so a perturbation far below `step` cannot cross an edge."""
+    return (numpy.arange(1, n + 1) + 0.5) * step
+
+
+SAMPLES = Grid(step=1e-6, relative=0.0)
+AUDIO_HASHER = TypeHasher(canonical="quantised", precision={"groups.*.data": SAMPLES}, ignore=("identity", "anchor.*"))
+EXACT_AUDIO = TypeHasher(ignore=("identity", "anchor.*"))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "value",
+    [
+        PlainText(content="hello"),
+        Audio.from_array(numpy.linspace(-1, 1, 16, dtype=numpy.float32), 8000),
+        Embedding(vector=numpy.arange(4, dtype=numpy.float32), space="s"),
+        {"a": [1, 2.5, "x"]},
+        7,
+    ],
+)
+def test_content_identity_equals_bind_input_rule(value: object) -> None:
+    """Without a hasher, a value's identity is the rule `bind_input` has always applied."""
+    assert content_identity(value) == _independent_rule(value)
+
+
+@pytest.mark.logic
+def test_file_backed_identity_ignores_path(tmp_path: Path) -> None:
+    """Two copies of one file at two paths have one identity, under no hasher and under a tolerance."""
+    a, b = tmp_path / "a.wav", tmp_path / "b.wav"
+    soundfile.write(a, numpy.sin(numpy.arange(800) / 10).astype(numpy.float32), 8000, subtype="FLOAT")
+    shutil.copy(a, b)
+    first, second = open_audio(a), open_audio(b)
+    assert content_identity(first) == content_identity(second)
+    assert content_identity(first, AUDIO_HASHER) == content_identity(second, AUDIO_HASHER)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("hasher", [EXACT_AUDIO, AUDIO_HASHER])
+def test_source_identity_is_bytes_under_every_policy(tmp_path: Path, hasher: TypeHasher) -> None:
+    """A recording read from a file keeps the identity of its source's bytes whatever the hasher."""
+    path = tmp_path / "s.wav"
+    soundfile.write(path, numpy.sin(numpy.arange(800) / 10).astype(numpy.float32), 8000, subtype="FLOAT")
+    source = open_audio(path)
+    assert content_identity(source, hasher) == source.identity
+
+
+@pytest.mark.logic
+def test_mixed_tolerance_uses_relative_grid_above_the_seam() -> None:
+    """Above `step / relative` a bucket is a relative width; below it a bucket is `step` wide."""
+    grid = Grid(step=1e-9, relative=1e-6)
+    assert bucket(1e3, grid) == bucket(1e3 * (1 + 1e-7), grid)
+    assert bucket(1e3, grid) != bucket(1e3 * (1 + 1e-5), grid)
+    assert bucket(1e-4, grid) != bucket(1e-4 + 3e-9, grid)
+    values = numpy.geomspace(1e-12, 1e12, 4001)
+    assert (numpy.diff(buckets(values, grid)) >= 0).all()
+
+
+@pytest.mark.logic
+def test_bucket_edges_not_on_frame_multiples() -> None:
+    """Integer nanoseconds bucket about each multiple of the step, so frame boundaries sit mid-bucket."""
+    grid = Grid(step=20_000_000.0, relative=0.0)
+    for k in (-3, 0, 1, 7):
+        assert bucket(k * 20_000_000, grid) == k
+        edge = k * 20_000_000 + 10_000_000
+        assert buckets(numpy.array([edge - 1, edge]), grid).tolist() == [k, k + 1]
+    extremes = numpy.array([2**63 - 1, -(2**63)], dtype=numpy.int64)
+    assert buckets(extremes, grid).dtype == numpy.int64
+
+
+@pytest.mark.logic
+def test_nan_and_negative_zero_canonical() -> None:
+    """NaN is one bucket of its own whatever its payload; `-0.0` is `0.0`; infinities are their own buckets."""
+    grid = Grid(step=0.5, relative=0.0)
+    bits = numpy.array([0x7FF8_0000_0000_0123], dtype=numpy.uint64)
+    other_nan = float(bits.view(numpy.float64)[0])
+    a = buckets(numpy.array([numpy.nan, other_nan, -0.0, 0.0, numpy.inf, -numpy.inf]), grid).tolist()
+    assert a[0] == a[1] == NAN_BUCKET
+    assert a[2] == a[3] == 0
+    assert len({a[0], a[4], a[5], 0}) == 4
+    assert bucket(-0.0, grid) == bucket(0.0, grid) == 0
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("relative", [0.0, 1e-6, 1.0])
+def test_large_value_bucket_no_overflow(relative: float) -> None:
+    """The largest and smallest floats under the smallest step give distinct in-range indices and raise nothing."""
+    grid = Grid(step=sys.float_info.min, relative=relative)
+    top, bottom = sys.float_info.max, -sys.float_info.max
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        high, low, tiny = (bucket(v, grid) for v in (top, bottom, sys.float_info.min))
+    special = {NAN_BUCKET, POSITIVE_INFINITY_BUCKET, NEGATIVE_INFINITY_BUCKET}
+    assert high > tiny > 0 > low
+    assert high not in special and low not in special and abs(high) < 2**53
+    assert bucket(top / 4, grid) < high
+
+
+@pytest.mark.logic
+def test_identity_ignores_anchor() -> None:
+    """Two recordings of equal samples at two places hash equal; with no `ignore` they do not."""
+    samples = _centres()
+    here = _audio(samples, TimeAnchor(clock_id="clock-a", absolute_start_ns=0))
+    there = _audio(samples, TimeAnchor(clock_id="clock-b", absolute_start_ns=5_000_000_000))
+    assert content_identity(here, EXACT_AUDIO) == content_identity(there, EXACT_AUDIO)
+    assert content_identity(here, AUDIO_HASHER) == content_identity(there, AUDIO_HASHER)
+    assert content_identity(here, TypeHasher()) != content_identity(there, TypeHasher())
+
+
+@pytest.mark.logic
+def test_type_without_hasher_uses_exact_bytes() -> None:
+    """A policy that names no hasher for a type hashes its exact canonical form: any change in a value is a change."""
+    policy = IdentityPolicy(name="p", types={"audio@3": AUDIO_HASHER})
+    assert policy.hasher("embedding@1") == EXACT
+    one = Embedding(vector=numpy.array([1.0, 2.0], dtype=numpy.float64), space="s")
+    two = Embedding(vector=numpy.array([1.0, 2.0 + 1e-12], dtype=numpy.float64), space="s")
+    exact = policy.hasher("embedding@1")
+    assert content_identity(one, exact) != content_identity(two, exact)
+    assert content_identity(one, exact) == content_identity(one.model_copy(), exact)
+
+
+@pytest.mark.logic
+def test_values_differing_far_below_precision_hash_equal() -> None:
+    """Samples that differ by a thousandth of the step, as one process on two platforms differs, hash equal."""
+    samples = _centres()
+    nudged = samples + 1e-9 * numpy.where(numpy.arange(samples.size) % 2 == 0, 1, -1)
+    assert content_identity(_audio(samples), AUDIO_HASHER) == content_identity(_audio(nudged), AUDIO_HASHER)
+    assert content_identity(_audio(samples), EXACT_AUDIO) != content_identity(_audio(nudged), EXACT_AUDIO)
+
+
+@pytest.mark.logic
+def test_values_differing_beyond_precision_hash_apart() -> None:
+    """Samples that differ by two steps hash apart."""
+    samples = _centres()
+    assert content_identity(_audio(samples), AUDIO_HASHER) != content_identity(_audio(samples + 2e-6), AUDIO_HASHER)
+
+
+@pytest.mark.logic
+def test_all_exact_slice_is_one_constant() -> None:
+    """A slice of exact hashers names no policy, so two exact policies share it; a tolerance changes it."""
+    types = ["audio@3", "embedding@1"]
+    one = IdentityPolicy(name="one", types={"audio@3": EXACT_AUDIO})
+    two = IdentityPolicy(name="two", types={"audio@3": EXACT_AUDIO, "embedding@1": TypeHasher()})
+    assert one.slice(types) == two.slice(types) == one.slice(reversed(types))
+    close = IdentityPolicy(name="one", types={"audio@3": AUDIO_HASHER})
+    assert close.slice(types) != one.slice(types)
+    assert close.digest() != IdentityPolicy(name="other", types={"audio@3": AUDIO_HASHER}).digest()
+
+
+@pytest.mark.logic
+def test_hasher_refuses_a_precision_that_contradicts_its_canonical_form() -> None:
+    """`exact` holds no precision and `quantised` needs one."""
+    with pytest.raises(ValidationError):
+        TypeHasher(canonical="exact", precision={"x": SAMPLES})
+    with pytest.raises(ValidationError):
+        TypeHasher(canonical="quantised")
+    with pytest.raises(ValidationError):
+        Grid(step=0.0, relative=0.0)
+
+
+@pytest.mark.logic
+def test_the_most_specific_precision_pattern_wins_whatever_the_order() -> None:
+    """Overlapping patterns resolve by literal length, so the order a policy lists them in carries no meaning."""
+    fine, coarse = Grid(step=1e-3, relative=0.0), Grid(step=1.0, relative=0.0)
+    a = TypeHasher(canonical="quantised", precision={"*": coarse, "a.b": fine})
+    b = TypeHasher(canonical="quantised", precision={"a.b": fine, "*": coarse})
+    assert a.grid("a.b") == b.grid("a.b") == fine
+    assert a.grid("c") == b.grid("c") == coarse
+    assert a == b

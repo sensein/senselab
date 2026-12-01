@@ -1,12 +1,16 @@
 """Identity v2: model references, logical keys, execution context and reuse policy (ADR-002, P-38)."""
 
+import functools
+import math
 import re
-from collections.abc import Mapping, Sequence
+import sys
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Annotated, Any, Literal, assert_never
+from typing import Annotated, Any, ClassVar, Final, Literal, assert_never
 from urllib.parse import urlsplit
 
+import numpy
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -20,7 +24,18 @@ from pydantic import (
 from senselab_worker.canonical import jcs_dumps, jcs_loads
 from senselab_worker.digest import COMMIT_HEX, SHA256_HEX, identity_digest
 
-from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, thawed
+from senselab_core.kernel._base import (
+    INT64_MAX,
+    INT64_MIN,
+    FiniteFloat,
+    Frozen,
+    FrozenMapping,
+    NonEmptyStr,
+    StrMap,
+    thawed,
+    value_digest,
+)
+from senselab_core.kernel.formats import IDENTITY_POLICY_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.license import License
 
 _HF_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?")
@@ -388,3 +403,189 @@ def acceptable(
             return a == b or any(na in members and nb in members for members in equivalence.get(backend, {}).values())
         case _:
             assert_never(policy)
+
+
+_INDEX = re.compile(r"\[\d+\]")
+
+
+def index_free(path: str) -> str:
+    """Return `path` with every `[n]` as `[*]`."""
+    return _INDEX.sub("[*]", path)
+
+
+@functools.cache
+def field_pattern(text: str) -> re.Pattern[str]:
+    """Return the pattern a field path is matched by in full: `text` with each `*` matching any characters."""
+    return re.compile(".*".join(map(re.escape, text.split("*"))))
+
+
+RELATIVE_FLOOR: Final = 2.0**-40  # invariant: below it a float64 log cannot resolve one relative bucket
+NAN_BUCKET: Final = INT64_MIN
+POSITIVE_INFINITY_BUCKET: Final = INT64_MAX
+NEGATIVE_INFINITY_BUCKET: Final = INT64_MIN + 1
+
+
+class Grid(Frozen):
+    """A tolerance as a precision: `step` is `np.allclose`'s `atol`, `relative` its `rtol`.
+
+    A float `x` has bucket index `floor(x / step)` while `|x| <= seam`, and `sign(x) * (S + floor(log(|x| * r / step)
+    / log(1 + r)))` above, with `r = max(relative, RELATIVE_FLOOR)`, `seam = step / r` and `S = floor(1 / r) + 1`.
+    Indices are below `2**53` in magnitude; `NAN_BUCKET` and the two infinity buckets lie outside them. `-0.0` is
+    `0.0`. An integer `x` under a grid whose `relative` is 0 and whose `step` is a whole number has bucket index
+    `(x + step // 2) // step`, so a bucket is centred on each multiple of `step`.
+    """
+
+    step: Annotated[FiniteFloat, Field(ge=sys.float_info.min)]
+    relative: Annotated[FiniteFloat, Field(ge=0)]
+
+
+def _integer_buckets(a: numpy.ndarray, step: int) -> numpy.ndarray:
+    size = numpy.int64(step)
+    whole, rest = numpy.divmod(a.astype(numpy.int64), size)
+    out: numpy.ndarray = whole + (rest + numpy.int64(step // 2)) // size
+    return out
+
+
+def buckets(values: object, grid: Grid) -> numpy.ndarray:
+    """Return the int64 bucket index of every element of `values` under `grid`, in `values`' shape."""
+    a = numpy.asarray(values)
+    if a.dtype.kind == "i" and grid.relative == 0 and grid.step.is_integer() and grid.step <= INT64_MAX:
+        return _integer_buckets(a, int(grid.step))
+    x = a.astype(numpy.float64)
+    rel = max(grid.relative, RELATIVE_FLOOR)
+    seam_index = math.floor(1 / rel) + 1
+    finite = numpy.isfinite(x)
+    magnitude = numpy.abs(numpy.where(finite, x, 0.0))
+    linear = magnitude <= grid.step / rel
+    with numpy.errstate(all="ignore"):
+        low = numpy.floor(numpy.where(linear, x, 0.0) / grid.step)
+        scaled = numpy.log(numpy.where(linear, 1.0, magnitude)) + (math.log(rel) - math.log(grid.step))
+        high = numpy.sign(x) * (seam_index + numpy.floor(scaled / math.log1p(rel)))
+    out = numpy.where(finite, numpy.where(linear, low, high), 0.0).astype(numpy.int64)
+    out[numpy.isnan(x)] = NAN_BUCKET
+    out[numpy.isposinf(x)] = POSITIVE_INFINITY_BUCKET
+    out[numpy.isneginf(x)] = NEGATIVE_INFINITY_BUCKET
+    return out
+
+
+def bucket(value: float, grid: Grid) -> int:
+    """Return the bucket index of one number under `grid`, as a Python int."""
+    return int(buckets(value, grid))
+
+
+class TypeHasher(Frozen):
+    """How one kernel type is canonicalised before it is hashed.
+
+    `exact` keeps every leaf as it is; `quantised` replaces a numeric leaf whose index-free path matches a key of
+    `precision` by its bucket index under that key's `Grid` (the pattern with the most literal characters wins, then
+    the first in sorted order). A field path is dotted below the type's own `format` leaf, a list index written `[n]`
+    and matched as `[*]`; `*` matches any characters. A leaf whose path matches an `ignore` pattern is left out.
+    """
+
+    canonical: Literal["exact", "quantised"] = "exact"
+    precision: Annotated[Mapping[str, Grid], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
+    ignore: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _precision_matches_canonical(self) -> "TypeHasher":
+        if (self.canonical == "quantised") != bool(self.precision):
+            raise ValueError(f"a {self.canonical} hasher {'has no' if self.precision else 'needs a'} precision")
+        return self
+
+    def ignores(self, path: str) -> bool:
+        """Whether the leaf at `path` is left out of the canonical form."""
+        free = index_free(path)
+        return any(field_pattern(p).fullmatch(free) for p in self.ignore)
+
+    def grid(self, path: str) -> Grid | None:
+        """Return the grid of the leaf at `path`, or None when it is kept exact."""
+        free = index_free(path)
+        hits = [p for p in self.precision if field_pattern(p).fullmatch(free)]
+        return self.precision[min(hits, key=lambda p: (-len(p.replace("*", "")), p))] if hits else None
+
+
+EXACT = TypeHasher()
+"""The hasher of a type a policy does not name: every leaf exact."""
+
+
+class IdentityPolicy(Formatted):
+    """A named set of per-type hashers (`TypeHasher`), by kernel type `<name>@<major>`.
+
+    A type without an entry is hashed exact. A policy holds no comparison and no threshold: two values match when
+    their identities are equal.
+    """
+
+    format: FormatTag = IDENTITY_POLICY_FORMAT
+    name: NonEmptyStr
+    types: Annotated[Mapping[str, TypeHasher], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
+
+    port_value: ClassVar[bool] = False
+
+    def hasher(self, type_tag: str) -> TypeHasher:
+        """Return the hasher of the kernel type `type_tag`, `EXACT` when the policy names none."""
+        return self.types.get(type_tag, EXACT)
+
+    def slice(self, types: Iterable[str]) -> str:
+        """Return the digest of the hashers of `types`: the policy slice a key carries, without the policy's name."""
+        return identity_digest("identity-slice@1", {t: self.hasher(t).model_dump() for t in sorted(set(types))})
+
+    def digest(self) -> str:
+        """Return the digest of the whole policy, name included."""
+        return identity_digest("identity-policy@1", self.model_dump())
+
+
+def _numeric(node: object) -> bool:
+    if isinstance(node, numpy.ndarray):
+        return node.dtype.kind in "iuf"
+    return isinstance(node, int | float | numpy.integer | numpy.floating) and not isinstance(node, bool)
+
+
+def _canonical(node: object, path: str, hasher: TypeHasher) -> object:
+    if isinstance(node, Mapping):
+        children = ((str(k), v, f"{path}.{k}" if path else str(k)) for k, v in node.items())
+        return {k: _canonical(v, p, hasher) for k, v, p in children if not hasher.ignores(p)}
+    if isinstance(node, list | tuple):
+        elements = ((v, f"{path}[{i}]") for i, v in enumerate(node))
+        return [_canonical(v, p, hasher) for v, p in elements if not hasher.ignores(p)]
+    grid = hasher.grid(path) if _numeric(node) else None
+    if grid is None:
+        return node
+    return buckets(node, grid) if isinstance(node, numpy.ndarray) else bucket(float(node), grid)  # type: ignore[arg-type]
+
+
+def canonical_form(value: object, hasher: TypeHasher) -> object:
+    """Return `value`'s canonical form under `hasher`: its wire form with ignored leaves left out and bucketed leaves.
+
+    A kernel value is read as its wire form (`wire_form`), anything else as it is.
+    """
+    from senselab_core.kernel.wire import wire_form  # noqa: PLC0415 - wire imports this module through signals
+
+    return _canonical(wire_form(value) if isinstance(value, Frozen) else value, "", hasher)
+
+
+def content_identity(value: object, hasher: TypeHasher | None = None) -> InputIdentity:
+    """Return the content identity of an input `value`: `content:` and a 64-hex digest.
+
+    A text, and a recording read from a file, keep their own identity (the digest of their bytes) under every
+    hasher. With `hasher` any other value has the digest of its canonical form (`canonical_form`) under `hasher`;
+    without, a recording has its own identity, any other kernel value its `canonical_digest` and anything else the
+    digest of its JSON.
+
+    Raises:
+        ValueError: with a hasher, if a kernel value has no wire form or holds a source not yet read.
+    """
+    from senselab_core.kernel.signals import PlainText, Recording, RegularGroup  # noqa: PLC0415 - signals imports this
+
+    if isinstance(value, PlainText):
+        return value.identity
+    sourced = isinstance(value, Recording) and any(
+        isinstance(g, RegularGroup) and g.source_stamp is not None for g in value.groups.values()
+    )
+    if isinstance(value, Recording) and (hasher is None or sourced):
+        return value.identity
+    if hasher is not None:
+        fields = {"hasher": hasher.model_dump(), "form": canonical_form(value, hasher)}
+        return "content:" + value_digest("identity-form", fields)
+    if isinstance(value, Frozen):
+        return "content:" + value.canonical_digest()
+    return "content:" + value_digest("json", {"value": value})

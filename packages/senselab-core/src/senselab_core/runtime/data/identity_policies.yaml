@@ -1,0 +1,44 @@
+format: identity-policies@1.0
+# Per policy and kernel type (`<name>@<major>`): `canonical` is `exact` (the default) or `close`, whose precision is the
+# type's close fields in comparison.yaml at the run config's thresholds; `ignore` lists the wire-form fields left out of
+# the identity. A type a policy does not list is hashed exact with nothing ignored.
+policies:
+  bytes:
+    audio@3:
+      ignore: &recording
+      - identity
+      - anchor.*
+    recording@3:
+      ignore: *recording
+    text@1:
+      ignore: &text
+      - identity
+  close:
+    annotation@1:
+      canonical: close
+    audio@3:
+      canonical: close
+      ignore: *recording
+    embedding@1:
+      canonical: close
+    events@1:
+      canonical: close
+    intervals@1:
+      canonical: close
+    metric@2:
+      canonical: close
+    recording@3:
+      canonical: close
+      ignore: *recording
+    regular-group@3:
+      canonical: close
+    text-spans@1:
+      canonical: close
+    text@1:
+      ignore: *text
+    timemap@1:
+      canonical: close
+    transcript@2:
+      canonical: close
+    trials@1:
+      canonical: close
