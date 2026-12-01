@@ -39,9 +39,13 @@ def _ids(split: str, n: int) -> list[str]:
     return found
 
 
-def _records(directory: Path, task: str, ids: list[str], record: dict[str, Any]) -> None:
+CHECKOUT = Path("/checkout-1x")
+IMPORTED = str(CHECKOUT / "src" / "senselab" / "__init__.py")
+
+
+def _records(directory: Path, task: str, ids: list[str], record: dict[str, Any], imported: str = IMPORTED) -> None:
     for i in ids:
-        (directory / f"{i}.json").write_text(json.dumps({"task": task, **record}), "utf-8")
+        (directory / f"{i}.json").write_text(json.dumps({"task": task, "senselab_file": imported, **record}), "utf-8")
 
 
 THRESHOLDS = RunConfigFile.load({"thresholds": {"embedding": {"rtol": 0.0, "atol": 0.25}}}).thresholds
@@ -63,7 +67,7 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
         {"lines": [{"speaker": "B", "start": 1.0, "end": 2.0}, {"speaker": "A", "start": 0.0, "end": 0.5}]},
     )
     _records(emb, "audio.embeddings", ids, {"vector": [[0.5, 1.5]]})
-    kwargs = {"backend": "b", "alpha_sha": "f" * 40, "job": "9", "unit_of": _OWN}
+    kwargs = {"backend": "b", "alpha_sha": "f" * 40, "job": "9", "unit_of": _OWN, "checkout": CHECKOUT}
     ref = par.convert(asr, task="audio.speech_to_text", **kwargs)
     assert ref.format == PARITY_REFERENCE_FORMAT and ref.alpha_sha == "f" * 40 and ref.flatten == "flatten@2"
     written = tmp_path / "reference.json"
@@ -101,10 +105,20 @@ def test_converter_refuses_unreadable_records(tmp_path: Path) -> None:
     ids = _ids("heldout", 1)
     _records(tmp_path, "audio.diarize", ids, {"lines": []})
     with pytest.raises(par.ParityError, match="another task"):
-        par.convert(tmp_path, task="audio.speech_to_text", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(
+            tmp_path,
+            task="audio.speech_to_text",
+            backend="b",
+            alpha_sha="f" * 40,
+            job="1",
+            unit_of=_OWN,
+            checkout=CHECKOUT,
+        )
     _records(tmp_path, "audio.diarize", ids, {"other": 1})
     with pytest.raises(par.ParityError, match="not one the converter reads"):
-        par.convert(tmp_path, task="audio.diarize", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(
+            tmp_path, task="audio.diarize", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )
 
 
 @pytest.mark.logic
@@ -113,7 +127,9 @@ def test_parity_uses_heldout_only(tmp_path: Path) -> None:
     cal, held = _ids("calibration", 2), _ids("heldout", 2)
     _records(tmp_path, "audio.embeddings", cal[:1], {"vector": [1.0]})
     with pytest.raises(par.ParityError, match="held-out items only"):
-        par.convert(tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN)
+        par.convert(
+            tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )
 
     class Worker:
         def run(self, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG002
@@ -320,6 +336,7 @@ def test_convert_writes_the_reference_where_the_parity_test_reads_it(tmp_path: P
     _records(records, "audio.embeddings", ids, {"vector": [1.0]})
     argv = ["convert", str(records), "--benchmark", "librispeech-speaker-trials", "--task", "audio.embeddings"]
     argv += ["--backend", "speechbrain", "--alpha-sha", "f" * 40, "--job", "1", "--parity-dir", str(tmp_path / "p")]
+    argv += ["--checkout-1x", str(CHECKOUT)]
     par.main(argv)
     assert par.load_reference(par.reference_path(tmp_path / "p", "audio.embeddings", "speechbrain")).items
 
@@ -425,7 +442,13 @@ def _resample_decision(reference_samples: list[list[float]], got: dict[str, Any]
     records.mkdir()
     _records(records, "signal.resample", held, {"samples": reference_samples, "sampling_rate": 8000})
     reference = par.convert(
-        records, task="signal.resample", backend="numpy-sinc", alpha_sha="f" * 40, job="1", unit_of=_OWN
+        records,
+        task="signal.resample",
+        backend="numpy-sinc",
+        alpha_sha="f" * 40,
+        job="1",
+        unit_of=_OWN,
+        checkout=CHECKOUT,
     )
     outputs = par.ParityOutputs(
         flatten="flatten@2",
@@ -488,3 +511,27 @@ def test_resample_items_are_the_embeddings_audio_for_the_resample_task() -> None
         "model": None,
         "items": {"u1": {"audio": "/d/u1.flac"}},
     }
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "imported", ["/elsewhere/senselab/__init__.py", "/checkout-1x-other/src/senselab/__init__.py", "/checkout-1x/../x"]
+)
+def test_a_record_from_senselab_outside_the_1x_checkout_is_refused(tmp_path: Path, imported: str) -> None:
+    """A record whose `senselab` was imported from outside the 1.x checkout does not become a reference."""
+    _records(tmp_path, "audio.embeddings", _ids("heldout", 1), {"vector": [1.0]}, imported)
+    with pytest.raises(par.ParityError, match="not under the 1.x checkout"):
+        par.convert(
+            tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )
+
+
+@pytest.mark.logic
+def test_a_record_that_names_no_import_origin_is_refused(tmp_path: Path) -> None:
+    """A 1.x record without `senselab_file` cannot be shown to come from the checkout, so it is refused."""
+    (held,) = _ids("heldout", 1)
+    (tmp_path / f"{held}.json").write_text(json.dumps({"task": "audio.embeddings", "vector": [1.0]}), "utf-8")
+    with pytest.raises(par.ParityError, match="not under the 1.x checkout"):
+        par.convert(
+            tmp_path, task="audio.embeddings", backend="b", alpha_sha="f" * 40, job="1", unit_of=_OWN, checkout=CHECKOUT
+        )

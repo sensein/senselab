@@ -282,14 +282,20 @@ def convert(  # noqa: PLR0913 - what one 1.x record directory is converted under
     alpha_sha: str,
     job: str,
     unit_of: Callable[[str], str],
+    checkout: Path,
 ) -> ParityReference:
-    """Read the `<id>.json` files `parity_reference_1x.py` wrote under `directory`.
+    """Read the `<id>.json` files `parity_reference_1x.py` wrote under `directory`, made by the 1.x at `checkout`.
 
     Raises:
-        ParityError: a file holds a calibration item or a record of another task.
+        ParityError: a file holds a calibration item or a record of another task, or its `senselab` was imported
+            from outside `checkout`.
     """
     records = {p.stem: json.loads(p.read_text("utf-8")) for p in sorted(directory.glob("*.json"))}
     require_heldout(list(records), unit_of)
+    root = checkout.resolve()
+    outside = sorted(i for i, r in records.items() if not _within(r.get("senselab_file"), root))
+    if outside:
+        raise ParityError(f"records whose senselab is not under the 1.x checkout {checkout}: {outside}")
     wrong = sorted(i for i, r in records.items() if r.get("task") != task)
     if wrong:
         raise ParityError(f"records of another task than {task!r}: {wrong}")
@@ -297,6 +303,10 @@ def convert(  # noqa: PLR0913 - what one 1.x record directory is converted under
     return ParityReference(
         flatten=FLATTEN_VERSION, task=task, backend=backend, alpha_sha=alpha_sha, job=job, items=items
     )
+
+
+def _within(file: object, root: Path) -> bool:
+    return isinstance(file, str) and Path(file).resolve().is_relative_to(root)
 
 
 def load_reference(path: Path) -> ParityReference:
@@ -519,6 +529,7 @@ def _convert_cli(args: argparse.Namespace) -> None:
         alpha_sha=args.alpha_sha,
         job=args.job,
         unit_of=unit_of_benchmark(args.suite, args.benchmark),
+        checkout=args.checkout_1x,
     )
     out = reference_path(args.parity_dir, args.task, args.backend)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -676,6 +687,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     c.add_argument("--benchmark", required=True)
     c.add_argument("--task", required=True)
     c.add_argument("--backend", required=True)
+    c.add_argument("--checkout-1x", type=Path, required=True, help="the 1.x checkout the records' `senselab` is under")
     c.add_argument("--alpha-sha", required=True)
     c.add_argument("--job", required=True)
     c.add_argument(

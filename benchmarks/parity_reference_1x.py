@@ -5,7 +5,8 @@ Each 1.x call is given the 2.x task and backend params of the items file, the fi
 reads them from. Writes one `<item id>.json` per item under `--out`: `{"task", "lines": [ScriptLine
 fields]}` for audio.speech_to_text and audio.diarize, `{"task", "vector": [...]}` for audio.embeddings, each
 item embedded alone, `{"task", "samples", "sampling_rate"}` for signal.resample, one `resample_audios` call
-over the files. `parity_reference.py convert` reads them.
+over the files. Each record also names `senselab_file`, the file 1.x `senselab` was imported from.
+`parity_reference.py convert` reads them.
 
     python parity_reference_1x.py --items items.json --out records/ [--device cpu|cuda]
 """
@@ -135,8 +136,10 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     kwargs = call_params(document["task"], document["params"], document["backend_params"])
     found = produce(document["task"], kwargs, document["model"], document["items"], args.device)
+    import senselab
+
     for item_id, record in found.items():
-        (args.out / f"{item_id}.json").write_text(json.dumps(record), "utf-8")
+        (args.out / f"{item_id}.json").write_text(json.dumps({**record, "senselab_file": senselab.__file__}), "utf-8")
 
 
 if __name__ == "__main__":

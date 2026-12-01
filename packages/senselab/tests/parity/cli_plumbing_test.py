@@ -185,7 +185,12 @@ def test_cli_resample_compare_judges_the_run_against_the_1x_samples(tmp_path: Pa
         records.mkdir()
         for item in ran.items:
             samples = numpy.asarray(item.batches["1"]["series.data"]) + shift
-            record = {"task": "signal.resample", "samples": [samples.tolist()], "sampling_rate": TARGET_RATE}
+            record = {
+                "task": "signal.resample",
+                "samples": [samples.tolist()],
+                "sampling_rate": TARGET_RATE,
+                "senselab_file": "/checkout-1x/src/senselab/__init__.py",
+            }
             (records / f"{item.id}.json").write_text(json.dumps(record), "utf-8")
         _cli(
             "benchmarks/parity_reference.py",
@@ -199,6 +204,8 @@ def test_cli_resample_compare_judges_the_run_against_the_1x_samples(tmp_path: Pa
             "signal.resample",
             "--backend",
             "numpy-sinc",
+            "--checkout-1x",
+            "/checkout-1x",
             "--alpha-sha",
             "f" * 40,
             "--job",

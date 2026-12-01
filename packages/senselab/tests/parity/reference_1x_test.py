@@ -198,6 +198,13 @@ RESAMPLE = {"task": "signal.resample", "params": {"target_rate": 8000}, "backend
 
 
 @pytest.mark.logic
+def test_every_record_names_the_senselab_it_was_made_by(tmp_path: Path) -> None:
+    """Each record carries the file `senselab` was imported from, for the converter to check against the checkout."""
+    _, records = _produce(tmp_path, {**RESAMPLE, "items": ITEMS})
+    assert {r["senselab_file"] for r in records.values()} == {str(tmp_path / "fake1x" / "senselab" / "__init__.py")}
+
+
+@pytest.mark.logic
 def test_resample_audios_runs_once_over_the_raw_audio_at_the_target_rate(tmp_path: Path) -> None:
     """One 1.x `resample_audios` call takes the files as they are (no downmix, no 16 kHz step) to the target rate."""
     calls, records = _produce(tmp_path, {**RESAMPLE, "items": ITEMS}, call="resample")
@@ -210,8 +217,8 @@ def test_resample_audios_runs_once_over_the_raw_audio_at_the_target_rate(tmp_pat
 
 
 @pytest.mark.logic
-def test_member_resample_audios_parity(tmp_path: Path) -> None:
-    """C-20's `resample_audios` member is called at its `members.yaml` former defaults, passed as given."""
+def test_resample_audios_called_at_former_defaults(tmp_path: Path) -> None:
+    """The 1.x `resample_audios` is called with the `members.yaml` former defaults of C-20's member, passed as given."""
     inventory = load_inventory(ROOT / "packages" / "senselab" / "tests" / "consolidation" / "members.yaml")
     (member,) = [m for g in inventory.groups for m in g.members if m.name == "resample_audios"]
     assert member.task == "signal.resample"
