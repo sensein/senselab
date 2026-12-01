@@ -1,5 +1,6 @@
 """Identity policies: the packaged `bytes` and `close`, user registration, and what `close` derives from."""
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy
@@ -18,6 +19,7 @@ from senselab_core.runtime.identity_policies import (
     packaged_policies,
     parse_policies,
     register_identity_policy,
+    unregister_identity_policy,
 )
 
 pytestmark = pytest.mark.logic
@@ -38,11 +40,17 @@ def _centres(n: int = 64) -> numpy.ndarray:
 
 
 @pytest.fixture
-def user_policies(monkeypatch: pytest.MonkeyPatch) -> dict[str, IdentityPolicy]:
-    """An empty registry of user policies for one test."""
-    registry: dict[str, IdentityPolicy] = {}
-    monkeypatch.setattr(identity_policies, "_USER", registry)
-    return registry
+def user_policies() -> Iterator[list[str]]:
+    """The names a test registered, unregistered afterwards."""
+    names: list[str] = []
+    yield names
+    for name in names:
+        unregister_identity_policy(name)
+
+
+def _register(names: list[str], policy: IdentityPolicy) -> None:
+    register_identity_policy(policy)
+    names.append(policy.name)
 
 
 def test_bind_input_identity_is_the_kernel_rule() -> None:
@@ -125,35 +133,43 @@ def test_a_type_without_an_entry_is_exact() -> None:
     assert packaged_policies(THRESHOLDS)["close"].hasher("absent@1") == EXACT
 
 
-def test_a_user_policy_registers_and_resolves(user_policies: dict[str, IdentityPolicy]) -> None:
+def test_a_user_policy_registers_and_resolves(user_policies: list[str]) -> None:
     """A registered policy, user types included, is found by name; the same policy registers again."""
     mine = IdentityPolicy(name="mine", types={"my-type@1": TypeHasher()})
-    register_identity_policy(mine)
+    _register(user_policies, mine)
     register_identity_policy(mine)
     assert identity_policy("mine") == mine
     assert "mine" in identity_policy_names()
-    assert user_policies == {"mine": mine}
 
 
 @pytest.mark.parametrize("name", ["exact", "equivalent", "tolerant", "bytes", "close"])
-def test_a_policy_cannot_take_a_name_in_use(name: str, user_policies: dict[str, IdentityPolicy]) -> None:
+def test_a_policy_cannot_take_a_name_in_use(name: str, user_policies: list[str]) -> None:
     """A reuse-policy name or a packaged policy's name is refused."""
     with pytest.raises(IdentityPolicyError, match=name):
-        register_identity_policy(IdentityPolicy(name=name, types={"x@1": TypeHasher()}))
+        _register(user_policies, IdentityPolicy(name=name, types={"x@1": TypeHasher()}))
     assert not user_policies
 
 
-def test_a_different_policy_cannot_replace_a_registered_one(user_policies: dict[str, IdentityPolicy]) -> None:
+def test_a_different_policy_cannot_replace_a_registered_one(user_policies: list[str]) -> None:
     """Two different policies under one name are refused: a name is one meaning."""
-    register_identity_policy(IdentityPolicy(name="mine", types={}))
+    _register(user_policies, IdentityPolicy(name="mine", types={}))
     with pytest.raises(IdentityPolicyError, match="mine"):
         register_identity_policy(IdentityPolicy(name="mine", types={"x@1": TypeHasher()}))
 
 
-def test_an_unknown_policy_names_the_known_ones(user_policies: dict[str, IdentityPolicy]) -> None:
+def test_an_unknown_policy_names_the_known_ones() -> None:
     """The error lists what is registered."""
     with pytest.raises(IdentityPolicyError, match="bytes"):
         identity_policy("nope")
+
+
+def test_a_registered_policy_can_be_removed_and_a_packaged_one_cannot() -> None:
+    """Unregistering frees the name; a packaged policy is not registered, so it is not removable."""
+    register_identity_policy(IdentityPolicy(name="gone", types={}))
+    unregister_identity_policy("gone")
+    assert "gone" not in identity_policy_names()
+    with pytest.raises(IdentityPolicyError, match="bytes"):
+        unregister_identity_policy("bytes")
 
 
 def _table(body: str) -> str:

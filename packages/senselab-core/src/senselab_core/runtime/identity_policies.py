@@ -128,3 +128,13 @@ def register_identity_policy(policy: IdentityPolicy) -> None:
         )
     if _USER.setdefault(policy.name, policy) != policy:
         raise IdentityPolicyError(f"an identity policy named {policy.name!r} is already registered, and differs")
+
+
+def unregister_identity_policy(name: str) -> None:
+    """Remove the registered policy `name`; a packaged policy cannot be removed.
+
+    Raises:
+        IdentityPolicyError: no registered policy has that name.
+    """
+    if _USER.pop(name, None) is None:
+        raise IdentityPolicyError(f"no registered identity policy {name!r}")
