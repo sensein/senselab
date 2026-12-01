@@ -11,10 +11,14 @@ A done restricted step's ``metrics.json`` and ``summary.json`` are copied to the
 when the scan hook passes both (`release`); the hook fails closed (`run_scan_hook`). A public step's summary
 records its ``input_closure``; verifying a restricted input purges every public result whose closure holds it
 (`purge_closure`).
+
+A failed step's code-only record goes to ``<released_metrics_root>/failures/<key>.json`` after the same hook passes
+it, or as its codes alone when the hook fails (`write_failure`); a later success removes it (`clear_failure`).
 """
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -58,6 +62,8 @@ POOL_CONTROLLER_LOCK = ("controller", "lock")
 _KEY = re.compile(r"^[0-9a-f]{64}$")
 PROFILE_FIELDS = ("restricted_dirs", "restricted_results_root", "released_metrics_root", "scan_hook")
 _WILD = re.compile(r"[*?\[]")
+FAILURES_DIR = "failures"
+"""The dir under ``released_metrics_root`` holding failure records (`write_failure`)."""
 
 
 def _under(path: str, parent: str) -> bool:
@@ -342,6 +348,54 @@ def release(result: Path, key: str, profile: Profile, summary: dict[str, object]
         if not released:
             withdraw(profile, key)
     return released
+
+
+def failure_path(profile: Profile, key: str) -> Path | None:
+    """``<released_metrics_root>/failures/<key>.json``, or None with no release root or a malformed key."""
+    root = profile.released_metrics_root
+    if root is None or not _KEY.fullmatch(key):
+        return None
+    return root / FAILURES_DIR / f"{key}.json"
+
+
+def write_failure(
+    profile: Profile, key: str, record: Mapping[str, object], stage: Path, log: Path | None = None
+) -> bool:
+    """Scan a failed step's record and write it to `failure_path` (atomically, mode ``0660``).
+
+    Args:
+        profile: The profile (its ``scan_hook`` and ``released_metrics_root``).
+        key: The step key.
+        record: The record; it must hold ``codes``.
+        stage: A dir agents do not read, where the hook's temporary copy is written (`scan_values`).
+        log: Where the hook's output goes.
+
+    Returns:
+        True when the record was scanned clean and written. When the hook fails (closed, as for `release`),
+        ``{"codes": ..., "scan_failed": true}`` is written instead and False returned; False also when
+        nothing could be written (no release root, a symlink in the failures dir's place, an ``OSError``), and
+        then an earlier record for the key is removed, so no stale record outlives a failed write.
+    """
+    path = failure_path(profile, key)
+    if path is None or path.parent.is_symlink():
+        return False
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        clean = scan_values(profile, dict(record), stage, log)
+        data = dict(record) if clean else {"codes": record["codes"], "scan_failed": True}
+        _write(path, _summary_bytes(data))
+    except (OSError, TypeError, ValueError, KeyError):
+        clear_failure(profile, key)
+        return False
+    return clean
+
+
+def clear_failure(profile: Profile, key: str) -> None:
+    """Remove the key's failure record (a symlink there is removed itself, never followed)."""
+    path = failure_path(profile, key)
+    if path is not None and not path.parent.is_symlink():
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
 
 
 def withdraw(profile: Profile, key: str) -> None:

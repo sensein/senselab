@@ -304,6 +304,7 @@ def test_two_step_dag_runs_then_skips_and_reruns_on_each_keyed_change(world: Wor
         "exit",
         "exc_class",
         "frame",
+        "frame_external",
         "codes",
         "pass",
         "sys_prefix_ok",
@@ -382,11 +383,11 @@ def test_a_step_writing_into_a_read_only_root_fails_and_leaves_its_inputs(world:
     """The write fails with EROFS, the step exits non-zero, and the input digest is unchanged."""
     manifest = world.manifest(world.step("prep", "write-root", "{root:data}/in/a.txt"))
     world.prefetch(manifest)
-    before = input_set_digest(world.data, ["**"])
+    before = input_set_digest(world.data, ["in/**"])
     outcome = world.run(manifest)["prep"]
     assert outcome.status == "executed" and outcome.exit != 0
     assert "E_STEP_FAILED" in outcome.codes and "E_INPUT_MUTATED" not in outcome.codes
-    assert input_set_digest(world.data, ["**"]) == before
+    assert input_set_digest(world.data, ["in/**"]) == before
     assert not (world.data / "in" / "evil.txt").exists()
     summary = _summary(outcome)
     assert summary["exc_class"] == "OSError" and summary["frame"].startswith("step.py:")
@@ -889,14 +890,37 @@ def test_traceback_gives_class_and_checkout_relative_frame(tmp_path: Path) -> No
         '  File "/usr/lib/python3.12/json/__init__.py", line 346, in loads\n'
         "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (subject X)\n"
     )
-    assert run._traceback(stderr, checkout) == ("json.decoder.JSONDecodeError", "pkg/run.py:12")
+    assert run._traceback(stderr, checkout) == ("json.decoder.JSONDecodeError", "pkg/run.py:12", None)
     stderr.write_text("no traceback here\n")
-    assert run._traceback(stderr, checkout) == (None, None)
+    assert run._traceback(stderr, checkout) == (None, None, None)
     for last in ("subject_X42 recorded at clinic: boom", "notAClass: x", "Error: x"):
         stderr.write_text(f'Traceback (most recent call last):\n  File "{checkout}/pkg/run.py", line 3\n{last}\n')
-        assert run._traceback(stderr, checkout) == (None, "pkg/run.py:3"), last
+        assert run._traceback(stderr, checkout) == (None, "pkg/run.py:3", None), last
     stderr.write_text("Traceback (most recent call last):\nKeyboardInterrupt\n")
-    assert run._traceback(stderr, checkout) == ("KeyboardInterrupt", None)
+    assert run._traceback(stderr, checkout) == ("KeyboardInterrupt", None, None)
+
+
+def test_traceback_gives_the_innermost_site_packages_frame_relative_to_site_packages(tmp_path: Path) -> None:
+    """``frame_external`` is the last frame under site-packages, module-relative; never an absolute path."""
+    checkout = tmp_path / "wt"
+    (checkout / "pkg").mkdir(parents=True)
+    site = tmp_path / "subject-X42" / "venv" / "lib" / "python3.12" / "site-packages"
+    stderr = tmp_path / "err.log"
+    stderr.write_text(
+        "Traceback (most recent call last):\n"
+        f'  File "{checkout}/pkg/run.py", line 7, in <module>\n'
+        f'  File "{site}/pandas/io/parquet.py", line 61, in get_engine\n'
+        f'  File "{site}/pyarrow/__init__.py", line 9, in <module>\n'
+        '  File "/usr/lib/python3.12/importlib/__init__.py", line 90, in import_module\n'
+        '  File "<frozen importlib._bootstrap>", line 1387, in _gcd_import\n'
+        "ImportError: Unable to find a usable engine for /data/subject-X42/a.parquet\n"
+    )
+    found = run._traceback(stderr, checkout)
+    assert found == ("ImportError", "pkg/run.py:7", "pyarrow/__init__.py:9")
+    assert not any("X42" in v or v.startswith("/") for v in found if v is not None)
+    for bad in (f"{site}/../../../etc/x.py", f"{site}/", f"{site}/pkg/we ird.py"):
+        stderr.write_text(f'Traceback (most recent call last):\n  File "{bad}", line 3\nValueError: v\n')
+        assert run._traceback(stderr, checkout) == ("ValueError", None, None), bad
 
 
 def test_exact_after_a_unit_conversion_compares_within_a_relative_tolerance() -> None:
