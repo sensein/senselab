@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal, get_type_hints
 from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, ValidationInfo, model_validator
 
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, thawed
-from senselab_core.kernel.content import content_identity
+from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
     REGISTRY,
     BackendSpec,
@@ -460,7 +460,7 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
             value = reader(value)
         except (OSError, StaleSource, UndecodableSource) as err:
             raise InputUnreadable(f"input {port!r} cannot be read: {err}") from err
-    return content_identity(value), value, decoder
+    return input_identity(value), value, decoder
 
 
 @functools.cache

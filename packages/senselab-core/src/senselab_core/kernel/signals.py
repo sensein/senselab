@@ -98,8 +98,8 @@ class SourceStamp(Frozen):
     `frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel
     layout the stamp was taken under, so a stamp of the same file under another layout is another stamp.
     `chunks` are the sha256 of each consecutive `chunk_size`-byte chunk of the file and `content` their root, as
-    `content_identity` gives them; `content` is the identity root of a recording of that file. A windowed read
-    verifies only the chunks it touches. Stamps are taken and checked by a `SourceReader`
+    `senselab_worker.hashing.content_identity` gives them; `content` is the identity root of a recording of that
+    file. A windowed read verifies only the chunks it touches. Stamps are taken and checked by a `SourceReader`
     (`senselab_core.runtime.audio_io`).
     """
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy
 import pytest
 import soundfile
-from senselab_core.kernel.content import canonical_form, content_identity, effective_hasher, source_identity
+from senselab_core.kernel.content import canonical_form, effective_hasher, input_identity, source_identity
 from senselab_core.kernel.identity import EXACT, Grid, TypeHasher
 from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.signals import (
@@ -47,13 +47,13 @@ def _anchor(clock: str, start: int | None = None) -> TimeAnchor:
 def test_there_is_one_exact_rule() -> None:
     """Without a hasher a value is hashed as under `EXACT`, whatever its type."""
     for value in (_audio(_centres()), Embedding(vector=numpy.arange(4, dtype=numpy.float32), space="s"), {"a": [1]}, 7):
-        assert content_identity(value) == content_identity(value, EXACT)
+        assert input_identity(value) == input_identity(value, EXACT)
 
 
 def test_a_text_keeps_its_own_identity_under_every_hasher() -> None:
     """A `PlainText` is identified by its content whatever the hasher."""
     text = PlainText(content="hello")
-    assert content_identity(text) == content_identity(text, AUDIO_HASHER) == text.identity
+    assert input_identity(text) == input_identity(text, AUDIO_HASHER) == text.identity
 
 
 @pytest.mark.parametrize("hasher", [EXACT, AUDIO_HASHER])
@@ -62,11 +62,11 @@ def test_file_backed_identity_ignores_path(tmp_path: Path, hasher: TypeHasher) -
     a, b = _wav(tmp_path / "a.wav"), tmp_path / "b.wav"
     shutil.copy(a, b)
     first, second = open_audio(a), open_audio(b)
-    assert content_identity(first, hasher) == content_identity(second, hasher) == first.identity
+    assert input_identity(first, hasher) == input_identity(second, hasher) == first.identity
     g1, g2 = first.group, second.group
-    assert content_identity(g1, hasher) == content_identity(g2, hasher)
+    assert input_identity(g1, hasher) == input_identity(g2, hasher)
     d1, d2 = RegularGroup.decoded_from(g1, READER), RegularGroup.decoded_from(g2, READER)
-    assert content_identity(d1, hasher) == content_identity(d2, hasher) == content_identity(g1, hasher)
+    assert input_identity(d1, hasher) == input_identity(d2, hasher) == input_identity(g1, hasher)
 
 
 def test_a_source_changes_identity_when_its_bytes_do(tmp_path: Path) -> None:
@@ -74,7 +74,7 @@ def test_a_source_changes_identity_when_its_bytes_do(tmp_path: Path) -> None:
     a = _wav(tmp_path / "a.wav")
     b = tmp_path / "b.wav"
     soundfile.write(b, numpy.cos(numpy.arange(800) / 10).astype(numpy.float32), 8000, subtype="FLOAT")
-    assert content_identity(open_audio(a)) != content_identity(open_audio(b))
+    assert input_identity(open_audio(a)) != input_identity(open_audio(b))
 
 
 @pytest.mark.parametrize("hasher", [EXACT, AUDIO_HASHER])
@@ -100,7 +100,7 @@ def test_a_recording_with_a_sourced_and_a_held_group_is_a_source(tmp_path: Path)
         groups={"a": stamped, "b": held.model_copy(update={"data": numpy.zeros((1, 8), numpy.float32)})},
         anchor=_anchor("c"),
     )
-    assert content_identity(mixed, AUDIO_HASHER) == mixed.identity != other.identity == content_identity(other)
+    assert input_identity(mixed, AUDIO_HASHER) == mixed.identity != other.identity == input_identity(other)
 
 
 def test_a_recording_is_its_samples_not_its_place() -> None:
@@ -108,7 +108,7 @@ def test_a_recording_is_its_samples_not_its_place() -> None:
     samples = _centres()
     here, there = _audio(samples, _anchor("clock-a", 0)), _audio(samples, _anchor("clock-b", 5_000_000_000))
     for hasher in (EXACT, AUDIO_HASHER):
-        assert content_identity(here, hasher) == content_identity(there, hasher)
+        assert input_identity(here, hasher) == input_identity(there, hasher)
 
 
 def test_a_generic_recording_ignores_its_anchor_too() -> None:
@@ -117,16 +117,16 @@ def test_a_generic_recording_ignores_its_anchor_too() -> None:
     group = RegularGroup(channels=(ChannelInfo(name="e", type="ecg", units="mV"),), sampling_rate=100.0, data=data)
     one = Recording(groups={"e": group}, anchor=_anchor("a", 1))
     two = Recording(groups={"e": group}, anchor=_anchor("b", 2))
-    assert content_identity(one) == content_identity(two)
+    assert input_identity(one) == input_identity(two)
 
 
 def test_kernel_values_in_a_list_are_projected() -> None:
     """Two equal-sample audios on different clocks hash equal inside a list or a mapping."""
     samples = _centres()
     one, two = _audio(samples, _anchor("a")), _audio(samples, _anchor("b", 9))
-    assert content_identity([one], AUDIO_HASHER) == content_identity([two], AUDIO_HASHER)
-    assert content_identity({"k": [one]}) == content_identity({"k": [two]})
-    assert content_identity([one]) != content_identity([_audio(samples + 2e-6)])
+    assert input_identity([one], AUDIO_HASHER) == input_identity([two], AUDIO_HASHER)
+    assert input_identity({"k": [one]}) == input_identity({"k": [two]})
+    assert input_identity([one]) != input_identity([_audio(samples + 2e-6)])
 
 
 def test_an_integer_leaf_takes_the_integer_rule_in_a_value() -> None:
@@ -137,17 +137,17 @@ def test_an_integer_leaf_takes_the_integer_rule_in_a_value() -> None:
         span = Span(start_ns=start, end_ns=start + 5_000_000, clock_id="c")
         return Annotation(span=span, label="x", value=None, score=None, producer="p")
 
-    assert content_identity(annotation(999_999), hasher) == content_identity(annotation(1_000_000), hasher)
-    assert content_identity(annotation(1_499_999), hasher) != content_identity(annotation(1_500_000), hasher)
-    assert content_identity(annotation(999_999)) != content_identity(annotation(1_000_000))
+    assert input_identity(annotation(999_999), hasher) == input_identity(annotation(1_000_000), hasher)
+    assert input_identity(annotation(1_499_999), hasher) != input_identity(annotation(1_500_000), hasher)
+    assert input_identity(annotation(999_999)) != input_identity(annotation(1_000_000))
 
 
 def test_the_hasher_is_in_the_identity() -> None:
     """A value whose bucket indices equal its raw values still has another identity under another hasher."""
     unit = TypeHasher(canonical="quantised", precision={"x": Grid(step=1.0, relative=0.0)})
     assert canonical_form({"x": 3}, unit) == canonical_form({"x": 3}, EXACT)
-    assert content_identity({"x": 3}, unit) != content_identity({"x": 3}, EXACT)
-    assert content_identity({"x": 3}, unit) == content_identity(
+    assert input_identity({"x": 3}, unit) != input_identity({"x": 3}, EXACT)
+    assert input_identity({"x": 3}, unit) == input_identity(
         {"x": 3}, TypeHasher(canonical="quantised", precision={"x": Grid(step=1.0, relative=0.0)})
     )
 
@@ -163,28 +163,28 @@ def test_values_differing_far_below_precision_hash_equal() -> None:
     """Samples that differ by a thousandth of the step, as one process on two platforms differs, hash equal."""
     samples = _centres()
     nudged = samples + 1e-9 * numpy.where(numpy.arange(samples.size) % 2 == 0, 1, -1)
-    assert content_identity(_audio(samples), AUDIO_HASHER) == content_identity(_audio(nudged), AUDIO_HASHER)
-    assert content_identity(_audio(samples)) != content_identity(_audio(nudged))
+    assert input_identity(_audio(samples), AUDIO_HASHER) == input_identity(_audio(nudged), AUDIO_HASHER)
+    assert input_identity(_audio(samples)) != input_identity(_audio(nudged))
 
 
 def test_values_differing_beyond_precision_hash_apart() -> None:
     """Samples that differ by two steps hash apart."""
     samples = _centres()
-    assert content_identity(_audio(samples), AUDIO_HASHER) != content_identity(_audio(samples + 2e-6), AUDIO_HASHER)
+    assert input_identity(_audio(samples), AUDIO_HASHER) != input_identity(_audio(samples + 2e-6), AUDIO_HASHER)
 
 
 def test_an_exact_hash_sees_any_change() -> None:
     """Under `EXACT` a change of one part in 10**12 is a change."""
     one = Embedding(vector=numpy.array([1.0, 2.0], dtype=numpy.float64), space="s")
     two = Embedding(vector=numpy.array([1.0, 2.0 + 1e-12], dtype=numpy.float64), space="s")
-    assert content_identity(one) != content_identity(two)
-    assert content_identity(one) == content_identity(one.model_copy())
+    assert input_identity(one) != input_identity(two)
+    assert input_identity(one) == input_identity(one.model_copy())
 
 
 def test_a_kernel_value_without_a_wire_form_is_hashed_by_its_canonical_digest() -> None:
     """A value no port carries (`TypeHasher` here) has no wire form: it is exact, equal when its fields are."""
     one = TypeHasher(canonical="quantised", precision={"x": SAMPLES})
     other = TypeHasher(canonical="quantised", precision={"x": Grid(step=1e-3, relative=0.0)})
-    assert content_identity(one, AUDIO_HASHER) == content_identity(one.model_copy(), AUDIO_HASHER)
-    assert content_identity(one) != content_identity(other)
-    assert content_identity([one]) != content_identity([other])
+    assert input_identity(one, AUDIO_HASHER) == input_identity(one.model_copy(), AUDIO_HASHER)
+    assert input_identity(one) != input_identity(other)
+    assert input_identity([one]) != input_identity([other])

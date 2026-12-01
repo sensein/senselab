@@ -36,11 +36,11 @@ def source_identity(value: object) -> str | None:
 
 
 def effective_hasher(value: object, hasher: TypeHasher) -> TypeHasher:
-    """Return the hasher `content_identity` applies to `value`: `EXACT` for a source and a text, else `hasher`."""
+    """Return the hasher `input_identity` applies to `value`: `EXACT` for a source and a text, else `hasher`."""
     return EXACT if isinstance(value, PlainText) or source_identity(value) is not None else hasher
 
 
-def _numeric(node: object) -> bool:
+def _is_number(node: object) -> bool:
     if isinstance(node, numpy.ndarray):
         return node.dtype.kind in "iuf"
     return isinstance(node, int | float | numpy.integer | numpy.floating) and not isinstance(node, bool)
@@ -67,7 +67,7 @@ def _canonical(node: object, path: str, hasher: TypeHasher, ignore: tuple[str, .
         return {k: _canonical(v, p, hasher, ignore) for k, v, p in children if not _ignored(p, ignore)}
     if isinstance(node, list | tuple):
         return [_canonical(v, f"{path}[{i}]", hasher, ignore) for i, v in enumerate(node)]
-    grid = hasher.grid(path) if _numeric(node) else None
+    grid = hasher.grid(path) if _is_number(node) else None
     if grid is None:
         return node
     return buckets(node, grid) if isinstance(node, numpy.ndarray) else bucket(node, grid)  # type: ignore[arg-type]
@@ -83,7 +83,7 @@ def canonical_form(value: object, hasher: TypeHasher = EXACT) -> object:
     return _canonical(value, "", hasher, ())
 
 
-def content_identity(value: object, hasher: TypeHasher = EXACT) -> InputIdentity:
+def input_identity(value: object, hasher: TypeHasher = EXACT) -> InputIdentity:
     """Return the content identity of an input `value`: `content:` and a 64-hex digest.
 
     A text keeps its own identity and a file-backed value its source identity (`source_identity`) under every hasher.

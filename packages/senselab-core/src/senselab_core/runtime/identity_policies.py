@@ -97,6 +97,7 @@ def parse_policies(
     return out
 
 
+@functools.cache
 def _packaged_text() -> str:
     return resources.files("senselab_core.runtime").joinpath("data", "identity_policies.yaml").read_text("utf-8")
 
@@ -106,8 +107,9 @@ def _packaged(name: str, thresholds: Thresholds) -> IdentityPolicy:
     return parse_policies(_packaged_text(), COMPARISONS, thresholds, [name])[name]
 
 
-def _packaged_names() -> list[str]:
-    return sorted(_table(_packaged_text()))
+@functools.cache
+def _packaged_names() -> tuple[str, ...]:
+    return tuple(sorted(_table(_packaged_text())))
 
 
 def packaged_policies(thresholds: Thresholds | None = None) -> Mapping[str, IdentityPolicy]:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy
 import pytest
-from senselab_core.kernel.content import content_identity
+from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, ReusePolicy, TypeHasher
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
@@ -55,10 +55,10 @@ def _register(names: list[str], policy: IdentityPolicy) -> None:
 
 
 def test_bind_input_identity_is_the_kernel_rule() -> None:
-    """`bind_input` names an input by `content_identity`, for a recording and a text."""
+    """`bind_input` names an input by `input_identity`, for a recording and a text."""
     for kind, value in [("Audio", _audio(_centres())), ("Text", "hello")]:
         identity, held, _ = bind_input("x", kind, value)
-        assert identity == content_identity(held)
+        assert identity == input_identity(held)
 
 
 def test_packaged_policy_names_are_not_reuse_policies() -> None:
@@ -109,8 +109,8 @@ def test_close_audio_identity_ignores_bytes_identity_field() -> None:
     a, b = _audio(samples), _audio(samples + THRESHOLDS.by_name["samples"].atol / 1000)
     assert a.identity != b.identity
     close, exact = policies["close"].hasher("audio@3"), policies["bytes"].hasher("audio@3")
-    assert content_identity(a, close) == content_identity(b, close)
-    assert content_identity(a, exact) != content_identity(b, exact)
+    assert input_identity(a, close) == input_identity(b, close)
+    assert input_identity(a, exact) != input_identity(b, exact)
 
 
 def test_a_recording_is_its_samples_not_its_place_under_every_packaged_policy() -> None:
@@ -124,8 +124,8 @@ def test_a_recording_is_its_samples_not_its_place_under_every_packaged_policy() 
 
     for policy in packaged_policies(THRESHOLDS).values():
         audio, generic = policy.hasher("audio@3"), policy.hasher("recording@3")
-        assert content_identity(_audio(samples, "a"), audio) == content_identity(_audio(samples, "b"), audio)
-        assert content_identity(recording("a"), generic) == content_identity(recording("b"), generic)
+        assert input_identity(_audio(samples, "a"), audio) == input_identity(_audio(samples, "b"), audio)
+        assert input_identity(recording("a"), generic) == input_identity(recording("b"), generic)
 
 
 def test_a_type_without_an_entry_is_exact() -> None:
@@ -164,7 +164,7 @@ def test_a_user_policy_cannot_unignore_what_a_type_ignores(user_policies: list[s
     mine = IdentityPolicy(name="mine", types={"audio@3": TypeHasher()})
     _register(user_policies, mine)
     hasher = identity_policy("mine").hasher("audio@3")
-    assert content_identity(_audio(_centres(), "a"), hasher) == content_identity(_audio(_centres(), "b"), hasher)
+    assert input_identity(_audio(_centres(), "a"), hasher) == input_identity(_audio(_centres(), "b"), hasher)
     with pytest.raises(ValueError, match="ignore"):
         TypeHasher.model_validate({"ignore": []})
 
