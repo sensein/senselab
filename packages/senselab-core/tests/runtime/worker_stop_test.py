@@ -16,13 +16,13 @@ import pytest
 from lease_clock_fixture import Called, ManualClock
 from lifecycle_probes_fixture import Gate, gate, recorded_pids
 from senselab_core.runtime import worker_client
+from senselab_core.runtime.execution.supervisor import Supervisor
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import (
     ShutdownGraces,
     WorkerClient,
     WorkerTimeout,
 )
-from senselab_core.runtime.worker_pipes import Pump
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.processes import alive, group_alive, state
 from senselab_worker.fake import FAULT_KEY
@@ -289,35 +289,45 @@ def test_idle_crash_keeps_the_leader_unreaped_until_close(array_parent: Path, ti
     assert client.returncode == -signal.SIGKILL
 
 
+class _GroupNeverGone(Supervisor):
+    """A supervisor whose groups always read as live; each probe records whether `leader_reaped()` held."""
+
+    def __init__(self, reaped: Callable[[], bool]) -> None:
+        super().__init__(subreaper=False)
+        self.leader_reaped = reaped
+        self.probes: list[bool] = []
+
+    def group_live(self, pgid: int) -> bool:
+        self.probes.append(self.leader_reaped())
+        return True
+
+
 @pytest.mark.logic
 def test_a_sigkilled_leader_is_reaped_though_its_group_outlives_the_kill_grace(
-    array_parent: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, hang_s: float
+    array_parent: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
 ) -> None:
-    """A group whose members outlast SIGKILL's grace is logged, and its SIGKILLed leader is still reaped.
+    """A group that never reads as gone gets SIGKILL; its leader is reaped before the kill grace is waited out."""
+    clock = lease_clock()
+    sent = _record_killpg(monkeypatch, clock)
+    clients: list[WorkerClient] = []
+    killed: list[bool] = []
 
-    The leader's exit stays unobserved until the pipe readers are stopped, and the group never reads as gone.
-    """
-    unobserved = threading.Event()
+    def reaped() -> bool:
+        killed.append(any(sig == signal.SIGKILL for _, _, sig in sent))
+        return clients[0].returncode is not None
 
-    def exit_unobserved(pid: int, *, block: bool = True) -> bool:
-        if block:
-            unobserved.wait()
-        return block
-
-    real_finish = Pump.finish
-
-    def finish(pump: Pump) -> None:
-        unobserved.set()
-        real_finish(pump)
-
-    monkeypatch.setattr(worker_client, "_wait_exit", exit_unobserved)
-    monkeypatch.setattr(worker_client, "_members_gone", lambda *args: False)
-    monkeypatch.setattr(Pump, "finish", finish)
-    graces = ShutdownGraces(stop=STOP_STEP_S, term=STOP_STEP_S, kill=STOP_STEP_S, join=hang_s)
-    client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=graces)
-    client.close()
+    sup = _GroupNeverGone(reaped)
+    graces = ShutdownGraces(stop=STOP_STEP_S, term=STOP_STEP_S, kill=STOP_STEP_S)
+    clients.append(
+        WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=graces, supervisor=sup, clock=clock)
+    )
+    clients[0].close()
+    after_kill = [was_reaped for was_reaped, kill in zip(sup.probes, killed, strict=True) if kill]
     errors = [r.args for r in caplog.records if r.name == worker_client.__name__ and r.levelno == logging.ERROR]
-    assert client.returncode is not None and errors == [(client.hello["pid"],)]
+    assert after_kill and all(after_kill) and errors == [(clients[0].hello["pid"],)]
 
 
 @pytest.mark.contract

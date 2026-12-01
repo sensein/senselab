@@ -311,13 +311,15 @@ def test_collecting_a_client_whose_shutdown_was_cut_short_finishes_it(
     pgid = box[0].hello["pid"]
     array_dir = box[0].array_dir
     _interrupting(monkeypatch, times=1)
-    real_remove = WorkerClient._remove_arrays
+    probe_listdir = os.listdir
 
-    def remove_interrupted(client: WorkerClient, *, keep: set[str]) -> None:
-        monkeypatch.setattr(WorkerClient, "_remove_arrays", real_remove)
-        raise SystemExit(1)
+    def listdir_interrupted(path: Any = ".") -> list[str]:  # noqa: ANN401
+        if path == array_dir:
+            monkeypatch.setattr(os, "listdir", probe_listdir)
+            raise SystemExit(1)
+        return probe_listdir(path)
 
-    monkeypatch.setattr(WorkerClient, "_remove_arrays", remove_interrupted)
+    monkeypatch.setattr(os, "listdir", listdir_interrupted)
     monkeypatch.setattr(logging.getLogger("senselab_core.runtime.worker_client"), "disabled", True)
     try:
         box[0].close()
