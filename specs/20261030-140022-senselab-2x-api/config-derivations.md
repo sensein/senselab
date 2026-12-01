@@ -459,21 +459,31 @@ Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and opt
 
 ## packages/senselab/src/senselab/signal/data/resample.yaml
 
-### kaiser
+`signal.resample`@3 reproduces 1.x `resample_audios`, which calls torchaudio's `kaiser_best` resampling; the owner ruled this on 2026-12-01 after the Task 1b Step 8 parity run (job 31045362) found the @2 Kaiser design (A = 80 dB, 10 % transition) 3e-3 away from it on speech, far beyond the `samples` bound of 1e-6. The kernel's three parameters are torchaudio's constants as the 1.x mark (`c4bb902b`, `RESAMPLE_KAISER_PARAMS`) passes them; the output differs from @2, so the task and backend are version 3 and a result keyed under 2 is not reused.
 
-Window shape beta and length follow Kaiser's design formulas (Kaiser and Schafer 1980, IEEE Trans. ASSP 28(1)): beta = 0.1102 (A - 8.7) for A > 50, 0.5842 (A - 21)^0.4 + 0.07886 (A - 21) for 21 <= A <= 50, else 0; taps = (A - 7.95) / (14.36 * width) for transition width in cycles per sample.
+### lowpass_filter_width
+
+`lowpass_filter_width` of `kaiser_best`: the kernel is the sinc truncated at 64 zero crossings of the cutoff on each side, and zero beyond.
+
+### rolloff
+
+`rolloff` of `kaiser_best`, 0.9475937167399596: the cutoff as a fraction of the lower of the two Nyquist frequencies. The value is torchaudio's, not fitted here.
+
+### beta
+
+`beta` of `kaiser_best`, 14.769656459379492: the Kaiser window's shape. Kaiser's formula A = 8.7 + beta / 0.1102 puts its stop-band level near 143 dB.
+
+### passband_edge_fraction
+
+The fraction of the lower Nyquist frequency up to which the ripple bound is stated. Measured on the FFT of the taps of every pair of 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz and of ratios 2, 3, 5 and 8 each way from 8000 and 22050 Hz: the worst deviation from unit gain is 5.0e-7 dB up to 0.85, 1.19e-5 dB up to 0.88 and 0.0223 dB up to 0.90. 0.88 is the widest of the three whose deviation is below 1e-4 dB, a hundredth of the 16-bit quantisation step at full scale.
+
+### passband_ripple_db
+
+The worst deviation from unit gain over those pairs up to `passband_edge_fraction`, 1.19e-5 dB, rounded up to 2.0e-05 (a headroom of 68 %).
 
 ### stopband_attenuation_db
 
-The Kaiser design target A: the filter's stop band lies at least this far below its pass band, and its pass-band ripple is at most -20*log10(1 - delta) dB with delta = 10**(-A/20), the Kaiser target for the ripple in both bands; the realised ripple is within ripple_margin times it. 80 dB puts delta at 1e-4, a ripple of 0.00087 dB and an aliasing floor below the 16-bit quantisation floor of 98 dB relative to full scale for content within 18 dB of full scale; it is a design choice, not a fit to any recording.
-
-### transition_fraction
-
-The transition band's width as a fraction of the lower of the two Nyquist frequencies. It ends at that Nyquist (the stop-band edge) and starts below it, so a component that aliases lands at or above the pass-band edge and is attenuated by A. 0.1 keeps the pass band flat to 90 % of the lower Nyquist (14.4 kHz of 16 kHz audio resampled to 32 kHz) at about 16 000 taps for 44.1 to 48 kHz.
-
-### ripple_margin
-
-The factor by which the realised filter's worst ripple, in either band, may exceed the Kaiser target delta. Kaiser's length and beta formulas are an approximation and `ceil` rounds the length up; measured on the FFT of the taps of every pair of 8000, 11025, 16000, 22050, 32000, 44100 and 48000 Hz, the worst pass-band deviation is 1.160 delta (16000 to 48000 Hz) and the worst stop-band peak 1.040 delta. The worst over every up and down ratio up to 8, for five further base rates, is the same 1.160. 1.2 is that maximum rounded up to one decimal, a headroom of 3.5 %.
+The least attenuation, over the same pairs, of the taps above 2 - `passband_edge_fraction` of the lower Nyquist frequency, where a component aliases into the pass band: 149.34 dB, rounded down to 149. Attenuation at the Nyquist frequency itself is 61.7 dB (the transition band straddles it), so a component there is not claimed to be rejected.
 
 ### max_block_elements
 

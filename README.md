@@ -21,7 +21,7 @@ environments.
   continues one. A run's jobs run on pydra's warm worker pool: workers started locally or one Slurm job each load a
   backend's model once and run job after job, and results go to a pydra `PortableStore` under senselab's identity.
 - Phase 4 namespaces every task and its generated API (`sl.audio.speech_to_text`, `sl.signal.resample`,
-  `sl.metrics.wer`, ...); `signal.resample` is version 2, its output typed like its input. A bare name is refused
+  `sl.metrics.wer`, ...); `signal.resample` is version 3 (torchaudio's `kaiser_best` kernel, in numpy), its output typed like its input. A bare name is refused
   naming its replacement. A backend may declare the param values it supports, checked at plan time. Pipelines are
   not ported yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated

@@ -1974,7 +1974,7 @@ groups:
       mean: None
 - id: C-20
   replacement: signal.resample
-  version: '2'
+  version: '3'
   owner: 1b
   status: open
   members:
