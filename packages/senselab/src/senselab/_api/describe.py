@@ -1,4 +1,4 @@
-"""`tasks`, `describe`, `models` and `validate`: discovery and graph checks over the declarations and the catalogue."""
+"""`tasks`, `describe`, `models`, `validate`, `packaged_pipelines`: discovery and graph checks over declarations."""
 
 import importlib
 import pkgutil
@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from senselab_core.kernel._base import FrozenJsonSchema
+from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, read_graph, typed_outputs
@@ -17,7 +17,7 @@ from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import env_license, input_binding, input_model, packaged
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 
-from senselab._api.call import ApiError, callable_names, closest, task_spec
+from senselab._api.call import ApiError, callable_names, task_spec
 
 
 class _KernelSchema(FrozenJsonSchema):

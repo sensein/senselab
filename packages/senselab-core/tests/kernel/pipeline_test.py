@@ -31,9 +31,19 @@ def _registry() -> Registry:
         ("speech.embed", {"audio": "Audio"}, {"embedding": "Embedding"}),
         ("speech.converged", {"embedding": "Embedding"}, {"done": "bool"}),
         ("speech.refine", {"embedding": "Embedding", "audio": "Audio"}, {"embedding": "Embedding"}),
+        ("speech.merge", {"notes": "list[Annotation]"}, {"merged": "Annotation"}),
     ):
         registry.add_task(
             TaskSpec(name=name, version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams)
+        )
+    for name, inputs, outputs, like in (
+        ("text.normalize", {"text": "Text"}, {"text": "Text"}, {"text": "text"}),
+        ("signal.crop", {"series": "Audio", "spans": "Intervals"}, {"clips": "list[Audio]"}, {"clips": "series"}),
+    ):
+        registry.add_task(
+            TaskSpec(
+                name=name, version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams, like=like
+            )
         )
     return registry
 
@@ -69,29 +79,32 @@ def _to_text() -> Pipeline:
 
 @pytest.mark.logic
 def test_design_example_builds_and_validates() -> None:
-    """The design's example: a fan-out per element, a nested pipeline and named outputs, valid as built."""
+    """Design §4.5's example: diarize, crop to a clip per segment, fan out per clip, gather, nest a pipeline."""
     p = _pipeline("conversation")
     audio = p.input("audio", "Audio")
-    chunk = p.add(FakeTask("speech.chunk"), audio=audio)
-    asr = p.add(FakeTask("speech.to_text", {"x": 1}, model="org/m@main"), audio=p.map(chunk.out.clips))
+    seg = p.add(FakeTask("speech.diarize"), audio=audio)
+    clips = p.add(FakeTask("signal.crop"), series=audio, spans=seg.out.segments)
+    asr = p.add(FakeTask("speech.to_text", {"x": 1}, model="org/m@main"), audio=p.map(clips.out.clips))
+    merged = p.add(FakeTask("speech.merge"), notes=p.gather(asr.out.note))
     clean = p.add(_to_text(), audio=audio)
-    p.output(transcript=asr.out.note, clean=clean.out.transcript)
+    p.output(transcript=merged.out.merged, clean=clean.out.transcript)
     graph = p.graph()
     assert graph.inputs == {"audio": "Audio"}
-    assert [n.id for n in graph.nodes] == ["chunk", "to_text", "denoise_then_asr"]
-    node = graph.nodes[1]
+    assert [n.id for n in graph.nodes] == ["diarize", "crop", "to_text", "merge", "denoise_then_asr"]
+    node = graph.nodes[2]
     assert isinstance(node, TaskNode) and node.task_version == "1" and node.params == {"x": 1}
     assert node.model == "org/m@main"
-    assert Edge(source="chunk.clips", target="to_text.audio", kind="map") in graph.edges
-    assert graph.outputs == {"transcript": "to_text.note", "clean": "denoise_then_asr.transcript"}
+    assert Edge(source="crop.clips", target="to_text.audio", kind="map") in graph.edges
+    assert Edge(source="to_text.note", target="merge.notes", kind="gather") in graph.edges
+    assert graph.outputs == {"transcript": "merge.merged", "clean": "denoise_then_asr.transcript"}
     assert read_graph(graph.model_dump_json()) == graph
 
 
 @pytest.mark.logic
 def test_pipeline_is_composable_node() -> None:
-    """A `Pipeline` satisfies `Composable` and, added, is an inline pipeline node with its ports typed."""
+    """A `Pipeline` has the `Composable` attributes and, added, is an inline pipeline node with its ports typed."""
     inner = _to_text()
-    assert isinstance(inner, Composable)
+    assert all(hasattr(inner, name) for name in ("spec", "params", "backend_params", "model"))
     spec = inner.spec
     assert (spec.name, dict(spec.inputs), dict(spec.outputs)) == (
         "denoise_then_asr",
@@ -125,14 +138,131 @@ def test_from_graph_round_trips() -> None:
 
 @pytest.mark.logic
 def test_list_into_item_port_without_map_is_type_error() -> None:
-    """A `list[Audio]` wired into an `Audio` port without `map` is refused when the graph is built."""
+    """A `list[Audio]` wired into an `Audio` port without `map` is refused at `add`, leaving the pipeline as it was."""
     p = _pipeline()
     chunk = p.add(FakeTask("speech.chunk"), audio=p.input("audio", "Audio"))
-    p.add(FakeTask("speech.to_text"), audio=chunk.out.clips)
     with pytest.raises(PipelineError) as error:
-        p.graph()
+        p.add(FakeTask("speech.to_text"), audio=chunk.out.clips)
     assert [i.code for i in error.value.issues] == ["unmapped_list"]
-    assert p.graph(validate=False).nodes
+    assert [n.id for n in p.graph().nodes] == ["chunk"]
+    with pytest.raises(PipelineError) as mismatch:
+        p.add(
+            FakeTask("speech.to_text"), audio=p.add(FakeTask("speech.to_text"), audio=p.map(chunk.out.clips)).out.note
+        )
+    assert [i.code for i in mismatch.value.issues] == ["type_mismatch"]
+
+
+@pytest.mark.logic
+def test_gather_needs_a_mapped_node_and_builds_a_gather_edge() -> None:
+    """`gather` of a mapped node's port builds a `gather` edge; of an unmapped one it is refused at `add`."""
+    p = _pipeline()
+    chunk = p.add(FakeTask("speech.chunk"), audio=p.input("audio", "Audio"))
+    text = p.add(FakeTask("speech.to_text"), audio=p.map(chunk.out.clips))
+    merged = p.add(FakeTask("speech.merge"), notes=p.gather(text.out.note))
+    assert Edge(source="to_text.note", target="merge.notes", kind="gather") in p.graph().edges
+    assert merged.out.merged.type == "Annotation"
+    with pytest.raises(PipelineError) as error:
+        p.add(FakeTask("speech.merge"), notes=p.gather(chunk.out.clips), id="again")
+    assert [i.code for i in error.value.issues] == ["gather_without_map"]
+
+
+@pytest.mark.logic
+def test_every_structural_rule_holds_at_add() -> None:
+    """A reserved or repeated node id is refused at `add` as a `PipelineError`, and the pipeline stays usable."""
+    p = _pipeline()
+    audio = p.input("audio", "Audio")
+    p.add(FakeTask("speech.diarize"), audio=audio)
+    for taken in ("input", "diarize"):
+        with pytest.raises(PipelineError):
+            p.add(FakeTask("speech.diarize"), audio=audio, id=taken)
+    assert [n.id for n in p.graph().nodes] == ["diarize"] and p.listing()
+    outer = _pipeline("outer")
+    with pytest.raises(PipelineError, match="input"):
+        outer.add(_pipeline("input"), audio=outer.input("audio", "Audio"))
+
+
+@pytest.mark.logic
+def test_like_outputs_carry_the_wired_type() -> None:
+    """A `like` output's port type is the type wired into its input, not the declared supertype."""
+    p = _pipeline()
+    normalised = p.add(FakeTask("text.normalize"), text=p.input("t", "PlainText"))
+    assert normalised.out.text.type == "PlainText"
+    assert p.add(FakeTask("text.normalize"), text=p.input("u", "Text")).out.text.type == "Text"
+
+
+@pytest.mark.logic
+def test_an_existing_issue_does_not_block_an_unrelated_add() -> None:
+    """Adding to a pipeline from a graph that already has an issue is refused only for the new node's own issues."""
+    broken = Graph(nodes=(TaskNode(id="x", task="nope.nothing", task_version="1"),))
+    p = Pipeline.from_graph("p", broken, registry=REGISTRY)
+    p.add(FakeTask("speech.diarize"), audio=p.input("audio", "Audio"))
+    assert [n.id for n in p.graph(validate=False).nodes] == ["x", "diarize"]
+
+
+@pytest.mark.logic
+def test_spec_never_raises_and_composable_is_a_static_protocol() -> None:
+    """A pipeline's `spec` is a computation, not a check; `Composable` gives no interpreter-dependent `isinstance`."""
+    with pytest.raises(TypeError):
+        isinstance(_pipeline(), Composable)  # type: ignore[misc]
+    half = _pipeline()
+    half.input("audio", "Audio")
+    assert (half.spec.name, dict(half.spec.inputs), dict(half.spec.outputs)) == ("p", {"audio": "Audio"}, {})
+    broken = Pipeline.from_graph(
+        "b", Graph(nodes=(TaskNode(id="x", task="nope.nothing", task_version="1"),)), registry=REGISTRY
+    )
+    assert dict(broken.spec.outputs) == {}
+
+
+@pytest.mark.logic
+def test_from_graph_refuses_a_later_minor() -> None:
+    """A graph of a later minor has fields this reader may not hold, so it is not rebuilt."""
+    with pytest.raises(PipelineError, match="later minor|graph@2"):
+        Pipeline.from_graph("later", Graph(format="graph@2.9"), registry=REGISTRY)
+
+
+@pytest.mark.logic
+def test_input_absent_modes_are_set_on_input_and_kept() -> None:
+    """`input(..., absent=)` sets a graph input's `accept` or `drop`; `propagate` and `fill` are refused."""
+    p = _pipeline()
+    p.input("note", "Annotation", absent="accept")
+    p.input("notes", "list[Annotation]", absent="drop")
+    assert dict(p.graph().input_absent) == {"note": "accept", "notes": "drop"}
+    assert dict(Pipeline.from_graph("q", p.graph(), registry=REGISTRY).graph().input_absent) == dict(
+        p.graph().input_absent
+    )
+    for mode in ("fill", "propagate"):
+        with pytest.raises(PipelineError, match=mode):
+            p.input("other", "Annotation", absent=mode)
+    with pytest.raises(PipelineError, match="drop"):
+        p.input("other", "Annotation", absent="drop")
+    assert list(p.graph().inputs) == ["note", "notes"]
+
+
+@pytest.mark.logic
+def test_node_options_reach_the_graph() -> None:
+    """`over` on a pipeline node and `backend_params` of a task are carried into their nodes."""
+    p = _pipeline()
+    audio = p.input("audio", "Audio")
+    p.add(_to_text(), audio=audio, over="session")
+    p.add(FakeTask("speech.diarize", backend_params={"fake": {"k": 1}}), audio=audio)
+    grouped, diarize = p.graph().nodes
+    assert isinstance(grouped, PipelineNode) and grouped.over == "session"
+    assert isinstance(diarize, TaskNode) and dict(diarize.backend_params["fake"]) == {"k": 1}
+
+
+@pytest.mark.logic
+def test_output_is_atomic() -> None:
+    """A repeated or foreign output name leaves the outputs as they were."""
+    p = _pipeline()
+    audio = p.input("audio", "Audio")
+    p.output(a=audio)
+    with pytest.raises(PipelineError, match="already"):
+        p.output(b=audio, a=audio)
+    with pytest.raises(PipelineError, match="another pipeline"):
+        p.output(c=audio, d=_pipeline("other").input("x", "Audio"))
+    with pytest.raises(PipelineError, match="outputs"):
+        p.output(**{"not a name": audio})
+    assert dict(p.graph().outputs) == {"a": "input.audio"}
 
 
 @pytest.mark.logic
@@ -144,6 +274,7 @@ def test_unknown_port_suggests() -> None:
         seg.out.segmnts  # noqa: B018
     assert error.value.suggestions == ("segments",)
     assert isinstance(error.value, AttributeError)
+    assert dir(seg.out) == ["segments"]
 
 
 @pytest.mark.logic
@@ -156,6 +287,9 @@ def test_add_names_wrong_inputs_with_suggestions() -> None:
     assert error.value.suggestions == ("audio",)
     with pytest.raises(PipelineError, match=r"no value for \['audio'\]"):
         p.add(FakeTask("speech.diarize"))
+    with pytest.raises(PipelineError, match=r"\['adio', 'mbedding'\]") as both:
+        p.add(FakeTask("speech.refine"), adio=audio, mbedding=audio)
+    assert both.value.suggestions == ("audio", "embedding")
 
 
 @pytest.mark.logic
@@ -189,6 +323,50 @@ def test_listing_shows_each_level_without_running() -> None:
             "  output transcript <- route.transcript",
         ]
     )
+
+
+@pytest.mark.logic
+def test_listing_shows_wiring_kinds_params_model_over_loops_and_otherwise() -> None:
+    """The listing names map, gather and collect wiring, nested params, model, `over`, a loop and `otherwise`."""
+    body = _pipeline("body")
+    refined = body.add(
+        FakeTask("speech.refine"), embedding=body.input("embedding", "Embedding"), audio=body.input("audio", "Audio")
+    )
+    done = body.add(FakeTask("speech.converged"), embedding=refined.out.embedding)
+    body.output(embedding=refined.out.embedding, done=done.out.done)
+    p = _pipeline("everything")
+    audio = p.input("audio", "Audio")
+    chunk = p.add(FakeTask("speech.chunk"), audio=audio)
+    text = p.add(
+        FakeTask("speech.to_text", {"a": {"b": 1}, "c": [1, 2]}, model="org/m@main"), audio=p.map(chunk.out.clips)
+    )
+    p.add(FakeTask("speech.merge"), notes=p.gather(text.out.note))
+    first, second = (p.add(FakeTask("speech.embed"), audio=audio, id=i) for i in ("first", "second"))
+    p.add(FakeTask("speech.pool"), embeddings=[second.out.embedding, first.out.embedding])
+    p.add(_to_text(), audio=audio, over="session", id="by_session")
+    ok = p.add(FakeTask("speech.has_speech"), audio=audio)
+    p.route(ok.out.ok, _to_text(), otherwise=_to_text(), audio=audio)
+    p.loop(
+        body,
+        until="done",
+        carry={"embedding": "embedding"},
+        max_rounds=3,
+        embedding=first.out.embedding,
+        audio=audio,
+    )
+    lines = p.listing().splitlines()
+    for expected in (
+        '  node to_text: speech.to_text v1 model org/m@main params {"a": {"b": 1}, "c": [1, 2]}',
+        "    audio <- map chunk.clips",
+        "    notes <- gather to_text.note",
+        "    embeddings <- [second.embedding, first.embedding]",
+        "  node by_session: pipeline over session",
+        "    case then when has_speech.ok",
+        "    otherwise",
+        "  node loop: loop until done carry embedding <- embedding max_rounds 3",
+        "    body",
+    ):
+        assert expected in lines
 
 
 @pytest.mark.logic
@@ -307,8 +485,9 @@ def test_foreign_port_and_repeated_names_are_refused() -> None:
         p.input("audio", "Audio")
     with pytest.raises(PipelineError):
         Pipeline("not a name", registry=REGISTRY)
-    with pytest.raises(PipelineError, match="type"):
+    with pytest.raises(PipelineError, match=r"inputs\.x"):
         p.input("x", "not a type")
+    assert list(p.graph().inputs) == ["audio"]
 
 
 @pytest.mark.logic

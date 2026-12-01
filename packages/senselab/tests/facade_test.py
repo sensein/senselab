@@ -2,6 +2,7 @@
 
 import importlib.util
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from senselab._api.call import ApiError
 from senselab._api.facade import PlanKwargs, session
 from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.declare import REGISTRY, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import InputsUnavailable, NotRun, Output, ResultSet, Run
 from senselab_core.runtime.planner import Plan
@@ -202,6 +205,16 @@ def test_to_frame_indexed_by_entities() -> None:
     assert list(plain.index) == ["r0", "r1"] and plain.index.name == "id" and plain.loc["r1", "not_run"] == "cancelled"
 
 
+@dataclass(frozen=True)
+class _Declared:
+    """A pipeline node over a declaration of a registry of its own."""
+
+    spec: TaskSpec
+    params: dict[str, Any] = field(default_factory=dict)
+    backend_params: dict[str, Any] = field(default_factory=dict)
+    model: str | None = None
+
+
 def _resampled() -> sl.Pipeline:
     p = sl.Pipeline("resampled")
     resample = p.add(sl.signal.Resample(target_rate=16000), series=p.input("series", "RegularSeries"))
@@ -211,14 +224,17 @@ def _resampled() -> sl.Pipeline:
 
 @pytest.mark.logic
 def test_a_configured_task_is_a_pipeline_node_and_validate_takes_every_form(tmp_path: Path) -> None:
-    """A configured task is a `Composable`; `sl.validate` takes the pipeline, its graph, its JSON text or its file."""
-    from senselab_core.kernel.pipeline import Composable  # noqa: PLC0415
-
-    task = sl.signal.Resample(target_rate=16000)
-    assert isinstance(task, Composable)
+    """A configured task is a pipeline node; `sl.validate` takes the pipeline, its graph, its JSON text or its file."""
+    task = sl.signal.Resample(target_rate=16000, backend_params={"scipy": {"k": 1}}, model="org/m@main")
+    assert all(hasattr(task, name) for name in ("spec", "params", "backend_params", "model"))
+    assert dict(task.backend_params) == {"scipy": {"k": 1}}
     p = _resampled()
     node = p.graph().nodes[0]
     assert node.task == "signal.resample" and node.params == {"target_rate": 16000}  # type: ignore[union-attr]
+    configured = sl.Pipeline("configured")
+    configured.add(task, series=configured.input("series", "RegularSeries"))
+    carried = configured.graph(validate=False).nodes[0]
+    assert dict(carried.backend_params["scipy"]) == {"k": 1} and carried.model == "org/m@main"  # type: ignore[union-attr]
     text = p.graph().model_dump_json()
     path = tmp_path / "graph.json"
     path.write_text(text)
@@ -228,13 +244,40 @@ def test_a_configured_task_is_a_pipeline_node_and_validate_takes_every_form(tmp_
 @pytest.mark.logic
 def test_validate_lists_a_pipelines_issues_without_raising() -> None:
     """`sl.validate(pipeline)` returns the issues `pipeline.graph()` raises, planning nothing."""
-    p = sl.Pipeline("bad")
-    p.add(sl.signal.Resample(target_rate=16000), series=p.input("series", "list[RegularSeries]"))
+    listed = _resampled().graph().model_copy(update={"inputs": {"series": "list[RegularSeries]"}})
+    p = sl.Pipeline.from_graph("bad", listed)
     assert [i.code for i in sl.validate(p)] == ["unmapped_list"]
+    with pytest.raises(PipelineError):
+        p.graph()
 
 
 @pytest.mark.logic
-def test_describe_lists_packaged_pipelines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_validate_checks_against_the_given_or_the_pipelines_registry() -> None:
+    """The registry argument decides a graph's and a pipeline's issues; a pipeline's own registry is the default."""
+    p = _resampled()
+    assert [i.code for i in sl.validate(p, Registry())] == ["unknown_task"]
+    assert [i.code for i in sl.validate(p.graph(), Registry())] == ["unknown_task"]
+    spec = TaskSpec(
+        name="mine.copy",
+        version="1",
+        kind="transform",
+        inputs={"series": "RegularSeries"},
+        outputs={"copy": "RegularSeries"},
+        params=TaskParams,
+    )
+    own = Registry()
+    own.add_task(spec)
+    mine = sl.Pipeline("mine", registry=own)
+    mine.add(_Declared(spec), series=mine.input("series", "RegularSeries"))
+    assert sl.validate(mine) == []
+    assert [i.code for i in sl.validate(mine, REGISTRY)] == ["unknown_task"]
+    assert [i.code for i in sl.validate(mine.graph(), Registry())] == ["unknown_task"]
+
+
+@pytest.mark.logic
+def test_packaged_pipelines_lists_each_modules_ports_and_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """`packaged_pipelines` lists each module of a package by its built pipeline's ports, with its listing."""
     package = tmp_path / "demo_pipelines"
     package.mkdir()

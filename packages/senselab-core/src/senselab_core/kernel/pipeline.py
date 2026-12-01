@@ -1,22 +1,24 @@
 """The `Pipeline` builder: it builds a `graph@2.0` document node by node and lists it without running anything.
 
 `add` takes a `Composable`, a configured task or a `Pipeline`; `route`, `cases` and `loop` take pipelines as
-branches and bodies. Each call checks its node's ports, and a nested graph against the rules of a nested level;
-`graph` checks the whole document against the registry. Ports are `Port` handles: `input(...)`, `node.out.<port>`.
+branches and bodies. Every call builds the candidate graph and checks it, nested levels included, against the
+registry; a call that does not hold raises `PipelineError` and leaves the pipeline as it was. Ports are `Port`
+handles: `input(...)` and `node.out.<port>`, typed as the checked graph types them.
 """
 
-import difflib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from senselab_core.kernel._base import FrozenMapping
+from senselab_core.kernel._base import FrozenMapping, closest
+from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import (
     LOOP_OUTPUTS,
+    PATH_SEPARATOR,
     Edge,
     EdgeKind,
     Graph,
@@ -25,14 +27,13 @@ from senselab_core.kernel.graph import (
     Node,
     NodeId,
     PipelineNode,
-    PortName,
-    PortType,
     RouteCase,
     RouteNode,
     TaskNode,
     branches,
     collected,
     graph_digest,
+    task_node,
     typed_outputs,
 )
 from senselab_core.kernel.graph import nested as nested_graphs
@@ -44,7 +45,6 @@ CASE_THEN = "then"
 _INDENT = "  "
 
 
-@runtime_checkable
 class Composable(Protocol):
     """What `Pipeline.add` takes: a declaration with its params (mapping or model), backend params and model."""
 
@@ -90,10 +90,7 @@ class UnknownPort(AttributeError):
 
 @dataclass(frozen=True)
 class Port:
-    """An output of a node or an input of the pipeline it was made by: its `ref` (`<node>.<port>`) and `type`.
-
-    The `type` of a node's port is the declared one; a `like` output takes the wired type when the graph is checked.
-    """
+    """An output of a node or an input of the pipeline it was made by: its `ref` (`<node>.<port>`) and `type`."""
 
     ref: str
     type: str
@@ -129,11 +126,14 @@ class _Outputs:
         try:
             return self._ports[name]
         except KeyError:
-            close = difflib.get_close_matches(name, sorted(self._ports), n=3)
-            hint = f"; did you mean {close}?" if close else ""
+            near = closest(name, self._ports)
+            hint = f"; did you mean {near}?" if near else ""
             raise UnknownPort(
-                f"node {self._node!r} has no output {name!r}{hint} its outputs are {sorted(self._ports)}", close
+                f"node {self._node!r} has no output {name!r}{hint} its outputs are {sorted(self._ports)}", near
             ) from None
+
+    def __dir__(self) -> list[str]:
+        return sorted(self._ports)
 
 
 @dataclass(frozen=True)
@@ -146,10 +146,6 @@ class NodeRef:
 
 Wiring = Port | Mapped | Gathered | Sequence[Port]
 """What an input of a node takes: a port, a mapped or gathered port, or a list of ports (`collect`)."""
-
-
-def _json(params: Params | BaseModel) -> Params:
-    return params.model_dump(mode="json") if isinstance(params, BaseModel) else params
 
 
 def _wires(value: Wiring) -> list[tuple[Port, EdgeKind, int | None]]:
@@ -168,36 +164,44 @@ def _wires(value: Wiring) -> list[tuple[Port, EdgeKind, int | None]]:
     raise PipelineError(f"give a port, map(port), gather(port) or a list of ports, not {type(value).__name__}")
 
 
-def _parsed(adapter: Any, value: object, what: str) -> None:  # noqa: ANN401 - a pydantic TypeAdapter
-    try:
-        adapter.validate_python(value)
-    except ValidationError as error:
-        raise PipelineError(f"{what} {value!r} is invalid: {error.errors()[0]['msg']}") from None
-
-
-_NODE_ID, _PORT_NAME, _PORT_TYPE = TypeAdapter(NodeId), TypeAdapter(PortName), TypeAdapter(PortType)
+def _message(error: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(part) for part in e['loc'])}: {e['msg'].removeprefix('Value error, ')}".removeprefix(": ")
+        for e in error.errors()
+    )
 
 
 class Pipeline:
-    """A pipeline under construction, over the declarations of `registry`; it satisfies `Composable`.
+    """A pipeline under construction, over the declarations of `registry`; it has the `Composable` attributes.
 
     `graph()` is its `Graph`. A pipeline added to another is inlined; its ports are its inputs and outputs.
     """
 
     def __init__(self, name: str, *, registry: Registry = REGISTRY) -> None:
         """Start an empty pipeline; `name` is a node id, which is its default id when added to another."""
-        _parsed(_NODE_ID, name, "pipeline name")
+        try:
+            TypeAdapter[str](NodeId).validate_python(name)
+        except ValidationError as error:
+            raise PipelineError(f"pipeline name {name!r}: {_message(error)}") from None
         self.name = name
         self.registry = registry
         self._inputs: dict[str, str] = {}
-        self._input_absent: Mapping[str, Any] = {}
+        self._input_absent: dict[str, AbsentMode] = {}
         self._nodes: list[Node] = []
         self._edges: list[Edge] = []
         self._outputs: dict[str, str] = {}
 
     @classmethod
     def from_graph(cls, name: str, graph: Graph, *, registry: Registry = REGISTRY) -> "Pipeline":
-        """Return the pipeline holding the nodes, edges and ports of `graph`."""
+        """Return the pipeline holding the nodes, edges and ports of `graph`.
+
+        Raises:
+            PipelineError: `graph` or a graph nested in it is of a later minor than this reader holds.
+        """
+        try:
+            graph_digest(graph)
+        except ValueError as error:
+            raise PipelineError(str(error)) from None
         built = cls(name, registry=registry)
         built._inputs = dict(graph.inputs)
         built._input_absent = dict(graph.input_absent)
@@ -206,13 +210,20 @@ class Pipeline:
         built._outputs = dict(graph.outputs)
         return built
 
-    def input(self, name: str, type: str) -> Port:  # noqa: A002 - the port's type
-        """Declare the graph input `name` of port type `type` and return its port."""
-        _parsed(_PORT_NAME, name, "input name")
-        _parsed(_PORT_TYPE, type, "input type")
+    def input(self, name: str, type: str, absent: AbsentMode | None = None) -> Port:  # noqa: A002 - the port's type
+        """Declare the graph input `name` of port type `type` and return its port.
+
+        `absent` is `accept`, or `drop` for a `list[T]` input; with none, an `Absent` propagates.
+
+        Raises:
+            PipelineError: the name is declared, the type is not a port type or the mode does not fit the type.
+        """
         if name in self._inputs:
             raise PipelineError(f"input {name!r} is already declared")
+        modes = {**self._input_absent, **({} if absent is None else {name: absent})}
+        self._candidate(inputs={**self._inputs, name: type}, input_absent=modes)
         self._inputs[name] = type
+        self._input_absent = modes
         return Port(f"input.{name}", type, self)
 
     def map(self, port: Port) -> Mapped:
@@ -230,8 +241,8 @@ class Pipeline:
         distinct by a numeric suffix.
 
         Raises:
-            PipelineError: an input is unknown, missing or wired from another pipeline's port, or a nested pipeline
-                breaks a rule of a nested level.
+            PipelineError: an input is unknown or missing, a port is of another pipeline, or the graph with the node
+                has an issue of the node's own; the pipeline is then unchanged.
         """
         if isinstance(node, Pipeline):
             graph = node.graph(validate=False)
@@ -240,14 +251,14 @@ class Pipeline:
             )
         spec = node.spec
         return self._add(
-            lambda i: TaskNode(
-                id=i,
+            lambda i: task_node(
+                i,
                 over=over,
                 task=spec.name,
                 task_version=spec.version,
-                params=_json(node.params),
+                params=node.params,
                 backend_params=node.backend_params,
-                model=None if node.model is None else str(node.model),
+                model=node.model,
             ),
             spec.name.rsplit(".", 1)[-1],
             id,
@@ -261,8 +272,8 @@ class Pipeline:
         then: "Pipeline",
         otherwise: "Pipeline | None" = None,
         *,
-        id: str | None = None,
-        **inputs: Wiring,  # noqa: A002
+        id: str | None = None,  # noqa: A002
+        **inputs: Wiring,
     ) -> NodeRef:
         """Run `then` when the `bool` port `when` is true, else `otherwise`: `cases` with the one case `then`."""
         return self.cases((CASE_THEN, when, then), otherwise=otherwise, id=id, **inputs)
@@ -278,12 +289,7 @@ class Pipeline:
 
         Case ids are distinct and none is `otherwise`. The node's inputs are those the cases and `otherwise` declare.
         """
-        if not cases:
-            raise PipelineError("a route has at least one case")
         gates = [self._owned(gate) for _, gate, _ in cases]
-        for (case, _, _), gate in zip(cases, gates, strict=True):
-            if gate.type != "bool":
-                raise PipelineError(f"case {case!r}: gate {gate.ref} is {gate.type}, not bool")
         return self._add(
             lambda i: RouteNode(
                 id=i,
@@ -329,13 +335,19 @@ class Pipeline:
         )
 
     def output(self, **ports: Port) -> None:
-        """Name the pipeline's outputs, each a port of this pipeline."""
-        for name, port in ports.items():
-            _parsed(_PORT_NAME, name, "output name")
-            if name in self._outputs:
-                raise PipelineError(f"output {name!r} is already declared")
+        """Name the pipeline's outputs, each a port of this pipeline.
+
+        Raises:
+            PipelineError: a name is declared or invalid, or a port is not of this pipeline; no output is then added.
+        """
+        for port in ports.values():
             self._owned(port)
-        self._outputs.update({name: port.ref for name, port in ports.items()})
+        declared = sorted(set(ports) & set(self._outputs))
+        if declared:
+            raise PipelineError(f"outputs {declared} are already declared")
+        outputs = {**self._outputs, **{name: port.ref for name, port in ports.items()}}
+        self._candidate(outputs=outputs)
+        self._outputs = outputs
 
     def graph(self, *, validate: bool = True) -> Graph:
         """Return the `Graph` built so far; with `validate`, one the registry accepts.
@@ -343,16 +355,7 @@ class Pipeline:
         Raises:
             PipelineError: `validate` and the graph has issues, carried as `issues`.
         """
-        try:
-            built = Graph(
-                inputs=self._inputs,
-                input_absent=self._input_absent,
-                nodes=tuple(self._nodes),
-                edges=tuple(self._edges),
-                outputs=self._outputs,
-            )
-        except ValidationError as error:
-            raise PipelineError(_message(error)) from None
+        built = self._candidate()
         issues = validate_graph(built, self.registry) if validate else []
         if issues:
             raise PipelineError("; ".join(i.message for i in issues), issues)
@@ -360,12 +363,12 @@ class Pipeline:
 
     def listing(self) -> str:
         """Return the pipeline as an indented tree of every level, as built and without running anything."""
-        return listing(self.graph(validate=False), self.name)
+        return listing(self._candidate(), self.name)
 
     @property
     def spec(self) -> TaskSpec:
         """The pipeline as a declaration: its name, its graph digest as version, its inputs and typed outputs."""
-        built = self.graph()
+        built = self._candidate()
         return TaskSpec(
             name=self.name,
             version=graph_digest(built),
@@ -390,6 +393,27 @@ class Pipeline:
         """No model of its own."""
         return None
 
+    def _candidate(
+        self,
+        *,
+        inputs: Mapping[str, str] | None = None,
+        input_absent: Mapping[str, AbsentMode] | None = None,
+        nodes: Sequence[Node] | None = None,
+        edges: Sequence[Edge] | None = None,
+        outputs: Mapping[str, str] | None = None,
+    ) -> Graph:
+        """Return the graph of this pipeline's state with the given parts replaced, refusing what the model refuses."""
+        try:
+            return Graph(
+                inputs=self._inputs if inputs is None else inputs,
+                input_absent=self._input_absent if input_absent is None else input_absent,
+                nodes=tuple(self._nodes if nodes is None else nodes),
+                edges=tuple(self._edges if edges is None else edges),
+                outputs=self._outputs if outputs is None else outputs,
+            )
+        except ValidationError as error:
+            raise PipelineError(_message(error)) from None
+
     def _owned(self, port: Port) -> Port:
         if not isinstance(port, Port):
             raise PipelineError(f"expected a port, got {type(port).__name__}")
@@ -413,28 +437,32 @@ class Pipeline:
         inputs: Mapping[str, Wiring],
         spec: TaskSpec | None = None,
     ) -> NodeRef:
-        """Build, wire and check one node, and add it only if all hold."""
+        """Build and wire one node, check the graph with it, and add it only if the node has no issue."""
         chosen = self._unique(default) if node_id is None else node_id
-        _parsed(_NODE_ID, chosen, "node id")
-        if any(n.id == chosen for n in self._nodes):
-            raise PipelineError(f"node id {chosen!r} is already used")
         try:
             node = build(chosen)
         except ValidationError as error:
             raise PipelineError(f"node {chosen!r}: {_message(error)}") from None
         edges = self._edges_of(node, inputs, spec)
-        typed = dict(spec.outputs) if spec is not None else self._nested_outputs(node)
+        names = list(spec.outputs) if spec is not None else _output_names(node)
+        probe = self._candidate(
+            nodes=(*self._nodes, node), edges=(*self._edges, *edges), outputs={n: f"{chosen}.{n}" for n in names}
+        )
+        types, issues = typed_outputs(probe, self.registry)
+        own = [i for i in issues if i.node is not None and i.node.split(PATH_SEPARATOR)[0] == chosen]
+        if own:
+            raise PipelineError("; ".join(i.message for i in own), own)
         self._nodes.append(node)
         self._edges.extend(edges)
-        return NodeRef(chosen, _Outputs(chosen, {name: Port(f"{chosen}.{name}", t, self) for name, t in typed.items()}))
+        return NodeRef(chosen, _Outputs(chosen, {n: Port(f"{chosen}.{n}", types[n], self) for n in names}))
 
     def _edges_of(self, node: Node, inputs: Mapping[str, Wiring], spec: TaskSpec | None) -> list[Edge]:
         declared = set(spec.inputs) if spec is not None else {p for g in branches(node) for p in g.inputs}
         unknown = sorted(set(inputs) - declared)
         if unknown:
-            close = difflib.get_close_matches(unknown[0], sorted(declared), n=3)
+            near = list(dict.fromkeys(n for u in unknown for n in closest(u, declared)))
             raise PipelineError(
-                f"node {node.id!r} has no input {unknown[0]!r}; its inputs are {sorted(declared)}", suggestions=close
+                f"node {node.id!r} has no inputs {unknown}; its inputs are {sorted(declared)}", suggestions=near
             )
         missing = sorted(declared - set(inputs))
         if missing:
@@ -446,29 +474,10 @@ class Pipeline:
                 edges.append(Edge(source=source.ref, target=f"{node.id}.{port}", kind=kind, position=position))
         return edges
 
-    def _nested_outputs(self, node: Node) -> dict[str, str]:
-        """Return the output types of a pipeline, route or loop node, refusing what breaks a nested level's rules.
 
-        The node is checked alone in a wrapper graph, so its nested graphs report as `<node>/...` as they would in
-        this pipeline; its inputs and gates are checked when `graph` is.
-        """
-        if isinstance(node, RouteNode):
-            gates = {f"gate_{i}": "bool" for i in range(len(node.cases))}
-            cases = tuple(c.model_copy(update={"when": f"input.gate_{i}"}) for i, c in enumerate(node.cases))
-            node = node.model_copy(update={"cases": cases})
-        else:
-            gates = {}
-        names = [*branches(node)[0].outputs, *(LOOP_OUTPUTS if isinstance(node, LoopNode) else ())]
-        wrapper = Graph(inputs=gates, nodes=(node,), outputs={n: f"{node.id}.{n}" for n in names})
-        types, issues = typed_outputs(wrapper, self.registry)
-        issues = [i for i in issues if not (i.code == "unbound_input" and i.node == node.id)]
-        if issues:
-            raise PipelineError("; ".join(i.message for i in issues), issues)
-        return types
-
-
-def _message(error: ValidationError) -> str:
-    return "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
+def _output_names(node: Node) -> list[str]:
+    """The output ports of a pipeline, route or loop node: its first graph's outputs, and a loop's own."""
+    return [*branches(node)[0].outputs, *(LOOP_OUTPUTS if isinstance(node, LoopNode) else ())]
 
 
 def _wiring_lines(graph: Graph) -> dict[str, list[str]]:
@@ -491,7 +500,8 @@ def _describe(node: Node) -> str:
     if isinstance(node, TaskNode):
         text = f"{node.task} v{node.task_version}"
         text += f" model {node.model}" if node.model else ""
-        text += f" params {json.dumps(dict(node.params), sort_keys=True, default=list)}" if node.params else ""
+        params = node.model_dump(mode="json")["params"]
+        text += f" params {json.dumps(params, sort_keys=True)}" if params else ""
     elif isinstance(node, LoopNode):
         carry = ", ".join(f"{port} <- {output}" for port, output in node.carry.items())
         text = f"loop until {node.until} carry {carry}"
@@ -503,7 +513,7 @@ def _describe(node: Node) -> str:
 
 def _header(node: Node, segment: str) -> str:
     if isinstance(node, RouteNode):
-        case = segment.rstrip("/")
+        case = segment.rstrip(PATH_SEPARATOR)
         gate = next((c.when for c in node.cases if c.id == case), None)
         return f"case {case} when {gate}" if gate is not None else case
     return "body" if isinstance(node, LoopNode) else "pipeline"

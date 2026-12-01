@@ -14,7 +14,16 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal, Union, get_args
 
-from pydantic import AfterValidator, Discriminator, Field, PlainSerializer, StringConstraints, Tag, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Discriminator,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    Tag,
+    model_validator,
+)
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
@@ -154,6 +163,28 @@ class TaskNode(_NodeFields):
     params: Params = _empty()
     backend_params: Annotated[Mapping[str, Params], AfterValidator(FrozenMapping), PlainSerializer(thawed)] = _empty()
     model: NonEmptyStr | None = None
+
+
+def task_node(  # noqa: PLR0913 - a task node's fields
+    node_id: str,
+    *,
+    task: str,
+    task_version: str,
+    params: Mapping[str, Any] | BaseModel,
+    backend_params: Mapping[str, Any],
+    model: object | None,
+    over: str | None = None,
+) -> TaskNode:
+    """Return the task node holding a call: `params` as JSON (a params model is dumped), `model` as its text form."""
+    return TaskNode(
+        id=node_id,
+        over=over,
+        task=task,
+        task_version=task_version,
+        params=params.model_dump(mode="json") if isinstance(params, BaseModel) else params,
+        backend_params=backend_params,
+        model=None if model is None else str(model),
+    )
 
 
 class PipelineNode(_NodeFields):
