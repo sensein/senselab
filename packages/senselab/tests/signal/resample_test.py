@@ -69,8 +69,8 @@ def _tone(rate: int, f: float, n: int = N_IN) -> numpy.ndarray:
 SPEECH = Path(__file__).resolve().parents[4] / "src" / "tests" / "data_for_testing" / "had_that_curiosity.wav"
 KAISER_BEST = {"lowpass_filter_width": 64, "rolloff": 0.9475937167399596, "beta": 14.769656459379492}
 """torchaudio's `kaiser_best` resampling kernel, the one 1.x `resample_audios` applies."""
-REFERENCE_ATOL = 1e-9
-"""The float64 direct sum equals `resample_array` to rounding; torchaudio's float32 run is a few float32 steps off."""
+REFERENCE_ATOL = 1e-12
+"""A float64 sum of at most 405 terms of magnitude 1 rounds within 405 eps, 9e-14; this is that, rounded up."""
 
 
 def _kaiser_best(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
@@ -252,3 +252,26 @@ def test_realised_gain_within_design_bounds(pair: tuple[int, int]) -> None:
     band = gain[freq <= edge]
     assert max(abs(20 * math.log10(band.max())), abs(20 * math.log10(band.min()))) <= ripple_db
     assert gain[freq >= min(rate, target) - edge].max() <= 10.0 ** (-stopband_db / 20.0)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("dtype", [numpy.float32, numpy.float64, numpy.int16])
+def test_the_sum_is_float64_and_the_output_float32(dtype: Any) -> None:  # noqa: ANN401
+    """Whatever the input's dtype, the worker returns float32 samples equal to the float64 sum rounded once."""
+    x = (0.5 * _tone(16000, 3000.0, 800) * (30000 if dtype is numpy.int16 else 1)).astype(dtype)
+    group = RegularGroup(channels=audio_channels(1), sampling_rate=16000.0, data=x)
+    [result] = rs.handle(None, [{"id": "a", "inputs": {"series": group}}], {"target_rate": 11025, "backend_params": {}})
+    data = result["outputs"]["series"]["data"]
+    numpy.testing.assert_array_equal(
+        data, rs.resample_array(x.astype(numpy.float64), 16000, 11025).astype(numpy.float32)
+    )
+    assert data.dtype == numpy.float32
+
+
+@pytest.mark.logic
+def test_the_filter_of_a_ratio_is_designed_once() -> None:
+    """Resampling twice at one ratio designs the filter once."""
+    rs.design.cache_clear()
+    for _ in range(2):
+        rs.resample_array(_tone(22050, 1000.0, 400), 22050, 16000)
+    assert (rs.design.cache_info().misses, rs.design.cache_info().hits) == (1, 1)
