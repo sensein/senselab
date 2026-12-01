@@ -196,9 +196,9 @@ set in §4.
 - They use typed GPUs, preferring H100. Concurrency is bounded by the QOS cap shared across
   agents. Nothing runs on login or remote-control nodes.
 - The evidence harness is `benchmarks/exit/orcd/` (route-B S1c). A campaign submits `step-prepare.sh` first and every
-  other step with `--dependency=afterok:` on it: the prepare job makes the one `uv sync` that builds the git
-  dependencies into the shared cache (`GROUP_UV_CACHE`, else `$WORK_ROOT/uv-cache`), so the jobs' own syncs read a warm
-  cache; concurrent syncs over a cold cache each wait on uv's cache lock and fail at its 300 s timeout. The prepare
+  other step with `--dependency=afterok:` on it: the prepare job saves the build of the git dependencies in
+  the shared cache (`GROUP_UV_CACHE`, else `$WORK_ROOT/uv-cache`); each job still runs its own `uv sync`, which reads that
+  warm cache; concurrent syncs over a cold cache each wait on uv's cache lock and fail at its 300 s timeout. The prepare
   job also expands the site profile's variables and fits each class's time to its partition, so a bad profile fails
   one short job instead of every job of the campaign.
 - Per-test bounds (`--timeout`, which replaces the tier budgets of `tier_budgets.json`; a test's own `timeout` mark
