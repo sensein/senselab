@@ -1,10 +1,10 @@
-"""The execution profile (`execution-profile@6`) and `resolve_execution`, which places a task call under it.
+"""The execution profile (`execution-profile@7`) and `resolve_execution`, which places a task call under it.
 
 A profile holds stack preferences per task, device preference, env roots, the torch index override, the model-source
 allowlist, the model-cache budget, the retry policy, the network policy, the resource classes, the substrate, the
-pool, calibration, job leases, fault budgets, worker timeouts and service settings. `ExecutionProfile.load` deep-merges
-a user mapping or YAML file over a packaged profile (`laptop`, `slurm`) or a profile file of the user's own. A profile
-is recorded with each result through `canonical_digest` and never reaches a key.
+pool, calibration, job leases, fault budgets, worker timeouts and service settings. `ExecutionProfile.load` reads a
+packaged profile (`laptop`, `slurm`) or a user's file through `layers.load_profile`, with a mapping or YAML file merged
+over it. A profile is recorded with each result through `canonical_digest` and never reaches a key.
 """
 
 import difflib
@@ -14,13 +14,12 @@ import os
 import platform
 import re
 from collections.abc import Mapping
-from importlib import resources
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import AfterValidator, Field, PlainSerializer, model_validator
 
-from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, value_digest
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
 from senselab_core.kernel.declare import BackendSpec, Registry, TaskSpec
 from senselab_core.kernel.formats import (
     EXECUTION_PROFILE_FORMAT,
@@ -31,7 +30,7 @@ from senselab_core.kernel.formats import (
     check,
 )
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
-from senselab_core.runtime.config import load_yaml, merge_over
+from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution_settings import (
     CalibrationSettings,
     FaultBudgets,
@@ -50,15 +49,14 @@ from senselab_core.runtime.execution_settings import (
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Placement
-from senselab_core.runtime.measures import CACHE_ROOT_TOKEN
+from senselab_core.runtime.layers import expand_document, load_profile, packaged_refs
+from senselab_core.runtime.measures import CACHE_ROOT_VARIABLE
 from senselab_core.runtime.network import Network
 from senselab_core.runtime.retry import RetryPolicy
 
 DEFAULT_PROFILE = "laptop"
 ENV_BUILDS_BEFORE_READY: Final = 2  # invariant: the env builds a worker waits on before its ready mark
-_PROFILE_SUFFIXES = (".yaml", ".yml")
 _UNFILLED = re.compile(r"^<fill: (.+)>$")
-_VARIABLE = re.compile(r"\$\{(\w+)(:-[^}]*)?\}|\$(\w+)")
 
 
 class UnknownProfileKey(ValueError):
@@ -88,11 +86,14 @@ _DROPPED_KEYS: Final = {
         "; drop substrate.{start_backoff_first_s,start_backoff_max_s,stop_grace_s} and"
         " pool.{first_poll_s,presence_refresh_s,segment_items}, which nothing reads since the pool is pydra's"
     ),
+    "execution-profile@6": (
+        "; it adds `extends`, `resource_classes.<name>.workers_per_device`, and exclusion lists that add across layers"
+    ),
 }
 
 
 class ProfileFormatRetired(ValueError):
-    """A profile in a retired format; it is rewritten as `execution-profile@6.2`."""
+    """A profile in a retired format; it is rewritten as `execution-profile@7.0`."""
 
     def __init__(self, found: str) -> None:
         """Name the declared format, and the keys a newer major dropped from it."""
@@ -128,18 +129,6 @@ class IncompleteProfile(ValueError):
             " or `--override FILE` where a command takes one"
         )
         self.source, self.missing = source, missing
-
-
-class UnsetProfileVariable(ValueError):
-    """A profile value names an environment variable that is unset or empty and has no `${VAR:-fallback}`."""
-
-    def __init__(self, key: str, variable: str) -> None:
-        """Name the key path and the variable."""
-        super().__init__(
-            f"profile key {key!r} names ${{{variable}}}, which is not set: export {variable}, write the value"
-            f" itself, or give a fallback as ${{{variable}:-fallback}}"
-        )
-        self.key, self.variable = key, variable
 
 
 class WrittenFormsGiven(ValueError):
@@ -264,25 +253,26 @@ class ExecutionProfile(Formatted):
     def load(
         cls, source: str | Path = DEFAULT_PROFILE, override: Mapping[str, Any] | Path | None = None
     ) -> "ExecutionProfile":
-        """Return the profile `source` names with `override` (a mapping or a YAML file) deep-merged over it.
+        """Return the profile `source` names with `override` (a mapping or a YAML file) merged over it.
 
-        `source` is a packaged profile name (`laptop`, `slurm`), or a path to a profile file holding a whole profile.
-        Every string value of the merged mapping has its variables expanded (`expand_profile`).
+        `source` is a packaged profile (`laptop`, `slurm`, or `name:version`) or a path to a profile file, which may
+        `extends:` another; the merged mapping must hold a whole profile. Every string value of it has its variables
+        expanded (`layers.expand_document`). `name` is that of the last layer that states one.
 
         Raises:
             FileNotFoundError: `source` is neither a packaged profile nor a file.
+            ExtendsCycle: the file's `extends:` chain comes back to a file it already reads.
             IncompleteProfile: the merged mapping lacks keys, as a partial file passed as a profile does.
             ProfileFormatRetired: the merged mapping declares a retired format.
             UnfilledProfile: a value is still a `<fill: ...>` placeholder.
             UnknownProfileKey: a key of `override` that the format does not define, naming the closest one.
-            UnsetProfileVariable: a value names a variable that is unset or empty, with no fallback.
+            layers.UnsetProfileVariable: a value names a variable that is unset or empty, with no fallback.
             WrittenFormsGiven: the profile or `override` holds a `written` block, which only the loader records.
             LeaseBoundError: two of the lease's beat intervals plus its attribute delay are not below its stale bound.
             ValueError: the merged mapping is invalid.
         """
-        packaged = _read(_profile_source(source))
-        extra = override if isinstance(override, Mapping) else _read(override) if override is not None else {}
-        merged = merge_over(packaged, extra)
+        extra = override if isinstance(override, Mapping) or override is None else load_yaml(override, "profile")
+        merged = thawed(load_profile("execution", source, overrides=extra).document)
         if check(EXECUTION_PROFILE_FORMAT, merged.get("format"), RETIRED_EXECUTION_PROFILE_FORMATS) is (
             FormatVerdict.RETIRED
         ):
@@ -296,7 +286,7 @@ class ExecutionProfile(Formatted):
         _check_keys(merged, cls.model_fields)
         if "written" in merged:
             raise WrittenFormsGiven(os.fspath(source))
-        expanded = expand_profile(merged)
+        expanded = expand_document(merged, keep=(CACHE_ROOT_VARIABLE,))
         read = cls.model_validate(expanded).model_dump(mode="json")
         written = {
             json.dumps(p): (json.dumps(old), json.dumps(_at(read, p))) for p, old, _ in _changed(merged, expanded)
@@ -362,20 +352,7 @@ class ExecutionProfile(Formatted):
 
 def packaged_profiles() -> tuple[str, ...]:
     """Return the names of the packaged profiles, sorted."""
-    directory = resources.files("senselab_core.runtime").joinpath("data", "profiles")
-    return tuple(sorted(p.name.removesuffix(".yaml") for p in directory.iterdir() if p.name.endswith(".yaml")))
-
-
-def _profile_source(source: str | Path) -> Any:  # noqa: ANN401 - a Path or a package resource
-    """Return where profile `source` is read from: a path when it looks like one, else a packaged profile."""
-    text = os.fspath(source)
-    if isinstance(source, Path) or os.sep in text or text.endswith(_PROFILE_SUFFIXES):
-        if not Path(text).is_file():
-            raise FileNotFoundError(f"{text}: not a profile file")
-        return Path(text)
-    if text not in packaged_profiles():
-        raise FileNotFoundError(f"{text!r} is neither a packaged profile {list(packaged_profiles())} nor a file path")
-    return resources.files("senselab_core.runtime").joinpath("data", "profiles", f"{text}.yaml")
+    return tuple(sorted({ref.name for ref in packaged_refs("execution")}))
 
 
 def _unfilled(node: Any, path: str = "") -> dict[str, str]:  # noqa: ANN401 - any YAML node
@@ -394,38 +371,6 @@ def _unfilled(node: Any, path: str = "") -> dict[str, str]:  # noqa: ANN401 - an
     return {}
 
 
-def expand_profile(node: Any, key: str = "") -> Any:  # noqa: ANN401 - any YAML node
-    """Return `node` with every variable of every string value expanded from the environment.
-
-    `${VAR}` and `$VAR` are VAR's value, and `${VAR:-fallback}` VAR's value or, when VAR is unset or empty,
-    `fallback`. `${cache_root}` is left for `measures.resolve_roots`. A list item that holds a variable and expands
-    to the empty string is left out, so `${VAR:-}` is an optional item.
-
-    Raises:
-        UnsetProfileVariable: a value names a variable that is unset or empty and has no fallback, naming `key`'s path.
-    """
-    if isinstance(node, str):
-
-        def value(found: re.Match[str]) -> str:
-            name = found[1] or found[3]
-            if found[0] == CACHE_ROOT_TOKEN:
-                return found[0]
-            given = os.environ.get(name)
-            if given:
-                return given
-            if found[2] is not None:
-                return found[2][2:]
-            raise UnsetProfileVariable(key, name)
-
-        return _VARIABLE.sub(value, node)
-    if isinstance(node, Mapping):
-        return {k: expand_profile(v, f"{key}.{k}" if key else str(k)) for k, v in node.items()}
-    if isinstance(node, list):
-        items = [(item, expand_profile(item, f"{key}[{i}]")) for i, item in enumerate(node)]
-        return [new for old, new in items if not (new == "" and isinstance(old, str) and _VARIABLE.search(old))]
-    return node
-
-
 def _at(document: Any, path: list[str]) -> Any:  # noqa: ANN401 - any JSON node
     """Return the value at the key path `path` of `document`, None where it has none."""
     for key in path:
@@ -438,10 +383,6 @@ def _changed(old: Any, new: Any, path: tuple[str, ...] = ()) -> list[tuple[list[
     if isinstance(old, Mapping) and isinstance(new, Mapping):
         return [c for k in old if k in new for c in _changed(old[k], new[k], (*path, str(k)))]
     return [] if old == new else [(list(path), old, new)]
-
-
-def _read(source: Any) -> dict[str, Any]:  # noqa: ANN401 - a Path or a package resource
-    return load_yaml(source, "profile")
 
 
 _SECTIONS: Mapping[str, type[Frozen]] = {

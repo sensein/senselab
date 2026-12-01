@@ -30,6 +30,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
     ExecutionContext,
+    IdentityPolicy,
     InputIdentity,
     LogicalKey,
     ModelRef,
@@ -47,6 +48,7 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownMo
 from senselab_core.runtime.compare import RunConfigFile, Thresholds
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import HardwareInfo, probe_hardware
+from senselab_core.runtime.identity_policies import config_policy
 from senselab_core.runtime.keys import Placement, request_components
 from senselab_core.runtime.licenses import LicensePolicy, LockRecords, backend_license
 from senselab_core.runtime.models import resolve
@@ -127,8 +129,8 @@ class RunConfig:
     """A run's settings: `reuse`, the widest policy under which a stored result serves a call, `verify`, `licenses`.
 
     `config` is the run config file (`RunConfigFile.load`, the packaged one unless a user's is merged over it), whose
-    sections are `thresholds` and `calibration`. `verify` is the fraction of cross-context hits recomputed and
-    compared under `thresholds`. `licenses` is the user's license policy; with None no call is refused for its
+    sections are `thresholds`, `calibration` and `identity`. `verify` is the fraction of cross-context hits recomputed
+    and compared under `thresholds`. `licenses` is the user's license policy; with None no call is refused for its
     license. `settings` holds the values tasks read, from which a task's `run.<path>` profile slices are cut
     (`keys.profile_slices`).
     """
@@ -140,15 +142,21 @@ class RunConfig:
     settings: Mapping[str, Any] = field(default_factory=lambda: FrozenMapping({}))
 
     def __post_init__(self) -> None:
-        """Refuse a `verify` outside [0, 1], and hold `settings` read-only."""
+        """Refuse a `verify` outside [0, 1] and an identity policy that cannot be built; hold `settings` read-only."""
         if not 0.0 <= self.verify <= 1.0:
             raise ValueError(f"verify is a fraction in [0, 1], got {self.verify}")
         object.__setattr__(self, "settings", FrozenMapping(dict(self.settings)))
+        self.identity_policy  # noqa: B018 - built here so a bad `identity` section fails with the config
 
     @property
     def thresholds(self) -> Thresholds:
         """The run config's comparison thresholds."""
         return self.config.thresholds
+
+    @property
+    def identity_policy(self) -> IdentityPolicy:
+        """The identity policy the run config's `identity` section chooses (`identity_policies.config_policy`)."""
+        return config_policy(self.config)
 
     @property
     def calibration(self) -> RunCalibration:

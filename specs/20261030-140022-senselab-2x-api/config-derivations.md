@@ -4,6 +4,10 @@ Why each key of a config file has the value it has (P-17). The packaged executio
 
 ## laptop
 
+### laptop.name
+
+The packaged profile's name, as `ExecutionProfile.name` and the plan record carry it; the file is `laptop@1.yaml`, version 1 of it.
+
 ### laptop.stack_preferences
 
 Empty: no task has two stacks yet, so the backend order a task declares decides. A profile lists a task's stacks best first once a second stack exists.
@@ -93,6 +97,10 @@ hello_s 60: the seconds a started worker has to send its hello. The hello preced
 ## slurm
 
 The packaged Slurm template. Every value that is one site's (partition, gres, grant sizes, time limit, env roots, the number of workers) is a `<fill: ...>` placeholder, and `ExecutionProfile.load` refuses the profile, naming each key, until a user's copy or override replaces them (P-42). The other values are not one site's: they are the pool's cadence and the lease and fault budgets, derived below.
+
+### slurm.name
+
+The template's name; a copy renames it, since a site profile is named for its site.
 
 ### slurm.stack_preferences
 
@@ -366,7 +374,7 @@ The home directory holds caches and credentials, the temporary directory holds s
 
 These choose which interpreter, packages and startup code run, so a caller's own would shadow the locked env and make its recorded `env_lock` and `wheel_set` false. No family may pass them.
 
-## packages/senselab-core/src/senselab_core/runtime/data/run_config.yaml
+## packages/senselab-core/src/senselab_core/runtime/data/run/default@1.yaml
 
 ### thresholds
 
@@ -381,6 +389,10 @@ embedding: Each component of an embedding vector or trial row. The largest CPU-a
 samples: A signal sample. Resampled series did not differ across repeat and batch (signal.resample numpy-sinc, job 27663928). 1e-6 is about eight float32 steps at full scale (float32 epsilon is 1.19e-7).
 
 value: Any other number a kernel type holds: a metric or annotation value, an uncertainty or a clock drift. Nothing was measured for these; the bound is agreement to six significant digits.
+
+### identity
+
+`policy` is `bytes`: every input is keyed on its exact content, the one rule that needs no measurement. `close` becomes the default only when the cross-hardware noise run (`benchmarks/identity/noise.py`) shows which types still differ across hardware under `bytes`. A user's own policies go under `identity.policies` and are chosen by name here; they are part of the run config's hash, so a run under another policy is another run.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/identity_policies.yaml
 

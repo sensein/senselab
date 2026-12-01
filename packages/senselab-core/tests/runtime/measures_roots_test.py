@@ -568,20 +568,17 @@ def test_an_unset_group_root_variable_is_no_root_and_blank_or_repeated_roots_are
         profile.calibration, POLICY, stale_after_s=profile.lease.stale_after_s, cache=cache_root()
     )
     assert roots.roots == (tmp_path / "group", tmp_path / "cache" / "2x" / "measures") and roots.trust == "group"
-    assert resolve_roots(["${SENSELAB_MEASURES_ROOT}", str(tmp_path / "group")], cache_root()) == (tmp_path / "group",)
+    assert resolve_roots([str(tmp_path / "group"), str(tmp_path / "group")], cache_root()) == (tmp_path / "group",)
     for bad in (["a", "a"], ["/a", "  "], ["relative/root"], ["./x"]):
         with pytest.raises(ValueError, match="measures_roots"):
             ExecutionProfile.load("laptop", {"calibration": {"measures_roots": bad}})
 
 
 @pytest.mark.contract
-def test_an_empty_variable_and_a_relative_root_are_no_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An empty-valued variable is unset, so `${X}` is never the current directory and `${X}/m` never `/m`."""
-    monkeypatch.setenv("SENSELAB_MEASURES_ROOT", "")
+def test_a_relative_root_is_no_root(tmp_path: Path) -> None:
+    """A relative root is left out and `~` is the home directory; variables were expanded when the profile loaded."""
     own = str(tmp_path / "own")
-    assert resolve_roots(["${SENSELAB_MEASURES_ROOT}", "${SENSELAB_MEASURES_ROOT}/m", own], tmp_path) == (Path(own),)
-    monkeypatch.setenv("SENSELAB_MEASURES_ROOT", "rel")
-    assert resolve_roots(["${SENSELAB_MEASURES_ROOT}", "~/m"], tmp_path) == (Path.home() / "m",)
+    assert resolve_roots(["rel", "./x", own, "~/m"], tmp_path) == (Path(own), Path.home() / "m")
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])

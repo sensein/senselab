@@ -21,8 +21,9 @@ from pydantic import ConfigDict, Field, ValidationError
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import PLACEMENT_ANSWER_FORMAT, PLACEMENT_REQUEST_FORMAT, FormatTag, Formatted
 from senselab_core.runtime.clock import Clock, SystemClock
-from senselab_core.runtime.config import expand_variables, load_yaml
+from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution_settings import PositiveInt, PositiveSeconds, ResourceClass
+from senselab_core.runtime.layers import expand_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 
 logger = logging.getLogger("senselab")
@@ -310,6 +311,11 @@ def _answered(answer: PlacementAnswer) -> dict[str, Label]:
     return site_names((v.partition for v in given), (n for v in given for n in v.exclude or ()))
 
 
+def _union(floor: tuple[str, ...], added: tuple[str, ...] | None) -> tuple[str, ...]:
+    """Return `floor` followed by the names `added` brings: a layer's exclusions never lift an earlier one."""
+    return tuple(dict.fromkeys((*floor, *(added or ()))))
+
+
 def _layered(
     name: str, base: ResourceClass, overrides: Mapping[str, PlacementValues], profile_exclude: tuple[str, ...] = ()
 ) -> ClassPlacement:
@@ -322,7 +328,7 @@ def _layered(
             layers[field] = "override"
             if field != "exclude":
                 values[field] = getattr(given, field)
-    exclude = given.exclude if given.exclude is not None else profile_exclude
+    exclude = _union(profile_exclude, given.exclude)
     names = site_names((base.partition, given.partition), (*profile_exclude, *(given.exclude or ())))
     return ClassPlacement(values=CurrentValues(**values, layers=layers), exclude=tuple(exclude), names=names)
 
@@ -438,7 +444,7 @@ class Placer:
         update = {f: getattr(given, f) for f in ("partition", "time_s", "max_workers") if getattr(given, f) is not None}
         layers = {**placed.values.layers, **{f: "hook" for f in FIELDS if getattr(given, f) is not None}}
         values = placed.values.model_copy(update={**update, "layers": layers})
-        exclude = given.exclude if given.exclude is not None else placed.exclude
+        exclude = _union(placed.exclude, given.exclude)
         accepted = ClassPlacement(
             values=values, exclude=tuple(exclude), verdict="accepted", note=note, answer=answer, names=names
         )

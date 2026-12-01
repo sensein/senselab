@@ -36,6 +36,7 @@ class ResourceClass(Frozen):
         partition: The scheduler partition, its variables expanded at load; None off a scheduler.
         gres: The scheduler's generic-resource request, such as `gpu:h100:1`; None for none.
         max_workers: Workers of the class alive at once.
+        workers_per_device: Workers that share one device of the class; 1 where each holds its own.
         memory_cap_bytes: The static memory the models resident at once on one worker may hold; None for no cap.
     """
 
@@ -47,6 +48,7 @@ class ResourceClass(Frozen):
     partition: NonEmptyStr | None = None
     gres: NonEmptyStr | None = None
     max_workers: PositiveInt
+    workers_per_device: PositiveInt = 1
     memory_cap_bytes: PositiveInt | None = None
 
     @model_validator(mode="after")

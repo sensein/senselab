@@ -44,6 +44,17 @@ def test_a_key_without_a_section_fails() -> None:
     assert cd.problems("scripts/data/y.yaml", {"limit": 1}, spec)
 
 
+def test_packaged_key_without_derivation_fails_check() -> None:
+    """A packaged profile is sectioned by profile and key: `### <profile>.<key>` under `## <profile>`."""
+    path = "packages/p/src/p/data/profiles/site@1.yaml"
+    spec = cd.sections("## site\n\n### site.devices\n\nWhy.\n\n## other\n\n### other.retry\n\nWhy.\n")
+    assert cd.problems(path, {"format": "x@1.0", "devices": []}, spec) == []
+    assert cd.problems(path, {"devices": [], "retry": {}}, spec) == [
+        f"{path}: retry has no '### site.retry' under '## site'"
+    ]
+    assert not [p for p in cd.SECTION_EXEMPT if p.rsplit("/", 1)[-1] in {"laptop@1.yaml", "slurm@1.yaml"}]
+
+
 def test_the_tree_passes(tmp_path: Path) -> None:
     """The tracked configs hold no inline derivation; without the spec only that is checked."""
     assert cd.main(spec_path=tmp_path / "absent.md") == 0
