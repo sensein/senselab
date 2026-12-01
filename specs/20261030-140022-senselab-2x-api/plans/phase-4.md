@@ -344,9 +344,16 @@ declarations.py`, `audio/tasks/speaker_embeddings/` → `audio/tasks/embeddings/
   packages/senselab/tests/api_test.py -m "logic or contract"`.
 - [ ] **Step 7:** review, compact, commit the spec on `2x/phase-4-spec` and the code on `2x/phase-4`; push; CI green.
   design §6.1 amendment: task rows live in `consolidation.md`.
-- [ ] **Step 8 (orcd, before Task 1b closes):** a usecase run at the head: `audio.embeddings` at its defaults over Phase
+- [x] **Step 8 (orcd, before Task 1b closes):** a usecase run at the head: `audio.embeddings` at its defaults over Phase
   3's parity items, vectors compared with Phase 3's recorded outcomes under the run-config `isclose` thresholds; and
-  C-20's member (`resample_audios`) against `signal.resample`@2. Cited `<sha> <job id> <summary>` with the mark.
+  C-20's member (`resample_audios`) against `signal.resample`@3 (the kaiser_best kernel, owner ruling 2026-12-01).
+  Cited `<sha> <job id> <summary>` with the mark.
+  Evidence: `76fddd3a` 31229543 `audio.embeddings` (backend `speechbrain`, defaults) over the 10 held-out
+  `librispeech-speaker-trials` items against 1.x at alpha `c4bb902b`, and
+  `signal.resample`@3 over 16000 to 8000, 44100, 22050 and 11025 to 16000, and 16000 to 44100 (10 held-out speech items
+  each, plus seeded noise and a chirp at the three derived source rates) against 1.x `resample_audios` at PR #660's
+  head `87401965` (float64; provisional mark in `members.yaml`), every output within the packaged thresholds
+  (`embedding` atol 0.1, `samples` atol 1e-6): 19 of 19 checks passed. Code CI: run 46733816652 at `76fddd3a`.
 
 ### Task 2: `Absent` and its cause class (I-6)
 
@@ -1645,7 +1652,7 @@ behaviour that a Phase 4 parity step compares against. No Phase 4 task waits on 
 | PR | What | Phase 4 handling | Phase 4 waits? | Moves the reference |
 |---|---|---|---|---|
 | The triage stack on #607: #607 (design), #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642 | dataset profiles for triage: identity once, profiles supply B2AI data, tasks as data, method vs numbers, B2AI modules to b2aiprep (#639), drivers into the package (#642) | Ported from the stack top at `T` (Task 1 Step 3): profile shape and protocol (Tasks 8, 24), triage members of merges (13, 16, 20a-20c, 29a), measurement tasks (25a-27d), the pipeline (28). Decision layer stays on 1.x. Reconciled on merge (Task 1 Step 4) | No (owner decision 2) | Yes, heavily (triage, scripts) |
-| #660 | `resample_audios` computes in float64; results record their environment | Already carried by `signal.resample`; Task 1 adds the ledger line | No | Yes (`audio/tasks/preprocessing`, `utils/provenance`) |
+| #660 | `resample_audios` computes in float64; results record their environment | Carried by `signal.resample`@3 (float64 sum, float32 out); C-20's reference is its head `87401965`, a provisional mark pinned like `T`; Task 1 reconciles on merge | No | Yes (`audio/tasks/preprocessing`, `utils/provenance`) |
 | #649 | `ssl_embeddings` uses the encoder of encoder-decoder models | Ported in Task 14 from the PR head; reconciled on merge | No | Yes (`audio/tasks/ssl_embeddings`) |
 | #641 | ppgs venv pins `espnet<202609` | Left on 1.x; Phase 5 ports ppgs with the pin | No | Yes (venv lock; outputs bit-identical per the PR) |
 | #646, #636, #625 | video `ssl_embeddings`, `event_localization`, `standardize_encoding` | Left on 1.x; Phase 5. Task 29b does not depend on #625 | No | Yes (`video/tasks`) |

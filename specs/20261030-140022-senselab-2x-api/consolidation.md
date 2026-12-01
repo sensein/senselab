@@ -61,9 +61,13 @@ types: each is a later task of its own, or a signal-level pooling task composed 
 at those configurations (`extract_ssl_embeddings`, `extract_ssl_embeddings_s3prl`, `hear_embeddings`,
 `speaker_embedding_windows`, `adaptive_embed_windows`) move to those tasks when Task 14 or Phase 5 declares them.
 
-**Parity evidence so far.** `test_member_speaker_embeddings_parity` is configuration-level: the member's
-configuration is Phase 3's parity call to 1.x. Output parity at the renamed key is an ORCD usecase run, owed before
-Task 1b closes; C-20's 1.x parity is owed too.
+**Parity evidence.** Task 1b Step 8, ORCD job 31229543 at `76fddd3a` (19 of 19 checks): C-1's `speaker_embeddings`
+(`audio.embeddings` at its defaults, backend `speechbrain`) over 10 held-out items against 1.x at alpha `c4bb902b`, and
+C-20's `resample_audios` (`signal.resample`@3, `numpy-sinc`) over five rate pairs, with seeded noise and chirp items at
+the derived source rates, against 1.x at #660's head `87401965` (a provisional mark, `members.yaml`), all within the
+packaged thresholds. Both members are `ported`; C-1 stays open for its other members, C-20 is closed and the open
+ceiling is 47. `test_member_speaker_embeddings_parity` and `test_member_resample_audios_parity` hold their
+configurations.
 
 ## Groups
 
@@ -88,7 +92,7 @@ Task 1b closes; C-20's 1.x parity is owed too.
 | C-17 | `labels.membership`@1 | `top_k`, `floor`; host | 16 | 4 | open | split from C-6 |
 | C-18 | `labels.ontology`@1 | `map` (a file in `labels/data/ontologies/`); host | 16 | 7 | open | split from C-6 |
 | C-19 | `audio.speaker_similarity`@1 | `measure` (`cosine`, `centred_cosine`); a score only, the 1.x threshold verdict is decision layer; host | 20c | 2 | open | split from C-10 |
-| C-20 | `signal.resample`@2 | `target_rate`; output `like="series"`; backend `numpy-sinc`@2 | 1b | 1 | open | split from C-13; v2 declared with the rename (1b Step 5); the 1.x member's parity is still owed |
+| C-20 | `signal.resample`@3 | `target_rate`; output `like="series"`, float32 samples; backend `numpy-sinc`@3 | 1b | 1 | closed | split from C-13; v2 declared with the rename (1b Step 5), v3 the kaiser_best kernel summed in float64; parity against 1.x #660's head `87401965` (ORCD job 31229543); the open ceiling is 47 |
 | C-21 | `signal.crop`@1 | `pad_s`; output `list[like=series]`; backend `numpy` | 11a | 4 | open | new |
 | C-22 | `audio.diarize`@1 | `num_speakers`, `min_speakers`, `max_speakers`; backends `pyannote` (Phase 3), `sortformer` (18), `diarizen`, `moss`, `vibevoice`, `child-adult` (Phase 5) | 1b, 18 | 6 | open | split from C-7 |
 | C-23 | `audio.align`@1 | `language`; backends `mms`, `qwen-aligner` (19), `wav2vec2` (Phase 5) | 19 | 3 | open | split from C-7 |
@@ -340,7 +344,7 @@ Task 1b closes; C-20's 1.x parity is owed too.
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `resample_audios` | `audio/tasks/preprocessing/preprocessing.py:32` | M | 1b | `lowcut=None`, `order=4` | `RESAMPLE_KAISER_PARAMS={'lowpass_filter_width': 64, 'rolloff':…` |
+| `resample_audios` | `audio/tasks/preprocessing/preprocessing.py:36` | `87401965` (#660) | 1b | `lowcut=None`, `order=4` | `RESAMPLE_KAISER_PARAMS={'lowpass_filter_width': 64, 'rolloff':…` |
 
 ### C-21: `signal.crop`
 
