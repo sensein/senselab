@@ -23,7 +23,7 @@ from senselab_core.kernel.pipeline import Composable, Pipeline, PipelineError, U
 def _registry() -> Registry:
     registry = Registry()
     for name, inputs, outputs in (
-        ("speech.diarize", {"audio": "Audio"}, {"segments": "Intervals"}),
+        ("audio.diarize", {"audio": "Audio"}, {"turns": "Intervals"}),
         ("speech.chunk", {"audio": "Audio"}, {"clips": "list[Audio]"}),
         ("speech.to_text", {"audio": "Audio"}, {"note": "Annotation"}),
         ("speech.has_speech", {"audio": "Audio"}, {"ok": "bool"}),
@@ -82,8 +82,8 @@ def test_design_example_builds_and_validates() -> None:
     """Design §4.5's example: diarize, crop to a clip per segment, fan out per clip, gather, nest a pipeline."""
     p = _pipeline("conversation")
     audio = p.input("audio", "Audio")
-    seg = p.add(FakeTask("speech.diarize"), audio=audio)
-    clips = p.add(FakeTask("signal.crop"), series=audio, spans=seg.out.segments)
+    seg = p.add(FakeTask("audio.diarize"), audio=audio)
+    clips = p.add(FakeTask("signal.crop"), series=audio, spans=seg.out.turns)
     asr = p.add(FakeTask("speech.to_text", {"x": 1}, model="org/m@main"), audio=p.map(clips.out.clips))
     merged = p.add(FakeTask("speech.merge"), notes=p.gather(asr.out.note))
     clean = p.add(_to_text(), audio=audio)
@@ -171,10 +171,10 @@ def test_every_structural_rule_holds_at_add() -> None:
     """A reserved or repeated node id is refused at `add` as a `PipelineError`, and the pipeline stays usable."""
     p = _pipeline()
     audio = p.input("audio", "Audio")
-    p.add(FakeTask("speech.diarize"), audio=audio)
+    p.add(FakeTask("audio.diarize"), audio=audio)
     for taken in ("input", "diarize"):
         with pytest.raises(PipelineError):
-            p.add(FakeTask("speech.diarize"), audio=audio, id=taken)
+            p.add(FakeTask("audio.diarize"), audio=audio, id=taken)
     assert [n.id for n in p.graph().nodes] == ["diarize"] and p.listing()
     outer = _pipeline("outer")
     with pytest.raises(PipelineError, match="input"):
@@ -195,7 +195,7 @@ def test_an_existing_issue_does_not_block_an_unrelated_add() -> None:
     """Adding to a pipeline from a graph that already has an issue is refused only for the new node's own issues."""
     broken = Graph(nodes=(TaskNode(id="x", task="nope.nothing", task_version="1"),))
     p = Pipeline.from_graph("p", broken, registry=REGISTRY)
-    p.add(FakeTask("speech.diarize"), audio=p.input("audio", "Audio"))
+    p.add(FakeTask("audio.diarize"), audio=p.input("audio", "Audio"))
     assert [n.id for n in p.graph(validate=False).nodes] == ["x", "diarize"]
 
 
@@ -244,7 +244,7 @@ def test_node_options_reach_the_graph() -> None:
     p = _pipeline()
     audio = p.input("audio", "Audio")
     p.add(_to_text(), audio=audio, over="session")
-    p.add(FakeTask("speech.diarize", backend_params={"fake": {"k": 1}}), audio=audio)
+    p.add(FakeTask("audio.diarize", backend_params={"fake": {"k": 1}}), audio=audio)
     grouped, diarize = p.graph().nodes
     assert isinstance(grouped, PipelineNode) and grouped.over == "session"
     assert isinstance(diarize, TaskNode) and dict(diarize.backend_params["fake"]) == {"k": 1}
@@ -269,12 +269,12 @@ def test_output_is_atomic() -> None:
 def test_unknown_port_suggests() -> None:
     """An output port the node lacks raises where it is named, with the closest declared names."""
     p = _pipeline()
-    seg = p.add(FakeTask("speech.diarize"), audio=p.input("audio", "Audio"))
-    with pytest.raises(UnknownPort, match="segmnts") as error:
-        seg.out.segmnts  # noqa: B018
-    assert error.value.suggestions == ("segments",)
+    seg = p.add(FakeTask("audio.diarize"), audio=p.input("audio", "Audio"))
+    with pytest.raises(UnknownPort, match="trns") as error:
+        seg.out.trns  # noqa: B018
+    assert error.value.suggestions == ("turns",)
     assert isinstance(error.value, AttributeError)
-    assert dir(seg.out) == ["segments"]
+    assert dir(seg.out) == ["turns"]
 
 
 @pytest.mark.logic
@@ -283,10 +283,10 @@ def test_add_names_wrong_inputs_with_suggestions() -> None:
     p = _pipeline()
     audio = p.input("audio", "Audio")
     with pytest.raises(PipelineError, match="adio") as error:
-        p.add(FakeTask("speech.diarize"), adio=audio)
+        p.add(FakeTask("audio.diarize"), adio=audio)
     assert error.value.suggestions == ("audio",)
     with pytest.raises(PipelineError, match=r"no value for \['audio'\]"):
-        p.add(FakeTask("speech.diarize"))
+        p.add(FakeTask("audio.diarize"))
     with pytest.raises(PipelineError, match=r"\['adio', 'mbedding'\]") as both:
         p.add(FakeTask("speech.refine"), adio=audio, mbedding=audio)
     assert both.value.suggestions == ("audio", "embedding")
@@ -477,7 +477,7 @@ def test_foreign_port_and_repeated_names_are_refused() -> None:
     other, p = _pipeline("other"), _pipeline()
     foreign = other.input("audio", "Audio")
     with pytest.raises(PipelineError, match="another pipeline"):
-        p.add(FakeTask("speech.diarize"), audio=foreign)
+        p.add(FakeTask("audio.diarize"), audio=foreign)
     audio = p.input("audio", "Audio")
     with pytest.raises(PipelineError, match="expected a port"):
         p.output(x=p.map(audio))  # type: ignore[arg-type]
@@ -487,6 +487,8 @@ def test_foreign_port_and_repeated_names_are_refused() -> None:
         Pipeline("not a name", registry=REGISTRY)
     with pytest.raises(PipelineError, match=r"inputs\.x"):
         p.input("x", "not a type")
+    with pytest.raises(PipelineError, match="Audoi"):
+        p.input("y", "Audoi")
     assert list(p.graph().inputs) == ["audio"]
 
 
@@ -495,5 +497,5 @@ def test_default_ids_are_distinct() -> None:
     """The default id is the task's last name segment, made distinct by a numeric suffix."""
     p = _pipeline()
     audio = p.input("audio", "Audio")
-    ids = [p.add(FakeTask("speech.diarize"), audio=audio).id for _ in range(3)]
+    ids = [p.add(FakeTask("audio.diarize"), audio=audio).id for _ in range(3)]
     assert ids == ["diarize", "diarize_2", "diarize_3"]

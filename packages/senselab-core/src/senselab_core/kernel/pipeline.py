@@ -221,7 +221,12 @@ class Pipeline:
         if name in self._inputs:
             raise PipelineError(f"input {name!r} is already declared")
         modes = {**self._input_absent, **({} if absent is None else {name: absent})}
-        self._candidate(inputs={**self._inputs, name: type}, input_absent=modes)
+        _, issues = typed_outputs(
+            self._candidate(inputs={**self._inputs, name: type}, input_absent=modes), self.registry
+        )
+        own = [i for i in issues if i.node is None and i.port == name]
+        if own:
+            raise PipelineError("; ".join(i.message for i in own), own)
         self._inputs[name] = type
         self._input_absent = modes
         return Port(f"input.{name}", type, self)
