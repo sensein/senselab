@@ -94,10 +94,13 @@ def cmd_profile(args: argparse.Namespace) -> int:
     A checked class is one `--classes` names. `--substrate local` makes the copy's workers processes of this job (its
     Slurm keys dropped); `--no-progress-s` sets the copy's `pool.no_progress_s`.
     """
-    from senselab_core.runtime.profiles import UnsetProfileVariable, expand_profile  # noqa: PLC0415
+    from senselab_core.kernel._base import thawed  # noqa: PLC0415
+    from senselab_core.runtime.layers import UnsetProfileVariable, expand_document, load_profile  # noqa: PLC0415
+    from senselab_core.runtime.measures import CACHE_ROOT_VARIABLE  # noqa: PLC0415
 
     try:
-        document = expand_profile(load_yaml(args.src, "site profile"))
+        merged = thawed(load_profile("execution", args.src).document)
+        document = expand_document(merged, keep=(CACHE_ROOT_VARIABLE,))
     except UnsetProfileVariable as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 2
