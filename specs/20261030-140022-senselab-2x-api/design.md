@@ -282,20 +282,35 @@ class CrisperWhisperCt2: ...
 
 ```python
 p = sl.Pipeline("conversation")
-seg = p.add(sl.audio.Diarize(), audio=p.input("audio"))
-asr = p.add(sl.audio.SpeechToText(language="en"), audio=p.map(seg.out.segments))  # explicit fan-out
-clean = p.add(denoise_then_asr, audio=p.input("audio"))  # nested Pipeline
-p.output(transcript=asr.out.transcript, clean=clean.out.transcript)
+audio = p.input("audio", "Audio")  # an input declares its port type, once
+seg = p.add(sl.audio.Diarize(), audio=audio)
+clips = p.add(sl.signal.Crop(), series=audio, spans=seg.out.segments)  # one clip per segment: list[Audio]
+asr = p.add(sl.audio.SpeechToText(language="en"), audio=p.map(clips.out.clips))  # explicit fan-out
+joined = p.add(sl.audio.JoinTranscripts(), transcripts=p.gather(asr.out.transcript))  # collect the results
+clean = p.add(denoise_then_asr, audio=audio)  # nested Pipeline
+p.output(transcript=joined.out.transcript, clean=clean.out.transcript)
 ```
 
-- **Nesting.** A `Pipeline` satisfies the Task protocol, so it can be used as a node.
+*Amended 2026-12-01 (Phase 4 Task 4).* The first example fanned out over `Diarize`'s `Intervals`, which is not a
+list, and declared `audio` twice without a type. The builder as built (`kernel/pipeline.py`):
+
+- Every `add`, `route`, `cases` and `loop` builds the candidate graph, checks it against the registry (types resolved,
+  every edge, nested levels), and adds the node only if the node has no issue. `p.graph()` checks the whole document.
+  `JoinTranscripts` stands for any task with a `list[...]` input.
+- `p.cases((id, gate, pipeline), ..., otherwise=pipeline_or_None, **inputs)` takes a case id per case (the route's
+  `RouteCase.id`); `p.route(when, then, otherwise)` is the one case `then`. `p.loop(body, until=output_name,
+  carry={body_input: body_output}, max_rounds=n, **inputs)` always names a carry.
+- `p.input(name, type, absent=None)` takes `accept`, or `drop` for a `list[T]`.
+- `sl.packaged_pipelines()` lists the pipelines of `senselab.pipelines`; `describe` stays one task's schema.
+
+- **Nesting.** A `Pipeline` is a node of another: `add` takes it as an inline graph, checked as a nested level.
 - **Fan-out is explicit.** `p.map(port)` runs the node per element and `p.gather(...)` collects the
   results. Wiring a list into an item port without `map` is a type error
   ([ADR-001](adr/ADR-001-graph-format.md)). `over=` names only a dataset grouping key (`session`,
   `participant`, `corpus`) taken from the dataset's entities (section 4.6).
-- **Routing and loops.** `p.route(predicate, branches={...})` and
-  `p.loop(body, until=predicate, max_rounds=n)` take any declared task with a `bool` output as the predicate.
-  Its output is a recorded result, so a resumed run takes the same branch. Unrolled rounds get
+- **Routing and loops.** `p.route(gate, then, otherwise)` and `p.cases(...)` take the `bool` output of any declared
+  task as a gate; `p.loop(body, until=..., carry=..., max_rounds=n)` stops on a `bool` output of the body.
+  A gate's output is a recorded result, so a resumed run takes the same branch. Unrolled rounds get
   distinct ids.
 - **Absence.** `Absent(cause)` is typed: content-caused or environment-caused (I-6). Downstream
   nodes declare whether they accept it. A failure is not an absence.

@@ -448,12 +448,16 @@ deleted); tests `kernel/graph_test.py`.
   "Pipeline", *, until: str, carry: Mapping[str, str], max_rounds: int | None = None, id: str | None = None,
   **inputs) -> NodeRef` (`carry` is required and names at least one pair); `output(**ports: Port) -> None`;
   `graph(*, validate: bool = True) -> Graph` (raises `PipelineError` carrying the issues when it does not validate);
-  `Pipeline.from_graph(name, graph, *, registry) -> Pipeline`; `listing() -> str`; `spec -> TaskSpec`.
-- Build-time checks. `add` refuses an unknown or missing input (with the closest names), a port of another pipeline,
-  an empty or mapped `collect` list and a gate that is not `bool`; a pipeline, route or loop node is checked alone
-  against the rules of a nested level (`over`, a per-element output, `route_outputs_differ`, `until_not_bool`,
-  `carry_unknown_port`), so a graph valid at the root is refused as a node when it is not valid nested. The node is
-  added only if every check holds. `graph()` checks the whole document against the registry.
+  `Pipeline.from_graph(name, graph, *, registry) -> Pipeline`; `listing() -> str`; `spec -> TaskSpec` (a computation
+  that never raises; `Composable` is a static protocol, not `runtime_checkable`); `input(name, type, absent=None)`
+  takes `accept` or `drop`.
+- Build-time checks (one mechanism). `add` refuses an unknown or missing input (with the closest names), a port of
+  another pipeline and an empty or mapped `collect` list; then every `add`, `route`, `cases` and `loop` builds the
+  candidate graph (current nodes and edges plus the new ones), checks it against the registry (types resolved, every
+  edge, gates, reserved ids, nested levels: `over`, a per-element output, `route_outputs_differ`, `until_not_bool`,
+  `carry_unknown_port`) and adds the node only if the node has no issue of its own, so a graph valid at the root is
+  refused as a node when it is not valid nested, and a refused call leaves the pipeline as it was. `Port.type` is the
+  resolved type (a `like` output takes the wired type). `graph()` checks the whole document.
 - `NodeRef.out.<port>` returns a `Port`; an unknown port raises `UnknownPort` (an `AttributeError`) at the call with
   close-match suggestions.
 - `sl.validate(target: Pipeline | Graph | str | Path | Mapping, registry=None) -> list[GraphIssue]`, no planning;
@@ -467,7 +471,9 @@ deleted); tests `kernel/graph_test.py`.
   `test_listing_shows_each_level_without_running`, `test_route_is_two_case_form_of_cases`,
   `test_list_of_ports_builds_collect_edges`, `test_cases_take_an_id_per_case`,
   `test_nested_graph_rules_are_reported_when_the_node_is_added`, `test_loop_always_carries_explicitly`,
-  `test_describe_lists_packaged_pipelines`.
+  `test_packaged_pipelines_lists_each_modules_ports_and_listing`, `test_every_structural_rule_holds_at_add`,
+  `test_like_outputs_carry_the_wired_type`, `test_input_absent_modes_are_set_on_input_and_kept`,
+  `test_spec_never_raises_and_composable_is_a_static_protocol`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/kernel/pipeline_test.py packages/senselab/tests/facade_test.py -m "logic or contract"`.
 - [ ] **Step 3:** review, compact, commit `feat(core): Pipeline builder`; push; CI green.
 
