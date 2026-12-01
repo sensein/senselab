@@ -854,7 +854,7 @@ Every phase ends with an adversarial round scoped to its new surfaces (P-35). Fi
   - an interrupted run resumes from its plan hash and recomputes only what is missing (P-5).
 - New integrations follow this phase: vLLM-omni and a vLLM ASR backend. They are accepted against
   the transformers stack on the same model, by the P2-95 comparisons under the run config's thresholds (amended
-  2026-11-10, P3-46; `runtime/compare.py:1-7`, `runtime/data/run_config.yaml`).
+  2026-11-10, P3-46; `runtime/compare.py:1-7`, `runtime/data/run/default@1.yaml`).
 
 **Phase 4: pipelines, datasets, signals.**
 - Build:

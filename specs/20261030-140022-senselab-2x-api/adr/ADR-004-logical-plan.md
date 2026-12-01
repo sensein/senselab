@@ -48,7 +48,8 @@ Architect review §9 (R-45): the Plan mixed what is computed (identity) with whe
   run needs per resource class is emitted as `placement-request@1.0`; placement values (`partition`, `time_s`,
   `max_workers`, `exclude`) are layered profile, then a per-run override, then the answer of a site hook named by the
   profile or the run (`placement-answer@1.0`), validated against the request. senselab holds no site scheduling
-  policy. None of it reaches a key; a bucketed backend's batch never spans two buckets.
+  policy. `exclude` is a floor: a layer's excluded nodes are added to the earlier layers' and no layer lifts one.
+  None of it reaches a key; a bucketed backend's batch never spans two buckets.
 
 ## Alternatives rejected
 - **A single hashed plan.** A hardware change becomes a new run, and resuming across sites is

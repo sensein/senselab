@@ -267,7 +267,7 @@ names tolerance profile digests.
   time-overlap map (P2-89), the one relabelling there is.
   A kernel value whose type has no entry in the table is refused (`UndeclaredComparison`, naming its format tag),
   never compared as exact.
-- **Thresholds are run config values,** never fitted. `runtime/data/run_config.yaml` (`run-config@1.0`) holds
+- **Thresholds are run config values,** never fitted. `runtime/data/run/default@1.yaml` (`run-config@1.0`) holds
   `thresholds`, each `{rtol, atol, derivation}`; `RunConfigFile.load(override)` deep-merges a user's run config (a
   mapping or YAML) over it and refuses an unknown name with the closest one. `RunConfig.thresholds` defaults to the
   packaged ones. The packaged defaults (`time_ns`, `probability`, `score`, `embedding`, `samples`, `value`) cite the

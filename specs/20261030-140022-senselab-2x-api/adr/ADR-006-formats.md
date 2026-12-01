@@ -743,6 +743,17 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   identity digest (`ExecutionProfile.identity_digest`) is the `value@2` digest of its dumped document with each
   expanded value in its written form (fix round 2: not validated again).
 
+## Amendment 2026-12-01: one profile loader (Phase 4 Task 7)
+
+- `execution-profile@7.0` replaces `@6.2`. A profile file may `extends:` a packaged profile (`name:version`) or a file,
+  `exclude` and `exclude_nodes` lists add across layers, and `resource_classes.<name>.workers_per_device` (at least 1,
+  default 1) is read. `execution-profile@6` is retired, refused with `ProfileFormatRetired` naming the new keys. Packaged
+  profiles are `profiles/<name>@<version>.yaml`.
+- `run-config@2.2` (additive minor of `run-config@2.1`): the file may carry an `identity` section: `policy`, the name of the
+  identity policy in force, and `policies`, the user's own, by name. The packaged file is `run/default@1.yaml` and sets
+  `identity.policy: bytes`. A run config is read through `layers.load_profile`; the digest of its merged document is the
+  config hash.
+
 ## Amendment 2026-11-28: typed absence (Phase 4 Task 2)
 
 - `absent@1.0` is a kernel value's wire form: `cause_class` (`content` or `environment`), `cause` (non-empty, from the
