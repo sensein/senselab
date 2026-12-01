@@ -212,7 +212,8 @@ def test_cli_resample_run_answers_each_item_at_the_target_rate(tmp_path: Path) -
     for item in ran.items:
         assert set(item.batches) == {"1", "N"}
         assert item.batches["1"]["series.sampling_rate"] == [float(TARGET_RATE)]
-        assert len(item.batches["1"]["series.data"]) == int(TARGET_RATE * SECONDS)
+        data = _parity().internalize(item.batches["1"], [outputs.parent / "arrays"])["series.data"]
+        assert len(data) == int(TARGET_RATE * SECONDS)
 
 
 @pytest.mark.logic
@@ -225,7 +226,8 @@ def test_cli_resample_compare_judges_the_run_against_the_1x_samples(tmp_path: Pa
         records = tmp_path / name
         records.mkdir()
         for item in ran.items:
-            samples = numpy.asarray(item.batches["1"]["series.data"]) + shift
+            held = parity.internalize(item.batches["1"], [outputs.parent / "arrays"])
+            samples = numpy.asarray(held["series.data"]) + shift
             record = {
                 "task": "signal.resample",
                 "samples": [samples.tolist()],

@@ -569,3 +569,91 @@ def test_broadband_items_fill_the_band_to_the_nyquist_frequency_and_are_held_out
     again = par.broadband_items(rate, tmp_path / "b")
     for i, spec in items.items():
         assert Path(spec["audio"]).read_bytes() == Path(again[i]["audio"]).read_bytes()
+
+
+class _Worker:
+    """A worker that answers each item with `outputs(item id)`."""
+
+    def __init__(self, outputs: Any) -> None:  # noqa: ANN401
+        self.outputs = outputs
+
+    def run(self, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG002
+        return [{"id": i["id"], "outputs": self.outputs(i["id"])} for i in items]
+
+
+def _run(outputs: Any, ids: list[str], arrays: Path | None) -> Any:  # noqa: ANN401
+    return par.run(
+        _Worker(outputs),
+        {i: {} for i in ids},
+        {},
+        unit_of=_OWN,
+        task="signal.resample",
+        backend="numpy-sinc",
+        stack="dsp",
+        device="cpu",
+        model=None,
+        sha="a" * 40,
+        job="2",
+        arrays=arrays,
+    )
+
+
+def _series_out(samples: numpy.ndarray) -> dict[str, Any]:
+    return {"series": {"format": "regular-group@3.0", "sampling_rate": 44100.0, "data": samples}}
+
+
+@pytest.mark.logic
+def test_outputs_too_large_to_inline_are_files_the_document_names_by_digest(tmp_path: Path) -> None:
+    """Four million samples, which inline exceed the 64 MiB canonical bound, make a small document and one file."""
+    (held,) = _ids("heldout", 1)
+    samples = (numpy.arange(4_000_000) % 1000).astype(numpy.float32)[None] / 1000
+    outputs = _run(lambda _: _series_out(samples), [held], tmp_path / "arrays")
+    assert len(outputs.model_dump_json()) < 10_000  # noqa: PLR2004 - far under the bound a 4 M-sample list exceeds
+    assert len(list((tmp_path / "arrays").glob("*.npy"))) == 1
+    fields = outputs.items[0].batches["1"]
+    assert fields["series.sampling_rate"] == [44100.0] and fields["series.data"].startswith(par.ARRAY_REF)
+    back = par.internalize(fields, [tmp_path / "arrays"])
+    assert back["series.data"] == samples.astype(float).ravel().tolist()
+
+
+@pytest.mark.logic
+def test_a_stored_array_that_is_not_its_digest_is_refused(tmp_path: Path) -> None:
+    """A file edited after it was written is refused rather than compared."""
+    (held,) = _ids("heldout", 1)
+    outputs = _run(lambda _: _series_out(numpy.arange(8.0)[None]), [held], tmp_path / "arrays")
+    (file,) = (tmp_path / "arrays").glob("*.npy")
+    numpy.save(file, numpy.zeros(8))
+    with pytest.raises(par.ParityError, match="digest"):
+        par.internalize(outputs.items[0].batches["1"], [tmp_path / "arrays"])
+    with pytest.raises(par.ParityError, match="no stored array"):
+        par.internalize(outputs.items[0].batches["1"], [tmp_path / "elsewhere"])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("shift", "agrees"), [(0.0, True), (1e-3, False)])
+def test_a_decision_reads_stored_arrays_of_both_sides(tmp_path: Path, shift: float, agrees: bool) -> None:
+    """Outputs and a reference both held as files are compared by value: equal agree, a shifted one does not."""
+    (held,) = _ids("heldout", 1)
+    samples = numpy.linspace(-0.5, 0.5, 64)
+    outputs = _run(lambda _: _series_out(samples[None]), [held], tmp_path / "out" / "arrays")
+    records = tmp_path / "rec"
+    records.mkdir()
+    _records(records, "signal.resample", [held], {"samples": [(samples + shift).tolist()], "sampling_rate": 44100})
+    reference = par.convert(
+        records,
+        task="signal.resample",
+        backend="numpy-sinc",
+        alpha_sha="f" * 40,
+        job="1",
+        unit_of=_OWN,
+        checkout=CHECKOUT,
+        arrays=tmp_path / "ref" / "arrays",
+    )
+    assert all(v.startswith(par.ARRAY_REF) for k, v in reference.items[0].fields.items() if k.endswith("data"))
+    decision = par.decide(
+        outputs,
+        reference,
+        RunConfigFile.load().thresholds,
+        arrays=[tmp_path / "out" / "arrays", tmp_path / "ref" / "arrays"],
+    )
+    assert decision.agree is agrees

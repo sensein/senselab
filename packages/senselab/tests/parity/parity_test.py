@@ -65,8 +65,13 @@ def _batch(o: Any, batch: str) -> dict[str, Any]:  # noqa: ANN401
 
 def _decided(output: Any, reference: Any) -> Any:  # noqa: ANN401
     """Return the parity decision on `output`, written under `comparisons/` beside the outputs."""
-    decision = par.decide(output, reference, THRESHOLDS)
-    record = DIRECTORY / "comparisons" / f"{_name(output)}-{decision.against}.json"  # type: ignore[operator]
+    assert DIRECTORY is not None
+    stores = [
+        DIRECTORY / "outputs" / par.ARRAYS,
+        par.reference_path(DIRECTORY, output.task, output.backend).parent / par.ARRAYS,
+    ]
+    decision = par.decide(output, reference, THRESHOLDS, stores)
+    record = DIRECTORY / "comparisons" / f"{_name(output)}-{decision.against}.json"
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(decision.model_dump_json(indent=1), "utf-8")
     return decision
@@ -102,7 +107,7 @@ def test_cross_stack_agreement() -> None:
     if not pairs:
         pytest.skip("no task and model was run on two stacks")
     for a, b in pairs:
-        found = par.compare_stacks(a, b, THRESHOLDS)
+        found = par.compare_stacks(a, b, THRESHOLDS, [DIRECTORY / "outputs" / par.ARRAYS])  # type: ignore[operator]
         assert not found, (a.stack, b.stack, THRESHOLDS.canonical_digest(), found)
 
 

@@ -49,6 +49,7 @@ from senselab_core.runtime.compare import (
     stale_flatten,
 )
 from senselab_core.runtime.config import load_yaml
+from senselab_worker.digest import npy_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 HELDOUT = "heldout"
@@ -56,6 +57,8 @@ SINGLE, MANY = "1", "N"
 NS = 1e9
 BROADBAND = ROOT / "benchmarks" / "data" / "parity_broadband.yaml"
 RESAMPLE = "signal.resample"
+ARRAYS = "arrays"
+ARRAY_REF = "npy@1:"
 RESAMPLE_BACKEND = "numpy-sinc"
 REGULAR_GROUP = "regular-group@3.0"
 
@@ -286,6 +289,7 @@ def convert(  # noqa: PLR0913 - what one 1.x record directory is converted under
     job: str,
     unit_of: Callable[[str], str],
     checkout: Path,
+    arrays: Path | None = None,
 ) -> ParityReference:
     """Read the `<id>.json` files `parity_reference_1x.py` wrote under `directory`, made by the 1.x at `checkout`.
 
@@ -302,7 +306,10 @@ def convert(  # noqa: PLR0913 - what one 1.x record directory is converted under
     wrong = sorted(i for i, r in records.items() if r.get("task") != task)
     if wrong:
         raise ParityError(f"records of another task than {task!r}: {wrong}")
-    items = tuple(ReferenceItem(id=i, split=HELDOUT, fields=project(r)) for i, r in records.items())
+    held = {i: project(r) for i, r in records.items()}
+    if arrays is not None:
+        held = {i: externalize(f, arrays) for i, f in held.items()}
+    items = tuple(ReferenceItem(id=i, split=HELDOUT, fields=f) for i, f in held.items())
     return ParityReference(
         flatten=FLATTEN_VERSION, task=task, backend=backend, alpha_sha=alpha_sha, job=job, items=items
     )
@@ -355,18 +362,67 @@ def require_recorded_heldout(items: Iterable[ReferenceItem | OutputItem]) -> Non
         raise ParityError(f"parity runs on held-out items only; not held out: {other}")
 
 
+def externalize(fields: Fields, directory: Path) -> Fields:
+    """Return `fields` with each leaf of several values written to `directory/<digest>.npy`, named `npy@1:<digest>`."""
+    stored: Fields = {}
+    for path, value in fields.items():
+        if isinstance(value, list) and len(value) > 1:
+            array = numpy.asarray([numpy.nan if x is None else x for x in value], dtype=numpy.float64)
+            digest = npy_digest("npy@1", array)
+            directory.mkdir(parents=True, exist_ok=True)
+            numpy.save(directory / f"{digest}.npy", array)
+            stored[path] = f"{ARRAY_REF}{digest}"
+        else:
+            stored[path] = value
+    return stored
+
+
+def internalize(fields: Fields, directories: Sequence[Path]) -> Fields:
+    """Return `fields` with each `npy@1:<digest>` leaf read from the first of `directories` that holds it.
+
+    Raises:
+        ParityError: a leaf's file is in none of them, or its array is not the one its digest names.
+    """
+    held: Fields = {}
+    for path, value in fields.items():
+        if not (isinstance(value, str) and value.startswith(ARRAY_REF)):
+            held[path] = value
+            continue
+        digest = value.removeprefix(ARRAY_REF)
+        found = next((d / f"{digest}.npy" for d in directories if (d / f"{digest}.npy").is_file()), None)
+        if found is None:
+            raise ParityError(f"{path}: no stored array {digest} under {[str(d) for d in directories]}")
+        array = numpy.load(found, allow_pickle=False)
+        if npy_digest("npy@1", array) != digest:
+            raise ParityError(f"{found} is not the array its digest {digest} names")
+        held[path] = [None if math.isnan(x) else x for x in array.tolist()]
+    return held
+
+
 def compare_items(
-    expected: Mapping[str, Fields], actual: Mapping[str, Fields], thresholds: Thresholds
+    expected: Mapping[str, Fields],
+    actual: Mapping[str, Fields],
+    thresholds: Thresholds,
+    arrays: Sequence[Path] = (),
 ) -> dict[str, list[str]]:
-    """Return per-item differences of the items of `expected`; an item `actual` lacks is a difference."""
+    """Return per-item differences of the items of `expected`; an item `actual` lacks is a difference.
+
+    Leaves held as files (`externalize`) are read from `arrays`, one item at a time.
+    """
     return {
         i: found
         for i in expected
-        if (found := compare(expected[i], actual[i], thresholds) if i in actual else ["item has no output"])
+        if (
+            found := compare(internalize(expected[i], arrays), internalize(actual[i], arrays), thresholds)
+            if i in actual
+            else ["item has no output"]
+        )
     }
 
 
-def compare_stacks(a: ParityOutputs, b: ParityOutputs, thresholds: Thresholds) -> dict[str, list[str]]:
+def compare_stacks(
+    a: ParityOutputs, b: ParityOutputs, thresholds: Thresholds, arrays: Sequence[Path] = ()
+) -> dict[str, list[str]]:
     """Return the differences of the alone-per-item outputs of `a` against `b`.
 
     Raises:
@@ -374,10 +430,12 @@ def compare_stacks(a: ParityOutputs, b: ParityOutputs, thresholds: Thresholds) -
     """
     require_recorded_heldout([*a.items, *b.items])
     alone = [{i.id: i.batches["1"] for i in o.items if "1" in i.batches} for o in (a, b)]
-    return compare_items(alone[0], alone[1], thresholds)
+    return compare_items(alone[0], alone[1], thresholds, arrays)
 
 
-def decide(outputs: ParityOutputs, reference: ParityReference | None, thresholds: Thresholds) -> ParityComparison:
+def decide(
+    outputs: ParityOutputs, reference: ParityReference | None, thresholds: Thresholds, arrays: Sequence[Path] = ()
+) -> ParityComparison:
     """Return the parity decision on `outputs`: alone against `reference`, or with none, one request against alone.
 
     Raises:
@@ -388,10 +446,11 @@ def decide(outputs: ParityOutputs, reference: ParityReference | None, thresholds
     require_recorded_heldout([*outputs.items, *(reference.items if reference else ())])
     alone = {i.id: i.batches["1"] for i in outputs.items if "1" in i.batches}
     if reference is not None:
-        against, found = "reference", compare_items({i.id: i.fields for i in reference.items}, alone, thresholds)
+        held = {i.id: i.fields for i in reference.items}
+        against, found = "reference", compare_items(held, alone, thresholds, arrays)
     else:
         together = {i.id: i.batches["N"] for i in outputs.items if "N" in i.batches}
-        against, found = "batch", compare_items(alone, together, thresholds)
+        against, found = "batch", compare_items(alone, together, thresholds, arrays)
     return ParityComparison(
         task=outputs.task,
         backend=outputs.backend,
@@ -459,8 +518,11 @@ def run(  # noqa: PLR0913 - what one 2.x parity run fixes
     sha: str,
     job: str,
     claims_batch_invariance: bool = False,
+    arrays: Path | None = None,
 ) -> ParityOutputs:
     """Run each held-out item alone and all in one request; an item the worker fails on has no output.
+
+    With `arrays`, each output leaf of more than one value is written there as a file (`externalize`).
 
     Raises:
         ParityError: `items` holds a calibration item.
@@ -471,7 +533,8 @@ def run(  # noqa: PLR0913 - what one 2.x parity run fixes
         for group in groups:
             for result in worker.run([{"id": i, "inputs": items[i]} for i in group], params):
                 if "outputs" in result:
-                    seen[result["id"]][batch] = flatten(result["outputs"])
+                    fields = flatten(result["outputs"])
+                    seen[result["id"]][batch] = fields if arrays is None else externalize(fields, arrays)
     return ParityOutputs(
         flatten=FLATTEN_VERSION,
         task=task,
@@ -533,6 +596,7 @@ def _convert_cli(args: argparse.Namespace) -> None:
         job=args.job,
         unit_of=unit_of_benchmark(args.suite, args.benchmark),
         checkout=args.checkout_1x,
+        arrays=reference_path(args.parity_dir, args.task, args.backend).parent / ARRAYS,
     )
     out = reference_path(args.parity_dir, args.task, args.backend)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -688,6 +752,7 @@ def _execute(  # noqa: PLR0913 - what one 2.x parity run over prepared items fix
                 job=args.job,
                 claims_batch_invariance=args.claim_batch_invariance,
                 unit_of=unit_of_benchmark(args.suite, benchmark),
+                arrays=args.out.parent / ARRAYS,
             )
     finally:
         workers.close()
@@ -697,7 +762,8 @@ def _execute(  # noqa: PLR0913 - what one 2.x parity run over prepared items fix
 
 def _compare_cli(args: argparse.Namespace) -> None:
     reference = None if args.reference is None else load_reference(args.reference)
-    decision = decide(load_outputs(args.outputs), reference, RunConfigFile.load(args.config).thresholds)
+    stores = [args.outputs.parent / ARRAYS] + ([] if args.reference is None else [args.reference.parent / ARRAYS])
+    decision = decide(load_outputs(args.outputs), reference, RunConfigFile.load(args.config).thresholds, stores)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(decision.model_dump_json(indent=1), "utf-8")
 

@@ -591,7 +591,25 @@ def test_the_parity_step_pins_the_1x_commit_and_ends_every_path_in_its_one_verdi
     assert "${SYNC_ARGS_1X:---locked --all-extras}" in commands
     assert commands.count("env -u VIRTUAL_ENV -u PYTHONPATH uv ") == 2  # noqa: PLR2004 - the sync and the producer
     assert commands.count('--checkout-1x "$ONE_X"') == 1 and commands.count('--checkout-1x "$ONE_X_RS"') == 1
-    assert re.search(r"stage\(\) \{.*?\|\| \{ STATUS=\$rc;.*?parity_verdict", commands, re.S)
+    assert "stage items " in commands and "|| parity_verdict" in commands
+    assert commands.rstrip().endswith("parity_verdict")
+
+
+@pytest.mark.logic
+def test_a_failed_stage_stops_its_own_chain_and_no_other(tmp_path: Path) -> None:
+    """`stage` returns the failure, keeps the first nonzero status, and leaves the verdict to the script's end."""
+    text = (STEPS / "step-parity.sh").read_text(encoding="utf-8")
+    body = re.search(r"^stage\(\) \{.*?^\}", text, re.S | re.M)
+    assert body is not None
+    harness = (
+        f'OUT="{tmp_path}"; STATUS=0; parity_verdict() {{ echo VERDICT; }}\n{body.group(0)}\n'
+        'stage first bash -c "exit 3" && stage skipped true\n'
+        "stage second false\nstage independent true\n"
+        'echo "status=$STATUS"\n'
+    )
+    done = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, check=False, timeout=30)
+    assert "VERDICT" not in done.stdout and "status=3" in done.stdout
+    assert sorted(p.name for p in tmp_path.glob("*.log")) == ["first.log", "independent.log", "second.log"]
 
 
 @pytest.mark.logic
