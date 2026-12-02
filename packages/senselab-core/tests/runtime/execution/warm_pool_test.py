@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from pool_stack_fixture import packaged, planned, registry, relabel_store, scoring
-from pydra.engine.lease import newest_mark
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.execution import warm
@@ -672,6 +671,7 @@ def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
     tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """While a held job runs, `claim_leases` finds its ticket's claim in pydra's pool layout and its mark moves."""
+    newest_mark = pytest.importorskip("pydra.engine.lease").newest_mark
     hold = tmp_path / "hold"
     hold.touch()
     monkeypatch.setenv("SENSELAB_TEST_HOLD", str(hold))
@@ -691,26 +691,31 @@ def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
         assert run.wait(timeout=60).done
 
 
-def test_a_beat_removed_while_its_lease_is_read_leaves_the_lease_live(
+def test_a_claim_whose_beat_is_removed_while_it_is_read_counts_as_working(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The heartbeat removes `beat-<n>` between a reader's listing and its stat: the lease still reads as beaten."""
-    lease = tmp_path / "t.lease"
-    beat = lease / "token" / "beat-1"
-    beat.mkdir(parents=True)
+    """The heartbeat removes `beat-<n>` between the look's listing and its stat: the claim is seen, so working."""
+    with PoolSession(DEADLINE, tmp_path / "session", tmp_path / "store", substrate=_Refusing(), here=True) as session:
+        queue = session.root / "pool" / "queues" / "planted"
+        beat = queue / "claims" / "t.lease" / "token" / "beat-1"
+        beat.mkdir(parents=True)
+        (queue / "name").write_text("cpu", encoding="utf-8")
 
-    def racing(listing: Callable[[str | Path], Iterable[object]]) -> Callable[[str | Path], list[object]]:
-        def listed(path: str | Path) -> list[object]:
-            seen = list(listing(path))
-            if Path(path) == beat.parent and beat.exists():
+        def racing(listing: Callable[[str | Path], Iterable[object]]) -> Callable[[str | Path], Iterable[object]]:
+            def listed(path: str | Path) -> Iterable[object]:
+                if Path(path) != beat.parent or not beat.exists():
+                    return listing(path)
+                seen = list(listing(path))
                 beat.rmdir()
-            return seen
+                return seen
 
-        return listed
+            return listed
 
-    monkeypatch.setattr(os, "listdir", racing(os.listdir))
-    monkeypatch.setattr(os, "scandir", racing(os.scandir))
-    assert newest_mark(lease) is not None and not beat.exists()
+        monkeypatch.setattr(os, "listdir", racing(os.listdir))
+        monkeypatch.setattr(os, "scandir", racing(os.scandir))
+        looked = session.working(["cpu"])
+        monkeypatch.undo()
+    assert looked is True and not beat.exists()
 
 
 def test_a_class_broken_in_one_run_is_attempted_afresh_by_the_next_run_on_the_session(
