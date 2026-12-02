@@ -238,10 +238,10 @@ def _register_sections(register: Register) -> None:
         ),
         WorkerSettings: (
             [
-                WorkerSettings(hello_s=60, leader_probe_s=2, group_poll_max_s=0.05),
-                WorkerSettings(hello_s=0.5, leader_probe_s=0.5, group_poll_max_s=0.5),
+                WorkerSettings(hello_s=60, leader_probe_s=2, group_poll_max_s=0.05, sigkill_reap_cap_s=30),
+                WorkerSettings(hello_s=0.5, leader_probe_s=0.5, group_poll_max_s=0.5, sigkill_reap_cap_s=0.5),
             ],
-            [{"hello_s": 0}, {"leader_probe_s": 0}, {"group_poll_max_s": 0}],
+            [{"hello_s": 0}, {"leader_probe_s": 0}, {"group_poll_max_s": 0}, {"sigkill_reap_cap_s": 0}],
         ),
     }
     for cls, (samples, invalid) in classes.items():

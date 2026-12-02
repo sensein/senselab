@@ -809,7 +809,7 @@ def test_print_from_a_pth_before_the_channel_is_claimed_is_discarded(
 
 @pytest.mark.logic
 def test_unexpected_signal_errors_are_logged(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    """ESRCH is silent; EPERM is silent only for a zombie leader on macOS; any other errno is logged."""
+    """ESRCH is silent; EPERM is silent only for a zombie leader on macOS; any other errno is logged and reported."""
 
     def fail(err: int) -> None:
         def killpg(pgid: int, sig: int) -> None:
@@ -819,18 +819,18 @@ def test_unexpected_signal_errors_are_logged(monkeypatch: pytest.MonkeyPatch, ca
 
     with caplog.at_level(logging.WARNING):
         fail(errno.ESRCH)
-        worker_client._signal_group(4242, signal.SIGTERM, leader_exited=False)
+        assert worker_client._signal_group(4242, signal.SIGTERM, leader_exited=lambda: False)
         assert caplog.text == ""
         fail(errno.EINVAL)
-        worker_client._signal_group(4242, signal.SIGTERM, leader_exited=True)
+        assert not worker_client._signal_group(4242, signal.SIGTERM, leader_exited=lambda: True)
         assert "SIGTERM" in caplog.text and "4242" in caplog.text
         caplog.clear()
         fail(errno.EPERM)
-        worker_client._signal_group(4242, signal.SIGKILL, leader_exited=False)
+        assert not worker_client._signal_group(4242, signal.SIGKILL, leader_exited=lambda: False)
         assert "SIGKILL" in caplog.text
         caplog.clear()
-        worker_client._signal_group(4242, signal.SIGKILL, leader_exited=True)
-        assert (caplog.text == "") is (sys.platform == "darwin")
+        sent = worker_client._signal_group(4242, signal.SIGKILL, leader_exited=lambda: True)
+        assert (caplog.text == "") is (sys.platform == "darwin") is sent
 
 
 def _chain(height: int, leaf: object) -> object:

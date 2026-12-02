@@ -186,3 +186,4 @@ worker:
   hello_s: 60
   leader_probe_s: 2
   group_poll_max_s: 0.05
+  sigkill_reap_cap_s: 30
