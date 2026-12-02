@@ -1,4 +1,7 @@
-"""The storage check and the pool's: a delay measured between the profile's value and the lease bound."""
+"""The storage check and the pool's: a delay measured between the profile's value and the lease bound.
+
+Task 4d-5 rewrites these against pydra's probe, which replaces `StorageCapabilities` and `check_storage(probe=)`.
+"""
 
 from pathlib import Path
 

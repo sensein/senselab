@@ -12,7 +12,7 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.events import EventLog, read_events, status_from
+from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, status_from
 from senselab_core.runtime.execution.executor import NoProgress
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import plan
@@ -48,9 +48,9 @@ def _aborted(tmp_path: Path) -> list[object]:
 
 @pytest.mark.xfail(strict=True, reason="an aborted run's open jobs are logged blocked")
 def test_aborted_run_logs_no_blocked_for_jobs_nothing_blocked(tmp_path: Path) -> None:
-    """A run that aborts while its job is in the pool logs no `blocked` event: no upstream element failed."""
+    """A run that aborts while its job is in the pool gives that job no terminal event: nothing ended it."""
     events = _aborted(tmp_path)
-    assert [e.kind for e in events if e.kind == "blocked"] == []  # type: ignore[attr-defined]
+    assert [e.kind for e in events if e.kind in TERMINAL] == []  # type: ignore[attr-defined]
 
 
 @pytest.mark.xfail(strict=True, reason="an aborted run reads done")

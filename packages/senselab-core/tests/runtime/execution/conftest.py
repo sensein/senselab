@@ -26,6 +26,7 @@ collect_ignore = (
         "run_test.py",
         "runner_test.py",
         "served_pool_test.py",
+        "storage_bound_test.py",
         "terminal_states_test.py",
         "twin_key_test.py",
         "warm_pool_test.py",

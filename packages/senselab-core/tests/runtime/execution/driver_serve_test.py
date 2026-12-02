@@ -138,18 +138,19 @@ def _reuses(placed: Plan) -> list[dict[str, Any]]:
 def test_reuse_record_names_the_context_whose_bytes_were_served(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The entry is replaced (another host's run, same address) after it was ranked: the reuse names the new context."""
+    """The entry is replaced (another host's run, same address) once listed for ranking: the reuse names the new one."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"])
     store = tmp_path / "store"
     _run(placed, values, tmp_path / "first", store)
     record, document = _stored(_entry(store))
     other_host = "0" * len(document["context"]["host"])
-    original = PortableStore.read
+    original = PortableStore.stored
     replaced: list[str] = []
 
-    def replacing(held: Any, entry: Any, task: object) -> object:  # noqa: ANN401 - a pydra store and EntryRef
+    def replacing(held: Any, checksum: str) -> object:  # noqa: ANN401 - a pydra store
+        found = original(held, checksum)
         if not replaced:
-            replaced.append(entry.fingerprint)
+            replaced.append(checksum)
             held.publish(
                 record["checksum"],
                 record["key"],
@@ -160,9 +161,9 @@ def test_reuse_record_names_the_context_whose_bytes_were_served(
                 replace=True,
                 expected=record["digest"],
             )
-        return original(held, entry, task)
+        return found
 
-    monkeypatch.setattr(PortableStore, "read", replacing)
+    monkeypatch.setattr(PortableStore, "stored", replacing)
     _run(placed, values, tmp_path / "again", store)
     assert replaced and [c["host"] for c in _reuses(placed)] == [other_host]
 

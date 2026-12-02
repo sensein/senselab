@@ -83,7 +83,7 @@ def test_bucket_keyed_twin_is_served_by_the_driver(tmp_path: Path, submitted: li
 
 @pytest.mark.xfail(strict=True, reason="a job refused at formation is logged under the graph key")
 def test_job_has_one_key_digest_in_its_events(tmp_path: Path) -> None:
-    """A bucket-keyed job refused its license is logged `queued` and `failed` under one key digest."""
+    """A bucket-keyed job refused its license: each of its events carries a key, and every key is the same."""
     path = tmp_path / "clip.wav"
     soundfile.write(path, samples("a"), RATE, subtype="FLOAT")
     graph = _graph([("input.clip", "hear.clip")], clip="list[Audio]")
@@ -98,5 +98,6 @@ def test_job_has_one_key_digest_in_its_events(tmp_path: Path) -> None:
     outcome, events = _run(refusing, values, tmp_path)
     [refused] = outcome.results["hear"]
     assert refused.failure is not None and refused.failure.type == "LicenseRefused"
-    keys = {e.key for e in events if e.node == "hear" and e.key is not None}
-    assert {e.kind for e in events if e.node == "hear"} == {"queued", "failed"} and len(keys) == 1
+    heard = [e for e in events if e.node == "hear"]
+    assert {e.kind for e in heard} == {"queued", "failed"}
+    assert None not in {e.key for e in heard} and len({e.key for e in heard}) == 1

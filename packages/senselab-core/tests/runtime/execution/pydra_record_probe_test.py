@@ -43,6 +43,7 @@ pool_module = pytest.importorskip("pydra.workers.pool.pool")
 pool_settings = pytest.importorskip("pydra.workers.pool.settings")
 substrates = pytest.importorskip("pydra.workers.pool.substrate")
 general = pytest.importorskip("pydra.utils.general")
+hashing = pytest.importorskip("pydra.utils.hash")
 
 PROVIDER = "probe_fake"
 """The name of the fake provider of the pool probes."""
@@ -113,6 +114,8 @@ def test_record_of_senselab_typed_input_names_no_distribution(monkeypatch: pytes
     element = ElementRef(
         key_digest="0" * 64, port="p", index=0, element_identity="content:" + "0" * 64, element_hasher=EXACT_SLICE
     )
+    if hashing.owner_of(type(element).__module__) is None:
+        pytest.skip("pydra resolves no distribution owning the imported senselab_core (sources outside its install)")
     record = _record(_declared(_value, name="Value")(x=element))
     assert record["task"]["values"] == []
 
@@ -165,9 +168,15 @@ class _Ref:
     note: str
 
 
-digests.register_digest(_Ref, lambda ref: f"probe@1:{hashlib.sha256(ref.identity.encode()).hexdigest()}", replace=True)
+@pytest.fixture
+def registered() -> None:
+    """`_Ref`'s digest registered: its `identity` alone."""
+    digests.register_digest(
+        _Ref, lambda ref: f"probe@1:{hashlib.sha256(ref.identity.encode()).hexdigest()}", replace=True
+    )
 
 
+@pytest.mark.usefixtures("registered")
 def test_registered_digest_applies_inside_a_list() -> None:
     """A list digests by its items' registered digests in position order: what a gathered input relies on."""
     first = digests.digest([_Ref("a", "one"), _Ref("b", "two")])
@@ -221,18 +230,18 @@ class _Ran:
 
 
 def _run_on_pool(tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPatch, hang_s: float) -> _Ran:
-    """Submit one node-class job to a `WarmPool` whose worker is a process; record every entry this process reads.
+    """Submit one node-class job to a `WarmPool` whose worker is a process; record every output this process builds.
 
     The settings are `POOL_PROFILE`'s lease and polls; the wait for the outcome is capped at `hang_s`.
     """
     reads: list[str] = []
-    original = portable_store.PortableStore._read_entry
+    original = portable_store.PortableStore._outputs_of
 
-    def recorded(store: object, root: object, ref: Any, *args: Any, **kw: Any) -> object:  # noqa: ANN401
-        reads.append(ref.cdir)
-        return original(store, root, ref, *args, **kw)
+    def recorded(outputs: Any, task: object, where: Path) -> object:  # noqa: ANN401 - stored outputs
+        reads.append(str(where))
+        return original(outputs, task, where)
 
-    monkeypatch.setattr(portable_store.PortableStore, "_read_entry", recorded)
+    monkeypatch.setattr(portable_store.PortableStore, "_outputs_of", staticmethod(recorded))
     profile = POOL_PROFILE
     leased = lease.LeaseSettings(
         stale_after=profile.lease.stale_after_s,
@@ -291,7 +300,7 @@ def test_node_class_job_runs_on_the_pool_with_equal_checksum(
 def test_pool_report_loads_no_output_member(
     tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPatch, hang_s: float
 ) -> None:
-    """The coordinator reads no stored entry to report a job its worker process committed."""
+    """The coordinator builds no stored outputs to report a job its worker process committed."""
     ran = _run_on_pool(tmp_path, tasks, monkeypatch, hang_s)
     assert getattr(ran.outcome, "errored", True) is False
     assert ran.reads == []
