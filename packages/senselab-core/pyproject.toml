@@ -7,11 +7,20 @@ name = "senselab-core"
 dynamic = ["version", "dependencies"]
 description = "Framework-free core of senselab: data model, kernel and runtime."
 license = "Apache-2.0"
+license-files = ["src/senselab_core/vendor/pydra/LICENSE"]
 requires-python = ">=3.11"
 
 [project.optional-dependencies]
 pandas = ["pandas"]
-pydra = ["pydra"]
+pydra = [
+  "attrs >=24.2.0",
+  "click >=8.2.0",
+  "cloudpickle >=3.0.0",
+  "etelemetry >=0.3.1",
+  "fileformats >=0.22.2",
+  "packaging >=22",
+  "platformdirs >=2"
+]
 
 [dependency-groups]
 test = [

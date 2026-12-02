@@ -99,7 +99,7 @@ def offenders(source: str, helpers: frozenset[str] = frozenset(HELPERS)) -> set[
 def test_no_process_signal_outside_pydra() -> None:
     """Only the allowed functions of vllm's process half signal or wait on a process, and each of them does."""
     found = {}
-    for path in sorted(PACKAGE.rglob("*.py")):
+    for path in sorted(p for p in PACKAGE.rglob("*.py") if not p.is_relative_to(PACKAGE / "vendor" / "pydra")):
         module = path.relative_to(PACKAGE).as_posix()
         others = frozenset(name for name, owner in HELPERS.items() if owner != module)
         names = offenders(path.read_text(encoding="utf-8"), others)

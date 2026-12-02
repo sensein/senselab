@@ -3256,20 +3256,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pydra"
-version = "1.0a14.dev345+gbfdcfcdc5"
-source = { git = "https://github.com/nipype/pydra?rev=bfdcfcdc5b750bcd08e44231e844b8082f47d193#bfdcfcdc5b750bcd08e44231e844b8082f47d193" }
-dependencies = [
-    { name = "attrs" },
-    { name = "click" },
-    { name = "cloudpickle" },
-    { name = "etelemetry" },
-    { name = "fileformats" },
-    { name = "packaging" },
-    { name = "platformdirs" },
-]
-
-[[package]]
 name = "pygments"
 version = "2.20.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4117,8 +4103,7 @@ wheels = [
 name = "senselab"
 source = { editable = "." }
 dependencies = [
-    { name = "pydra" },
-    { name = "senselab-core" },
+    { name = "senselab-core", extra = ["pydra"] },
     { name = "senselab-worker" },
 ]
 
@@ -4178,8 +4163,8 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pydra", git = "https://github.com/nipype/pydra?rev=bfdcfcdc5b750bcd08e44231e844b8082f47d193" },
     { name = "senselab-core", editable = "packages/senselab-core" },
+    { name = "senselab-core", extras = ["pydra"], editable = "packages/senselab-core" },
     { name = "senselab-worker", editable = "packages/senselab-worker" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.4" },
     { name = "transformers", marker = "extra == 'torch'", specifier = ">=5.8" },
@@ -4248,7 +4233,13 @@ pandas = [
     { name = "pandas" },
 ]
 pydra = [
-    { name = "pydra" },
+    { name = "attrs" },
+    { name = "click" },
+    { name = "cloudpickle" },
+    { name = "etelemetry" },
+    { name = "fileformats" },
+    { name = "packaging" },
+    { name = "platformdirs" },
 ]
 
 [package.dev-dependencies]
@@ -4268,12 +4259,18 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "attrs", marker = "extra == 'pydra'", specifier = ">=24.2.0" },
+    { name = "click", marker = "extra == 'pydra'", specifier = ">=8.2.0" },
+    { name = "cloudpickle", marker = "extra == 'pydra'", specifier = ">=3.0.0" },
+    { name = "etelemetry", marker = "extra == 'pydra'", specifier = ">=0.3.1" },
+    { name = "fileformats", marker = "extra == 'pydra'", specifier = ">=0.22.2" },
     { name = "huggingface-hub", specifier = ">=1.3,<3" },
     { name = "numpy", specifier = ">=1.23" },
     { name = "packaging" },
+    { name = "packaging", marker = "extra == 'pydra'", specifier = ">=22" },
     { name = "pandas", marker = "extra == 'pandas'" },
+    { name = "platformdirs", marker = "extra == 'pydra'", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2,<3" },
-    { name = "pydra", marker = "extra == 'pydra'", git = "https://github.com/nipype/pydra?rev=bfdcfcdc5b750bcd08e44231e844b8082f47d193" },
     { name = "pyyaml" },
     { name = "senselab-worker", editable = "packages/senselab-worker" },
     { name = "soundfile", specifier = ">=0.12" },

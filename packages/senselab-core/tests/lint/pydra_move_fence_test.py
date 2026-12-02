@@ -3,8 +3,8 @@
 `BASELINE` maps each module (path under `senselab_core/runtime/`) to the senselab names it imports today, each with
 a one-line reason pointing at a section of `specs/20261030-140022-senselab-2x-api/route-b.md`. A name is
 `module.attribute` for `from module import attribute` and `module` for `import module`. Every `senselab*` root counts,
-at any nesting depth, and a relative import is resolved against the module's package first. A new import fails here
-until it is added with its reason.
+at any nesting depth, but the vendored pydra (`PYDRA`); a relative import is resolved against the module's package
+first. A new import fails here until it is added with its reason.
 """
 
 import ast
@@ -73,6 +73,14 @@ BASELINE: dict[str, dict[str, str]] = {
 """module -> imported senselab name -> why it is there."""
 
 
+PYDRA = "senselab_core.vendor.pydra"
+"""The vendored pydra, which a moved module may import."""
+
+
+def _is_senselab(name: str) -> bool:
+    return name.partition(".")[0].startswith("senselab") and name != PYDRA and not name.startswith(f"{PYDRA}.")
+
+
 def senselab_imports(source: str, module: str) -> set[str]:
     """Return every senselab name imported anywhere in `source`, a relative import resolved against `module`."""
     package = ["senselab_core", "runtime", *module.removesuffix(".py").split("/")[:-1]]
@@ -81,10 +89,9 @@ def senselab_imports(source: str, module: str) -> set[str]:
         if isinstance(node, ast.ImportFrom):
             base = package[: len(package) - node.level + 1] if node.level else []
             target = ".".join([*base, *([node.module] if node.module else [])])
-            if target.split(".")[0].startswith("senselab"):
-                names |= {f"{target}.{alias.name}" for alias in node.names}
+            names |= {f"{target}.{a.name}" for a in node.names if _is_senselab(f"{target}.{a.name}")}
         elif isinstance(node, ast.Import):
-            names |= {alias.name for alias in node.names if alias.name.split(".")[0].startswith("senselab")}
+            names |= {alias.name for alias in node.names if _is_senselab(alias.name)}
     return names
 
 
@@ -121,6 +128,8 @@ def test_every_baseline_entry_has_a_reason(module: str) -> None:
         ("from senselab.audio import Audio\n", {"senselab.audio.Audio"}),
         ("def f():\n    from senselab_worker.wire import Frame\n", {"senselab_worker.wire.Frame"}),
         ("from os import path\nimport numpy\n", set()),
+        ("from senselab_core.vendor.pydra.engine.job import Job\nimport senselab_core.vendor.pydra.utils\n", set()),
+        ("from senselab_core.vendor import pydra\n", set()),
     ],
 )
 def test_planted_import_is_found(planted: str, expected: set[str]) -> None:

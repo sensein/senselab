@@ -71,6 +71,16 @@ class Policy(NamedTuple):
     classifiers: dict[str, str]
     manual: dict[str, Record]
     bundled: dict[str, dict[str, Record]]
+    vendored: dict[str, Vendored]
+
+
+class Vendored(NamedTuple):
+    """Third-party code vendored into a distribution: its license, license file and source record."""
+
+    distribution: str
+    expression: str
+    license_file: Path
+    source: Path
 
 
 def _norm(name: str) -> str:
@@ -110,23 +120,39 @@ def load_policy(path: Path = POLICY) -> Policy:
         _norm(package): {lib: _record(entry, f"bundled {package} {lib}") for lib, entry in libraries.items()}
         for package, libraries in (raw.get("bundled_libraries") or {}).items()
     }
+    vendored = {
+        name: Vendored(e["distribution"], e["expression"], ROOT / e["license_file"], ROOT / e["source"])
+        for name, e in (raw.get("vendored") or {}).items()
+    }
     return Policy(
-        raw["on_missing"], sets, distributions, bundled_allow, raw["aliases"], raw["classifiers"], manual, bundled
+        raw["on_missing"],
+        sets,
+        distributions,
+        bundled_allow,
+        raw["aliases"],
+        raw["classifiers"],
+        manual,
+        bundled,
+        vendored,
     )
 
 
 def locked_closure(lock: Path = LOCK, roots: tuple[str, ...] = DISTRIBUTIONS) -> dict[str, set[str]]:
-    """For each package in the runtime closure of `roots`, the roots that need it, from the lock."""
+    """For each package in the runtime closure of `roots`, the roots that need it, from the lock; requested extras count."""
     packages = {p["name"]: p for p in tomllib.loads(lock.read_text())["package"]}
     needed_by: dict[str, set[str]] = {}
     for root in roots:
-        stack = [root]
+        stack: list[tuple[str, str]] = [(root, "")]
+        seen: set[tuple[str, str]] = set()
         while stack:
-            name = stack.pop()
-            if root in needed_by.get(name, set()):
+            name, extra = stack.pop()
+            if (name, extra) in seen:
                 continue
+            seen.add((name, extra))
             needed_by.setdefault(name, set()).add(root)
-            stack += [d["name"] for d in packages[name].get("dependencies", [])]
+            package = packages[name]
+            deps = package.get("optional-dependencies", {}).get(extra, []) if extra else package.get("dependencies", [])
+            stack += [(d["name"], e) for d in deps for e in ("", *d.get("extra", []))]
     return needed_by
 
 
@@ -295,6 +321,39 @@ def env_records(findings: list[Finding], today: str) -> dict[str, dict[str, Any]
     return out
 
 
+def vendored_records(policy: Policy, today: str) -> dict[str, dict[str, Any]]:
+    """The ``env-licenses`` entries of the vendored code, from each source record."""
+    out = {}
+    for name, entry in sorted(policy.vendored.items()):
+        source = json.loads(entry.source.read_text())
+        out[name] = {
+            "version": source["version"],
+            "expression": entry.expression,
+            "source": f"vendored from {source['repository']} at {source['commit']}",
+            "commit": source["commit"],
+            "license_blob": source["license_blob"],
+            "verified": {"date": today, "how": "manual"},
+        }
+    return out
+
+
+def check_vendored(policy: Policy) -> list[Finding]:
+    """One finding per vendored package: its license allowed, its file present, its `host` record its source's."""
+    host = yaml.safe_load(ENV_LICENSES.read_text())["envs"].get("host", {})
+    out = []
+    for name, record in vendored_records(policy, "").items():
+        entry = policy.vendored[name]
+        found = _judge(name, Record(entry.expression, "vendored", str(entry.source)), {entry.distribution}, policy)
+        if not found.problem and not entry.license_file.is_file():
+            found = found._replace(problem=f"no license file {entry.license_file.relative_to(ROOT)}")
+        keys = ("version", "expression", "commit", "license_blob")
+        stale = [k for k in keys if host.get(name, {}).get(k) != record[k]]
+        if not found.problem and stale:
+            found = found._replace(problem=f"host env record differs from its source in {', '.join(stale)}")
+        out.append(found._replace(version=record["version"]))
+    return out
+
+
 def write_env_records(path: Path, env: str, records: dict[str, dict[str, Any]]) -> None:
     """Replace env `env`'s entries in the ``env-licenses`` file at `path`, keeping the other envs."""
     raw: dict[str, Any] = yaml.safe_load(path.read_text()) if path.exists() else {"format": ENV_LICENSES_FORMAT, "envs": {}}
@@ -324,10 +383,13 @@ def main(argv: list[str]) -> int:
         dists = pinned_dists(pins, installed)
         findings = check({n: {INSTALLER} for n in pins}, policy, dists)
         if args.write and not failures(findings, policy):
-            write_env_records(ENV_LICENSES, args.lock or "host", env_records(findings, date.today().isoformat()))
+            records = env_records(findings, date.today().isoformat())
+            if args.host:
+                records |= vendored_records(policy, date.today().isoformat())
+            write_env_records(ENV_LICENSES, args.lock or "host", records)
     else:
         installed = {_norm(d.metadata["Name"]): d for d in metadata.distributions() if d.metadata["Name"]}
-        findings = check(locked_closure(), policy, installed)
+        findings = check(locked_closure(), policy, installed) + check_vendored(policy)
     print(table(findings))
     if args.json:
         args.json.write_text(json.dumps([f._asdict() for f in findings], indent=2) + "\n")

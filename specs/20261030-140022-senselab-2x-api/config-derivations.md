@@ -310,6 +310,10 @@ Dated records for a package whose installed metadata names no license, or that i
 
 The license of each native library a wheel bundles, found from the wheel's RECORD, keyed by the bundling package; each names its source and how it was verified.
 
+### vendored
+
+The third-party code vendored into a distribution's source tree, not installed as a package: pydra, Apache-2.0 in its `LICENSE`, shipped by senselab-core (whose `license-files` names that file). Its source record (`SOURCE.json`, written by `scripts/vendor_pydra.py`) names the commit; the `host` env record repeats the commit and license blob, so a refresh without a re-read of the license fails the gate.
+
 ## scripts/data/default_python.yaml
 
 ### default

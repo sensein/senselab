@@ -31,9 +31,10 @@ def test_every_locked_package_has_a_record_at_its_pinned_version(env: str) -> No
 
 @pytest.mark.contract
 def test_the_host_records_cover_the_root_lock_closure() -> None:
-    """The host env records are the pins of the senselab closure in `uv.lock`, own packages apart."""
+    """The host env records are the pins of the senselab closure in `uv.lock`, own packages apart, and vendored code."""
     have = {name: entry["version"] for name, entry in RECORDS["envs"][HOST_ENV].items()}
-    assert have == lic.host_pins(ROOT / "uv.lock")
+    vendored = {name: r["version"] for name, r in lic.vendored_records(lic.load_policy(), "").items()}
+    assert have == lic.host_pins(ROOT / "uv.lock") | vendored
 
 
 @pytest.mark.contract

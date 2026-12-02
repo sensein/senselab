@@ -76,3 +76,8 @@ scratch (NFS 4.2), node 1 polls that directory's mtime.
 The mount's attribute cache, read from `/proc/self/mountstats` on a login node, is `acdirmin=30`, `acdirmax=60`.
 Both samples sit at `acdirmin`. The figure is a lower estimate whose worst case is `acdirmax`, which is why the
 floor is 60 s. The node-local root was refused with pydra's `NodeLocalStorage` in both jobs.
+
+## ORCD builds no pydra (Task 4d-1b)
+
+A campaign's clone carries the vendored pydra, so `uv sync` builds nothing from git and every job of a campaign runs one
+pydra with no route to GitHub. Slurm pool workers start as `python -m senselab_core.vendor.pydra.workers.pool.worker`.

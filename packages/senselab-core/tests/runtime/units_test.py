@@ -384,7 +384,9 @@ def _isolated_built(backend: BackendSpec, profile: ExecutionProfile, device: str
 @pytest.mark.logic
 def test_a_backend_name_and_version_shared_by_two_envs_reads_each_env(tmp_path: Path) -> None:
     """A host backend and an isolated one named alike in one plan each get their env's handle, unit and context."""
-    pytest.importorskip("pydra", reason="the servable counts read the result store, a pydra store")
+    pytest.importorskip(
+        "senselab_core.vendor.pydra.engine.submitter", reason="the servable counts read the result store, a pydra store"
+    )
     profile = _profile(tmp_path)
     _seen(profile, SEEN)
     graph = Graph.model_validate(
@@ -494,7 +496,7 @@ def test_a_plan_over_an_undecodable_file_explains_with_counts_undetermined(tmp_p
 @UNREADABLE
 def test_a_run_over_an_undecodable_file_raises_input_unreadable(tmp_path: Path, content: Content) -> None:
     """Planning over an undecodable file raises `InputUnreadable`; running a plan whose file became one refuses it."""
-    pytest.importorskip("pydra")
+    pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
     placed, path = _unreadable_plan(tmp_path, content)
     with pytest.raises(InputUnreadable):
         _plan([str(path)], _profile(tmp_path), AUDIO, "Audio")

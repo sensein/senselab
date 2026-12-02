@@ -1,0 +1,220 @@
+"""The copy-time rewrite of pydra to `senselab_core.vendor.pydra`, one test per class on a fixture tree."""
+
+import difflib
+import importlib.util
+import io
+import sys
+import tokenize
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+pytestmark = pytest.mark.logic
+
+REPO = Path(__file__).resolve().parents[4]
+
+
+def _load(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / f"{name}.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+pr = _load("pydra_rewrite")
+COMMIT = "c" * 40
+DEPS = ("attrs >=24.2.0",)
+
+PACKAGES = {
+    "compose/__init__.py": "",
+    "compose/python.py": "",
+    "engine/__init__.py": "",
+    "engine/run.py": "",
+    "utils/__init__.py": "",
+    "workers/__init__.py": "",
+    "workers/pool/__init__.py": "",
+    "workers/pool/runner.py": "",
+}
+
+
+def _tree(files: dict[str, str]) -> dict[str, bytes]:
+    return {path: text.encode() for path, text in {**PACKAGES, **files}.items()}
+
+
+def _one(path: str, source: str) -> str:
+    rewritten: bytes = pr.rewrite(_tree({path: source}), "1.0", COMMIT, DEPS)[path]
+    return rewritten.decode()
+
+
+def test_from_import_gains_the_prefix() -> None:
+    """``from pydra[.x] import`` becomes ``from senselab_core.vendor.pydra[.x] import``; relative imports stay."""
+    source = "from pydra.engine.run import Job\nfrom pydra import compose\nfrom . import x\n"
+    assert _one("engine/a.py", source) == (
+        "from senselab_core.vendor.pydra.engine.run import Job\nfrom senselab_core.vendor.pydra import compose\n"
+        "from . import x\n"
+    )
+
+
+def test_plain_import_keeps_the_name_pydra_bound() -> None:
+    """``import pydra.x`` is prefixed and followed by a binding of the name ``pydra``, at the same indentation."""
+    source = "import pydra.workers\n\nX = pydra.workers.__name__\n\n\ndef f():\n    import pydra.compose\n"
+    assert _one("workers/a.py", source) == (
+        "import senselab_core.vendor.pydra.workers\nfrom senselab_core.vendor import pydra\n\n"
+        "X = pydra.workers.__name__\n\n\ndef f():\n    import senselab_core.vendor.pydra.compose\n"
+        "    from senselab_core.vendor import pydra\n"
+    )
+
+
+def test_import_as_is_prefixed() -> None:
+    """``import pydra.x as n`` is prefixed and binds only ``n``."""
+    assert _one("a.py", "import pydra.engine.run as job\n") == "import senselab_core.vendor.pydra.engine.run as job\n"
+
+
+def test_whole_token_module_path_is_prefixed() -> None:
+    """A string that is wholly a module or package of the tree is prefixed."""
+    source = 'ARGV = ["-m", "pydra.workers.pool.runner"]\nSKIP = frozenset({"pydra.workers.pool"})\n'
+    assert _one("a.py", source) == (
+        'ARGV = ["-m", "senselab_core.vendor.pydra.workers.pool.runner"]\n'
+        'SKIP = frozenset({"senselab_core.vendor.pydra.workers.pool"})\n'
+    )
+
+
+def test_module_attr_reference_is_prefixed() -> None:
+    """``"pydra.x:attr"`` is prefixed on its module part."""
+    assert _one("a.py", 'E = "pydra.engine.run:run"\n') == 'E = "senselab_core.vendor.pydra.engine.run:run"\n'
+
+
+def test_fstring_package_head_is_prefixed() -> None:
+    """The static head of an f-string naming a package of the tree is prefixed."""
+    source = 'm = import_module(f"pydra.compose.{kind}")\n'
+    assert _one("a.py", source) == 'm = import_module(f"senselab_core.vendor.pydra.compose.{kind}")\n'
+
+
+def test_bare_root_in_an_import_call_is_replaced() -> None:
+    """The bare root in an import call or in ``LIBRARY_PACKAGES`` becomes the vendored root."""
+    source = 'r = files("pydra") / "schema"\nLIBRARY_PACKAGES = ("pydra",)\n'
+    assert _one("a.py", source) == (
+        'r = files("senselab_core.vendor.pydra") / "schema"\nLIBRARY_PACKAGES = ("senselab_core.vendor.pydra",)\n'
+    )
+
+
+def test_module_parts_list_gains_the_root_parts() -> None:
+    """A parts list headed by ``"pydra"`` compared with an open slice gains the root's three parts."""
+    source = 'ok = parts[:-1] != ["pydra", "workers"]\n'
+    assert _one("a.py", source) == 'ok = parts[:-1] != ["senselab_core", "vendor", "pydra", "workers"]\n'
+
+
+def test_code_text_in_a_string_is_prefixed() -> None:
+    """``from``/``import``/``-m`` code inside a string is prefixed, in plain and f-strings."""
+    source = (
+        'a = "from pydra.engine.run import run; run()"\nb = f"python -m pydra.workers.pool.runner {x}"\n'
+        'c = "PYTHONPATH=x python -mpydra.workers.pool.runner"\n'
+    )
+    assert _one("a.py", source) == (
+        'a = "from senselab_core.vendor.pydra.engine.run import run; run()"\n'
+        'b = f"python -m senselab_core.vendor.pydra.workers.pool.runner {x}"\n'
+        'c = "PYTHONPATH=x python -msenselab_core.vendor.pydra.workers.pool.runner"\n'
+    )
+
+
+STRUCTURAL = next(e for e in pr.STRUCTURAL if e.path == "compose/base/task.py")
+METHOD = "class T:\n    def f(self, parts):\n        for _ in parts:\n            {}\n"
+
+
+def test_structural_site_is_substituted_exactly_once() -> None:
+    """A `STRUCTURAL` site is replaced by its pinned text."""
+    rewritten = _one(STRUCTURAL.path, METHOD.format(STRUCTURAL.old))
+    assert rewritten == METHOD.format(STRUCTURAL.new)
+
+
+def test_moved_structural_site_stops_the_rewrite() -> None:
+    """A `STRUCTURAL` site that is missing or occurs twice stops the rewrite."""
+    with pytest.raises(pr.SiteMoved):
+        _one(STRUCTURAL.path, "x = 1\n")
+    with pytest.raises(pr.SiteMoved):
+        _one(STRUCTURAL.path, METHOD.format(STRUCTURAL.old) + METHOD.format(STRUCTURAL.old))
+
+
+def test_plain_names_are_untouched() -> None:
+    """A `PLAIN` name is left alone; a `PLAIN` entry absent from its file stops the rewrite."""
+    entry = next(e for e in pr.PLAIN if e.text == '"pydra.worker"')
+    source = f"import logging\nlogger = logging.getLogger({entry.text})\n"
+    assert _one(entry.paths[0], source) == source
+    with pytest.raises(pr.SiteMoved):
+        _one(entry.paths[0], "x = 1\n")
+
+
+def test_docstrings_comments_and_messages_are_untouched() -> None:
+    """Comments, docstrings and running text keep the word."""
+    source = (
+        '"""Run pydra.engine.run."""\n# see pydra.engine\nX = 1\n"""Attribute doc: pydra.engine."""\n'
+        'logger.warning("install pydra.workers first")\nraise Bad(f"{x} needs pydra.workers")\n'
+        'opt = option(help="the pydra.workers plugin")\n'
+    )
+    assert _one("a.py", source) == source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'x = "pydra.nothing"\n',
+        'x = load("pydra")\n',
+        "x = pydra.engine\n",
+        'x = "pydra-"\ny = "pydra"\n',
+        'msg = "install pydra.workers first"\n',
+        "code = \"import importlib; importlib.import_module('pydra.engine.run')\"\n",
+        "code = \"import runpy; runpy.run_module('pydra.workers.pool.runner')\"\n",
+        "code = \"import pickle, sys; sys.modules['pydra.engine']\"\n",
+    ],
+)
+def test_unclassified_self_name_stops_the_rewrite(source: str) -> None:
+    """An unresolved module path, a bare root in an unknown call or an unbound name stops the rewrite."""
+    with pytest.raises(pr.UnclassifiedSelfName):
+        _one("a.py", source)
+
+
+def test_tests_are_left_out() -> None:
+    """``tests/`` directories and ``conftest.py`` are not copied."""
+    out = pr.rewrite(
+        _tree({"engine/tests/test_a.py": "x = 1\n", "conftest.py": "", "engine/b.py": ""}), "1.0", COMMIT, DEPS
+    )
+    assert "engine/b.py" in out
+    assert not [p for p in out if "tests/" in p or p.endswith("conftest.py")]
+
+
+def test_version_file_is_written_from_the_record() -> None:
+    """``utils/_version.py`` holds the recorded version and its identity at the commit, whatever the input held."""
+    out = pr.rewrite(_tree({"utils/_version.py": '__version__ = "0"\n'}), "1.2.3", COMMIT, DEPS)
+    assert out["utils/_version.py"] == (
+        f'__version__ = version = "1.2.3"\n__identity__ = "1.2.3@{COMMIT}"\n__requires__ = {DEPS!r}\n'.encode()
+    )
+
+
+def test_rewrite_is_deterministic() -> None:
+    """Two rewrites are byte-identical, and rewriting the output changes nothing."""
+    tree = _tree({"a.py": "import pydra.workers\nfrom pydra.engine import job\nE = 'pydra.engine.run:run'\n"})
+    first = pr.rewrite(tree, "1.0", COMMIT, DEPS)
+    assert first == pr.rewrite(tree, "1.0", COMMIT, DEPS) == pr.rewrite(first, "1.0", COMMIT, DEPS)
+
+
+def _tokens(source: str) -> list[str]:
+    return [t.string for t in tokenize.generate_tokens(io.StringIO(source).readline)]
+
+
+def test_rewrite_changes_no_other_token() -> None:
+    """A token-level diff against the input changes only the classified sites' lines."""
+    source = (
+        '"""Doc."""\nimport pydra.workers\nfrom pydra.engine.run import Job\nA = files("pydra")\n'
+        'B = parts[:-1] == ["pydra", "x"]\nC = "pydra.engine.run"\nD = 1  # pydra\n'
+    )
+    _, sites = pr.rewrite_file("a.py", source, _tree({}))
+    rewritten = _one("a.py", source)
+    edited = {s.line for s in sites if s.old != s.new}
+    before, after = _tokens(source), _tokens(rewritten)
+    lines = [t.start[0] for t in tokenize.generate_tokens(io.StringIO(source).readline)]
+    for tag, i1, i2, _, _ in difflib.SequenceMatcher(a=before, b=after, autojunk=False).get_opcodes():
+        if tag != "equal":
+            assert {lines[i] for i in range(i1, max(i2, i1 + 1))} <= edited

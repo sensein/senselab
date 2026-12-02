@@ -696,7 +696,7 @@ above stays as the record of what was built and measured; the code they name is 
 | `Executor`, `InProcess`, `admit`, `release`, `fragment_size`, `bind_epoch`, handles, `submit_many` | `WarmPool.bind`, `submit`, `cancel`, `unbind` | `runner._Driver` |
 | `ResultStore` (`store@6`) for executed results | a fresh `PortableStore` with senselab's identity, reuse rule and `on_commit` | `portable.open_store` |
 | `InProcess.call` | a one-node plan run on a session | `calls.call` |
-| `senselab coordinate` and `execute` | `senselab run`; workers are `python -m pydra.workers.pool.worker`, started by the substrate | `cli.run_run` |
+| `senselab coordinate` and `execute` | `senselab run`; workers are `python -m senselab_core.vendor.pydra.workers.pool.worker`, started by the substrate | `cli.run_run` |
 
 **A pool job** is one senselab job: `HostCall` or `WorkerCall`, its provided field the model worker (the spec is the job's
 own `Loader` as JSON: backend, env, model, device, profile and expected attestation, the backend's params class by

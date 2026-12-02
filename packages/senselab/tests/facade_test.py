@@ -1,6 +1,5 @@
 """The run facade: `Dataset`, `use`, `plan`, `run`, `resume` and the `.map` of a configured task, on the fake stack."""
 
-import importlib.util
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,10 +19,11 @@ from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import InputsUnavailable, NotRun, Output, ResultSet, Run
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.vendor import pydra_installed
 
 import senselab as sl
 
-needs_runner = pytest.mark.skipif(importlib.util.find_spec("pydra") is None, reason="the pydra extra is not installed")
+needs_runner = pytest.mark.skipif(not pydra_installed(), reason="the pydra extra is not installed")
 
 
 SPEECH_TO_TEXT_PLAN = "8b24b7d9c7ff4fdc191e29b305e7d96aa5a79110344125e8ab8db59b5cbefd96"

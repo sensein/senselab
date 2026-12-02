@@ -442,3 +442,9 @@ The process half of `worker_client.py` (group signals, leader waits, the reap ca
 deleted; a worker's process is pydra's `ProcessGroup`, stopped by `ProcessGroup.stop`, and `senselab-worker@3` is a
 `ProcessProvider` returning a `ProcessHandle` (execution.md, amendment 2026-12-02). `supervisor.py` keeps only what the
 vLLM server's launch uses (R-330); `group_live` and `live_members`, which only the client read, are deleted.
+
+## Amendment 2026-12-02 (Phase 4 Task 4d-1b): how a pydra change reaches senselab
+
+A pydra change is a PR on a nipype/pydra stack; it reaches senselab when it is cut into `integration/senselab-rN` and
+`scripts/vendor_pydra.py` refreshes `senselab_core/vendor/pydra/` from that commit. The pin of §5 is `SOURCE.json`;
+senselab imports pydra as `senselab_core.vendor.pydra`. `$PYDRA_EXT` stays the worktree for pydra's own PRs.

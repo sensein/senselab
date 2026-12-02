@@ -96,7 +96,7 @@ def test_a_device_the_env_cannot_use_moves_the_job_and_records_no_unfit_load(kin
     The pool then moves the job up its ladder or fails it `Unplaceable` at once, instead of charging the residency
     an infrastructure fault per load until it is held, and records no out-of-memory unfit load.
     """
-    pytest.importorskip("pydra")
+    pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
     from senselab_core.runtime.execution.warm import classify  # noqa: PLC0415 - the pool classifier needs pydra
 
     fault = classify(

@@ -2,7 +2,6 @@
 
 import gc
 import importlib
-import importlib.util
 import os
 import subprocess
 import sys
@@ -17,10 +16,11 @@ import pytest
 from huggingface_hub import errors
 from huggingface_hub.errors import HfHubHTTPError
 from lease_clock_fixture import ManualClock
+from senselab_core.vendor import pydra_installed
 
 collect_ignore = (
     []
-    if importlib.util.find_spec("pydra") is not None
+    if pydra_installed()
     else [
         "envs_env_test.py",
         "fake_backend_test.py",
@@ -32,7 +32,7 @@ collect_ignore = (
         "worker_stop_test.py",
     ]
 )
-"""The modules whose workers run in a pydra process group, not collected where pydra is not installed (the
+"""The modules whose workers run in a pydra process group, not collected where the pydra extra is not installed (the
 core-only job)."""
 
 

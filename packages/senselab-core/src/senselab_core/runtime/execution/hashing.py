@@ -3,12 +3,11 @@
 import functools
 from collections.abc import Iterator
 
-from pydra.utils.hash import Cache, register_serializer
-
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.runtime.execution.executor import ElementRef
+from senselab_core.vendor.pydra.utils.hash import Cache, register_serializer
 
 
 def _kernel_bytes(value: Frozen, cache: Cache) -> Iterator[bytes]:  # noqa: ARG001 - pydra's serializer signature

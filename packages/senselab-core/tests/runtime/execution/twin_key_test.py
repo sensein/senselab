@@ -22,7 +22,7 @@ from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
 
-WarmPool = pytest.importorskip("pydra.workers.pool.pool").WarmPool
+WarmPool = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool").WarmPool
 
 
 @pytest.fixture(autouse=True)

@@ -23,9 +23,9 @@ from senselab_worker.fake import FAULT_KEY
 
 pytestmark = pytest.mark.contract
 
-procgroup = pytest.importorskip("pydra.engine.procgroup")
-resident = pytest.importorskip("pydra.engine.resident")
-Worker = pytest.importorskip("pydra.workers.pool.worker").Worker
+procgroup = pytest.importorskip("senselab_core.vendor.pydra.engine.procgroup")
+resident = pytest.importorskip("senselab_core.vendor.pydra.engine.resident")
+Worker = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.worker").Worker
 ProcessGroup, ProcessHandle = procgroup.ProcessGroup, procgroup.ProcessHandle
 Device, Footprint, ResidentKey = resident.Device, resident.Footprint, resident.ResidentKey
 

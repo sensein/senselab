@@ -165,6 +165,48 @@ out-of-memory crash.
 - **The residual.** An unresolved unit, or one released on a late hello, has no digest to record under and stays
   unjudged; its load OOM is held as an environment fault, as before. Accepted by the controller on 2026-11-12 per run-without-stalls, confirmed by the owner on 2026-11-14.
 
+## Amendment 2026-12-02: pydra is vendored as `senselab_core.vendor.pydra` (Phase 4 Task 4d-1b, decisions 27-30)
+
+- **Third-party code inside core.** `senselab_core/vendor/pydra/` is pydra's `pydra/` directory at one commit of an
+  `integration/senselab-r*` branch of nipype/pydra, passed through `scripts/pydra_rewrite.py`, with pydra's `LICENSE`
+  and `SOURCE.json` beside it. It is a namespace package under the regular package `senselab_core.vendor` and is
+  imported only by that name; no senselab module imports the top-level `pydra`, so a user's own pydra coexists. It
+  shares with it the `PYDRA_*` variables, pydra's user cache directory, the `pydra.providers` entry-point group
+  and pydra's logger names (`pydra`, `pydra.pool`, ...).
+- **Never edited here.** `scripts/vendor_pydra.py <commit>` is its only writer. A pydra change is a PR on a nipype/pydra
+  stack, cut into `integration/senselab-rN`, then refreshed. `scripts/check_vendored_pydra.py` enforces it: `--tree`
+  (hook and lint test) compares the tree ids and the rewrite's digest with `SOURCE.json`; `--staged` (hook) refuses a
+  commit touching the copy or the rewrite without a new `commit` or `rewrite`; `--upstream` (CI) derives every
+  `SOURCE.json` field from the recorded commit (dependencies and Python floor from it; the version counted from the
+  recorded `version_tag`, which must be an upstream tag that is an ancestor of the commit, so a later upstream tag
+  changes nothing) and checks `utils/_version.py` against its own rendering of the record (exactly `__version__`,
+  `__identity__` and `__requires__`), then compares the copy, token by token, with what upstream's shape alone requires: an import of a pydra
+  module, a string that is a module path of the tree (optionally `:attr`), a module path in `from`/`import`/`-m` code
+  text, an f-string package head, the bare root in an import call and a module-parts list compared with an open
+  slice carry the vendored root; every other token, bytes and docstrings included, is upstream's byte for byte; the
+  only other edits are the checker's `PINNED` substitutions, exact old and new text. A rename missing, an extra
+  rename or a table edit that keeps a module path fails it, whatever the rewrite's tables say. `--tree` and
+  `--staged` (offline) apply the same rule to the copy against the upstream text it implies, check its version file, and refuse a rewrite
+  table that differs from `PINNED`. `PINNED` repeats `STRUCTURAL` in the same repository: a second key in the same
+  review, not a check against a senselab-side change made in both places.
+- **A temporary pydra behaviour change.** `TEMPORARY_UNTIL_R6` (in `STRUCTURAL` and `PINNED`) is the one pinned
+  substitution that changes pydra's behaviour: `engine/context.py` records the vendored engine as pydra at its
+  recorded commit, with its recorded dependencies' installed closure (ADR-002), and as unknown (`None`, no reuse)
+  when another pydra, installed or unowned, is reached beside it. It was reviewed and is pending
+  upstream: a nipype/pydra stack PR lets a vendoring package declare the engine identity it records, in the r6 cut
+  with B-20, and the entry is removed at Task 4d-11's refresh to r6. `--tree` refuses it once `SOURCE.json` names
+  `integration/senselab-r6` or later.
+- **The rewrite** works on token positions and fails closed: each token holding the word `pydra` is an import (`I1`,
+  `I2`), a module path in a string (`P1`), an f-string package head (`P2`), the bare root in an import call (`P3`), a
+  module-parts list (`P4`), code text in a string (`P5`, also `-mpydra.x`), a pinned substitution (`S`), a plain
+  name (`N`) or documentation (`D`: a comment, a string statement, or the message argument of a log, warning or
+  exception call, a `raise`, a `help=`-like keyword, or a `MESSAGE_SITES` call); any other stops the refresh. Tests and `conftest.py` are left out; `utils/_version.py` is written
+  from the record's version.
+- **Boundaries.** `senselab_core.kernel` imports nothing under `senselab_core.vendor` (import-linter). grimp does not walk
+  namespace packages, so "only the pool adapters import the copy" and "the copy imports nothing of senselab" are AST
+  tests (`tests/lint/vendored_pydra_test.py`). Whether the `pydra` extra is installed is read from the copy's recorded
+  dependencies (`senselab_core.vendor.pydra_installed`), never from `find_spec("pydra")`.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -176,3 +218,4 @@ out-of-memory crash.
 - 2026-11-01: worker placement. A backend of an isolated or server env declares `worker_sources`: each module of its worker, by dotted name, to its source file, the `worker` module among them. `ensure_env` copies each file into the env's site-packages at its dotted path (namespace packages, no `__init__`), beside the `senselab_worker` overlay, and replaces a copy whose bytes differ from the source; the wheel set is unchanged. `WorkerClient` launches `-m senselab_worker.launch <worker>` unchanged. A placed module imports only stdlib, numpy, `senselab_worker`, a library of its env's lock, or another placed module; never `senselab_core`, never any other `senselab` module. A contract test over every backend with `worker_sources` pins this.
 - 2026-11-11: one bisection engine in `execute`, used by `InProcess` and the Pool; a lone job lost `faults.crashes_charged` times on fresh workers is charged to the item as `ItemCrashedWorker`; a load is still not an item (R-288, T24-4).
 - 2026-11-12: placement fits a unit to its class: an unfit or too-small class is skipped, none left is `Unplaceable`, a load OOM records the fact (T24-7).
+- 2026-12-02: pydra is vendored as `senselab_core.vendor.pydra`, written only by `scripts/vendor_pydra.py` and checked against nipype/pydra (Task 4d-1b).

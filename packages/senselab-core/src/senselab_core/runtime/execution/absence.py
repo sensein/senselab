@@ -19,7 +19,7 @@ from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.storage import load_policy_values
 
 if TYPE_CHECKING:
-    from pydra.engine.absent import Absent as PydraAbsent
+    from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 
 ABSENT_FORMAT = str(Absent.model_fields["format"].default)
 """The format tag of an `Absent`'s wire form."""
@@ -87,8 +87,8 @@ def to_pydra(absent: Absent) -> "PydraAbsent":
     Raises:
         UnknownCause: the cause is not in the vocabulary.
     """
-    from pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
-    from pydra.engine.absent import Absent as PydraAbsent  # noqa: PLC0415
+    from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
+    from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent  # noqa: PLC0415
 
     checked = check_cause(absent)
     cause = NOT_ROUTED if (checked.cause_class, checked.cause) == ("content", NOT_ROUTED) else None
@@ -101,7 +101,7 @@ def from_pydra(absent: "PydraAbsent") -> Absent:
     Raises:
         UnknownCause: the cause is not `<class>:<cause>` of the vocabulary.
     """
-    from pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
+    from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
 
     cause_class, _, cause = absent.cause.partition(":")
     if absent.cause == NOT_ROUTED:

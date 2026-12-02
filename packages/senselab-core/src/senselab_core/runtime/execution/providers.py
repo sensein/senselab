@@ -19,14 +19,6 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import senselab_worker
-from pydra.engine import procgroup
-from pydra.engine.procgroup import (
-    ProcessGroup,
-    ProcessHandle,
-    ProcessProvider,
-    wait_device_memory_free,
-)
-from pydra.engine.resident import Footprint
 from senselab_worker import WIRE_VERSION
 from senselab_worker.digest import file_digest, identity_digest
 from senselab_worker.serve import backend_init
@@ -56,6 +48,14 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import AttestationMismatch
 from senselab_core.runtime.worker_client import LAUNCHER, ShutdownGraces, WorkerClient, WorkerLost, WorkerOOMKilled
+from senselab_core.vendor.pydra.engine import procgroup
+from senselab_core.vendor.pydra.engine.procgroup import (
+    ProcessGroup,
+    ProcessHandle,
+    ProcessProvider,
+    wait_device_memory_free,
+)
+from senselab_core.vendor.pydra.engine.resident import Footprint
 
 logger = logging.getLogger(__name__)
 

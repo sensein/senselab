@@ -2,7 +2,8 @@
 
 The sweep reads every test module under ``packages/*/tests``. A substitution is a ``monkeypatch`` set or delete, a
 ``setattr`` or ``delattr``, or an assignment whose target is reached from a name bound by importing a senselab
-package, or a ``setattr`` with an unpacked target.
+package, or a ``setattr`` with an unpacked target. The vendored pydra (`VENDORED`) is third-party code, not a senselab
+internal.
 """
 
 import ast
@@ -14,6 +15,11 @@ pytestmark = pytest.mark.logic
 
 PACKAGES = Path(__file__).resolve().parents[3]
 MONKEYPATCH_WRITES = frozenset({"setattr", "setitem", "delattr", "delitem"})
+VENDORED = "senselab_core.vendor.pydra"
+
+
+def _is_senselab(name: str) -> bool:
+    return name.partition(".")[0].startswith("senselab") and name != VENDORED and not name.startswith(f"{VENDORED}.")
 
 
 def _senselab_names(tree: ast.Module) -> set[str]:
@@ -21,10 +27,10 @@ def _senselab_names(tree: ast.Module) -> set[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name.split(".")[0].startswith("senselab"):
+                if _is_senselab(alias.name):
                     names.add(alias.asname or alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0].startswith("senselab"):
-            names.update(alias.asname or alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and _is_senselab(node.module or ""):
+            names.update(a.asname or a.name for a in node.names if _is_senselab(f"{node.module}.{a.name}"))
     return names
 
 
@@ -36,7 +42,7 @@ def _root(node: ast.expr) -> str | None:
 
 def _is_internal(node: ast.expr, names: set[str]) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value.startswith("senselab")
+        return _is_senselab(node.value)
     return _root(node) in names
 
 
@@ -111,6 +117,8 @@ def test_no_test_module_substitutes_a_senselab_internal() -> None:
     [
         ("from senselab_core.runtime import store\nmonkeypatch.setattr(store, 'x', 1)\n", 1),
         ("monkeypatch.setattr('senselab_core.runtime.store.x', 1)\n", 1),
+        ("monkeypatch.setattr('senselab_core.vendor.pydra.engine.job.Job.x', 1)\n", 0),
+        ("from senselab_core.vendor import pydra\nmonkeypatch.setattr(pydra, 'x', 1)\n", 0),
         ("import senselab_core.runtime.revision as mr\nmr._MEMO = {}\n", 1),
         ("from senselab_core.runtime.store import ResultStore\nsetattr(ResultStore, 'get', None)\n", 1),
         ("import os\nmonkeypatch.setattr(os, 'open', None)\nos.lstat = None\n", 0),
@@ -118,7 +126,18 @@ def test_no_test_module_substitutes_a_senselab_internal() -> None:
         ("setattr(*owner, value)\n", 1),
         ("from senselab_core.runtime.models import WEIGHTS\nwith pytest.raises(TypeError):\n    WEIGHTS['x'] = 1\n", 0),
     ],
-    ids=["module", "dotted-string", "assignment", "builtin-setattr", "stdlib", "call", "unpacked", "refused-write"],
+    ids=[
+        "module",
+        "dotted-string",
+        "vendored-string",
+        "vendored-module",
+        "assignment",
+        "builtin-setattr",
+        "stdlib",
+        "call",
+        "unpacked",
+        "refused-write",
+    ],
 )
 def test_the_sweep_finds_each_form_of_substitution(source: str, expected: int) -> None:
     """Planted modules: each form of substituting a senselab name is found; stdlib patches and calls are not."""

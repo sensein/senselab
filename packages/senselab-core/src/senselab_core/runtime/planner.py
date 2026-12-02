@@ -6,7 +6,6 @@ logical plan under an execution profile on this host (`runtime.placement`), givi
 """
 
 import functools
-import importlib.util
 import json
 import os
 import re
@@ -72,6 +71,7 @@ from senselab_core.runtime.site_placement import (
     current_values,
     load_overrides,
 )
+from senselab_core.vendor import pydra_installed
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.run import Run
@@ -588,7 +588,7 @@ class Plan:
             except (InputChanged, InputsUnavailable, SourcesUnrecorded) as err:
                 unbound = str(err)
         opened = None
-        if importlib.util.find_spec("pydra") is not None:
+        if pydra_installed():
             from senselab_core.runtime.execution.portable import admits, open_store  # noqa: PLC0415 - needs pydra
 
             work = run_dir_of(self.hash) / "private" / "work"
@@ -743,7 +743,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     """
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
-    if importlib.util.find_spec("pydra") is not None:
+    if pydra_installed():
         check_storage_roots(profile)
     catalogue = packaged().catalogue
     found = resolve_bound(

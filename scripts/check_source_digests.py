@@ -28,6 +28,8 @@ from senselab_worker.digest import identity_digest
 ROOT = Path(__file__).resolve().parents[1]
 RELEASED = ROOT / "packages" / "senselab" / "src" / "senselab" / "data" / "source_digests.yaml"
 RELEASED_FORMAT = "source-digests@1"
+THIRD_PARTY = "packages/senselab-core/src/senselab_core/vendor/pydra/"
+"""Vendored third-party code, outside this check."""
 SOURCE_TAG = "source@1"
 LINE_BASE_REFS = ("origin/2.x", "2.x")
 DECLARATIONS = {"task": "task", "backend": "backend"}
@@ -154,12 +156,13 @@ def merge_base(root: Path) -> str:
 def sources_at(root: Path, ref: str | None) -> dict[str, str]:
     """The Python sources under ``packages/*/src``, from the working tree or from the tree at `ref`."""
     if ref is None:
-        return {p.relative_to(root).as_posix(): p.read_text() for p in sorted(root.glob("packages/*/src/**/*.py"))}
+        paths = [p.relative_to(root).as_posix() for p in sorted(root.glob("packages/*/src/**/*.py"))]
+        return {p: (root / p).read_text() for p in paths if not p.startswith(THIRD_PARTY)}
     names = _git(root, "ls-tree", "-r", "--name-only", ref, "packages").splitlines()
     return {
         n: _git(root, "show", f"{ref}:{n}")
         for n in names
-        if n.endswith(".py") and n.startswith("packages/") and n.split("/")[2:3] == ["src"]
+        if n.endswith(".py") and n.split("/")[2:3] == ["src"] and not n.startswith(THIRD_PARTY)
     }
 
 

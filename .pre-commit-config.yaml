@@ -1,6 +1,7 @@
 fail_fast: false
-# src/ is the 1.x source pool: frozen, and not checked on the 2.x line.
-exclude: ^src/
+# src/ is the 1.x source pool: frozen, and not checked on the 2.x line. The vendored pydra is third-party code, written
+# only by scripts/vendor_pydra.py.
+exclude: ^(src/|packages/senselab-core/src/senselab_core/vendor/pydra/)
 
 repos:
 - repo: local
@@ -38,7 +39,7 @@ repos:
     name: mypy --strict (packages, harness, 2.x scripts, locked)
     entry: uv run --frozen --no-sync mypy --strict --platform linux --ignore-missing-imports --extra-checks
     language: system
-    files: ^(packages/.*|benchmarks/(exit|scale)/.*|scripts/(check_(brief|config_derivations|fixed_parameters|fixture_budget|host_identity|licenses|local_paths|pr_models|pr_template|size_budgets|source_digests|spec_ids)|env_grouping|generate_(graph_schema|task_api)|limits_scope|lock_envs|probe_(lease|measures)_cross_node|regenerate_equivalence|release_gate|run_calls))\.py$
+    files: ^(packages/.*|benchmarks/(exit|scale)/.*|scripts/(check_(brief|config_derivations|fixed_parameters|fixture_budget|host_identity|licenses|local_paths|pr_models|pr_template|size_budgets|source_digests|spec_ids|vendored_pydra)|env_grouping|generate_(graph_schema|task_api)|limits_scope|lock_envs|probe_(lease|measures)_cross_node|pydra_rewrite|regenerate_equivalence|release_gate|run_calls|vendor_pydra))\.py$
     exclude: ^packages/(.*/)?conftest\.py$
     require_serial: true
 - repo: https://github.com/pylint-dev/pylint
@@ -57,6 +58,7 @@ repos:
     - --recursive=y
     - --rcfile=pyproject.toml
     - --min-similarity-lines=4
+    - --ignore-paths=^packages/senselab-core/src/senselab_core/vendor/pydra/.*$
     - packages/senselab-core/src
     - packages/senselab-worker/src
     - packages/senselab/src
@@ -200,3 +202,15 @@ repos:
     name: No user home-directory paths in tracked files.
     entry: python scripts/check_local_paths.py
     language: python
+  - id: vendored-pydra-tree
+    name: The vendored pydra is its SOURCE.json's tree.
+    entry: uv run --frozen --no-sync python scripts/check_vendored_pydra.py --tree
+    language: system
+    pass_filenames: false
+    always_run: true
+  - id: vendored-pydra-staged
+    name: The vendored pydra changes only with its SOURCE.json.
+    entry: uv run --frozen --no-sync python scripts/check_vendored_pydra.py --staged
+    language: system
+    pass_filenames: false
+    always_run: true

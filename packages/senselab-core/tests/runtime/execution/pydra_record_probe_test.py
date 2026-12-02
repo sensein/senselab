@@ -30,26 +30,26 @@ from senselab_core.testing.pools import POOL_PROFILE
 
 pytestmark = pytest.mark.contract
 
-python = pytest.importorskip("pydra.compose.python")
-resident = pytest.importorskip("pydra.engine.resident")
-digests = pytest.importorskip("pydra.utils.digest")
-identity = pytest.importorskip("pydra.utils.identity")
-job_module = pytest.importorskip("pydra.engine.job")
-lease = pytest.importorskip("pydra.engine.lease")
-portable_store = pytest.importorskip("pydra.engine.portable.store")
-submitter_module = pytest.importorskip("pydra.engine.submitter")
-classes = pytest.importorskip("pydra.workers.pool.classes")
-pool_module = pytest.importorskip("pydra.workers.pool.pool")
-pool_settings = pytest.importorskip("pydra.workers.pool.settings")
-substrates = pytest.importorskip("pydra.workers.pool.substrate")
-general = pytest.importorskip("pydra.utils.general")
-hashing = pytest.importorskip("pydra.utils.hash")
+python = pytest.importorskip("senselab_core.vendor.pydra.compose.python")
+resident = pytest.importorskip("senselab_core.vendor.pydra.engine.resident")
+digests = pytest.importorskip("senselab_core.vendor.pydra.utils.digest")
+identity = pytest.importorskip("senselab_core.vendor.pydra.utils.identity")
+job_module = pytest.importorskip("senselab_core.vendor.pydra.engine.job")
+lease = pytest.importorskip("senselab_core.vendor.pydra.engine.lease")
+portable_store = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store")
+submitter_module = pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
+classes = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.classes")
+pool_module = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool")
+pool_settings = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.settings")
+substrates = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.substrate")
+general = pytest.importorskip("senselab_core.vendor.pydra.utils.general")
+hashing = pytest.importorskip("senselab_core.vendor.pydra.utils.hash")
 
 PROVIDER = "probe_fake"
 """The name of the fake provider of the pool probes."""
 TASKS = f'''
-from pydra.compose import python
-from pydra.engine.resident import Provided
+from senselab_core.vendor.pydra.compose import python
+from senselab_core.vendor.pydra.engine.resident import Provided
 
 
 class Fake:
@@ -151,13 +151,13 @@ def test_node_outputs_independent_of_consumers() -> None:
     assert outputs(consumed=True) == outputs(consumed=False)
 
 
-def test_user_packages_setting_rekeys(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A versioned task's checksum changes with `PYDRA_USER_PACKAGES`, though its walk reached nothing (E-2 open)."""
+def test_user_packages_setting_does_not_rekey(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A versioned task whose walk reached nothing keeps its checksum whatever `PYDRA_USER_PACKAGES` says (E-2)."""
     task_class = _declared(_optional, name="Rekeyed")
     monkeypatch.delenv("PYDRA_USER_PACKAGES", raising=False)
     unset = identity.record_checksum(_record(task_class(x=1)))
     monkeypatch.setenv("PYDRA_USER_PACKAGES", "probe_package")
-    assert identity.record_checksum(_record(task_class(x=1))) != unset
+    assert identity.record_checksum(_record(task_class(x=1))) == unset
 
 
 @dataclass(frozen=True)
@@ -192,7 +192,6 @@ def test_unset_input_is_absent_from_the_record() -> None:
     assert identity.record_checksum(unset) != identity.record_checksum(given)
 
 
-@pytest.mark.xfail(strict=True, raises=(TypeError, AssertionError), reason="upstream E-3: arg(keyed=False)")
 def test_unkeyed_input_is_absent_from_the_record() -> None:
     """An input declared unkeyed is carried with the job and absent from the record's inputs."""
     task_class = _declared(_carried, name="Carried", inputs={"x": int, "carried": python.arg(type=object, keyed=False)})

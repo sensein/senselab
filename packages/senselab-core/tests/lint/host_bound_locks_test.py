@@ -17,6 +17,8 @@ pytestmark = pytest.mark.logic
 
 ROOT = Path(__file__).resolve().parents[4]
 PACKAGES = ROOT / "packages"
+VENDORED = PACKAGES / "senselab-core/src/senselab_core/vendor/pydra"
+"""Third-party code, outside the sweep."""
 MODULES = frozenset({"filelock", "portalocker", "fasteners", "lockfile", "pid", "oslo_concurrency"})
 """Importable names whose locks break by a holder's pid and host (or by nothing)."""
 CLASSES = frozenset({"SoftFileLock", "FileLock", "UnixFileLock", "WindowsFileLock", "InterProcessLock", "lockutils"})
@@ -60,6 +62,8 @@ def tree_findings() -> dict[tuple[str, str], list[int]]:
     """Return the lines of each (path under `packages/`, primitive) use in the packages' `src/` trees."""
     found: dict[tuple[str, str], list[int]] = {}
     for path in sorted(PACKAGES.glob("*/src/**/*.py")):
+        if path.is_relative_to(VENDORED):
+            continue
         for line, primitive in findings(path.read_text()):
             found.setdefault((str(path.relative_to(PACKAGES)), primitive), []).append(line)
     return found

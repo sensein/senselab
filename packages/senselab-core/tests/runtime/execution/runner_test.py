@@ -336,7 +336,9 @@ def test_two_nodes_of_one_job_each_hold_their_own_result(text: str, kinds: list[
 def test_a_run_makes_no_telemetry_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Pydra's version check is never called, and the environment is left as it was."""
     checks: list[object] = []
-    monkeypatch.setattr("pydra.engine.job.Job.check_etelemetry", staticmethod(lambda: checks.append(1)))
+    monkeypatch.setattr(
+        "senselab_core.vendor.pydra.engine.job.Job.check_etelemetry", staticmethod(lambda: checks.append(1))
+    )
     monkeypatch.delenv("NO_ET", raising=False)
     placed, values = _plan(_graph(CHAINED, CHAIN_EDGES, text="list[json]"), [{"text": "one"}])
     status, _, _ = _run(placed, values, tmp_path)
@@ -361,7 +363,7 @@ def test_compile_plan_refuses_a_gather_into_a_mapped_node(extra: Edge) -> None:
 @pytest.mark.logic
 def test_the_runner_holds_pydras_lease_protocol_but_not_its_directory_lease() -> None:
     """The job lease of the run's records satisfies pydra's `Lease` Protocol and is not a `DirectoryLease`."""
-    lease_module = pytest.importorskip("pydra.engine.lease")
+    lease_module = pytest.importorskip("senselab_core.vendor.pydra.engine.lease")
     held = runner.SenselabStore(Path("root")).acquire("c", {})
     assert isinstance(held, lease_module.Lease) and not isinstance(held, lease_module.DirectoryLease)
     assert held.try_take() is None
@@ -384,9 +386,9 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
 
     Every job completes at once with a result naming no real output, so only the graph's release order is observed.
     """
-    graph_runner = pytest.importorskip("pydra.engine.runner").GraphRunner
-    result_type = pytest.importorskip("pydra.engine.result").Result
-    submitter_type = pytest.importorskip("pydra.engine.submitter").Submitter
+    graph_runner = pytest.importorskip("senselab_core.vendor.pydra.engine.runner").GraphRunner
+    result_type = pytest.importorskip("senselab_core.vendor.pydra.engine.result").Result
+    submitter_type = pytest.importorskip("senselab_core.vendor.pydra.engine.submitter").Submitter
     store = runner.SenselabStore(tmp_path / "pydra")
     seen: list[tuple[str, str, object]] = []
     with submitter_type(worker="debug", store=store, telemetry=False) as submitter:

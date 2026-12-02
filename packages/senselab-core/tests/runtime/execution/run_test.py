@@ -39,7 +39,7 @@ from senselab_core.runtime.locks import Lease, LeaseTimeout
 from senselab_core.runtime.storage import owner_remedy
 from senselab_core.testing.pools import served
 
-pytest.importorskip("pydra")
+pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
 
 GRAPH = _graph(CHAINED, CHAIN_EDGES, text="list[json]")
 ROWS = [{"text": t} for t in ("one", "fail", "two")]
