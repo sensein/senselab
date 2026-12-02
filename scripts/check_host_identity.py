@@ -19,6 +19,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+THIRD_PARTY = "packages/senselab-core/src/senselab_core/vendor/pydra/"
+"""Vendored third-party code, outside this check."""
 BANNED_CALLS = {
     ("socket", "gethostname"),
     ("socket", "getfqdn"),
@@ -80,7 +82,7 @@ def findings(paths: list[Path], root: Path = ROOT) -> list[str]:
     found = []
     for path in paths:
         rel = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
-        if rel in ALLOWED or not path.is_file():
+        if rel in ALLOWED or rel.startswith(THIRD_PARTY) or not path.is_file():
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imports = _Imports(tree)

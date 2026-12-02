@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BUDGET = Path(__file__).resolve().parent / "data" / "size_budget.yaml"
 BUDGET_FORMAT = "size-budget@2.0"
 BUDGETED = "packages/"
+THIRD_PARTY = "packages/senselab-core/src/senselab_core/vendor/pydra/"
+"""Vendored third-party code, outside this check."""
 LIMITS = ("src_file_max_lines", "test_file_max_lines", "src_function_max_lines", "test_function_max_lines")
 REPORTED = 5
 
@@ -64,7 +66,7 @@ def load_budget(path: Path = BUDGET) -> Budget:
 def tracked_python(root: Path = ROOT) -> list[str]:
     """Every Python file git tracks under ``packages/``."""
     out = subprocess.run(["git", "-C", str(root), "ls-files", "-z", BUDGETED], capture_output=True, check=True)
-    return [p for p in out.stdout.decode().split("\0") if p.endswith(".py")]
+    return [p for p in out.stdout.decode().split("\0") if p.endswith(".py") and not p.startswith(THIRD_PARTY)]
 
 
 def kind(path: str) -> str:

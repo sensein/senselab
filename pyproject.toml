@@ -152,7 +152,11 @@ plugins = [
   "pydantic.mypy"
 ]
 extra_checks = true
-exclude = ["^src/"]
+exclude = ["^src/", "^packages/senselab-core/src/senselab_core/vendor/pydra/"]
+
+[[tool.mypy.overrides]]
+module = ["senselab_core.vendor.pydra.*"]
+follow_imports = "skip"
 
 [tool.ruff]
 exclude = [
@@ -179,6 +183,8 @@ exclude = [
   "venv",
   # The 1.x source pool, frozen and not checked on the 2.x line.
   "./src",
+  # The vendored pydra, third-party code written only by scripts/vendor_pydra.py.
+  "packages/senselab-core/src/senselab_core/vendor/pydra",
   # The 1.x scripts under scripts/, not checked on the 2.x line. The 2.x scripts are release_gate,
   # check_fixture_budget, check_licenses, check_participant_ids, check_size_budgets, check_spec_ids,
   # lock_envs and profile_*.

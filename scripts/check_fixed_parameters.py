@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = Path(__file__).resolve().parent / "data" / "invariants.yaml"
 ALLOWED_FORMAT = "invariants@1.0"
 SOURCE = re.compile(r"^packages/[^/]+/src/.+\.py$")
+THIRD_PARTY = "packages/senselab-core/src/senselab_core/vendor/pydra/"
+"""Vendored third-party code, outside this check."""
 SUFFIXES = ("_S", "_MS", "_BYTES", "_ATTEMPTS", "_RETRIES", "_WORKERS", "_ITEMS", "_POLLS", "_BUDGET", "_MODE")
 CALLS = ("sleep", "wait", "join")
 BEAT_NAMES = frozenset({"renew_fraction", "stale_after", "stale_after_s"})
@@ -183,7 +185,7 @@ def problems(found: list[tuple[Site, bool]], invariants: frozenset[Key], pending
 def tracked_source(root: Path = ROOT) -> list[str]:
     """Every Python file git tracks under ``packages/*/src``."""
     out = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "packages"], capture_output=True, check=True)
-    return [p for p in out.stdout.decode().split("\0") if SOURCE.match(p)]
+    return [p for p in out.stdout.decode().split("\0") if SOURCE.match(p) and not p.startswith(THIRD_PARTY)]
 
 
 def main(root: Path = ROOT) -> int:

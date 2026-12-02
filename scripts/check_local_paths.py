@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 LOCAL_VALUES_FILE = "references.local.yaml"
+THIRD_PARTY = "packages/senselab-core/src/senselab_core/vendor/pydra/"
+"""Vendored third-party code, outside this check."""
 _GENERIC_ACCOUNTS = r"(?:user|runner|ec2-user)(?![\w-])"
 _NOT_PART_OF_WORD = r"(?<![\w~.$}-])"
 _GENERIC_HOME_DIRS = r"(?:\.cache|\.local|\.config|\.ssh|\.cargo|ffmpeg|orcd/scratch|orcd/pool)(?![\w.-])"
@@ -50,7 +52,7 @@ def findings(paths: list[str], root: Path = ROOT) -> list[str]:
     """Return one ``path:line: kind`` finding per occurrence, without the matched text."""
     found: list[str] = []
     for rel in paths:
-        if rel == LOCAL_VALUES_FILE:
+        if rel == LOCAL_VALUES_FILE or rel.startswith(THIRD_PARTY):
             continue
         found.extend(f"{rel}: {kind} in path" for kind in kinds(rel))
         path = root / rel
