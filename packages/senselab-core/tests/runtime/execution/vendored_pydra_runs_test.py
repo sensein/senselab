@@ -9,7 +9,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
-import attrs
 import pytest
 from packaging.requirements import Requirement
 from senselab_core.kernel.dataset import Record, ValueInput
@@ -182,7 +181,10 @@ def test_a_dependency_upgrade_gives_a_new_context(monkeypatch: pytest.MonkeyPatc
     modules = context.reached_modules(python.define(_plus_one, version="1", name="PlusOne")(x=1))
     before = context.package_versions(modules)
     found = dict(context._distributions())
-    found["cloudpickle"] = attrs.evolve(found["cloudpickle"], version="99.0")
+    old = found["cloudpickle"]
+    found["cloudpickle"] = type(old)(
+        name=old.name, version="99.0", requires=old.requires, direct=old.direct, dist=old.dist
+    )
     monkeypatch.setattr(context, "_distributions", lambda: found)
     after = context.package_versions(modules)
     assert after["cloudpickle"] != before["cloudpickle"] and after["pydra"] == before["pydra"]
