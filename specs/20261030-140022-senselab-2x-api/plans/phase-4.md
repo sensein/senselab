@@ -688,7 +688,7 @@ items 3-6 as failing tests; the record and pool probes. **Depends on:** Task 4c 
 **What blocks it today:** items 3 (F-1), 4 (F-14), 5 (F-7) and 6 (F-2) are derived from reading. A fix without a
 reproduction has no red test.
 
-**Files:** tests only: `st/runtime/execution/driver_serve_test.py`, `st/runtime/storage_bound_test.py`,
+**Files:** tests only: `st/runtime/execution/driver_serve_test.py`, `st/runtime/execution/storage_bound_test.py`,
 `st/runtime/execution/terminal_states_test.py`, `st/runtime/execution/twin_key_test.py`,
 `st/runtime/execution/pydra_record_probe_test.py`.
 
@@ -938,7 +938,7 @@ one process and raise the effective delay; `run.py:900-909` (`checked_lease`) re
 **Files:** `sc/runtime/planner.py` (`check_storage`), `sc/runtime/storage.py` (`StorageCapabilities`,
 `probe_capabilities` removed), `sc/runtime/execution/run.py` (`checked_lease`), `sc/runtime/execution/warm.py`
 (`lease_settings(profile, measured)`), `benchmarks/exit/orcd/step-storage.sh`; tests
-`st/runtime/storage_bound_test.py`.
+`st/runtime/execution/storage_bound_test.py`.
 
 **Interfaces:** `check_storage(profile, *roots) -> float` calls pydra's `probe` and `refusal` (lazy import, as
 `warm` is), once per root per process; the returned delay is the larger of the profile's floor and the measured
@@ -946,7 +946,7 @@ one; `lease_settings` takes it, so the pool's and the store's leases run under i
 `LeaseSettings` check; `JobLease.check_bound` delegates or goes. Where pydra is not installed the storage check is
 not reached (no run without the extra); stated in the docstring's one line.
 
-- [ ] **Step 1: Failing tests:** 4d-0's two item 4 tests (xfail removed), `test_one_probe_per_root_per_process`
+- [ ] **Step 1: Failing tests:** 4d-0's two item 4 tests, rewritten against pydra's probe (xfail removed), `test_one_probe_per_root_per_process`
   (recorded calls), `test_root_above_the_bound_is_refused_once_with_pydras_reason`,
   `test_profile_delay_is_a_floor`, `test_no_senselab_probe_remains` (import sweep).
 - [ ] **Step 2: Implement; run** the test file.
