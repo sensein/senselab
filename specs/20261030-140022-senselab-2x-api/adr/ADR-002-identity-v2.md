@@ -413,7 +413,10 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
   content fault (`OutputTypeMismatch`). Identities given for a result (the pool job's, a twin's, a record's) must name
   exactly its list items and `bool` ports (`IdentitiesMismatch`); a stored record that does not is checked before its
   reuse is recorded, and the job goes to the pool, which serves the entry with identities taken from its outputs.
-- **Not yet run** (`check_runnable`, Task 5): a `gather` over an element split, an element split also fed per record
-  (a record-bound side input or a graph input's `map`), and an element split fed a plain input by any node that runs
-  per element (its splits hold a list port's, `graph.element_axis`), directly or through other plain nodes.
+- **The shape run** (`check_runnable`; Task 5 extends it). An element split has exactly one `map` edge, from a list
+  port of a node not split per element (no element axis in its splits, `graph.element_axis`), and reads its other
+  inputs once. Every other element split is refused at plan time with one `NotRunYet` naming the node and its maps:
+  one list on two ports, a split nested in another, an outer and an inner map into one node. Also not yet run: a
+  `gather` over an element split, an element split fed per record (a record-bound side input or a graph input's
+  `map`), and one fed a plain input by any node that runs per element, directly or through other plain nodes.
 - **Formats.** `plan-fragment@5.0`, `senselab-identity@4` (ADR-006 amendment of this date).
