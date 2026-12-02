@@ -385,8 +385,10 @@ class WorkerSettings(Frozen):
         hello_s: Seconds a started worker has to send its hello line.
         leader_probe_s: Seconds a probe of whether a worker's process group leader is held may take.
         group_poll_max_s: The longest wait, in seconds, between two reads of a stopping process group.
+        sigkill_reap_cap_s: The longest real wait, in seconds, for a leader sent SIGKILL to exit before it is reaped.
     """
 
     hello_s: PositiveSeconds
     leader_probe_s: PositiveSeconds
     group_poll_max_s: PositiveSeconds
+    sigkill_reap_cap_s: PositiveSeconds

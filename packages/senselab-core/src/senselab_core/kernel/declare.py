@@ -32,6 +32,7 @@ from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMa
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
+    EXACT_SLICE,
     Attestation,
     InputIdentity,
     LogicalKey,
@@ -762,6 +763,7 @@ def key_for(  # noqa: PLR0913 - keyword-only, one argument per key component
     inputs: Mapping[str, InputIdentity],
     model: ResolvedModel | None = None,
     profile_slices: Mapping[str, ProfileSliceIdentity] | None = None,
+    identity_slice: str = EXACT_SLICE,
     batch_formation: str | None = None,
     chunk_grid: str | None = None,
     service: Attestation | None = None,
@@ -770,8 +772,9 @@ def key_for(  # noqa: PLR0913 - keyword-only, one argument per key component
 
     `params` is an instance of the task's params model and `backend_params` of the backend's;
     `inputs` maps each declared input port, and no other, to its `content:` or
-    `output:` identity; `model` is the resolved model, which enters the key as its `key_identity()`;
-    `profile_slices` maps each profile slice the call reads to its `profile:` identity.
+    `gather:` identity; `model` is the resolved model, which enters the key as its `key_identity()`;
+    `profile_slices` maps each profile slice the call reads to its `profile:` identity; `identity_slice` is the
+    identity policy's slice over the types the inputs were hashed as.
     `batch_formation` and `chunk_grid` are given exactly when the backend declares them
     output-affecting. `service` is the attestation of the service answering the call, given exactly when the
     backend is a server backend. The runtime builds keys with `senselab_core.runtime.keys.build_key`.
@@ -808,6 +811,7 @@ def key_for(  # noqa: PLR0913 - keyword-only, one argument per key component
         backend_params=backend_params.model_dump(mode="json"),
         inputs=inputs,
         profile_slices=profile_slices or {},
+        identity_slice=identity_slice,
         service=service,
         **components,
     )

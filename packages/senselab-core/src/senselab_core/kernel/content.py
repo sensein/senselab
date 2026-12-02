@@ -1,21 +1,26 @@
 """Content identity: the digest of a value's canonical form under a type hasher (ADR-006)."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import NamedTuple
 
 import numpy
 
 from senselab_core.kernel._base import Frozen, value_digest
 from senselab_core.kernel.identity import (
     EXACT,
+    EXACT_SLICE,
+    ContentIdentity,
+    IdentityPolicy,
     InputIdentity,
     TypeHasher,
     bucket,
     buckets,
     field_pattern,
     index_free,
+    policy_slice,
 )
 from senselab_core.kernel.signals import PlainText, Recording, RegularGroup, group_content
-from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
+from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
 
 _WIRE_TYPES = tuple(WIRE_FORMATS.values())
 
@@ -51,22 +56,29 @@ def _ignored(path: str, patterns: tuple[str, ...]) -> bool:
     return any(field_pattern(p).fullmatch(free) for p in patterns)
 
 
-def _kernel_form(node: Frozen, hasher: TypeHasher) -> object:
+ByType = Callable[[Frozen], TypeHasher]
+"""The hasher a kernel value is canonicalised under, chosen by its type."""
+
+
+def _kernel_form(node: Frozen, hasher: TypeHasher, by_type: ByType | None) -> object:
     if (own := source_identity(node)) is not None:
         return {"source": own}
     if not isinstance(node, _WIRE_TYPES):
         return {"value": node.canonical_digest()}
-    return _canonical(wire_form(node), "", hasher, type(node).identity_ignore)
+    own_hasher = hasher if by_type is None else by_type(node)
+    return _canonical(wire_form(node), "", own_hasher, type(node).identity_ignore, by_type)
 
 
-def _canonical(node: object, path: str, hasher: TypeHasher, ignore: tuple[str, ...]) -> object:
+def _canonical(
+    node: object, path: str, hasher: TypeHasher, ignore: tuple[str, ...], by_type: ByType | None = None
+) -> object:
     if isinstance(node, Frozen):
-        return _kernel_form(node, hasher)
+        return _kernel_form(node, hasher, by_type)
     if isinstance(node, Mapping):
         children = ((str(k), v, f"{path}.{k}" if path else str(k)) for k, v in node.items())
-        return {k: _canonical(v, p, hasher, ignore) for k, v, p in children if not _ignored(p, ignore)}
+        return {k: _canonical(v, p, hasher, ignore, by_type) for k, v, p in children if not _ignored(p, ignore)}
     if isinstance(node, list | tuple):
-        return [_canonical(v, f"{path}[{i}]", hasher, ignore) for i, v in enumerate(node)]
+        return [_canonical(v, f"{path}[{i}]", hasher, ignore, by_type) for i, v in enumerate(node)]
     grid = hasher.grid(path) if _is_number(node) else None
     if grid is None:
         return node
@@ -100,3 +112,40 @@ def input_identity(value: object, hasher: TypeHasher = EXACT) -> InputIdentity:
     return "content:" + value_digest(
         "identity-form", {"hasher": hasher.model_dump(), "form": canonical_form(value, hasher)}
     )
+
+
+class Keyed(NamedTuple):
+    """A value's content identity under a policy and the digest of the hashers applied to it (`policy_slice`)."""
+
+    identity: ContentIdentity
+    hasher: str
+
+
+def content_identity(value: object, policy: IdentityPolicy) -> Keyed:
+    """Return the content identity of `value` under `policy`, and the digest of the hashers that applied.
+
+    Every kernel value, wherever `value` holds it, is canonicalised under the hasher `policy` gives its own type; a
+    text and a file-backed value are exact, and every leaf outside a kernel value is exact. With no hasher but
+    `EXACT` applied, the identity is `input_identity(value)` and the hasher digest `EXACT_SLICE`.
+
+    Raises:
+        ValueError: as `input_identity`.
+    """
+    applied: dict[str, TypeHasher] = {}
+
+    def by_type(node: Frozen) -> TypeHasher:
+        tag = type_tag(type(node))
+        hasher = EXACT if tag is None or isinstance(node, PlainText) else policy.hasher(tag)
+        if hasher.canonical != "exact":
+            applied[str(tag)] = hasher
+        return hasher
+
+    if isinstance(value, PlainText) or source_identity(value) is not None:
+        return Keyed(input_identity(value), EXACT_SLICE)
+    form = _canonical(value, "", EXACT, (), by_type)
+    if not applied:
+        return Keyed(
+            "content:" + value_digest("identity-form", {"hasher": EXACT.model_dump(), "form": form}), EXACT_SLICE
+        )
+    hashers = {t: h.model_dump() for t, h in sorted(applied.items())}
+    return Keyed("content:" + value_digest("identity-form", {"hashers": hashers, "form": form}), policy_slice(applied))

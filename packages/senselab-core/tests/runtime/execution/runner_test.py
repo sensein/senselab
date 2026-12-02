@@ -13,7 +13,7 @@ from senselab_core.kernel import prov
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode, fan_out_issues
-from senselab_core.kernel.identity import ReusePolicy
+from senselab_core.kernel.identity import EXACT_SLICE, ReusePolicy
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
@@ -411,6 +411,8 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
                     job=JobRef(plan_hash=placed.hash, node=node, element=element),
                     key_digest=job.checksum,
                     output_identity="output:" + "0" * 64,
+                    port_identities={"value": "content:" + "0" * 64},
+                    port_hashers={"value": EXACT_SLICE},
                 ).model_dump(mode="json")
             )
             done = result_type(

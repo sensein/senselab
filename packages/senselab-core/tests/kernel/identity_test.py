@@ -18,6 +18,7 @@ from senselab_core.kernel.identity import (
     BLOCK,
     DEFAULT_REUSE_POLICY,
     EXACT,
+    EXACT_SLICE,
     NAN_BUCKET,
     NEGATIVE_INFINITY_BUCKET,
     POSITIVE_INFINITY_BUCKET,
@@ -127,6 +128,7 @@ def test_context_is_not_in_key() -> None:
         "backend_params",
         "inputs",
         "profile_slices",
+        "identity_slice",
         "batch_formation",
         "chunk_grid",
         "service",
@@ -149,12 +151,13 @@ def test_digest_is_the_tagged_digest_of_the_fields() -> None:
         "backend_params": {},
         "inputs": {"audio": CONTENT},
         "profile_slices": {},
+        "identity_slice": EXACT_SLICE,
         "batch_formation": None,
         "chunk_grid": None,
         "service": None,
     }
     assert k.model_dump() == expected
-    assert k.digest() == identity_digest("logical-key@7", expected)
+    assert k.digest() == identity_digest("logical-key@8", expected)
     assert len(k.digest()) == 64
 
 
@@ -229,10 +232,12 @@ def test_key_refuses_untyped_identities(bad: dict[str, object]) -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("identity_", [CONTENT, OUTPUT])
-def test_key_accepts_content_and_output_inputs(identity_: str) -> None:
-    """An input is named by source content or by an upstream output."""
+@pytest.mark.parametrize("identity_", [CONTENT, "gather:" + SHA256])
+def test_key_accepts_content_and_gather_inputs(identity_: str) -> None:
+    """An input is named by the content identity of its value or a gather of such; an output identity is refused."""
     assert _key(inputs={"a": identity_}).inputs["a"] == identity_
+    with pytest.raises(ValidationError):
+        _key(inputs={"a": OUTPUT})
 
 
 @pytest.mark.logic

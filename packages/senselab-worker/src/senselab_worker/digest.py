@@ -27,7 +27,7 @@ __all__ = [
 
 IDENTITY_TAGS: frozenset[str] = frozenset(
     {
-        "logical-key@7",
+        "logical-key@8",
         "output@3",
         "context@5",
         "content-root@2",
@@ -52,12 +52,11 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "graph@2",
         "input-manifest@1",
         "logical-plan@1",
-        "port-output@1",
         "port-gather@1",
         "identity-slice@1",
         "identity-policy@1",
         "profile-slice@1",
-        "plan-fragment@3",
+        "plan-fragment@4",
         "run-licenses@1",
         "label@1",
         "measure-unit@1",

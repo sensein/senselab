@@ -1,7 +1,8 @@
 """senselab on pydra's warm pool: its pool tasks, its profile as worker classes and budgets, and `PoolSession`.
 
 A pool job is one senselab job: `HostCall` or `WorkerCall` with the backend's model worker as its provided field and
-the `JobDoc` as its input, its checksum the job's key digest. Its one output is the job's stored outputs.
+the `JobDoc` as its input, its checksum the job's key digest. Its outputs are the job's stored outputs and their port
+identities under the run's identity policy.
 `PoolSession` owns a `WarmPool` and the `Submitter(worker=pool)` its jobs are made under; whoever made it closes it,
 so its workers and their models stay resident from one run to the next, and several runs may use it at once.
 """
@@ -21,7 +22,7 @@ from typing import Any
 
 from pydra.compose import python
 from pydra.engine.job import Job as PydraJob
-from pydra.engine.lease import LeaseSettings
+from pydra.engine.lease import LeaseSettings, newest_mark
 from pydra.engine.resident import Provided
 from pydra.engine.submitter import Submitter
 from pydra.utils.resources import ComputeResources
@@ -38,8 +39,8 @@ from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.outputs import as_stored, as_wire
-from senselab_core.runtime.execution.portable import OUTPUTS, JobDoc, open_store, ran
+from senselab_core.runtime.execution.outputs import as_stored, as_wire, decoded, port_identities, ports_form
+from senselab_core.runtime.execution.portable import OUTPUTS, PORTS, JobDoc, open_store, ran
 from senselab_core.runtime.execution.providers import HOST, WORKER, Loader, Model, SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.execution_settings import ResourceClass
@@ -75,8 +76,8 @@ class ItemFailed(RuntimeError):
         return (type(self), (self.failure,))
 
 
-def _call(worker: Model, job: JobDoc) -> dict[str, object]:
-    """Send `job`'s one item to its model worker and return its outputs as the store holds them.
+def _call(worker: Model, job: JobDoc) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
+    """Send `job`'s one item to its model worker; return its outputs as the store holds them and their port identities.
 
     Raises:
         ItemFailed: the backend failed the item.
@@ -92,8 +93,9 @@ def _call(worker: Model, job: JobDoc) -> dict[str, object]:
     if "error" in result:
         raise ItemFailed(FaultRecord.of(result["error"]))
     _, outputs = as_stored(call.task, as_wire(result["outputs"]), job.job.anchors)
-    ran(job.key.digest(), started, output_identity(outputs), classes_in(outputs))
-    return outputs
+    ports = ports_form(port_identities(decoded(call.task, outputs), job.run.identity_policy))
+    ran(job.key.digest(), started, output_identity(outputs), ports, classes_in(outputs))
+    return outputs, ports
 
 
 def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001 - the key is in the job
@@ -102,19 +104,21 @@ def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001
     return doc.key.digest()
 
 
-def _host_call(worker: Provided[object, HOST], job: object) -> object:
+def _host_call(worker: Provided[object, HOST], job: object) -> tuple[object, object]:
     assert isinstance(job, JobDoc)
     return _call(worker, job)
 
 
-def _worker_call(worker: Provided[object, WORKER], job: object) -> object:
+def _worker_call(worker: Provided[object, WORKER], job: object) -> tuple[object, object]:
     assert isinstance(job, JobDoc)
     return _call(worker, job)
 
 
-HostCall = python.define(_host_call, outputs={OUTPUTS: object}, name="HostCall", checksum=_key_digest)
+HostCall = python.define(_host_call, outputs={OUTPUTS: object, PORTS: object}, name="HostCall", checksum=_key_digest)
 """A senselab job of a host backend, its model loaded in the pool worker's process (`senselab-host@3`)."""
-WorkerCall = python.define(_worker_call, outputs={OUTPUTS: object}, name="WorkerCall", checksum=_key_digest)
+WorkerCall = python.define(
+    _worker_call, outputs={OUTPUTS: object, PORTS: object}, name="WorkerCall", checksum=_key_digest
+)
 """A senselab job of an isolated or server backend, over its worker process or server (`senselab-worker@3`)."""
 
 
@@ -320,23 +324,6 @@ def claim_leases(pool: Path, classes: Iterable[str]) -> list[Path]:
     return found
 
 
-def newest_beat(lease: Path) -> float | None:
-    """Return the newest mtime in the lease directory `lease`, its holders' token directories and their heartbeats.
-
-    A `DirectoryLease` holder beats by making and removing an entry in its token directory; None when it is gone.
-    """
-    try:
-        newest = lease.lstat().st_mtime
-        for entry in os.scandir(lease):
-            newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
-            if entry.is_dir(follow_symlinks=False):
-                for sub in os.scandir(entry.path):
-                    newest = max(newest, sub.stat(follow_symlinks=False).st_mtime)
-    except OSError:
-        return None
-    return newest
-
-
 class PoolSession:
     """A warm pool whoever makes it closes: its `WarmPool`, its store and the submitter its jobs are made under.
 
@@ -403,9 +390,9 @@ class PoolSession:
         """Whether the pool is at work for `classes` since this was last asked.
 
         It is when the substrate lists a worker of one of `classes` (ready or starting: a submitted Slurm job still
-        queued is starting), or when a claim lease on one of their queues (`claim_leases`) has beaten: its newest
-        mtime (`newest_beat`) differs from the one seen at the last call, or it is seen for the first time. A claim
-        seen at the last call and gone now ended its ticket, whose outcome is on its way, so it counts too.
+        queued is starting), or when a claim lease on one of their queues (`claim_leases`) has beaten: its
+        `newest_mark` differs from the one seen at the last call, or it is seen for the first time. A claim seen at
+        the last call and gone now ended its ticket, whose outcome is on its way, so it counts too.
         A listing that raises (an `squeue` that times out) counts as working, logged.
         """
         wanted = set(classes)
@@ -416,7 +403,7 @@ class PoolSession:
             return True
         if any(h.worker_class in wanted for h in listed):
             return True
-        beats = {lease: newest_beat(lease) for lease in claim_leases(self.pool.root, wanted)}
+        beats = {lease: newest_mark(lease) for lease in claim_leases(self.pool.root, wanted)}
         current = {lease: newest for lease, newest in beats.items() if newest is not None}
         moved = set(self._beats) != set(current) or any(self._beats[k] != v for k, v in current.items())
         self._beats = current

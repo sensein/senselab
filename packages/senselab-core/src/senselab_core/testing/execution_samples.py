@@ -24,8 +24,11 @@ Register = Callable[..., None]
 _PLAN = "ab" * 32
 _INPUT = "content:" + "cd" * 32
 _OUTPUT = "output:" + "ef" * 32
-_STORED = UpstreamRef(key_digest=_PLAN, outputs="output:" + "12" * 32, port="value")
-_PORT = _STORED.identity()
+_PORT = "content:" + "34" * 32
+_HASHER = "56" * 32
+_STORED = UpstreamRef(
+    key_digest=_PLAN, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
+)
 _GATHER = gather_identity([_PORT])
 
 
@@ -71,7 +74,7 @@ def register_execution_samples(register: Register) -> None:
                 admission="admission-0",
                 jobs=jobs,
                 inputs=({"x": _INPUT}, {"x": _PORT}),
-                upstream={_PORT: _STORED},
+                reads=({}, {"x": (_STORED,)}),
                 placement=_placement(),
             ),
             PlanFragment(
@@ -80,8 +83,7 @@ def register_execution_samples(register: Register) -> None:
                 admission="admission-2",
                 jobs=jobs[:1],
                 inputs=({"xs": _GATHER},),
-                upstream={_PORT: _STORED},
-                gathered={_GATHER: (_PORT,)},
+                reads=({"xs": (_STORED,)},),
                 placement=_placement(),
             ),
             PlanFragment(
@@ -95,40 +97,72 @@ def register_execution_samples(register: Register) -> None:
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@4.0"},
+            {"format": "plan-fragment@5.0"},
             {"inputs": ()},
             {"attempt": 0},
             {"jobs": ()},
             {"admission": ""},
-            {"upstream": {_OUTPUT: _STORED}},
-            {"gathered": {"gather:" + "0" * 64: (_PORT,)}},
+            {"reads": ({"x": (_STORED,)},)},
+            {"reads": ({}, {"x": (_STORED.model_copy(update={"port_identity": _INPUT}),)})},
         ],
     )
-    register(
-        ResultRef,
-        lambda: [
-            ResultRef(job=jobs[0], key_digest=_PLAN, output_identity=_OUTPUT),
-            ResultRef(job=jobs[1], key_digest=_PLAN, failure=faults[0]),
-            ResultRef(job=jobs[0], key_digest=_PLAN, output_identity=_OUTPUT, served="exact", lengths_ns={"audio": 0}),
-        ],
-        invalid_updates=[
-            {"key_digest": "k"},
-            {"output_identity": _OUTPUT, "failure": faults[0].model_dump()},
-            {"served": "other"},
-            {"lengths_ns": {"audio": -1}},
-        ],
-    )
-    register(
-        UpstreamRef,
-        lambda: [_STORED, UpstreamRef(key_digest="cd" * 32, outputs=_OUTPUT, port="audio", length_ns=5)],
-        invalid_updates=[{"key_digest": "k"}, {"outputs": _INPUT}, {"port": ""}, {"length_ns": -1}],
-    )
+    register_ref_samples(register, jobs, faults)
     register(
         Admission,
         lambda: [Admission(id="admission-0", plan_hash=_PLAN), Admission(id="admission-1", plan_hash="cd" * 32)],
         invalid_updates=[{"id": ""}, {"plan_hash": "p"}],
     )
     register_event_samples(register, jobs, faults)
+
+
+def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: tuple[FaultRecord, ...]) -> None:
+    """Register the samples of `ResultRef` and `UpstreamRef`, which name `jobs` and `faults`."""
+    register(
+        ResultRef,
+        lambda: [
+            ResultRef(job=jobs[0], key_digest=_PLAN, output_identity=_OUTPUT),
+            ResultRef(job=jobs[1], key_digest=_PLAN, failure=faults[0]),
+            ResultRef(
+                job=jobs[0],
+                key_digest=_PLAN,
+                output_identity=_OUTPUT,
+                served="exact",
+                port_identities={"audio": _PORT},
+                port_hashers={"audio": _HASHER},
+                lengths_ns={"audio": 0},
+            ),
+        ],
+        invalid_updates=[
+            {"key_digest": "k"},
+            {"output_identity": _OUTPUT, "failure": faults[0].model_dump()},
+            {"served": "other"},
+            {"lengths_ns": {"audio": -1}},
+            {"port_identities": {"audio": _OUTPUT}},
+            {"port_hashers": {"video": _HASHER}},
+        ],
+    )
+    register(
+        UpstreamRef,
+        lambda: [
+            _STORED,
+            UpstreamRef(
+                key_digest="cd" * 32,
+                outputs=_OUTPUT,
+                port="audio",
+                port_identity=_INPUT,
+                port_hasher=_HASHER,
+                length_ns=5,
+            ),
+        ],
+        invalid_updates=[
+            {"key_digest": "k"},
+            {"outputs": _INPUT},
+            {"port": ""},
+            {"port_identity": _OUTPUT},
+            {"port_hasher": "h"},
+            {"length_ns": -1},
+        ],
+    )
 
 
 def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults: tuple[FaultRecord, ...]) -> None:

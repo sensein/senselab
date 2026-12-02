@@ -25,11 +25,10 @@ from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawe
 from senselab_core.kernel.formats import PLAN_FRAGMENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import NodeId
 from senselab_core.kernel.identity import (
-    GatherIdentity,
+    ContentIdentity,
     InputIdentity,
     OutputIdentity,
     gather_identity,
-    port_output_identity,
 )
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import ReuseName
@@ -205,41 +204,31 @@ SpanNs = Annotated[int, Field(strict=True, ge=0)]
 
 
 class UpstreamRef(Frozen):
-    """Where an `output:` input is stored: the upstream job's key digest, its entry's output identity, and the port.
+    """Where an upstream input is stored: the upstream job's key digest, its entry's output identity, and the port.
 
-    `length_ns` is the span of the port's value when it is a recording (`ResultRef.lengths_ns`), else None.
+    `port_identity` is the port's content identity and `port_hasher` the digest of the hashers it was taken under
+    (`ResultRef.port_identities`, `ResultRef.port_hashers`); `length_ns` is the span of the port's value when it is a
+    recording (`ResultRef.lengths_ns`), else None.
     """
 
     key_digest: Hex64
     outputs: OutputIdentity
     port: NonEmptyStr
+    port_identity: ContentIdentity
+    port_hasher: Hex64
     length_ns: SpanNs | None = None
 
-    def identity(self) -> OutputIdentity:
-        """Return the input identity of this port (`port_output_identity`)."""
-        return port_output_identity(self.key_digest, self.port)
 
-
-def _upstream(v: Mapping[str, UpstreamRef]) -> Mapping[str, UpstreamRef]:
+def _reads(v: Mapping[str, tuple[UpstreamRef, ...]]) -> Mapping[str, tuple[UpstreamRef, ...]]:
     return FrozenMapping(v)
 
 
-def _upstream_form(v: Mapping[str, UpstreamRef]) -> dict[str, object]:
-    return {k: ref.model_dump(mode="json") for k, ref in v.items()}
+def _reads_form(v: Mapping[str, tuple[UpstreamRef, ...]]) -> dict[str, object]:
+    return {port: [ref.model_dump(mode="json") for ref in refs] for port, refs in v.items()}
 
 
-Upstream = Annotated[Mapping[OutputIdentity, UpstreamRef], AfterValidator(_upstream), PlainSerializer(_upstream_form)]
-"""Each `output:` identity a fragment's jobs read, alone or gathered, with where the port's value is stored."""
-
-
-def _gathered(v: Mapping[str, tuple[str, ...]]) -> Mapping[str, tuple[str, ...]]:
-    return FrozenMapping(v)
-
-
-Gathered = Annotated[
-    Mapping[GatherIdentity, tuple[OutputIdentity, ...]], AfterValidator(_gathered), PlainSerializer(thawed)
-]
-"""Each `gather:` input identity a fragment's jobs read, with its elements' port identities in element order."""
+JobReads = Annotated[Mapping[str, tuple[UpstreamRef, ...]], AfterValidator(_reads), PlainSerializer(_reads_form)]
+"""One job's upstream inputs by port: where each value it reads is stored, in position order for a gather."""
 
 
 class Admission(Frozen):
@@ -250,13 +239,14 @@ class Admission(Frozen):
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@3.0` document: jobs of one node of one admitted plan, their input identities, the placement.
+    """A `plan-fragment@4.0` document: jobs of one node of one admitted plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `admission`
-    names the admission whose graph-input values the jobs read; `upstream` gives, for each `output:` input
-    identity (one port of one upstream job, `port_output_identity`), where that port's value is stored; `gathered`
-    gives, for each `gather:` input identity, its elements' port identities in element order, each in `upstream`.
-    `attempt` counts the submissions of these jobs.
+    names the admission whose graph-input values the jobs read. `reads` holds, per job in the same order, where each
+    upstream input's value is stored, by its producer's address: one ref for a plain edge, whose `port_identity` is
+    the input's identity, and the gathered refs in position order for a `gather:` input, whose identity is
+    `gather_identity` over theirs; `reads` is empty when no job reads an upstream node. `attempt` counts the
+    submissions of these jobs.
     """
 
     format: FormatTag = PLAN_FRAGMENT_FORMAT
@@ -266,8 +256,7 @@ class PlanFragment(Formatted):
     admission: NonEmptyStr
     jobs: Annotated[tuple[JobRef, ...], Field(min_length=1)]
     inputs: tuple[JobInputs, ...]
-    upstream: Upstream = FrozenMapping({})
-    gathered: Gathered = FrozenMapping({})
+    reads: tuple[JobReads, ...] = ()
     placement: NodePlacement
     attempt: Annotated[int, Field(ge=1)] = 1
 
@@ -279,24 +268,33 @@ class PlanFragment(Formatted):
             raise ValueError("a fragment names each job once")
         if any((j.plan_hash, j.node) != (self.plan_hash, self.node) for j in self.jobs):
             raise ValueError(f"every job of the fragment is of plan {self.plan_hash} node {self.node!r}")
-        named = {i for inputs in self.inputs for i in inputs.values()}
-        if {i for i in named if i.startswith("gather:")} != set(self.gathered):
-            raise ValueError(f"gathered names {sorted(self.gathered)}; the jobs read other gathers")
-        if any(gather_identity(elements) != g for g, elements in self.gathered.items()):
-            raise ValueError("a gather identity is the identity of its elements in order")
-        read = {i for i in named if i.startswith("output:")} | {e for es in self.gathered.values() for e in es}
-        if read != set(self.upstream):
-            raise ValueError(f"upstream names {sorted(self.upstream)}; the jobs read {sorted(read)}")
-        if any(identity != ref.identity() for identity, ref in self.upstream.items()):
-            raise ValueError("an upstream identity is the identity of its key digest and port")
+        if self.reads and len(self.reads) != len(self.jobs):
+            raise ValueError(f"a fragment of {len(self.jobs)} jobs holds {len(self.reads)} read mappings")
+        for index, (job, inputs) in enumerate(zip(self.jobs, self.inputs, strict=True)):
+            read = self.job_reads(index)
+            gathers = {p for p, i in inputs.items() if i.startswith("gather:")}
+            if not gathers <= set(read) or not set(read) <= set(inputs):
+                raise ValueError(f"{job} reads ports {sorted(read)}; its gathers are {sorted(gathers)}")
+            for port, refs in read.items():
+                held = [r.port_identity for r in refs]
+                if inputs[port] != (
+                    gather_identity(held) if port in gathers else (held[0] if len(held) == 1 else None)
+                ):
+                    raise ValueError(f"{job} input {port!r} is not the identity of the values it reads")
         return self
+
+    def job_reads(self, index: int) -> Mapping[str, tuple[UpstreamRef, ...]]:
+        """Return where the job at `index` reads each upstream input; none for a fragment fed by graph inputs."""
+        return self.reads[index] if self.reads else FrozenMapping({})
 
 
 class ResultRef(Frozen):
     """What one job gave: its key's digest and either its output identity or its failure.
 
-    `served` is the reuse policy under which a stored result gave it, None when the job executed. `lengths_ns` holds
-    the span of each recording output, by port, taken when the result was given.
+    `served` is the reuse policy under which a stored result gave it, None when the job executed. `port_identities`
+    holds the content identity of each output port under the run's identity policy and `port_hashers` the digest of
+    the hashers each was taken under (`content_identity`); `lengths_ns` holds the span of each recording output, by
+    port. All are taken when the result was given.
     """
 
     job: JobRef
@@ -304,6 +302,12 @@ class ResultRef(Frozen):
     output_identity: OutputIdentity | None = None
     failure: FaultRecord | None = None
     served: ReuseName | None = None
+    port_identities: Annotated[Mapping[str, ContentIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({})
+    )
+    port_hashers: Annotated[Mapping[str, Hex64], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping(
+        {}
+    )
     lengths_ns: Annotated[Mapping[str, SpanNs], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping(
         {}
     )
@@ -314,6 +318,8 @@ class ResultRef(Frozen):
             raise ValueError("only a result that was given can have been served from the store")
         if (self.output_identity is None) == (self.failure is None):
             raise ValueError("a result names exactly one of an output identity and a failure")
+        if set(self.port_hashers) != set(self.port_identities):
+            raise ValueError("a result names a hasher digest for each port identity, and no other")
         return self
 
 

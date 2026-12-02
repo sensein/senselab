@@ -6,25 +6,27 @@ import shutil
 import tempfile
 import threading
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from pool_stack_fixture import packaged, planned, registry, relabel_store, scoring
+from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
-from senselab_core.runtime.execution.run import Run, start
-from senselab_core.runtime.execution.warm import PoolSession, claim_leases, newest_beat
+from senselab_core.runtime.execution.run import start
+from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest, PlacementValues, load_overrides
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
 from senselab_core.testing.pools import served
+from senselab_core.testing.waits import until
 
 pytestmark = pytest.mark.contract
 
@@ -259,49 +261,6 @@ def test_a_run_whose_every_job_is_a_store_hit_sends_nothing_to_the_pool(tmp_path
             assert run.wait(timeout=60).done
     assert _kinds(run.run_dir) == ["cache_hit", "cache_hit"] and _loads(tmp_path) == 1
     assert not [e for e in read_events(run.run_dir) if e.kind == "started"]
-
-
-def test_a_store_written_under_the_previous_identity_serves_every_entry_and_is_upgraded_once(
-    tmp_path: Path, planted: Path
-) -> None:
-    """An upgrade recomputes nothing: a `senselab-identity@1` store serves each entry, its header rewritten once."""
-    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
-        with served(tmp_path / "first", store=tmp_path / "store") as (session, _):
-            placed, values = planned(TASK, PROFILE, ["a", "b"])
-            assert start(placed, session, values=values).wait(timeout=120).done
-        header = relabel_store(tmp_path / "store", "senselab-identity@1")
-        with served(tmp_path / "second", store=tmp_path / "store", workers=0) as (session, _):
-            again, values = planned(TASK, PROFILE, ["b", "a"])
-            run = start(again, session, values=values)
-            assert run.wait(timeout=60).done
-        upgraded = (header.stat().st_ino, header.read_bytes())
-        with served(tmp_path / "third", store=tmp_path / "store", workers=0):
-            pass
-    assert _kinds(run.run_dir) == ["cache_hit", "cache_hit"] and _loads(tmp_path) == 1
-    assert json.loads(upgraded[1])["identity"]["name"] == "senselab-identity@2"
-    assert (header.stat().st_ino, header.read_bytes()) == upgraded
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
-def test_a_read_only_store_of_the_previous_identity_is_read_without_a_write(tmp_path: Path, planted: Path) -> None:
-    """A `senselab-identity@1` store this account cannot write serves its results; its header stays as it was."""
-    store = tmp_path / "store"
-    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path, store=store) as (session, _):
-        placed, values = planned(TASK, PROFILE, ["a", "b"])
-        run = start(placed, session, values=values)
-        assert run.wait(timeout=120).done
-    header = relabel_store(store, "senselab-identity@1")
-    before = (header.stat().st_ino, header.stat().st_mtime_ns, header.read_bytes())
-    dirs = [store, *(p for p in store.rglob("*") if p.is_dir())]
-    for d in dirs:
-        d.chmod(0o555)
-    try:
-        given = list(Run(run.run_dir).results())
-    finally:
-        for d in dirs:
-            d.chmod(0o755)
-    assert [g.outputs["value"] for _, g in given] == ["a", "b"]  # type: ignore[union-attr]
-    assert (header.stat().st_ino, header.stat().st_mtime_ns, header.read_bytes()) == before
 
 
 def test_explicit_values_and_the_site_hook_are_the_worker_classes_a_run_opens(tmp_path: Path, planted: Path) -> None:
@@ -657,22 +616,59 @@ def test_a_slurm_session_refuses_a_pool_root_on_node_local_storage(tmp_path: Pat
 def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
     tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """While a job runs, `claim_leases` finds its ticket's claim in pydra's pool layout and `newest_beat` moves."""
-    monkeypatch.setenv("SENSELAB_TEST_SLEEP_S", "4")
+    """While a held job runs, `claim_leases` finds its ticket's claim in pydra's pool layout and its mark moves."""
+    newest_mark = pytest.importorskip("pydra.engine.lease").newest_mark
+    hold = tmp_path / "hold"
+    hold.touch()
+    monkeypatch.setenv("SENSELAB_TEST_HOLD", str(hold))
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path) as (session, _):
         placed, values = planned(TASK, PROFILE, ["a"])
         run = start(placed, session, values=values)
         pool = session.root / "pool"
-        deadline = time.monotonic() + 30
-        while not claim_leases(pool, ["cpu"]) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        [lease] = claim_leases(pool, ["cpu"])
-        first = newest_beat(lease)
-        time.sleep(2)
-        later = newest_beat(lease)
-        assert claim_leases(pool, ["cpu:other"]) == []
+        try:
+            until(
+                lambda: bool(claim_leases(pool, ["cpu"])), "the job's claim never appeared", poll_s=PROFILE.pool.poll_s
+            )
+            [lease] = claim_leases(pool, ["cpu"])
+            first = newest_mark(lease)
+            assert first is not None
+            until(
+                lambda: (mark := newest_mark(lease)) is not None and mark > first,
+                "the claim's mark never moved",
+                poll_s=PROFILE.pool.poll_s,
+            )
+            assert claim_leases(pool, ["cpu:other"]) == []
+        finally:
+            hold.unlink()
         assert run.wait(timeout=60).done
-    assert first is not None and later is not None and later > first
+
+
+def test_a_claim_whose_beat_is_removed_while_it_is_read_counts_as_working(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The heartbeat removes `beat-<n>` between the look's listing and its stat: the claim is seen, so working."""
+    with PoolSession(DEADLINE, tmp_path / "session", tmp_path / "store", substrate=_Refusing(), here=True) as session:
+        queue = session.root / "pool" / "queues" / "planted"
+        beat = queue / "claims" / "t.lease" / "token" / "beat-1"
+        beat.mkdir(parents=True)
+        (queue / "name").write_text("cpu", encoding="utf-8")
+
+        def racing(listing: Callable[[str | Path], Iterable[object]]) -> Callable[[str | Path], Iterable[object]]:
+            def listed(path: str | Path) -> Iterable[object]:
+                if Path(path) != beat.parent or not beat.exists():
+                    return listing(path)
+                seen = list(listing(path))
+                beat.rmdir()
+                return seen
+
+            return listed
+
+        with monkeypatch.context() as patched:
+            patched.setattr(os, "listdir", racing(os.listdir))
+            patched.setattr(os, "scandir", racing(os.scandir))
+            looked = session.working(["cpu"])
+    assert not beat.exists()
+    assert looked is True
 
 
 def test_a_class_broken_in_one_run_is_attempted_afresh_by_the_next_run_on_the_session(

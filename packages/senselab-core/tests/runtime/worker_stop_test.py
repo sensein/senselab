@@ -1,13 +1,15 @@
 """A worker that times out or is closed is stopped in order, each grace read on the test clock."""
 
 import contextlib
+import errno
+import logging
 import os
 import signal
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,8 @@ import pytest
 from lease_clock_fixture import Called, ManualClock
 from lifecycle_probes_fixture import Gate, gate, recorded_pids
 from senselab_core.runtime import worker_client
+from senselab_core.runtime.clock import SystemClock
+from senselab_core.runtime.execution.supervisor import Supervisor
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import (
     ShutdownGraces,
@@ -285,6 +289,327 @@ def test_idle_crash_keeps_the_leader_unreaped_until_close(array_parent: Path, ti
     assert client.returncode is None and state(pid).startswith("Z")
     client.close()
     assert client.returncode == -signal.SIGKILL
+
+
+class _ScriptedSupervisor(Supervisor):
+    """A supervisor whose `group_live` answers `probe()` (its own probe when None) and which records `released`."""
+
+    def __init__(self, probe: Callable[[], bool] | None = None) -> None:
+        super().__init__(subreaper=False)
+        self.probe = probe
+        self.released_groups: list[int] = []
+
+    def group_live(self, pgid: int) -> bool:
+        return super().group_live(pgid) if self.probe is None else self.probe()
+
+    def released(self, pgid: int) -> None:
+        self.released_groups.append(pgid)
+        super().released(pgid)
+
+
+SHORT = ShutdownGraces(stop=STOP_STEP_S, term=STOP_STEP_S, kill=STOP_STEP_S)
+"""Graces whose stop window is all SIGTERM's, so a close signals the group at once."""
+
+
+def _sigkills(sent: list[tuple[float, int, int]]) -> int:
+    return sum(sig == signal.SIGKILL for _, _, sig in sent)
+
+
+@pytest.mark.logic
+def test_a_sigkilled_leader_is_reaped_though_its_group_outlives_the_kill_grace(
+    array_parent: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
+) -> None:
+    """A group that never reads as gone gets SIGKILL; its leader is reaped before the kill grace is waited out."""
+    clock = lease_clock()
+    sent = _record_killpg(monkeypatch, clock)
+    clients: list[WorkerClient] = []
+    probes: list[tuple[bool, bool]] = []
+
+    def probe() -> bool:
+        probes.append((_sigkills(sent) > 0, clients[0].returncode is not None))
+        return True
+
+    sup = _ScriptedSupervisor(probe)
+    clients.append(
+        WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=SHORT, supervisor=sup, clock=clock)
+    )
+    clients[0].close()
+    after_kill = [reaped for killed, reaped in probes if killed]
+    errors = [r.args for r in caplog.records if r.name == worker_client.__name__ and r.levelno == logging.ERROR]
+    assert after_kill and all(after_kill) and errors == [(clients[0].hello["pid"],)]
+
+
+@pytest.mark.logic
+def test_a_probe_failing_after_sigkill_sends_no_second_sigkill(
+    array_parent: Path, monkeypatch: pytest.MonkeyPatch, lease_clock: Callable[..., ManualClock]
+) -> None:
+    """A group probe that raises once SIGKILL was sent does not signal the group of the leader already reaped."""
+    clock = lease_clock()
+    sent = _record_killpg(monkeypatch, clock)
+    clients: list[WorkerClient] = []
+    reaped_at_raise: list[bool] = []
+
+    def probe() -> bool:
+        if _sigkills(sent):
+            reaped_at_raise.append(clients[0].returncode is not None)
+            raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+        return True
+
+    sup = _ScriptedSupervisor(probe)
+    clients.append(
+        WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, graces=SHORT, supervisor=sup, clock=clock)
+    )
+    clients[0].close()
+    assert reaped_at_raise == [True] and _sigkills(sent) == 1
+
+
+class _FailsOnceAfterReap(SystemClock):
+    """A system clock whose first wait once `reaped()` answers True raises `OSError`."""
+
+    def __init__(self) -> None:
+        self.reaped: Callable[[], bool] = lambda: False
+        self.failed = False
+
+    def wait(self, event: threading.Event, timeout: float) -> bool:
+        if not self.failed and self.reaped():
+            self.failed = True
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return super().wait(event, timeout)
+
+
+@pytest.mark.logic
+def test_a_stop_rerun_after_the_leader_was_reaped_releases_its_group_once(array_parent: Path) -> None:
+    """A `close()` that reaped the leader but failed after is run again without releasing the group a second time."""
+    clock = _FailsOnceAfterReap()
+    with _ScriptedSupervisor() as sup:
+        client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, supervisor=sup, clock=clock)
+        clock.reaped = lambda: client.returncode is not None
+        client.close()
+        assert clock.failed
+        client.close()
+    assert sup.released_groups == [client.hello["pid"]]
+
+
+CAP_S = ExecutionProfile.packaged().worker.sigkill_reap_cap_s
+GRACEFUL = ShutdownGraces(stop=2 * STOP_STEP_S, term=STOP_STEP_S, kill=STOP_STEP_S)
+"""Graces that give a graceful close a wait on the leader before it signals the group."""
+
+
+class _WatchedClock(ManualClock):
+    """A `ManualClock` that, once `watching`, records the event of each wait and calls `on_wait` before it."""
+
+    def __init__(self, **kwargs: Any) -> None:  # noqa: ANN401 - `ManualClock`'s own keyword arguments
+        super().__init__(**kwargs)
+        self.watching = False
+        self.waits: list[threading.Event] = []
+        self.on_wait: Callable[[], None] = lambda: None
+
+    def wait(self, event: threading.Event, timeout: float) -> bool:
+        if self.watching:
+            self.waits.append(event)
+            self.on_wait()
+        return super().wait(event, timeout)
+
+
+def _watched(lease_clock: Callable[..., ManualClock], **kwargs: Any) -> _WatchedClock:  # noqa: ANN401
+    """A `_WatchedClock` with the polls and hang bound of the clocks `lease_clock` builds."""
+    base = lease_clock(**kwargs)
+    return _WatchedClock(poll_s=base.poll_s, hang_s=base.hang_s, step_s=base.step_s, **kwargs)
+
+
+@contextlib.contextmanager
+def _unkillable(  # noqa: PLR0913 - where it runs, its clocks, its graces and the fault
+    array_parent: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clock: ManualClock,
+    reap_clock: ManualClock,
+    graces: ShutdownGraces = SHORT,
+    fault: Callable[[int], None] = lambda sig: None,
+) -> Iterator[tuple[list[WorkerClient], _ScriptedSupervisor, int]]:
+    """A one-client list, its supervisor and its stopped leader's pid; no signal but the liveness probe is delivered.
+
+    `fault` is called first with each signal sent to the group. The supervisor's exit kills and reaps the leader.
+    """
+    real_killpg = os.killpg
+
+    def withheld(pgid: int, sig: int) -> None:
+        fault(sig)
+        if sig == 0:
+            real_killpg(pgid, sig)
+
+    with _ScriptedSupervisor() as sup:
+        client = WorkerClient(
+            PYTHON,
+            "backends.slow_reader_backend_fixture",
+            init={},
+            array_parent=array_parent,
+            graces=graces,
+            supervisor=sup,
+            clock=clock,
+            reap_clock=reap_clock,
+        )
+        pid = client.hello["pid"]
+        client.run([{"id": "a", "inputs": {}}], {"mode": "stop_reading"})
+        _wait_stopped(pid, clock.hang_s)
+        monkeypatch.setattr(os, "killpg", withheld)
+        try:
+            yield [client], sup, pid
+        finally:
+            monkeypatch.setattr(os, "killpg", real_killpg)
+
+
+def _unkilled(caplog: pytest.LogCaptureFixture) -> list[object]:
+    return [r.args for r in caplog.records if r.msg == worker_client.UNKILLED_LEADER]
+
+
+class _OnUnkilled(logging.Handler):
+    """Call `act` at the first `UNKILLED_LEADER` record, on the thread that logs it."""
+
+    def __init__(self, act: Callable[[], None]) -> None:
+        super().__init__()
+        self.act, self.fired = act, False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.msg == worker_client.UNKILLED_LEADER and not self.fired:
+            self.fired = True
+            self.act()
+
+
+@contextlib.contextmanager
+def _on_unkilled(act: Callable[[], None]) -> Iterator[None]:
+    handler = _OnUnkilled(act)
+    logging.getLogger().addHandler(handler)
+    try:
+        yield
+    finally:
+        logging.getLogger().removeHandler(handler)
+
+
+def _leader_waits(client: WorkerClient, *clocks: _WatchedClock) -> list[threading.Event]:
+    """The waits on `clocks` on the leader's exit or reaper events."""
+    return [event for clock in clocks for event in clock.waits if event in (client._exited, client._reaped)]
+
+
+def _driven(clock: ManualClock, fn: Callable[[], object]) -> Called:
+    """Run `fn` on its own thread, advancing `clock` whenever it is parked, until it ends."""
+    call = Called(fn, hang_s=clock.hang_s)
+    clock.drive(call.thread, STOP_STEP_S)
+    return call
+
+
+@pytest.mark.contract
+def test_a_leader_that_outlives_sigkill_is_left_to_the_supervisor(  # noqa: PLR0913 - the fixtures of a stopped worker
+    array_parent: Path,
+    backends_importable: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
+) -> None:
+    """A leader not seen to exit `sigkill_reap_cap_s` on the reap clock after SIGKILL is logged and left registered.
+
+    The cap is spent on the reap clock, never on the grace clock; `close()` returns.
+    """
+    clock, reap_clock = lease_clock(spends="park"), lease_clock(waits="spend")
+    with _unkillable(array_parent, monkeypatch, clock, reap_clock) as (box, sup, pid):
+        _driven(clock, box[0].close).result()
+        assert box[0].returncode is None and pid not in sup.released_groups
+        assert reap_clock.now() >= CAP_S > clock.now()
+    assert _unkilled(caplog) == [(pid,)] and box[0].returncode == -signal.SIGKILL
+
+
+@pytest.mark.contract
+def test_an_interrupt_mid_cap_leaves_the_leader_one_cap_in_all(  # noqa: PLR0913 - the fixtures of a stopped worker
+    array_parent: Path,
+    backends_importable: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
+) -> None:
+    """A Ctrl-C halfway through the reap wait does not restart the cap: the reap clock spends one cap in all."""
+    clock, reap_clock = lease_clock(spends="park"), _watched(lease_clock, waits="spend")
+
+    def interrupt_halfway() -> None:
+        if reap_clock.now() >= CAP_S / 2:
+            reap_clock.watching = False
+            raise KeyboardInterrupt
+
+    reap_clock.on_wait, reap_clock.watching = interrupt_halfway, True
+    with _unkillable(array_parent, monkeypatch, clock, reap_clock) as (box, _, pid):
+        with pytest.raises(KeyboardInterrupt):
+            _driven(clock, box[0].close).result()
+        _driven(clock, box[0].close).result()
+        assert reap_clock.now() == pytest.approx(CAP_S)
+    assert _unkilled(caplog) == [(pid,)]
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("then", ["close", "finalise"])
+def test_a_leader_left_to_the_supervisor_is_never_signalled_or_waited_on_again(  # noqa: PLR0913 - the fixtures
+    array_parent: Path,
+    backends_importable: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
+    then: str,
+) -> None:
+    """After the leader is left: a Ctrl-C, the finishing pass (itself interrupted), then `close()` or the finaliser.
+
+    None of them sends the group a signal but the liveness probe, or waits on the leader on either clock.
+    """
+    clock, reap_clock = _watched(lease_clock, spends="park"), _watched(lease_clock, waits="spend")
+    with _unkillable(array_parent, monkeypatch, clock, reap_clock, graces=GRACEFUL) as (box, _, pid):
+        sent = _record_killpg(monkeypatch, clock)
+        mark: list[int] = []
+
+        def left() -> None:
+            mark.append(len(sent))
+            clock.watching = reap_clock.watching = True
+            raise KeyboardInterrupt
+
+        def interrupt_finishing() -> None:
+            clock.on_wait = lambda: None
+            raise SystemExit(1)
+
+        clock.on_wait = interrupt_finishing
+        with _on_unkilled(left), pytest.raises(KeyboardInterrupt):
+            _driven(clock, box[0].close).result()
+        _driven(clock, box[0].close if then == "close" else box[0].__del__).result()
+        assert [sig for _, _, sig in sent[mark[0] :] if sig != 0] == []
+        assert _leader_waits(box[0], clock, reap_clock) == [] and reap_clock.waits == []
+    assert _unkilled(caplog) == [(pid,)]
+
+
+@pytest.mark.contract
+def test_a_fault_while_stopping_waits_no_more_once_the_leader_is_left(  # noqa: PLR0913 - the fixtures
+    array_parent: Path,
+    backends_importable: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lease_clock: Callable[..., ManualClock],
+) -> None:
+    """When signalling the group fails, the SIGKILL fallback leaves the leader with no further wait on it."""
+
+    def sigcont_fails(sig: int) -> None:
+        if sig == signal.SIGCONT:
+            raise RuntimeError("SIGCONT could not be sent")
+
+    clock, reap_clock = _watched(lease_clock, spends="park"), _watched(lease_clock, waits="spend")
+    with _unkillable(array_parent, monkeypatch, clock, reap_clock, fault=sigcont_fails) as (box, _, pid):
+        sent = _record_killpg(monkeypatch, clock)
+        mark: list[int] = []
+
+        def left() -> None:
+            mark.append(len(sent))
+            clock.watching = reap_clock.watching = True
+
+        with _on_unkilled(left):
+            _driven(clock, box[0].close).result()
+        assert [sig for _, _, sig in sent[mark[0] :] if sig != 0] == []
+        assert _leader_waits(box[0], clock, reap_clock) == []
+    assert _unkilled(caplog) == [(pid,)]
 
 
 @pytest.mark.contract

@@ -310,7 +310,16 @@ def test_collecting_a_client_whose_shutdown_was_cut_short_finishes_it(
     box = [WorkerClient(PYTHON, FAKE, init={}, array_parent=parent)]
     pgid = box[0].hello["pid"]
     array_dir = box[0].array_dir
-    _interrupting(monkeypatch, times=2)
+    _interrupting(monkeypatch, times=1)
+    probing_killpg = os.killpg
+
+    def sigkill_interrupted(group: int, sig: int) -> None:
+        if sig == signal.SIGKILL:
+            monkeypatch.setattr(os, "killpg", probing_killpg)
+            raise SystemExit(1)
+        probing_killpg(group, sig)
+
+    monkeypatch.setattr(os, "killpg", sigkill_interrupted)
     monkeypatch.setattr(logging.getLogger("senselab_core.runtime.worker_client"), "disabled", True)
     try:
         box[0].close()

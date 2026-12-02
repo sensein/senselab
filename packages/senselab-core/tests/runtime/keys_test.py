@@ -3,11 +3,21 @@
 from dataclasses import replace
 from typing import Any
 
+import numpy
 import pytest
+from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, TaskParams, TaskSpec
-from senselab_core.kernel.identity import ExecutionContext
+from senselab_core.kernel.identity import EXACT, EXACT_SLICE, ExecutionContext, Grid, IdentityPolicy, TypeHasher
 from senselab_core.kernel.plan import slice_identity
-from senselab_core.runtime.keys import Call, MissingProfileSlice, Placement, build_key, profile_slices
+from senselab_core.kernel.results import Embedding
+from senselab_core.runtime.keys import (
+    Call,
+    MissingProfileSlice,
+    Placement,
+    build_key,
+    identity_slice,
+    profile_slices,
+)
 from senselab_core.testing.contracts import BASE_CONTEXT
 
 TASK = TaskSpec(name="t", version="1", kind="transform", inputs={"audio": "Audio"}, outputs={}, params=TaskParams)
@@ -107,3 +117,58 @@ def test_nonkey_placement_fields_never_in_key(field: str, value: Any) -> None:  
         base = _placement(output_affecting=declared)
         varied = replace(base, **{field: value})
         assert build_key(CALL, varied, CONTEXT) == build_key(CALL, base, CONTEXT)
+
+
+READS = TaskSpec(
+    name="t",
+    version="1",
+    kind="transform",
+    inputs={"vector": "Embedding", "vectors": "list[Embedding]", "audio": "Audio"},
+    outputs={},
+    params=TaskParams,
+)
+COARSE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1.0, relative=0.0)})
+FINE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1e-3, relative=0.0)})
+EMB = Embedding(vector=numpy.array([0.25]), space="s")
+
+
+def _sliced(policy: IdentityPolicy, ports: tuple[str, ...]) -> str:
+    """Return the key digest of a call of `READS` whose `ports` read an embedding from upstream, under `policy`."""
+    inputs = dict.fromkeys(READS.inputs, "content:" + "a" * 64)
+    hasher = content_identity(EMB, policy).hasher
+    sliced = identity_slice({p: (hasher,) for p in ports})
+    call = Call(task=READS, params=TaskParams(), inputs=inputs, identity_slice=sliced)
+    spec = _placement().backend.model_copy(update={"output_affecting": ()})
+    return build_key(call, replace(_placement(), backend=spec), CONTEXT).digest()
+
+
+@pytest.mark.logic
+def test_policy_name_is_not_in_the_key() -> None:
+    """Two policies of one set of hashers give one key; their own digests, which name them, differ."""
+    one = IdentityPolicy(name="one", types={"embedding@1": COARSE})
+    two = IdentityPolicy(name="two", types={"embedding@1": COARSE})
+    assert one.digest() != two.digest()
+    assert _sliced(one, ("vector",)) == _sliced(two, ("vector",))
+
+
+@pytest.mark.logic
+def test_policy_change_for_unread_type_does_not_rekey() -> None:
+    """A hasher of a type no input was hashed as leaves the key; one of the type read changes it."""
+    exact = IdentityPolicy(name="exact", types={})
+    audio = IdentityPolicy(name="audio", types={"audio@3": COARSE})
+    embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
+    finer = IdentityPolicy(name="finer", types={"embedding@1": FINE})
+    assert audio.hasher("embedding@1") == EXACT
+    for ports in (("vector",), ("vectors",)):
+        assert _sliced(exact, ports) == _sliced(audio, ports)
+        assert len({_sliced(exact, ports), _sliced(embedding, ports), _sliced(finer, ports)}) == 3
+    assert _sliced(exact, ()) == _sliced(embedding, ()) == _sliced(audio, ())
+    assert identity_slice({"vector": (EXACT_SLICE,), "vectors": (EXACT_SLICE, EXACT_SLICE)}) == EXACT_SLICE
+
+
+@pytest.mark.logic
+def test_the_slice_is_per_port() -> None:
+    """Two ports hashed alike each reach the slice: which ports carry the hasher changes the key."""
+    embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
+    one, other, both = (_sliced(embedding, p) for p in (("vector",), ("vectors",), ("vector", "vectors")))
+    assert len({one, other, both}) == 3

@@ -77,6 +77,17 @@
             "rdfs:comment": "The logical key of the call the activity executed."
         },
         {
+            "@id": "senselab:identityPolicy",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "The identity policy the activity's inputs were keyed under: its name and digest."
+        },
+        {
             "@id": "senselab:nodeId",
             "@type": "rdf:Property",
             "rdfs:domain": {
