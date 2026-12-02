@@ -814,7 +814,7 @@ This amendment replaces the 2026-11-04 amendment "the graph document".
 
 An identity policy is a name for a set of registered per-type hashers, and nothing more. Matching stays pydra's exact
 checksum comparison over the digests the hashers give; a policy holds no comparison, no threshold, no candidate set
-and no sketch, and a result is never served across policies.
+and no sketch. A result is served across policies only under an all-exact key (ADR-002 amendment 2026-12-01).
 
 - **Data format `identity-policy@1.0`**: `{format, name, types}`; `types` maps a kernel type `<name>@<major>` to a
   hasher `{canonical, precision}`. `canonical` is `exact` (every leaf as it is) or `quantised` (a numeric leaf whose

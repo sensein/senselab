@@ -1703,7 +1703,7 @@ PRs #524, #236 and #207 target other branches and are outside Phase 4's referenc
   holder; `Servable.CONFIRM`; `VERIFY` stays verify sampling). B-2 → 4b-2 (input locators recorded), 4b-3 (unreadable
   is `SKIP`). B-3 → 4b-2 (`inputs` context section: a rerun has its own address). B-4 → 4b-1 (`precision` apart from
   `thresholds`, the bucket rule, `sketch`), 4b-3 Step 0 (measured noise, hit-rate floor). B-5 → 4b-1
-  (`identity_ignore`, `comparison@1.1`). B-6 → 4b-2 (`entry_key`), 4b-3 (`lookup_keys`, F12, port-identities sidecar).
+  (`identity_ignore`, `comparison@1.1`). B-6 → 4b-2 (`entry_key`), 4b-3 (`lookup_keys`, F12).
   I-1 → 4b-1 (refusal for loop-carried types, F13 narrowed to L3), 4b-2 (twins served on equal exact inputs only,
   else the confirm; revision 4 check R4-1). I-2 → 4b-3 (agreeing verify hands on the stored entry),
   31 Step 5. I-3 → 5, 31 Step 3. I-4 → 4b-2 (policy slice; all-exact slice constant). I-5 → `bytes`/`close`. I-6 →
