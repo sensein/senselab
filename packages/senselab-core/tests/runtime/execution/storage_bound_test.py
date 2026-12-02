@@ -59,8 +59,12 @@ Probed = Callable[[Callable[[Path], Any]], list[Path]]
 
 
 @pytest.fixture
-def probed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Probed]:
-    """Replace pydra's probe by `answer(root)`; return the roots it was asked for, in order."""
+def probed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Probed]:
+    """Replace pydra's probe by `answer(root)`; return the roots it was asked for, in order.
+
+    The cache root is this test's own, so no root this process probed before answers from the probe's cache.
+    """
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
 
     def install(answer: Callable[[Path], Any]) -> list[Path]:
         calls: list[Path] = []
