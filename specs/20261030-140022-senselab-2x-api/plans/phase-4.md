@@ -946,8 +946,8 @@ one; `lease_settings` takes it, so the pool's and the store's leases run under i
 `LeaseSettings` check; `JobLease.check_bound` delegates or goes. Where pydra is not installed the storage check is
 not reached (no run without the extra); stated in the docstring's one line.
 
-- [ ] **Step 1: Failing tests:** 4d-0's two item 4 tests, rewritten against pydra's probe (xfail removed), `test_one_probe_per_root_per_process`
-  (recorded calls), `test_root_above_the_bound_is_refused_once_with_pydras_reason`,
+- [ ] **Step 1: Failing tests:** 4d-0's two item 4 tests, rewritten against pydra's probe (xfail removed),
+  `test_one_probe_per_root_per_process` (recorded calls), `test_root_above_the_bound_is_refused_once_with_pydras_reason`,
   `test_profile_delay_is_a_floor`, `test_no_senselab_probe_remains` (import sweep).
 - [ ] **Step 2: Implement; run** the test file.
 - [ ] **Step 3:** review, commit `refactor(core): pydra's storage probe and one lease bound`; push; CI green.
