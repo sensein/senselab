@@ -22,7 +22,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pydra.engine.procgroup import gpu_memory_by_pid
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
@@ -30,6 +29,7 @@ from senselab_core.runtime.execution.warm import POOLS_DIR, claim_leases
 from senselab_core.runtime.planner import one_node_graph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
+from senselab_core.testing.pools import device_bytes
 from senselab_core.testing.processes import alive
 from senselab_core.testing.waits import until
 
@@ -94,11 +94,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0915 - one scrip
     until(lambda: any(pids.iterdir()), "the first worker marked its pid", poll_s=args.poll_s, hang_s=args.hang_s)
     [marker] = list(pids.iterdir())
     first, marked_at = int(marker.name), marker.stat().st_mtime
-    held_before = (gpu_memory_by_pid([first]) or {}).get(first, 0)
+    held_before = device_bytes(first)
     classes = sorted(profile.resource_classes)
     broken = _break_claims(classes)
     gone_at = _gone_at(first, args.poll_s, args.hang_s)
-    held_after = (gpu_memory_by_pid([first]) or {}).get(first, 0)
+    held_after = device_bytes(first)
     waiter.join(args.hang_s)
     done = bool(status) and status[0].done
     keys = sorted({k for _, given in run.results() for k in getattr(given, "keys", {}).values()}) if done else []
