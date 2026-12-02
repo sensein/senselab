@@ -4,7 +4,9 @@
 ready or the clock has been advanced past the timeout (or, built with `waits="spend"`, spends the timeout at
 once). `sleep` advances the clock, only yields (`spends=False`) or parks until advanced (`spends="park"`).
 `settle` returns once every thread parked in `wait` has seen the latest advance, so a test that advanced the clock
-reads the beats that advance caused. Every wait and loop that a real event ends keeps a real failure bound, `hang_s`.
+reads the beats that advance caused. Every wait and loop that a real event ends keeps a real failure bound, `hang_s`,
+measured from that wait's start; under `spends=False` a wait is a thread's run of `sleep`s with no advance or park
+between them.
 
 `age` backdates the stamps in a lease's directory, which is how a test makes storage time
 pass for a lease whose holder stopped renewing it.
@@ -40,6 +42,7 @@ class ManualClock:
         spends: `True` for a `sleep` that advances the clock by the time slept, `False` for one that only yields,
             `"park"` for one that parks, as a `wait` does, until the clock has been advanced past it.
         on_sleep: Called with each `sleep`'s duration before it advances the clock.
+        real: The real-time source the hang bounds read.
 
     Attributes:
         slept: The duration of each `sleep`.
@@ -60,6 +63,7 @@ class ManualClock:
         storage_root: Optional[Path] = None,
         spends: Union[bool, Literal["park"]] = True,
         on_sleep: Optional[Callable[[float], None]] = None,
+        real: Callable[[], float] = time.monotonic,
     ) -> None:
         """Start at `start` with nothing parked."""
         self._cell = cell if cell is not None else [start]
@@ -71,14 +75,14 @@ class ManualClock:
             with StorageDir.open_root(storage_root, create=True) as top:
                 storage_origin = SystemClock().storage_now(top)
         self._origin, self._spends, self.on_sleep = storage_origin, spends, on_sleep
-        self.poll_s, self.hang_s = poll_s, hang_s
-        self._guard = time.monotonic() + hang_s
+        self.poll_s, self.hang_s, self._real = poll_s, hang_s, real
+        self._sleeping: dict[threading.Thread, tuple[int, float]] = {}
         self.slept: list[float] = []
         self.tripped: list[str] = []
 
     def _within(self, bound: float, message: str) -> None:
         """Return while the real time is before `bound`; else record `message` in `tripped` and raise it."""
-        if time.monotonic() >= bound:
+        if self._real() >= bound:
             self.tripped.append(message)
             raise AssertionError(message)
 
@@ -128,7 +132,12 @@ class ManualClock:
         elif self._spends:
             self.advance(seconds)
         else:
-            self._within(self._guard, f"a wait under a clock that never advances outlived {self.hang_s}s")
+            with self._cond:
+                thread = threading.current_thread()
+                began = self._sleeping.get(thread)
+                if began is None or began[0] != self._version:
+                    began = self._sleeping[thread] = (self._version, self._real())
+            self._within(began[1] + self.hang_s, f"a wait under a clock that never advances outlived {self.hang_s}s")
             with self._cond:
                 self._cond.wait(self.poll_s)
 
@@ -149,8 +158,10 @@ class ManualClock:
 
     def _park(self, timeout: float, look: Callable[[float], Optional[_T]]) -> Optional[_T]:
         """Return what `look` finds, or None once the clock is `timeout` past now; `look(s)` blocks up to `s` real s."""
-        deadline, guard = self.now() + timeout, time.monotonic() + self.hang_s
+        deadline, guard = self.now() + timeout, self._real() + self.hang_s
         thread = threading.current_thread()
+        with self._cond:
+            self._sleeping.pop(thread, None)
         while True:
             found = look(0.0)
             with self._cond:
@@ -166,7 +177,7 @@ class ManualClock:
 
     def settle(self, parked: int = 1) -> None:
         """Return once `parked` live threads are parked in `wait` and each has seen the latest advance."""
-        deadline = time.monotonic() + self.hang_s
+        deadline = self._real() + self.hang_s
         with self._cond:
             while not self._settled(parked):
                 self._within(deadline, "a thread did not park after the clock advanced")
@@ -174,7 +185,7 @@ class ManualClock:
 
     def parked(self, thread: threading.Thread) -> bool:
         """Return once `thread` is parked in `wait` at the latest advance, or False once it has ended."""
-        deadline = time.monotonic() + self.hang_s
+        deadline = self._real() + self.hang_s
         with self._cond:
             while thread.is_alive() and self._parked.get(thread) != self._version:
                 self._within(deadline, "the thread did not park after the clock advanced")
@@ -191,7 +202,7 @@ class ManualClock:
 
         Fails if `predicate` has not held after `hang_s` real seconds; that bound is a failure only.
         """
-        deadline = time.monotonic() + self.hang_s
+        deadline = self._real() + self.hang_s
         while not predicate():
             self._within(deadline, f"not within {self.hang_s}s: {what}")
             self.advance(self.step_s if step is None else step)
@@ -203,7 +214,7 @@ class ManualClock:
         The thread is never advanced past while it works, so what it reads between two waits is read on one time.
         Fails if `thread` has not ended after `hang_s` real seconds.
         """
-        deadline = time.monotonic() + self.hang_s
+        deadline = self._real() + self.hang_s
         while self.parked(thread):
             self._within(deadline, f"the driven thread outlived {self.hang_s}s")
             self.advance(step)
