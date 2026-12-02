@@ -5,8 +5,9 @@ from pathlib import Path
 
 import numpy
 import pytest
-from senselab_core.kernel.content import input_identity
+from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, ReusePolicy, TypeHasher
+from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime import identity_policies
@@ -229,3 +230,23 @@ def test_the_packaged_table_is_the_one_loaded() -> None:
     path = Path(identity_policies.__file__).parent / "data" / "identity_policies.yaml"
     assert parse_policies(path.read_text("utf-8"), COMPARISONS, THRESHOLDS) == packaged_policies(THRESHOLDS)
     assert load_yaml(path, "identity policies")["format"] == "identity-policies@1.0"
+
+
+GOLDEN = {
+    ("bytes", "audio"): "content:eff82c2a3ebf26621523f15ec91009ca00187f73814fac441083d6facf120bae",
+    ("bytes", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
+    ("close", "audio"): "content:e563bc4a9a9e45445253e1020ebb710c502ae441a6fb1a4773e1f925654ac9d8",
+    ("close", "embedding"): "content:3e344883795dfa7b009850e33afba07652262eececd3d03ac40103dc48915dbb",
+}
+"""The content identity of a fixed value per packaged policy. Stored port identities are read without a form version,
+so a change here goes with a bump of the store identity (`portable.IDENTITY`)."""
+
+
+@pytest.mark.parametrize(("policy", "value"), sorted(GOLDEN))
+def test_canonical_form_and_packaged_hashers_are_pinned(policy: str, value: str) -> None:
+    """A fixed audio and embedding keep their identity under each packaged policy."""
+    held = {
+        "audio": Audio.from_array((numpy.arange(64, dtype=numpy.float32) - 32) / 64, 8000),
+        "embedding": Embedding(vector=numpy.array([0.125, -2.5, 3.0]), space="golden"),
+    }[value]
+    assert content_identity(held, identity_policy(policy)).identity == GOLDEN[(policy, value)]

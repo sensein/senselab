@@ -4,9 +4,10 @@ import dataclasses
 import hashlib
 import platform
 import random
+import threading
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy
 import pytest
@@ -449,3 +450,49 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
     fragment = node_fragment(placed, Admission(id="x", plan_hash=placed.hash), "g", upstream={"e": refs})
     jobs, _ = fragment_jobs(fragment, placed, values)
     assert [[r.key_digest for r in j.upstream["vector"].refs] for j in jobs] == [["0" * 64], ["1" * 64]]
+
+
+class _Counted(IdentityPolicy):
+    """A user policy that notes each hasher lookup by the thread that made it; the driver runs on the main thread."""
+
+    coordinator: ClassVar[list[str]] = []
+    elsewhere: ClassVar[list[str]] = []
+
+    def hasher(self, type_tag: str) -> TypeHasher:
+        """Return the hasher of `type_tag`, noting which thread asked."""
+        on_driver = threading.current_thread() is threading.main_thread()
+        (self.coordinator if on_driver else self.elsewhere).append(type_tag)
+        return super().hasher(type_tag)
+
+
+def _counted(name: str, step: float) -> _Counted:
+    grid = {"vector": Grid(step=step, relative=0.0)}
+    return _Counted(name=name, types={"embedding@1": TypeHasher(canonical="quantised", precision=grid)})
+
+
+@pytest.mark.contract
+def test_the_coordinator_hashes_ports_only_for_a_record_of_other_hashers(tmp_path: Path) -> None:
+    """The coordinator hashes ports only for a served entry recorded under other hashers.
+
+    An executed job's identities come from its pool job, and a served entry's from its record of the same hashers.
+    """
+    one, other = _counted("counted-one", 1.0), _counted("counted-other", 2.0)
+    for policy in (one, other):
+        register_identity_policy(policy)
+    try:
+        graph = _graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]")
+        placed, values = _plan(graph, [{"number": "0.25"}, {"number": "3"}], _config(one.name))
+        store = tmp_path / "first" / "pool" / "store"
+        _Counted.coordinator.clear()
+        _Counted.elsewhere.clear()
+        executed, _, _ = _run(placed, values, tmp_path / "first")
+        assert executed.done and _Counted.coordinator == [] and _Counted.elsewhere
+        served, _, events = _run(placed, values, tmp_path / "again", results=store)
+        assert _terminal(events, "e") == [("cache_hit", "exact")] * 2 and _Counted.coordinator == []
+        assert served.results["e"][0].port_identities == executed.results["e"][0].port_identities
+        moved = dataclasses.replace(placed, config=_config(other.name))
+        _, _, events = _run(moved, values, tmp_path / "other", results=store)
+        assert _terminal(events, "e") == [("cache_hit", "exact")] * 2 and _Counted.coordinator
+    finally:
+        for policy in (one, other):
+            unregister_identity_policy(policy.name)
