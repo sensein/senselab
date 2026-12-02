@@ -14,6 +14,7 @@ from senselab_core.runtime.execution.supervisor import (
     KEEPER,
     Keeper,
     Supervisor,
+    adopting,
     packaged_settings,
     subreaper_supported,
 )
@@ -186,3 +187,16 @@ def test_keeper_leads_its_own_session(lease_clock: Callable[..., ManualClock]) -
     keeper.stop(SETTLE_S)
     keeper.pid = pid
     keeper.stop(SETTLE_S)
+
+
+@linux_only
+@pytest.mark.contract
+def test_an_adopting_outer_supervisor_counts_under_a_non_adopting_inner_one(
+    lease_clock: Callable[..., ManualClock],
+) -> None:
+    """`adopting()` reads every entered supervisor: an outer subreaper adopts orphans though the innermost does not."""
+    clock = lease_clock(spends=False)
+    assert not adopting()
+    with Supervisor(clock=clock), Supervisor(subreaper=False, clock=clock) as inner:
+        assert not inner.adopting and adopting()
+    assert not adopting()

@@ -536,9 +536,9 @@ def _pop(supervisor: Supervisor) -> None:
 
 
 def adopting() -> bool:
-    """Whether the innermost supervisor entered in this process adopts orphans."""
+    """Whether any supervisor entered in this process adopts orphans."""
     with _STACK_LOCK:
-        return bool(_STACK) and _STACK[-1].adopting
+        return any(supervisor.adopting for supervisor in _STACK)
 
 
 def current() -> Supervisor:

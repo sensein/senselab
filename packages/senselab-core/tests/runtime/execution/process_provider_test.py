@@ -232,3 +232,34 @@ def test_a_load_killed_for_memory_is_oom(
     with pytest.raises(WorkerLoadFailed) as failed:
         provider.load(Loader(ISOLATED, dying, None, "cpu", PROFILE).spec, Device())
     assert isinstance(failed.value.__cause__, WorkerOOMKilled)
+
+
+DEAF = fake.FAKE.model_copy(update={"env": Env.isolated("fake"), "worker": "backends.deaf_to_stop_backend_fixture"})
+"""The fake task's backend whose worker ignores its stop line until it is signalled."""
+STOP_S = 1.0
+"""A stop window short enough for a test to wait out in real time."""
+
+
+def test_close_gives_a_worker_deaf_to_its_stop_line_its_stop_window(
+    provider: SenselabWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider close sends the stop line and waits the worker's `stop_s` before the group's stop gets what is left.
+
+    The worker ignores the line, so the group's term window is spent: at most half of `stop_s` is left, never all.
+    """
+    profile = ExecutionProfile.load("laptop", {"devices": ["cpu"], "worker": {"stop_s": STOP_S}})
+    env = EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
+    handle = provider.load(Loader(DEAF, env, None, "cpu", profile).spec, Device())
+    assert not isinstance(handle, Model)
+    seen: list[tuple[float, ...]] = []
+    real = ProcessGroup.stop
+
+    def recorded(self: Any, *args: float) -> None:
+        seen.append(args)
+        real(self, *args)
+
+    monkeypatch.setattr(ProcessGroup, "stop", recorded)
+    provider.close(handle)
+    [(term_s, kill_s), *_] = seen
+    assert term_s <= STOP_S / 2 and kill_s == profile.worker.kill_s
+    assert handle.group.members() == []

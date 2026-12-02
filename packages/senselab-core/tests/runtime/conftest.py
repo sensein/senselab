@@ -27,6 +27,7 @@ collect_ignore = (
         "request_reports_test.py",
         "worker_client_test.py",
         "worker_fds_test.py",
+        "worker_group_stop_test.py",
         "worker_lifecycle_contract_test.py",
         "worker_stop_test.py",
     ]

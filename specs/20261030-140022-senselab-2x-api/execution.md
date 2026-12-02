@@ -984,11 +984,17 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   process half.
 - **Tests.** The worker client's tests start a pydra group, so they run in `core-pydra`, and `core-only` skips them.
 - **Fix round 1.** The exit watcher looks only at the worker's pid and its start time (`hardware.read_start_time`);
-  a failed or slow read is looked at again, never taken for an exit, and it never touches the group, so it does not
-  race pydra's stop (R-334 closed for senselab). A provider close closes the client first: the stop line, the watcher
-  stopped, then the group stopped within the profile's `worker.{stop_s, kill_s}`, the one set of stop windows; then
-  the group's device memory is waited for `worker.settle_s`. A close takes at most `stop + kill + join` plus pydra's
+  a failed or slow read is looked at again, never taken for an exit, and it never touches the group. A provider
+  close closes the client first: the stop line, the watcher stopped, then the group stopped within the profile's
+  `worker.{stop_s, kill_s}`; then the group's device memory is waited for `worker.settle_s`. Those windows govern
+  senselab's own stops (a close, a host fault) and the provider close; the pool's `_stop_call` on a lost claim, an
+  expired call or a drain stops the group with pydra's own 10 s / 10 s and sends no stop line (R-338). A close takes at most `stop + kill + join` plus pydra's
   one-second leader reap (`ShutdownGraces.bound`). A worker lost during its load while the process's OOM baseline
   counts a kill is `WorkerOOMKilled` again. A worker group is refused under an entered, adopting `Supervisor`
   (`SupervisedGroup`), which would take it for an orphan. An interruption inside pydra's own stop leaves the leader
   unreaped (R-336, upstream); a lost claim is acted on up to one renewal interval late (R-337, upstream).
+- **Fix round 2.** On a lost claim, an expired call or a drain the client's own stop (its run discards the lost worker)
+  and pydra's `_stop_call` stop one group from two threads, and pydra's `ProcessGroup` is not thread-safe (R-334).
+  `providers.worker_group` therefore starts a `SerialGroup`, a `ProcessGroup` whose `stop` and `members` hold one
+  lock: a second stop waits for the first and returns, as a stop of a stopped group does. It goes when pydra's stop is
+  thread-safe. A provider close takes at most `stop + kill + join + 1 + settle` seconds (48 s at the defaults).

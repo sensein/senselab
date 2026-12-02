@@ -12,6 +12,7 @@ import functools
 import importlib
 import logging
 import subprocess
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -196,8 +197,30 @@ class SupervisedGroup(RuntimeError):
     """A worker's group was to start under an entered, adopting `Supervisor`, which would take it for an orphan."""
 
 
-def worker_group(python: str | Path, module: str, variables: Mapping[str, str] | None = None) -> ProcessGroup:
-    """Start `module`'s worker under `python` (`launch`) as a pydra process group, its stdio piped.
+class SerialGroup(ProcessGroup):  # type: ignore[misc]  # pydra is untyped
+    """A pydra `ProcessGroup` whose `stop` and `members` run one at a time.
+
+    A stop concurrent with or after another waits for it, then returns, as pydra's stop of a stopped group does.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - as `ProcessGroup`
+        """Make the group, with its lock."""
+        super().__init__(*args, **kwargs)
+        self._serial = threading.RLock()
+
+    def stop(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - as `ProcessGroup.stop`
+        """Stop the group as `ProcessGroup.stop` does, after any stop already running."""
+        with self._serial:
+            super().stop(*args, **kwargs)
+
+    def members(self) -> list[int]:
+        """The group's live members, as `ProcessGroup.members`, read while no stop runs."""
+        with self._serial:
+            return list(super().members())
+
+
+def worker_group(python: str | Path, module: str, variables: Mapping[str, str] | None = None) -> SerialGroup:
+    """Start `module`'s worker under `python` (`launch`) as a `SerialGroup`, its stdio piped.
 
     Raises:
         SupervisedGroup: an entered supervisor adopts orphans here.
@@ -206,7 +229,7 @@ def worker_group(python: str | Path, module: str, variables: Mapping[str, str] |
         raise SupervisedGroup("a worker's process group cannot start under an entered, adopting Supervisor; leave it")
     started = launch(python, variables)
     pipe = subprocess.PIPE
-    return ProcessGroup.start(
+    group: SerialGroup = SerialGroup.start(
         started.module(LAUNCHER, module),
         env=started.variables,
         cwd=started.cwd,
@@ -214,6 +237,7 @@ def worker_group(python: str | Path, module: str, variables: Mapping[str, str] |
         stdout=pipe,
         stderr=pipe,
     )
+    return group
 
 
 def _client(group: ProcessGroup, init: dict[str, Any], **options: Any) -> WorkerClient:  # noqa: ANN401 - as the client
