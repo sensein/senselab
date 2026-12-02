@@ -1,6 +1,7 @@
 """The storage check: pydra's probe once per root, its refusal, and the measured delay in every lease a run takes."""
 
 import ast
+import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -13,9 +14,9 @@ from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.events import runs_root
 from senselab_core.runtime.execution.run import RESULTS_DIR
-from senselab_core.runtime.execution.warm import PoolSession, check_storage, lease_settings
+from senselab_core.runtime.execution.warm import PoolSession, check_storage, lease_settings, recorded_delay
 from senselab_core.runtime.execution_settings import LeaseBoundError
-from senselab_core.runtime.planner import plan
+from senselab_core.runtime.planner import InvalidGraph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
 from senselab_core.runtime.storage import StorageUnsupported
@@ -122,19 +123,58 @@ def test_a_reopened_pool_is_refused_when_the_measurement_exceeds_its_recorded_de
         PoolSession(floored, tmp_path / "session", again)
 
 
-def test_the_plan_refuses_storage_pydras_refusal_refuses(tmp_path: Path, probed: Probed) -> None:
+GRAPH = Graph(
+    inputs={"text": "list[json]"},
+    nodes=(TaskNode(id="a", task="no.such_task", task_version="1"),),  # refused after the storage check
+    edges=(Edge(source="input.text", target="a.text", kind="map"),),
+    outputs={"value": "a.value"},
+)
+ROWS = RecordSet([Record(id="r0", inputs={"text": ValueInput(value="x")})])
+
+
+def test_plan_refuses_a_root_pydra_refuses(probed: Probed) -> None:
     """`plan` probes the result store's root and the run directory root before it resolves anything."""
     calls = probed(lambda _: _probed(0.0, fsync_dir=False))
-    graph = Graph(
-        inputs={"text": "list[json]"},
-        nodes=(TaskNode(id="a", task="no.such_task", task_version="1"),),  # refused before the graph is read
-        edges=(Edge(source="input.text", target="a.text", kind="map"),),
-        outputs={"value": "a.value"},
-    )
-    rows = RecordSet([Record(id="r0", inputs={"text": ValueInput(value="x")})])
     with pytest.raises(StorageUnsupported, match="fsync_dir"):
-        plan(graph, rows, config=RunConfig(), execution=PROFILE)
+        plan(GRAPH, ROWS, config=RunConfig(), execution=PROFILE)
     assert calls == [cache_root() / RESULTS_DIR, runs_root()]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes through any mode")
+def test_plan_leaves_an_unwritable_cache_root_unjudged(
+    tmp_path: Path, probed: Probed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read-only cache root (a shared store read by many) is not probed, made or refused: the plan goes on."""
+    calls = probed(lambda _: _probed(0.0))
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o555)
+    monkeypatch.setenv("SENSELAB_CACHE", str(shared / "cache"))
+    try:
+        with pytest.raises(InvalidGraph):
+            plan(GRAPH, ROWS, config=RunConfig(), execution=PROFILE)
+    finally:
+        shared.chmod(0o755)
+    assert calls == [] and list(shared.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", ["directory", "symlink"])
+def test_a_pool_header_that_cannot_be_read_is_refused_typed(tmp_path: Path, kind: str) -> None:
+    """A `pool.json` that is a directory or a symlink is `StorageUnsupported` naming the header."""
+    pool = tmp_path / "pool"
+    pool.mkdir()
+    if kind == "directory":
+        (pool / "pool.json").mkdir()
+    else:
+        (tmp_path / "elsewhere.json").write_text('{"lease": {"attribute_delay": 9}}')
+        (pool / "pool.json").symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(StorageUnsupported, match="pool.json"):
+        recorded_delay(pool, 0.5)
+
+
+def test_a_pool_without_a_header_takes_the_delay_given(tmp_path: Path) -> None:
+    """No header yet: the pool is new, and opens under the delay given."""
+    assert recorded_delay(tmp_path / "pool", 0.5) == 0.5
 
 
 def test_one_probe_per_root_per_process(tmp_path: Path, probed: Probed) -> None:

@@ -389,21 +389,11 @@ def _changed(old: Any, new: Any, path: tuple[str, ...] = ()) -> list[tuple[list[
 
 
 _SECTIONS: Mapping[str, type[Frozen]] = {
-    "envs": Envs,
-    "retry": RetryPolicy,
-    "substrate": SubstrateSpec,
-    "pool": PoolSettings,
-    "calibration": CalibrationSettings,
-    "lease": JobLease,
-    "faults": FaultBudgets,
-    "timeouts": Timeouts,
-    "services": ServiceSettings,
-    "supervisor": SupervisorSettings,
-    "sizing": SizingSettings,
-    "store": StoreSettings,
-    "vllm": VllmSettings,
-    "worker": WorkerSettings,
+    name: field.annotation
+    for name, field in ExecutionProfile.model_fields.items()
+    if isinstance(field.annotation, type) and issubclass(field.annotation, Frozen)
 }
+"""Every section of the profile typed as a settings model, whose keys `_check_keys` checks."""
 
 
 def _check_keys(mapping: Mapping[str, Any], fields: Mapping[str, object], path: str = "") -> None:

@@ -33,12 +33,15 @@ POLL=0.005
 set +e
 "$PY" "$BOUND" open --profile "$PROFILE" --root "$SHARED" --out "$OUT/open-shared.json" 2>&1 | tee "$OUT/open-shared.log"
 "$PY" "$BOUND" open --profile "$PROFILE" --root "$LOCAL" --out "$OUT/open-local.json" 2>&1 | tee "$OUT/open-local.log"
-srun --nodes=1 --ntasks=1 --relative=1 "$PY" "$BOUND" see --root "$SHARED" --out "$OUT/see-shared.json"
-srun --nodes=1 --ntasks=1 --relative=1 "$PY" "$BOUND" see --root "$LOCAL" --out "$OUT/see-local.json"
+# Each step spans both nodes, so SLURM_NODEID is the allocation's; `see` and `watch` refuse any node but 1.
+srun --nodes=2 --ntasks=2 --ntasks-per-node=1 bash -c '
+  [ "$SLURM_PROCID" = 1 ] || exit 0
+  "$0" "$1" see --node 1 --root "$2" --out "$4/see-shared.json"
+  "$0" "$1" see --node 1 --root "$3" --out "$4/see-local.json"' "$PY" "$BOUND" "$SHARED" "$LOCAL" "$OUT"
 srun --nodes=2 --ntasks=2 --ntasks-per-node=1 --kill-on-bad-exit=0 bash -c '
   case "$SLURM_PROCID" in
     0) exec "$0" "$1" make --dir "$2" --limit "$3" --poll "$4" --out "$5/make.json" ;;
-    1) exec "$0" "$1" watch --dir "$2" --limit "$3" --poll "$4" --out "$5/watch.json" ;;
+    1) exec "$0" "$1" watch --node 1 --dir "$2" --limit "$3" --poll "$4" --out "$5/watch.json" ;;
   esac' "$PY" "$BOUND" "$CROSS" "$LIMIT" "$POLL" "$OUT" 2>&1 | tee "$OUT/cross.log"
 rm -rf "$LOCAL"
 orcd_driver storage --out "$WORK/verdict.json" --dir "$OUT"

@@ -481,8 +481,10 @@ set in both packaged profiles, each with its derivation in config-derivations.md
 - **The plan checks the roots it knows.** Where pydra is installed, `plan` runs the same check on the result store's
   default root and the run directory root (R-284), so bad storage or a lease section pydra refuses is found before a
   job waits in the queue; the per-process cache means the run does not probe them again. Without pydra no run can
-  start, and the plan does not probe.
+  start, and the plan does not probe. A root this process cannot write is not judged at plan time, so a plan over a
+  read-only shared cache still reads it; a run fails where it writes. The plan judges the default store root, even when
+  the run's session uses another store; the session judges its own.
 - **Not covered.** senselab's own leases (`runtime/locks.Lease`: env builds, revision, measures, manifests) no longer
   have a load-time beat bound. They move onto pydra's `DirectoryLease` in a separate task after an upstream change
   (owner, 2026-12-02). The probe measures from one host (R-336), and the store root is not checked for node-locality
-  (R-337).
+  (R-337). The store records no lease, so two sessions over one store may lease its jobs at different delays.

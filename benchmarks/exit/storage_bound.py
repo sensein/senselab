@@ -72,8 +72,15 @@ def cmd_open(args: argparse.Namespace) -> int:
     return 0
 
 
+def _on_node(node: str) -> None:
+    """Exit unless this task runs on allocation node `node` (`SLURM_NODEID` of a step spanning the allocation)."""
+    if os.environ.get("SLURM_NODEID") != node:
+        raise SystemExit(f"this command must run on node {node}, not {os.environ.get('SLURM_NODEID')}")
+
+
 def cmd_see(args: argparse.Namespace) -> int:
     """Record whether the session's pool header is visible from this node."""
+    _on_node(args.node)
     header = args.root.absolute() / "session" / "pool" / "pool.json"
     _write(args.out, {"root": str(args.root), "pool_json": header.is_file()})
     return 0
@@ -81,6 +88,7 @@ def cmd_see(args: argparse.Namespace) -> int:
 
 def cmd_watch(args: argparse.Namespace) -> int:
     """Watch DIR/watched for a change made on another node, up to `--limit` seconds after it is marked ready."""
+    _on_node(args.node)
     watched = args.dir / "watched"
     watched.mkdir(parents=True)
     before = os.stat(watched).st_mtime_ns
@@ -128,6 +136,8 @@ def main() -> int:
             sub.add_argument("--poll", type=float, required=True)
         if name in ("profile", "open"):
             sub.add_argument("--profile", type=Path, required=True)
+        if name in ("see", "watch"):
+            sub.add_argument("--node", required=True, help="the allocation node (SLURM_NODEID) it must run on")
     args = parser.parse_args()
     return int(args.function(args))
 

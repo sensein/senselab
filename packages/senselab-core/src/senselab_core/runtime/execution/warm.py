@@ -289,8 +289,8 @@ def check_storage(profile: ExecutionProfile, *roots: Path) -> float:
     """Return the attribute delay a run's leases take on `roots`, refusing a root pydra's pool could not hold.
 
     Each root is made if missing and probed by pydra's `probe` once in this process, which waits at most the lease's
-    `stale_after_s` to see a change; the delay is `lease_settings`' at the greatest measured one. This module needs
-    pydra, so the check is reached only by a run, which needs the extra.
+    `stale_after_s` to see a change; the delay is `lease_settings`' at the greatest measured one. A refusal is cached
+    with the probe. This module needs pydra: the check is reached by a run and, where pydra is installed, by `plan`.
 
     Raises:
         StorageUnsupported: pydra's `refusal` refuses a root; the message is pydra's.
@@ -312,23 +312,36 @@ def check_storage(profile: ExecutionProfile, *roots: Path) -> float:
     return delay
 
 
-def recorded_delay(pool: Path, measured: float) -> float:
-    """Return the attribute delay to open the pool at `pool` under: the one its header records, else `measured`.
+def recorded_delay(pool: Path, delay: float) -> float:
+    """Return the attribute delay to open the pool at `pool` under: the one its header records, else `delay`.
 
-    A header pydra cannot read is left to pydra's open, which refuses it.
+    `delay` is `check_storage`'s, the larger of the profile's floor and the measured one. A header whose contents
+    pydra cannot read is left to pydra's open, which refuses it.
 
     Raises:
-        StorageUnsupported: `measured` exceeds the recorded delay; names both.
+        StorageUnsupported: `delay` exceeds the recorded delay, naming both; or the header is a symlink or cannot be
+            read.
     """
+    header = pool / POOL_HEADER
+    if header.is_symlink():
+        raise StorageUnsupported(errno.ELOOP, "the pool header is a symlink; open a new pool root", str(header))
     try:
-        recorded = float(json.loads((pool / POOL_HEADER).read_bytes())["lease"]["attribute_delay"])
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
-        return measured
-    if measured > recorded:
+        data = header.read_bytes()
+    except FileNotFoundError:
+        return delay
+    except OSError as err:
+        raise StorageUnsupported(
+            err.errno, f"the pool header cannot be read ({err.strerror}); open a new pool root", str(header)
+        ) from err
+    try:
+        recorded = float(json.loads(data)["lease"]["attribute_delay"])
+    except (ValueError, KeyError, TypeError):
+        return delay
+    if delay > recorded:
         raise StorageUnsupported(
             errno.ENOTSUP,
-            f"the storage's attribute delay measured {measured:g} s exceeds the {recorded:g} s the pool was opened "
-            "under; open a new pool root",
+            f"this process leases at an attribute delay of {delay:g} s (the larger of the profile's floor and the "
+            f"measured delay), above the {recorded:g} s the pool was opened under; open a new pool root",
             str(pool),
         )
     return recorded

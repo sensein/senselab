@@ -17,6 +17,7 @@ import yaml
 from lease_clock_fixture import ManualClock
 from planted_objects_fixture import store_context, store_key
 from pydantic import ValidationError
+from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime import envs, hardware
 from senselab_core.runtime.envs import EnvHandle
@@ -90,9 +91,16 @@ def test_a_removed_key_is_refused_naming_it_and_the_known_keys(section: str, key
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("section", ["store", "sizing", "vllm", "worker"])
+@pytest.mark.parametrize(
+    "section",
+    sorted(
+        name
+        for name, field in ExecutionProfile.model_fields.items()
+        if isinstance(field.annotation, type) and issubclass(field.annotation, Frozen)
+    ),
+)
 def test_an_unknown_key_of_every_section_is_refused_by_name(section: str) -> None:
-    """Each mapping section's keys are checked as the loader's own, not left to the model's validation."""
+    """Every section typed as a settings model has its keys checked by the loader, not left to model validation."""
     with pytest.raises(UnknownProfileKey, match=rf"{section}\.retired_key"):
         ExecutionProfile.load("laptop", {section: {"retired_key": 1}})
 

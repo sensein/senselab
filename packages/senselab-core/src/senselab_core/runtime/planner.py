@@ -776,6 +776,9 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
 def check_storage_roots(profile: ExecutionProfile) -> None:
     """Refuse the result store's default root and the run directory root as a run's storage check would.
 
+    A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
+    cache still reads it; a run fails where it writes.
+
     Raises:
         StorageUnsupported, LeaseBoundError: as `warm.check_storage`.
     """
@@ -783,7 +786,14 @@ def check_storage_roots(profile: ExecutionProfile) -> None:
     from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415 - as above
     from senselab_core.runtime.execution.warm import check_storage  # noqa: PLC0415 - needs pydra
 
-    check_storage(profile, cache_root() / RESULTS_DIR, runs_root())
+    check_storage(profile, *(root for root in (cache_root() / RESULTS_DIR, runs_root()) if _writable(root)))
+
+
+def _writable(root: Path) -> bool:
+    ancestor = root
+    while not ancestor.exists():
+        ancestor = ancestor.parent
+    return os.access(ancestor, os.W_OK | os.X_OK)
 
 
 def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the explicit values
