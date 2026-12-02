@@ -19,16 +19,19 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from pydra.engine.absent import absence_suffix
 from pydra.engine.lease import LeaseSettings
 from pydra.engine.portable.identity import ABSENT_KEY, absent_form, absent_triples
+from pydra.engine.portable.layout import HEADER_NAME, LayoutHeader, StoreLayoutMismatch, StoreLayoutUnknown
 from pydra.engine.portable.reuse import Candidate, Verdict
 from pydra.engine.portable.store import PortableStore
 from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel import prov as kprov
+from senselab_core.kernel.content import Keyed
 from senselab_core.kernel.identity import (
     NO_EQUIVALENCE,
     Attestation,
     Equivalence,
     ExecutionContext,
+    IdentityPolicy,
     InputIdentity,
     LogicalKey,
     ReusePolicy,
@@ -49,6 +52,7 @@ from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.job import Job, job_context
+from senselab_core.runtime.execution.outputs import ports_of
 from senselab_core.runtime.execution.records import (
     POLICY_ATTRIBUTE,
     execution_records,
@@ -74,7 +78,8 @@ JOB = "senselab"
 ABSENT_SECTION = "absent"
 """The key of `JOB`'s section listing the absence classes a job's outputs hold (`absence.classes_in`)."""
 PORTS = "ports"
-"""The key of `JOB`'s section mapping each output port to its content identity under the run's identity policy."""
+"""The key of `JOB`'s section, and the pool job's output, holding each output port's identity and hasher digest
+under the run's identity policy (`outputs.ports_form`)."""
 IDENTITY_POLICY = "identity_policy"
 """The key of `JOB`'s section naming the run's identity policy (`policy_record`)."""
 RECORDED_ONLY = frozenset({"pool", JOB})
@@ -82,7 +87,7 @@ RECORDED_ONLY = frozenset({"pool", JOB})
 EVIDENCE = "equivalence-evidence"
 """The store sidecar holding one verify-sampling comparison per file, named by its digest."""
 OUTPUTS = "outputs"
-"""The one output of a pool job: the stored outputs mapping (`as_stored`)."""
+"""The output of a pool job holding the stored outputs mapping (`as_stored`)."""
 
 
 @dataclass(frozen=True)
@@ -156,7 +161,7 @@ _VERIFIED: dict[str, str] = {}
 _RAN_LOCK = threading.Lock()
 
 
-def ran(checksum: str, started: datetime, output: str, ports: Mapping[str, str], absent: Sequence[str] = ()) -> None:
+def ran(checksum: str, started: datetime, output: str, ports: Mapping[str, object], absent: Sequence[str] = ()) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities and absences."""
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -200,7 +205,11 @@ def entry_key(key: LogicalKey, absent: Sequence[tuple[str, int, str]]) -> dict[s
 
 
 IDENTITY = "senselab-identity@3"
-"""The store identity senselab writes and reads; a store of any other is refused."""
+"""The store identity senselab writes and reads; a store of any other is refused (`StoreIdentityMismatch`)."""
+
+
+class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra is untyped
+    """A results root written under another store identity than `IDENTITY`."""
 
 
 @dataclass(frozen=True)
@@ -337,6 +346,21 @@ def serving(  # noqa: PLR0913 - the store and key, then the job's context, run, 
 def admits(store: PortableStore, key: str, here: ExecutionContext, run: RunConfig, backend: str) -> bool:
     """Whether `store` would serve the job of key digest `key` in `here` under `run` (`serving`)."""
     return serving(store, key, here, run, backend) is not None
+
+
+def recorded_ports(context: Mapping[str, Any], policy: IdentityPolicy) -> dict[str, Keyed] | None:
+    """Return the port identities an entry's recorded `context` holds, when taken under `policy`'s hashers; else None.
+
+    A record of a policy whose quantised hashers differ (`policy_record`'s `slice`) is not read: its identities are
+    recomputed by the caller.
+    """
+    section = context.get(JOB)
+    if not isinstance(section, Mapping) or PORTS not in section:
+        return None
+    record = section.get(IDENTITY_POLICY)
+    if not isinstance(record, Mapping) or record.get("slice") != policy_record(policy)["slice"]:
+        return None
+    return ports_of(section[PORTS])
 
 
 def entry_outputs(store: PortableStore, entry: Any) -> dict[str, object]:  # noqa: ANN401 - a pydra EntryRef
@@ -545,22 +569,40 @@ def open_store(root: Path, work: Path, lease: LeaseSettings | None = None) -> Po
     (`warm.lease_settings` of the run's profile); None keeps pydra's defaults, which a reader that takes no lease uses.
 
     Raises:
-        StoreLayoutMismatch: the root's header names another identity than `IDENTITY`, or differs in any other key.
+        StoreIdentityMismatch: the root's header names another identity than `IDENTITY`.
+        StoreLayoutMismatch: the header differs in any other key.
     """
     work = Path(work).absolute()
 
     def work_dir(checksum: str, fingerprint: str, attempt: str) -> Path:
         return work / checksum / fingerprint / attempt
 
-    return PortableStore(
-        Path(root),
-        trust="shared",
-        identity=SenselabIdentity(),
-        reuse=SenselabReuse(),
-        on_commit=record_execution,
-        work_dir=work_dir,
-        lease_settings=lease,
-    )
+    try:
+        return PortableStore(
+            Path(root),
+            trust="shared",
+            identity=SenselabIdentity(),
+            reuse=SenselabReuse(),
+            on_commit=record_execution,
+            work_dir=work_dir,
+            lease_settings=lease,
+        )
+    except StoreLayoutMismatch as err:
+        if err.key != "identity":
+            raise
+        found = _header_identity(Path(root))
+        raise StoreIdentityMismatch(
+            "identity",
+            f"the results root {root} is a {found} store, not {IDENTITY}: use a new results root, or remove that one",
+        ) from err
+
+
+def _header_identity(root: Path) -> object:
+    """Return the identity name the store header at `root` records, or None when it cannot be read."""
+    try:
+        return LayoutHeader.from_json((root / HEADER_NAME).read_bytes()).identity.get("name")
+    except (OSError, StoreLayoutUnknown):
+        return None
 
 
 def read_entry(store: PortableStore, checksum: str, identity: str) -> tuple[dict[str, object], ExecutionContext] | None:

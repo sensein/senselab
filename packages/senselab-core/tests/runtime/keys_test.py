@@ -3,10 +3,13 @@
 from dataclasses import replace
 from typing import Any
 
+import numpy
 import pytest
+from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, TaskParams, TaskSpec
-from senselab_core.kernel.identity import EXACT, ExecutionContext, Grid, IdentityPolicy, TypeHasher
+from senselab_core.kernel.identity import EXACT, EXACT_SLICE, ExecutionContext, Grid, IdentityPolicy, TypeHasher
 from senselab_core.kernel.plan import slice_identity
+from senselab_core.kernel.results import Embedding
 from senselab_core.runtime.keys import (
     Call,
     MissingProfileSlice,
@@ -126,12 +129,15 @@ READS = TaskSpec(
 )
 COARSE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1.0, relative=0.0)})
 FINE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1e-3, relative=0.0)})
+EMB = Embedding(vector=numpy.array([0.25]), space="s")
 
 
 def _sliced(policy: IdentityPolicy, ports: tuple[str, ...]) -> str:
-    """Return the key digest of a call of `READS` whose `ports` are read from upstream jobs, under `policy`."""
+    """Return the key digest of a call of `READS` whose `ports` read an embedding from upstream, under `policy`."""
     inputs = dict.fromkeys(READS.inputs, "content:" + "a" * 64)
-    call = Call(task=READS, params=TaskParams(), inputs=inputs, identity_slice=identity_slice(READS, ports, policy))
+    hasher = content_identity(EMB, policy).hasher
+    sliced = identity_slice({p: (hasher,) for p in ports})
+    call = Call(task=READS, params=TaskParams(), inputs=inputs, identity_slice=sliced)
     spec = _placement().backend.model_copy(update={"output_affecting": ()})
     return build_key(call, replace(_placement(), backend=spec), CONTEXT).digest()
 
@@ -147,7 +153,7 @@ def test_policy_name_is_not_in_the_key() -> None:
 
 @pytest.mark.logic
 def test_policy_change_for_unread_type_does_not_rekey() -> None:
-    """A hasher of a type no upstream-fed port reads leaves the key; one of a read type or list member changes it."""
+    """A hasher of a type no input was hashed as leaves the key; one of the type read changes it."""
     exact = IdentityPolicy(name="exact", types={})
     audio = IdentityPolicy(name="audio", types={"audio@3": COARSE})
     embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
@@ -157,12 +163,12 @@ def test_policy_change_for_unread_type_does_not_rekey() -> None:
         assert _sliced(exact, ports) == _sliced(audio, ports)
         assert len({_sliced(exact, ports), _sliced(embedding, ports), _sliced(finer, ports)}) == 3
     assert _sliced(exact, ()) == _sliced(embedding, ()) == _sliced(audio, ())
-    assert _sliced(exact, ("audio",)) != _sliced(audio, ("audio",))
+    assert identity_slice({"vector": (EXACT_SLICE,), "vectors": (EXACT_SLICE, EXACT_SLICE)}) == EXACT_SLICE
 
 
 @pytest.mark.logic
 def test_the_slice_is_per_port() -> None:
-    """Two ports of one kernel type each reach the slice: which ports are upstream-fed changes the key."""
+    """Two ports hashed alike each reach the slice: which ports carry the hasher changes the key."""
     embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
     one, other, both = (_sliced(embedding, p) for p in (("vector",), ("vectors",), ("vector", "vectors")))
     assert len({one, other, both}) == 3

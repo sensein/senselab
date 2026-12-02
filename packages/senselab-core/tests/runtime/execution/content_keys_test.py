@@ -16,26 +16,31 @@ from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, TypeHasher
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.identity import EXACT, EXACT_SLICE, Grid, IdentityPolicy, LogicalKey, TypeHasher
+from senselab_core.kernel.results import Embedding, Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime.audio_io import open_audio
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution import runner
+from senselab_core.runtime.execution import fragments, runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
-from senselab_core.runtime.execution.fragments import node_call, plan_keys
+from senselab_core.runtime.execution.executor import Admission, JobRef, ResultRef
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, plan_keys, plan_nodes
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire, decoded, port_identities
+from senselab_core.runtime.execution.plan_reads import ItemCounts
 from senselab_core.runtime.execution.portable import JOB, read_outputs
-from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.records import add_plan_entity, policy_record
+from senselab_core.runtime.explain import item_lines
 from senselab_core.runtime.identity_policies import (
     identity_policy,
     register_identity_policy,
     unregister_identity_policy,
 )
+from senselab_core.runtime.keys import identity_slice
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -63,9 +68,12 @@ USE = _spec("use", {"vector": "Embedding"}, {"value": "json"})
 HEAR = _spec("hear", {"audio": "Audio"}, {"value": "json"})
 LIKE = _spec("like", {"audio": "Audio"}, {"audio": "Audio"}, like={"audio": "audio"})
 SPAN = _spec("span", {"audio": "Audio"}, {"spans": "Intervals"})
+TWIN = _spec("twin", {"both": "json"}, {"x": "json", "y": "json"})
+JOIN = _spec("join", {"left": "json", "right": "json"}, {"value": "json"})
+TAGGED = _spec("tagged", {"vector": "Embedding", "tag": "json"}, {"value": "json"})
 
 REGISTRY = Registry()
-for _task in (STEM, READ, EMBED, USE, HEAR):
+for _task in (STEM, READ, EMBED, USE, HEAR, TWIN, JOIN, TAGGED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
@@ -173,10 +181,10 @@ def test_every_result_records_port_identities(tmp_path: Path) -> None:
         for ref in status.results[node]:
             outputs = read_outputs(store, ref.key_digest, ref.output_identity)
             assert outputs is not None
-            expected = {p: content_identity(v, policy) for p, v in decoded(spec, outputs).items()}
+            expected = {p: content_identity(v, policy).identity for p, v in decoded(spec, outputs).items()}
             assert dict(ref.port_identities) == expected and set(expected) == set(spec.outputs)
             [(_, context, _)] = store.stored(ref.key_digest)
-            assert context[JOB]["ports"] == expected
+            assert {port: entry["identity"] for port, entry in context[JOB]["ports"].items()} == expected
 
 
 @pytest.mark.contract
@@ -253,7 +261,8 @@ def test_policy_recorded_in_provenance(tmp_path: Path) -> None:
     activities = ProvStore.read(run_dir_of(placed.hash)).activities()
     recorded = [prov.literal_value(a.node()["senselab:identityPolicy"]) for a in activities]
     assert len(activities) == 4 and sum("senselab:Reuse" in a.types() for a in activities) == 1
-    assert recorded == [{"name": FAKE_CLOSE.name, "digest": FAKE_CLOSE.digest()}] * 4
+    assert recorded == [policy_record(FAKE_CLOSE)] * 4
+    assert policy_record(FAKE_CLOSE)["name"] == FAKE_CLOSE.name
 
 
 def _wav(path: Path, frequency: float) -> str:
@@ -279,8 +288,6 @@ def test_source_only_job_has_one_key_under_every_policy(tmp_path: Path) -> None:
     quantised = dataclasses.replace(exact, config=_config("close"))
     keys = plan_keys(exact, values)
     assert {n for n, _ in keys} == {"h", "e"} and keys == plan_keys(quantised, values)
-    assert node_call(exact, "h", REGISTRY).identity_slice == node_call(quantised, "h", REGISTRY).identity_slice
-    assert node_call(exact, "u", REGISTRY).identity_slice != node_call(quantised, "u", REGISTRY).identity_slice
 
 
 ANCHOR_SEED = 4  # invariant: any seed; the anchors only have to differ from each other and the identity clock
@@ -312,3 +319,130 @@ def test_outputs_independent_of_input_anchor(spec: TaskSpec, task: Any, policy: 
         _, stored = as_stored(spec, as_wire(task(audio)), anchors_of([audio]))
         found.add(tuple(sorted(port_identities(decoded(spec, stored), identity_policy(policy)).items())))
     assert len(found) == 1
+
+
+def _used(placed: Plan, ref: Any) -> set[str]:  # noqa: ANN401 - a ResultRef
+    """Return the entities the execution of `ref`'s job used, from its run's provenance."""
+    provenance = ProvStore()
+    add_plan_entity(provenance, placed.hash)
+    provenance.write(run_dir_of(placed.hash))
+    for activity in ProvStore.read(run_dir_of(placed.hash)).activities():
+        node = activity.node()
+        key = LogicalKey.model_validate(prov.literal_value(node["senselab:logicalKey"]))
+        if "senselab:Reuse" not in activity.types() and key.digest() == ref.key_digest:
+            used = node["prov:used"]
+            return {u["@id"] for u in (used if isinstance(used, list) else [used])}  # type: ignore[index]
+    raise AssertionError(f"no execution of {ref.key_digest}")
+
+
+@pytest.mark.contract
+def test_two_ports_of_one_job_with_equal_values_each_read_their_own_port(tmp_path: Path) -> None:
+    """A job reading two ports of one upstream job that hold equal values reads each port, from that job's entry."""
+    edges = [("input.text", "t.both", "map"), ("t.x", "p.left", "plain"), ("t.y", "p.right", "plain")]
+    placed, values = _plan(_graph([("t", TWIN), ("p", JOIN)], edges, text="list[json]"), [{"text": "v"}])
+    status, store, _ = _run(placed, values, tmp_path)
+    assert status.done
+    [t], [p] = status.results["t"], status.results["p"]
+    assert t.port_identities["x"] == t.port_identities["y"]
+    assert read_outputs(store, p.key_digest, p.output_identity) == {"value": "v|v"}
+    assert _used(placed, p) == {t.output_identity}
+
+
+@pytest.mark.contract
+def test_two_elements_with_equal_output_identity_each_read_their_own_entry(tmp_path: Path) -> None:
+    """Two elements whose outputs share a close identity are read each from its own entry, and recorded so."""
+    edges = [("input.number", "e.number", "map"), ("e.vector", "g.vector", "plain"), ("input.tag", "g.tag", "map")]
+    graph = _graph([("e", EMBED), ("g", TAGGED)], edges, number="list[json]", tag="list[json]")
+    rows = [{"number": "0.25", "tag": "a"}, {"number": "0.5", "tag": "b"}]
+    placed, values = _plan(graph, rows, _config(FAKE_CLOSE.name))
+    status, store, _ = _run(placed, values, tmp_path)
+    e, g = status.results["e"], status.results["g"]
+    assert status.done and e[0].port_identities == e[1].port_identities
+    assert e[0].output_identity != e[1].output_identity
+    assert [read_outputs(store, r.key_digest, r.output_identity) for r in g] == [
+        {"value": "0.25:a"},
+        {"value": "0.5:b"},
+    ]
+    assert [_used(placed, r) & {x.output_identity for x in e} for r in g] == [
+        {e[0].output_identity},
+        {e[1].output_identity},
+    ]
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "order", [("bytes", FAKE_CLOSE.name), (FAKE_CLOSE.name, "bytes")], ids=["bytes-first", "close-first"]
+)
+def test_an_exact_input_entry_is_shared_across_policies(order: tuple[str, str], tmp_path: Path) -> None:
+    """An exact-input job's entry serves the other policy, with port identities and a downstream key of that policy."""
+    first, second = order
+    placed, values = _plan(_graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]"), [{"number": "0.25"}], _config(first))
+    _run(placed, values, tmp_path / "first")
+    again = dataclasses.replace(placed, config=_config(second))
+    shared, _, events = _run(again, values, tmp_path / "second", results=tmp_path / "first" / "pool" / "store")
+    fresh, _, _ = _run(again, values, tmp_path / "fresh")
+    expected = content_identity(Embedding(vector=[0.25], space="fixture"), identity_policy(second)).identity
+    assert _terminal(events, "e") == [("cache_hit", "exact")]
+    assert dict(shared.results["e"][0].port_identities) == {"vector": expected}
+    assert _keys(shared, "u") == _keys(fresh, "u")
+
+
+@pytest.mark.logic
+def test_source_through_upstream_port_has_exact_slice(tmp_path: Path) -> None:
+    """A file-backed value passed through a port is hashed exact under `close`, so it adds nothing to the slice."""
+    close = identity_policy("close")
+    source = open_audio(_wav(tmp_path / "s.wav", 0.1))
+    held = Audio.from_array(numpy.sin(numpy.arange(400) / 7).astype(numpy.float32), 8000)
+    hashers = {}
+    for name, value in (("source", source), ("held", held)):
+        _, stored = as_stored(LIKE, as_wire({"audio": value}), anchors_of([value]))
+        hashers[name] = port_identities(decoded(LIKE, stored), close)["audio"].hasher
+    assert hashers["source"] == EXACT_SLICE != hashers["held"]
+    assert (
+        identity_slice({"audio": (hashers["source"],)}) == EXACT_SLICE != identity_slice({"audio": (hashers["held"],)})
+    )
+
+
+@pytest.mark.logic
+def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A node reading an upstream node awaits its results; an error forming a graph-input node is not swallowed."""
+    placed, values = _plan(_graph(CHAIN, CHAIN_EDGES, text="list[json]"), [{"text": "x~1"}])
+    assert set(plan_nodes(placed, values)) == {"a"}
+
+    def malformed(*args: object, **kwargs: object) -> None:
+        raise ValueError("malformed")
+
+    monkeypatch.setattr(fragments, "node_fragment", malformed)
+    with pytest.raises(ValueError, match="malformed"):
+        plan_nodes(placed, values)
+
+
+@pytest.mark.logic
+def test_awaiting_nodes_are_never_shown_as_zero_hits() -> None:
+    """A class whose nodes all await upstream results says so, with no servable or computed count."""
+    [line] = item_lines({"cpu": ItemCounts(awaiting=("b",))})
+    assert "awaiting" in line and "servable" not in line and "computed" not in line
+    [counted] = item_lines({"cpu": ItemCounts(servable=1, awaiting=("b",))})
+    assert "1 servable" in counted and "awaiting" in counted
+
+
+@pytest.mark.logic
+def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
+    """Elements whose upstream outputs share one content identity each read, and use, their own entry."""
+    edges = [("input.number", "e.number", "map"), ("e.vector", "g.vector", "plain"), ("input.tag", "g.tag", "map")]
+    graph = _graph([("e", EMBED), ("g", TAGGED)], edges, number="list[json]", tag="list[json]")
+    placed, values = _plan(graph, [{"number": "0.25", "tag": "a"}, {"number": "0.5", "tag": "b"}])
+    same = content_identity(Embedding(vector=[0.25], space="fixture"), identity_policy("bytes"))
+    refs = [
+        ResultRef(
+            job=JobRef(plan_hash=placed.hash, node="e", element=(i,)),
+            key_digest=str(i) * 64,
+            output_identity="output:" + str(i) * 64,
+            port_identities={"vector": same.identity},
+            port_hashers={"vector": same.hasher},
+        )
+        for i in (0, 1)
+    ]
+    fragment = node_fragment(placed, Admission(id="x", plan_hash=placed.hash), "g", upstream={"e": refs})
+    jobs, _ = fragment_jobs(fragment, placed, values)
+    assert [[r.key_digest for r in j.upstream["vector"].refs] for j in jobs] == [["0" * 64], ["1" * 64]]

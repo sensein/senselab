@@ -4,7 +4,7 @@ import functools
 import math
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, ClassVar, Final, Literal, assert_never
@@ -280,7 +280,7 @@ class Attestation(Frozen):
 
 
 def policy_slice(applied: Mapping[str, "TypeHasher"]) -> str:
-    """Return the digest of the hashers actually applied, by name (a type, or a port and type): a key's policy part.
+    """Return the digest of the hashers actually applied, by kernel type, to one value or one whole policy.
 
     An exact hasher contributes nothing, so the slice is `EXACT_SLICE` whenever every hasher applied is exact, whatever
     the policy's name.
@@ -299,9 +299,9 @@ class LogicalKey(Frozen):
 
     `model` is a pinned model's identity; `params` and `backend_params` are canonicalised (NFC strings,
     JCS numbers) at construction and refused if they are not JSON; `inputs` maps input names to `content:` or
-    `gather:` identities and `profile_slices` slice names to `profile:` identities; `identity_slice` is the identity
-    policy's slice over the types the inputs were hashed as (`IdentityPolicy.slice`); `service` is the attestation of
-    the service a server backend's call is answered by, None for any other backend. The digest is computed at
+    `gather:` identities and `profile_slices` slice names to `profile:` identities; `identity_slice` is the slice over
+    the hashers its inputs were hashed under (`keys.identity_slice`); `service` is the attestation of the service a
+    server backend's call is answered by, None for any other backend. The digest is computed at
     construction, so a key that validates can be digested. No execution context, code or environment is part of the
     key.
     """
@@ -546,10 +546,3 @@ class IdentityPolicy(Formatted):
     def digest(self) -> str:
         """Return the digest of the whole policy, name included."""
         return identity_digest("identity-policy@1", self.model_dump())
-
-    def slice(self, ports: Mapping[str, Iterable[str]]) -> str:
-        """Return this policy's slice over the kernel types each port may carry, keyed `<port>:<type>` (`policy_slice`).
-
-        The policy's name is not in it.
-        """
-        return policy_slice({f"{p}:{t}": self.hasher(t) for p, types in ports.items() for t in types})

@@ -61,12 +61,11 @@ def test_a_job_with_absent_values_keys_its_entry_by_its_logical_key_and_their_tr
     "name", ["senselab-identity@4", "senselab-identity@2", "senselab-identity@1", "pydra-identity@2", "other"]
 )
 def test_a_store_of_any_other_identity_is_refused_and_left_as_it_was(tmp_path: Path, name: str) -> None:
-    """A store of a newer, older or foreign identity is a layout mismatch, its header untouched."""
-    mismatch = pytest.importorskip("pydra.engine.portable.layout").StoreLayoutMismatch
+    """A store of a newer, older or foreign identity is refused naming both identities and the fix; untouched."""
     portable.open_store(tmp_path / "store", tmp_path / "work")
     header = relabel_store(tmp_path / "store", name)
     written = header.read_bytes()
-    with pytest.raises(mismatch, match="identity"):
+    with pytest.raises(portable.StoreIdentityMismatch, match=f"{name}.*{portable.IDENTITY}.*new results root"):
         portable.open_store(tmp_path / "store", tmp_path / "work")
     assert header.read_bytes() == written
 

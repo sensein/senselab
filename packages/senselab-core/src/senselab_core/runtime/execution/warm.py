@@ -1,7 +1,8 @@
 """senselab on pydra's warm pool: its pool tasks, its profile as worker classes and budgets, and `PoolSession`.
 
 A pool job is one senselab job: `HostCall` or `WorkerCall` with the backend's model worker as its provided field and
-the `JobDoc` as its input, its checksum the job's key digest. Its one output is the job's stored outputs.
+the `JobDoc` as its input, its checksum the job's key digest. Its outputs are the job's stored outputs and their port
+identities under the run's identity policy.
 `PoolSession` owns a `WarmPool` and the `Submitter(worker=pool)` its jobs are made under; whoever made it closes it,
 so its workers and their models stay resident from one run to the next, and several runs may use it at once.
 """
@@ -38,8 +39,8 @@ from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.outputs import as_stored, as_wire, decoded, port_identities
-from senselab_core.runtime.execution.portable import OUTPUTS, JobDoc, open_store, ran
+from senselab_core.runtime.execution.outputs import as_stored, as_wire, decoded, port_identities, ports_form
+from senselab_core.runtime.execution.portable import OUTPUTS, PORTS, JobDoc, open_store, ran
 from senselab_core.runtime.execution.providers import HOST, WORKER, Loader, Model, SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.execution_settings import ResourceClass
@@ -75,8 +76,8 @@ class ItemFailed(RuntimeError):
         return (type(self), (self.failure,))
 
 
-def _call(worker: Model, job: JobDoc) -> dict[str, object]:
-    """Send `job`'s one item to its model worker and return its outputs as the store holds them.
+def _call(worker: Model, job: JobDoc) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
+    """Send `job`'s one item to its model worker; return its outputs as the store holds them and their port identities.
 
     Raises:
         ItemFailed: the backend failed the item.
@@ -92,9 +93,9 @@ def _call(worker: Model, job: JobDoc) -> dict[str, object]:
     if "error" in result:
         raise ItemFailed(FaultRecord.of(result["error"]))
     _, outputs = as_stored(call.task, as_wire(result["outputs"]), job.job.anchors)
-    ports = port_identities(decoded(call.task, outputs), job.run.identity_policy)
+    ports = ports_form(port_identities(decoded(call.task, outputs), job.run.identity_policy))
     ran(job.key.digest(), started, output_identity(outputs), ports, classes_in(outputs))
-    return outputs
+    return outputs, ports
 
 
 def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001 - the key is in the job
@@ -103,19 +104,21 @@ def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001
     return doc.key.digest()
 
 
-def _host_call(worker: Provided[object, HOST], job: object) -> object:
+def _host_call(worker: Provided[object, HOST], job: object) -> tuple[object, object]:
     assert isinstance(job, JobDoc)
     return _call(worker, job)
 
 
-def _worker_call(worker: Provided[object, WORKER], job: object) -> object:
+def _worker_call(worker: Provided[object, WORKER], job: object) -> tuple[object, object]:
     assert isinstance(job, JobDoc)
     return _call(worker, job)
 
 
-HostCall = python.define(_host_call, outputs={OUTPUTS: object}, name="HostCall", checksum=_key_digest)
+HostCall = python.define(_host_call, outputs={OUTPUTS: object, PORTS: object}, name="HostCall", checksum=_key_digest)
 """A senselab job of a host backend, its model loaded in the pool worker's process (`senselab-host@3`)."""
-WorkerCall = python.define(_worker_call, outputs={OUTPUTS: object}, name="WorkerCall", checksum=_key_digest)
+WorkerCall = python.define(
+    _worker_call, outputs={OUTPUTS: object, PORTS: object}, name="WorkerCall", checksum=_key_digest
+)
 """A senselab job of an isolated or server backend, over its worker process or server (`senselab-worker@3`)."""
 
 

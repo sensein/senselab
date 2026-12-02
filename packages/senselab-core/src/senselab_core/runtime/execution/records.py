@@ -5,7 +5,14 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 
 from senselab_core.kernel import prov as kprov
-from senselab_core.kernel.identity import ExecutionContext, IdentityPolicy, InputIdentity, LogicalKey, OutputIdentity
+from senselab_core.kernel.identity import (
+    ExecutionContext,
+    IdentityPolicy,
+    InputIdentity,
+    LogicalKey,
+    OutputIdentity,
+    policy_slice,
+)
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.equivalence import SAMPLING
 from senselab_core.runtime.execution.executor import JobRef
@@ -35,8 +42,11 @@ POLICY_ATTRIBUTE = "senselab:identityPolicy"
 
 
 def policy_record(policy: IdentityPolicy) -> dict[str, str]:
-    """Return how an activity records `policy`: its name and its digest."""
-    return {"name": policy.name, "digest": policy.digest()}
+    """Return how a record names `policy`: its name, its digest and `slice`, the digest of its quantised hashers alone.
+
+    Two policies of one `slice` give every value one identity.
+    """
+    return {"name": policy.name, "digest": policy.digest(), "slice": policy_slice(policy.types)}
 
 
 def verify_attributes(run: RunConfig) -> dict[str, object]:

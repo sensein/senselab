@@ -47,7 +47,6 @@ from senselab_core.kernel.formats import (
     later_minor,
 )
 from senselab_core.kernel.identity import Params
-from senselab_core.kernel.wire import WIRE_FORMATS
 
 GRAPH_DIGEST_TAG = "graph@2"
 """The identity tag of a graph's canonical JSON."""
@@ -498,13 +497,6 @@ def _accepts(source: str, target: str) -> bool:
         fields = getattr(found, "model_fields", {})
         return all(n in fields or hasattr(found, n) for n in members)
     return issubclass(found, wanted)
-
-
-def port_type_tags(port_type: str) -> frozenset[str]:
-    """Return the kernel types (`<name>@<major>`) a value wired into a port of `port_type` may be, a list's member's."""
-    element = _LIST.match(port_type)
-    named = element[1] if element else port_type
-    return frozenset(tag.split(".", 1)[0] for tag, cls in WIRE_FORMATS.items() if _accepts(cls.__name__, named))
 
 
 def _gates(node: Node) -> tuple[str, ...]:

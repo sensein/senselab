@@ -34,6 +34,7 @@ from pydra.engine.submitter import Submitter, WorkflowError
 from pydra.utils.resources import ComputeResources
 from pydra.workers.pool.pool import UnplaceableJob
 
+from senselab_core.kernel.content import Keyed
 from senselab_core.kernel.graph import Edge, fan_out_issues, mapped_nodes, order, split
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy, gather_identity
 from senselab_core.runtime.call import RunConfig, packaged
@@ -51,14 +52,16 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.fragments import fragment_jobs, job_checksum, node_fragment, plan_keys
 from senselab_core.runtime.execution.job import code_license, job_context, resolved, stale, used
-from senselab_core.runtime.execution.outputs import decoded, port_identities
+from senselab_core.runtime.execution.outputs import decoded, port_identities, ports_of
 from senselab_core.runtime.execution.portable import (
     OUTPUTS,
+    PORTS,
     JobDoc,
     entry_outputs,
     read_entry,
     read_outputs,
     record_reuse,
+    recorded_ports,
     serving,
     stored_context,
 )
@@ -231,29 +234,36 @@ class _NodeKey:
         self.placed = placed
         self.node = node
 
-    def identities(self, inputs: Mapping[str, object]) -> dict[str, InputIdentity]:
-        """Return the input identity of each port, as `node_fragment` names it, from the job's resolved inputs.
+    def resolved(self, inputs: Mapping[str, object]) -> tuple[dict[str, InputIdentity], dict[str, tuple[str, ...]]]:
+        """Return the input identity of each port, as `node_fragment` names it, and the hasher digests of upstream ones.
 
         A graph input is its record's identity; an upstream input the content identity its source's result records
         for the port (`ResultRef.port_identities`), a gathered one `gather_identity` over its sources in position order.
+
+        Raises:
+            ValueError: a source's result names no identity for the port.
         """
         rows = self.placed.manifest.rows
         found: dict[str, InputIdentity] = {}
+        hashers: dict[str, tuple[str, ...]] = {}
         for feed in _feeds(self.placed, self.node):
             value = inputs[feed.port]
             if feed.source == "input":
                 row = typing.cast(Mapping[str, int], value)[RECORD_FIELD] if feed.edge.kind == "map" else 0
                 found[feed.port] = rows[row].inputs[feed.source_port]
-            elif feed.edge.kind == "gather":
-                ports = [r.port_identities[feed.source_port] for r in _refs(value, feed.source)]
-                found[feed.port] = gather_identity(ports)
-            else:
-                found[feed.port] = _ref(value).port_identities[feed.source_port]
-        return found
+                continue
+            gathered = feed.edge.kind == "gather"
+            refs = _refs(value, feed.source) if gathered else [_ref(value)]
+            if any(feed.source_port not in r.port_identities for r in refs):
+                raise ValueError(f"a result of node {feed.source!r} names no identity for port {feed.source_port!r}")
+            held = [r.port_identities[feed.source_port] for r in refs]
+            found[feed.port] = gather_identity(held) if gathered else held[0]
+            hashers[feed.port] = tuple(r.port_hashers[feed.source_port] for r in refs)
+        return found, hashers
 
     def checksum(self, inputs: Mapping[str, object]) -> str:
         """Return the job's `job_checksum`."""
-        return job_checksum(self.placed, self.node, self.identities(inputs))
+        return job_checksum(self.placed, self.node, *self.resolved(inputs))
 
 
 def _node_checksum(key: _NodeKey) -> Callable[[object, Mapping[str, object]], str]:
@@ -609,19 +619,9 @@ class _Driver:
         (`PoolSession.here`); otherwise only under a `tolerant` policy with no verify sampling, the one rule no
         measured numerics decide, against the declared context.
         """
-        store, key = self.session.store, doc.key.digest()
         if twin:
-            first = self.first.get(key)
-            found = (
-                None
-                if first is None or first.output_identity is None
-                else read_entry(store, key, first.output_identity)
-            )
-            if found is None:
-                return None
-            outputs, stored = found
-            record_reuse(doc, stored, outputs, ReusePolicy.EXACT, current=stored)
-            return served_ref(doc, outputs, ReusePolicy.EXACT.value)
+            return self._twin(doc)
+        store, key = self.session.store, doc.key.digest()
         if self.session.here:
             here = doc.execute_context()
         elif ReusePolicy(doc.run.reuse) is ReusePolicy.TOLERANT and doc.run.verify == 0:
@@ -638,7 +638,21 @@ class _Driver:
             return None
         policy = ReusePolicy(candidate.admitted_by)
         record_reuse(doc, stored_context(candidate.context), outputs, policy, current=here)
-        return served_ref(doc, outputs, policy.value)
+        return served_ref(doc, outputs, policy.value, recorded_ports(candidate.context, doc.run.identity_policy))
+
+    def _twin(self, doc: JobDoc) -> ResultRef | None:
+        """Return the entry the run's first job of `doc`'s key committed, served exact with its port identities."""
+        store, key = self.session.store, doc.key.digest()
+        first = self.first.get(key)
+        if first is None or first.output_identity is None:
+            return None
+        found = read_entry(store, key, first.output_identity)
+        if found is None:
+            return None
+        outputs, stored = found
+        record_reuse(doc, stored, outputs, ReusePolicy.EXACT, current=stored)
+        ports = {p: Keyed(i, first.port_hashers[p]) for p, i in first.port_identities.items()}
+        return served_ref(doc, outputs, ReusePolicy.EXACT.value, ports)
 
     def _row(self, job: Job) -> Result:
         """Return the result of a `records` job: its row."""
@@ -843,21 +857,27 @@ def ref_of(sent: _Sent, outcome: object) -> ResultRef:
     outputs = dict(getattr(outcome.outputs, OUTPUTS))
     hit = outcome.committed is None or outcome.committed.served
     served = (doc.run.reuse.value if outcome.cross_context else ReusePolicy.EXACT.value) if hit else None
-    return served_ref(doc, outputs, served)
+    return served_ref(doc, outputs, served, None if hit else ports_of(getattr(outcome.outputs, PORTS)))
 
 
-def served_ref(doc: JobDoc, outputs: Mapping[str, object], served: str | None) -> ResultRef:
+def served_ref(
+    doc: JobDoc, outputs: Mapping[str, object], served: str | None, ports: Mapping[str, Keyed] | None = None
+) -> ResultRef:
     """Return the `ResultRef` of `doc`'s job given `outputs`, `served` by that reuse policy.
 
-    It holds their output identity, each port's content identity under the run's identity policy and their lengths.
+    It holds their output identity, each port's content identity and hasher digest under the run's identity policy,
+    and their lengths. `ports` are the port identities already taken under that policy (the pool job's own, a twin's
+    first job's, or an entry's record of the same hashers); without them they are computed from `outputs`.
     """
     read = decoded(doc.job.call.task, outputs)
+    held = ports if ports is not None else port_identities(read, doc.run.identity_policy)
     return ResultRef(
         job=doc.ref,
         key_digest=doc.key.digest(),
         output_identity=output_identity(dict(outputs)),
         served=served,
-        port_identities=port_identities(read, doc.run.identity_policy),
+        port_identities={p: k.identity for p, k in held.items()},
+        port_hashers={p: k.hasher for p, k in held.items()},
         lengths_ns={p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
     )
 
