@@ -80,9 +80,10 @@ written into code, data or specs (P-28).
   own task, so changing it never reruns the model. A former member's hard-coded constants become documented settings:
   `Params` defaults or `data/` values with derivations (P-17).
 - **One identity rule** (ADR-002 as amended in Task 4b-2): every input keys on its registered per-type digest under
-  the identity policy in force (`bytes`, `close` or user-registered, chosen in config or the API; a quantised input's digest
-  embeds its hasher; the policy's `environment` mode says whether the env lock is a keyed input; pydra computes the
-  checksum over the digests); matching is exact checksum equality; a type without a hasher uses exact canonical bytes.
+  the identity policy in force (`bytes`, `close` or user-registered, chosen in config or the API; a quantised input's
+  digest embeds its hasher; the policy's `environment` mode says whether the env lock is a keyed input; pydra computes
+  the checksum over the digests); matching is exact checksum equality; a type without a hasher uses exact canonical
+  bytes.
 - **Rationale lives in specs** (P-21, P-31): docstrings say what and how; no register, round or ruling id outside
   `specs/`.
 - **Thresholds and budgets are data with a derivation** (P-17): grids, windows, peak profiles, QC bounds, fitted
