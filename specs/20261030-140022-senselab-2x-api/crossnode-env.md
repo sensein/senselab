@@ -62,3 +62,17 @@ same failure was an unclassified infrastructure fault charged once per load unti
 A final kind at load does not exist in pydra at `b98cb8a0`: `_load_fault` treats every non-resource kind, `policy`
 included, as an infrastructure fault of the residency (R-317). Resource is also the honest class: the granted device is
 the resource the env cannot use.
+
+## Cross-node attribute delay on the group scratch (Task 4d-5)
+
+`benchmarks/exit/orcd/step-storage.sh`, two CPU nodes: node 0 makes an entry in a directory on the group's flash
+scratch (NFS 4.2), node 1 polls that directory's mtime.
+
+| SHA | Job | cross-node delay | pydra probe `mtime_delay` (one host) | leases' `attribute_delay` |
+|---|---|---|---|---|
+| `983275c3` | 31359775 | 30.96 s | 0.0 s | 60 s (the slurm floor) |
+| `9eaa5798` | 31364595 (19/19 checks) | 31.13 s | 0.0 s | 60 s (the slurm floor) |
+
+The mount's attribute cache, read from `/proc/self/mountstats` on a login node, is `acdirmin=30`, `acdirmax=60`.
+Both samples sit at `acdirmin`. The figure is a lower estimate whose worst case is `acdirmax`, which is why the
+floor is 60 s. The node-local root was refused with pydra's `NodeLocalStorage` in both jobs.
