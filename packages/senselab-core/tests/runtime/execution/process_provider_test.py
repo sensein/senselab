@@ -180,7 +180,7 @@ def test_one_timer_bounds_a_call(handle: Any) -> None:
     """The client the provider builds has no request timeout: the pool's `call_timeout` alone bounds a call."""
     worker = model_of(handle).worker
     assert isinstance(worker, WorkerClient) and worker.request_timeout is None
-    assert warm.settings(PROFILE).call_timeout == REQUEST_S
+    assert warm.settings(PROFILE, PROFILE.lease.attribute_delay_s).call_timeout == REQUEST_S
 
 
 @pytest.mark.parametrize(("kills", "raised"), [(1, WorkerOOMKilled), (0, WorkerLost), (None, WorkerLost)])

@@ -272,7 +272,6 @@ class ExecutionProfile(Formatted):
             UnknownProfileKey: a key of `override` that the format does not define, naming the closest one.
             layers.UnsetProfileVariable: a value names a variable that is unset or empty, with no fallback.
             WrittenFormsGiven: the profile or `override` holds a `written` block, which only the loader records.
-            LeaseBoundError: two of the lease's beat intervals plus its attribute delay are not below its stale bound.
             ValueError: the merged mapping is invalid.
         """
         extra = override if isinstance(override, Mapping) or override is None else load_yaml(override, "profile")
@@ -297,7 +296,6 @@ class ExecutionProfile(Formatted):
             json.dumps(p): (json.dumps(old), json.dumps(_at(read, p))) for p, old, _ in _changed(merged, expanded)
         }
         profile = cls.model_validate({**expanded, "written": written})
-        profile.lease.check_bound()
         return profile
 
     def identity_digest(self) -> str:
@@ -391,17 +389,11 @@ def _changed(old: Any, new: Any, path: tuple[str, ...] = ()) -> list[tuple[list[
 
 
 _SECTIONS: Mapping[str, type[Frozen]] = {
-    "envs": Envs,
-    "retry": RetryPolicy,
-    "substrate": SubstrateSpec,
-    "pool": PoolSettings,
-    "calibration": CalibrationSettings,
-    "lease": JobLease,
-    "faults": FaultBudgets,
-    "timeouts": Timeouts,
-    "services": ServiceSettings,
-    "supervisor": SupervisorSettings,
+    name: field.annotation
+    for name, field in ExecutionProfile.model_fields.items()
+    if isinstance(field.annotation, type) and issubclass(field.annotation, Frozen)
 }
+"""Every section of the profile typed as a settings model, whose keys `_check_keys` checks."""
 
 
 def _check_keys(mapping: Mapping[str, Any], fields: Mapping[str, object], path: str = "") -> None:

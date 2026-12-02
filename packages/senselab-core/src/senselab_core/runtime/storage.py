@@ -18,7 +18,6 @@
 - `StorageDir.dir_now` reads the current time from the filesystem itself, from a fresh probe directory, and writes
   no file.
 - `StorageUnsupported` is a root without a primitive the runtime needs, such as an atomic `mkdir`.
-- `probe_capabilities` measures the primitives the lease protocol needs on a root itself.
 - `write_atomically` replaces a caller's file so a reader sees the old or the new bytes, never a mix.
 - An `AddressedFormat` is a persisted artifact whose location names its content. `ADDRESSED_FORMATS`
   lists every one: the store entry, the fetch blob and the fetch dataset marker.
@@ -30,13 +29,10 @@ import logging
 import os
 import pwd
 import re
-import shutil
 import stat
 import threading
-import time
 import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Final, Literal, Protocol, Self, runtime_checkable
@@ -45,9 +41,7 @@ from pydantic import Field, StrictBool
 from senselab_worker.ownership import UUID_HEX, remove_owned
 
 from senselab_core.kernel._base import Frozen
-from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.config import load_yaml
-from senselab_core.runtime.execution_settings import StoreSettings
 from senselab_core.runtime.faults import is_transient
 
 logger = logging.getLogger("senselab")
@@ -985,123 +979,6 @@ def private_dir(path: Path) -> Path:
     return path
 
 
-@dataclass(frozen=True)
-class StorageCapabilities:
-    """What a root does, as measured: the primitives its leases and queues need, and its attribute delay.
-
-    Attributes:
-        atomic_mkdir: `mkdir` of a name that exists fails, so exactly one of two makers wins.
-        directory_rename: A directory is renamed whole and a rename onto a non-empty directory fails.
-        dir_mtime_server_clock: A directory's mtime moves to the present when an entry is made in it.
-        atomic_rename: A rename replaces a file whole.
-        exclusive_link: `link` of a name that exists fails, so exactly one of two linkers wins.
-        attribute_delay_s: Seconds from an entry being made to the directory's mtime showing it, as this client saw.
-    """
-
-    atomic_mkdir: bool
-    directory_rename: bool
-    dir_mtime_server_clock: bool
-    atomic_rename: bool
-    exclusive_link: bool
-    attribute_delay_s: float
-
-    def missing(self) -> list[str]:
-        """Return the primitives this root lacks, by field name."""
-        names = ("atomic_mkdir", "directory_rename", "dir_mtime_server_clock", "atomic_rename", "exclusive_link")
-        return [n for n in names if not getattr(self, n)]
-
-    def require(self, root: Path) -> None:
-        """Raise `StorageUnsupported` naming each primitive of `root` that is missing."""
-        lacking = self.missing()
-        if lacking:
-            raise StorageUnsupported(errno.ENOTSUP, f"no {', '.join(lacking)}", str(root))
-
-
-def _refused(call: Callable[[], object], *errnos: int) -> bool:
-    """Return whether `call` raised an `OSError` of one of `errnos`: the refusal an exclusive operation must give."""
-    try:
-        call()
-    except OSError as err:
-        return err.errno in errnos
-    return False
-
-
-def _mtime_after_entry(work: Path, settings: StoreSettings, clock: Clock) -> tuple[bool, float]:
-    """Return whether a new entry moves `work`'s mtime to the present, and the seconds until it showed.
-
-    The wait is bounded by `settings.probe_bound_s` and polled every `settings.probe_poll_s` on `clock`, and the mtime
-    is judged the present within `settings.clock_tolerance_s` of the host's clock.
-    """
-    old = time.time() - 86400
-    os.utime(work, (old, old))
-    before = work.stat().st_mtime_ns
-    (work / "entry").write_bytes(b"")
-    began = clock.now()
-    while True:
-        now = work.stat()
-        if now.st_mtime_ns != before:
-            return abs(now.st_mtime - clock.local_now()) < settings.clock_tolerance_s, clock.now() - began
-        if clock.now() - began >= settings.probe_bound_s:
-            return False, settings.probe_bound_s
-        clock.sleep(settings.probe_poll_s)
-
-
-def probe_capabilities(
-    root: Path,
-    *,
-    settings: StoreSettings | None = None,
-    clock: Clock = SystemClock(),  # noqa: B008 - stateless
-) -> StorageCapabilities:
-    """Measure `root` itself: `mkdir`, directory and file rename, `link` and the directory mtime, in a probe directory.
-
-    A root that does not exist yet is judged by its nearest existing ancestor. The probe directory is removed. The
-    mtime wait runs on `clock` under `settings` (the packaged profile's `store` section when None).
-
-    Raises:
-        StorageUnsupported: `mkdir` is refused as an operation the filesystem does not support.
-        OSError: the root cannot be written.
-    """
-    if settings is None:
-        from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415 - profiles import this module
-
-        settings = ExecutionProfile.packaged().store
-    base = Path(root)
-    while not base.exists():
-        base = base.parent
-    work = base / f".senselab-probe-{uuid.uuid4().hex}"
-    try:
-        try:
-            os.mkdir(work)
-        except OSError as err:
-            if err.errno not in _UNSUPPORTED_ERRNOS:
-                raise
-            raise StorageUnsupported(err.errno, f"no atomic mkdir: {err.strerror}", str(root)) from err
-        os.mkdir(work / "made")
-        atomic_mkdir = _refused(lambda: os.mkdir(work / "made"), errno.EEXIST)
-        os.mkdir(work / "from")
-        os.mkdir(work / "full")
-        (work / "full" / "x").write_bytes(b"")
-        os.rename(work / "from", work / "to")
-        directory_rename = (work / "to").is_dir() and not (work / "from").exists()
-        os.mkdir(work / "again")
-        directory_rename = directory_rename and _refused(
-            lambda: os.rename(work / "again", work / "full"), errno.ENOTEMPTY, errno.EEXIST
-        )
-        (work / "a").write_bytes(b"new")
-        (work / "b").write_bytes(b"old")
-        os.rename(work / "a", work / "b")
-        replaced = (work / "b").read_bytes() == b"new" and not (work / "a").exists()
-        try:
-            os.link(work / "b", work / "c")
-            exclusive_link = _refused(lambda: os.link(work / "b", work / "c"), errno.EEXIST)
-        except OSError:
-            exclusive_link = False
-        server_clock, delay = _mtime_after_entry(work, settings, clock)
-        return StorageCapabilities(atomic_mkdir, directory_rename, server_clock, replaced, exclusive_link, delay)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-
-
 if TYPE_CHECKING:
     ADDRESSED_FORMATS: tuple[AddressedFormat, ...]
 
@@ -1124,7 +1001,6 @@ __all__ = [
     "path_component",
     "private_dir",
     "publish",
-    "probe_capabilities",
     "NAME_MAX",
     "TEMPORARY_NAME",
     "STAGING_DIR_MODE",
@@ -1133,7 +1009,6 @@ __all__ = [
     "PRIVATE_DIR_MODE",
     "Staging",
     "AddressedFormat",
-    "StorageCapabilities",
     "StorageFull",
     "StorageUnsupported",
     "StorePolicy",

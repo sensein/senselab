@@ -28,7 +28,7 @@ from pydra.workers.pool.placement import FitRequest
 from pydra.workers.pool.substrate import ExternalSubstrate
 from pydra.workers.pool.worker import Worker
 
-from senselab_core.runtime.execution.warm import PoolSession, classify, settings, worker_classes
+from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
 from senselab_core.runtime.execution.workers import release_process_caches
 from senselab_core.runtime.profiles import ExecutionProfile
 
@@ -79,7 +79,7 @@ class Served:
             self.session.pool.root,
             cls,
             classify=classify,
-            settings=settings(self.session.profile),
+            settings=self.session.pool.settings,
             device_memory=lambda: None,
         )
         thread = threading.Thread(target=lambda: self.codes.append(worker.run()), name=f"pool-worker-{cls.name}")

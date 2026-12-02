@@ -59,7 +59,7 @@ def hold_seconds(profile: ExecutionProfile, given: float | None) -> float:
     Raises:
         ValueError: `given` is no longer than one renewal interval.
     """
-    renew = float(lease_settings(profile).renew_interval)
+    renew = float(lease_settings(profile, profile.lease.attribute_delay_s).renew_interval)
     if given is None:
         return NOTICE_INTERVALS * renew
     if given <= renew:

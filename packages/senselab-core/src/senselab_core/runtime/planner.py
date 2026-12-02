@@ -10,7 +10,6 @@ import importlib.util
 import json
 import os
 import re
-import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -73,7 +72,6 @@ from senselab_core.runtime.site_placement import (
     current_values,
     load_overrides,
 )
-from senselab_core.runtime.storage import StorageCapabilities, probe_capabilities
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.run import Run
@@ -739,13 +737,14 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         PlacementAnswerRefused: `placement` names no class of the profile or holds a refused value.
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
-        StorageUnsupported: the run directory's or the result store's root lacks a primitive the leases need.
-        LeaseBoundError: the effective attribute delay breaks the profile's lease bound.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
+        StorageUnsupported, LeaseBoundError: where pydra is installed, the store's or the run directory's root is
+            refused (`check_storage_roots`).
     """
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
-    check_storage(profile, *storage_roots())
+    if importlib.util.find_spec("pydra") is not None:
+        check_storage_roots(profile)
     catalogue = packaged().catalogue
     found = resolve_bound(
         target,
@@ -774,52 +773,27 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     )
 
 
-def storage_roots() -> tuple[Path, ...]:
-    """Return the roots a run writes under by default: the run directory root and the result store's."""
-    from senselab_core.runtime.execution.events import runs_root  # noqa: PLC0415 - execution imports the planner
-    from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415 - as above
+def check_storage_roots(profile: ExecutionProfile) -> None:
+    """Refuse the result store's default root and the run directory root as a run's storage check would.
 
-    return runs_root(), cache_root() / RESULTS_DIR
-
-
-_PROBED: dict[Path, StorageCapabilities] = {}
-_PROBE_LOCK = threading.Lock()
-"""Held while a root is probed, so threads probe a root once between them and no probe directory stands in a root
-while another thread lays out a store there."""
-
-
-def check_storage(
-    profile: ExecutionProfile, *roots: Path, probe: Callable[[Path], StorageCapabilities] | None = None
-) -> float:
-    """Refuse the run unless each of `roots` has the primitives leases need and a delay the lease bound allows.
-
-    Each root is probed (`probe`, by default `probe_capabilities`, once per root in this process, one thread at a
-    time). The effective attribute delay is the larger of the profile's `lease.attribute_delay_s`, which is a floor,
-    and the greatest measured one; it is returned. A root is made if missing; one whose nearest existing ancestor
-    cannot be written is not judged.
+    A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
+    cache still reads it; a run fails where it writes.
 
     Raises:
-        StorageUnsupported: a root lacks a primitive; names it.
-        LeaseBoundError: the effective delay makes `2 × renew_fraction × stale_after_s + attribute_delay_s` not below
-            `stale_after_s`.
+        StorageUnsupported, LeaseBoundError: as `warm.check_storage`.
     """
-    delay = profile.lease.attribute_delay_s
-    for root in roots:
-        ancestor = root
-        while not ancestor.exists():
-            ancestor = ancestor.parent
-        if not os.access(ancestor, os.W_OK | os.X_OK):
-            continue
-        root.mkdir(parents=True, exist_ok=True)
-        if probe is not None:
-            found = probe(root)
-        else:
-            with _PROBE_LOCK:
-                found = _PROBED.get(root) or _PROBED.setdefault(root, probe_capabilities(root, settings=profile.store))
-        found.require(root)
-        delay = max(delay, found.attribute_delay_s)
-    profile.lease.model_copy(update={"attribute_delay_s": delay}).check_bound()
-    return delay
+    from senselab_core.runtime.execution.events import runs_root  # noqa: PLC0415 - execution imports the planner
+    from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415 - as above
+    from senselab_core.runtime.execution.warm import check_storage  # noqa: PLC0415 - needs pydra
+
+    check_storage(profile, *(root for root in (cache_root() / RESULTS_DIR, runs_root()) if _writable(root)))
+
+
+def _writable(root: Path) -> bool:
+    ancestor = root
+    while not ancestor.exists():
+        ancestor = ancestor.parent
+    return os.access(ancestor, os.W_OK | os.X_OK)
 
 
 def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the explicit values

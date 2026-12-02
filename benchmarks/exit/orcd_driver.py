@@ -13,6 +13,7 @@ prints one `PASS <check>` or `FAIL <check>: <why>` line per check and, last, one
     suite        verdict of one tier's pytest run, from its junit file (and its envs verdict, when given)
     envs         build every shipped env lock under SENSELAB_ENV_ROOT and import its packages
     crossnode    verdict of the lease cross-node probe, from its verdict file
+    storage      verdict of the storage check on a shared and a node-local root, over two nodes (`storage_bound.py`)
     prov         verdict of the post-hoc provenance read of Step 4's store
     parity       verdict of Step parity: each label's outputs ran, the reference covers them, and none differs
     combine      one verdict over the `*-verdict.json` files of a directory
@@ -407,6 +408,59 @@ def cmd_crossnode(args: argparse.Namespace) -> int:
     return check.verdict(args.out)
 
 
+def _probed(document: dict[str, Any], root: Path) -> float | None:
+    found = document.get("probes", {}).get(str(root))
+    return found.get("mtime_delay") if isinstance(found, dict) else None
+
+
+def cmd_storage(args: argparse.Namespace) -> int:
+    """Verdict of the storage step (`storage_bound.py`), one check per property the step must show."""
+    check = Checks()
+    docs = {name: _read(args.dir / f"{name}.json") for name in ("open-shared", "open-local", "see-shared", "see-local")}
+    docs |= {name: _read(args.dir / f"{name}.json") for name in ("make", "watch")}
+    for name, document in docs.items():
+        check(f"{name} wrote its document", isinstance(document, dict), "missing")
+    if not all(isinstance(d, dict) for d in docs.values()):
+        return check.verdict(args.out)
+    shared, local = docs["open-shared"], docs["open-local"]
+    extra: dict[str, Any] = {}
+    for label, document in (("shared", shared), ("node-local", local)):
+        root = Path(document["root"])
+        measured = _probed(document, root)
+        extra[f"{label}_mtime_delay"] = measured
+        check(
+            f"{label}: pydra's probe measured the root", isinstance(measured, (int, float)), json.dumps(document)[:400]
+        )
+    check("shared: senselab's check accepted the root", "delay" in shared, json.dumps(shared.get("refused")))
+    check("shared: a pool opened there", "session_refused" not in shared, json.dumps(shared.get("session_refused")))
+    root = Path(shared["root"])
+    delays = [_probed(shared, root / "session"), _probed(shared, root / "store")]
+    if all(isinstance(d, (int, float)) for d in delays):
+        expected = max([shared["floor"], *delays])
+        extra["leases_attribute_delay"] = shared.get("pool_attribute_delay")
+        for lease in ("pool_attribute_delay", "store_attribute_delay"):
+            check(f"shared: the {lease} is max(floor, measured)", shared.get(lease) == expected, f"{shared.get(lease)}")
+    else:
+        check("shared: the session probed its root and its store", False, json.dumps(shared["probes"])[:400])
+    refused = local.get("session_refused") or {}
+    extra["node_local_refusal"] = refused
+    check("node-local: the pool refused the root", refused.get("type") == "NodeLocalStorage", json.dumps(refused))
+    for label in ("shared", "local"):
+        seen = docs[f"see-{label}"]
+        check(f"see-{label} ran on another node", seen["node"] != docs[f"open-{label}"]["node"], str(seen["node"]))
+    check("the second node sees the shared pool", docs["see-shared"]["pool_json"] is True)
+    check("the second node does not see the node-local root's pool", docs["see-local"]["pool_json"] is False)
+    made, watch = docs["make"].get("made"), docs["watch"]
+    check("the cross-node change was made and seen", made is not None and watch.get("seen") is not None, str(watch))
+    if made is not None and watch.get("seen") is not None:
+        cross = max(0.0, (watch["missed"] or made) - made)
+        extra["cross_node_delay"] = cross
+        leased = shared.get("pool_attribute_delay")
+        within = isinstance(leased, (int, float)) and cross <= leased
+        check("the cross-node delay is within the leases' attribute delay", within, f"{cross} > {leased}")
+    return check.verdict(args.out, **extra)
+
+
 def cmd_prov(args: argparse.Namespace) -> int:  # noqa: PLR0915 - one verdict, one check per line
     """Verdict of the post-hoc provenance read of Step 4's store, against the start and resume accounting.
 
@@ -716,6 +770,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add("combine", cmd_combine, ("--out", path), ("--dir", path))
     add("crossnode", cmd_crossnode, ("--out", path), ("--dir", path))
+    add("storage", cmd_storage, ("--out", path), ("--dir", path))
     add(
         "agent-prepared",
         cmd_agent_prepared,

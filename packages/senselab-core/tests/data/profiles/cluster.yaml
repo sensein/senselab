@@ -168,12 +168,9 @@ supervisor:
   start_time_probe_s: 5
   reap_poll_s: 0.05
   exit_bound_s: 5
-# How a result store commits and how a storage root's clock is probed.
+# How a result store commits.
 store:
   commit_attempts: 3
-  probe_bound_s: 5
-  probe_poll_s: 0.005
-  clock_tolerance_s: 3600
 # How a vllm server is started and watched.
 vllm:
   startup_s: 1800

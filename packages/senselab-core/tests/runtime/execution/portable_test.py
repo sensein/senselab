@@ -73,7 +73,7 @@ def test_a_store_of_any_other_identity_is_refused_and_left_as_it_was(tmp_path: P
 @pytest.mark.logic
 def test_the_store_leases_are_bounded_by_the_profiles_lease_section(tmp_path: Path) -> None:
     """A session's store takes, beats and waits on its job leases as the profile's `lease` says, as its pool does."""
-    bounds = warm.lease_settings(POOL_PROFILE)
+    bounds = warm.lease_settings(POOL_PROFILE, POOL_PROFILE.lease.attribute_delay_s)
     lease = POOL_PROFILE.lease
     assert (bounds.stale_after, bounds.renew_fraction, bounds.attribute_delay) == (
         lease.stale_after_s,
@@ -81,7 +81,7 @@ def test_the_store_leases_are_bounded_by_the_profiles_lease_section(tmp_path: Pa
         lease.attribute_delay_s,
     )
     assert bounds.timeout == max(lease.wait_s, lease.stale_after_s + lease.attribute_delay_s)
-    assert warm.settings(POOL_PROFILE).lease == bounds
+    assert warm.settings(POOL_PROFILE, POOL_PROFILE.lease.attribute_delay_s).lease == bounds
     store = portable.open_store(tmp_path / "store", tmp_path / "work", bounds)
     assert store.lease_settings == bounds and store.lease_settings.holder == "anonymous"
 

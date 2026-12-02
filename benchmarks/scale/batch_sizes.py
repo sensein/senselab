@@ -311,7 +311,7 @@ def run(
     per_size, orders, calls = bench.explicit(recs, plan)
     fit = memory_fit(bench.resident, calls, device.total(), profile)
     bound = memory_bound(fit, device.total(), profile, max(s for _, s in recs))
-    pool = settings(profile)
+    pool = settings(profile, profile.lease.attribute_delay_s)
     probe = bench.probed(recs, bound, pool.probe_samples, pool.probe_gain)
     for event in bench.ooms:
         event["bound"] = memory_bound(fit, event["device_bytes"], profile, event["longest_s"])

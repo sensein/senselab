@@ -234,7 +234,7 @@ class CalibrationSettings(Frozen):
 
 
 class LeaseBoundError(ValueError):
-    """`1 + missed_beats` renewal intervals plus the storage's attribute delay do not stay below a stale bound."""
+    """pydra's lease settings refuse a lease section at its storage's attribute delay; the message is pydra's."""
 
 
 class JobLease(Frozen):
@@ -243,9 +243,10 @@ class JobLease(Frozen):
     Attributes:
         stale_after_s: Seconds on the storage clock after which another process breaks the lease.
         renew_fraction: The share of `stale_after_s` between two beats.
-        attribute_delay_s: Seconds a client of the storage may show a directory's stale mtime.
-        missed_beats: Beats a live holder may miss without its lease being broken, at least 1; the bound allows
-            `1 + missed_beats` renewal intervals between two beats.
+        attribute_delay_s: The floor of the seconds a client of the storage may show a directory's stale mtime; a run's
+            leases take the larger of it and the delay measured on its storage (`check_storage`).
+        missed_beats: Beats a live holder may miss without its lease being broken, at least 1; pydra's lease bound
+            (`LeaseSettings`) allows `1 + missed_beats` renewal intervals between two beats.
         wait_s: Seconds a wait for a lease may take by default; at least `stale_after_s + attribute_delay_s`, the time a
             taker needs to break a dead holder's lease.
         poll_s: Seconds between two attempts to take a lease.
@@ -280,21 +281,6 @@ class JobLease(Frozen):
     def mode(self) -> int:
         """`dir_mode` as the integer mode bits."""
         return int(self.dir_mode, 8)
-
-    def check_bound(self) -> None:
-        """Raise `LeaseBoundError` unless the bound holds.
-
-        The bound is `(1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s < stale_after_s`.
-        """
-        if (
-            1 + self.missed_beats
-        ) * self.renew_fraction * self.stale_after_s + self.attribute_delay_s >= self.stale_after_s:
-            raise LeaseBoundError(
-                f"(1 + {self.missed_beats}) × lease.renew_fraction {self.renew_fraction} × lease.stale_after_s "
-                f"{self.stale_after_s} + lease.attribute_delay_s {self.attribute_delay_s} is not below "
-                f"lease.stale_after_s {self.stale_after_s}: a beating lease that missed "
-                f"{self.missed_beats} beat(s) could be seen as stale and broken"
-            )
 
 
 class FaultBudgets(Frozen):
@@ -344,20 +330,13 @@ class ServiceSettings(Frozen):
 
 
 class StoreSettings(Frozen):
-    """How a result store commits and how a storage root's clock is probed.
+    """How a result store commits.
 
     Attributes:
         commit_attempts: Times `put` stages and renames before giving up on a target that keeps turning out corrupt.
-        probe_bound_s: Seconds the capability probe waits for a directory's mtime to show a change before it judges
-            the clock.
-        probe_poll_s: Seconds between the probe's reads of a directory's mtime.
-        clock_tolerance_s: Seconds the storage clock may differ from the host's before the root is judged skewed.
     """
 
     commit_attempts: PositiveInt
-    probe_bound_s: PositiveSeconds
-    probe_poll_s: PositiveSeconds
-    clock_tolerance_s: PositiveSeconds
 
 
 class VllmSettings(Frozen):
