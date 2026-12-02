@@ -3,7 +3,8 @@
 By the item's input ports: `spans` (`"a,b,a"`) gives on `segments` one recording per letter, its samples the letter's
 and its anchor its position on one parent clock, so equal letters are equal samples at different spans; `recording`
 gives itself twice on `segments`, on its own clock; `audio` (or `clip`) gives the sum of its samples on `value`;
-`answer` gives `yes` as true, `no` as false, `missing` no output and anything else an absence on `ok`.
+`fragile` fails the recording of letter `a` and gives any other's sum; `answer` gives `yes` as true, `no` as false,
+`missing` no output and anything else an absence on `ok`.
 """
 
 from typing import Any
@@ -12,6 +13,7 @@ import numpy
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
+from senselab_worker.faults import ContentFault
 
 RATE = 8000
 SAMPLES = 80
@@ -49,6 +51,23 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:
     return {"ok": answer == "yes" if answer in ("yes", "no") else Absent(cause_class="content", cause="unfitted")}
 
 
+class Unhearable(ContentFault):
+    """The recording of letter `a`, which `fragile` refuses."""
+
+
+def _letter(audio: Audio) -> str:
+    """Return the letter whose samples `audio` holds (`samples`)."""
+    data = next(iter(audio.groups.values())).data
+    assert data is not None
+    return chr(ord("a") + round(float(data.ravel()[1]) * SAMPLES) - 1)
+
+
+def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
+    if "fragile" in inputs and _letter(inputs["fragile"]) == "a":
+        return {"error": Unhearable("the recording of letter a is not read")}
+    return {"outputs": _outputs({"audio": inputs["fragile"]} if "fragile" in inputs else inputs)}
+
+
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return each item's outputs from its inputs."""
-    return [{"outputs": _outputs(item["inputs"])} for item in items]
+    """Return each item's outputs from its inputs, or its error."""
+    return [_entry(item["inputs"]) for item in items]

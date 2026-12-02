@@ -677,6 +677,11 @@ def mapped_nodes(graph: Graph) -> set[str]:
     return {n for n, axes in _splits(graph).axes.items() if axes}
 
 
+def element_axis(axis: str) -> bool:
+    """Whether split `axis` (`node_splits`) is over a node's list output, not over the records or a group."""
+    return axis != _RECORD_AXIS and _group((axis,)) is None
+
+
 def node_splits(graph: Graph) -> dict[str, tuple[str, ...]]:
     """Return each node's splits in the root graph `graph`, outermost first.
 

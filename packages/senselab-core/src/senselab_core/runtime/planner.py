@@ -25,6 +25,7 @@ from senselab_core.kernel.graph import (
     Graph,
     GraphIssue,
     TaskNode,
+    element_axis,
     grouping_issues,
     node_splits,
     split,
@@ -108,8 +109,8 @@ def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
     That is a pipeline, route or loop node, `over`, a `collect` edge, an `input_absent` mode, a `gather` over an
-    element split, an element split also fed per record, and an element split fed by another element split's plain
-    output (a split over a node's list output reads the rest of its inputs once).
+    element split, an element split also fed per record, and an element split fed a plain input by a node that runs
+    per element (a split over a node's list output reads the rest of its inputs once).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -132,8 +133,8 @@ def check_runnable(graph: Graph) -> None:
         per_record = (e.kind == "map" and source == INPUT) or (e.kind == "plain" and axes.get(source))
         if per_record and axes[target] != axes.get(source, (INPUT,)):
             raise NotRunYet(target, f"{e.source} per record into an element split")
-        if e.kind == "plain" and target in element_splits and source in element_splits:
-            raise NotRunYet(target, f"a plain input from element split {source!r} into element split {target!r}")
+        if e.kind == "plain" and target in element_splits and any(map(element_axis, axes.get(source, ()))):
+            raise NotRunYet(target, f"a plain input from per-element node {source!r} into element split {target!r}")
 
 
 class InvalidGraph(ValueError):

@@ -46,35 +46,25 @@ Reader = Callable[[UpstreamRef], Mapping[str, object] | None]
 
 
 class EntryReads:
-    """A run's upstream reads: an entry its element jobs read is read once for all of them, and dropped after the last.
+    """The upstream reads of one dispatch round: each entry its element jobs read is read once for all of them.
 
-    `expect` announces item reads of an entry; any other read goes to `read` each time.
+    It is made for a round and dropped with it, so it holds at most the entries that round's element jobs read. Any
+    read of a whole port goes to `read` each time. It is used on one thread.
     """
 
     def __init__(self, read: EntryReader) -> None:
         """Read entries through `read`."""
         self._read = read
-        self._expected: dict[tuple[str, str], int] = {}
         self._held: dict[tuple[str, str], Mapping[str, object] | None] = {}
-
-    def expect(self, key_digest: str, outputs: str, reads: int) -> None:
-        """Announce `reads` more item reads of the entry of `key_digest` whose output identity is `outputs`."""
-        if reads > 0:
-            address = (key_digest, outputs)
-            self._expected[address] = self._expected.get(address, 0) + reads
 
     def __call__(self, ref: UpstreamRef) -> Mapping[str, object] | None:
         """Return the stored outputs `ref` reads (a `Reader`)."""
         address = (ref.key_digest, ref.outputs)
-        if ref.item is None or address not in self._expected:
+        if ref.item is None:
             return self._read(*address)
         if address not in self._held:
             self._held[address] = self._read(*address)
-        found = self._held[address]
-        self._expected[address] -= 1
-        if not self._expected[address]:
-            del self._expected[address], self._held[address]
-        return found
+        return self._held[address]
 
 
 @dataclass(frozen=True)

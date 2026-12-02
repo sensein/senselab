@@ -1,6 +1,8 @@
 """Element splits and result scalars: a `map` over a list output keys each element by its content, under pydra."""
 
+import dataclasses
 import functools
+import hashlib
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -9,7 +11,7 @@ from typing import Any
 import pytest
 import soundfile
 from backends.elements_backend_fixture import RATE, samples, segment
-from elements_fixture import CUT, GATE, HEAR, HEAR_BUCKETED, SPLIT, packaged_here
+from elements_fixture import CUT, FRAGILE, GATE, HEAR, HEAR_BUCKETED, OTHER_LICENSE, SPLIT, packaged_here
 from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import FileInput, Record, ValueInput
@@ -28,6 +30,7 @@ from senselab_core.runtime.execution.hashing import register_kernel_hashes
 from senselab_core.runtime.execution.job import resolved
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served
@@ -266,3 +269,69 @@ def test_a_twin_record_carries_elements_and_scalars(tmp_path: Path) -> None:
     assert [r.job.element for r in outcome.results["hear"]] == [(0, 0), (0, 1), (1, 0), (1, 1)]
     results, _ = _gates(["yes", "yes"], tmp_path / "gate")
     assert [dict(r.scalars) for r in results] == [{"ok": True}, {"ok": True}]
+
+
+def _fragile(rows: Sequence[str]) -> tuple[Plan, dict[str, object]]:
+    edges = [("input.spans", "split.spans", "map"), ("split.segments", "hear.fragile", "map")]
+    return _plan([("split", SPLIT), ("hear", FRAGILE)], edges, "spans", rows)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    ("rows", "failed"),
+    [(["a,b,c"], {(0, 0)}), (["a"], {(0, 0)}), (["a", "b"], {(0, 0)}), (["a,a,b"], {(0, 0), (0, 1)})],
+    ids=["one-of-three", "alone", "one-record-of-two", "with-its-twin"],
+)
+def test_a_failed_element_fails_only_that_element(
+    rows: list[str], failed: set[tuple[int, int]], tmp_path: Path
+) -> None:
+    """A failed element job fails that element alone: the run returns and every other element and record is done."""
+    outcome, _ = _run(*_fragile(rows), tmp_path)
+    every = {(r, i) for r, row in enumerate(rows) for i in range(len(row.split(",")))}
+    ended = {r.job.element: r.failure for r in outcome.results["hear"]}
+    assert set(ended) == every and not outcome.blocked["hear"]
+    assert {e for e, f in ended.items() if f is not None} == failed
+    assert {f.type for f in ended.values() if f is not None} == {"Unhearable"}
+    assert all(r.failure is None for r in outcome.results["split"])
+
+
+@pytest.mark.contract
+def test_a_refused_second_consumer_fails_only_its_elements(tmp_path: Path) -> None:
+    """When one of two readers of a list output is refused its license, the other reads every element."""
+    edges = [
+        ("input.spans", "split.spans", "map"),
+        ("split.segments", "hear.audio", "map"),
+        ("split.segments", "bucketed.clip", "map"),
+    ]
+    placed, values = _plan(
+        [("split", SPLIT), ("hear", HEAR), ("bucketed", HEAR_BUCKETED)], edges, "spans", ["a,b", "c"]
+    )
+    refusing = dataclasses.replace(placed, config=RunConfig(licenses=LicensePolicy(refuse=frozenset({OTHER_LICENSE}))))
+    outcome, _ = _run(refusing, values, tmp_path)
+    assert [r.failure for r in outcome.results["hear"]] == [None] * 3
+    assert [r.failure.type for r in outcome.results["bucketed"] if r.failure] == ["LicenseRefused"] * 3
+
+
+@pytest.mark.contract
+def test_an_inconsistent_stored_record_is_recomputed(tmp_path: Path) -> None:
+    """A stored record whose elements disagree with its outputs is not trusted: the pool's identities are used."""
+    placed, values = _segments(["a,b"])
+    _run(placed, values, tmp_path / "one")
+    store = tmp_path / "one" / "pool" / "store"
+    tampered = 0
+    for path in store.rglob("context.json"):
+        context = json.loads(path.read_text())
+        items = context["context"].get("senselab", {}).get("elements", {}).get("segments")
+        if items:
+            items.pop()
+            entry = json.loads((path.parent / "entry.json").read_text())
+            body = json.dumps(context).encode()
+            entry["members"]["context.json"] = {"sha256": hashlib.sha256(body).hexdigest(), "size": len(body)}
+            for name, data in (("context.json", body), ("entry.json", json.dumps(entry).encode())):
+                (path.parent / name).chmod(0o644)
+                (path.parent / name).write_bytes(data)
+            tampered += 1
+    again, _ = _run(placed, values, tmp_path / "two", results=store)
+    [split] = again.results["split"]
+    assert tampered == 1 and again.done and len(again.results["hear"]) == len("ab")
+    assert len(split.element_identities["segments"]) == len("ab")

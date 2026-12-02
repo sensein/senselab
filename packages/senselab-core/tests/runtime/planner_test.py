@@ -687,7 +687,25 @@ _INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source
                     {"source": "e.value", "target": "j.b"},
                 ],
             },
-            "a plain input from element split 'e' into element split 'j'",
+            "a plain input from per-element node 'e' into element split 'j'",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("e"),
+                    _score("m"),
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "e.text", "kind": "map"},
+                    {"source": "e.value", "target": "m.text"},
+                    {"source": "s.items", "target": "j.a", "kind": "map"},
+                    {"source": "m.value", "target": "j.b"},
+                ],
+            },
+            "a plain input from per-element node 'm' into element split 'j'",
         ),
     ],
 )

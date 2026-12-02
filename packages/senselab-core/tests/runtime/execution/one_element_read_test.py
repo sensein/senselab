@@ -108,7 +108,7 @@ def test_fragment_refuses_element_with_other_identity() -> None:
 
 @pytest.mark.contract
 def test_an_entry_is_read_once_for_all_its_elements() -> None:
-    """An entry its element jobs read is read once for all of them and dropped after the last."""
+    """One round's reads read an entry once for all its element jobs; a whole-port read, or the next round, reads it."""
     placed = _placed()
     jobs, _ = fragment_jobs(_fragment(placed), placed, {})
     reads: list[str] = []
@@ -118,11 +118,11 @@ def test_an_entry_is_read_once_for_all_its_elements() -> None:
         return _stored(jobs[0].upstream["audio"].refs[0])
 
     entries = EntryReads(backing)
-    entries.expect("1" * 64, "output:" + "2" * 64, len(jobs))
     assert all(resolved(job, entries, POLICY)[1] is None for job in jobs)
     assert reads == ["1" * 64]
-    resolved(jobs[0], entries, POLICY)
-    assert reads == ["1" * 64] * 2
+    entries(jobs[0].upstream["audio"].refs[0].model_copy(update={"item": None}))
+    assert resolved(jobs[0], EntryReads(backing), POLICY)[1] is None
+    assert reads == ["1" * 64] * 3
 
 
 @pytest.mark.logic

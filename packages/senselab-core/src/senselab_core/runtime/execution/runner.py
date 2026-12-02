@@ -29,7 +29,7 @@ from pydra.compose import python, workflow
 from pydra.engine.job import Job
 from pydra.engine.lease import Lease
 from pydra.engine.result import Result
-from pydra.engine.runner import Failed, GraphRunner, NotRun, Round
+from pydra.engine.runner import Failed, GraphRunner, NotRun, Round, element_label
 from pydra.engine.store import ResultStore, context_key
 from pydra.engine.submitter import Submitter, WorkflowError
 from pydra.utils.resources import ComputeResources
@@ -109,6 +109,10 @@ SCALAR = "scalar_"
 """The prefix of a compiled node's typed `bool` output of each `bool` port, from `ResultRef.scalars`."""
 ELEMENTS = "elements_"
 """The prefix of a compiled node's output of each list port a `map` reads: its `ElementRef`s in item order."""
+
+
+class IdentitiesMismatch(ValueError):
+    """Identities given for a result name other list items or `bool` ports than its outputs hold."""
 
 
 class ElementFailed(RuntimeError):
@@ -321,20 +325,17 @@ def _record(row: int) -> object:
 
 @dataclass(frozen=True)
 class _NodeOutputs:
-    """A compiled node's outputs: `REF`, a typed `bool` per `bool` port and the elements of each list port mapped.
-
-    `mapped` holds each list port a `map` reads and how many `map` edges read it.
-    """
+    """A compiled node's outputs: `REF`, a typed `bool` per `bool` port and the elements of each list port mapped."""
 
     scalars: tuple[str, ...]
-    mapped: tuple[tuple[str, int], ...]
+    mapped: tuple[str, ...]
 
     def declared(self) -> dict[str, Any]:
         """Return each output's name and pydra type."""
         return {
             REF: Any,
             **{f"{SCALAR}{p}": bool for p in self.scalars},
-            **{f"{ELEMENTS}{p}": list for p, _ in self.mapped},
+            **{f"{ELEMENTS}{p}": list for p in self.mapped},
         }
 
     def of(self, ref: ResultRef) -> dict[str, object]:
@@ -343,7 +344,7 @@ class _NodeOutputs:
         for port in self.scalars:
             scalar = ref.scalars[port]
             found[f"{SCALAR}{port}"] = scalar if isinstance(scalar, bool) else to_pydra(scalar)
-        for port, _ in self.mapped:
+        for port in self.mapped:
             found[f"{ELEMENTS}{port}"] = [
                 ref.element(port, i) for i in range(len(ref.element_identities.get(port, ())))
             ]
@@ -353,15 +354,14 @@ class _NodeOutputs:
 def _node_outputs(placed: Plan) -> dict[str, _NodeOutputs]:
     """Return the outputs of each compiled node of `placed`."""
     graph, registry = placed.logical.graph, packaged().registry
-    mapped: dict[str, dict[str, int]] = {}
+    mapped: dict[str, set[str]] = {}
     for e in graph.edges:
         if e.kind == "map" and split(e.source)[0] != INPUT:
-            node, port = split(e.source)
-            mapped.setdefault(node, {})[port] = mapped.get(node, {}).get(port, 0) + 1
+            mapped.setdefault(split(e.source)[0], set()).add(split(e.source)[1])
     return {
         n.id: _NodeOutputs(
             tuple(sorted(p for p, declared in registry.spec(n.task).outputs.items() if declared == "bool")),
-            tuple(sorted(mapped.get(n.id, {}).items())),
+            tuple(sorted(mapped.get(n.id, ()))),
         )
         for n in task_nodes(graph)
     }
@@ -470,11 +470,6 @@ def _senselab(job: Job) -> tuple[str | None, tuple[int, ...]]:
     return node, () if job.state_index is None else (int(job.state_index),)
 
 
-def _label(job_name: str, state_index: object) -> str:
-    """Return a job's name with its state index, as an error entry names it."""
-    return job_name if state_index is None else f"{job_name}({state_index})"
-
-
 @dataclass(eq=False)
 class _Batch:
     """The jobs of one node sent in one round: the pydra job of each element; `served` for jobs pydra settled as twins.
@@ -529,7 +524,6 @@ class _Driver:
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
         self.no_progress_s = no_progress_s
         self.outputs = _node_outputs(placed)
-        self.reads = EntryReads(functools.partial(read_outputs, session.store))
         self.moved = time.monotonic()
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
@@ -569,7 +563,11 @@ class _Driver:
             )
             try:
                 self._loop(graph)
-                foreign = [e for e in graph.entries if _label(e.job_name, e.state_index) not in self.reported]
+                foreign = [
+                    e
+                    for e in graph.entries
+                    if element_label(e.job_name, e.state_index, e.state_key) not in self.reported
+                ]
             finally:
                 if self.sent:
                     for handle in self.handles:
@@ -583,7 +581,9 @@ class _Driver:
             resource_class, reason = self.held[0]
             raise QueueHeld(resource_class, sum(c == resource_class for c, _ in self.held), reason)
         if foreign:
-            listed = "\n".join(f"{_label(e.job_name, e.state_index)} ({e.phase}): {e.message}" for e in foreign)
+            listed = "\n".join(
+                f"{element_label(e.job_name, e.state_index, e.state_key)} ({e.phase}): {e.message}" for e in foreign
+            )
             raise WorkflowError(
                 f"pydra errored jobs no pool job failed:\n{listed}", [e.message for e in foreign], foreign
             )
@@ -667,14 +667,15 @@ class _Driver:
         sends = [_Batch(n, js) for n, js in grouped.items()]
         sends += [] if self._stopped() else [_Batch(n, js, served=True) for n, js in twins.items()]
         pool_jobs: list[object] = []
+        reads = EntryReads(functools.partial(read_outputs, self.session.store))
         for batch in sends:
-            pool_jobs += self._formed(graph, batch)
+            pool_jobs += self._formed(graph, batch, reads)
         if pool_jobs:
             self.handles.append(self.session.pool.submit(pool_jobs))
             self.moved = time.monotonic()
         return settled or self.completed != before
 
-    def _formed(self, graph: GraphRunner, batch: _Batch) -> list[object]:
+    def _formed(self, graph: GraphRunner, batch: _Batch, reads: Reader) -> list[object]:
         """Return the pool jobs of `batch`, each logged `started`; a job that cannot be formed is settled here."""
         try:
             fragment = node_fragment(
@@ -685,7 +686,7 @@ class _Driver:
                 elements=list(batch.jobs),
             )
             prepared = prepare(
-                fragment, self.placed, self.values, self.run, self.session, self.events.attempt, reads=self.reads
+                fragment, self.placed, self.values, self.run, self.session, self.events.attempt, reads=reads
             )
         except Exception as error:  # noqa: BLE001 - the batch's refusal
             self._unsent(graph, batch, list(batch.jobs), error)
@@ -730,14 +731,17 @@ class _Driver:
         candidate = serving(store, key, here, doc.run, doc.key.backend, doc.equivalence)
         if candidate is None:
             return None
+        policy = ReusePolicy(candidate.admitted_by)
         try:
             outputs = entry_outputs(store, candidate.entry)
+            ref = served_ref(
+                doc, outputs, policy.value, recorded_identities(candidate.context, doc.run.identity_policy)
+            )
         except (OSError, ValueError) as err:
             logger.warning("the stored entry of %s was not read; the job is sent to the pool: %s", key, err)
             return None
-        policy = ReusePolicy(candidate.admitted_by)
         record_reuse(doc, stored_context(candidate.context), outputs, policy, current=here)
-        return served_ref(doc, outputs, policy.value, recorded_identities(candidate.context, doc.run.identity_policy))
+        return ref
 
     def _twin(self, doc: JobDoc) -> ResultRef | None:
         """Return the entry the run's first job of `doc`'s key committed, served exact with its identities."""
@@ -839,7 +843,7 @@ class _Driver:
             return
         self.refs[job] = ref
         if ref.failure is not None:
-            self.reported.add(_label(job.name, job.state_index))
+            self.reported.add(element_label(job.name, job.state_index, job.state_key))
             graph.complete(job, Failed(ElementFailed(ref.failure)))
             return
         try:
@@ -865,7 +869,7 @@ class _Driver:
             self.settle(batch.node, ref)
             self.first.setdefault(job.checksum, ref)
             self.refs[job] = ref
-            self.reported.add(_label(job.name, job.state_index))
+            self.reported.add(element_label(job.name, job.state_index, job.state_key))
             if not batch.served:
                 graph.complete(job, Failed(error))
 
@@ -873,15 +877,8 @@ class _Driver:
         return JobRef(plan_hash=self.placed.hash, node=node, element=element)
 
     def settle(self, node: str, ref: ResultRef) -> None:
-        """Hold `ref` as its element's result and log it `failed`, `cache_hit` or `finished`.
-
-        Each item read its mapped list ports will have is announced to the run's entry reads.
-        """
+        """Hold `ref` as its element's result and log it `failed`, `cache_hit` or `finished`."""
         self.results.setdefault(node, {})[ref.job.element] = ref
-        if ref.output_identity is not None:
-            for port, maps in self.outputs[node].mapped:
-                items = len(ref.element_identities.get(port, ()))
-                self.reads.expect(ref.key_digest, ref.output_identity, maps * items)
         kind: EventKind = "failed" if ref.failure is not None else "cache_hit" if ref.served else "finished"
         self.log(
             kind,
@@ -968,6 +965,9 @@ def served_ref(
     It holds their output identity, their identities under the run's identity policy (`result_identities`) and their
     lengths. `identities` are those already taken under that policy (the pool job's own, a twin's first job's, or an
     entry's record of the same hashers); without them they are computed from `outputs`.
+
+    Raises:
+        IdentitiesMismatch: `identities` name other list items or `bool` ports than `outputs` hold.
     """
     task = doc.job.call.task
     held = identities if identities is not None else result_identities(task, outputs, doc.run.identity_policy)
@@ -977,7 +977,7 @@ def served_ref(
     if {p: len(v) for p, v in lists.items()} != {p: len(ks) for p, ks in held.elements.items()} or set(
         held.scalars
     ) != bools:
-        raise ValueError(f"the identities of {doc.ref} name other list items or bool ports than its outputs hold")
+        raise IdentitiesMismatch(f"the identities of {doc.ref} name other list items or bool ports than its outputs")
     return ResultRef(
         job=doc.ref,
         key_digest=doc.key.digest(),
@@ -1033,8 +1033,8 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     """Return, per job of `fragment`, its `JobDoc` and the loader of its model worker, or the failure that keeps it.
 
     The backend's env is opened and its license checked once; each job's upstream inputs are read from the session's
-    store through `reads` (each time when None), its stamps checked, its formation picked by its length and its key
-    and lookup context built.
+    store through `reads` (the round's `EntryReads`; the store at each read when None), its stamps checked, its
+    formation picked by its length and its key and lookup context built.
 
     Raises:
         LicenseRefused: the run's policy refuses the backend's env or the model.
@@ -1048,7 +1048,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     expected = service_of(backend, call.model)
     grid = BucketGrid.load_default()
     store = session.store
-    read = reads if reads is not None else EntryReads(functools.partial(read_outputs, store))
+    read = reads if reads is not None else lambda ref: read_outputs(store, ref.key_digest, ref.outputs)
     made: list[tuple[JobDoc, Loader] | FaultRecord] = []
     for given in jobs:
         job, unread = resolved(replace(given, call=replace(given.call, service=expected)), read, run.identity_policy)

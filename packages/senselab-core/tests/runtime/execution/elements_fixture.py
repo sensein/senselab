@@ -1,7 +1,8 @@
 """The tasks of the element tests, on the host backend `backends.elements_backend_fixture`, and their registry.
 
 `SPLIT` gives a list of recordings and `CUT` a list of its input recording; `HEAR` reads one, and `HEAR_BUCKETED` too
-on a backend whose job's length picks its formation; `GATE` gives a `bool`. `packaged_here()` makes the runtime read
+on a backend whose job's length picks its formation and whose env is locked under `OTHER_LICENSE`; `FRAGILE`
+fails the recording of letter `a` and reads any other; `GATE` gives a `bool`. `packaged_here()` makes the runtime read
 this registry and open every env as this interpreter, MIT-locked.
 """
 
@@ -10,6 +11,7 @@ import platform
 from collections.abc import Iterator, Mapping
 
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.license import License
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
@@ -29,8 +31,10 @@ HEAR = _spec("hear", {"audio": "Audio"}, {"value": "json"})
 GATE = _spec("gate", {"answer": "json"}, {"ok": "bool"})
 CUT = _spec("cut", {"recording": "Audio"}, {"segments": "list[Audio]"})
 HEAR_BUCKETED = _spec("hear_bucketed", {"clip": "Audio"}, {"value": "json"})
+FRAGILE = _spec("fragile", {"fragile": "Audio"}, {"value": "json"})
+OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
-for _task in (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED):
+for _task in (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
@@ -60,11 +64,18 @@ def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: s
 
 @contextlib.contextmanager
 def packaged_here() -> Iterator[None]:
-    """Read `REGISTRY` and open every env as this interpreter, MIT-locked, while the context is open."""
+    """Read `REGISTRY` and open every env as this interpreter, locked as the module says, while the context is open."""
     verified = {"date": "2026-11-02", "how": "pep639"}
-    records = {"pkg": license_record("MIT", source="lock", verified=verified, gated=False)}
+    records = {
+        spdx: {"pkg": license_record(spdx, source="lock", verified=verified, gated=False)}
+        for spdx in ("MIT", OTHER_LICENSE)
+    }
+
+    def lock_records(backend: BackendSpec) -> Mapping[str, License | None]:
+        return records[OTHER_LICENSE if backend.task == HEAR_BUCKETED.name else "MIT"]
+
     catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
-    previous = use_packaged(Packaged(catalogue, _this_interpreter, REGISTRY, lambda _: records))
+    previous = use_packaged(Packaged(catalogue, _this_interpreter, REGISTRY, lock_records))
     try:
         yield
     finally:
