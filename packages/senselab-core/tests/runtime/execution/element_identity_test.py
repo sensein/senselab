@@ -6,7 +6,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import attrs
 import pytest
 from backends.elements_backend_fixture import segment
 from elements_fixture import GATE, HEAR, SPLIT, packaged_here
@@ -28,6 +27,7 @@ from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served
 
 pydra_absent = pytest.importorskip("pydra.engine.absent")
+pydra_general = pytest.importorskip("pydra.utils.general")
 canonical = functools.partial(json.dumps, sort_keys=True)
 
 
@@ -140,7 +140,7 @@ def test_gate_output_is_bool_in_coordinator(tmp_path: Path) -> None:
     results, held = _gates(["yes", "no"], tmp_path)
     assert [dict(r.scalars) for r in results] == [{"ok": True}, {"ok": False}]
     assert [o.scalar_ok for o in held] == [True, False]
-    assert attrs.fields_dict(type(held[0]))["scalar_ok"].type is bool
+    assert {f.name: f.type for f in pydra_general.get_fields(type(held[0]))}["scalar_ok"] is bool
 
 
 @pytest.mark.contract
