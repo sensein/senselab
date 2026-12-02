@@ -671,7 +671,52 @@ _INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source
                     {"source": "n.value", "target": "j.b"},
                 ],
             },
-            "n.value per record into an element split",
+            "n.value, read per record, into element split 'j'",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "j.a", "kind": "map"},
+                    {"source": "s.items", "target": "j.b", "kind": "map"},
+                ],
+            },
+            "an element split over s.items -> j.a, s.items -> j.b",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "c", "task": SPLIT.name, "task_version": "1"},
+                    _score("h"),
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "c.text", "kind": "map"},
+                    {"source": "c.items", "target": "h.text", "kind": "map"},
+                ],
+            },
+            "node 'h' uses an element split over c.items -> h.text",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "c", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "c.text", "kind": "map"},
+                    {"source": "c.items", "target": "j.a", "kind": "map"},
+                    {"source": "s.items", "target": "j.b", "kind": "map"},
+                ],
+            },
+            "node 'j' uses an element split over c.items -> j.a, s.items -> j.b",
         ),
         (
             {

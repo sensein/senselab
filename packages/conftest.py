@@ -94,12 +94,17 @@ def real_cache_untouched() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def cache_off_the_users_default(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point an unset `SENSELAB_CACHE` at a temporary root, so no test reads or writes the user's default cache.
+    """Point each unset cache root, `SENSELAB_CACHE` and pydra's `PYDRA_CACHE_ROOT`, at a temporary one.
 
-    A set `SENSELAB_CACHE` (a cluster job's shared cache) is kept.
+    No test then reads or writes the user's default caches; a set root (a cluster job's shared cache) is kept.
     """
-    if not os.environ.get("SENSELAB_CACHE"):
-        monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path_factory.mktemp("senselab-cache")))
+    for variable in CACHE_ROOTS:
+        if not os.environ.get(variable):
+            monkeypatch.setenv(variable, str(tmp_path_factory.mktemp(variable.lower())))
+
+
+CACHE_ROOTS = ("SENSELAB_CACHE", "PYDRA_CACHE_ROOT")
+"""The environment variables naming senselab's and pydra's user cache roots."""
 
 
 PROFILE_VARIABLE = "SENSELAB_TEST_PROFILE"

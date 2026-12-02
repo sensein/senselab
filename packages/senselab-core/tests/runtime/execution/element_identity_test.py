@@ -1,5 +1,6 @@
 """Element splits and result scalars: a `map` over a list output keys each element by its content, under pydra."""
 
+import collections
 import dataclasses
 import functools
 import hashlib
@@ -17,7 +18,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import FileInput, Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import EXACT_SLICE
+from senselab_core.kernel.identity import EXACT_SLICE, LogicalKey
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.call import RunConfig, bind_input
@@ -37,6 +38,7 @@ from senselab_core.testing.pools import POOL_PROFILE, served
 
 pydra_absent = pytest.importorskip("pydra.engine.absent")
 pydra_general = pytest.importorskip("pydra.utils.general")
+PortableStore = pytest.importorskip("pydra.engine.portable.store").PortableStore
 canonical = functools.partial(json.dumps, sort_keys=True)
 
 
@@ -314,9 +316,12 @@ def test_a_refused_second_consumer_fails_only_its_elements(tmp_path: Path) -> No
 
 @pytest.mark.contract
 def test_an_inconsistent_stored_record_is_recomputed(tmp_path: Path) -> None:
-    """A stored record whose elements disagree with its outputs is not trusted: the pool's identities are used."""
+    """A stored record whose elements disagree with its outputs is not trusted: the pool's identities are used.
+
+    The job's reuse is recorded once, by the pool's serving, and never for the refused record.
+    """
     placed, values = _segments(["a,b"])
-    _run(placed, values, tmp_path / "one")
+    [first] = _run(placed, values, tmp_path / "one")[0].results["split"]
     store = tmp_path / "one" / "pool" / "store"
     tampered = 0
     for path in store.rglob("context.json"):
@@ -335,3 +340,37 @@ def test_an_inconsistent_stored_record_is_recomputed(tmp_path: Path) -> None:
     [split] = again.results["split"]
     assert tampered == 1 and again.done and len(again.results["hear"]) == len("ab")
     assert len(split.element_identities["segments"]) == len("ab")
+    assert _reuses(placed, first.key_digest) == 1
+
+
+def _reuses(placed: Plan, key: str) -> int:
+    """Return how many `senselab:Reuse` activities of the job of key digest `key` the run's provenance holds."""
+    provenance = ProvStore()
+    add_plan_entity(provenance, placed.hash)
+    provenance.write(run_dir_of(placed.hash))
+    return sum(
+        "senselab:Reuse" in a.types()
+        and LogicalKey.model_validate(prov.literal_value(a.node()["senselab:logicalKey"])).digest() == key
+        for a in ProvStore.read(run_dir_of(placed.hash)).activities()
+    )
+
+
+@pytest.mark.contract
+def test_a_parsed_entry_lives_for_one_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each round's element jobs read their parent's entry afresh: the twin record's elements, a round later, read it.
+
+    The split's entry is read once to serve the twin record's split, and once in each round that forms element jobs.
+    The twin's elements are formed in a later round than the first record's, which a held entry would not read again.
+    """
+    reads: collections.Counter[str] = collections.Counter()
+    original = PortableStore.read
+
+    def counted(store: object, entry: Any, task: object) -> object:  # noqa: ANN401 - a pydra EntryRef
+        reads[Path(entry.cdir).name] += 1
+        return original(store, entry, task)
+
+    monkeypatch.setattr(PortableStore, "read", counted)
+    outcome, _ = _run(*_segments(["a,b", "a,b"]), tmp_path)
+    [key] = {r.key_digest for r in outcome.results["split"]}
+    assert outcome.done and len(outcome.results["hear"]) == 2 * len("ab")
+    assert reads[key] >= 1 + 2
