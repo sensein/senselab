@@ -404,17 +404,20 @@ def test_source_through_upstream_port_has_exact_slice(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
-def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised() -> None:
     """A node reading an upstream node awaits its results; an error forming a graph-input node is not swallowed."""
     placed, values = _plan(_graph(CHAIN, CHAIN_EDGES, text="list[json]"), [{"text": "x~1"}])
-    assert set(plan_nodes(placed, values)) == {"a"}
-
-    def malformed(*args: object, **kwargs: object) -> None:
-        raise ValueError("malformed")
-
-    monkeypatch.setattr(fragments, "node_fragment", malformed)
-    with pytest.raises(ValueError, match="malformed"):
-        plan_nodes(placed, values)
+    assert set(plan_nodes(placed, values)) == {"a"} and fragments.awaiting(placed) == ["b"]
+    graph = _graph([("a", STEM), ("c", READ)], [("input.text", "a.text", "map"), ("input.both", "c.value", "plain")])
+    graph = graph.model_copy(update={"inputs": {"text": "list[json]", "both": "json"}})
+    records = [Record(id=f"r{i}", inputs={"text": ValueInput(value=t)}) for i, t in enumerate(("x~1", "y~1"))]
+    broadcast = plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE, inputs={"both": "z"})
+    rows = list(broadcast.manifest.rows)
+    other = bind_input("x", "json", "other")[0]
+    rows[1] = rows[1].model_copy(update={"inputs": {**rows[1].inputs, "both": other}})
+    malformed = dataclasses.replace(broadcast, manifest=broadcast.manifest.model_copy(update={"rows": tuple(rows)}))
+    with pytest.raises(ValueError, match="an unmapped node reads one value of each input"):
+        plan_nodes(malformed, {})
 
 
 @pytest.mark.logic
