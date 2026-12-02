@@ -2,14 +2,17 @@
 
 Each load appends its pid to the file `SENSELAB_TEST_LOADS` names. A load raises `MemoryError` while the file
 `SENSELAB_TEST_OOM_LOADS` names holds a positive count, taking one from it, and `RuntimeError` while
-`SENSELAB_TEST_BROKEN` names an existing file. An item sleeps `SENSELAB_TEST_SLEEP_S` seconds, then returns its
-input as `value`.
+`SENSELAB_TEST_BROKEN` names an existing file. An item sleeps `SENSELAB_TEST_SLEEP_S` seconds and waits while the file
+`SENSELAB_TEST_HOLD` names exists, looking every `HOLD_POLL_S`, then returns its input as `value`.
 """
 
 import os
 import time
 from pathlib import Path
 from typing import Any
+
+HOLD_POLL_S = 0.05
+"""How often a held item looks for its hold file: short against any test's wait, cheap against a poll's cost."""
 
 
 def _take(variable: str) -> bool:
@@ -39,6 +42,9 @@ def load(init: dict[str, Any]) -> object:
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Answer each item with its input, after the planted sleep."""
+    """Answer each item with its input, after the planted sleep and hold."""
     time.sleep(float(os.environ.get("SENSELAB_TEST_SLEEP_S", "0")))
+    hold = os.environ.get("SENSELAB_TEST_HOLD")
+    while hold and Path(hold).exists():
+        time.sleep(HOLD_POLL_S)
     return [{"outputs": {"value": str(next(iter(item["inputs"].values())))}} for item in items]

@@ -4,23 +4,15 @@ import os
 import signal
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Iterator
 
 import pytest
 from lease_clock_fixture import ManualClock
 from senselab_core.testing.processes import POLL_S, alive, can_run, group_alive, group_gone, state
+from senselab_core.testing.waits import until
 
-SETTLE_S = 10.0
 SLEEPER = "import time; time.sleep(3600)"
 FORKER = "import os, time\nif os.fork() == 0:\n    time.sleep(3600)\nelse:\n    os._exit(0)"
-
-
-def _until(predicate: object, what: str) -> None:
-    end = time.monotonic() + SETTLE_S
-    while not predicate():  # type: ignore[operator]
-        assert time.monotonic() < end, what
-        time.sleep(0.01)
 
 
 @pytest.fixture
@@ -52,10 +44,10 @@ def test_probes_follow_a_real_process_through_its_states(leader: subprocess.Pope
     pid = leader.pid
     assert alive(pid) and group_alive(pid)
     os.kill(pid, signal.SIGSTOP)
-    _until(lambda: state(pid).startswith("T"), "the process never stopped")
+    until(lambda: state(pid).startswith("T"), "the process never stopped", poll_s=POLL_S)
     assert alive(pid) and group_alive(pid)
     os.kill(pid, signal.SIGKILL)
-    _until(lambda: state(pid).startswith("Z"), "the process never became a zombie")
+    until(lambda: state(pid).startswith("Z"), "the process never became a zombie", poll_s=POLL_S)
     assert not alive(pid) and not group_alive(pid)
     leader.wait()
     assert not alive(pid) and not group_alive(pid)
@@ -66,7 +58,7 @@ def test_group_with_a_zombie_leader_and_a_live_member_is_alive() -> None:
     """A live member keeps its group alive after the leader has exited unreaped."""
     proc = subprocess.Popen([sys.executable, "-c", FORKER], start_new_session=True)
     try:
-        _until(lambda: state(proc.pid).startswith("Z"), "the leader never exited")
+        until(lambda: state(proc.pid).startswith("Z"), "the leader never exited", poll_s=POLL_S)
         assert not alive(proc.pid) and group_alive(proc.pid)
     finally:
         try:
@@ -74,7 +66,7 @@ def test_group_with_a_zombie_leader_and_a_live_member_is_alive() -> None:
         except (ProcessLookupError, PermissionError):
             pass
         proc.wait()
-    _until(lambda: not group_alive(proc.pid), "the forked member outlived SIGKILL")
+    until(lambda: not group_alive(proc.pid), "the forked member outlived SIGKILL", poll_s=POLL_S)
 
 
 @pytest.mark.contract
