@@ -334,3 +334,6 @@ They are not canonicalised to `pydra.…`, so they do not match a plain pydra's 
 unversioned to `utils/hash.py` (`is_unversioned`, `LIBRARY_PACKAGES`), so senselab-core's version never enters a record.
 senselab's store keys (`LogicalKey`) and slots (`context@5`) embed no pydra module path, so `senselab-identity@4` is
 unchanged: after a pool run only the per-run pickled jobs and pool payloads name the vendored path, no store entry does.
+pydra's job context records the vendored engine as `pydra` at `<SOURCE.json version>@<commit>`, the form a plain pydra
+install records, never senselab-core (owner, 2026-12-02), so results are reused across senselab commits while pydra is
+unchanged.

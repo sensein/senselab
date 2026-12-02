@@ -17,16 +17,26 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
 import check_vendored_pydra as check
 import pydra_rewrite
-from packaging.version import Version
 
 CORE_PYPROJECT = "packages/senselab-core/pyproject.toml"
 EXTRA = re.compile(r"^pydra = \[[^\]]*\]$", re.MULTILINE)
-DESCRIBE = re.compile(r"v?(?P<tag>.+)-(?P<distance>[0-9]+)-g[0-9a-f]+")
+RECORD_ORDER = (
+    "format",
+    "repository",
+    "commit",
+    "branch",
+    "upstream_tree",
+    "vendored_tree",
+    "rewrite",
+    "license_blob",
+    "version",
+    "dependencies",
+    "requires_python",
+)
 
 
 class VendorError(Exception):
@@ -45,19 +55,8 @@ class DirtyVendoredTree(VendorError):
     """The vendored tree has uncommitted changes."""
 
 
-def next_dev_version(described: str, commit: str) -> str:
-    """The version hatch-vcs's ``guess-next-dev`` scheme gives a commit that ``git describe --long`` printed as `described`."""
-    match = DESCRIBE.fullmatch(described)
-    if match is None:
-        raise VendorError(f"cannot read a version from git describe output {described!r}")
-    tag, distance = Version(match["tag"]), int(match["distance"])
-    if distance == 0:
-        return str(tag)
-    if tag.pre is not None:
-        bumped = f"{tag.base_version}{tag.pre[0]}{tag.pre[1] + 1}"
-    else:
-        bumped = ".".join(map(str, (*tag.release[:-1], tag.release[-1] + 1)))
-    return f"{bumped}.dev{distance}+g{commit[:9]}"
+class UnpinnedEdit(VendorError):
+    """The rewrite makes an edit that is neither a self-name edit nor pinned."""
 
 
 def integration_branch(clone: Path, commit: str) -> str:
@@ -108,6 +107,7 @@ def vendor(commit: str, root: Path = check.ROOT, repository: str = check.REPOSIT
         ShortSha: if `commit` is not 40 hex digits.
         DirtyVendoredTree: if the copy has uncommitted changes.
         NotOnIntegration: if no integration branch holds `commit`.
+        UnpinnedEdit: if the rewrite changes anything but self-names and the pinned substitutions.
     """
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ShortSha(f"{commit!r} is not a full 40-hex commit SHA")
@@ -117,26 +117,15 @@ def vendor(commit: str, root: Path = check.ROOT, repository: str = check.REPOSIT
         clone = Path(scratch)
         check.fetch(repository, clone, "refs/heads/integration/senselab-r*:refs/remotes/origin/integration/senselab-r*")
         branch = integration_branch(clone, commit)
-        project = tomllib.loads(check.git(clone, "show", f"{commit}:pyproject.toml"))["project"]
-        described = check.git(clone, "describe", "--tags", "--long", "--match", "*[0-9]*", commit).strip()
-        version = next_dev_version(described, commit)
-        tree = pydra_rewrite.rewrite(check.archive(clone, commit, "pydra"), version)
-        license_text = check.git_bytes(clone, "show", f"{commit}:LICENSE")
-        record: dict[str, object] = {
-            "format": check.FORMAT,
-            "repository": repository,
-            "commit": commit,
-            "branch": branch,
-            "upstream_tree": check.git(clone, "rev-parse", f"{commit}:pydra").strip(),
-            "vendored_tree": check.tree_id(check.as_files(tree)),
-            "rewrite": check.sha256(Path(pydra_rewrite.__file__).read_bytes()),
-            "license_blob": check.blob_id(license_text),
-            "version": version,
-            "dependencies": list(project["dependencies"]),
-            "requires_python": project["requires-python"],
-        }
-    write_copy(root, tree, license_text, record)
-    set_extra(root, list(project["dependencies"]))
+        derived, upstream, license_text = check.derive(clone, commit, repository)
+    version = str(derived["version"])
+    tree = pydra_rewrite.rewrite(upstream, version, commit)
+    problems = check.pinned_problems() + check.verify(upstream, tree, version, commit)
+    if problems:
+        raise UnpinnedEdit("; ".join(problems))
+    record = {**derived, "branch": branch}
+    write_copy(root, tree, license_text, {k: record[k] for k in RECORD_ORDER})
+    set_extra(root, list(derived["dependencies"]))  # type: ignore[call-overload]
     if lock:
         subprocess.run(["uv", "lock"], cwd=root, check=True)
 

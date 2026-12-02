@@ -1,6 +1,6 @@
 """Rewrite pydra's ``pydra/`` tree so that it runs as ``senselab_core.vendor.pydra``.
 
-`rewrite(tree, version)` takes ``{path: bytes}`` of pydra's ``pydra/`` directory (paths relative to it) and returns
+`rewrite(tree, version, commit)` takes ``{path: bytes}`` of pydra's ``pydra/`` directory (paths relative to it) and returns
 the vendored tree. Every occurrence of the word ``pydra`` (`WORD`) in a Python token falls in exactly one class; one in
 none raises `UnclassifiedSelfName` and nothing is returned. Classes:
 
@@ -9,10 +9,11 @@ none raises `UnclassifiedSelfName` and nothing is returned. Classes:
 - ``P1`` a string that is wholly a module path of the tree, optionally ``:attr``; ``P2`` an f-string whose head is a
   package path ending in ``.``; ``P3`` the bare root in an import call or `ROOT_TUPLES`; ``P4`` the root heading a
   list of module-name parts compared with an open slice; ``P5`` ``from``/``import``/``-m`` code inside a string.
-- ``S`` a `STRUCTURAL` substitution; ``N`` a `PLAIN` name; ``D`` comments, docstrings and running text.
+- ``S`` a `STRUCTURAL` substitution; ``N`` a `PLAIN` name; ``D`` a comment, a string statement, or a message: an
+  argument of a log, warning or exception call, of a ``raise``, of a `MESSAGE_KEYWORDS` keyword or `MESSAGE_SITES`.
 
 Edits are made at token positions; no other token changes. Files under ``tests/`` and ``conftest.py`` are left out,
-``utils/_version.py`` is written from `version`, and other files are copied unchanged. A vendored tree is a fixed
+``utils/_version.py`` is written from `version` and `commit`, and other files are copied unchanged. A vendored tree is a fixed
 point: rewriting it again returns it unchanged.
 """
 
@@ -31,11 +32,23 @@ ROOT_PARTS = tuple(ROOT.split("."))
 BINDING = "from senselab_core.vendor import pydra"
 VERSION_FILE = "utils/_version.py"
 
-WORD = re.compile(r"(?<![\w.\-/@])pydra(?![\w\-@])")
+WORD = re.compile(r"(?:(?<![\w.\-/@])|(?<=-m))pydra(?![\w\-@])")
 PATH = re.compile(r"pydra(?:\.[A-Za-z_]\w*)*")
-CODE = re.compile(r"(?:(?<![\w.])from|(?<![\w.])import|(?<![\w-])-m)\s+(pydra(?:\.[A-Za-z_]\w*)*)")
+CODE = re.compile(r"(?:(?:(?<![\w.])from|(?<![\w.])import)\s+|(?<![\w-])-m\s*)(pydra(?:\.[A-Za-z_]\w*)*)")
 IMPORT_CALLS = frozenset({"files", "import_module", "__import__", "find_spec"})
 ROOT_TUPLES = frozenset({"LIBRARY_PACKAGES"})
+MESSAGE_CALLS = frozenset({"debug", "info", "warning", "warn", "error", "exception", "critical", "log", "fail", "skip"})
+MESSAGE_CALL_SUFFIXES = ("Error", "Exception", "Warning", "Exit")
+MESSAGE_KEYWORDS = frozenset({"help", "msg", "message", "reason", "description"})
+MESSAGE_SITES = frozenset(
+    {
+        ("engine/job.py", "details"),
+        ("engine/portable/layout.py", "LegacyLayout"),
+        ("engine/submitter.py", "_warn_once"),
+        ("utils/hash.py", "add_exc_note"),
+    }
+)
+"""Calls, or assigned names, of one file whose strings are messages: an error returned, a warning, an exception note."""
 
 
 @dataclass(frozen=True)
@@ -61,6 +74,16 @@ STRUCTURAL = (
         "utils/hash.py",
         'parts[0] == "pydra" and (len(parts) == 1 or parts[1] in ENGINE_PACKAGES)',
         'parts[:3] == ["senselab_core", "vendor", "pydra"] and (len(parts) == 3 or parts[3] in ENGINE_PACKAGES)',
+    ),
+    Structural(
+        "engine/context.py",
+        "    for module in sorted(set(modules)):\n        owners = _owners(module)",
+        "    for module in sorted(set(modules)):\n"
+        '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
+        "            from senselab_core.vendor.pydra.utils._version import __identity__\n\n"
+        '            versions["pydra"] = __identity__\n'
+        "            continue\n"
+        "        owners = _owners(module)",
     ),
     Structural(
         "compose/base/task.py",
@@ -159,6 +182,7 @@ class _File:
     tree: ast.Module = field(default_factory=lambda: ast.Module(body=[], type_ignores=[]))
     parents: dict[int, ast.AST] = field(default_factory=dict)
     nodes: dict[int, ast.Constant] = field(default_factory=dict)
+    literals: list[tuple[int, int, ast.AST]] = field(default_factory=list)
     docstrings: set[int] = field(default_factory=set)
     edits: list[tuple[int, int, str]] = field(default_factory=list)
     sites: list[Site] = field(default_factory=list)
@@ -219,11 +243,14 @@ def _index(f: _File) -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
             col = len(lines[node.lineno - 1].encode()[: node.col_offset].decode())
             f.nodes[f.offset(node.lineno, col)] = node
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            first = node.body[0] if node.body else None
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                col = len(lines[first.lineno - 1].encode()[: first.col_offset].decode())
-                f.docstrings.add(f.offset(first.lineno, col))
+        if isinstance(node, (ast.Constant, ast.JoinedStr)) and isinstance(getattr(node, "value", ""), (str, bytes)):
+            start = f.offset(node.lineno, len(lines[node.lineno - 1].encode()[: node.col_offset].decode()))
+            last = (node.end_lineno or node.lineno) - 1
+            end = f.offset(last + 1, len(lines[last].encode()[: node.end_col_offset or 0].decode()))
+            f.literals.append((start, end, node))
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            col = len(lines[node.lineno - 1].encode()[: node.col_offset].decode())
+            f.docstrings.add(f.offset(node.lineno, col))
 
 
 def _structural(f: _File) -> None:
@@ -372,10 +399,45 @@ def _classify_string(f: _File, begin: int, body: str, is_fstring: bool, at: int)
     if is_fstring and at == 0 and len(head) < len(body) and head.endswith(".") and head[:-1] in f.packages:
         f.record("P2", offset, offset + len("pydra"), PREFIX + "pydra")
         return
-    if any(c.isspace() for c in body.replace("\0", "")):
+    if _is_message(f, begin):
         f.record("D", offset, offset + len("pydra"))
         return
     raise f.fail(offset, body)
+
+
+def _is_message(f: _File, begin: int) -> bool:
+    """Whether the literal at `begin` is message text: an argument of a log, warning or exception call, or of a
+    `MESSAGE_KEYWORDS` keyword, reached through f-strings, concatenation and ``%``/``.format``."""
+    node: ast.AST | None = next((n for start, end, n in f.literals if start <= begin < end), None)
+    while node is not None:
+        parent = f.parents.get(id(node))
+        if isinstance(parent, ast.keyword):
+            return parent.arg in MESSAGE_KEYWORDS
+        if isinstance(parent, (ast.Assign, ast.AugAssign)):
+            targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+            return any(isinstance(t, ast.Name) and (f.path, t.id) in MESSAGE_SITES for t in targets)
+        if isinstance(parent, ast.Call):
+            if any(a is node for a in parent.args):
+                callee = _callee(parent)
+                return (
+                    callee in MESSAGE_CALLS
+                    or callee.endswith(MESSAGE_CALL_SUFFIXES)
+                    or isinstance(f.parents.get(id(parent)), ast.Raise)
+                    or (f.path, callee) in MESSAGE_SITES
+                )
+            if parent.func is node or (isinstance(parent.func, ast.Attribute) and parent.func.value is node):
+                node = parent
+                continue
+            return False
+        if not isinstance(parent, (ast.JoinedStr, ast.FormattedValue, ast.BinOp, ast.Attribute)):
+            return False
+        node = parent
+    return False
+
+
+def _callee(call: ast.Call) -> str:
+    func = call.func
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
 
 
 def _is_path(f: _File, body: str) -> bool:
@@ -518,13 +580,13 @@ def _docstring(f: _File, begin: int) -> bool:
     return any(start < begin <= start + 4 for start in f.docstrings)
 
 
-def version_file(version: str) -> bytes:
-    """The ``utils/_version.py`` pydra's build would generate, for `version`."""
-    return f'__version__ = version = "{version}"\n'.encode()
+def version_file(version: str, commit: str) -> bytes:
+    """``utils/_version.py``: pydra's `version`, and ``__identity__``, its installed identity at `commit`."""
+    return f'__version__ = version = "{version}"\n__identity__ = "{version}@{commit}"\n'.encode()
 
 
-def rewrite(tree: Mapping[str, bytes], version: str) -> dict[str, bytes]:
-    """The vendored tree of pydra's `tree` at `version`.
+def rewrite(tree: Mapping[str, bytes], version: str, commit: str) -> dict[str, bytes]:
+    """The vendored tree of pydra's `tree` at `version` and `commit`.
 
     Raises:
         RewriteError: if a token naming pydra falls in no class or a pinned site has moved.
@@ -537,5 +599,5 @@ def rewrite(tree: Mapping[str, bytes], version: str) -> dict[str, bytes]:
             out[path] = rewrite_file(path, tree[path].decode(), tree)[0].encode()
         else:
             out[path] = tree[path]
-    out[VERSION_FILE] = version_file(version)
+    out[VERSION_FILE] = version_file(version, commit)
     return dict(sorted(out.items()))

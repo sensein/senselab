@@ -152,6 +152,16 @@ def test_record_names_no_senselab_distribution() -> None:
     assert "senselab" not in record
 
 
+def test_context_names_the_engine_as_pydra_at_its_recorded_commit() -> None:
+    """The job context records the engine as ``pydra`` at its recorded version and commit, and no senselab entry."""
+    context = pytest.importorskip(f"{ROOT}.engine.context")
+    record = json.loads((Path(general.__file__).parents[1] / "SOURCE.json").read_text())
+    task = python.define(_plus_one, version="1", name="PlusOne")(x=1)
+    modules = context.reached_modules(task)
+    assert modules and all(m.startswith(f"{ROOT}.") for m in modules)
+    assert context.package_versions(modules) == {"pydra": f"{record['version']}@{record['commit']}"}
+
+
 def test_task_type_and_plugin_names_resolve_under_the_vendored_root() -> None:
     """A task's type, a worker's and an environment's plugin names are read from their vendored module paths."""
     task = python.define(_plus_one, version="1", name="PlusOne")

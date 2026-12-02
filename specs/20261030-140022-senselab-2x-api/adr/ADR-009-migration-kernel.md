@@ -171,16 +171,21 @@ out-of-memory crash.
   `integration/senselab-r*` branch of nipype/pydra, passed through `scripts/pydra_rewrite.py`, with pydra's `LICENSE`
   and `SOURCE.json` beside it. It is a namespace package under the regular package `senselab_core.vendor` and is
   imported only by that name; no senselab module imports the top-level `pydra`, so a user's own pydra coexists. It
-  shares with it the `PYDRA_*` variables, pydra's user cache directory and the `pydra.providers` entry-point group.
+  shares with it the `PYDRA_*` variables, pydra's user cache directory, the `pydra.providers` entry-point group
+  and pydra's logger names (`pydra`, `pydra.pool`, ...).
 - **Never edited here.** `scripts/vendor_pydra.py <commit>` is its only writer. A pydra change is a PR on a nipype/pydra
   stack, cut into `integration/senselab-rN`, then refreshed. `scripts/check_vendored_pydra.py` enforces it: `--tree`
   (hook and lint test) compares the tree ids and the rewrite's digest with `SOURCE.json`; `--staged` (hook) refuses a
-  commit touching the copy or the rewrite without a new `commit` or `rewrite`; `--upstream` (CI) rebuilds the copy from
-  the recorded commit and compares tree ids.
+  commit touching the copy or the rewrite without a new `commit` or `rewrite`; `--upstream` (CI) derives every
+  `SOURCE.json` field from the recorded commit (dependencies, Python floor and version from it, never from the
+  record) and diffs the copy against upstream token by token: every change must be a self-name edit or one of the
+  checker's `PINNED` substitutions, exact old and new text. `--tree` and `--staged` refuse a rewrite table that
+  differs from `PINNED`, so a substitution that changes behaviour fails all three.
 - **The rewrite** works on token positions and fails closed: each token holding the word `pydra` is an import (`I1`,
   `I2`), a module path in a string (`P1`), an f-string package head (`P2`), the bare root in an import call (`P3`), a
-  module-parts list (`P4`), code text in a string (`P5`), a pinned substitution (`S`), a plain name (`N`) or
-  documentation (`D`); any other stops the refresh. Tests and `conftest.py` are left out; `utils/_version.py` is written
+  module-parts list (`P4`), code text in a string (`P5`, also `-mpydra.x`), a pinned substitution (`S`), a plain
+  name (`N`) or documentation (`D`: a comment, a string statement, or the message argument of a log, warning or
+  exception call, a `raise`, a `help=`-like keyword, or a `MESSAGE_SITES` call); any other stops the refresh. Tests and `conftest.py` are left out; `utils/_version.py` is written
   from the record's version.
 - **Boundaries.** `senselab_core.kernel` imports nothing under `senselab_core.vendor` (import-linter). grimp does not walk
   namespace packages, so "only the pool adapters import the copy" and "the copy imports nothing of senselab" are AST

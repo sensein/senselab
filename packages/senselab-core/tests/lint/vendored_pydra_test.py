@@ -41,7 +41,50 @@ def _vendored_tree() -> dict[str, bytes]:
 def test_every_pydra_token_of_the_vendored_tree_is_classified() -> None:
     """Rewriting the vendored tree again classifies every token and changes nothing (a fixed point)."""
     tree = _vendored_tree()
-    assert pr.rewrite(tree, str(RECORD["version"])) == tree
+    assert pr.rewrite(tree, str(RECORD["version"]), str(RECORD["commit"])) == tree
+
+
+ATTACK = pr.Structural("engine/job.py", '_api_version: str = "0.0.1"', '_api_version: str = "6.6.6"')
+"""A substitution that changes pydra's behaviour, not its name."""
+
+
+@pytest.fixture(scope="module")
+def upstream(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
+    """The upstream ``pydra/`` tree at the recorded commit, fetched from the recorded repository."""
+    clone = tmp_path_factory.mktemp("pydra")
+    check.git(clone, "init", "-q")
+    check.git(clone, "fetch", "-q", "--depth=1", str(RECORD["repository"]), str(RECORD["commit"]))
+    tree: dict[str, bytes] = check.archive(clone, str(RECORD["commit"]), "pydra")
+    return tree
+
+
+@pytest.mark.contract
+@pytest.mark.network
+def test_every_vendored_edit_is_a_self_name_or_pinned_edit(upstream: dict[str, bytes]) -> None:
+    """Token by token, the copy differs from upstream only by self-name edits and the pinned substitutions."""
+    assert check.verify(upstream, _vendored_tree(), str(RECORD["version"]), str(RECORD["commit"])) == []
+
+
+@pytest.mark.contract
+@pytest.mark.network
+def test_a_behaviour_substitution_fails_every_check(
+    upstream: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `STRUCTURAL` entry that changes code fails the tree check, the staged check and the upstream verification."""
+    monkeypatch.setattr(pr, "STRUCTURAL", (*pr.STRUCTURAL, ATTACK))
+    attacked = pr.rewrite(upstream, str(RECORD["version"]), str(RECORD["commit"]))
+    assert b'_api_version: str = "6.6.6"' in attacked["engine/job.py"]
+    assert check.check_tree(REPO) != []
+    assert check.check_staged(REPO) != []
+    assert check.verify(upstream, attacked, str(RECORD["version"]), str(RECORD["commit"])) == [
+        "engine/job.py: differs from upstream by more than self-name edits and pinned substitutions"
+    ]
+
+
+@pytest.mark.logic
+def test_the_rewrite_carries_exactly_the_pinned_substitutions() -> None:
+    """`pydra_rewrite.STRUCTURAL` is the checker's `PINNED`, entry for entry."""
+    assert check.pinned_problems() == []
 
 
 @pytest.mark.logic

@@ -24,7 +24,7 @@ def _load(name: str) -> ModuleType:
     return module
 
 
-_load("pydra_rewrite")
+pr = _load("pydra_rewrite")
 check = _load("check_vendored_pydra")
 vp = _load("vendor_pydra")
 
@@ -183,17 +183,25 @@ def test_upstream_check_reproduces_the_vendored_tree(remote: dict[str, str], sen
         {"branch": "integration/senselab-r1", "commit": "off"},
         {"upstream_tree": "0" * 40},
         {"license_blob": "0" * 40},
+        {"repository": "https://example.invalid/pydra"},
+        {"requires_python": ">=3.9"},
+        {"dependencies": []},
         {"edit": True},
+        {"version": "9.9.9"},
     ],
 )
 def test_upstream_check_fails_on_forged_record(
     remote: dict[str, str], senselab: Path, forge: dict[str, object]
 ) -> None:
-    """A forged branch, commit, tree id or licence, or a hand edit recorded as the vendored tree, fails upstream."""
+    """A forged record field, or a hand edit recorded as the vendored tree (the tree check passes), fails upstream."""
     vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
     record = check.read_record(senselab)
     if forge.pop("edit", False):
         (senselab / check.VENDORED / "utils" / "helper.py").write_text("X = 7\n")
+        record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
+    if "version" in forge:
+        version_file = senselab / check.VENDORED / pr.VERSION_FILE
+        version_file.write_bytes(pr.version_file(str(forge["version"]), remote["cut"]))
         record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
     record.update({k: remote.get(str(v), v) for k, v in forge.items()})
     (senselab / check.SOURCE).write_text(json.dumps(record))
@@ -210,4 +218,25 @@ def test_upstream_check_fails_on_forged_record(
 )
 def test_next_dev_version(described: str, version: str) -> None:
     """The version follows hatch-vcs's guess-next-dev scheme."""
-    assert vp.next_dev_version(described, "c462d07a9" + "0" * 31) == version
+    assert check.next_dev_version(described, "c462d07a9" + "0" * 31) == version
+
+
+def test_an_unpinned_substitution_fails_every_check(
+    remote: dict[str, str], senselab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `STRUCTURAL` entry that changes code is refused by the script, and its output fails all three checks."""
+    vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    _commit(senselab, "vendor")
+    patch = pr.Structural("utils/helper.py", "X = 2", "X = 6")
+    monkeypatch.setattr(pr, "STRUCTURAL", (*pr.STRUCTURAL, patch))
+    with pytest.raises(vp.UnpinnedEdit):
+        vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    (senselab / check.VENDORED / "utils" / "helper.py").write_text("X = 6\n")
+    record = check.read_record(senselab)
+    record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
+    record["commit"] = remote["cut"]
+    (senselab / check.SOURCE).write_text(json.dumps(record))
+    _git(senselab, "add", "-A")
+    assert check.check_tree(senselab) != []
+    assert check.check_staged(senselab) != []
+    assert check.check_upstream(senselab, repository=remote["url"]) != []

@@ -449,6 +449,11 @@ def package_versions(modules: ty.Iterable[str]) -> dict[str, str | None]:
     distributions = _distributions()
     versions = {}
     for module in sorted(set(modules)):
+        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:
+            from senselab_core.vendor.pydra.utils._version import __identity__
+
+            versions["pydra"] = __identity__
+            continue
         owners = _owners(module)
         if owners is None:
             _unknown(f"module {module!r}", "no installed distribution provides it")

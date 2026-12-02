@@ -25,6 +25,7 @@ def _load(name: str) -> ModuleType:
 
 
 pr = _load("pydra_rewrite")
+COMMIT = "c" * 40
 
 PACKAGES = {
     "compose/__init__.py": "",
@@ -43,7 +44,7 @@ def _tree(files: dict[str, str]) -> dict[str, bytes]:
 
 
 def _one(path: str, source: str) -> str:
-    rewritten: bytes = pr.rewrite(_tree({path: source}), "1.0")[path]
+    rewritten: bytes = pr.rewrite(_tree({path: source}), "1.0", COMMIT)[path]
     return rewritten.decode()
 
 
@@ -107,10 +108,14 @@ def test_module_parts_list_gains_the_root_parts() -> None:
 
 def test_code_text_in_a_string_is_prefixed() -> None:
     """``from``/``import``/``-m`` code inside a string is prefixed, in plain and f-strings."""
-    source = 'a = "from pydra.engine.run import run; run()"\nb = f"python -m pydra.workers.pool.runner {x}"\n'
+    source = (
+        'a = "from pydra.engine.run import run; run()"\nb = f"python -m pydra.workers.pool.runner {x}"\n'
+        'c = "PYTHONPATH=x python -mpydra.workers.pool.runner"\n'
+    )
     assert _one("a.py", source) == (
         'a = "from senselab_core.vendor.pydra.engine.run import run; run()"\n'
         'b = f"python -m senselab_core.vendor.pydra.workers.pool.runner {x}"\n'
+        'c = "PYTHONPATH=x python -msenselab_core.vendor.pydra.workers.pool.runner"\n'
     )
 
 
@@ -143,12 +148,26 @@ def test_plain_names_are_untouched() -> None:
 
 def test_docstrings_comments_and_messages_are_untouched() -> None:
     """Comments, docstrings and running text keep the word."""
-    source = '"""Run pydra.engine.run."""\n# see pydra.engine\nmsg = "install pydra.workers first"\n'
+    source = (
+        '"""Run pydra.engine.run."""\n# see pydra.engine\nX = 1\n"""Attribute doc: pydra.engine."""\n'
+        'logger.warning("install pydra.workers first")\nraise Bad(f"{x} needs pydra.workers")\n'
+        'opt = option(help="the pydra.workers plugin")\n'
+    )
     assert _one("a.py", source) == source
 
 
 @pytest.mark.parametrize(
-    "source", ['x = "pydra.nothing"\n', 'x = load("pydra")\n', "x = pydra.engine\n", 'x = "pydra-"\ny = "pydra"\n']
+    "source",
+    [
+        'x = "pydra.nothing"\n',
+        'x = load("pydra")\n',
+        "x = pydra.engine\n",
+        'x = "pydra-"\ny = "pydra"\n',
+        'msg = "install pydra.workers first"\n',
+        "code = \"import importlib; importlib.import_module('pydra.engine.run')\"\n",
+        "code = \"import runpy; runpy.run_module('pydra.workers.pool.runner')\"\n",
+        "code = \"import pickle, sys; sys.modules['pydra.engine']\"\n",
+    ],
 )
 def test_unclassified_self_name_stops_the_rewrite(source: str) -> None:
     """An unresolved module path, a bare root in an unknown call or an unbound name stops the rewrite."""
@@ -158,22 +177,22 @@ def test_unclassified_self_name_stops_the_rewrite(source: str) -> None:
 
 def test_tests_are_left_out() -> None:
     """``tests/`` directories and ``conftest.py`` are not copied."""
-    out = pr.rewrite(_tree({"engine/tests/test_a.py": "x = 1\n", "conftest.py": "", "engine/b.py": ""}), "1.0")
+    out = pr.rewrite(_tree({"engine/tests/test_a.py": "x = 1\n", "conftest.py": "", "engine/b.py": ""}), "1.0", COMMIT)
     assert "engine/b.py" in out
     assert not [p for p in out if "tests/" in p or p.endswith("conftest.py")]
 
 
 def test_version_file_is_written_from_the_record() -> None:
-    """``utils/_version.py`` holds the recorded version, whatever the input held."""
-    out = pr.rewrite(_tree({"utils/_version.py": '__version__ = "0"\n'}), "1.2.3")
-    assert out["utils/_version.py"] == b'__version__ = version = "1.2.3"\n'
+    """``utils/_version.py`` holds the recorded version and its identity at the commit, whatever the input held."""
+    out = pr.rewrite(_tree({"utils/_version.py": '__version__ = "0"\n'}), "1.2.3", COMMIT)
+    assert out["utils/_version.py"] == f'__version__ = version = "1.2.3"\n__identity__ = "1.2.3@{COMMIT}"\n'.encode()
 
 
 def test_rewrite_is_deterministic() -> None:
     """Two rewrites are byte-identical, and rewriting the output changes nothing."""
     tree = _tree({"a.py": "import pydra.workers\nfrom pydra.engine import job\nE = 'pydra.engine.run:run'\n"})
-    first = pr.rewrite(tree, "1.0")
-    assert first == pr.rewrite(tree, "1.0") == pr.rewrite(first, "1.0")
+    first = pr.rewrite(tree, "1.0", COMMIT)
+    assert first == pr.rewrite(tree, "1.0", COMMIT) == pr.rewrite(first, "1.0", COMMIT)
 
 
 def _tokens(source: str) -> list[str]:
