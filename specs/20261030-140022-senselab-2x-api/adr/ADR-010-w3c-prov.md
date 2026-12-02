@@ -335,3 +335,11 @@ Every execution and every `senselab:Reuse` activity records `senselab:identityPo
 policy its inputs were keyed under (ADR-002 amendment of 2026-12-01). It sits beside `senselab:reusePolicy` on a reuse.
 The digest is `identity-policy@1` of the whole policy, name included; the key carries only the policy's slice. An
 execution reads it from its entry's recorded `senselab` section, written where the job was submitted.
+
+## Amendment 2026-12-01: the elements a job read are recorded (Phase 4 Task 4c)
+
+An execution or `senselab:Reuse` of a job that read items of upstream list outputs records `senselab:elementsRead`
+(`rdf:JSON`): per item, its input port and its `ElementRef` (`key_digest`, `port`, `index`, `element_identity`,
+`element_hasher`). `prov:used` still names the upstream entry's output identity, so the lineage to the activity that
+generated it is unchanged; the attribute says which item was read. An execution reads it from its entry's recorded
+`senselab` section (`elements_read`).

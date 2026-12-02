@@ -374,3 +374,32 @@ wrong hit.
 - **Formats.** `plan-fragment@4.0` (`reads` replaces `upstream` and `gathered`), `senselab-identity@3`. Every key
   changes once (P-14): a store of any other identity is refused with `StoreIdentityMismatch`, which names both
   identities and the fix.
+
+## Amendment 2026-12-01: element identity (Phase 4 Task 4c)
+
+Owner decision 9; the anchor rule P4-14; closes R-208.
+
+- **An element is keyed as the same value is as a graph input.** A `map` over a node's `list[T]` port gives one job per
+  item of each result of that node. The item's identity is `content_identity` of the item read alone as a `T` under
+  the run's policy, so a recording's identity drops `identity` and `anchor.*`: equal samples at two spans are one
+  identity and one key. Under `bytes` it equals the bound identity of that value as a graph input; the `close` case
+  follows graph inputs keyed by the policy (Task 4b-3).
+- **One producer.** The pool job computes each item's identity and hasher digest from the stored outputs, beside the
+  port identities: `ResultRef.element_identities` and `element_hashers` (per `list[T]` port, in item order), recorded
+  in the entry's `senselab` section as `elements` (`{port: [{identity, hasher}, ...]}`). A served entry's are read from
+  its record under the same rule as `ports`, else recomputed.
+- **A read is an address.** `UpstreamRef.item` is the item index; the ref's `port_identity` and `port_hasher` are the
+  item's. The executor reads the entry once and decodes that item alone (`outputs.read_element`). `PlanFragment`
+  refuses an input whose identity is not that of the item its read names.
+- **Elements are named by pydra.** A mapped list port is a compiled node's `elements_<port>` output, a list of
+  `ElementRef{key_digest, port, index, element_identity, element_hasher}`; the map compiles to pydra's split over it,
+  nested in the source's splits. `JobRef.element` is pydra's state key, `(row, item)` under the records. Items of one
+  list with equal identities are twins: pydra runs one and the runner serves the other its entry, exact (R-305 for
+  this case). `ElementRef` holds no `ResultRef`; its field names avoid `identity`, which the value contracts reserve
+  for an identity derived from the value, and it carries the hasher digest the key's slice needs.
+- **pydra's hash.** `hashing.register_kernel_hashes` makes pydra hash a kernel value as its exact content identity and
+  an `ElementRef` as its item identity; that hash never enters a senselab key.
+- **Not yet run** (`check_runnable`, Task 5): a `gather` over an element split, and an element split also fed per
+  record (a record-bound side input or a graph input's `map`). An item's recording length is not recorded, so a
+  backend whose formation its job's length picks cannot read an element yet (Task 5 records lengths in the section).
+- **Formats.** `plan-fragment@5.0`, `senselab-identity@4` (ADR-006 amendment of this date).

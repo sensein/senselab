@@ -898,3 +898,15 @@ and no sketch. A result is served across policies only under an all-exact key (A
 | `senselab-identity@3` | store identity | Replaces `@2` outright; a store of any other identity is refused. An entry's `senselab` section holds `ports` (`{port: {identity, hasher}}`) and `identity_policy` (`{name, digest, slice}`). |
 
 Stored port identities are read without a form version, so any change to the canonical form or to a packaged hasher's output bumps `senselab-identity`; `test_canonical_form_and_packaged_hashers_are_pinned` holds golden identities of a fixed value under each packaged policy.
+
+## Amendment 2026-12-01: element splits and result scalars (Phase 4 Task 4c)
+
+| Name | Kind | Change |
+|---|---|---|
+| `plan-fragment@5.0` | data format | Replaces `@4.0` outright: an `UpstreamRef` gains `item`, the index of the element read from a list port, whose identity and hasher digest its `port_identity` and `port_hasher` then are. Non-additive: a reader that ignores `item` would read the whole list. |
+| `plan-fragment@5` | identity tag | Replaces `plan-fragment@4` in `DIGEST_TAGS`. |
+| `senselab-identity@4` | store identity | Replaces `@3` outright. An entry's `senselab` section holds `ports`, `elements` (`{port: [{identity, hasher}, ...]}` per `list[T]` port), `scalars` (`{port: true, false or an absent@1.0 form}` per `bool` port), `elements_read` (`[[input port, ElementRef], ...]`) and `identity_policy`. |
+
+`ResultRef` gains `element_identities`, `element_hashers` and `scalars` (a strict `bool` or an `Absent`); `ElementRef`
+is new. Neither is a persisted format of its own: a `ResultRef` is a run's in-memory record and a compiled node's pydra
+output.
