@@ -739,7 +739,8 @@ RFC 0004 §3.1, §4.1 and RFC 0005 §5. In senselab: `pyproject.toml:102` (the p
   the record is unchanged, so E-2 moves no checksum.
 - E-3: `arg(keyed=False)`: the input is carried with the job and absent from `inputs` of the record, from
   `library_values` and from twin comparison. Default `True`.
-- E-4: `Provided[T, name, keyed=False]` (`ProvidedBy.keyed`, default `True`): the field is left out of
+- E-4: `Annotated[T, ProvidedBy(name, keyed=False)]` (`ProvidedBy.keyed`, default `True`; `Provided[T, name]` stays
+  the keyed form): the field is left out of
   `task.provided` (`identity.py:138-146`); a record with no keyed provided field has no `provided` at all, as today.
 - F-21: the pool reports a committed job as its `Committed` (entry address) without reading an output member; a
   caller reads what it needs through the store.
@@ -752,8 +753,12 @@ RFC 0004 §3.1, §4.1 and RFC 0005 §5. In senselab: `pyproject.toml:102` (the p
   `test_unkeyed_provided_field_is_not_in_the_record`, `test_keyed_provided_default_unchanged`,
   `test_unkeyed_provider_still_loads_and_is_resident`,
   `test_pool_report_reads_no_output_member` (recorded reads), `test_committed_report_names_the_entry`.
-- [ ] **Step 2:** five PRs; cherry-pick onto the integration branch; repin senselab; the 4d-0 probes go green and
-  `test_user_packages_setting_rekeys` is inverted to `test_user_packages_setting_does_not_rekey`.
+- [ ] **Step 2:** five PRs; cherry-pick onto the integration branch; repin senselab. At the repin the 4d-0 probes of
+  E-3 (`test_unkeyed_input_is_absent_from_the_record`), E-4 (`test_provider_name_is_absent_from_the_record`) and
+  F-21 (`test_pool_report_loads_no_output_member`) go green, and `test_user_packages_setting_rekeys` is inverted to
+  `test_user_packages_setting_does_not_rekey`. The E-1 probe (`test_record_of_senselab_typed_input_names_no_distribution`)
+  and `test_node_outputs_independent_of_consumers` stay red until 4d-2, which registers senselab's types
+  `versioned=False` and gives each node class outputs that are a function of its task spec.
 - [ ] **Step 3:** review, commit `build: repin pydra for the alignment block`; push; CI green.
 
 **Spec amendments:** `pydra-extension-points.md` (the four options, the report); plan § pydra follow-ups rows.
@@ -792,7 +797,7 @@ carries checksum and record), `sc/runtime/provenance.py`, `sc/runtime/explain.py
   versioned=False)` for `PortRef`, `ElementRef`, `InputRef` (the content rule of the block's introduction), `CallIdentity`
   (`senselab_call@1`), `GraphScope{plan_hash, path}` (`senselab_scope@1`) and each kernel value type (its exact
   content identity). `register_serializer` is no longer called.
-- `_node_class`: `python.define(run_node, version=NODE_VERSION, inputs={worker: Provided[..., keyed=False], call,
+- `_node_class`: `python.define(run_node, version=NODE_VERSION, inputs={worker: Annotated[..., ProvidedBy(..., keyed=False)], call,
   carried: arg(keyed=False), <port>...}, outputs=...)`, no `checksum=`. `run_node` is the worker call; the graph
   runner never calls it. This is the record's final shape (the block's introduction), so 4d-7 moves no checksum. `WorkerSpec`'s
   registered digest is its key-legit projection. Outputs are a function of the task spec: `port_<p>` for every
@@ -2078,7 +2083,7 @@ the area touches it, reviewed against senselab's principles.
 | E-1 | new | E | `pydra/utils/digest.py`, `pydra/utils/identity.py`, `pydra/engine/context.py` | `register_digest(..., versioned=False)` (opt-in, decision 21): the type's distribution is left out of `task.values` | none; enables decision 18 | **4d-2** |
 | E-2 | new | E | `pydra/utils/identity.py` (`walk_classification`, `task_record`) | a versioned task whose walk recorded no reference has empty package overrides in `walk` | none | nothing: unchanged record when the variable is unset, so no bump whenever it lands; in 4d-1's repin |
 | E-3 | new | E | `pydra/compose/base/field.py`, `task.py` (`_checksum_inputs`) | `arg(keyed=False)`: carried, not in the record | `JobDoc` | **4d-2** |
-| E-4 | new | E | `pydra/engine/resident.py` (`ProvidedBy`), `pydra/utils/identity.py:138-146` | `Provided[T, name, keyed=False]`: the field is left out of `task.provided`; opt-in, no existing record moves | none; a wire-protocol bump no longer rekeys | **4d-2** |
+| E-4 | new | E | `pydra/engine/resident.py` (`ProvidedBy`), `pydra/utils/identity.py:138-146` | `Annotated[T, ProvidedBy(name, keyed=False)]`: the field is left out of `task.provided`; opt-in, no existing record moves | none; a wire-protocol bump no longer rekeys | **4d-2** |
 | D-1 | 14 | D | `pydra/engine/portable/store.py` | `PortableStore.verdict(job)`: first candidate and `Verdict`, `context.json` only, no `served`; `expected_hits` asks the reuse hook | `portable.admits` (`portable.py:358-360`) | nothing; Task 5 uses it if pinned, `admits` otherwise |
 | F-15 | 15 | F | `pydra/workers/pool/pool.py` (`bind`) | `bind(report, on_event=None)`: `claimed`, `reclaimed`, `held`, `expired` per job | the `queued`-for-`started` mapping of 4d-9 | nothing |
 | F-16 | 16 | F | `pydra/workers/pool/pool.py` (`_listing_failed`, `PoolSettings`) | no progress on a successful listing breaks the class | `NoProgress`, `PoolSession.working`, `claim_leases` (`warm.py:314-329, 394-415`; `runner.py:609-615`) | nothing |
