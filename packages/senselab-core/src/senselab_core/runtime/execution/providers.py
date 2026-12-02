@@ -1,21 +1,24 @@
 """senselab's pydra providers: a backend's model worker, loaded once and resident in a warm pydra worker.
 
-`senselab-worker@3` owns a process: a `WorkerClient` speaking wire protocol v3 to a worker in the backend's locked
-env, or, for a server backend, a server private to the pydra worker (a live registered service attesting the same
-is consumed instead). `senselab-host@3` loads a host backend in the pydra worker's own process, its state in the
-process model cache. A provided field's spec (`Loader.spec`) is the job's own loader as JSON: its backend, env, model,
-device, profile and attestation. A provider holds no loader; it rebuilds the one a spec carries (`Loader.of`), so a
-job's payload carries its own loader and no other.
+`senselab-worker@3` is pydra's `ProcessProvider`: a `WorkerClient` speaking wire protocol v3 to a worker in the
+backend's locked env, in a pydra process group, or, for a server backend, a server private to the pydra worker (a live
+registered service attesting the same is consumed instead). `senselab-host@3` loads a host backend in the pydra
+worker's own process, its state in the process model cache. A provided field's spec (`Loader.spec`) is the job's
+own loader as JSON: its backend, env, model, device, profile and attestation. A provider holds no loader; it rebuilds
+the one a spec carries (`Loader.of`), so a job's payload carries its own loader and no other.
 """
 
 import functools
 import importlib
+import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
 import senselab_worker
+from pydra.engine.procgroup import ProcessGroup, ProcessHandle, ProcessProvider, process_baseline
+from pydra.engine.resident import Footprint
 from senselab_worker import WIRE_VERSION
 from senselab_worker.digest import file_digest, identity_digest
 from senselab_worker.serve import backend_init
@@ -38,11 +41,12 @@ from senselab_core.runtime.execution.workers import (
     worker_init,
 )
 from senselab_core.runtime.host_worker import HostWorker
+from senselab_core.runtime.launch import launch
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import AttestationMismatch
-from senselab_core.runtime.worker_client import WorkerClient
+from senselab_core.runtime.worker_client import LAUNCHER, WorkerClient, WorkerLost, WorkerOOMKilled
 
 WORKER = "senselab-worker@3"
 """The process-owning provider: an isolated backend's worker process, or a server backend's server."""
@@ -127,22 +131,94 @@ def source_digest() -> str:
     return identity_digest("core-runtime@1", listed)
 
 
+def provider_version(name: str) -> str:
+    """The code of provider `name`'s loader: the provider, the wire protocol and the senselab-core build."""
+    return f"{name} wire@{WIRE_VERSION} {source_digest()}"
+
+
 class Model:
     """A loaded backend worker: `run` sends one request; `close` stops what the load started, and waits."""
 
-    def __init__(self, worker: HostWorker | WorkerClient, stops: tuple[Callable[[], None], ...] = ()) -> None:
-        """Hold `worker`; `stops` are run after it closes (a private server's stop)."""
+    def __init__(
+        self,
+        worker: HostWorker | WorkerClient,
+        stops: tuple[Callable[[], None], ...] = (),
+        oom: Callable[[], int | None] | None = None,
+    ) -> None:
+        """Hold `worker`; `stops` are run after it closes (a private server's stop).
+
+        `oom` returns the out-of-memory kills charged since it was last asked (`ProcessHandle.take_oom`).
+        """
         self.worker = worker
         self._stops = stops
+        self._oom = oom
 
     def run(self, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-        """Send `items` with `params` as one request and return one result per item."""
-        return self.worker.run(items, params)
+        """Send `items` with `params` as one request and return one result per item.
+
+        Raises:
+            WorkerOOMKilled: the worker was lost while `oom` counts a kill; a resource fault.
+        """
+        try:
+            return self.worker.run(items, params)
+        except WorkerLost as exc:
+            if self._oom is None or not self._oom():
+                raise
+            killed = WorkerOOMKilled(f"the worker was killed for memory: {exc}", returncode=exc.returncode)
+            for note in getattr(exc, "__notes__", ()):
+                killed.add_note(note)
+            raise killed from exc
 
     def close(self) -> None:
         """Stop the worker process and any server it started, waiting for each."""
         closing = (self.worker.close,) if isinstance(self.worker, WorkerClient) else ()
         run_all(*closing, *self._stops)
+
+
+def model_of(obj: object) -> Model:
+    """Return the `Model` a provider loaded: `obj` itself, or the client of the `ProcessHandle` it is."""
+    loaded_model = obj.client if isinstance(obj, ProcessHandle) else obj
+    assert isinstance(loaded_model, Model)
+    return loaded_model
+
+
+def worker_group(python: str | Path, module: str, variables: Mapping[str, str] | None = None) -> ProcessGroup:
+    """Start `module`'s worker under `python` (`launch`) as a pydra process group, its stdio piped."""
+    started = launch(python, variables)
+    pipe = subprocess.PIPE
+    return ProcessGroup.start(
+        started.module(LAUNCHER, module),
+        env=started.variables,
+        cwd=started.cwd,
+        stdin=pipe,
+        stdout=pipe,
+        stderr=pipe,
+    )
+
+
+def _client(group: ProcessGroup, init: dict[str, Any], **options: Any) -> WorkerClient:  # noqa: ANN401 - as the client
+    """Return the client of the worker in `group`; the group is stopped if the client fails to start."""
+    try:
+        return WorkerClient(group, init=init, **options)
+    except BaseException:
+        group.stop()
+        raise
+
+
+def open_worker(
+    python: str | Path,
+    module: str,
+    *,
+    init: dict[str, Any],
+    variables: Mapping[str, str] | None = None,
+    **options: Any,  # noqa: ANN401 - the client's options
+) -> WorkerClient:
+    """Start `module`'s worker (`worker_group`) and return its `WorkerClient`, built with `init` and `options`.
+
+    Raises:
+        As `WorkerClient`; the group is stopped first.
+    """
+    return _client(worker_group(python, module, variables), init, **options)
 
 
 class _Provider:
@@ -173,24 +249,30 @@ class _Provider:
         return
 
     def version(self) -> str:
-        """The loader's code: the provider, the wire protocol and the senselab-core build."""
-        return f"{self.name} wire@{WIRE_VERSION} {source_digest()}"
+        """The loader's code (`provider_version`)."""
+        return provider_version(self.name)
 
 
-class SenselabWorker(_Provider):
-    """`senselab-worker@3`: an isolated backend's worker process, or a server backend over a server.
+class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
+    """`senselab-worker@3`: an isolated backend's worker in a pydra process group, or a server backend over a server.
 
-    `start` starts a server backend's server (a module-level function, so the provider pickles with a job).
+    An isolated backend loads as the `ProcessHandle` of its worker's group, its client the `Model`: pydra's pool stops
+    the group on a lost claim, an expired call or a drain, and `close` and `measure` are pydra's. A server backend
+    loads as its `Model`. `start` starts a server backend's server (a module-level function, so the provider pickles
+    with a job).
     """
 
     name: ClassVar[str] = WORKER
 
     def __init__(self, start: ServerStart = start_vllm) -> None:
-        """Start servers with `start`."""
+        """Start servers with `start`; stop groups within pydra's default graces."""
+        super().__init__()
         self.start = start
 
-    def load(self, spec: Mapping[str, Any], device: object) -> Model:  # noqa: ARG002 - the spec names the device
+    def load(self, spec: Mapping[str, Any], device: object) -> ProcessHandle | Model:  # noqa: ARG002 - the spec names the device
         """Start the worker process (or the server and its in-process worker) `spec` names and load its model.
+
+        The OOM baseline is taken once the worker has loaded, so a kill during the load is not charged to a call.
 
         Raises:
             WorkerLoadFailed: the worker or server failed to start or load, as its cause.
@@ -202,19 +284,27 @@ class SenselabWorker(_Provider):
             server, stops = server_of(found, self.start)
             return Model(server_worker(found.backend, init, server), stops)
         profile = found.profile
-        return Model(
-            loaded(
-                lambda: WorkerClient(
-                    found.env.python,
-                    found.backend.worker,
-                    init=init,
-                    variables=network_variables(profile.network),
-                    load_timeout=profile.timeouts.load_s,
-                    request_timeout=profile.timeouts.request_s,
-                    settings=profile.worker,
-                )
-            )
-        )
+        group = loaded(lambda: worker_group(found.env.python, found.backend.worker, network_variables(profile.network)))
+        client = loaded(lambda: _client(group, init, load_timeout=profile.timeouts.load_s, settings=profile.worker))
+        process_baseline().reset()
+        handle = ProcessHandle(group, None)
+        handle.client = Model(client, oom=handle.take_oom)
+        return handle
+
+    def close(self, obj: object) -> None:
+        """Stop what `load` started and wait: a group as pydra stops it, then its client's files; a server's `Model`."""
+        if isinstance(obj, ProcessHandle):
+            run_all(lambda: super(SenselabWorker, self).close(obj), model_of(obj).close)
+        elif isinstance(obj, Model):
+            obj.close()
+
+    def measure(self, obj: object) -> Footprint | None:
+        """Return the device bytes a worker's group holds, by pid; nothing for a server backend."""
+        return super().measure(obj) if isinstance(obj, ProcessHandle) else None
+
+    def version(self) -> str:
+        """The loader's code (`provider_version`)."""
+        return provider_version(self.name)
 
 
 def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable[[], None], ...]]:

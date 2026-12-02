@@ -45,7 +45,7 @@ KEYS = {
     "timeouts": ["fetch_s"],
     "store": ["commit_attempts", "probe_bound_s", "probe_poll_s", "clock_tolerance_s"],
     "vllm": ["startup_s", "poll_s", "request_s", "stop_s", "health_s"],
-    "worker": ["hello_s", "leader_probe_s", "group_poll_max_s", "sigkill_reap_cap_s"],
+    "worker": ["hello_s", "exit_poll_s"],
 }
 PAIRS = [(section, key) for section, keys in KEYS.items() for key in keys]
 
@@ -261,21 +261,6 @@ def test_a_put_commits_commit_attempts_times_before_it_gives_up(tmp_path: Path, 
     with pytest.raises(RuntimeError, match=f"after {attempts} commits"):
         store.put(key, {"y": 2}, context)
     assert store.quarantines == attempts
-
-
-@pytest.mark.logic
-def test_a_group_poll_never_exceeds_group_poll_max_s(lease_clock: Callable[..., ManualClock]) -> None:
-    """A stopping group is read at doubling intervals up to `group_poll_max_s`."""
-    import threading
-
-    from senselab_core.runtime import worker_client
-    from senselab_worker.codec import Deadline
-
-    clock = lease_clock()
-    exited = threading.Event()
-    exited.set()
-    gone = worker_client._members_gone(os.getpid(), exited, Deadline(1.0, clock.now), lambda pgid: True, clock, 0.25)
-    assert gone is False and max(clock.slept) == 0.25 and clock.slept[:3] == [0.001, 0.002, 0.004]
 
 
 class _Popen:

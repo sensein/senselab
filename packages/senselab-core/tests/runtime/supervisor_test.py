@@ -1,6 +1,5 @@
-"""The supervisor: a worker's orphans are adopted, reaped and killed with it; group liveness is read from its table."""
+"""The supervisor: the groups it launches and their orphans are adopted, reaped and killed with it, or by its keeper."""
 
-import json
 import os
 import signal
 import stat
@@ -19,14 +18,8 @@ from senselab_core.runtime.execution.supervisor import (
     read_start_time,
     subreaper_supported,
 )
-from senselab_core.runtime.worker_client import WorkerClient
-from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.processes import alive, group_alive, group_gone
 
-PYTHON = source_tree_python()
 SETTLE_S = 10.0
-ESCAPING = "backends.escaping_backend_fixture"
-ONE = [{"id": "a", "inputs": {}}]
 SLEEPER = "import threading; threading.Event().wait()"
 FORK_THEN_SLEEP = (
     "import os, sys, threading\nchild = os.fork()\nif child:\n    print(child, flush=True)\nthreading.Event().wait()\n"
@@ -43,85 +36,6 @@ def _not_my_child(pid: int) -> bool:
     return False
 
 
-def _spawned(sup: Supervisor, clock: ManualClock) -> tuple[WorkerClient, int, int]:
-    """Start an escaping worker under `sup`; return it, its forked member and its escapee once `sup` adopted that."""
-    client = WorkerClient(PYTHON, ESCAPING, init={}, supervisor=sup)
-    member, escapee = client.run(ONE, {})[0]["outputs"]["pids"]
-    clock.until(lambda: escapee in sup.orphans(), "the escapee is adopted")
-    return client, member, escapee
-
-
-@linux_only
-@pytest.mark.contract
-def test_setsid_escapee_killed_with_worker(backends_importable: None, lease_clock: Callable[..., ManualClock]) -> None:
-    """An escapee left by a worker is adopted while the worker runs, then SIGKILLed and reaped when it is closed."""
-    clock = lease_clock(spends=False)
-    with Supervisor(clock=clock) as sup:
-        client, _, escapee = _spawned(sup, clock)
-        assert os.getpgid(escapee) != client.hello["pid"] and alive(escapee)
-        client.close()
-        clock.until(lambda: (escapee, -signal.SIGKILL) in sup.reaped, "the escapee is killed and reaped")
-    assert _not_my_child(escapee) and not alive(escapee)
-
-
-@linux_only
-@pytest.mark.contract
-def test_fork_without_exec_child_reaped(backends_importable: None, lease_clock: Callable[..., ManualClock]) -> None:
-    """A forked member outliving its leader is adopted into the leader's group, stopped with it and reaped."""
-    clock = lease_clock(spends=False)
-    with Supervisor(clock=clock) as sup:
-        client, member, escapee = _spawned(sup, clock)
-        pgid = client.hello["pid"]
-        client.close()
-        clock.until(lambda: sup.orphans() == {}, "the member and the escapee are reaped")
-        assert member in dict(sup.reaped) and not group_alive(pgid)
-    assert _not_my_child(member) and not alive(member) and not alive(escapee)
-
-
-class _Asked(Supervisor):
-    """A supervisor that records each group whose liveness it is asked."""
-
-    def __init__(self, clock: ManualClock) -> None:
-        super().__init__(clock=clock)
-        self.asked: list[int] = []
-
-    def group_live(self, pgid: int) -> bool:
-        self.asked.append(pgid)
-        return super().group_live(pgid)
-
-
-@linux_only
-@pytest.mark.contract
-def test_liveness_from_supervisor_not_ps(backends_importable: None, lease_clock: Callable[..., ManualClock]) -> None:
-    """Liveness is the table's: a group launched elsewhere is never live to it, a group with a running orphan is.
-
-    A worker's close asks the supervisor it was launched through.
-    """
-    elsewhere = subprocess.Popen([sys.executable, "-c", SLEEPER], start_new_session=True)
-    clock = lease_clock(spends=False)
-    try:
-        with _Asked(clock) as sup:
-            assert not sup.group_live(elsewhere.pid) and group_alive(elsewhere.pid)
-            leader = sup.popen([sys.executable, "-c", FORK_THEN_SLEEP], stdout=subprocess.PIPE)
-            assert leader.stdout is not None
-            member = int(leader.stdout.readline())
-            assert sup.group_live(leader.pid)
-            leader.kill()
-            clock.until(lambda: member in sup.orphans(), "the member is adopted")
-            assert sup.group_live(leader.pid)
-            os.kill(member, signal.SIGKILL)
-            clock.until(lambda: not sup.group_live(leader.pid), "the group is dead to the supervisor")
-            sup.released(leader.pid)
-            leader.wait()
-            leader.stdout.close()
-            client, _, _ = _spawned(sup, clock)
-            client.close()
-            assert client.hello["pid"] in sup.asked
-    finally:
-        elsewhere.kill()
-        elsewhere.wait()
-
-
 @pytest.mark.contract
 def test_leaving_a_supervisor_kills_its_groups(lease_clock: Callable[..., ManualClock]) -> None:
     """Every group launched through a supervisor, and not yet released, is SIGKILLed and reaped when it is left."""
@@ -130,54 +44,14 @@ def test_leaving_a_supervisor_kills_its_groups(lease_clock: Callable[..., Manual
     assert leader.returncode == -signal.SIGKILL
 
 
-DRIVER = """
-import json, sys, time
-from senselab_core.runtime.execution.supervisor import Supervisor
-from senselab_core.runtime.worker_client import WorkerClient
-
-with Supervisor() as sup:
-    client = WorkerClient(sys.argv[1], sys.argv[2], init={})
-    member, escapee = client.run([{"id": "a", "inputs": {}}], {})[0]["outputs"]["pids"]
-    while escapee not in sup.orphans():
-        time.sleep(0.01)
-    print(json.dumps([client.hello["pid"], member, escapee]), flush=True)
-    time.sleep(3600)
-"""
-
-
-@linux_only
-@pytest.mark.limits
-def test_supervisor_host_sigkill_leaves_no_descendant(
-    backends_importable: None, tmp_path: Path, lease_clock: Callable[..., ManualClock]
-) -> None:
-    """A SIGKILL of the supervising host leaves no descendant: its keeper kills the worker's group and its orphans."""
-    host = subprocess.Popen([sys.executable, "-c", DRIVER, str(PYTHON), ESCAPING], stdout=subprocess.PIPE)
-    assert host.stdout is not None
-    try:
-        leader, member, escapee = json.loads(host.stdout.readline())
-        assert all(map(alive, (leader, member, escapee)))
-        host.kill()
-        host.wait()
-        lease_clock(spends=False).until(
-            lambda: not any(map(alive, (leader, member, escapee))), "every descendant is gone"
-        )
-        assert not group_alive(leader)
-    finally:
-        host.kill()
-        host.wait()
-        host.stdout.close()
-
-
 def _exited(pid: int) -> bool:
     return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
 
 
 @linux_only
 @pytest.mark.contract
-def test_released_leader_keeps_its_exit_status(
-    backends_importable: None, lease_clock: Callable[..., ManualClock]
-) -> None:
-    """A leader released while the reaper runs is never reaped by it: its `Popen` and its client read -9."""
+def test_released_leader_keeps_its_exit_status(lease_clock: Callable[..., ManualClock]) -> None:
+    """A leader released while the reaper runs is never reaped by it: its `Popen` reads -9."""
     clock = lease_clock(spends=False)
     with Supervisor(poll_s=0.001, clock=clock) as sup:
         for _ in range(20):
@@ -187,10 +61,6 @@ def test_released_leader_keeps_its_exit_status(
             sup.released(leader.pid)
             sup.reap()
             assert leader.wait() == -signal.SIGKILL
-        client = WorkerClient(PYTHON, ESCAPING, init={}, supervisor=sup)
-        os.kill(client.hello["pid"], signal.SIGKILL)
-        client.close()
-        assert client.returncode == -signal.SIGKILL
 
 
 @pytest.mark.contract
@@ -302,34 +172,6 @@ def test_a_keeper_without_a_readable_proc_never_kills() -> None:
         for proc in (pid, group, keeper):
             proc.kill()
             proc.wait()
-
-
-UNSUPERVISED = """
-import json, sys, time
-from senselab_core.runtime.worker_client import WorkerClient
-
-client = WorkerClient(sys.argv[1], sys.argv[2], init={})
-member, _ = client.run([{"id": "a", "inputs": {}}], {})[0]["outputs"]["pids"]
-print(json.dumps([client.hello["pid"], member]), flush=True)
-time.sleep(3600)
-"""
-
-
-@pytest.mark.contract
-def test_an_unsupervised_owner_sigkill_leaves_no_group(backends_importable: None) -> None:
-    """With no supervisor entered, a SIGKILL of a worker's owner still takes the worker's group with it."""
-    host = subprocess.Popen([sys.executable, "-c", UNSUPERVISED, str(PYTHON), ESCAPING], stdout=subprocess.PIPE)
-    assert host.stdout is not None
-    try:
-        leader, member = json.loads(host.stdout.readline())
-        assert alive(leader) and alive(member)
-        host.kill()
-        host.wait()
-        assert group_gone(leader, SETTLE_S) and not alive(member)
-    finally:
-        host.kill()
-        host.wait()
-        host.stdout.close()
 
 
 @pytest.mark.contract

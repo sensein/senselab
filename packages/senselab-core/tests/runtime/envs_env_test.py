@@ -7,8 +7,8 @@ import numpy
 import pytest
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime.envs import Uv, ensure_env
+from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.profiles import Envs, ExecutionProfile
-from senselab_core.runtime.worker_client import WorkerClient
 from senselab_worker import fake
 
 pytestmark = [pytest.mark.env, pytest.mark.model, pytest.mark.network]
@@ -54,7 +54,7 @@ def test_envs_crisperwhisper_lock_builds_and_round_trips_every_wire_type(tmp_pat
     expected = fake.handle(state, items, {})
     arrays = tmp_path / "arrays"
     arrays.mkdir()
-    client = WorkerClient(handle.python, "senselab_worker.fake", init={}, array_parent=arrays)
+    client = open_worker(handle.python, "senselab_worker.fake", init={}, array_parent=arrays)
     try:
         got = client.run(items, {})
     finally:

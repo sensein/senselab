@@ -1,13 +1,11 @@
-"""No test substitutes a senselab internal, except the declared shutdown boundaries in a child process.
+"""No test substitutes a senselab internal.
 
 The sweep reads every test module under ``packages/*/tests``. A substitution is a ``monkeypatch`` set or delete, a
 ``setattr`` or ``delattr``, or an assignment whose target is reached from a name bound by importing a senselab
-package. The shutdown harness substitutes only through ``shutdown_schedule_fixture._owner``, which refuses a
-boundary outside ``BOUNDARIES``; a ``setattr`` with an unpacked target is allowed in that module alone.
+package, or a ``setattr`` with an unpacked target.
 """
 
 import ast
-import sys
 from pathlib import Path
 
 import pytest
@@ -15,7 +13,6 @@ import pytest
 pytestmark = pytest.mark.logic
 
 PACKAGES = Path(__file__).resolve().parents[3]
-HARNESS = "shutdown_schedule_fixture.py"
 MONKEYPATCH_WRITES = frozenset({"setattr", "setitem", "delattr", "delitem"})
 
 
@@ -56,14 +53,14 @@ def _refused_writes(tree: ast.Module) -> set[int]:
     return inside
 
 
-def _call_substitution(node: ast.Call, names: set[str], filename: str) -> str | None:
+def _call_substitution(node: ast.Call, names: set[str]) -> str | None:
     """``<line>: <what>`` if the call substitutes a senselab internal, else ``None``."""
     func, target = node.func, node.args[0]
     if isinstance(func, ast.Attribute) and func.attr in MONKEYPATCH_WRITES and _root(func) == "monkeypatch":
         if _is_internal(target, names):
             return f"{node.lineno}: monkeypatch.{func.attr} of {ast.unparse(target)}"
     elif isinstance(func, ast.Name) and func.id in ("setattr", "delattr"):
-        if isinstance(target, ast.Starred) and filename != HARNESS:
+        if isinstance(target, ast.Starred):
             return f"{node.lineno}: {func.id} with an unpacked target"
         if _is_internal(target, names):
             return f"{node.lineno}: {func.id} of {ast.unparse(target)}"
@@ -84,7 +81,7 @@ def _assignment_substitutions(node: ast.AST, names: set[str]) -> list[str]:
     ]
 
 
-def substitutions(source: str, filename: str) -> list[str]:
+def substitutions(source: str) -> list[str]:
     """``<line>: <what>`` for each substitution of a senselab internal in the test module `source`."""
     tree = ast.parse(source)
     names = _senselab_names(tree)
@@ -93,7 +90,7 @@ def substitutions(source: str, filename: str) -> list[str]:
     for node in ast.walk(tree):
         if id(node) in refused:
             continue
-        if isinstance(node, ast.Call) and node.args and (hit := _call_substitution(node, names, filename)):
+        if isinstance(node, ast.Call) and node.args and (hit := _call_substitution(node, names)):
             found.append(hit)
         found += _assignment_substitutions(node, names)
     return found
@@ -104,23 +101,9 @@ def test_no_test_module_substitutes_a_senselab_internal() -> None:
     found = {
         str(path.relative_to(PACKAGES)): hits
         for path in sorted(PACKAGES.glob("*/tests/**/*.py"))
-        if (hits := substitutions(path.read_text(), path.name))
+        if (hits := substitutions(path.read_text()))
     }
     assert found == {}
-
-
-def test_every_declared_shutdown_boundary_exists_and_nothing_else_is_accepted() -> None:
-    """Each name in ``BOUNDARIES`` resolves; a name outside it is refused before anything is substituted."""
-    sys.path.insert(0, str(PACKAGES / "senselab-core" / "tests" / "runtime"))
-    try:
-        import shutdown_schedule_fixture as harness
-    finally:
-        sys.path.pop(0)
-    for boundary in harness.BOUNDARIES:
-        owner, name = harness._owner(boundary)
-        assert callable(getattr(owner, name)), boundary
-    with pytest.raises(ValueError, match="not a declared shutdown boundary"):
-        harness._owner("module:_live_members")
 
 
 @pytest.mark.parametrize(
@@ -139,4 +122,4 @@ def test_every_declared_shutdown_boundary_exists_and_nothing_else_is_accepted() 
 )
 def test_the_sweep_finds_each_form_of_substitution(source: str, expected: int) -> None:
     """Planted modules: each form of substituting a senselab name is found; stdlib patches and calls are not."""
-    assert len(substitutions(source, "planted_test.py")) == expected
+    assert len(substitutions(source)) == expected

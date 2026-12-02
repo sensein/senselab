@@ -392,19 +392,6 @@ def cgroup_memory_events(proc_cgroup: Path = Path("/proc/self/cgroup")) -> Optio
     return None
 
 
-def oom_kills(memory_events: Optional[Path]) -> Optional[int]:
-    """Return the `oom_kill` count a cgroup `memory.events` file records, None when it cannot be read."""
-    if memory_events is None:
-        return None
-    try:
-        lines = memory_events.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    counts = dict(line.split(maxsplit=1) for line in lines if len(line.split()) == 2)  # noqa: PLR2004 - name, count
-    found = counts.get("oom_kill", "")
-    return int(found) if found.isdigit() else None
-
-
 def memory_bytes(proc_cgroup: Path = Path("/proc/self/cgroup")) -> tuple[Optional[int], int]:
     """Return this process's memory now (None where unreadable) and its high-water, in bytes.
 

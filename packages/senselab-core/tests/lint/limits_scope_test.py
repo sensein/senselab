@@ -111,12 +111,12 @@ def test_a_change_is_in_scope_when_it_touches_a_marked_test_or_a_dependency(
 
 
 def test_the_real_tree_selects_the_files_the_old_scope_missed() -> None:
-    """A fixture-only change and the pipe module the fixture imports are in scope, like every marked test."""
+    """A fixture-only change and a source module a marked test imports are in scope, like every marked test."""
     marked = ls.limits_tests(REPO)
     assert marked and f"{TESTS}/runtime/fetch_test.py" in marked
     covered = ls.scope(REPO)
     assert set(marked) <= covered
-    assert ls.affected([f"{TESTS}/runtime/shutdown_schedule_fixture.py"], covered)
+    assert ls.affected([f"{TESTS}/runtime/fetch_cache_fixture.py"], covered)
     assert ls.affected([f"{SRC}/runtime/worker_pipes.py"], covered)
     assert ls.affected([f"{TESTS}/data/test_slack.yaml"], covered)
 

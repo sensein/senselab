@@ -9,13 +9,12 @@ that never execs, a `setsid` escapee) is re-parented to this process and enters 
 found in the kernel's list of this process's children. An orphan in a launched group is a member of it; one in any
 other group is held for the groups launched when it was adopted and is SIGKILLed once each of them is `released`,
 at once when there were none. A child started in its own session by code that bypasses the supervisor is taken for
-such an orphan.
-A group is live while its leader has not exited or one of its orphans has not (`group_live`). Orphans are reaped
-one by one, by pid; a launched process is never adopted or reaped here until its owner has reaped it. Children that
-were already running when it was entered, their groups, and children of this process's own group are never adopted.
+such an orphan. Orphans are reaped one by one, by pid; a launched process is never adopted or reaped here until its
+owner has reaped it. Children that were already running when it was entered, their groups, and children of this
+process's own group are never adopted.
 
 Elsewhere, and in the process-wide supervisor, a group is supervised by its process group: a `setsid` escapee is not
-reached, and liveness is probed by group (`live_members`).
+reached.
 
 Every launch, and every orphan an entered supervisor adopts, is also recorded with the keeper, one process per
 supervisor, in its own session, that reads the records on its stdin. Once this process has died, by any signal, the
@@ -42,7 +41,6 @@ from typing import IO, Any, Self
 
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import SupervisorSettings
-from senselab_core.runtime.hardware import proc_stats
 from senselab_core.runtime.profiles import ExecutionProfile
 
 logger = logging.getLogger(__name__)
@@ -184,25 +182,6 @@ group's number. A start time unknown when recorded, or unreadable at the end, ki
 def packaged_settings() -> SupervisorSettings:
     """Return the supervisor section of the packaged default execution profile."""
     return ExecutionProfile.load().supervisor
-
-
-_STAT_STATE = 0
-_STAT_PGRP = 2
-"""Field indices in `/proc/<pid>/stat` after the parenthesised command name: the state and the process group."""
-
-
-def live_members(pgid: int) -> bool:
-    """Whether group `pgid` has a member that is neither a zombie nor exiting: by `/proc`, else by `killpg(pgid, 0)`."""
-    if os.path.isdir("/proc/self/task"):
-        return any(
-            len(fields) > _STAT_PGRP and int(fields[_STAT_PGRP]) == pgid and fields[_STAT_STATE] not in (b"Z", b"X")
-            for _, fields in proc_stats()
-        )
-    try:
-        os.killpg(pgid, 0)
-    except (ProcessLookupError, PermissionError):
-        return False
-    return True
 
 
 def own_children() -> set[int]:
@@ -486,17 +465,6 @@ class Supervisor:
             if pgid in self._groups:
                 self._drop(pgid)
 
-    def group_live(self, pgid: int) -> bool:
-        """Whether group `pgid` can still run code: from the table when adopting, else by probing the group."""
-        if not self._adopting:
-            return live_members(pgid)
-        with self._lock:
-            self._adopt()
-            leader = self._groups.get(pgid)
-            if leader is not None and leader.returncode is None and not _exited(pgid):
-                return True
-            return any(o.pgid == pgid and not _exited(o.pid) for o in self._orphans.values())
-
     def orphans(self) -> dict[int, int]:
         """Each adopted orphan not yet reaped, by pid, with its process group."""
         with self._lock:
@@ -620,7 +588,6 @@ __all__ = [
     "packaged_settings",
     "read_start_time",
     "current",
-    "live_members",
     "own_children",
     "subreaper_supported",
 ]
