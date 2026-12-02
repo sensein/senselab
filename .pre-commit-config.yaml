@@ -202,3 +202,15 @@ repos:
     name: No user home-directory paths in tracked files.
     entry: python scripts/check_local_paths.py
     language: python
+  - id: vendored-pydra-tree
+    name: The vendored pydra is its SOURCE.json's tree.
+    entry: uv run --frozen --no-sync python scripts/check_vendored_pydra.py --tree
+    language: system
+    pass_filenames: false
+    always_run: true
+  - id: vendored-pydra-staged
+    name: The vendored pydra changes only with its SOURCE.json.
+    entry: uv run --frozen --no-sync python scripts/check_vendored_pydra.py --staged
+    language: system
+    pass_filenames: false
+    always_run: true

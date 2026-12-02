@@ -25,16 +25,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from pydra.compose import python, workflow
-from pydra.engine.job import Job
-from pydra.engine.lease import Lease
-from pydra.engine.result import Result
-from pydra.engine.runner import Failed, GraphRunner, NotRun, Round, element_label
-from pydra.engine.store import ResultStore, context_key
-from pydra.engine.submitter import Submitter, WorkflowError
-from pydra.utils.resources import ComputeResources
-from pydra.workers.pool.pool import UnplaceableJob
-
 from senselab_core.kernel.content import Keyed
 from senselab_core.kernel.graph import (
     INPUT,
@@ -96,6 +86,15 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir
 from senselab_core.runtime.store import output_identity
+from senselab_core.vendor.pydra.compose import python, workflow
+from senselab_core.vendor.pydra.engine.job import Job
+from senselab_core.vendor.pydra.engine.lease import Lease
+from senselab_core.vendor.pydra.engine.result import Result
+from senselab_core.vendor.pydra.engine.runner import Failed, GraphRunner, NotRun, Round, element_label
+from senselab_core.vendor.pydra.engine.store import ResultStore, context_key
+from senselab_core.vendor.pydra.engine.submitter import Submitter, WorkflowError
+from senselab_core.vendor.pydra.utils.resources import ComputeResources
+from senselab_core.vendor.pydra.workers.pool.pool import UnplaceableJob
 
 logger = logging.getLogger("senselab")
 

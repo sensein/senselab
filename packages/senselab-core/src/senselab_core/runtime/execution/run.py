@@ -11,7 +11,6 @@ held in memory by the process that planned it.
 """
 
 import dataclasses
-import importlib.util
 import json
 import logging
 import os
@@ -55,6 +54,7 @@ from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.revision import cache_root, fresh_attempt_id
 from senselab_core.runtime.site_placement import Placer
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir, publish, write_atomically
+from senselab_core.vendor import pydra_installed
 
 PLAN_FILE = "plan.json"
 INPUTS_FILE = f"{PRIVATE_DIR}/inputs.json"
@@ -988,7 +988,7 @@ def start(
         StorageUnsupported, LeaseBoundError: the default session's storage check refuses (`warm.check_storage`).
         MissingExtra: pydra is not installed.
     """
-    if importlib.util.find_spec("pydra") is None:
+    if not pydra_installed():
         raise MissingExtra("pydra")
     from senselab_core.runtime.execution.runner import PydraRunner  # noqa: PLC0415 - needs pydra
 

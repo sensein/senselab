@@ -25,7 +25,7 @@ from senselab_worker.fake import FAULT_KEY
 
 FAKE = "senselab_worker.fake"
 PYTHON = source_tree_python()
-ProcessGroup = pytest.importorskip("pydra.engine.procgroup").ProcessGroup
+ProcessGroup = pytest.importorskip("senselab_core.vendor.pydra.engine.procgroup").ProcessGroup
 pytestmark = pytest.mark.usefixtures("no_leaked_processes")
 
 

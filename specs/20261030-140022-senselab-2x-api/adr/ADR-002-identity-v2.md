@@ -325,3 +325,12 @@ table by default: `ResultStore(equivalence=)` takes none, and a store with none 
 `load_equivalence(path)` reads a table a caller names, in the unchanged `equivalence@4.0`. The development table is
 `benchmarks/data/equivalence.yaml`, written by `scripts/regenerate_equivalence.py`. The wheel carries no table and no
 site profile.
+
+## Amendment 2026-12-02: records name pydra's classes by the vendored module path (Phase 4 Task 4d-1b, decision 30)
+
+pydra's records and hashes name pydra's own classes by their module path, which is now
+`senselab_core.vendor.pydra.…` (for example `type@1` of `Absent` reads `senselab_core.vendor.pydra.engine.absent.Absent`).
+They are not canonicalised to `pydra.…`, so they do not match a plain pydra's checksums. The vendored engine is
+unversioned to `utils/hash.py` (`is_unversioned`, `LIBRARY_PACKAGES`), so senselab-core's version never enters a record.
+senselab's store keys (`LogicalKey`) and slots (`context@5`) embed no pydra module path, so `senselab-identity@4` is
+unchanged: after a pool run only the per-run pickled jobs and pool payloads name the vendored path, no store entry does.

@@ -107,3 +107,6 @@ three audience paths that share the same pages:
   2026-11-01); the 2.x preview path is `2x/pr-<N>/`.
 - 2026-11-22: the size-mode stamp is size and inode only; mtime and ctime are not compared, because NFS
   serves cached attributes after close (R-321, owner ruling).
+- 2026-12-02: senselab-core ships pydra (Apache-2.0) vendored as `senselab_core.vendor.pydra`, its `LICENSE` in the
+  wheel and sdist (`license-files`). A user's own pydra is untouched; it shares only the `PYDRA_*` variables, pydra's user
+  cache directory and providers registered under `pydra.providers` (Task 4d-1b).

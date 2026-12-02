@@ -52,7 +52,7 @@ SCRIPTED = Path(__file__).parent / "scripted_worker_fixture.py"
 posix_only = pytest.mark.skipif(os.name == "nt", reason="stands in for the interpreter with a shell script")
 
 PYTHON = source_tree_python()
-ProcessGroup = pytest.importorskip("pydra.engine.procgroup").ProcessGroup
+ProcessGroup = pytest.importorskip("senselab_core.vendor.pydra.engine.procgroup").ProcessGroup
 pytestmark = pytest.mark.usefixtures("no_leaked_processes")
 
 

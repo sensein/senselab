@@ -383,3 +383,12 @@ The authoritative text of P-27..P-35. `principles.md` keeps their ids and stubs.
 of them makes that move larger, so a new import fails the test until it is added to the baseline with its reason. Dropping an import also fails, so the baseline stays exact.
 The baseline is the state at 2026-11-16: locks 9, storage 11, queue 24, epoch 8, supervisor 5, worker_pipes 2.
 Shrinking an entry is the goal; adding one needs a ruling.
+
+## Vendored pydra (Task 4d-1b)
+
+Refresh: land the change on a nipype/pydra stack, cut it into `integration/senselab-rN`, then run
+`uv run python scripts/vendor_pydra.py <40-hex commit>` and commit its output alone (`build(pydra): vendor
+integration/senselab-rN @<sha12>`). A refresh the rewrite cannot classify stops with the file, line and token; correct
+`STRUCTURAL` or `PLAIN` in `scripts/pydra_rewrite.py` with its test, in its own commit, then refresh. The vendored tree is
+outside P-28, P-31 and the linters (ruff, mypy, pylint, codespell, the format hooks, and the identifier, local-path,
+source-digest, size-budget and fixed-parameter checks), each by one named entry.

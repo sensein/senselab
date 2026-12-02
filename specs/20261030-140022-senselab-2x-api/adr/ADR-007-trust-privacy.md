@@ -125,3 +125,11 @@ UX-50) governs; this amendment brings the decision in line.
   refused (`LaxerLicensePolicy`) naming the field and the ids. To loosen it, plan the run in a fresh run directory.
 - Local trust: run state is the owner's to edit. The digest attributes a policy to each attempt and detects damage; it
   does not resist an edit in place, to `plan.json` or to `licenses.json`.
+
+## Amendment 2026-12-02: the pydra supply path (Phase 4 Task 4d-1b)
+
+senselab runs one pydra: the copy under `senselab_core/vendor/pydra/`. It comes from one repository
+(`https://github.com/nipype/pydra`), from integration branches only, at a recorded commit; `SOURCE.json` records the
+upstream and vendored tree ids and the rewrite's digest. CI's `--upstream` check refetches the commit, confirms it is on
+the recorded branch and rebuilds the copy; a hand edit or a forged record fails it. No install, CI job or ORCD run
+fetches pydra from git.

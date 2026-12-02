@@ -218,7 +218,7 @@ def test_twin_is_equal_checksum(tmp_path: Path) -> None:
 @pytest.mark.contract
 def test_pydra_hash_change_does_not_rekey(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every job, and pydra's checksum of it, keys as before when pydra's own object hash changes."""
-    pydra_hash = pytest.importorskip("pydra.utils.hash")
+    pydra_hash = pytest.importorskip("senselab_core.vendor.pydra.utils.hash")
     placed, values = _plan(_graph(CHAIN, CHAIN_EDGES, text="list[json]"), [{"text": t} for t in ("x~1", "y~1")])
     records = [runner.SenselabStore(tmp_path / name) for name in ("before-records", "after-records")]
     before, _, _ = _run(placed, values, tmp_path / "before", store=records[0])

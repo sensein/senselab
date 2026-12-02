@@ -1,7 +1,7 @@
 #!/bin/bash
-# Step prepare: one job, submitted first, that fills the shared uv cache at the head SHA (a clone and one `uv sync`,
-# which builds the git dependencies) and checks the site profile (its variables expand and each class's time_s fits its
-# partition). Every other job of the campaign is submitted with --dependency=afterok:<this job>, so their concurrent
+# Step prepare: one job, submitted first, that fills the shared uv cache at the head SHA (a clone and one `uv sync`;
+# pydra is vendored in the clone, so nothing is built from git) and checks the site profile (its variables expand and
+# each class's time_s fits its partition). Every other job of the campaign is submitted with --dependency=afterok:<this job>, so their concurrent
 # `uv sync`s read a warm cache instead of each building it under uv's cache lock.
 # Submit (placeholders, P-28):
 #   P=$(sbatch --parsable --partition="$CPU_PARTITION" --cpus-per-task=4 --mem=8G --time=00:30:00 --job-name=orcd-prepare \

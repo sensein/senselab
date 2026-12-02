@@ -16,12 +16,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from pydra.engine.absent import absence_suffix
-from pydra.engine.lease import LeaseSettings
-from pydra.engine.portable.identity import ABSENT_KEY, absent_form, absent_triples
-from pydra.engine.portable.layout import HEADER_NAME, LayoutHeader, StoreLayoutMismatch, StoreLayoutUnknown
-from pydra.engine.portable.reuse import Candidate, Verdict
-from pydra.engine.portable.store import PortableStore
 from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel import prov as kprov
@@ -65,10 +59,21 @@ from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.servable import Servable, StoredContext, servable
 from senselab_core.runtime.store import agent_record, context_record, key_record, output_identity
 from senselab_core.runtime.vocabulary import core_vocabulary
+from senselab_core.vendor.pydra.engine.absent import absence_suffix
+from senselab_core.vendor.pydra.engine.lease import LeaseSettings
+from senselab_core.vendor.pydra.engine.portable.identity import ABSENT_KEY, absent_form, absent_triples
+from senselab_core.vendor.pydra.engine.portable.layout import (
+    HEADER_NAME,
+    LayoutHeader,
+    StoreLayoutMismatch,
+    StoreLayoutUnknown,
+)
+from senselab_core.vendor.pydra.engine.portable.reuse import Candidate, Verdict
+from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 
 if TYPE_CHECKING:
-    from pydra.engine.job import Job as PydraJob
-    from pydra.engine.portable.entry import StoredEntry
+    from senselab_core.vendor.pydra.engine.job import Job as PydraJob
+    from senselab_core.vendor.pydra.engine.portable.entry import StoredEntry
 
 logger = logging.getLogger("senselab")
 

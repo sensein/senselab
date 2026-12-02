@@ -132,7 +132,7 @@ def test_classes_in_finds_each_class_held_in_outputs() -> None:
 
 
 def _pydra() -> Any:  # noqa: ANN401 - the pydra module
-    return pytest.importorskip("pydra.engine.absent")
+    return pytest.importorskip("senselab_core.vendor.pydra.engine.absent")
 
 
 @pytest.mark.logic
@@ -182,7 +182,7 @@ def _context(classes: object) -> dict[str, Any]:
 )
 def test_a_context_refuses_what_holds_an_environment_absence(classes: object, refused: bool) -> None:
     """Only an entry whose outputs hold no environment absence may be served; a malformed record is not served."""
-    pytest.importorskip("pydra")
+    pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
     from senselab_core.runtime.execution import portable
 
     assert portable.refuses(_context(classes)) is refused
@@ -220,7 +220,7 @@ def _doc() -> Any:  # noqa: ANN401 - a JobDoc
 @pytest.mark.logic
 def test_a_job_records_the_absence_classes_its_call_noted() -> None:
     """The context a job commits holds the classes its call noted, once: the next job of the key notes none."""
-    pytest.importorskip("pydra")
+    pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
     from senselab_core.runtime.execution import portable
 
     job = SimpleNamespace(task=SimpleNamespace(job=_doc()), checksum="k" * 64)
@@ -232,7 +232,7 @@ def test_a_job_records_the_absence_classes_its_call_noted() -> None:
 
 
 def _store(tmp_path: Path, name: str) -> Any:  # noqa: ANN401 - a pydra PortableStore
-    store_type = pytest.importorskip("pydra.engine.portable.store").PortableStore
+    store_type = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
     from senselab_core.runtime.execution import portable
 
     return store_type(
@@ -256,7 +256,7 @@ def test_environment_absent_never_served_and_content_absent_served(
     tmp_path: Path, classes: list[str], served: bool
 ) -> None:
     """A probe finds an entry unless its outputs hold an environment absence; a content absence is a result."""
-    pytest.importorskip("pydra")
+    pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
     from senselab_core.runtime.execution import portable
 
     store = _store(tmp_path, "s")
@@ -266,7 +266,7 @@ def test_environment_absent_never_served_and_content_absent_served(
 
 
 def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its job and its declared outputs
-    python = pytest.importorskip("pydra.compose.python")
+    python = pytest.importorskip("senselab_core.vendor.pydra.compose.python")
     from senselab_core.runtime.execution import portable
 
     def nothing() -> dict[str, Any]:
@@ -279,7 +279,7 @@ def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its jo
 @pytest.mark.logic
 def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> None:
     """An environment-absent entry is found as `Replace`, committed over, and the fresh entry is then served."""
-    reuse = pytest.importorskip("pydra.engine.portable.reuse")
+    reuse = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.reuse")
     from senselab_core.runtime.execution import portable
 
     store = _store(tmp_path, "s")
@@ -306,7 +306,7 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
 @pytest.mark.logic
 def test_an_environment_absent_entry_is_replaced_by_the_hook_and_misses_in_the_store(tmp_path: Path) -> None:
     """The hook's verdict on an environment-absent entry is REPLACE, and a plain lookup finds nothing."""
-    verdict = pytest.importorskip("pydra.engine.portable.reuse").Verdict
+    verdict = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.reuse").Verdict
     from senselab_core.runtime.execution import portable
 
     store = _store(tmp_path, "s")

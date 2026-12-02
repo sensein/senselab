@@ -1,6 +1,5 @@
 """Shared fixtures of the job engine tests."""
 
-import importlib.util
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -9,12 +8,13 @@ import pytest
 from host_fixture import host_shape  # noqa: F401 - a fixture of every test here
 from lease_clock_fixture import ManualClock
 from senselab_core.runtime.execution.provenance_check import check_provenance
+from senselab_core.vendor import pydra_installed
 
 CLOCK_START = 1000.0
 
 collect_ignore = (
     []
-    if importlib.util.find_spec("pydra") is not None
+    if pydra_installed()
     else [
         "content_keys_test.py",
         "driver_serve_test.py",
@@ -37,7 +37,7 @@ collect_ignore = (
         "warm_pool_test.py",
     ]
 )
-"""The modules that run on pydra's pool, not collected where pydra is not installed (the core-only job)."""
+"""The modules that run on pydra's pool, not collected where the pydra extra is not installed (the core-only job)."""
 
 
 @pytest.fixture(autouse=True)

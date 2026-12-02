@@ -3256,20 +3256,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pydra"
-version = "1.0a14.dev345+gbfdcfcdc5"
-source = { git = "https://github.com/nipype/pydra?rev=bfdcfcdc5b750bcd08e44231e844b8082f47d193#bfdcfcdc5b750bcd08e44231e844b8082f47d193" }
-dependencies = [
-    { name = "attrs" },
-    { name = "click" },
-    { name = "cloudpickle" },
-    { name = "etelemetry" },
-    { name = "fileformats" },
-    { name = "packaging" },
-    { name = "platformdirs" },
-]
-
-[[package]]
 name = "pygments"
 version = "2.20.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4117,8 +4103,7 @@ wheels = [
 name = "senselab"
 source = { editable = "." }
 dependencies = [
-    { name = "pydra" },
-    { name = "senselab-core" },
+    { name = "senselab-core", extra = ["pydra"] },
     { name = "senselab-worker" },
 ]
 
@@ -4178,8 +4163,8 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pydra", git = "https://github.com/nipype/pydra?rev=bfdcfcdc5b750bcd08e44231e844b8082f47d193" },
     { name = "senselab-core", editable = "packages/senselab-core" },
+    { name = "senselab-core", extras = ["pydra"], editable = "packages/senselab-core" },
     { name = "senselab-worker", editable = "packages/senselab-worker" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.4" },
     { name = "transformers", marker = "extra == 'torch'", specifier = ">=5.8" },

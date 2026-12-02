@@ -23,8 +23,8 @@ from senselab_core.runtime.storage import StorageUnsupported
 
 pytestmark = pytest.mark.logic
 
-probes = pytest.importorskip("pydra.workers.pool.probe")
-LeaseSettings = pytest.importorskip("pydra.engine.lease").LeaseSettings
+probes = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.probe")
+LeaseSettings = pytest.importorskip("senselab_core.vendor.pydra.engine.lease").LeaseSettings
 
 LEASE = {"stale_after_s": 4.0, "renew_fraction": 0.2, "attribute_delay_s": 0, "wait_s": 10.0}
 CPU = {"devices": ["cpu"], "resource_classes": {"cpu": {"device": "cpu", "mem_bytes": 2**30, "max_workers": 1}}}
@@ -240,6 +240,7 @@ def test_no_senselab_probe_remains() -> None:
     defined = sorted(
         f"{path.relative_to(source)}:{node.lineno} {node.name}"
         for path in source.rglob("*.py")
+        if not path.is_relative_to(source / "vendor")
         for node in ast.walk(ast.parse(path.read_text()))
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in gone
     )
@@ -248,7 +249,7 @@ def test_no_senselab_probe_remains() -> None:
     probe_module = next(
         alias.asname or alias.name
         for node in warm.body
-        if isinstance(node, ast.ImportFrom) and node.module == "pydra.workers.pool"
+        if isinstance(node, ast.ImportFrom) and node.module == "senselab_core.vendor.pydra.workers.pool"
         for alias in node.names
         if alias.name == "probe"
     )

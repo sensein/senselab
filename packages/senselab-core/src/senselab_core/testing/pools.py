@@ -14,23 +14,28 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydra.compose import python
-from pydra.engine.portable.migrate import migrate
-from pydra.engine.portable.store import PortableStore
-from pydra.engine.procgroup import gpu_memory_by_pid
-from pydra.engine.store import PickleStore
-from pydra.engine.submitter import Submitter
-from pydra.utils.resources import ComputeResources
-from pydra.workers.pool.calibration import DirectoryCalibration, MemoryFit, Sample, TimeRecord, hardware_of
-from pydra.workers.pool.classes import WorkerClass
-from pydra.workers.pool.fit import MeasuredFit, probe_batch
-from pydra.workers.pool.placement import FitRequest
-from pydra.workers.pool.substrate import ExternalSubstrate
-from pydra.workers.pool.worker import Worker
-
 from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
 from senselab_core.runtime.execution.workers import release_process_caches
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.vendor.pydra.compose import python
+from senselab_core.vendor.pydra.engine.portable.migrate import migrate
+from senselab_core.vendor.pydra.engine.portable.store import PortableStore
+from senselab_core.vendor.pydra.engine.procgroup import gpu_memory_by_pid
+from senselab_core.vendor.pydra.engine.store import PickleStore
+from senselab_core.vendor.pydra.engine.submitter import Submitter
+from senselab_core.vendor.pydra.utils.resources import ComputeResources
+from senselab_core.vendor.pydra.workers.pool.calibration import (
+    DirectoryCalibration,
+    MemoryFit,
+    Sample,
+    TimeRecord,
+    hardware_of,
+)
+from senselab_core.vendor.pydra.workers.pool.classes import WorkerClass
+from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit, probe_batch
+from senselab_core.vendor.pydra.workers.pool.placement import FitRequest
+from senselab_core.vendor.pydra.workers.pool.substrate import ExternalSubstrate
+from senselab_core.vendor.pydra.workers.pool.worker import Worker
 
 POOL_PROFILE = ExecutionProfile.load(
     "laptop",

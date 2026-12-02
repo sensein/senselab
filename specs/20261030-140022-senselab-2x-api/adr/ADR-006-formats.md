@@ -742,3 +742,8 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   `@6.1` file is still accepted by the format check and fails validation naming the missing keys. The profile's
   identity digest (`ExecutionProfile.identity_digest`) is the `value@2` digest of its dumped document with each
   expanded value in its written form (fix round 2: not validated again).
+- 2026-12-02 (Task 4d-1b): `vendored-source@1.0`, the `SOURCE.json` of a vendored copy: `format`, `repository`,
+  `commit` (40 hex), `branch` (an `integration/senselab-r*` branch holding the commit), `upstream_tree` (git's tree id of
+  `pydra/` at the commit), `vendored_tree` (the tree id of the rewritten copy, without `SOURCE.json` and `LICENSE`),
+  `rewrite` (sha256 of `scripts/pydra_rewrite.py`), `license_blob` (git's blob id of `LICENSE`), `version`,
+  `dependencies` and `requires_python` (pydra's, at the commit). Written only by `scripts/vendor_pydra.py`.

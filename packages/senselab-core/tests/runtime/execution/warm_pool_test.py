@@ -617,7 +617,7 @@ def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
     tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """While a held job runs, `claim_leases` finds its ticket's claim in pydra's pool layout and its mark moves."""
-    newest_mark = pytest.importorskip("pydra.engine.lease").newest_mark
+    newest_mark = pytest.importorskip("senselab_core.vendor.pydra.engine.lease").newest_mark
     hold = tmp_path / "hold"
     hold.touch()
     monkeypatch.setenv("SENSELAB_TEST_HOLD", str(hold))

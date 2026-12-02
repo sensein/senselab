@@ -901,8 +901,8 @@ def test_an_unknown_node_or_edge_kind_is_refused_naming_the_minor() -> None:
 @pytest.mark.contract
 def test_loop_outputs_and_stop_reasons_are_pydras() -> None:
     """`LOOP_OUTPUTS` are pydra's loop output names, and every reason pydra's `decide` gives is a `LoopStop`."""
-    loop = pytest.importorskip("pydra.engine.loop")
-    absent = pytest.importorskip("pydra.engine.absent")
+    loop = pytest.importorskip("senselab_core.vendor.pydra.engine.loop")
+    absent = pytest.importorskip("senselab_core.vendor.pydra.engine.absent")
 
     assert tuple(LOOP_OUTPUTS) == tuple(loop.LOOP_OUTPUTS)
 

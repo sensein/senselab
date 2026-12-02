@@ -23,9 +23,9 @@ from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
 
-WarmPool = pytest.importorskip("pydra.workers.pool.pool").WarmPool
-PortableStore = pytest.importorskip("pydra.engine.portable.store").PortableStore
-Root = pytest.importorskip("pydra.engine.portable.trust").Root
+WarmPool = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool").WarmPool
+PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
+Root = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.trust").Root
 
 TASK = scoring("driver_serve_test.score")
 TOLERANT = RunConfig(ReusePolicy.TOLERANT, 0.0)

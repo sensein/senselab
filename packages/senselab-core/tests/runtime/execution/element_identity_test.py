@@ -36,9 +36,9 @@ from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served
 
-pydra_absent = pytest.importorskip("pydra.engine.absent")
-pydra_general = pytest.importorskip("pydra.utils.general")
-PortableStore = pytest.importorskip("pydra.engine.portable.store").PortableStore
+pydra_absent = pytest.importorskip("senselab_core.vendor.pydra.engine.absent")
+pydra_general = pytest.importorskip("senselab_core.vendor.pydra.utils.general")
+PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
 canonical = functools.partial(json.dumps, sort_keys=True)
 
 
@@ -173,7 +173,7 @@ def test_absent_gate_reaches_pydra_as_absent(tmp_path: Path) -> None:
 @pytest.mark.logic
 def test_pydra_hashes_elements_and_kernel_values_by_content() -> None:
     """Once registered, pydra hashes an `ElementRef` by its identity and a kernel value by its content."""
-    pydra_hash = pytest.importorskip("pydra.utils.hash")
+    pydra_hash = pytest.importorskip("senselab_core.vendor.pydra.utils.hash")
     register_kernel_hashes()
     identity = bind_input("x", "Audio", segment("a", 0))[0]
     one, other = (

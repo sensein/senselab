@@ -99,12 +99,11 @@ members = ["packages/senselab-*"]
 [tool.uv.sources]
 senselab-core = { workspace = true }
 senselab-worker = { workspace = true }
-pydra = { git = "https://github.com/nipype/pydra", rev = "bfdcfcdc5b750bcd08e44231e844b8082f47d193" }
 
 [tool.hatch.metadata.hooks.custom]
 path = "hatch_build_pins.py"
 pins = ["senselab-core", "senselab-worker"]
-dependencies = ["pydra"]
+dependencies = ["senselab-core[pydra]"]
 
 [tool.senselab.release]
 RELEASE_FLOOR = "2.0.0a0"

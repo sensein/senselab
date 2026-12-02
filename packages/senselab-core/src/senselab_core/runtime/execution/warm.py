@@ -21,22 +21,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pydra.compose import python
-from pydra.engine.job import Job as PydraJob
-from pydra.engine.lease import LeaseSettings, newest_mark
-from pydra.engine.resident import Provided
-from pydra.engine.submitter import Submitter
-from pydra.utils.resources import ComputeResources
-from pydra.workers.pool import probe as pool_probe
-from pydra.workers.pool.calibration import DirectoryCalibration
-from pydra.workers.pool.classes import WorkerClass
-from pydra.workers.pool.faults import FaultBudgets
-from pydra.workers.pool.faults import FaultRecord as PoolFault
-from pydra.workers.pool.fit import MeasuredFit
-from pydra.workers.pool.pool import WarmPool
-from pydra.workers.pool.settings import PoolSettings
-from pydra.workers.pool.storage import HEADER as POOL_HEADER
-from pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substrate
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
@@ -63,6 +47,22 @@ from senselab_core.runtime.site_placement import ClassPlacement
 from senselab_core.runtime.storage import StorageUnsupported
 from senselab_core.runtime.store import output_identity
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
+from senselab_core.vendor.pydra.compose import python
+from senselab_core.vendor.pydra.engine.job import Job as PydraJob
+from senselab_core.vendor.pydra.engine.lease import LeaseSettings, newest_mark
+from senselab_core.vendor.pydra.engine.resident import Provided
+from senselab_core.vendor.pydra.engine.submitter import Submitter
+from senselab_core.vendor.pydra.utils.resources import ComputeResources
+from senselab_core.vendor.pydra.workers.pool import probe as pool_probe
+from senselab_core.vendor.pydra.workers.pool.calibration import DirectoryCalibration
+from senselab_core.vendor.pydra.workers.pool.classes import WorkerClass
+from senselab_core.vendor.pydra.workers.pool.faults import FaultBudgets
+from senselab_core.vendor.pydra.workers.pool.faults import FaultRecord as PoolFault
+from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
+from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
+from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
+from senselab_core.vendor.pydra.workers.pool.storage import HEADER as POOL_HEADER
+from senselab_core.vendor.pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substrate
 
 FAULT_MARK = "senselab-fault@1 "
 """The prefix of an `ItemFailed` message: the item's fault record follows as JSON."""
@@ -654,8 +654,8 @@ def item_failure(text: str) -> FaultRecord | None:
 
 def coordinator_live(root: Path) -> bool:
     """Whether the newest coordinator of the pool at `root` is live: not ended, its lease held and not stale."""
-    from pydra.engine.lease import LeaseTimeout  # noqa: PLC0415 - read only here
-    from pydra.workers.pool.storage import PoolRoot  # noqa: PLC0415 - read only here
+    from senselab_core.vendor.pydra.engine.lease import LeaseTimeout  # noqa: PLC0415 - read only here
+    from senselab_core.vendor.pydra.workers.pool.storage import PoolRoot  # noqa: PLC0415 - read only here
 
     header = Path(root) / "pool.json"
     if not header.is_file():

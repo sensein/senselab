@@ -65,6 +65,8 @@ jobs:
     - name: Run pre-commit
       run: uv run pre-commit run --all-files
       shell: bash
+    - name: Check the vendored pydra against its integration commit on nipype/pydra
+      run: uv run --no-sync python scripts/check_vendored_pydra.py --upstream
 
   core-only:
     needs: detect
@@ -108,8 +110,8 @@ jobs:
           uv build --wheel --out-dir "$out/wheel" "$out"/unpacked/*
         done
 
-  # The core distributions with the pydra extra, from uv.lock: the plan runner's and the worker client's tests, which
-  # core-only skips.
+  # The core distributions with the pydra extra (the vendored pydra's dependencies), from uv.lock: the plan runner's and
+  # the worker client's tests, which core-only skips.
   core-pydra:
     needs: detect
     name: core-pydra (3.13)

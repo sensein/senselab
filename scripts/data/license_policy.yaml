@@ -103,6 +103,15 @@ manual:
   verified: {date: '2026-11-01', how: manual}
   reason: Installed on Emscripten only (an httpx2 dependency), so the CI environment has no metadata for it.
 
+# Third-party code vendored into a distribution's source, by name: the distribution that ships it, its license, its
+# license file and its source record. Its `host` env record names the record's commit and license blob.
+vendored:
+  pydra:
+    distribution: senselab-core
+    expression: Apache-2.0
+    license_file: packages/senselab-core/src/senselab_core/vendor/pydra/LICENSE
+    source: packages/senselab-core/src/senselab_core/vendor/pydra/SOURCE.json
+
 # Native libraries a wheel bundles, found from the wheel's RECORD (a shared library that is not a Python extension
 # module), keyed by the package that bundles it and then by the library's name without `lib`, version, hash and
 # architecture. A record holds only for the package it sits under: another package shipping a file of that name has

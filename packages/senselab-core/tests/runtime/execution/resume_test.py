@@ -52,7 +52,7 @@ from senselab_core.runtime.revision import Resolver
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.pools import POOL_PROFILE
 
-pytest.importorskip("pydra")
+pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
 pytestmark = pytest.mark.contract
 
 SCORE = TaskSpec(

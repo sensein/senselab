@@ -111,6 +111,7 @@ from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
 from senselab_core.testing.identity_samples import register_identity_samples
 from senselab_core.testing.placement_samples import register_placement_samples
+from senselab_core.vendor import pydra_installed
 
 Case = Callable[[], None]
 Factory = Callable[[], Sequence[Frozen]]
@@ -155,8 +156,8 @@ def registered_types() -> set[type[Frozen]]:
     return set(_SAMPLES)
 
 
-OPTIONAL_MODULES: Mapping[str, str] = {
-    f"senselab_core.{name}": "pydra"
+PYDRA_MODULES = frozenset(
+    f"senselab_core.{name}"
     for name in (
         "runtime.execution.runner",
         "runtime.execution.warm",
@@ -166,14 +167,13 @@ OPTIONAL_MODULES: Mapping[str, str] = {
         "runtime.execution.providers",
         "testing.pools",
     )
-}
-"""Modules that import an optional extra, by module, with the distribution they need."""
+)
+"""Modules that import the vendored pydra, which needs the ``pydra`` extra."""
 
 
 def importable(module: str) -> bool:
-    """Whether `module` can be imported here: every module but one whose optional extra is not installed."""
-    needed = OPTIONAL_MODULES.get(module)
-    return needed is None or importlib.util.find_spec(needed) is not None
+    """Whether `module` can be imported here: every module but one needing the ``pydra`` extra where it is missing."""
+    return module not in PYDRA_MODULES or pydra_installed()
 
 
 def frozen_types() -> list[type[Frozen]]:
