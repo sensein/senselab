@@ -458,3 +458,21 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   multi-job item still waiting on its other requests, lie between "stored" and "settled". A request's report goes with its outcomes, so every item keeps its own wall and
   observations. A holder killed between staging and linking leaves its temporary in `outcome/`; it names no outcome,
   so the item is claimed again, and a later settle removes only its own temporary.
+
+## Amendment 2026-12-02: the probe and the bound are pydra's (Phase 4 Task 4d-5, audit item 4, F-14)
+
+- **One probe.** senselab's `StorageCapabilities` and `probe_capabilities` are removed, with the profile keys
+  `store.probe_bound_s`, `store.probe_poll_s` and `store.clock_tolerance_s` that drove them. `warm.check_storage(profile,
+  *roots)` runs pydra's `pydra.workers.pool.probe.probe` once per root per process, waiting at most `lease.stale_after_s`
+  for a second process to see a change (no delay at or above it passes the bound), and refuses a root `refusal` refuses
+  with `StorageUnsupported` carrying pydra's reason. pydra's probe measures from a second process, which senselab's did
+  not.
+- **One bound.** `JobLease.check_bound` and `run.checked_lease` are removed, and the profile's load no longer checks the
+  beat bound. The bound is pydra's `LeaseSettings` check, built by `warm.lease_settings(profile, measured)` with
+  `lease.missed_beats`, which was not passed before; a refusal is `LeaseBoundError` carrying pydra's message.
+- **The measured delay reaches the leases.** `lease.attribute_delay_s` is a floor: `PoolSession` lays out the store,
+  probes its root and the store's root, and builds the store's leases and the pool's with the larger of the floor and the
+  greatest measured delay. The pool is opened with `probe=False`, so the session's probe is the pool root's only one and
+  a root senselab accepts is one the pool holds. This replaces "The beat bound is checked at load" and the
+  `lease.missed_beats` bullet of the 2026-11-10 amendment: the plan no longer probes storage; only a run, which needs the
+  pydra extra, reaches the check.

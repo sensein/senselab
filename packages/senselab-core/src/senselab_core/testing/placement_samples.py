@@ -224,10 +224,10 @@ def _register_sections(register: Register) -> None:
         ),
         StoreSettings: (
             [
-                StoreSettings(commit_attempts=3, probe_bound_s=5, probe_poll_s=0.005, clock_tolerance_s=3600),
-                StoreSettings(commit_attempts=1, probe_bound_s=0.5, probe_poll_s=0.5, clock_tolerance_s=1),
+                StoreSettings(commit_attempts=3),
+                StoreSettings(commit_attempts=1),
             ],
-            [{"commit_attempts": 0}, {"probe_bound_s": 0}, {"probe_poll_s": 0}, {"clock_tolerance_s": 0}],
+            [{"commit_attempts": 0}],
         ),
         VllmSettings: (
             [

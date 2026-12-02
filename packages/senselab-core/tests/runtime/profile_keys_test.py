@@ -18,11 +18,11 @@ from lease_clock_fixture import ManualClock
 from planted_objects_fixture import store_context, store_key
 from pydantic import ValidationError
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
-from senselab_core.runtime import envs, hardware, storage
+from senselab_core.runtime import envs, hardware
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import supervisor as supervisor_module
 from senselab_core.runtime.execution.run import Run
-from senselab_core.runtime.execution_settings import JobLease, LeaseBoundError
+from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.locks import Lease, LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.store import STORE_DIR, ResultStore
@@ -43,7 +43,7 @@ KEYS = {
     ],
     "supervisor": ["reap_poll_s", "exit_bound_s"],
     "timeouts": ["fetch_s"],
-    "store": ["commit_attempts", "probe_bound_s", "probe_poll_s", "clock_tolerance_s"],
+    "store": ["commit_attempts"],
     "vllm": ["startup_s", "poll_s", "request_s", "stop_s", "health_s"],
     "worker": ["hello_s", "leader_probe_s", "group_poll_max_s", "sigkill_reap_cap_s"],
 }
@@ -79,13 +79,10 @@ def test_the_package_ships_no_equivalence_table_and_no_site_profile() -> None:
 
 
 @pytest.mark.logic
-def test_the_beat_bound_follows_missed_beats() -> None:
-    """The beat bound is `(1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s < stale_after_s`."""
+def test_missed_beats_is_at_least_one() -> None:
+    """`lease.missed_beats` of 0 is refused; pydra's lease bound reads it (`storage_bound_test`)."""
     lease = packaged_lease(300, 0.33, 60)
-    lease.check_bound()
     assert lease.missed_beats == 1
-    with pytest.raises(LeaseBoundError, match=r"\(1 \+ 3\) × lease.renew_fraction"):
-        lease.model_copy(update={"missed_beats": 3}).check_bound()
     with pytest.raises(ValidationError):
         JobLease.model_validate({**lease.model_dump(), "missed_beats": 0})
 
@@ -207,36 +204,6 @@ def test_a_hardware_probe_is_bounded_by_its_timeout(monkeypatch: pytest.MonkeyPa
     hardware.probe_hardware(timeout_s=3.5)
     hardware.probe_hardware()
     assert set(seen) == {3.5, PROFILE.sizing.device_query_s}
-
-
-@pytest.mark.logic
-def test_the_clock_probe_waits_probe_bound_s_polling_probe_poll_s(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lease_clock: Callable[..., ManualClock]
-) -> None:
-    """An mtime that never moves is waited on every `probe_poll_s` until `probe_bound_s`, then judged skewed."""
-    settings = PROFILE.store.model_copy(update={"probe_bound_s": 2.0, "probe_poll_s": 0.5})
-    clock = lease_clock()
-    work = tmp_path / "work"
-    work.mkdir()
-    fixed = work.stat()
-    real = Path.stat
-    monkeypatch.setattr(Path, "stat", lambda self, *a, **k: fixed if self == work else real(self, *a, **k))
-    assert storage._mtime_after_entry(work, settings, clock) == (False, 2.0)
-    assert clock.slept == [0.5] * 4
-
-
-@pytest.mark.logic
-def test_the_clock_tolerance_is_the_stores(tmp_path: Path, lease_clock: Callable[..., ManualClock]) -> None:
-    """A storage clock more than `clock_tolerance_s` from the host's is not the host's."""
-    work = tmp_path / "work"
-    work.mkdir()
-    skewed = lease_clock()
-    skewed.local_now = lambda: 1e12  # type: ignore[method-assign]
-    assert storage._mtime_after_entry(work, PROFILE.store, skewed)[0] is False
-    other = tmp_path / "other"
-    other.mkdir()
-    wide = PROFILE.store.model_copy(update={"clock_tolerance_s": 1e13})
-    assert storage._mtime_after_entry(other, wide, skewed)[0] is True
 
 
 class _Stubborn(ResultStore):

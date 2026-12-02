@@ -49,7 +49,7 @@ from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
 from senselab_core.runtime.locks import Lease, LeaseUnavailable
-from senselab_core.runtime.planner import Plan, check_storage
+from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.revision import cache_root, fresh_attempt_id
@@ -897,18 +897,6 @@ def record_policy(run_dir: Path, given: LicensePolicy | None) -> str:
     return policy_digest(stored)
 
 
-def checked_lease(own: JobLease, attribute_delay_s: float) -> JobLease:
-    """Return the run's lease section, refused unless its beats stay below its stale bound at the storage's delay.
-
-    `attribute_delay_s` is the delay measured on the run's storage (`check_storage`).
-
-    Raises:
-        LeaseBoundError: the bound fails with the larger of its delay and the one measured.
-    """
-    own.model_copy(update={"attribute_delay_s": max(own.attribute_delay_s, attribute_delay_s)}).check_bound()
-    return own
-
-
 def _lease_of(placed: Plan) -> JobLease:
     return (placed.execution if placed.execution is not None else ExecutionProfile.load()).lease
 
@@ -952,15 +940,9 @@ def _claimed(
     opened: Any,  # noqa: ANN401 - a PoolSession
     hand_back: Callable[[], None],
 ) -> tuple[str, int]:
-    """Probe the store's storage, claim the run's attempt on `opened` (`prepare`) and check its lease bound.
-
-    The probe follows the session's open, which lays out the store, so no probe file stands in a store root that has
-    no layout yet. On a refusal, `hand_back` is called.
-    """
+    """Claim the run's attempt on `opened` (`prepare`); on a refusal, `hand_back` is called."""
     try:
-        delay = check_storage(opened.profile, store)
         claimed = prepare(placed, run_dir, store, opened.pool.root)
-        checked_lease(opened.profile.lease, delay)
     except BaseException:
         hand_back()
         raise
@@ -1003,7 +985,7 @@ def start(
         InputsUnavailable: an input held in memory is not held by `placed` (a plan read from disk).
         ConflictingSources: a source the run records reads other content than the plan's.
         LeaseUnavailable, LeaseTimeout: as `record_sources`.
-        LeaseBoundError: the plan's lease section fails the beat bound on the store's storage.
+        StorageUnsupported, LeaseBoundError: the default session's storage check refuses (`warm.check_storage`).
         MissingExtra: pydra is not installed.
     """
     if importlib.util.find_spec("pydra") is None:

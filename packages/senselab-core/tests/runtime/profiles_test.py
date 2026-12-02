@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
-from senselab_core.runtime.execution_settings import LeaseBoundError
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import build_key
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
@@ -479,14 +478,6 @@ def test_each_packaged_lease_beats_inside_its_attribute_delay(name: str) -> None
     """Each packaged profile loads: its beat interval plus its attribute delay stays below its stale bound."""
     lease = _packaged(name).lease
     assert 2 * lease.renew_fraction * lease.stale_after_s + lease.attribute_delay_s < lease.stale_after_s
-
-
-@pytest.mark.logic
-def test_a_lease_whose_beat_cannot_outrun_the_attribute_delay_is_refused() -> None:
-    """2 × 0.33 × 300 + 102 ≥ 300: a lease one beat late could look stale, so load refuses it, naming the values."""
-    with pytest.raises(LeaseBoundError, match=r"0\.33.*300.*102"):
-        ExecutionProfile.load(CLUSTER, {"lease": {"attribute_delay_s": 102}})
-    assert ExecutionProfile.load(CLUSTER, {"lease": {"attribute_delay_s": 101}}).lease.attribute_delay_s == 101
 
 
 @pytest.mark.logic

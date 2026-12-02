@@ -272,7 +272,6 @@ class ExecutionProfile(Formatted):
             UnknownProfileKey: a key of `override` that the format does not define, naming the closest one.
             layers.UnsetProfileVariable: a value names a variable that is unset or empty, with no fallback.
             WrittenFormsGiven: the profile or `override` holds a `written` block, which only the loader records.
-            LeaseBoundError: two of the lease's beat intervals plus its attribute delay are not below its stale bound.
             ValueError: the merged mapping is invalid.
         """
         extra = override if isinstance(override, Mapping) or override is None else load_yaml(override, "profile")
@@ -297,7 +296,6 @@ class ExecutionProfile(Formatted):
             json.dumps(p): (json.dumps(old), json.dumps(_at(read, p))) for p, old, _ in _changed(merged, expanded)
         }
         profile = cls.model_validate({**expanded, "written": written})
-        profile.lease.check_bound()
         return profile
 
     def identity_digest(self) -> str:

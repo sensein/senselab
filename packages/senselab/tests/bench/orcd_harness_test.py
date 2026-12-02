@@ -701,6 +701,48 @@ def test_suite_combine_and_crossnode_verdicts(tmp_path: Path) -> None:
     assert _drive("crossnode", "--out", str(combined), "--dir", str(probes)) == 1
 
 
+def _storage_documents(tmp_path: Path) -> Path:
+    """Write the documents of a passing storage step: a shared root at max(floor, measured), a refused local one."""
+    shared, local = tmp_path / "shared", tmp_path / "local"
+    probes = {str(shared): 0.1, str(shared / "session"): 0.2, str(shared / "store"): 0.3, str(local): 0.0}
+    probed = {root: {"mtime_delay": delay} for root, delay in probes.items()}
+    docs: dict[str, dict[str, Any]] = {
+        "open-shared": {"node": "0", "root": str(shared), "floor": 60.0, "probes": probed, "delay": 60.0},
+        "open-local": {"node": "0", "root": str(local), "floor": 60.0, "probes": probed, "delay": 60.0},
+        "see-shared": {"node": "1", "pool_json": True},
+        "see-local": {"node": "1", "pool_json": False},
+        "make": {"made": 100.0},
+        "watch": {"missed": 101.5, "seen": 101.6},
+    }
+    docs["open-shared"] |= {"pool_attribute_delay": 60.0, "store_attribute_delay": 60.0}
+    docs["open-local"]["session_refused"] = {"type": "NodeLocalStorage", "reason": "only this node sees it"}
+    out = tmp_path / "docs"
+    out.mkdir()
+    for name, document in docs.items():
+        (out / f"{name}.json").write_text(json.dumps(document))
+    return out
+
+
+@pytest.mark.logic
+def test_storage_verdict_passes_the_designed_outcome_and_fails_each_departure(tmp_path: Path) -> None:
+    """The designed outcome passes; a lease below the measured delay, a node-local pool, a late change each fail."""
+    docs = _storage_documents(tmp_path)
+    verdict = tmp_path / "verdict.json"
+    assert _drive("storage", "--out", str(verdict), "--dir", str(docs)) == 0
+    assert json.loads(verdict.read_text())["cross_node_delay"] == 1.5
+    for name, change in (
+        ("open-shared", {"store_attribute_delay": 0.3}),
+        ("open-local", {"session_refused": None}),
+        ("watch", {"missed": 200.0}),
+        ("see-local", {"pool_json": True}),
+    ):
+        path = docs / f"{name}.json"
+        kept = path.read_text()
+        path.write_text(json.dumps({**json.loads(kept), **change}))
+        assert _drive("storage", "--out", str(verdict), "--dir", str(docs)) == 1, name
+        path.write_text(kept)
+
+
 @pytest.mark.logic
 def test_profile_refuses_a_class_whose_time_passes_its_partition(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

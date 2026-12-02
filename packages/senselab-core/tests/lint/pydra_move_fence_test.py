@@ -43,19 +43,9 @@ BASELINE: dict[str, dict[str, str]] = {
     },
     "storage.py": {
         "senselab_core.kernel._base.Frozen": ("pydantic base of the module's value types"),
-        "senselab_core.runtime.clock.Clock": (
-            "time seam; pydra takes a clock through its settings (route-b.md Summary)"
-        ),
-        "senselab_core.runtime.clock.SystemClock": ("default of the Clock seam (route-b.md Summary)"),
         "senselab_core.runtime.config.load_yaml": ("the one YAML loader"),
-        "senselab_core.runtime.execution_settings.StoreSettings": (
-            "store settings; policy passed in at the move (route-b.md Summary)"
-        ),
         "senselab_core.runtime.faults.is_transient": ("fault classification of storage errors (route-b.md Summary)"),
         "senselab_core.runtime.fetch": ("deferred import; both import this module (route-b.md Summary)"),
-        "senselab_core.runtime.profiles.ExecutionProfile": (
-            "policy carrier; passed as hooks when the module moves (route-b.md Summary)"
-        ),
         "senselab_core.runtime.store": ("deferred import; both import this module (route-b.md Summary)"),
         "senselab_worker.ownership.UUID_HEX": ("stays in senselab-worker (route-b.md Summary)"),
         "senselab_worker.ownership.remove_owned": ("stays in senselab-worker (route-b.md Summary)"),
