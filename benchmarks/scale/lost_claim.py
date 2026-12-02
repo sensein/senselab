@@ -25,7 +25,7 @@ from typing import Any
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
-from senselab_core.runtime.execution.warm import POOLS_DIR, claim_leases
+from senselab_core.runtime.execution.warm import POOLS_DIR, claim_leases, lease_settings
 from senselab_core.runtime.planner import one_node_graph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
@@ -33,6 +33,7 @@ from senselab_core.testing.pools import device_bytes
 from senselab_core.testing.processes import alive
 from senselab_core.testing.waits import until
 
+NOTICE_INTERVALS = 2  # invariant: one renewal interval for the pool to see the break, one for the stop
 TASK = "fake.echo"
 BACKEND = "hold"
 STACK = "bench"
@@ -49,6 +50,25 @@ def _break_claims(classes: Sequence[str]) -> list[str]:
     return broken
 
 
+def hold_seconds(profile: ExecutionProfile, given: float | None) -> float:
+    """Return a request's seconds: `given`, else `NOTICE_INTERVALS` renewal intervals of the profile's lease.
+
+    The pool worker and its beater look at a claim once per renewal interval, so a shorter request ends before a
+    break can be seen.
+
+    Raises:
+        ValueError: `given` is no longer than one renewal interval.
+    """
+    renew = float(lease_settings(profile).renew_interval)
+    if given is None:
+        return NOTICE_INTERVALS * renew
+    if given <= renew:
+        raise ValueError(
+            f"hold_s {given} ends before a broken claim is seen; give more than the renew interval {renew}"
+        )
+    return given
+
+
 def _gone_at(pid: int, poll_s: float, hang_s: float) -> float:
     """Return the time at which process `pid` is no longer running."""
     until(lambda: not alive(pid), f"worker process {pid} is gone", poll_s=poll_s, hang_s=hang_s)
@@ -61,7 +81,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0915 - one scrip
     parser.add_argument("--profile", type=Path, required=True, help="a whole execution profile file")
     parser.add_argument("--work", type=Path, required=True, help="a scratch directory of this run")
     parser.add_argument("--device", choices=["cuda", "cpu"], default="cuda", help="the device the job runs on")
-    parser.add_argument("--hold-s", type=float, default=30.0, help="seconds each request takes")
+    parser.add_argument("--hold-s", type=float, default=None, help="seconds each request takes (`hold_seconds`)")
     parser.add_argument("--held-mib", type=int, default=256, help="device MiB each worker holds during a request")
     parser.add_argument("--poll-s", type=float, default=0.2, help="seconds between two looks at a process or a file")
     parser.add_argument("--hang-s", type=float, default=900.0, help="seconds after which a look fails the run")
@@ -75,7 +95,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0915 - one scrip
     )
     pids = args.work / "pids"
     pids.mkdir(parents=True, exist_ok=True)
-    params = {"hold_s": args.hold_s, "held_mib": args.held_mib, "pid_dir": str(pids)}
+    hold_s = hold_seconds(profile, args.hold_s)
+    params = {"hold_s": hold_s, "held_mib": args.held_mib, "pid_dir": str(pids)}
     spec = packaged().registry.spec(TASK)
     given = {
         "task": TASK,
@@ -115,6 +136,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0915 - one scrip
         "workers": workers,
         "device_bytes_before": held_before,
         "device_bytes_after": held_after,
+        "hold_s": hold_s,
         "first_marked_at": marked_at,
         "first_gone_at": gone_at,
         "committed_at": committed_at,
@@ -131,7 +153,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0915 - one scrip
         and len(entries) == 1
         and committed_at is not None
         and gone_at <= committed_at
-        and gone_at < marked_at + args.hold_s
+        and gone_at < marked_at + hold_s
     )
     text = json.dumps(verdict, sort_keys=True)
     print(text)
