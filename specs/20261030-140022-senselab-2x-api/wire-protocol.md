@@ -493,3 +493,14 @@ W→H {"id": "6d1f0c3a-5b7e-4c2d-9a10-3e8f2b7c4d55", "item": "b", "error": {"typ
 W→H {"id": "6d1f0c3a-5b7e-4c2d-9a10-3e8f2b7c4d55", "done": 2}
 H→W {"stop": true}
 ```
+
+## Amendment 2026-12-02 (Phase 4 Task 4d-3): the worker's process is pydra's
+
+The client runs over a started pydra `ProcessGroup` (execution.md, amendment 2026-12-02). What this file says of the
+client's own process handling no longer holds: the group is stopped by `ProcessGroup.stop` (SIGTERM, SIGKILL after
+the `stop` grace, a wait of `kill`, the leader reaped last); the interruption schedule
+(`worker_shutdown_schedule_test`), the held SIGINT and SIGTERM, the leader probe, the per-member wait and the
+supervisor's adoption of a worker's orphans are deleted. A worker's orphans are pydra's: on Linux its lifeline shim is a
+subreaper and stops an adopted `setsid` escapee with the group; elsewhere such an escapee is not reached. When the
+client's process dies, the shim's lifeline ends the group. The channel, the owner process and the closed-under-a-run
+rules are unchanged.

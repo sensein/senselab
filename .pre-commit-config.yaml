@@ -41,27 +41,6 @@ repos:
     files: ^(packages/.*|benchmarks/(exit|scale)/.*|scripts/(check_(brief|config_derivations|fixed_parameters|fixture_budget|host_identity|licenses|local_paths|pr_models|pr_template|size_budgets|source_digests|spec_ids)|env_grouping|generate_(graph_schema|task_api)|limits_scope|lock_envs|probe_(lease|measures)_cross_node|regenerate_equivalence|release_gate|run_calls))\.py$
     exclude: ^packages/(.*/)?conftest\.py$
     require_serial: true
-- repo: https://github.com/pre-commit/mirrors-mypy
-  rev: v1.18.2
-  hooks:
-  - id: mypy
-    name: mypy (linux)
-    alias: mypy-linux
-    args: [--ignore-missing-imports, --extra-checks, --platform, linux]
-    files: ^packages/senselab-core/src/senselab_core/runtime/worker_client\.py$
-    additional_dependencies:
-    - pydantic>=1.10.4
-    - types-requests
-    - types-PyYAML
-  - id: mypy
-    name: mypy (darwin)
-    alias: mypy-darwin
-    args: [--ignore-missing-imports, --extra-checks, --platform, darwin]
-    files: ^packages/senselab-core/src/senselab_core/runtime/worker_client\.py$
-    additional_dependencies:
-    - pydantic>=1.10.4
-    - types-requests
-    - types-PyYAML
 - repo: https://github.com/pylint-dev/pylint
   rev: v4.0.2
   hooks:

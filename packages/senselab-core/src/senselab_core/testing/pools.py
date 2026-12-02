@@ -17,6 +17,7 @@ from pathlib import Path
 from pydra.compose import python
 from pydra.engine.portable.migrate import migrate
 from pydra.engine.portable.store import PortableStore
+from pydra.engine.procgroup import gpu_memory_by_pid
 from pydra.engine.store import PickleStore
 from pydra.engine.submitter import Submitter
 from pydra.utils.resources import ComputeResources
@@ -272,3 +273,8 @@ def worker_peaks(roots: Sequence[Path], since: float, until: float) -> dict[str,
                 if sample.peak_bytes is not None and since <= sample.ended <= until:
                     peaks[sample.worker] = max(peaks.get(sample.worker, 0), sample.peak_bytes)
     return peaks
+
+
+def device_bytes(pid: int) -> int:
+    """Return the device bytes process `pid` holds, by pydra's `gpu_memory_by_pid`; 0 for none or without a GPU."""
+    return int((gpu_memory_by_pid([pid]) or {}).get(pid, 0))

@@ -62,7 +62,9 @@ def fake_worker(*, array_parent: Path | None = None) -> Iterator[WorkerClient]:
     The client's array directory is made under `array_parent` (the system temporary directory if
     `None`) and removed on exit.
     """
-    with WorkerClient(sys.executable, WORKER_MODULE, init={}, array_parent=array_parent) as w:
+    from senselab_core.runtime.execution.providers import open_worker  # noqa: PLC0415 - pydra, imported on use
+
+    with open_worker(sys.executable, WORKER_MODULE, init={}, array_parent=array_parent) as w:
         yield w
 
 

@@ -358,16 +358,20 @@ class VllmSettings(Frozen):
 
 
 class WorkerSettings(Frozen):
-    """How a worker client starts and watches its worker subprocess.
+    """How a worker client starts its worker.
 
     Attributes:
         hello_s: Seconds a started worker has to send its hello line.
-        leader_probe_s: Seconds a probe of whether a worker's process group leader is held may take.
-        group_poll_max_s: The longest wait, in seconds, between two reads of a stopping process group.
-        sigkill_reap_cap_s: The longest real wait, in seconds, for a leader sent SIGKILL to exit before it is reaped.
+        exit_poll_s: Seconds between two looks at whether the worker process has exited, and a look's bound.
+        stop_s: Seconds a stopped worker has, from its stop line (or SIGTERM) to SIGKILL.
+        kill_s: Seconds its process group has to be gone after SIGKILL.
+        join_s: Seconds the exit watcher and the pipe readers have to stop.
+        settle_s: Seconds a provider close waits for a stopped worker's device memory to be free.
     """
 
     hello_s: PositiveSeconds
-    leader_probe_s: PositiveSeconds
-    group_poll_max_s: PositiveSeconds
-    sigkill_reap_cap_s: PositiveSeconds
+    exit_poll_s: PositiveSeconds
+    stop_s: PositiveSeconds
+    kill_s: PositiveSeconds
+    join_s: PositiveSeconds
+    settle_s: PositiveSeconds

@@ -473,4 +473,6 @@ def test_a_spec_carries_its_own_loader_and_a_provider_holds_none() -> None:
     specs = [loader.spec for loader in loaders]
     assert [Loader.of(json.loads(json.dumps(spec))) for spec in specs] == loaders
     assert specs[0]["id"] != specs[1]["id"]
-    assert vars(SenselabWorker(_start)) == {"start": _start} and vars(SenselabHost()) == {}
+    held = vars(SenselabWorker(_start))
+    assert held["start"] is _start and set(held) == {"start", "term_timeout", "kill_timeout", "gpu_settle_timeout"}
+    assert vars(SenselabHost()) == {}

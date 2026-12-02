@@ -486,5 +486,5 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   the run's session uses another store; the session judges its own.
 - **Not covered.** senselab's own leases (`runtime/locks.Lease`: env builds, revision, measures, manifests) no longer
   have a load-time beat bound. They move onto pydra's `DirectoryLease` in a separate task after an upstream change
-  (owner, 2026-12-02). The probe measures from one host (R-336), and the store root is not checked for node-locality
-  (R-337). The store records no lease, so two sessions over one store may lease its jobs at different delays.
+  (owner, 2026-12-02). The probe measures from one host (R-339), and the store root is not checked for node-locality
+  (R-340). The store records no lease, so two sessions over one store may lease its jobs at different delays.

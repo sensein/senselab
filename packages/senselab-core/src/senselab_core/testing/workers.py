@@ -91,7 +91,9 @@ class RealWorkers:
             if server.attestation != expected:
                 raise ValueError(f"the server of {server.label} attests other than its lock declares")
             return server_worker(backend, init, server)
-        worker = WorkerClient(env.python, backend.worker, init=init)
+        from senselab_core.runtime.execution.providers import open_worker  # noqa: PLC0415 - pydra, imported on use
+
+        worker = open_worker(env.python, backend.worker, init=init)
         self.started.append(worker)
         return worker
 

@@ -15,7 +15,6 @@ from senselab_worker.codec import Deadline
 
 from senselab_core.runtime.clock import Clock
 
-HINT_BYTE: Final = b"h"
 WAKE_BYTE: Final = b"x"
 READ_BYTES: Final = 2**16  # invariant: the size of one pipe read; lines are reassembled whatever it is
 
@@ -255,13 +254,10 @@ class Pump:
             start = 0
 
 
-def _relay_wakes(source: socket.socket, ready: threading.Event, on_hint: Callable[[], None] | None) -> None:
-    """Set `ready` for each batch of bytes `source` delivers, and call `on_hint` for each hint byte in it."""
+def _relay_wakes(source: socket.socket, ready: threading.Event) -> None:
+    """Set `ready` for each batch of bytes `source` delivers."""
     try:
-        while data := source.recv(READ_BYTES):
-            if on_hint is not None:
-                for _ in range(data.count(HINT_BYTE)):
-                    on_hint()
+        while source.recv(READ_BYTES):
             ready.set()
     except OSError:
         pass
@@ -272,19 +268,13 @@ def _relay_wakes(source: socket.socket, ready: threading.Event, on_hint: Callabl
 class Lines:
     """The lines the stdout pump produced, taken by one reader at a time, each wait read on `clock`.
 
-    `put` and `request_hint` take no lock, so they are safe from a signal handler and never wait on a lock the reader
-    holds: `put` adds to a `SimpleQueue` and, while a reader waits, writes a byte to a socket pair; a relay thread of
-    this object reads it, sets the wake event the reader waits on and calls `on_hint` for a hint. `close` ends the
-    relay thread without waiting for it.
+    `put` takes no lock, so it is safe from a signal handler and never waits on a lock the reader holds: it adds to a
+    `SimpleQueue` and, while a reader waits, writes a byte to a socket pair; a relay thread of this object reads it
+    and sets the wake event the reader waits on. `close` ends the relay thread without waiting for it.
     """
 
-    def __init__(
-        self, clock: Clock, ready: threading.Event | None = None, *, on_hint: Callable[[], None] | None = None
-    ) -> None:
-        """Start empty; `ready` is the event a reader waits on (a new one when None).
-
-        `on_hint` is what the relay thread calls for each `request_hint`.
-        """
+    def __init__(self, clock: Clock, ready: threading.Event | None = None) -> None:
+        """Start empty; `ready` is the event a reader waits on (a new one when None)."""
         self._clock = clock
         self._queue: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
         self._ready = threading.Event() if ready is None else ready
@@ -293,7 +283,7 @@ class Lines:
         relay_w.setblocking(False)
         self._relay = SharedFds(relay_w.detach())
         threading.Thread(
-            target=_relay_wakes, args=(relay_r, self._ready, on_hint), name="senselab-lines-relay", daemon=True
+            target=_relay_wakes, args=(relay_r, self._ready), name="senselab-lines-relay", daemon=True
         ).start()
 
     def put(self, line: bytes | None) -> None:
@@ -301,10 +291,6 @@ class Lines:
         self._queue.put(line)
         if self._waiting:  # else the reader's next look finds the line
             self._send(WAKE_BYTE)
-
-    def request_hint(self) -> None:
-        """Have the relay thread call `on_hint`."""
-        self._send(HINT_BYTE)
 
     def _send(self, byte: bytes) -> None:
         self._relay.write(byte)  # a full socket already has a wake pending

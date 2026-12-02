@@ -44,7 +44,15 @@ from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, as_wire, result_identities
 from senselab_core.runtime.execution.portable import IDENTITIES, OUTPUTS, JobDoc, open_store, ran
-from senselab_core.runtime.execution.providers import HOST, WORKER, Loader, Model, SenselabHost, SenselabWorker
+from senselab_core.runtime.execution.providers import (
+    HOST,
+    WORKER,
+    Loader,
+    Model,
+    SenselabHost,
+    SenselabWorker,
+    model_of,
+)
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.execution_settings import LeaseBoundError, ResourceClass
 from senselab_core.runtime.licenses import LicenseRefused
@@ -113,12 +121,12 @@ def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001
 
 def _host_call(worker: Provided[object, HOST], job: object) -> tuple[object, object]:
     assert isinstance(job, JobDoc)
-    return _call(worker, job)
+    return _call(model_of(worker), job)
 
 
 def _worker_call(worker: Provided[object, WORKER], job: object) -> tuple[object, object]:
     assert isinstance(job, JobDoc)
-    return _call(worker, job)
+    return _call(model_of(worker), job)
 
 
 HostCall = python.define(
@@ -348,7 +356,10 @@ def recorded_delay(pool: Path, delay: float) -> float:
 
 
 def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
-    """Return the profile's pool settings: its lease at `measured`, polls, wall target and unmeasured workers."""
+    """Return the profile's pool settings: its lease at `measured`, polls, wall target and unmeasured workers.
+
+    `timeouts.request_s` is the pool's `call_timeout`, the one bound on a call: the worker client has none.
+    """
     return PoolSettings(
         lease=lease_settings(profile, measured),
         poll_s=profile.pool.poll_s,

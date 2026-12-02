@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from lifecycle_probes_fixture import interpreter
 from senselab_core.runtime import request_reports
+from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.worker_client import WorkerClient
 
 SCRIPTED = Path(__file__).parent / "scripted_worker_fixture.py"
@@ -16,7 +17,7 @@ def _scripted(tmp_path: Path, replies: list[list[str]]) -> WorkerClient:
     arrays = tmp_path / "arrays"
     arrays.mkdir()
     python = interpreter(tmp_path, f'exec "{sys.executable}" "{SCRIPTED}"')
-    return WorkerClient(python, "unused", init={"replies": replies}, array_parent=arrays)
+    return open_worker(python, "unused", init={"replies": replies}, array_parent=arrays)
 
 
 @pytest.mark.logic

@@ -108,7 +108,8 @@ jobs:
           uv build --wheel --out-dir "$out/wheel" "$out"/unpacked/*
         done
 
-  # The core distributions with the pydra extra, from uv.lock: the plan runner's tests, which core-only skips.
+  # The core distributions with the pydra extra, from uv.lock: the plan runner's and the worker client's tests, which
+  # core-only skips.
   core-pydra:
     needs: detect
     name: core-pydra (3.13)
@@ -127,8 +128,8 @@ jobs:
       env:
         UV_PROJECT_ENVIRONMENT: .core-pydra
       run: uv sync --locked --no-editable --python 3.13 --package senselab-core --extra pydra --group test
-    - name: Run the execution tests with pydra
-      run: .core-pydra/bin/pytest packages/senselab-core/tests/runtime/execution packages/senselab-core/tests/kernel packages/senselab-core/tests/lint -m "(logic or contract) and not model" -p no:cacheprovider --timeout=300
+    - name: Run the execution and worker tests with pydra
+      run: .core-pydra/bin/pytest packages/senselab-core/tests/runtime/execution packages/senselab-core/tests/kernel packages/senselab-core/tests/lint packages/senselab-core/tests/runtime/fake_backend_test.py packages/senselab-core/tests/runtime/request_reports_test.py packages/senselab-core/tests/runtime/worker_client_test.py packages/senselab-core/tests/runtime/worker_fds_test.py packages/senselab-core/tests/runtime/worker_group_stop_test.py packages/senselab-core/tests/runtime/worker_lifecycle_contract_test.py packages/senselab-core/tests/runtime/worker_stop_test.py packages/senselab-core/tests/testing/contracts_test.py packages/senselab-core/tests/testing/workers_test.py -m "(logic or contract) and not model" -p no:cacheprovider --timeout=300
 
   # The root distribution without extras, from uv.lock: the 2.x package imports and runs with no model framework.
   senselab-lean:
