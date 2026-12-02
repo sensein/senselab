@@ -21,7 +21,7 @@ from typing import Any
 
 from pydra.compose import python
 from pydra.engine.job import Job as PydraJob
-from pydra.engine.lease import LeaseSettings
+from pydra.engine.lease import LeaseSettings, newest_mark
 from pydra.engine.resident import Provided
 from pydra.engine.submitter import Submitter
 from pydra.utils.resources import ComputeResources
@@ -320,23 +320,6 @@ def claim_leases(pool: Path, classes: Iterable[str]) -> list[Path]:
     return found
 
 
-def newest_beat(lease: Path) -> float | None:
-    """Return the newest mtime in the lease directory `lease`, its holders' token directories and their heartbeats.
-
-    A `DirectoryLease` holder beats by making and removing an entry in its token directory; None when it is gone.
-    """
-    try:
-        newest = lease.lstat().st_mtime
-        for entry in os.scandir(lease):
-            newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
-            if entry.is_dir(follow_symlinks=False):
-                for sub in os.scandir(entry.path):
-                    newest = max(newest, sub.stat(follow_symlinks=False).st_mtime)
-    except OSError:
-        return None
-    return newest
-
-
 class PoolSession:
     """A warm pool whoever makes it closes: its `WarmPool`, its store and the submitter its jobs are made under.
 
@@ -403,9 +386,9 @@ class PoolSession:
         """Whether the pool is at work for `classes` since this was last asked.
 
         It is when the substrate lists a worker of one of `classes` (ready or starting: a submitted Slurm job still
-        queued is starting), or when a claim lease on one of their queues (`claim_leases`) has beaten: its newest
-        mtime (`newest_beat`) differs from the one seen at the last call, or it is seen for the first time. A claim
-        seen at the last call and gone now ended its ticket, whose outcome is on its way, so it counts too.
+        queued is starting), or when a claim lease on one of their queues (`claim_leases`) has beaten: its
+        `newest_mark` differs from the one seen at the last call, or it is seen for the first time. A claim seen at
+        the last call and gone now ended its ticket, whose outcome is on its way, so it counts too.
         A listing that raises (an `squeue` that times out) counts as working, logged.
         """
         wanted = set(classes)
@@ -416,7 +399,7 @@ class PoolSession:
             return True
         if any(h.worker_class in wanted for h in listed):
             return True
-        beats = {lease: newest_beat(lease) for lease in claim_leases(self.pool.root, wanted)}
+        beats = {lease: newest_mark(lease) for lease in claim_leases(self.pool.root, wanted)}
         current = {lease: newest for lease, newest in beats.items() if newest is not None}
         moved = set(self._beats) != set(current) or any(self._beats[k] != v for k, v in current.items())
         self._beats = current
