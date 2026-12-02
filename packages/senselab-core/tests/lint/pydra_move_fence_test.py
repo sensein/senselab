@@ -68,9 +68,7 @@ BASELINE: dict[str, dict[str, str]] = {
         "senselab_core.runtime.execution_settings.SupervisorSettings": (
             "shutdown graces; hook of the G2 Venv runner (route-b.md Summary)"
         ),
-        "senselab_core.runtime.hardware.proc_stats": (
-            "process statistics helper for the supervisor (route-b.md Summary)"
-        ),
+        "senselab_core.runtime.hardware.read_start_time": ("a process's start time, which its keeper reads too"),
         "senselab_core.runtime.profiles.ExecutionProfile": (
             "policy carrier; passed as hooks when the module moves (route-b.md Summary)"
         ),

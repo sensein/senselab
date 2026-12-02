@@ -10,6 +10,7 @@ import pytest
 _HEAD = """
 import os, resource, sys, threading
 from pathlib import Path
+from senselab_core.runtime.execution.providers import open_worker, worker_group
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
 
@@ -25,7 +26,7 @@ def open_fds():
     return found
 
 def new_client():
-    return WorkerClient(source_tree_python(), "senselab_worker.fake", init={}, array_parent=Path(sys.argv[1]))
+    return open_worker(source_tree_python(), "senselab_worker.fake", init={}, array_parent=Path(sys.argv[1]))
 """
 
 _MANY = """
@@ -37,16 +38,16 @@ if hard != resource.RLIM_INFINITY and hard < want:
 resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, want), hard))
 held = [os.open(os.devnull, os.O_RDONLY) for _ in range(1100)]
 client = new_client()
-assert client._exited._r >= 1024, client._exited._r
-assert client.wait_exited(0.05) is False
+assert client._pumps[0].ended._r >= 1024, client._pumps[0].ended._r
+assert client.alive
 assert client.run([{"id": "a", "inputs": {}}], {})[0]["id"] == "a"
 client.close()
-assert client.wait_exited(5.0) is True
+assert not client.alive and client.returncode is not None
 print("ok")
 """
 
 _CLOSED = """
-new_client().close()  # the process-wide supervisor opens its own descriptors on first use
+new_client().close()  # process-wide state opens its own descriptors on first use
 before, threads = open_fds(), set(threading.enumerate())
 client = new_client()
 client.run([{"id": "a", "inputs": {}}], {})
@@ -60,7 +61,7 @@ _STRAGGLERS = """
 from senselab_core.runtime.clock import SystemClock
 
 watched, held, resume, all_held, raised = [], [], threading.Event(), threading.Event(), []
-SETTERS = 3  # the reaper on `_exited`, each pump on its `ended`
+SETTERS = 2  # each pump on its `ended`
 
 def hook(frame, event, arg):
     if event == "c_call" and arg is os.write and threading.current_thread() is not threading.main_thread():
@@ -83,15 +84,15 @@ class Armed(SystemClock):
 threading.excepthook = lambda args: raised.append(args.exc_value)
 threading.setprofile(hook)
 clock = Armed()
-client = WorkerClient(
+client = open_worker(
     source_tree_python(), "senselab_worker.fake", init={}, array_parent=Path(sys.argv[1]), clock=clock
 )
-events = [client._exited, client._reaped, *(pump.ended for pump in client._pumps)]
+events = [pump.ended for pump in client._pumps]
 numbers = {fd for e in events for fd in (e._r, e._w)}
-watched.extend([client._exited, *(pump.ended for pump in client._pumps)])
+watched.extend(events)
 clock.armed = True
 client.close()  # the setters are held with their flags set and their descriptors read
-assert len(held) == SETTERS and not client._reaped.is_set(), (held, client._reaped.is_set())
+assert len(held) == SETTERS, held
 probes = [os.pipe() for _ in range(16)]
 resume.set()
 for thread in held:
@@ -111,9 +112,6 @@ print(written, raised, sorted(numbers & open_fds()))
 
 _HELD_WRITE = """
 from senselab_core.runtime.worker_client import WorkerLost
-from senselab_core.runtime.worker_pipes import Lines
-
-WRITE = sys.argv[2]  # the write to hold: the client's own wake pipe, or the line queue's relay
 probes, done = [], []
 
 def within(frame, name, cls):
@@ -141,18 +139,15 @@ class Probed(WorkerClient):
         box.append(self)
         sys.setprofile(hook)
         try:
-            if WRITE == "client":
-                self.close()  # as a handler on the constructing thread does: mark closed and wake
-            else:
-                self._lines.request_hint()  # as a handler's second signal does
+            self.close()  # as a handler on the constructing thread does: mark closed and wake
         finally:
             sys.setprofile(None)
         return super()._handshake(*args, **kwargs)
 
 box, outcome = [], None
-HOLD = ("close", WorkerClient) if WRITE == "client" else ("request_hint", Lines)
+HOLD = ("close", WorkerClient)
 try:
-    Probed(source_tree_python(), "senselab_worker.fake", init={}, array_parent=Path(sys.argv[1]))
+    Probed(worker_group(source_tree_python(), "senselab_worker.fake"), init={}, array_parent=Path(sys.argv[1]))
 except WorkerLost:
     outcome = "WorkerLost"
 written = []
@@ -185,7 +180,7 @@ def _run(body: str, arrays: Path, *args: str) -> str:
 
 @pytest.mark.contract
 def test_a_client_waits_and_closes_with_more_than_1024_descriptors_open(tmp_path: Path) -> None:
-    """With 1100 descriptors held, the client's event pipes lie above 1023 and `wait_exited`, `run` and `close` work."""
+    """With 1100 descriptors held, the client's event pipes lie above 1023 and `run` and `close` work."""
     out = _run(_MANY, tmp_path / "arrays")
     if out.startswith("skip-hard-limit"):
         pytest.skip(f"the hard descriptor limit is {out.split()[-1]}")
@@ -208,13 +203,10 @@ def test_setters_still_running_when_the_readers_did_not_stop_write_into_no_later
 
 
 @pytest.mark.contract
-@pytest.mark.parametrize("write", ["client", "lines"])
-def test_a_write_held_while_another_thread_releases_the_client_lands_in_no_later_descriptor(
-    tmp_path: Path, write: str
-) -> None:
-    """A wake to the client's pipe or the line queue's relay, held while another thread releases the client, is lost.
+def test_a_write_held_while_another_thread_releases_the_client_lands_in_no_later_descriptor(tmp_path: Path) -> None:
+    """A wake to the client's pipe, held while another thread releases the client, is lost.
 
     It is held after its descriptor is read, and lands in no pipe opened after the release.
     """
-    out = _run(_HELD_WRITE, tmp_path / "arrays", write)
+    out = _run(_HELD_WRITE, tmp_path / "arrays")
     assert out == "1 WorkerLost []", out

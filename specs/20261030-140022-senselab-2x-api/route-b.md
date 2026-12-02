@@ -435,3 +435,10 @@ by `getattr` and `SenselabStore` does not offer it, which is correct until the h
   `execution.md` §6. #928 is known from its review, #929 from its PR body and diff stat.
 - Estimates, not measurements: every "goes" figure in §3.4.
 - Not known: the result of the repin PR, which was still running.
+
+## Amendment 2026-12-02 (Phase 4 Task 4d-3): the process half is pydra's
+
+The process half of `worker_client.py` (group signals, leader waits, the reap cap, held signals, the OOM baseline) is
+deleted; a worker's process is pydra's `ProcessGroup`, stopped by `ProcessGroup.stop`, and `senselab-worker@3` is a
+`ProcessProvider` returning a `ProcessHandle` (execution.md, amendment 2026-12-02). `supervisor.py` keeps only what the
+vLLM server's launch uses (R-330); `group_live` and `live_members`, which only the client read, are deleted.

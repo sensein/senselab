@@ -767,8 +767,7 @@ process held is taken over only once it is 300 s stale (the `PortableStore` leas
 **Not carried over, each a follow-up.** The worker-side cold re-check (pydra's runs in the coordinator, so
 `recheck_fraction` stays 0); batched calls (W10); the scale ladder and the batch invariance probe, which measured the
 deleted pool's online probe and the job engine's batched requests, with the r253 step; the calibration probe writing
-`DirectoryCalibration` records; a provider `measure` by process (pydra attributes memory to the
-worker's own processes); `explain`'s fit lines, since the class is chosen at submit.
+`DirectoryCalibration` records; `explain`'s fit lines, since the class is chosen at submit.
 
 ## Amendment 2026-11-22 (route-B S1c): the repin to pydra `b98cb8a0`
 
@@ -952,3 +951,50 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   3 s and 4 s requests but allowed the 1 s and 2 s ones (R-329). The document keeps only each size's largest peak, so
   pydra's fit cannot be recomputed from it; the script now writes every request's peak. Throughput is best at
   size 4, 26 % below size 1 per audio second; past 8 a request is slower than at size 1.
+
+## Amendment 2026-12-02 (Phase 4 Task 4d-3): the worker provider is pydra's `ProcessProvider`
+
+- **The provider contract.** `senselab-worker@3` (`providers.SenselabWorker`) subclasses pydra's `ProcessProvider`.
+  An isolated backend loads as a `ProcessHandle` over the worker's `ProcessGroup`, its `client` the `Model` over the
+  `WorkerClient`. pydra's pool worker stops that group on a lost claim, an expired call and the end of a drain
+  (`Worker._stop_call`), and evicts it. `close` is pydra's: it stops the group, then waits until no stopped pid holds
+  device memory; the client's files are removed after. `measure` is pydra's: device bytes by pid (`gpu_memory_by_pid`),
+  which closes the follow-up "a provider `measure` by process". A server backend still loads as its `Model`: vLLM's
+  process half is not pydra's yet (R-330).
+- **`load` is senselab's.** The pinned `ProcessProvider.load` starts the group with no `Popen` keywords, so neither
+  the worker's piped stdio nor its working directory can be given (R-331). `providers.worker_group` starts the group
+  from the backend's `Launch` with both; `open_worker` builds the client over it for every other caller (the fake
+  worker, the contract harness, the worker factory).
+- **One timer bounds a call:** the pool's `call_timeout` (`timeouts.request_s`). The client the provider builds has no
+  request timeout.
+- **Out of memory.** A worker lost while `ProcessHandle.take_oom` (the process's cgroup baseline) counts a kill is
+  `WorkerOOMKilled`, a resource fault (`Model.run`). The baseline is taken after the load, so a kill during the load is
+  an infrastructure fault, as pydra charges it.
+- **The client over a group.** `WorkerClient(group, ...)` takes a started group (`WorkerGroup`: `proc`, `members`,
+  `stop`). A stop writes the stop line when graceful, closes the worker's stdin and calls `group.stop(stop, kill)`;
+  it no longer waits for the worker's own exit first, since a descendant holding its stdout would make every close
+  wait out the window. A watcher thread looks for the worker's pid in `group.members()` every `worker.exit_poll_s`
+  and ends an awaited reply once it has gone (R-332). The process half of the client (the group signals, the leader
+  waits, the reap cap, the left-to-supervisor state, the held signals and the OOM baseline) is deleted, with
+  `worker.{leader_probe_s, group_poll_max_s, sigkill_reap_cap_s}` and the `term` and `exit_code_wait` graces.
+- **What #666 guaranteed, under pydra's group.** A SIGKILLed leader is reaped with a bounded wait (`kill_timeout`, then
+  one second for the reap); a leader that outlives it is logged and never signalled or waited on again
+  (`ProcessGroup._stopped`). pydra's waits are on its own monotonic clock, not an injected one. The lint
+  `tests/lint/process_signal_lint_test.py` allows no process signal or process wait in `senselab_core` outside vLLM's
+  process half.
+- **Tests.** The worker client's tests start a pydra group, so they run in `core-pydra`, and `core-only` skips them.
+- **Fix round 1.** The exit watcher looks only at the worker's pid and its start time (`hardware.read_start_time`);
+  a failed or slow read is looked at again, never taken for an exit, and it never touches the group. A provider
+  close closes the client first: the stop line, the watcher stopped, then the group stopped within the profile's
+  `worker.{stop_s, kill_s}`; then the group's device memory is waited for `worker.settle_s`. Those windows govern
+  senselab's own stops (a close, a host fault) and the provider close; the pool's `_stop_call` on a lost claim, an
+  expired call or a drain stops the group with pydra's own 10 s / 10 s and sends no stop line (R-338). A close takes at most `stop + kill + join` plus pydra's
+  one-second leader reap (`ShutdownGraces.bound`). A worker lost during its load while the process's OOM baseline
+  counts a kill is `WorkerOOMKilled` again. A worker group is refused under an entered, adopting `Supervisor`
+  (`SupervisedGroup`), which would take it for an orphan. An interruption inside pydra's own stop leaves the leader
+  unreaped (R-336, upstream); a lost claim is acted on up to one renewal interval late (R-337, upstream).
+- **Fix round 2.** On a lost claim, an expired call or a drain the client's own stop (its run discards the lost worker)
+  and pydra's `_stop_call` stop one group from two threads, and pydra's `ProcessGroup` is not thread-safe (R-334).
+  `providers.worker_group` therefore starts a `SerialGroup`, a `ProcessGroup` whose `stop` and `members` hold one
+  lock: a second stop waits for the first and returns, as a stop of a stopped group does. It goes when pydra's stop is
+  thread-safe. A provider close takes at most `stop + kill + join + 1 + settle` seconds (48 s at the defaults).

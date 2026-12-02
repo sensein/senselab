@@ -15,6 +15,7 @@ import re
 import resource
 import secrets
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -392,19 +393,6 @@ def cgroup_memory_events(proc_cgroup: Path = Path("/proc/self/cgroup")) -> Optio
     return None
 
 
-def oom_kills(memory_events: Optional[Path]) -> Optional[int]:
-    """Return the `oom_kill` count a cgroup `memory.events` file records, None when it cannot be read."""
-    if memory_events is None:
-        return None
-    try:
-        lines = memory_events.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    counts = dict(line.split(maxsplit=1) for line in lines if len(line.split()) == 2)  # noqa: PLR2004 - name, count
-    found = counts.get("oom_kill", "")
-    return int(found) if found.isdigit() else None
-
-
 def memory_bytes(proc_cgroup: Path = Path("/proc/self/cgroup")) -> tuple[Optional[int], int]:
     """Return this process's memory now (None where unreadable) and its high-water, in bytes.
 
@@ -562,3 +550,36 @@ def host_token() -> str:
     record to a host for them and tells every other reader nothing.
     """
     return identity_digest("host@1", host_secret())
+
+
+def read_start_time(pid: int, probe_s: float) -> str | None:
+    """Return the start time of process `pid`, or None when no process has that pid.
+
+    On Linux it is field 22 of `/proc/<pid>/stat`; elsewhere it is `ps -o lstart=`, which may take `probe_s` seconds
+    and exits 1 with no output for a pid no process has. The supervisor's keeper runs this function's source.
+
+    Raises:
+        LookupError: the start time cannot be read (`/proc` unreadable, `ps` missing, failing or too slow).
+    """
+    if sys.platform == "linux":
+        if not os.access("/proc/self/stat", os.R_OK):
+            raise LookupError("/proc is not readable")
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                data = f.read()
+        except (FileNotFoundError, ProcessLookupError):
+            return None
+        except OSError as err:
+            raise LookupError(f"/proc/{pid}/stat: {err}") from err
+        return data[data.rfind(b")") + 2 :].split()[19].decode()
+    try:
+        argv = ["ps", "-o", "lstart=", "-p", str(pid)]
+        out = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=probe_s)
+    except (OSError, subprocess.SubprocessError) as err:
+        raise LookupError(f"ps: {err}") from err
+    found = " ".join(out.stdout.split())
+    if out.returncode == 1 and not found and not out.stderr.strip():
+        return None
+    if out.returncode != 0 or not found:
+        raise LookupError(f"ps exited {out.returncode} with {found!r}")
+    return found

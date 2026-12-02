@@ -1,6 +1,5 @@
 """The host side of the wire protocol, against the fake worker and a scripted one."""
 
-import errno
 import gc
 import hashlib
 import json
@@ -10,6 +9,7 @@ import signal
 import subprocess
 import sys
 import threading
+import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -24,10 +24,11 @@ from lease_clock_fixture import ManualClock
 from lifecycle_probes_fixture import gate, interpreter, listing
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime import worker_client
+from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.fake_backend import FAKE as FAKE_SPEC
 from senselab_core.runtime.host_worker import HostWorker
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import (
-    DEFAULT_GRACES,
     ConcurrentUse,
     ProtocolMismatch,
     ShutdownGraces,
@@ -36,7 +37,8 @@ from senselab_core.runtime.worker_client import (
     WorkerLost,
 )
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.processes import alive, group_alive
+from senselab_core.testing.processes import alive
+from senselab_core.testing.waits import until
 from senselab_worker import codec, runtime_identity
 from senselab_worker.canonical import MAX_DEPTH, canonical_npy_bytes
 from senselab_worker.codec import ARRAY_REF_HEIGHT, ENVELOPE, MAX_LINE_BYTES, LineTooLarge, to_wire
@@ -50,13 +52,14 @@ SCRIPTED = Path(__file__).parent / "scripted_worker_fixture.py"
 posix_only = pytest.mark.skipif(os.name == "nt", reason="stands in for the interpreter with a shell script")
 
 PYTHON = source_tree_python()
+ProcessGroup = pytest.importorskip("pydra.engine.procgroup").ProcessGroup
 pytestmark = pytest.mark.usefixtures("no_leaked_processes")
 
 
 @pytest.fixture
 def worker(array_parent: Path) -> Iterator[WorkerClient]:
     """A client over the fake worker."""
-    client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent)
+    client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)
     yield client
     client.close()
     assert not client.alive
@@ -69,7 +72,7 @@ SMALL_LINE_BYTES = 2048
 @pytest.fixture
 def small_line_worker(array_parent: Path) -> Iterator[WorkerClient]:
     """A client over the fake worker whose lines are limited to `SMALL_LINE_BYTES`."""
-    client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, max_line_bytes=SMALL_LINE_BYTES)
+    client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent, max_line_bytes=SMALL_LINE_BYTES)
     yield client
     client.close()
     assert not client.alive
@@ -86,7 +89,7 @@ def _scripted(
 ) -> WorkerClient:
     """A client over the scripted worker; each reply is one line (a dict) or a list of lines."""
     python = interpreter(array_parent.parent, f'exec "{sys.executable}" "{SCRIPTED}"')
-    return WorkerClient(
+    return open_worker(
         python,
         "unused",
         init={"replies": [_lines(r) for r in replies], **init},
@@ -154,7 +157,9 @@ def test_an_oversized_int_in_one_items_inputs_fails_only_that_item(worker: Worke
     assert worker.run([{"id": "a", "inputs": {}}], {})[0]["outputs"]
 
 
-_GRACE_FIELDS = ("stop", "term", "kill", "join", "exit_code_wait")
+_GRACE_FIELDS = ("stop", "kill", "join")
+SOME_GRACES = {"stop": 1.0, "kill": 1.0, "join": 1.0}
+"""Valid graces, one of which a case replaces."""
 _BAD_GRACES = [float("nan"), float("inf"), float("-inf"), -1.0, -1e-9, 1e20, threading.TIMEOUT_MAX * 2, True, "1", None]
 
 
@@ -164,22 +169,19 @@ _BAD_GRACES = [float("nan"), float("inf"), float("-inf"), -1.0, -1e-9, 1e20, thr
 def test_every_grace_outside_its_range_is_refused_at_construction(field: str, bad: object) -> None:
     """A non-finite, negative, oversize or non-numeric grace raises `ValueError` before any client uses it."""
     with pytest.raises(ValueError, match=f"grace {field}"):
-        ShutdownGraces(**{field: bad})  # type: ignore[arg-type]
+        ShutdownGraces(**{**SOME_GRACES, field: bad})  # type: ignore[arg-type]
 
 
 @pytest.mark.logic
 def test_grace_ranges_at_their_edges() -> None:
-    """`term` may be 0 or all of `stop`; a zero grace elsewhere, `term` past `stop` or an oversize bound is refused."""
-    assert ShutdownGraces(stop=1.0, term=0.0).term == 0.0
-    assert ShutdownGraces(stop=1.0, term=1.0).term == 1.0
-    for field in ("stop", "kill", "join", "exit_code_wait"):
+    """A zero grace or an oversize bound is refused; the least positive grace is not."""
+    assert ShutdownGraces(stop=1e-9, kill=1e-9, join=1e-9).stop == 1e-9
+    for field in _GRACE_FIELDS:
         with pytest.raises(ValueError, match=field):
-            ShutdownGraces(**{field: 0.0, **({"term": 0.0} if field == "stop" else {})})
-    with pytest.raises(ValueError, match="term"):
-        ShutdownGraces(stop=1.0, term=1.5)
+            ShutdownGraces(**{**SOME_GRACES, field: 0.0})
     third = threading.TIMEOUT_MAX / 2
     with pytest.raises(ValueError, match="bound"):
-        ShutdownGraces(stop=third, term=0.0, kill=third, join=third)
+        ShutdownGraces(stop=third, kill=third, join=third)
 
 
 @pytest.mark.logic
@@ -187,24 +189,7 @@ def test_grace_ranges_at_their_edges() -> None:
 def test_graces_overflow_is_value_error(field: str) -> None:
     """An int too large for a float is refused as `ValueError`, as every other grace out of range is."""
     with pytest.raises(ValueError, match=f"grace {field}"):
-        ShutdownGraces(**{field: 10**400})
-
-
-@pytest.mark.logic
-def test_exit_observed_by_one_wait() -> None:
-    """One `_wait_exit` blocks for an exit or, unblocked, asks; neither reaps, and no second probe exists."""
-    proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
-    assert proc.stdin is not None
-    try:
-        assert worker_client._wait_exit(proc.pid, block=False) is False
-        proc.stdin.close()
-        assert worker_client._wait_exit(proc.pid) is True
-        assert worker_client._wait_exit(proc.pid, block=False) is True
-        assert proc.returncode is None
-    finally:
-        proc.stdin.close()
-        proc.wait(timeout=30)
-    assert not hasattr(worker_client, "_has_exited")
+        ShutdownGraces(**{**SOME_GRACES, field: 10**400})
 
 
 @pytest.mark.logic
@@ -212,7 +197,7 @@ def test_max_line_bytes_out_of_range_is_refused(array_parent: Path) -> None:
     """A line limit must be a positive int no larger than the worker's own."""
     for bad in (0, MAX_LINE_BYTES + 1, 2048.0, True):
         with pytest.raises(ValueError, match="max_line_bytes"):
-            WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, max_line_bytes=bad)  # type: ignore[arg-type]
+            open_worker(PYTHON, FAKE, init={}, array_parent=array_parent, max_line_bytes=bad)
 
 
 @pytest.mark.logic
@@ -240,10 +225,10 @@ def test_scripted_fixture_exhausted_raises_typed(array_parent: Path) -> None:
 def test_a_clients_graces_cannot_be_replaced(worker: WorkerClient) -> None:
     """`graces` is read-only on a live client, and the graces themselves are frozen."""
     with pytest.raises(AttributeError):
-        worker.graces = ShutdownGraces(stop=1.0, term=0.5)  # type: ignore[misc]
+        worker.graces = ShutdownGraces(stop=1.0, kill=1.0, join=1.0)  # type: ignore[misc]
     with pytest.raises(AttributeError):
         worker.graces.stop = 1e20  # type: ignore[misc]
-    assert worker.graces == DEFAULT_GRACES
+    assert worker.graces == ShutdownGraces.of(ExecutionProfile.packaged().worker)
 
 
 @pytest.mark.logic
@@ -276,7 +261,7 @@ def test_malformed_requests_are_refused_on_the_host(worker: WorkerClient, items:
 def test_handshake_mismatch_refuses(array_parent: Path) -> None:
     """A worker whose runtime differs from the expected one is refused, naming both."""
     with pytest.raises(ProtocolMismatch) as info:
-        WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, expect_runtime="0" * 64)
+        open_worker(PYTHON, FAKE, init={}, array_parent=array_parent, expect_runtime="0" * 64)
     assert "0" * 64 in str(info.value) and runtime_identity() in str(info.value)
     assert classify(info.value) is FaultClass.INFRASTRUCTURE and isinstance(info.value, RuntimeError)
 
@@ -286,7 +271,7 @@ def test_handshake_mismatch_refuses(array_parent: Path) -> None:
 def test_non_worker_answer_is_a_mismatch(array_parent: Path) -> None:
     """A first JSON message that is not a hello is a mismatch."""
     with pytest.raises(ProtocolMismatch):
-        WorkerClient(interpreter(array_parent.parent, "echo '{\"x\": 1}'"), FAKE, init={}, array_parent=array_parent)
+        open_worker(interpreter(array_parent.parent, "echo '{\"x\": 1}'"), FAKE, init={}, array_parent=array_parent)
 
 
 @pytest.mark.logic
@@ -295,7 +280,7 @@ def test_non_worker_answer_is_a_mismatch(array_parent: Path) -> None:
 def test_exit_before_hello_is_worker_lost(array_parent: Path, body: str, code: int, stderr: str | None) -> None:
     """A worker that exits before its hello is lost, with its exit code and the stderr tail."""
     with pytest.raises(WorkerLost) as info:
-        WorkerClient(interpreter(array_parent.parent, body), FAKE, init={}, array_parent=array_parent)
+        open_worker(interpreter(array_parent.parent, body), FAKE, init={}, array_parent=array_parent)
     assert info.value.returncode == code
     if stderr:
         assert any(stderr in note for note in info.value.__notes__)
@@ -308,7 +293,7 @@ def test_exit_before_hello_is_worker_lost(array_parent: Path, body: str, code: i
 def test_unusable_backend_is_worker_fatal(array_parent: Path, module: str, error_type: str) -> None:
     """A backend module that cannot be imported, or lacks `load`, fails the load."""
     with pytest.raises(WorkerFatal) as info:
-        WorkerClient(PYTHON, module, init={}, array_parent=array_parent)
+        open_worker(PYTHON, module, init={}, array_parent=array_parent)
     assert info.value.error["type"] == error_type
 
 
@@ -333,7 +318,7 @@ def test_no_array_file_remains_when_params_fail_to_encode(worker: WorkerClient) 
 def test_load_failure_is_worker_fatal(array_parent: Path, init: dict[str, Any]) -> None:
     """A `fatal` during load raises `WorkerFatal`, an infrastructure fault carrying the error."""
     with pytest.raises(WorkerFatal) as info:
-        WorkerClient(PYTHON, FAKE, init=init, array_parent=array_parent)
+        open_worker(PYTHON, FAKE, init=init, array_parent=array_parent)
     assert info.value.error["fault"] == "content"
     assert classify(info.value) is FaultClass.INFRASTRUCTURE and info.value.from_load
 
@@ -342,13 +327,13 @@ def test_load_failure_is_worker_fatal(array_parent: Path, init: dict[str, Any]) 
 def test_reserved_init_key_is_refused(array_parent: Path) -> None:
     """`array_dir` in `init` is reserved."""
     with pytest.raises(ValueError):
-        WorkerClient(PYTHON, FAKE, init={"array_dir": "x"}, array_parent=array_parent)
+        open_worker(PYTHON, FAKE, init={"array_dir": "x"}, array_parent=array_parent)
 
 
 @pytest.mark.logic
 def test_crash_mid_batch_is_worker_lost(array_parent: Path) -> None:
     """A worker that dies mid-request raises `WorkerLost` and is discarded."""
-    client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent)
+    client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)
     with pytest.raises(WorkerLost) as info:
         client.run([{"id": "a", "inputs": {}}, {"id": "b", "inputs": {}}], {FAULT_KEY: {"crash_after": 1}})
     assert classify(info.value) is FaultClass.INFRASTRUCTURE and info.value.__notes__
@@ -362,7 +347,7 @@ def test_crash_mid_batch_is_worker_lost(array_parent: Path) -> None:
 @pytest.mark.logic
 def test_close_is_idempotent_and_context_managed(array_parent: Path) -> None:
     """`close` may be called twice; the client is a context manager."""
-    with WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent) as client:
+    with open_worker(PYTHON, FAKE, init={}, array_parent=array_parent) as client:
         assert client.alive
     client.close()
     assert not client.alive
@@ -511,7 +496,7 @@ def test_hello_wire_must_be_an_int_on_the_host(array_parent: Path, wire: object)
     hello = {"wire": wire, "runtime": runtime_identity(), "python": "", "numpy": "", "pid": 0}
     line = json.dumps({"hello": hello})
     with pytest.raises(ProtocolMismatch):
-        WorkerClient(interpreter(array_parent.parent, f"echo '{line}'"), FAKE, init={}, array_parent=array_parent)
+        open_worker(interpreter(array_parent.parent, f"echo '{line}'"), FAKE, init={}, array_parent=array_parent)
 
 
 @pytest.mark.contract
@@ -590,7 +575,7 @@ ITEMS = [{"id": "a", "inputs": {"x": numpy.arange(8, dtype="<i4")}}, {"id": "b",
 @pytest.mark.logic
 def test_backend_child_cannot_read_requests(backends_importable: None) -> None:
     """Children started with the default stdin read nothing, and every request reaches the worker."""
-    with WorkerClient(PYTHON, "backends.stdin_reading_backend_fixture", init={}, request_timeout=10) as c:
+    with open_worker(PYTHON, "backends.stdin_reading_backend_fixture", init={}, request_timeout=10) as c:
         for i in range(3):
             assert c.run([{"id": str(i), "inputs": {}}], {})[0]["outputs"] == {"stdin_bytes": 0}
 
@@ -601,7 +586,7 @@ def test_client_deletes_only_what_it_created(tmp_path: Path) -> None:
     parent = tmp_path / "p"
     parent.mkdir()
     (parent / "thesis.txt").write_text("x")
-    with WorkerClient(PYTHON, FAKE, init={}, array_parent=parent) as c:
+    with open_worker(PYTHON, FAKE, init={}, array_parent=parent) as c:
         (c.array_dir / "notes.md").write_text("y")
         c.run(ITEMS, {})
     assert (parent / "thesis.txt").exists() and (c.array_dir / "notes.md").exists()
@@ -616,7 +601,7 @@ def test_files_beside_the_array_dir_survive_runs_and_close(tmp_path: Path) -> No
     (parent / "thesis.txt").write_text("t")
     (parent / "notes.md").write_text("n")
     before = listing(parent)
-    with WorkerClient(PYTHON, FAKE, init={}, array_parent=parent) as c:
+    with open_worker(PYTHON, FAKE, init={}, array_parent=parent) as c:
         assert c.array_dir.parent == parent.absolute() and c.array_dir.name.startswith("senselab-arrays-")
         c.run(ITEMS, {})
         c.run(ITEMS, {"w": numpy.ones(3)})
@@ -636,7 +621,7 @@ def test_concurrent_run_is_refused(array_parent: Path, backends_importable: None
     first: list[object] = []
     with (
         gate() as g,
-        WorkerClient(
+        open_worker(
             PYTHON,
             "backends.slow_reader_backend_fixture",
             init={"gate_port": g.port},
@@ -665,9 +650,7 @@ def test_backend_subdir_in_array_dir_does_not_fail_runs(tmp_path: Path, backends
     (victim / "keep.npy").write_bytes(b"k")
     parent = tmp_path / "parent"
     parent.mkdir()
-    with WorkerClient(
-        PYTHON, "backends.subdir_backend_fixture", init={"victim": str(victim)}, array_parent=parent
-    ) as c:
+    with open_worker(PYTHON, "backends.subdir_backend_fixture", init={"victim": str(victim)}, array_parent=parent) as c:
         for _ in range(3):
             assert c.run(ITEMS, {})[0]["outputs"] == {"made": ARRAY_LIKE}
             assert [p.name for p in c.array_dir.iterdir()] == [ARRAY_LIKE]
@@ -685,7 +668,7 @@ def test_a_worker_is_started_isolated_from_the_callers_environment(
     monkeypatch.setenv("SENSELAB_AMBIENT", "1")
     monkeypatch.setenv("OMP_NUM_THREADS", "3")
     monkeypatch.chdir(tmp_path)
-    with WorkerClient(PYTHON, "backends.environ_backend_fixture", init={}, array_parent=tmp_path) as c:
+    with open_worker(PYTHON, "backends.environ_backend_fixture", init={}, array_parent=tmp_path) as c:
         [result] = c.run([{"id": "i", "inputs": {}}], {})
     started = result["outputs"]
     assert started["isolated"] == 1 and os.path.realpath(started["cwd"]) == os.path.realpath(Path(PYTHON).parent)
@@ -699,7 +682,7 @@ def test_one_array_in_every_items_outputs_is_read_once(tmp_path: Path, backends_
     """Results naming one array file are one read-only array; an array in one result alone stays writable."""
     a = numpy.linspace(0, 1, 2048)
     items = [{"id": f"i{n}", "inputs": {"w": a, "own": numpy.full(4, n)}} for n in range(copies)]
-    with WorkerClient(PYTHON, "backends.echo_inputs_backend_fixture", init={}, array_parent=tmp_path) as c:
+    with open_worker(PYTHON, "backends.echo_inputs_backend_fixture", init={}, array_parent=tmp_path) as c:
         out = c.run(items, {})
     shared = [r["outputs"]["w"] for r in out]
     assert all(w is shared[0] for w in shared) and not shared[0].flags.writeable
@@ -714,7 +697,7 @@ def test_backend_subdir_leaves_runs_and_the_worker_usable(
     """A backend directory not named like an array is left in place and logged; runs succeed."""
     with (
         caplog.at_level(logging.WARNING),
-        WorkerClient(PYTHON, "backends.subdir_backend_fixture", init={"subdir": "scratch"}, array_parent=tmp_path) as c,
+        open_worker(PYTHON, "backends.subdir_backend_fixture", init={"subdir": "scratch"}, array_parent=tmp_path) as c,
     ):
         for _ in range(3):
             assert c.run(ITEMS, {})[0]["outputs"] == {"made": "scratch"}
@@ -738,12 +721,12 @@ def test_fifo_named_like_an_array_does_not_hang_the_host(array_parent: Path) -> 
 _LEFT_AT_EXIT = """
 import logging, sys
 from pathlib import Path
-from senselab_core.runtime.worker_client import WorkerClient
+from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.testing.interpreter import source_tree_python as python
 logging.basicConfig(level=logging.WARNING, format="LOG %(levelname)s %(message)s")
-c = WorkerClient(python(), "senselab_worker.fake", init={{}}, array_parent=Path(sys.argv[1]))
+c = open_worker(python(), "senselab_worker.fake", init={{}}, array_parent=Path(sys.argv[1]))
 {body}
-print(c._proc.pid, flush=True)
+print(*c.group.members(), flush=True)
 """
 
 
@@ -755,8 +738,7 @@ def test_a_client_left_open_at_interpreter_exit_is_finalised_quietly(
     """A client still open at exit is finalised, logs nothing, and leaves no file or process.
 
     That the finaliser waits on no grace is asserted in-process, on a clock that never advances, by
-    `test_leaked_client_is_closed_with_a_resource_warning`: at interpreter exit the reaper thread is gone, so the
-    finaliser polls the worker's exit in timed waits that a frozen clock cannot serve.
+    `test_leaked_client_is_closed_with_a_resource_warning`.
     """
     script = array_parent.parent / "left_open.py"
     script.write_text(_LEFT_AT_EXIT.format(body=body))
@@ -769,7 +751,8 @@ def test_a_client_left_open_at_interpreter_exit_is_finalised_quietly(
     )
     assert proc.returncode == 0, proc.stderr
     assert [line for line in proc.stderr.splitlines() if line.startswith("LOG")] == []
-    assert not alive(int(proc.stdout.split()[-1]))
+    members = [int(pid) for pid in proc.stdout.split()]
+    assert members and not any(map(alive, members))
 
 
 @pytest.mark.logic
@@ -780,12 +763,12 @@ def test_leaked_client_is_closed_with_a_resource_warning(
 
     The clock is never advanced: a finaliser that waited on a grace would fail at the clock's hang bound.
     """
-    client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, clock=lease_clock(spends=False))
-    pgid = client.hello["pid"]
+    client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent, clock=lease_clock(spends=False))
+    group = client.group
     with pytest.warns(ResourceWarning):
         del client
         gc.collect()
-    assert not group_alive(pgid)
+    assert group.members() == [] and group.proc.returncode is not None
 
 
 @pytest.mark.contract
@@ -801,36 +784,10 @@ def test_print_from_a_pth_before_the_channel_is_claimed_is_discarded(
     (site / "b_noise.pth").write_text("import os; os.write(1, b'noise from a pth\\n')\n")
     with (
         caplog.at_level(logging.WARNING),
-        WorkerClient(venv / "bin" / "python", FAKE, init={}, array_parent=array_parent) as c,
+        open_worker(venv / "bin" / "python", FAKE, init={}, array_parent=array_parent) as c,
     ):
         assert c.run([{"id": "a", "inputs": {}}], {})[0]["outputs"]
     assert "noise from a pth" in caplog.text
-
-
-@pytest.mark.logic
-def test_unexpected_signal_errors_are_logged(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    """ESRCH is silent; EPERM is silent only for a zombie leader on macOS; any other errno is logged and reported."""
-
-    def fail(err: int) -> None:
-        def killpg(pgid: int, sig: int) -> None:
-            raise OSError(err, os.strerror(err))
-
-        monkeypatch.setattr(os, "killpg", killpg)
-
-    with caplog.at_level(logging.WARNING):
-        fail(errno.ESRCH)
-        assert worker_client._signal_group(4242, signal.SIGTERM, leader_exited=lambda: False)
-        assert caplog.text == ""
-        fail(errno.EINVAL)
-        assert not worker_client._signal_group(4242, signal.SIGTERM, leader_exited=lambda: True)
-        assert "SIGTERM" in caplog.text and "4242" in caplog.text
-        caplog.clear()
-        fail(errno.EPERM)
-        assert not worker_client._signal_group(4242, signal.SIGKILL, leader_exited=lambda: False)
-        assert "SIGKILL" in caplog.text
-        caplog.clear()
-        sent = worker_client._signal_group(4242, signal.SIGKILL, leader_exited=lambda: True)
-        assert (caplog.text == "") is (sys.platform == "darwin") is sent
 
 
 def _chain(height: int, leaf: object) -> object:
@@ -945,7 +902,7 @@ def test_host_and_isolated_share_handle(array_parent: Path) -> None:
     host = HostWorker(
         FAKE_SPEC.worker, init=dict(FAKE_SPEC.load_stub), key=FAKE_KEY, cache=ModelCache(1), size_of=_one_byte
     )
-    with WorkerClient(PYTHON, isolated.worker, init=dict(isolated.load_stub), array_parent=array_parent) as w:
+    with open_worker(PYTHON, isolated.worker, init=dict(isolated.load_stub), array_parent=array_parent) as w:
         remote = w.run(items, params)
     local = host.run(items, params)
 
@@ -1013,3 +970,75 @@ def test_host_worker_malformed_request_is_value_error() -> None:
     worker = HostWorker(FAKE, init={}, key=FAKE_KEY, cache=ModelCache(1), size_of=_one_byte)
     with pytest.raises(ValueError, match="malformed request"):
         worker.run([{"inputs": {}}], {})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("how", ["idle_sigkill", "crash_mid_request", "exit_before_hello"])
+def test_every_death_carries_its_exit_code(array_parent: Path, how: str, tier_bound: float) -> None:
+    """A worker that dies idle, mid-request or before its hello raises `WorkerLost` naming its exit code."""
+    if how == "exit_before_hello":
+        with pytest.raises(WorkerLost) as before:
+            open_worker(interpreter(array_parent.parent, "exit 7"), FAKE, init={}, array_parent=array_parent)
+        assert before.value.returncode == 7
+        return
+    client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)
+    try:
+        expected, params = EXIT_CRASH, {FAULT_KEY: {"crash_after": 0}}
+        if how == "idle_sigkill":
+            os.kill(client.hello["pid"], signal.SIGKILL)
+            until(lambda: not client.alive, "the worker's output closed", poll_s=0.01, hang_s=tier_bound)
+            expected, params = -signal.SIGKILL, {}
+        with pytest.raises(WorkerLost) as lost:
+            client.run([{"id": "a", "inputs": {}}], params)
+        assert lost.value.returncode == expected and f"exit code {expected}" in str(lost.value)
+        assert client.returncode == expected
+    finally:
+        client.close()
+
+
+def _forked(action: Callable[[], None], hang_s: float) -> int:
+    """Run `action` in a forked child that exits 0, or 1 if it raised; return its exit status; kill it at `hang_s`."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            action()
+            code = 0
+        finally:
+            os._exit(code)
+    hang_guard = threading.Timer(hang_s, os.kill, (pid, signal.SIGKILL))
+    hang_guard.start()
+    try:
+        status = os.waitpid(pid, 0)[1]
+    finally:
+        hang_guard.cancel()
+    code = os.waitstatus_to_exitcode(status)
+    assert code != -signal.SIGKILL, "the forked child did not finish"
+    return code
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("how", ["close", "collect", "run"])
+def test_a_forked_child_never_touches_the_parents_worker(array_parent: Path, how: str, tier_bound: float) -> None:
+    """In a forked child, closing, collecting or running the inherited client leaves the parent's worker alone."""
+    box = [open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)]
+    try:
+
+        def act() -> None:
+            if how == "close":
+                box[0].close()
+            elif how == "collect":
+                box.clear()
+                gc.collect()
+            else:
+                with pytest.raises(WorkerLost):
+                    box[0].run([{"id": "a", "inputs": {}}], {})
+
+        assert _forked(act, tier_bound) == 0
+        client = box[0]
+        assert client.alive and client.array_dir.is_dir()
+        assert "outputs" in client.run([{"id": "a", "inputs": {}}], {})[0]
+    finally:
+        box[0].close()

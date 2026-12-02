@@ -142,10 +142,12 @@ vllm:
   request_s: 600
   stop_s: 60
   health_s: 5
-# How a worker client starts its worker: the wait for its hello, the probe of its group leader, the longest poll of a
-# stopping group, and the real-time cap on reaping a leader sent SIGKILL.
+# How a worker client starts, watches and stops its worker: the wait for its hello, the period of the look for
+# its exit, the stop windows (stop line or SIGTERM to SIGKILL, after SIGKILL, readers), and the device settle.
 worker:
   hello_s: 60
-  leader_probe_s: 2
-  group_poll_max_s: 0.05
-  sigkill_reap_cap_s: 30
+  exit_poll_s: 1
+  stop_s: 10
+  kill_s: 5
+  join_s: 2
+  settle_s: 30

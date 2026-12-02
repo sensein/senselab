@@ -163,6 +163,7 @@ OPTIONAL_MODULES: Mapping[str, str] = {
         "runtime.execution.portable",
         "runtime.execution.calls",
         "runtime.execution.hashing",
+        "runtime.execution.providers",
         "testing.pools",
     )
 }

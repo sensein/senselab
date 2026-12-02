@@ -114,16 +114,12 @@ set in §4.
   the fake stack through the same registry users use.
 - Model resolution is a seam, not a fixture: tests construct `Resolver(cache_dir=, hub=, cache_root=)` and
   `ResultStore(equivalence=)` with the stand-ins they need. There are no `no_hub` or `fake_env` fixtures.
-- Patching senselab internals is forbidden in 2.x tests, except the interruption fault model below.
+- Patching senselab internals is forbidden in 2.x tests.
   - **Faults are injected at the `os` boundary** through the helpers in `syscall_faults_fixture`, so the
     code under test runs unchanged and meets the error at the call real storage fails at.
-  - **Interruption fault model (child process only).** Shutdown tests substitute the `to_wire` and
-    `_wait_exit` steps, in a spawned child and never in the pytest process, to deliver `SystemExit`,
-    `KeyboardInterrupt`, a late exit notification or a concurrent `close()` at that step. The boundaries
-    are a declared list, `shutdown_schedule_fixture.BOUNDARIES`.
   - **An AST guard enforces it:** `tests/lint/internal_patches_test.py` sweeps `packages/*/tests` and fails on
     `monkeypatch.set*`/`delattr`, `setattr`/`delattr` or an attribute assignment reached from a `senselab*`
-    name, and checks that every `BOUNDARIES` name resolves and that an undeclared one is refused.
+    name.
 - **Every probe bounds itself, whatever the code under test does** (H-R37). A source standing in for an
   endless one is finite: `bounded_probe_fixture.FiniteSource` serves the declared size plus 1 MiB and then
   raises. A probe that writes through code under test runs in a child (`run_bounded`) under

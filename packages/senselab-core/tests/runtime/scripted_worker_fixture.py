@@ -21,7 +21,9 @@ class RepliesExhausted(RuntimeError):
 def main() -> None:
     """Speak the handshake, then reply from the script until stop or EOF."""
     out = sys.stdout.buffer
-    hello = {"hello": {"wire": WIRE_VERSION, "runtime": runtime_identity(), "python": "", "numpy": "", "pid": 0}}
+    hello = {
+        "hello": {"wire": WIRE_VERSION, "runtime": runtime_identity(), "python": "", "numpy": "", "pid": os.getpid()}
+    }
     out.write(json.dumps(hello).encode() + b"\n")
     out.flush()
     init = json.loads(sys.stdin.buffer.readline())["init"]

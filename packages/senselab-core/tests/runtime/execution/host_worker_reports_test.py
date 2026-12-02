@@ -7,10 +7,10 @@ import pytest
 from pool_stack_fixture import host_env, registry, scoring
 from senselab_core.kernel.identity import Attestation
 from senselab_core.runtime import request_reports
+from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.workers import host_model_key, server_worker
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_worker.model_cache import ModelCache, ModelKey
 
@@ -71,7 +71,7 @@ def test_a_worker_process_reports_each_request_it_answered_and_its_load_on_the_f
     """A worker process counts the requests its state answered, and reports the load's seconds on the first only."""
     arrays = tmp_path / "arrays"
     arrays.mkdir()
-    with WorkerClient(source_tree_python(), FAKE, init={}, array_parent=arrays) as client:
+    with open_worker(source_tree_python(), FAKE, init={}, array_parent=arrays) as client:
         with request_reports.collected() as found:
             for _ in range(3):
                 client.run([{"id": "a", "inputs": {"payload": 1, "signal": numpy.arange(4.0)}}], {})

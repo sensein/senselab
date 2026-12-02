@@ -181,9 +181,11 @@ vllm:
   request_s: 600
   stop_s: 60
   health_s: 5
-# How a worker client starts and watches its worker subprocess.
+# How a worker client starts and watches its worker.
 worker:
   hello_s: 60
-  leader_probe_s: 2
-  group_poll_max_s: 0.05
-  sigkill_reap_cap_s: 30
+  exit_poll_s: 1
+  stop_s: 10
+  kill_s: 5
+  join_s: 2
+  settle_s: 30
