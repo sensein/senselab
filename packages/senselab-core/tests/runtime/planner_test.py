@@ -673,6 +673,22 @@ _INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source
             },
             "n.value per record into an element split",
         ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("e"),
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "e.text", "kind": "map"},
+                    {"source": "s.items", "target": "j.a", "kind": "map"},
+                    {"source": "e.value", "target": "j.b"},
+                ],
+            },
+            "a plain input from element split 'e' into element split 'j'",
+        ),
     ],
 )
 def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], construct: str) -> None:

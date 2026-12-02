@@ -168,8 +168,14 @@ def _stored(  # noqa: PLR0913 - the job and port, then the result and item it re
         item=item,
         port_identity=identity,
         port_hasher=hasher,
-        length_ns=None if item is not None else ref.lengths_ns.get(source_port),
+        length_ns=ref.lengths_ns.get(source_port) if item is None else _item_length(ref, source_port, item),
     )
+
+
+def _item_length(ref: ResultRef, port: str, item: int) -> int | None:
+    """Return the span of item `item` of list port `port` of `ref`, None when its items are not recordings."""
+    lengths = ref.element_lengths_ns.get(port)
+    return None if lengths is None else lengths[item]
 
 
 def read_hashers(reads: Mapping[str, Sequence[UpstreamRef]]) -> dict[str, tuple[str, ...]]:

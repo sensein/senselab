@@ -39,7 +39,7 @@ from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.outputs import as_stored, as_wire, result_identities
+from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, as_wire, result_identities
 from senselab_core.runtime.execution.portable import IDENTITIES, OUTPUTS, JobDoc, open_store, ran
 from senselab_core.runtime.execution.providers import HOST, WORKER, Loader, Model, SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
@@ -80,7 +80,7 @@ def _call(worker: Model, job: JobDoc) -> tuple[dict[str, object], dict[str, dict
     """Send `job`'s one item to its model worker; return its outputs as the store holds them and their identities.
 
     Raises:
-        ItemFailed: the backend failed the item.
+        ItemFailed: the backend failed the item, or its outputs break the task's output contract.
     """
     started = datetime.now(timezone.utc)
     call = job.job.call
@@ -92,8 +92,11 @@ def _call(worker: Model, job: JobDoc) -> tuple[dict[str, object], dict[str, dict
     [result] = worker.run([{"id": "0", "inputs": dict(values) if job.host else as_wire(values)}], params)
     if "error" in result:
         raise ItemFailed(FaultRecord.of(result["error"]))
-    _, outputs = as_stored(call.task, as_wire(result["outputs"]), job.job.anchors)
-    identities = result_identities(call.task, outputs, job.run.identity_policy).form()
+    try:
+        _, outputs = as_stored(call.task, as_wire(result["outputs"]), job.job.anchors)
+        identities = result_identities(call.task, outputs, job.run.identity_policy).form()
+    except OutputTypeMismatch as exc:
+        raise ItemFailed(FaultRecord.from_exception(exc)) from exc
     ran(job.key.digest(), started, output_identity(outputs), identities, classes_in(outputs))
     return outputs, identities
 

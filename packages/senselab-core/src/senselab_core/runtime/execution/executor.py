@@ -302,11 +302,12 @@ class PlanFragment(Formatted):
         return self.reads[index] if self.reads else FrozenMapping({})
 
 
-def _elements_form(v: Mapping[str, tuple[str, ...]]) -> dict[str, list[str]]:
+def _elements_form(v: Mapping[str, tuple[object, ...]]) -> dict[str, list[object]]:
     return {port: list(items) for port, items in v.items()}
 
 
-def _scalars_form(v: Mapping[str, "bool | Absent"]) -> dict[str, object]:
+def scalars_form(v: Mapping[str, "bool | Absent"]) -> dict[str, object]:
+    """Return `bool` port values as a record holds them: each a bool, or an absence's form."""
     return {port: s if isinstance(s, bool) else s.model_dump(mode="json") for port, s in v.items()}
 
 
@@ -320,7 +321,8 @@ class ResultRef(Frozen):
     `served` is the reuse policy under which a stored result gave it, None when the job executed. `port_identities`
     holds the content identity of each output port under the run's identity policy and `port_hashers` the digest of
     the hashers each was taken under (`content_identity`); `element_identities` and `element_hashers` hold the same of
-    each element of each `list[T]` port, in item order; `scalars` holds the value of each `bool` port; `lengths_ns`
+    each element of each `list[T]` port, in item order, and `element_lengths_ns` the span of each item of a port of
+    recordings; `scalars` holds the value of each `bool` port; `lengths_ns`
     holds the span of each recording output, by port. All are taken when the result was given.
     """
 
@@ -340,8 +342,11 @@ class ResultRef(Frozen):
     )
     element_identities: PerElement = FrozenMapping({})
     element_hashers: PerElement = FrozenMapping({})
+    element_lengths_ns: Annotated[
+        Mapping[str, tuple[SpanNs, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
+    ] = FrozenMapping({})
     scalars: Annotated[
-        Mapping[str, StrictBool | Absent], AfterValidator(FrozenMapping), PlainSerializer(_scalars_form)
+        Mapping[str, StrictBool | Absent], AfterValidator(FrozenMapping), PlainSerializer(scalars_form)
     ] = FrozenMapping({})
 
     @model_validator(mode="after")
@@ -356,6 +361,8 @@ class ResultRef(Frozen):
             p: len(h) for p, h in self.element_hashers.items()
         }:
             raise ValueError("a result names a hasher digest for each element identity, and no other")
+        if any(len(n) != len(self.element_identities.get(p, ())) for p, n in self.element_lengths_ns.items()):
+            raise ValueError("a result names a length for each element of a port it records lengths of")
         return self
 
     def element(self, port: str, index: int) -> ElementRef:

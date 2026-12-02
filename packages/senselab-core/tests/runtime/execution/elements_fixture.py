@@ -1,6 +1,7 @@
 """The tasks of the element tests, on the host backend `backends.elements_backend_fixture`, and their registry.
 
-`SPLIT` gives a list of recordings, `HEAR` reads one, `GATE` gives a `bool`. `packaged_here()` makes the runtime read
+`SPLIT` gives a list of recordings and `CUT` a list of its input recording; `HEAR` reads one, and `HEAR_BUCKETED` too
+on a backend whose job's length picks its formation; `GATE` gives a `bool`. `packaged_here()` makes the runtime read
 this registry and open every env as this interpreter, MIT-locked.
 """
 
@@ -26,8 +27,10 @@ def _spec(name: str, inputs: Mapping[str, str], outputs: Mapping[str, str]) -> T
 SPLIT = _spec("split", {"spans": "json"}, {"segments": "list[Audio]"})
 HEAR = _spec("hear", {"audio": "Audio"}, {"value": "json"})
 GATE = _spec("gate", {"answer": "json"}, {"ok": "bool"})
+CUT = _spec("cut", {"recording": "Audio"}, {"segments": "list[Audio]"})
+HEAR_BUCKETED = _spec("hear_bucketed", {"clip": "Audio"}, {"value": "json"})
 REGISTRY = Registry()
-for _task in (SPLIT, HEAR, GATE):
+for _task in (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
@@ -37,7 +40,8 @@ for _task in (SPLIT, HEAR, GATE):
             stack="dsp",
             env=Env.host(),
             devices=("cpu",),
-            batch_invariant=True,
+            batch_invariant=_task is not HEAR_BUCKETED,
+            output_affecting=("batch_formation",) if _task is HEAR_BUCKETED else (),
             worker="backends.elements_backend_fixture",
             load_stub={},
         )

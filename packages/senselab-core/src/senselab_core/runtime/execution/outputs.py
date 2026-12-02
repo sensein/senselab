@@ -1,5 +1,6 @@
 """A job's outputs between the backend, the store and the caller: wire forms, declared types and clocks."""
 
+import functools
 import typing
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.execution.absence import ABSENT_FORMAT, absences_in, check_cause
+from senselab_core.runtime.execution.executor import scalars_form
 
 Anchors = tuple[tuple[TimeAnchor, TimeAnchor], ...]
 """Pairs of a recording's identity clock anchor and the anchor the caller's recording carries."""
@@ -30,6 +32,10 @@ class AmbiguousClock(ContentFault, ValueError):
 
 class OutputTypeMismatch(ContentFault, ValueError):
     """A backend's output for a kernel-typed port is not a wire form of the port's declared type."""
+
+
+class ElementIdentityMismatch(ContentFault, ValueError):
+    """An item read from a stored list output whose content identity is not the one its read names."""
 
 
 def anchors_of(values: Iterable[object]) -> Anchors:
@@ -50,15 +56,21 @@ def anchors_of(values: Iterable[object]) -> Anchors:
 
 
 def rebound(outputs: dict[str, object], anchors: Anchors) -> dict[str, object]:
-    """Return `outputs` re-bound from each pair's first anchor to its second, the two naming one content's start."""
+    """Return `outputs`, each value and each item of a list, re-bound from each pair's first anchor to its second.
+
+    The two anchors of a pair name one content's start.
+    """
     for stored, reader in anchors:
         timemap = TimeMap(source=stored.clock_id, target=reader.clock_id, offset_ns=0)
-        outputs = {port: rebind(value, stored, reader, timemap) for port, value in outputs.items()}
+        move = functools.partial(rebind, stored_anchor=stored, reader_anchor=reader, timemap=timemap)
+        outputs = {
+            p: [move(v) for v in value] if isinstance(value, list) else move(value) for p, value in outputs.items()
+        }
     return outputs
 
 
 def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
-    """Return `outputs` with each port declared as a kernel type read from its wire form (`from_wire_form`).
+    """Return `outputs` with each port declared as a kernel type, or a list of one, read from its wire form.
 
     Raises:
         OutputTypeMismatch: an output of a kernel-typed port is not a wire form of its declared type, or an absence
@@ -119,9 +131,7 @@ class ResultIdentities:
         return {
             PORTS: {port: _keyed_form(k) for port, k in self.ports.items()},
             ELEMENTS: {port: [_keyed_form(k) for k in items] for port, items in self.elements.items()},
-            SCALARS: {
-                port: v if isinstance(v, bool) else v.model_dump(mode="json") for port, v in self.scalars.items()
-            },
+            SCALARS: scalars_form(self.scalars),
         }
 
     @classmethod
@@ -142,24 +152,22 @@ class ResultIdentities:
 def result_identities(spec: TaskSpec, outputs: Mapping[str, object], policy: IdentityPolicy) -> ResultIdentities:
     """Return the identities under `policy` of stored `outputs` of `spec`: ports, list elements and `bool` values.
 
-    Each element is read alone (`read_element`) and keyed as the same value is as a graph input.
+    Each element is keyed as the same value is as a graph input.
 
     Raises:
-        OutputTypeMismatch: as `decoded` or `read_element`.
+        OutputTypeMismatch: as `decoded`, or a declared `bool` port is missing.
         As `content_identity`.
     """
     read = decoded(spec, outputs)
     elements = {
-        port: tuple(
-            content_identity(read_element(spec.name, port, declared, outputs[port], i), policy)
-            for i in range(len(typing.cast(list[object], outputs[port])))
-        )
+        port: tuple(content_identity(item, policy) for item in typing.cast(list[object], read[port]))
         for port, declared in spec.outputs.items()
-        if list_item(declared) is not None and isinstance(outputs.get(port), list)
+        if list_item(declared) is not None and isinstance(read.get(port), list)
     }
-    scalars = {
-        port: typing.cast(bool | Absent, read[port]) for port, d in spec.outputs.items() if d == "bool" and port in read
-    }
+    bools = [port for port, declared in spec.outputs.items() if declared == "bool"]
+    if missing := sorted(set(bools) - set(read)):
+        raise OutputTypeMismatch(f"the outputs of {spec.name!r} lack the bool ports {missing}")
+    scalars = {port: typing.cast(bool | Absent, read[port]) for port in bools}
     return ResultIdentities(port_identities(read, policy), elements, scalars)
 
 
@@ -180,7 +188,7 @@ def read_element(task: str, port: str, declared: str, form: object, index: int) 
 def read_port(task: str, port: str, declared: str, form: object) -> object:
     """Return the value of output `port` of `task`, declared `declared`: a kernel type read from its wire form.
 
-    An `Absent` form is read at any port.
+    A `list[T]` of a kernel type `T` is read item by item; an `Absent` form is read at any port.
 
     Raises:
         OutputTypeMismatch: the port is kernel-typed and `form` is not a wire form of its declared type.
@@ -190,6 +198,9 @@ def read_port(task: str, port: str, declared: str, form: object) -> object:
     absent = isinstance(form, Mapping) and readable(ABSENT_FORMAT, form.get("format"))
     if declared == "bool" and not absent and not isinstance(form, bool):
         raise OutputTypeMismatch(f"output {port!r} of {task!r} is declared bool, got {type(form).__name__}")
+    item = list_item(declared)
+    if item in types and isinstance(form, list):
+        return [read_port(task, port, item, f) for f in form]
     if declared not in types and not absent:
         return form
     try:
@@ -225,11 +236,15 @@ def as_stored(
     """
     read = decoded(spec, computed)
     on_identity_clocks = rebound(read, tuple((reader, stored) for stored, reader in anchors))
-    outputs = {
-        p: wire_form(v, READER) if isinstance(v, Frozen) and v is not read[p] else computed[p]
-        for p, v in on_identity_clocks.items()
-    }
+    outputs = {p: _stored_form(v, read[p], computed[p]) for p, v in on_identity_clocks.items()}
     return read, {p: _without_provenance(v) for p, v in outputs.items()}
+
+
+def _stored_form(value: object, read: object, computed: object) -> object:
+    """Return the form `value`, re-bound from `read`, is stored as: `computed` where re-binding left it as it was."""
+    if isinstance(value, list) and isinstance(read, list) and isinstance(computed, list):
+        return [_stored_form(v, r, c) for v, r, c in zip(value, read, computed, strict=True)]
+    return wire_form(value, READER) if isinstance(value, Frozen) and value is not read else computed
 
 
 def _without_provenance(value: object) -> object:

@@ -108,8 +108,8 @@ def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
     That is a pipeline, route or loop node, `over`, a `collect` edge, an `input_absent` mode, a `gather` over an
-    element split, and an element split also fed per record (a split over a node's list output reads the rest of its
-    inputs once, or per element).
+    element split, an element split also fed per record, and an element split fed by another element split's plain
+    output (a split over a node's list output reads the rest of its inputs once).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -122,6 +122,7 @@ def check_runnable(graph: Graph) -> None:
         if node.over is not None:
             raise NotRunYet(node.id, f"over={node.over!r}")
     axes = node_splits(graph)
+    element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
     for e in graph.edges:
         target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect":
@@ -131,6 +132,8 @@ def check_runnable(graph: Graph) -> None:
         per_record = (e.kind == "map" and source == INPUT) or (e.kind == "plain" and axes.get(source))
         if per_record and axes[target] != axes.get(source, (INPUT,)):
             raise NotRunYet(target, f"{e.source} per record into an element split")
+        if e.kind == "plain" and target in element_splits and source in element_splits:
+            raise NotRunYet(target, f"a plain input from element split {source!r} into element split {target!r}")
 
 
 class InvalidGraph(ValueError):

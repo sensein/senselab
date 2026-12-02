@@ -14,6 +14,7 @@ pydra root of its own, `<work dir>/<attempt>`.
 """
 
 import contextlib
+import functools
 import logging
 import queue
 import threading
@@ -35,7 +36,17 @@ from pydra.utils.resources import ComputeResources
 from pydra.workers.pool.pool import UnplaceableJob
 
 from senselab_core.kernel.content import Keyed
-from senselab_core.kernel.graph import INPUT, Edge, fan_out_issues, mapped_nodes, node_splits, order, split, task_nodes
+from senselab_core.kernel.graph import (
+    INPUT,
+    Edge,
+    fan_out_issues,
+    list_item,
+    mapped_nodes,
+    node_splits,
+    order,
+    split,
+    task_nodes,
+)
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy, gather_identity
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.absence import to_pydra
@@ -60,7 +71,7 @@ from senselab_core.runtime.execution.fragments import (
     plan_keys,
 )
 from senselab_core.runtime.execution.hashing import register_kernel_hashes
-from senselab_core.runtime.execution.job import code_license, job_context, resolved, stale, used
+from senselab_core.runtime.execution.job import EntryReads, Reader, code_license, job_context, resolved, stale, used
 from senselab_core.runtime.execution.outputs import ResultIdentities, decoded, result_identities
 from senselab_core.runtime.execution.portable import (
     IDENTITIES,
@@ -310,17 +321,20 @@ def _record(row: int) -> object:
 
 @dataclass(frozen=True)
 class _NodeOutputs:
-    """A compiled node's outputs: `REF`, a typed `bool` per `bool` port and the elements of each list port mapped."""
+    """A compiled node's outputs: `REF`, a typed `bool` per `bool` port and the elements of each list port mapped.
+
+    `mapped` holds each list port a `map` reads and how many `map` edges read it.
+    """
 
     scalars: tuple[str, ...]
-    mapped: tuple[str, ...]
+    mapped: tuple[tuple[str, int], ...]
 
     def declared(self) -> dict[str, Any]:
         """Return each output's name and pydra type."""
         return {
             REF: Any,
             **{f"{SCALAR}{p}": bool for p in self.scalars},
-            **{f"{ELEMENTS}{p}": list for p in self.mapped},
+            **{f"{ELEMENTS}{p}": list for p, _ in self.mapped},
         }
 
     def of(self, ref: ResultRef) -> dict[str, object]:
@@ -329,7 +343,7 @@ class _NodeOutputs:
         for port in self.scalars:
             scalar = ref.scalars[port]
             found[f"{SCALAR}{port}"] = scalar if isinstance(scalar, bool) else to_pydra(scalar)
-        for port in self.mapped:
+        for port, _ in self.mapped:
             found[f"{ELEMENTS}{port}"] = [
                 ref.element(port, i) for i in range(len(ref.element_identities.get(port, ())))
             ]
@@ -339,14 +353,15 @@ class _NodeOutputs:
 def _node_outputs(placed: Plan) -> dict[str, _NodeOutputs]:
     """Return the outputs of each compiled node of `placed`."""
     graph, registry = placed.logical.graph, packaged().registry
-    mapped: dict[str, set[str]] = {}
+    mapped: dict[str, dict[str, int]] = {}
     for e in graph.edges:
         if e.kind == "map" and split(e.source)[0] != INPUT:
-            mapped.setdefault(split(e.source)[0], set()).add(split(e.source)[1])
+            node, port = split(e.source)
+            mapped.setdefault(node, {})[port] = mapped.get(node, {}).get(port, 0) + 1
     return {
         n.id: _NodeOutputs(
             tuple(sorted(p for p, declared in registry.spec(n.task).outputs.items() if declared == "bool")),
-            tuple(sorted(mapped.get(n.id, ()))),
+            tuple(sorted(mapped.get(n.id, {}).items())),
         )
         for n in task_nodes(graph)
     }
@@ -514,6 +529,7 @@ class _Driver:
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
         self.no_progress_s = no_progress_s
         self.outputs = _node_outputs(placed)
+        self.reads = EntryReads(functools.partial(read_outputs, session.store))
         self.moved = time.monotonic()
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
@@ -668,7 +684,9 @@ class _Driver:
                 upstream=self._upstream(graph, batch),
                 elements=list(batch.jobs),
             )
-            prepared = prepare(fragment, self.placed, self.values, self.run, self.session, self.events.attempt)
+            prepared = prepare(
+                fragment, self.placed, self.values, self.run, self.session, self.events.attempt, reads=self.reads
+            )
         except Exception as error:  # noqa: BLE001 - the batch's refusal
             self._unsent(graph, batch, list(batch.jobs), error)
             return []
@@ -855,8 +873,15 @@ class _Driver:
         return JobRef(plan_hash=self.placed.hash, node=node, element=element)
 
     def settle(self, node: str, ref: ResultRef) -> None:
-        """Hold `ref` as its element's result and log it `failed`, `cache_hit` or `finished`."""
+        """Hold `ref` as its element's result and log it `failed`, `cache_hit` or `finished`.
+
+        Each item read its mapped list ports will have is announced to the run's entry reads.
+        """
         self.results.setdefault(node, {})[ref.job.element] = ref
+        if ref.output_identity is not None:
+            for port, maps in self.outputs[node].mapped:
+                items = len(ref.element_identities.get(port, ()))
+                self.reads.expect(ref.key_digest, ref.output_identity, maps * items)
         kind: EventKind = "failed" if ref.failure is not None else "cache_hit" if ref.served else "finished"
         self.log(
             kind,
@@ -946,6 +971,13 @@ def served_ref(
     """
     task = doc.job.call.task
     held = identities if identities is not None else result_identities(task, outputs, doc.run.identity_policy)
+    read = decoded(task, outputs)
+    lists = {p: v for p, v in read.items() if isinstance(v, list) and list_item(task.outputs.get(p, "")) is not None}
+    bools = {p for p, declared in task.outputs.items() if declared == "bool"}
+    if {p: len(v) for p, v in lists.items()} != {p: len(ks) for p, ks in held.elements.items()} or set(
+        held.scalars
+    ) != bools:
+        raise ValueError(f"the identities of {doc.ref} name other list items or bool ports than its outputs hold")
     return ResultRef(
         job=doc.ref,
         key_digest=doc.key.digest(),
@@ -956,7 +988,12 @@ def served_ref(
         element_identities={p: tuple(k.identity for k in ks) for p, ks in held.elements.items()},
         element_hashers={p: tuple(k.hasher for k in ks) for p, ks in held.elements.items()},
         scalars=held.scalars,
-        lengths_ns={p: n for p, v in decoded(task, outputs).items() if (n := recording_span_ns(v)) is not None},
+        lengths_ns={p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
+        element_lengths_ns={
+            p: tuple(typing.cast(int, recording_span_ns(v)) for v in items)
+            for p, items in lists.items()
+            if all(recording_span_ns(v) is not None for v in items)
+        },
     )
 
 
@@ -990,11 +1027,14 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     run: RunConfig,
     session: PoolSession,
     attempt: str,
+    *,
+    reads: Reader | None = None,
 ) -> list[tuple[JobDoc, Loader] | FaultRecord]:
     """Return, per job of `fragment`, its `JobDoc` and the loader of its model worker, or the failure that keeps it.
 
     The backend's env is opened and its license checked once; each job's upstream inputs are read from the session's
-    store, its stamps checked, its formation picked by its length and its key and lookup context built.
+    store through `reads` (each time when None), its stamps checked, its formation picked by its length and its key
+    and lookup context built.
 
     Raises:
         LicenseRefused: the run's policy refuses the backend's env or the model.
@@ -1008,11 +1048,10 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     expected = service_of(backend, call.model)
     grid = BucketGrid.load_default()
     store = session.store
+    read = reads if reads is not None else EntryReads(functools.partial(read_outputs, store))
     made: list[tuple[JobDoc, Loader] | FaultRecord] = []
     for given in jobs:
-        job, unread = resolved(
-            replace(given, call=replace(given.call, service=expected)), lambda k, o: read_outputs(store, k, o)
-        )
+        job, unread = resolved(replace(given, call=replace(given.call, service=expected)), read, run.identity_policy)
         picked, unrecorded = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
         gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))

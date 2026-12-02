@@ -1,21 +1,25 @@
 """The one-element read: an element job reads its item of a stored list output, and only that item is decoded."""
 
+import copy
 from collections.abc import Iterator, Mapping
 
 import pytest
 from backends.elements_backend_fixture import segment
 from elements_fixture import HEAR, SPLIT, packaged_here
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution.executor import Admission, JobRef, PlanFragment, ResultRef
+from senselab_core.runtime.execution.executor import Admission, JobRef, PlanFragment, ResultRef, UpstreamRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
-from senselab_core.runtime.execution.job import resolved
+from senselab_core.runtime.execution.job import EntryReads, resolved
+from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port
 from senselab_core.runtime.planner import Plan, plan
 
+POLICY = RunConfig().identity_policy
 LETTERS = "abc"
 UNDECODABLE = {"format": "undecodable@1.0"}
 """A stored element no reader can decode: reading it fails the job."""
@@ -71,22 +75,62 @@ def test_worker_reads_one_element_without_decoding_the_list() -> None:
     stored = {"segments": [UNDECODABLE, wire_form(segment(LETTERS[1], 1)), UNDECODABLE]}
     reads: list[tuple[str, str]] = []
 
-    def read(key: str, outputs: str) -> Mapping[str, object]:
-        reads.append((key, outputs))
+    def read(ref: UpstreamRef) -> Mapping[str, object]:
+        reads.append((ref.key_digest, ref.outputs))
         return stored
 
-    job, failure = resolved(jobs[1], read)
+    job, failure = resolved(jobs[1], read, POLICY)
     assert [j.ref.element for j in jobs] == [(0, 0), (0, 1), (0, 2)]
     assert failure is None and reads == [("1" * 64, "output:" + "2" * 64)]
     assert bind_input("x", "Audio", job.values["audio"])[0] == fragment.inputs[1]["audio"]
 
 
+def _stored(ref: UpstreamRef) -> Mapping[str, object]:  # noqa: ARG001 - a Reader
+    return {"segments": [wire_form(segment(letter, i)) for i, letter in enumerate(LETTERS)]}
+
+
 @pytest.mark.contract
 def test_fragment_refuses_element_with_other_identity() -> None:
-    """A fragment whose input names another identity than the element its read names is refused."""
+    """An element read whose identity is not the one the key names is refused, by the fragment or before the read."""
     placed = _placed()
     form = _fragment(placed).model_dump(mode="json")
     assert [r["audio"][0]["item"] for r in form["reads"]] == [0, 1, 2]
-    form["inputs"][1]["audio"] = form["inputs"][0]["audio"]
+    other = copy.deepcopy(form)
+    other["inputs"][1]["audio"] = other["inputs"][0]["audio"]
     with pytest.raises(ValueError, match="is not the identity of the values it reads"):
-        PlanFragment.model_validate(form)
+        PlanFragment.model_validate(other)
+    form["reads"][1]["audio"][0]["item"] = 2
+    jobs, _ = fragment_jobs(PlanFragment.model_validate(form), placed, {})
+    _, failure = resolved(jobs[1], _stored, POLICY)
+    assert failure is not None and (failure.type, failure.fault) == ("ElementIdentityMismatch", "content")
+    assert resolved(jobs[0], _stored, POLICY)[1] is None
+
+
+@pytest.mark.contract
+def test_an_entry_is_read_once_for_all_its_elements() -> None:
+    """An entry its element jobs read is read once for all of them and dropped after the last."""
+    placed = _placed()
+    jobs, _ = fragment_jobs(_fragment(placed), placed, {})
+    reads: list[str] = []
+
+    def backing(key: str, outputs: str) -> Mapping[str, object]:
+        reads.append(key)
+        return _stored(jobs[0].upstream["audio"].refs[0])
+
+    entries = EntryReads(backing)
+    entries.expect("1" * 64, "output:" + "2" * 64, len(jobs))
+    assert all(resolved(job, entries, POLICY)[1] is None for job in jobs)
+    assert reads == ["1" * 64]
+    resolved(jobs[0], entries, POLICY)
+    assert reads == ["1" * 64] * 2
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("form", ["yes", 1, None, {"format": "audio@3.0"}])
+def test_a_bool_port_refuses_any_other_value(form: object) -> None:
+    """A `bool` port holds a bool or an absence; any other value is the result's content fault."""
+    absent = Absent(cause_class="content", cause="unfitted")
+    assert read_port("t", "ok", "bool", True) is True
+    assert read_port("t", "ok", "bool", absent.model_dump(mode="json")) == absent
+    with pytest.raises(OutputTypeMismatch, match="declared bool"):
+        read_port("t", "ok", "bool", form)

@@ -7,20 +7,26 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from backends.elements_backend_fixture import segment
-from elements_fixture import GATE, HEAR, SPLIT, packaged_here
+import soundfile
+from backends.elements_backend_fixture import RATE, samples, segment
+from elements_fixture import CUT, GATE, HEAR, HEAR_BUCKETED, SPLIT, packaged_here
 from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.dataset import FileInput, Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import EXACT_SLICE
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
-from senselab_core.runtime.execution.executor import ElementRef, ResultRef
+from senselab_core.runtime.execution.executor import Admission, ElementRef, ResultRef
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.hashing import register_kernel_hashes
+from senselab_core.runtime.execution.job import resolved
+from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
@@ -57,8 +63,15 @@ def _segments(rows: Sequence[str]) -> tuple[Plan, dict[str, object]]:
     return _plan([("split", SPLIT), ("hear", HEAR)], edges, "spans", rows)
 
 
-def _run(placed: Plan, values: Mapping[str, object], root: Path, **kw: Any) -> tuple[runner.RunOutcome, list[Any]]:  # noqa: ANN401
-    with served(root / "pool") as (session, _):
+def _run(
+    placed: Plan,
+    values: Mapping[str, object],
+    root: Path,
+    results: Path | None = None,
+    **kw: Any,  # noqa: ANN401
+) -> tuple[runner.RunOutcome, list[Any]]:
+    """Run `placed` on a pool served here, its results in the store at `results`; return its outcome and events."""
+    with served(root / "pool", store=results) as (session, _):
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
             placed, session, values=values, events=EventLog(root / "run", "a1", 1), **kw
         )
@@ -73,7 +86,7 @@ def _terminal(events: Sequence[Any], node: str) -> dict[tuple[int, ...], tuple[s
 def test_element_identity_equals_graph_input_identity(tmp_path: Path) -> None:
     """Each element is keyed by the identity the same value has as a graph input (packaged `bytes` policy).
 
-    The `close` case lands with graph inputs keyed by the policy (Task 4b-3).
+    The `close` case lands when graph inputs are keyed by the policy.
     """
     placed, values = _segments(["a,b"])
     outcome, _ = _run(placed, values, tmp_path)
@@ -165,3 +178,91 @@ def test_pydra_hashes_elements_and_kernel_values_by_content() -> None:
     assert pydra_hash.hash_object(one) == pydra_hash.hash_object(other)
     assert pydra_hash.hash_object(segment("a", 0)) == pydra_hash.hash_object(segment("a", 1))
     assert pydra_hash.hash_object(segment("a", 0)) != pydra_hash.hash_object(segment("b", 0))
+
+
+def _graph(nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str, str]], **inputs: str) -> Graph:
+    return Graph(
+        inputs=inputs,
+        nodes=tuple(TaskNode(id=n, task=t.name, task_version="1") for n, t in nodes),
+        edges=tuple(Edge(source=s, target=t, kind=k) for s, t, k in edges),
+    )
+
+
+@pytest.mark.contract
+def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path) -> None:
+    """A list output's items are stored on the identity clock, so a twin record never reads another record's clock."""
+    held = segment("a", 0)
+    on_x = Audio(groups=held.groups, anchor=TimeAnchor(clock_id="reader-x", absolute_start_ns=0))
+    paths = [tmp_path / f"r{i}.wav" for i in range(2)]
+    for path in paths:
+        soundfile.write(path, samples("a"), RATE, subtype="FLOAT")
+    graph = _graph(
+        [("cut", CUT), ("hear", HEAR)],
+        [("input.recording", "cut.recording", "map"), ("cut.segments", "hear.audio", "map")],
+        recording="list[Audio]",
+    )
+    records = RecordSet([Record(id=f"r{i}", inputs={"recording": FileInput(path=str(p))}) for i, p in enumerate(paths)])
+    placed = plan(graph, records, config=RunConfig(), execution=POOL_PROFILE)
+    [identity] = {row.inputs["recording"] for row in placed.manifest.rows}
+    values = {identity: on_x}
+    policy = RunConfig().identity_policy
+    with served(tmp_path / "pool") as (session, _):
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "pydra").run_plan(
+            placed, session, values=values, events=EventLog(tmp_path / "run", "a1", 1)
+        )
+        clocks = set()
+        for ref in outcome.results["cut"]:
+            fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", upstream={"cut": [ref]})
+            for job in fragment_jobs(fragment, placed, values)[0]:
+                read, failure = resolved(job, lambda r: read_outputs(session.store, r.key_digest, r.outputs), policy)
+                assert failure is None
+                item = read.values["audio"]
+                assert isinstance(item, Audio)
+                clocks.add((ref.job.element, item.anchor.clock_id))
+    assert outcome.done and clocks == {((0,), on_x.identity), ((1,), on_x.identity)}
+
+
+@pytest.mark.contract
+def test_element_split_into_a_length_bucketed_backend_runs(tmp_path: Path) -> None:
+    """Each element's recording length is recorded, so a backend whose job's length picks its formation runs it."""
+    edges = [("input.spans", "split.spans", "map"), ("split.segments", "hear.clip", "map")]
+    placed, values = _plan([("split", SPLIT), ("hear", HEAR_BUCKETED)], edges, "spans", ["a,b"])
+    outcome, events = _run(placed, values, tmp_path)
+    [split] = outcome.results["split"]
+    assert outcome.done and len(split.element_lengths_ns["segments"]) == len(split.element_identities["segments"])
+    assert set(_terminal(events, "hear").values()) == {("finished", None)}
+
+
+@pytest.mark.contract
+def test_a_missing_bool_port_fails_only_its_job(tmp_path: Path) -> None:
+    """A result without its declared `bool` port is that job's content fault; the other jobs run."""
+    placed, values = _plan([("gate", GATE)], [("input.answer", "gate.answer", "map")], "answer", ["yes", "missing"])
+    outcome, _ = _run(placed, values, tmp_path)
+    ok, missing = outcome.results["gate"]
+    assert ok.failure is None and dict(ok.scalars) == {"ok": True}
+    assert missing.failure is not None and (missing.failure.type, missing.failure.fault) == (
+        "OutputTypeMismatch",
+        "content",
+    )
+
+
+@pytest.mark.contract
+def test_a_served_split_still_maps_its_elements(tmp_path: Path) -> None:
+    """A split served from the store gives its recorded elements: the rerun maps every one of them."""
+    placed, values = _segments(["a,b,c"])
+    first, _ = _run(placed, values, tmp_path / "one")
+    again, events = _run(placed, values, tmp_path / "two", results=tmp_path / "one" / "pool" / "store")
+    assert set(_terminal(events, "split").values()) == {("cache_hit", "exact")}
+    assert again.done and [r.key_digest for r in again.results["hear"]] == [r.key_digest for r in first.results["hear"]]
+    assert len(again.results["hear"]) == len("abc")
+
+
+@pytest.mark.contract
+def test_a_twin_record_carries_elements_and_scalars(tmp_path: Path) -> None:
+    """A record served as its twin's reuse has the twin's elements and scalars."""
+    outcome, _ = _run(*_segments(["a,b", "a,b"]), tmp_path / "split")
+    rows = outcome.results["split"]
+    assert outcome.done and rows[0].element_identities == rows[1].element_identities
+    assert [r.job.element for r in outcome.results["hear"]] == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    results, _ = _gates(["yes", "yes"], tmp_path / "gate")
+    assert [dict(r.scalars) for r in results] == [{"ok": True}, {"ok": True}]
