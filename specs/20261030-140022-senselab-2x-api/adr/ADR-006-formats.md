@@ -103,7 +103,7 @@ findings are in [`reviews/phase1-reattack/canon.md`](../reviews/phase1-reattack/
   `digests-are-tagged` forbids hash modules everywhere except the digest module, and `raw-digest-owners`
   names the few owners allowed to hash bytes already in memory.
 
-  **Registered identity tags:** `logical-key@7`, `output@3`, `context@5`, `content-root@2`, `audio@4`, `audio-file@1`,
+  **Registered identity tags:** `logical-key@8` (retired: `logical-key@7`; `port-output@1`), `output@3`, `context@5`, `content-root@2`, `audio@4`, `audio-file@1`,
   `weights@3`, `value@2`, `provenance-id@4`, `data-manifest@3`, `worker-runtime@1`, `fake-output@1`,
   `contract-probe@1`, `prov-activity@1`, `prov-node@1`, `wheel-set@1`, `env-lock@1`, `env-overlay@1`, `launch-env@1`, `vllm-config@1`, `source@1`. **Registered blob tags:** `file@1`, `npy@1`. **Data formats** (a
   `format:` line in a packaged YAML file or in a store entry): `equivalence@2.0`, `equivalence-evidence@1.0`, `retry-policy@1.0`, `catalogue@1.0`, `spdx-licenses@1.0`, and
@@ -886,3 +886,13 @@ and no sketch, and a result is never served across policies.
     `applied` keyed by port, so two inputs of one type with different effective hashers both reach the slice.
 - **Identity tags** `identity-slice@1` (above) and `identity-policy@1` (`identity_digest` of a policy's `model_dump`,
   name included) are registered.
+
+## Amendment 2026-12-01: content keys on every edge (Phase 4 Task 4b-2)
+
+| Name | Kind | Change |
+|---|---|---|
+| `logical-key@8` | identity tag | New: the key gains `identity_slice` (`keys.identity_slice`). `logical-key@7` is retired. |
+| `identity-slice@1` | identity tag | Unchanged tag; it now digests, per port, the hasher digests of the values read, and one value's applied hashers by type (`policy_slice`). |
+| `port-output@1` | identity tag | Retired: an upstream input is keyed by its content identity (ADR-002 amendment 2026-12-01). |
+| `plan-fragment@4.0` | data format | Replaces `@3.0` outright: `reads`, per job and port, the producers' `UpstreamRef`s `{key_digest, outputs, port, port_identity, port_hasher, length_ns}`, replaces `upstream` and `gathered`. |
+| `senselab-identity@3` | store identity | Replaces `@2` outright; a store of any other identity is refused. |

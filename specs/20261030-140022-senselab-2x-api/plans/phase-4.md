@@ -30,8 +30,9 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   two hardware platforms) give one digest. Matching stays pydra's exact checksum comparison over those digests; a miss
   happens only when a precision is finer than the real noise, never a wrong hit. Policies (`bytes`, `close`, user-registered) are chosen in config or the
   API, are part of every key and are recorded in provenance. pydra splits over list outputs and names elements; its
-  own digest never enters a senselab key (Tasks 4b-1..4b-3, 4c, ADR-002). Keys below a node not yet run are unknown at plan
-  time, so `plan()` and `explain` report those nodes `deferred`.
+  own digest never enters a senselab key (Tasks 4b-1..4b-3, 4c, ADR-002). A node's key is known once every upstream
+  result it reads is stored or has run, so `plan()` and `explain` report the others `awaiting` (pydra's `deferred` is
+  an unknown element count).
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
   builds a `Graph`), `DatasetProfile`, `Accelerometry`, `Video`. It still does no I/O (ADR-009).
 - **The runtime gains** the compiler for the new constructs (`runtime/execution/runner.py`), the merged loader
@@ -591,7 +592,19 @@ tests `runtime/execution/close_policy_test.py`.
   every shipped backend on both classes and reports, per type, whether its outputs still differ across hardware under
   `bytes`, the largest difference per field, and the fraction of outputs whose digest under `close` is equal on the two
   classes. Must show the table. A type whose difference exceeds its `comparison.yaml` tolerance is flagged to the
-  owner (the only owner touchpoint); a type that does not differ needs nothing beyond `bytes`.
+  owner (the only owner touchpoint); a type that does not differ needs nothing beyond `bytes`. The table also has a
+  row showing that identical stored bytes give identical `close` digests on both classes, values in the relative
+  (logarithmic) bucket region included: `numpy.log` and `math.log1p` are not correctly rounded, and the pool job and
+  the coordinator may compute identities on different hosts.
+- **Graph inputs under the policy (before Step 3's default flip).** One function,
+  `keys.graph_input_identity(manifest_identity, value, policy)`, returns `manifest_identity` unchanged when the
+  effective hasher is exact (every file, text, and every value under `bytes`) and `content_identity(value, policy)`
+  otherwise, with its hasher digest for the slice. It is called where a graph input enters a key: `_NodeKey`, the
+  graph-input branch of `node_fragment`, and `fragment_keys`/`plan_nodes`. `bind_input`, `InputManifest`, the plan
+  hash and `datasets.py` do not change; `PlanFragment` maps key identity to manifest identity for graph inputs, so
+  `fragment_jobs` still finds the value. Tests: `test_in_memory_graph_input_within_tolerance_hits_under_close`,
+  `test_manifest_and_plan_hash_independent_of_policy`, and 4c's `test_element_identity_equals_graph_input_identity`
+  under `bytes` and `close`.
 - **User policies** are selected or registered through the run config's `identity` section (Task 7, so the choice is
   in `config_hash`) or `sl.register_identity_policy` and `sl.use(identity_policy=...)`, which put the same document into
   the run's merged config.
@@ -653,6 +666,11 @@ source item); the gate values routes and loops read (L7). **Depends on:** Task 4
 
 **Model:** opus implements; fresh opus reviews (keys). **Tier:** logic, contract (`core-pydra`). **Implements:** design
 §4.5, §4.7; P-9, P-10; R-305 checked; ruling P4-13. **Depends on:** Task 4c.
+
+**From Task 4b-2 (R8, R12).** Between Task 4b-2 and this task a fully warm rerun explains every downstream node as
+`awaiting`. The chase reads a stored port identity only where its recorded hasher equals the reader's. Once the
+section carries `{identity, hasher}` per port, it also records the recording lengths `ResultRef.lengths_ns` needs, so a
+served entry and the plan-time chase read `context.json` only.
 
 **Files:** modify `runtime/execution/runner.py` (`compile_plan`, `_wired`, `SenselabStore`), `runtime/planner.py`,
 `kernel/plan.py`, `runtime/explain.py`, `runtime/execution/plan_reads.py`; tests

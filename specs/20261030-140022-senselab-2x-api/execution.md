@@ -846,30 +846,13 @@ and `workflow.loop` (R11). What changed for senselab:
   2026-12-01). A job with a supplied checksum that
   accepted or dropped an `Absent` has `-absent-<sha256 of its triples>` appended to its checksum, and pydra's store
   now checks every published key against its checksum. senselab's identity keys such an entry by the logical key's
-  fields plus `absent`, the triples in pydra's form, and its `check_key` accepts `<logical-key@7 digest><suffix>`,
-  pydra's `PydraIdentityV2` rule. This was chosen over a `logical-key@8` with an `absent` field because the logical key
+  fields plus `absent`, the triples in pydra's form, and its `check_key` accepts `<logical-key digest><suffix>`,
+  pydra's `PydraIdentityV2` rule. This was chosen over an `absent` field in the logical key because the logical key
   then stays the senselab identity of a computation everywhere else (plans, provenance, `ResultRef.key_digest`,
   measures) and only the store's key record, which pydra already defines for this case, carries the triples. No
   senselab job produces an `Absent` today: senselab outputs are result references, a failure is `Failed`, and the
   compiled nodes' checksum functions read result references only.
-- **Superseded 2026-12-01 (Task 4b-2): the upgrade path is removed; a store of any identity but @3 is refused.**
-  **An @1 store is upgraded in place, so nothing recomputes (UX-61).** Every @1 entry is an @2 entry, because @1 never
-  wrote absence triples. pydra refuses a root whose header names another identity (`StoreLayoutMismatch`), so
-  `open_store` handles that refusal itself: when the stored name is `senselab-identity@1`, it opens the root under @1,
-  which lets pydra check every other header key.
-  - **A writable root** has its header rewritten to @2 (`upgrade_header`). The new header is written to a temporary in
-    pydra's header-temporary form, synced, renamed over the old one with its mode kept, and the directory is synced. A
-    concurrent opener therefore reads one header whole, and two upgraders write the same bytes. The header is
-    rewritten once.
-  - **The mode is set through the descriptor.** The temporary is opened with `O_NOFOLLOW` and given the header's
-    mode by `fchmod`, so an upgrader's umask never narrows a group-shared header.
-  - **An opener that races an upgrade follows the header.** On an identity refusal, the opener re-reads the header and
-    reopens under the senselab name it now gives, at most `OPEN_ATTEMPTS` (3) times: @2, then @1, then @2 again if
-    the header was upgraded during the @1 open. A header changes name at most once, so the first jobs of an array
-    opening one shared store together all open it.
-  - **A root the account cannot write** is read under @1, with no write. So is a root whose header rename is
-    refused although `access()` reports it writable (a sticky-bit directory, NFS); that case is logged once.
-  - **Any other identity name** is still refused.
+- **A store of any other identity is refused** (`StoreIdentityMismatch`, naming both identities and the fix).
   - The default result store keeps its root, `<cache>/2x/results`.
 - **The store's job leases follow the profile** (closes the 300 s resume item of the S1b amendment). A session's
   `PortableStore` gets the `LeaseSettings` its pool gets (`warm.lease_settings`: `stale_after_s`, `renew_fraction`,

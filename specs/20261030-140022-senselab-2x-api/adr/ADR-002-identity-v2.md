@@ -330,42 +330,47 @@ site profile.
 
 ## Amendment 2026-12-01: one identity rule, content keys on every edge (Phase 4 Task 4b-2)
 
-**The rule.** An input's identity is its registered per-type digest under the identity policy in force. A job's
-checksum is the key over those digests and the policy slice. Matching, twin sharing and the L3 stop are exact checksum
-equality, with no lookup candidate and no confirm step. A miss happens only when a type's precision is finer than the
-real noise, never as a wrong hit. Keys below a node that has not run are unknown at plan time.
+**The rule.** Every input of a job, graph input or upstream, is keyed by `content_identity(value, policy)`: the digest
+of its canonical form under the hasher the policy gives its kernel type, exact for a text or a file-backed value under
+every policy. The slice is the digest of the non-exact hashers so applied, per port. A job's checksum is the key over
+those identities and that slice. Matching, twin sharing and the L3 stop are exact checksum equality, with no lookup
+candidate and no confirm step. A miss happens only when a type's precision is finer than the real noise, never as a
+wrong hit.
 
-- **Upstream inputs.** An upstream input is keyed by the content identity of the value that fed it,
-  `content_identity(value, policy)` (`kernel/content.py`: `input_identity` under the hasher the policy gives the value's
-  kernel type, or the one hasher a list's members share), not by the upstream job's key and port.
-  - `port_output_identity` and its tag `port-output@1` are deleted. `InputIdentity` is `content:` or `gather:`.
-  - A gathered input is `gather_identity` over its sources' content identities, in position order.
-  - A job that recomputes an equal output therefore leaves every downstream key as it was, so the store serves them.
-- **Graph inputs** keep the identity `bind_input` gives them, `input_identity` under `EXACT`, which is their content
-  identity under `bytes`. The manifest and the plan hash do not depend on the policy. A file-backed or text input is
-  exact under every policy anyway. An in-memory kernel value bound under a quantised policy is keyed exact: it can only
-  miss.
-- **Every result records its port identities.** The pool job computes the content identity of each output port, from
-  the stored outputs (identity clocks, so they do not depend on an input's anchor), under the run's policy. It writes
-  them to `ResultRef.port_identities` and beside `output` in the entry's recorded `senselab` section (`ports`, with
-  `identity_policy`), so a chase reads `context.json` only. A served result's port identities are computed again from
-  its outputs, under the consuming run's policy: they are never shared across policies.
-- **The policy slice.** `LogicalKey.identity_slice` (`logical-key@8`) is
-  `IdentityPolicy.slice({port: types})`. It is `policy_slice` keyed by `<port>:<kernel type>`, over the
-  upstream-fed input ports and every kernel type the port's declared type admits (a list's or a collect's member
-  type). Graph-input ports add nothing, because they are exact.
-  - A job fed by graph inputs alone has `EXACT_SLICE` and one key under every policy.
-  - A change to a type no upstream-fed port reads does not rekey.
-  - The policy's name is not in the key; its name and digest go to provenance (ADR-010).
-  - The slice can name a quantised hasher for a value hashed exact (a source passed through), which costs only a miss.
-  - A key under one policy is never served to a lookup under another, by construction: the identities embed their
-    hasher, and the slice differs whenever a hasher the job reads differs.
+- **Sharing across policies.** A key whose applied hashers are all exact is one key under every policy and its entry
+  serves all of them. Any other key embeds its hashers and is reached only by a run applying the same ones. An entry's
+  port identities are recomputed, or read only where the recorded hasher equals the reader's.
+- **The canonical walk.** Each kernel value, wherever an input holds it (in a list, a mapping or alone), is
+  canonicalised under the hasher the policy gives its own type; every leaf outside a kernel value is exact. A list of
+  kernel values of several types is therefore hashed member by member, and a raw number beside a kernel value is never
+  quantised.
+- **Upstream inputs.** An upstream input is keyed by the content identity its producer recorded for the port, not by
+  the producer's key and port; a gather is `gather_identity` over its sources' identities in position order.
+  `port_output_identity` and `port-output@1` are deleted; `InputIdentity` is `content:` or `gather:`. A job that
+  recomputes an equal output leaves every downstream key as it was.
+  - **Where a value is read is an address, never an identity.** `PlanFragment.reads` holds, per job and port, the
+    producer's key digest, entry and port; the content identity is only the key's input. Two ports or two elements of
+    equal content each read, and record in provenance, their own entry.
+- **Graph inputs.** The rule keys them by `content_identity` at the key builder, with the manifest identity kept as
+  the locator (Task 4b-3, `graph_input_identity`). Until Task 4b-3 Step 3 the code keys them by their bound exact
+  identity, which equals the rule under `bytes` and for every file and text.
+- **Port identities are recorded with their hasher.** The pool job computes, from the stored outputs (identity clocks,
+  so independent of an input's anchor), each port's identity and the digest of the hashers applied, and is the one
+  producer of them for an executed job: `ResultRef.port_identities` and `port_hashers`, `UpstreamRef.port_hasher`, and
+  the section's `ports` (`{identity, hasher}`) beside `identity_policy` (`{name, digest, slice}`). A served entry's are
+  read from its record when the record's quantised hashers equal the run's, else recomputed.
+- **The slice** (`LogicalKey.identity_slice`, `logical-key@8`) is `keys.identity_slice`, the digest per port of the
+  hasher digests of the values it read, built where the key is built (`fragments.job_key`). A port whose values were
+  all hashed exact adds nothing, so every `bytes` slice is `EXACT_SLICE`. The policy's name is not in the key; its name
+  and digest go to provenance (ADR-010).
 - **pydra.** The job checksum plays pydra's `record_checksum` role, and `find` is pydra's exact-address lookup.
   Several entries at one checksum mean only other roots or contexts. pydra's `hash_object` reaches no senselab key.
-- **Twins.** A twin is a job of the same checksum, and so of the same policy digests of its inputs; nothing else is
-  compared. It is served the entry its run's first job of that checksum committed, as an exact reuse.
-- **Plan-time keys.** `plan_nodes` keys only the nodes fed by graph inputs. A node below an upstream node has its key
-  once that node's results exist, and a run logs its `queued` event without one.
-- **Formats.** `plan-fragment@4.0`: `UpstreamRef.port_identity` names the port's content identity, and `upstream` is
-  keyed by it. The store identity is `senselab-identity@3`. Every key changes once (P-14): the `@1` upgrade path is
-  removed, and a store of any other identity is refused.
+- **Twins.** A twin is a job of the same checksum; nothing else is compared. It is served the entry its run's first job
+  of that checksum committed, with that job's port identities, as an exact reuse.
+- **Plan-time keys.** A node's key is known once every upstream result it reads is stored or has run. Until Task 5's
+  chase, `plan_nodes` keys only the nodes fed by graph inputs and names the others `awaiting`
+  (`fragments.awaiting`), never counted as hits or misses; pydra's `deferred` (element count unknown) is another
+  state.
+- **Formats.** `plan-fragment@4.0` (`reads` replaces `upstream` and `gathered`), `senselab-identity@3`. Every key
+  changes once (P-14): a store of any other identity is refused with `StoreIdentityMismatch`, which names both
+  identities and the fix.
