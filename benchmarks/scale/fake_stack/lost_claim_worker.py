@@ -1,4 +1,4 @@
-"""The worker of backend `hold`: a request marks this process's pid, holds `held_mib` MiB on its device, then waits.
+"""The worker of backend `hold`: a request holds `held_mib` MiB on its device, marks this process's pid, then waits.
 
 Each item's output `value` is the digest of its inputs and the params, after `hold_s` seconds; the three are the
 request's `backend_params`.
@@ -32,14 +32,18 @@ def state_bytes(state: object) -> int:  # noqa: ARG001 - no weights
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Mark the pid in `pid_dir`, hold `held_mib` MiB on a CUDA device, then wait `hold_s` seconds."""
+    """Hold `held_mib` MiB on a CUDA device, then mark the pid in `pid_dir`, then wait `hold_s` seconds.
+
+    The mark follows the allocation, so whoever reads it reads the device memory already held.
+    """
     assert isinstance(state, _State)
     given = params["backend_params"]
-    Path(given["pid_dir"], str(os.getpid())).write_text(state.device, encoding="utf-8")
     if state.device.startswith("cuda") and not state.held and given["held_mib"]:
         import torch  # noqa: PLC0415 - only a CUDA run imports torch
 
         state.held.append(torch.ones(given["held_mib"] * MIB, dtype=torch.uint8, device=state.device))
+        torch.cuda.synchronize(state.device)
+    Path(given["pid_dir"], str(os.getpid())).write_text(state.device, encoding="utf-8")
     time.sleep(given["hold_s"])
     return [
         {"outputs": {"value": identity_digest("fake-output@1", {"inputs": item["inputs"], "params": params})}}
