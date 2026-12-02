@@ -18,11 +18,13 @@ import json
 import re
 import subprocess
 import sys
+import ast
 import tarfile
 import tempfile
 import tokenize
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pydra_rewrite
@@ -39,22 +41,29 @@ FORMAT = "vendored-source@1.0"
 FILE_MODE = "100644"
 UNTRACKED = frozenset({"SOURCE.json", "LICENSE"})
 DESCRIBE = re.compile(r"v?(?P<tag>.+)-(?P<distance>[0-9]+)-g[0-9a-f]+")
+TEMPORARY_UNTIL_R6 = (
+    "engine/context.py",
+    "    for module in sorted(set(modules)):\n        owners = _owners(module)",
+    "    for module in sorted(set(modules)):\n"
+    '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
+    "            from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
+    '            versions["pydra"] = __identity__\n'
+    "            installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
+    "            for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
+    "                versions[dep] = distributions[dep].identity\n"
+    "            continue\n"
+    "        owners = _owners(module)",
+)
+"""The pin of `pydra_rewrite.TEMPORARY_UNTIL_R6`, a reviewed pydra behaviour change pending upstream."""
+TEMPORARY_CUT = 6
+"""The integration cut that carries the change upstream (with B-20); from it on, the temporary entry is refused."""
 PINNED = (
     (
         "utils/hash.py",
         'parts[0] == "pydra" and (len(parts) == 1 or parts[1] in ENGINE_PACKAGES)',
         'parts[:3] == ["senselab_core", "vendor", "pydra"] and (len(parts) == 3 or parts[3] in ENGINE_PACKAGES)',
     ),
-    (
-        "engine/context.py",
-        "    for module in sorted(set(modules)):\n        owners = _owners(module)",
-        "    for module in sorted(set(modules)):\n"
-        '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
-        "            from senselab_core.vendor.pydra.utils._version import __identity__\n\n"
-        '            versions["pydra"] = __identity__\n'
-        "            continue\n"
-        "        owners = _owners(module)",
-    ),
+    TEMPORARY_UNTIL_R6,
     (
         "compose/base/task.py",
         'if parts[:2] == ["pydra", "compose"]:\n                return parts[2]',
@@ -72,6 +81,12 @@ BINDING = tuple((tokenize.NAME, t) for t in ("from", "senselab_core")) + (
     (tokenize.NEWLINE, "\n"),
 )
 ROOT_NAME = ((tokenize.NAME, "senselab_core"), (tokenize.OP, "."), (tokenize.NAME, "vendor"), (tokenize.OP, "."))
+PREFIX = "senselab_core.vendor."
+CODE = re.compile(r"(?:(?:(?<![\w.])from|(?<![\w.])import)\s+|(?<![\w-])-m\s*)(pydra(?:\.[A-Za-z_]\w*)*)")
+IMPORT_CALLS = frozenset({"files", "import_module", "__import__", "find_spec"})
+ROOT_TUPLES = frozenset({"LIBRARY_PACKAGES"})
+BINDING_LINE = re.compile(r"\n[ \t]*from senselab_core\.vendor import pydra(?=\n)")
+PARTS_LIST = re.compile(r"""(["'])senselab_core\1, \1vendor\1, \1pydra\1""")
 STRING_TYPES = frozenset({tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)})
 
 
@@ -152,15 +167,29 @@ def pinned_problems() -> list[str]:
     table = {(e.path, e.old, e.new) for e in pydra_rewrite.STRUCTURAL}
     extra = sorted(table - set(PINNED))
     missing = sorted(set(PINNED) - table)
-    return [f"{REWRITE} substitutes {p}: {o!r} -> {n!r}, which is not pinned; pydra changes go through nipype/pydra"
-            for p, o, n in extra] + [f"{REWRITE} lacks the pinned substitution in {p}" for p, _, _ in missing]
+    return [
+        f"{REWRITE} substitutes {p}: {o!r} -> {n!r}, which is not pinned; pydra changes go through nipype/pydra"
+        for p, o, n in extra
+    ] + [f"{REWRITE} lacks the pinned substitution in {p}" for p, _, _ in missing]
+
+
+def expired(record: Mapping[str, object]) -> list[str]:
+    """`TEMPORARY_UNTIL_R6` still pinned while the record names an integration branch of r6 or later."""
+    cut = int(str(record.get("branch", "r0")).rpartition("r")[2] or 0)
+    if cut >= TEMPORARY_CUT and TEMPORARY_UNTIL_R6 in PINNED:
+        return [
+            f"TEMPORARY_UNTIL_R6 is still pinned at {record.get('branch')}; remove it, pydra records its engine now"
+        ]
+    return []
 
 
 def check_tree(root: Path = ROOT) -> list[str]:
-    """The ways the copy under `root` differs from its record, and unpinned substitutions; empty when none."""
+    """The ways the copy under `root` differs from its record, and unpinned or expired substitutions; empty when none."""
     record = read_record(root)
-    problems = pinned_problems() + ([] if record.get("format") == FORMAT else [f"{SOURCE} is not {FORMAT}"])
-    if tree_id(files_on_disk(root / VENDORED)) != record.get("vendored_tree"):
+    on_disk = files_on_disk(root / VENDORED)
+    problems = pinned_problems() + expired(record) + self_check({p: data for p, (_, data) in on_disk.items()})
+    problems += [] if record.get("format") == FORMAT else [f"{SOURCE} is not {FORMAT}"]
+    if tree_id(on_disk) != record.get("vendored_tree"):
         problems.append(f"{VENDORED} is not the recorded vendored_tree; refresh it with scripts/vendor_pydra.py")
     if blob_id((root / LICENSE).read_bytes()) != record.get("license_blob"):
         problems.append(f"{LICENSE} is not the recorded license_blob")
@@ -184,7 +213,8 @@ def check_staged(root: Path = ROOT) -> list[str]:
         return pinned_problems()
     before, after = _record_at(root, f"HEAD:{SOURCE}"), _record_at(root, f":{SOURCE}")
     if after and any(before.get(k) != after.get(k) for k in ("commit", "rewrite")):
-        return pinned_problems()
+        on_disk = {p: data for p, (_, data) in files_on_disk(root / VENDORED).items()}
+        return pinned_problems() + self_check(on_disk)
     return [f"{VENDORED} is written only by scripts/vendor_pydra.py; a pydra change goes through nipype/pydra"]
 
 
@@ -229,6 +259,7 @@ def next_dev_version(described: str, commit: str) -> str:
 def derive(clone: Path, commit: str, repository: str) -> tuple[dict[str, object], dict[str, bytes], bytes]:
     """The source record of `commit` in `clone` (all but `branch`), its upstream ``pydra/`` tree and its licence."""
     project = tomllib.loads(git(clone, "show", f"{commit}:pyproject.toml"))["project"]
+    dependencies = [str(d) for d in project["dependencies"]]
     version = next_dev_version(git(clone, "describe", "--tags", "--long", "--match", "*[0-9]*", commit).strip(), commit)
     upstream = archive(clone, commit, "pydra")
     license_text = git_bytes(clone, "show", f"{commit}:LICENSE")
@@ -237,11 +268,11 @@ def derive(clone: Path, commit: str, repository: str) -> tuple[dict[str, object]
         "repository": repository,
         "commit": commit,
         "upstream_tree": git(clone, "rev-parse", f"{commit}:pydra").strip(),
-        "vendored_tree": tree_id(as_files(pydra_rewrite.rewrite(upstream, version, commit))),
+        "vendored_tree": tree_id(as_files(pydra_rewrite.rewrite(upstream, version, commit, dependencies))),
         "rewrite": sha256(Path(pydra_rewrite.__file__).read_bytes()),
         "license_blob": blob_id(license_text),
         "version": version,
-        "dependencies": list(project["dependencies"]),
+        "dependencies": dependencies,
         "requires_python": project["requires-python"],
     }
     return record, upstream, license_text
@@ -251,37 +282,175 @@ def _tokens(text: str) -> list[tuple[int, str]]:
     return [(t.type, t.string) for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type not in SKIPPED]
 
 
-def _unrenamed(tokens: Sequence[tuple[int, str]]) -> list[tuple[int, str]]:
-    """`tokens` with every self-name edit of the rewrite undone; anything else is left as it is."""
+@dataclass
+class _Shape:
+    """What upstream's syntax says each token must become, by token start."""
+
+    names: frozenset[str]
+    prefixed: set[tuple[int, int]] = field(default_factory=set)
+    bound: set[tuple[int, int]] = field(default_factory=set)
+    root: set[tuple[int, int]] = field(default_factory=set)
+    parts: set[tuple[int, int]] = field(default_factory=set)
+    docs: set[tuple[int, int]] = field(default_factory=set)
+
+
+def _start(lines: list[str], node: ast.expr | ast.stmt | ast.alias) -> tuple[int, int]:
+    return node.lineno, len(lines[node.lineno - 1].encode()[: node.col_offset].decode())
+
+
+def _shape(text: str, names: frozenset[str]) -> _Shape:
+    """Read from upstream's AST which imports, bare roots, module-parts lists and docstrings each token belongs to."""
+    shape, lines = _Shape(names), text.splitlines(keepends=True)
+    tree = ast.parse(text)
+    parents = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "") in names:
+            shape.prefixed.add(_after_from(text, node, lines))
+        elif isinstance(node, ast.Import):
+            aliases = [a for a in node.names if a.name in names]
+            shape.prefixed |= {_start(lines, a) for a in aliases}
+            shape.bound |= {(node.end_lineno or node.lineno, 0)} if any(a.asname is None for a in aliases) else set()
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            shape.docs.add(_start(lines, node))
+        elif isinstance(node, ast.Constant) and node.value == "pydra":
+            _bare_root(shape, node, parents, lines)
+    return shape
+
+
+def _after_from(text: str, node: ast.ImportFrom, lines: list[str]) -> tuple[int, int]:
+    row, col = _start(lines, node)
+    line = lines[row - 1]
+    return row, line.index("pydra", col + len("from"))
+
+
+def _bare_root(shape: _Shape, node: ast.Constant, parents: dict[int, ast.AST], lines: list[str]) -> None:
+    parent = parents.get(id(node))
+    func = parent.func if isinstance(parent, ast.Call) else None
+    name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+    assign = parents.get(id(parent)) if isinstance(parent, (ast.Tuple, ast.List)) else None
+    if name in IMPORT_CALLS or (
+        isinstance(assign, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ROOT_TUPLES for t in assign.targets)
+    ):
+        shape.root.add(_start(lines, node))
+    elif isinstance(parent, (ast.List, ast.Tuple)) and parent.elts and parent.elts[0] is node:
+        compare = parents.get(id(parent))
+        if isinstance(compare, ast.Compare) and _open_slice(compare):
+            shape.parts.add(_start(lines, node))
+
+
+def _open_slice(compare: ast.Compare) -> bool:
+    for side in (compare.left, *compare.comparators):
+        if isinstance(side, ast.Subscript) and isinstance(side.slice, ast.Slice):
+            upper = side.slice.upper
+            return not (isinstance(upper, ast.Constant) and isinstance(upper.value, int) and upper.value >= 0)
+    return False
+
+
+def _string(token: str, shape: _Shape) -> str:
+    """What an upstream string token must read in the copy: a module path of the tree, or one in code text, prefixed."""
+    prefix = re.match(r"[A-Za-z]*", token).group(0)  # type: ignore[union-attr]
+    if "b" in prefix.lower():
+        return token
+    body = token[len(prefix) :].strip("'\"")
+    module, _, attr = body.partition(":")
+    if module != "pydra" and module in shape.names and (not attr or re.fullmatch(r"[\w.]+", attr)):
+        return token.replace("pydra", pydra_rewrite.ROOT, 1)
+    return _code(token, shape)
+
+
+def _code(text: str, shape: _Shape) -> str:
+    """`text` with each module path of the tree in code text (``from``/``import``/``-m``) prefixed."""
+
+    def prefixed(m: re.Match[str]) -> str:
+        return m.group(0).replace(m.group(1), PREFIX + m.group(1)) if m.group(1) in shape.names else m.group(0)
+
+    return CODE.sub(prefixed, text)
+
+
+def _expected(text: str, names: frozenset[str]) -> list[tuple[int, str]]:
+    """The tokens of the copy of upstream `text`, decided from upstream's shape alone."""
+    shape = _shape(text, names)
     out: list[tuple[int, str]] = []
-    i = 0
-    while i < len(tokens):
-        if tuple(tokens[i : i + len(BINDING)]) == BINDING:
-            i += len(BINDING)
+    fstring_head = False
+    for t in tokenize.generate_tokens(io.StringIO(text).readline):
+        if t.type in SKIPPED:
             continue
-        if tuple(tokens[i : i + len(ROOT_NAME) + 1]) == (*ROOT_NAME, (tokenize.NAME, "pydra")):
-            i += len(ROOT_NAME)
-            continue
-        kind, text = tokens[i]
-        parts = tokens[i : i + 5]
-        quote = text[:1]
-        listed = [(tokenize.STRING, f"{quote}{p}{quote}") for p in pydra_rewrite.ROOT_PARTS]
-        if kind == tokenize.STRING and parts[::2] == listed and parts[1::2] == [(tokenize.OP, ",")] * 2:
-            out.append(listed[-1])
-            i += 5
-            continue
-        out.append((kind, text.replace(pydra_rewrite.ROOT, "pydra") if kind in STRING_TYPES else text))
-        i += 1
+        if t.type == tokenize.NAME and t.start in shape.prefixed:
+            out += ROOT_NAME
+        out += _expected_token(t, shape, fstring_head)
+        fstring_head = t.type == getattr(tokenize, "FSTRING_START", -1)
+        if t.type == tokenize.NEWLINE and (t.start[0], 0) in shape.bound:
+            out += BINDING
     return out
 
 
-def verify(upstream: Mapping[str, bytes], vendored: Mapping[str, bytes], version: str, commit: str) -> list[str]:
-    """Every difference of `vendored` from pydra's `upstream` tree that is not a self-name edit or a `PINNED` one."""
+def _expected_token(t: tokenize.TokenInfo, shape: _Shape, fstring_head: bool) -> list[tuple[int, str]]:
+    if t.type == tokenize.STRING:
+        return _expected_string(t, shape)
+    if t.type in STRING_TYPES:
+        head = re.fullmatch(r"pydra(\.[A-Za-z_]\w*)*\.", t.string)
+        renamed = fstring_head and head is not None and t.string[:-1] in shape.names
+        return [(t.type, PREFIX + t.string if renamed else _code(t.string, shape))]
+    return [(t.type, t.string)]
+
+
+def _expected_string(t: tokenize.TokenInfo, shape: _Shape) -> list[tuple[int, str]]:
+    if t.start in shape.docs:
+        return [(t.type, t.string)]
+    if t.start in shape.root:
+        return [(t.type, t.string.replace("pydra", pydra_rewrite.ROOT))]
+    if t.start in shape.parts:
+        quote = t.string[0]
+        listed = [(tokenize.STRING, f"{quote}{part}{quote}") for part in pydra_rewrite.ROOT_PARTS]
+        return [x for item in listed for x in (item, (tokenize.OP, ","))][:-1]
+    return [(t.type, _string(t.string, shape))]
+
+
+def _upstream_form(path: str, text: str) -> str:
+    """The upstream text a copied file came from, if every vendored name in it is a rename: pins undone, the binding
+    lines removed, root-parts lists and the root collapsed to ``pydra``."""
+    for pinned_path, old, new in PINNED:
+        text = text.replace(new, old) if pinned_path == path else text
+    text = BINDING_LINE.sub("", text)
+    text = PARTS_LIST.sub(r"\1pydra\1", text)
+    return text.replace(pydra_rewrite.ROOT, "pydra")
+
+
+def self_check(vendored: Mapping[str, bytes]) -> list[str]:
+    """Offline: every file of the copy is what upstream's shape requires of the upstream text it implies.
+
+    A module path left unrenamed, or any other string renamed, fails.
+    """
+    names = frozenset().union(*pydra_rewrite._names(vendored))
+    problems = []
+    for path in sorted(p for p in vendored if p.endswith(".py") and p != pydra_rewrite.VERSION_FILE):
+        text = vendored[path].decode()
+        implied = _upstream_form(path, text)
+        for pinned_path, old, new in PINNED:
+            implied = implied.replace(old, new) if pinned_path == path else implied
+        if _expected(implied, names) != _tokens(text):
+            problems.append(
+                f"{path}: not the rewrite of the upstream text it implies; refresh it with scripts/vendor_pydra.py"
+            )
+    return problems
+
+
+def verify(upstream: Mapping[str, bytes], vendored: Mapping[str, bytes], record: Mapping[str, object]) -> list[str]:
+    """Every difference of `vendored` from what upstream's shape requires: module paths renamed, all else unchanged.
+
+    `record` gives the version file's `version`, `commit` and `dependencies`.
+    """
     kept = {p for p in upstream if not pydra_rewrite._left_out(p) and p != pydra_rewrite.VERSION_FILE}
     problems = [f"{p}: not in the upstream tree" for p in sorted(set(vendored) - kept - {pydra_rewrite.VERSION_FILE})]
     problems += [f"{p}: missing from the copy" for p in sorted(kept - set(vendored))]
-    if vendored.get(pydra_rewrite.VERSION_FILE) != pydra_rewrite.version_file(version, commit):
-        problems.append(f"{pydra_rewrite.VERSION_FILE}: not the version file of {version} at {commit}")
+    expected = pydra_rewrite.version_file(
+        str(record["version"]),
+        str(record["commit"]),
+        [str(d) for d in record["dependencies"]],  # type: ignore[attr-defined]
+    )
+    if vendored.get(pydra_rewrite.VERSION_FILE) != expected:
+        problems.append(f"{pydra_rewrite.VERSION_FILE}: not the version file of the record")
+    names = frozenset().union(*pydra_rewrite._names(upstream))
     for path in sorted(kept & set(vendored)):
         if not path.endswith(".py"):
             problems += [] if upstream[path] == vendored[path] else [f"{path}: changed"]
@@ -292,8 +461,10 @@ def verify(upstream: Mapping[str, bytes], vendored: Mapping[str, bytes], version
                 if text.count(old) != 1:
                     problems.append(f"{path}: the pinned text occurs {text.count(old)} times upstream")
                 text = text.replace(old, new)
-        if _unrenamed(_tokens(text)) != _unrenamed(_tokens(vendored[path].decode())):
-            problems.append(f"{path}: differs from upstream by more than self-name edits and pinned substitutions")
+        if _expected(text, names) != _tokens(vendored[path].decode()):
+            problems.append(
+                f"{path}: differs from upstream by more than its module-path renames and pinned substitutions"
+            )
     return problems
 
 
@@ -311,9 +482,11 @@ def check_upstream(root: Path = ROOT, repository: str = REPOSITORY) -> list[str]
         except RuntimeError:
             return [f"{commit} is not reachable from {branch} of {repository}"]
         derived, upstream, _ = derive(clone, commit, repository)
-    problems = [f"{SOURCE} {k} is {record.get(k)!r}; the commit gives {v!r}" for k, v in derived.items() if record.get(k) != v]
+    problems = [
+        f"{SOURCE} {k} is {record.get(k)!r}; the commit gives {v!r}" for k, v in derived.items() if record.get(k) != v
+    ]
     on_disk = {path: data for path, (_, data) in files_on_disk(root / VENDORED).items()}
-    return problems + verify(upstream, on_disk, str(derived["version"]), commit)
+    return problems + verify(upstream, on_disk, derived)
 
 
 def main(argv: list[str]) -> int:

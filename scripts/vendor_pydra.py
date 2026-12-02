@@ -118,14 +118,14 @@ def vendor(commit: str, root: Path = check.ROOT, repository: str = check.REPOSIT
         check.fetch(repository, clone, "refs/heads/integration/senselab-r*:refs/remotes/origin/integration/senselab-r*")
         branch = integration_branch(clone, commit)
         derived, upstream, license_text = check.derive(clone, commit, repository)
-    version = str(derived["version"])
-    tree = pydra_rewrite.rewrite(upstream, version, commit)
-    problems = check.pinned_problems() + check.verify(upstream, tree, version, commit)
+    dependencies = [str(d) for d in derived["dependencies"]]  # type: ignore[attr-defined]
+    tree = pydra_rewrite.rewrite(upstream, str(derived["version"]), commit, dependencies)
+    problems = check.pinned_problems() + check.verify(upstream, tree, derived)
     if problems:
         raise UnpinnedEdit("; ".join(problems))
     record = {**derived, "branch": branch}
     write_copy(root, tree, license_text, {k: record[k] for k in RECORD_ORDER})
-    set_extra(root, list(derived["dependencies"]))  # type: ignore[call-overload]
+    set_extra(root, dependencies)
     if lock:
         subprocess.run(["uv", "lock"], cwd=root, check=True)
 

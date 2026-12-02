@@ -34,11 +34,21 @@ UPSTREAM = {
     "pydra/engine/tests/test_run.py": "import pydra\n",
     "pydra/utils/__init__.py": "",
     "pydra/utils/helper.py": "X = 1\n",
+    "pydra/utils/tag.py": 'TAG = b"pydra.Tag("\n',
     "pydra/schema/context.jsonld": '{"pydra": 1}\n',
     "LICENSE": "Apache License 2.0\n",
     "pyproject.toml": '[project]\nname = "pydra"\nrequires-python = ">=3.11"\ndependencies = ["attrs >=24.2.0"]\n',
 }
 CORE = '[project]\nname = "senselab-core"\n\n[project.optional-dependencies]\npydra = ["pydra"]\n'
+
+
+TAG = pr.Plain('b"pydra.Tag("', "a hash tag of the fixture", ("utils/tag.py",))
+
+
+@pytest.fixture(autouse=True)
+def tag_is_plain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fixture's hash tag is a `PLAIN` name, as pydra's own tags are."""
+    monkeypatch.setattr(pr, "PLAIN", (*pr.PLAIN, TAG))
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -201,7 +211,7 @@ def test_upstream_check_fails_on_forged_record(
         record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
     if "version" in forge:
         version_file = senselab / check.VENDORED / pr.VERSION_FILE
-        version_file.write_bytes(pr.version_file(str(forge["version"]), remote["cut"]))
+        version_file.write_bytes(pr.version_file(str(forge["version"]), remote["cut"], ["attrs >=24.2.0"]))
         record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
     record.update({k: remote.get(str(v), v) for k, v in forge.items()})
     (senselab / check.SOURCE).write_text(json.dumps(record))
@@ -240,3 +250,56 @@ def test_an_unpinned_substitution_fails_every_check(
     assert check.check_tree(senselab) != []
     assert check.check_staged(senselab) != []
     assert check.check_upstream(senselab, repository=remote["url"]) != []
+
+
+def _attacked_copy(remote: dict[str, str], senselab: Path) -> list[str]:
+    """Write the current rewrite's output as a self-consistent copy and record; return verify's verdict."""
+    clone = senselab.parent / "attack-clone"
+    clone.mkdir()
+    check.fetch(remote["url"], clone, "refs/heads/integration/senselab-r1:refs/remotes/origin/integration/senselab-r1")
+    record = check.read_record(senselab)
+    upstream = check.archive(clone, remote["cut"], "pydra")
+    attacked = pr.rewrite(upstream, str(record["version"]), remote["cut"], ["attrs >=24.2.0"])
+    for path, data in attacked.items():
+        (senselab / check.VENDORED / path).write_bytes(data)
+    rewrite = senselab / check.REWRITE
+    rewrite.write_text(rewrite.read_text() + "\n# attacked\n")
+    record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
+    record["rewrite"] = check.sha256(rewrite.read_bytes())
+    (senselab / check.SOURCE).write_text(json.dumps(record))
+    _git(senselab, "add", "-A")
+    verdict: list[str] = check.verify(upstream, attacked, record)
+    return verdict
+
+
+def _fails_every_check(remote: dict[str, str], senselab: Path) -> None:
+    assert _attacked_copy(remote, senselab) != []
+    assert check.check_tree(senselab) != []
+    assert check.check_staged(senselab) != []
+    assert any("differs from upstream" in p for p in check.check_upstream(senselab, repository=remote["url"]))
+
+
+def test_a_plain_entry_that_keeps_a_module_path_fails_every_check(
+    remote: dict[str, str], senselab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `PLAIN` entry keeping a module path (the user's pydra would run) is refused by the script and every check."""
+    vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    _commit(senselab, "vendor")
+    keep = pr.Plain('"pydra.engine.run"', "kept", ("engine/run.py",))
+    monkeypatch.setattr(pr, "PLAIN", (*pr.PLAIN, keep))
+    with pytest.raises(vp.UnpinnedEdit):
+        vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    _fails_every_check(remote, senselab)
+
+
+def test_renaming_a_plain_hash_tag_fails_every_check(
+    remote: dict[str, str], senselab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hash tag renamed through a dropped `PLAIN` entry and a wider `_is_path` is refused everywhere."""
+    vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    _commit(senselab, "vendor")
+    monkeypatch.setattr(pr, "PLAIN", tuple(e for e in pr.PLAIN if e is not TAG))
+    monkeypatch.setattr(pr, "_is_path", lambda f, body: True)
+    with pytest.raises(vp.UnpinnedEdit):
+        vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    _fails_every_check(remote, senselab)

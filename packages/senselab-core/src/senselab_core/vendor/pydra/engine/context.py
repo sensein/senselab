@@ -450,9 +450,12 @@ def package_versions(modules: ty.Iterable[str]) -> dict[str, str | None]:
     versions = {}
     for module in sorted(set(modules)):
         if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:
-            from senselab_core.vendor.pydra.utils._version import __identity__
+            from senselab_core.vendor.pydra.utils._version import __identity__, __requires__
 
             versions["pydra"] = __identity__
+            installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)
+            for dep in installed | {d for i in installed for d in _requirements(i)}:
+                versions[dep] = distributions[dep].identity
             continue
         owners = _owners(module)
         if owners is None:

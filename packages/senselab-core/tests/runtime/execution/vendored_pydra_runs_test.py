@@ -9,7 +9,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
+import attrs
 import pytest
+from packaging.requirements import Requirement
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
@@ -153,13 +155,37 @@ def test_record_names_no_senselab_distribution() -> None:
 
 
 def test_context_names_the_engine_as_pydra_at_its_recorded_commit() -> None:
-    """The job context records the engine as ``pydra`` at its recorded version and commit, and no senselab entry."""
+    """The context records the engine as pydra at its commit, its recorded dependencies' closure, no senselab entry."""
     context = pytest.importorskip(f"{ROOT}.engine.context")
     record = json.loads((Path(general.__file__).parents[1] / "SOURCE.json").read_text())
     task = python.define(_plus_one, version="1", name="PlusOne")(x=1)
     modules = context.reached_modules(task)
     assert modules and all(m.startswith(f"{ROOT}.") for m in modules)
-    assert context.package_versions(modules) == {"pydra": f"{record['version']}@{record['commit']}"}
+    versions = context.package_versions(modules)
+    installed = {
+        n
+        for n in (context._normalise(Requirement(r).name) for r in record["dependencies"])
+        if n in context._distributions()
+    }
+    closure = installed | {d for n in installed for d in context._requirements(n)}
+    assert versions == {
+        "pydra": f"{record['version']}@{record['commit']}",
+        **{n: context._distributions()[n].identity for n in closure},
+    }
+    assert {"attrs", "cloudpickle", "platformdirs"} <= set(versions)
+    assert not [n for n in versions if n.startswith("senselab")]
+
+
+def test_a_dependency_upgrade_gives_a_new_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another installed version of a recorded dependency changes the engine's recorded identities."""
+    context = pytest.importorskip(f"{ROOT}.engine.context")
+    modules = context.reached_modules(python.define(_plus_one, version="1", name="PlusOne")(x=1))
+    before = context.package_versions(modules)
+    found = dict(context._distributions())
+    found["cloudpickle"] = attrs.evolve(found["cloudpickle"], version="99.0")
+    monkeypatch.setattr(context, "_distributions", lambda: found)
+    after = context.package_versions(modules)
+    assert after["cloudpickle"] != before["cloudpickle"] and after["pydra"] == before["pydra"]
 
 
 def test_task_type_and_plugin_names_resolve_under_the_vendored_root() -> None:

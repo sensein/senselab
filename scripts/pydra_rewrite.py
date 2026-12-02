@@ -23,7 +23,7 @@ import ast
 import io
 import re
 import tokenize
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 ROOT = "senselab_core.vendor.pydra"
@@ -69,22 +69,29 @@ class Plain:
     paths: tuple[str, ...]
 
 
+TEMPORARY_UNTIL_R6 = Structural(
+    "engine/context.py",
+    "    for module in sorted(set(modules)):\n        owners = _owners(module)",
+    "    for module in sorted(set(modules)):\n"
+    '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
+    "            from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
+    '            versions["pydra"] = __identity__\n'
+    "            installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
+    "            for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
+    "                versions[dep] = distributions[dep].identity\n"
+    "            continue\n"
+    "        owners = _owners(module)",
+)
+"""A reviewed pydra behaviour change pending upstream: the vendored engine is recorded as pydra at its commit, with the
+installed distributions its recorded dependencies name. Removed at the refresh to integration/senselab-r6."""
+
 STRUCTURAL = (
     Structural(
         "utils/hash.py",
         'parts[0] == "pydra" and (len(parts) == 1 or parts[1] in ENGINE_PACKAGES)',
         'parts[:3] == ["senselab_core", "vendor", "pydra"] and (len(parts) == 3 or parts[3] in ENGINE_PACKAGES)',
     ),
-    Structural(
-        "engine/context.py",
-        "    for module in sorted(set(modules)):\n        owners = _owners(module)",
-        "    for module in sorted(set(modules)):\n"
-        '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
-        "            from senselab_core.vendor.pydra.utils._version import __identity__\n\n"
-        '            versions["pydra"] = __identity__\n'
-        "            continue\n"
-        "        owners = _owners(module)",
-    ),
+    TEMPORARY_UNTIL_R6,
     Structural(
         "compose/base/task.py",
         'if parts[:2] == ["pydra", "compose"]:\n                return parts[2]',
@@ -580,13 +587,17 @@ def _docstring(f: _File, begin: int) -> bool:
     return any(start < begin <= start + 4 for start in f.docstrings)
 
 
-def version_file(version: str, commit: str) -> bytes:
-    """``utils/_version.py``: pydra's `version`, and ``__identity__``, its installed identity at `commit`."""
-    return f'__version__ = version = "{version}"\n__identity__ = "{version}@{commit}"\n'.encode()
+def version_file(version: str, commit: str, dependencies: Sequence[str]) -> bytes:
+    """``utils/_version.py``: pydra's `version`, ``__identity__`` (its installed identity at `commit`) and
+    ``__requires__`` (its recorded `dependencies`)."""
+    return (
+        f'__version__ = version = "{version}"\n__identity__ = "{version}@{commit}"\n'
+        f"__requires__ = {tuple(dependencies)!r}\n"
+    ).encode()
 
 
-def rewrite(tree: Mapping[str, bytes], version: str, commit: str) -> dict[str, bytes]:
-    """The vendored tree of pydra's `tree` at `version` and `commit`.
+def rewrite(tree: Mapping[str, bytes], version: str, commit: str, dependencies: Sequence[str]) -> dict[str, bytes]:
+    """The vendored tree of pydra's `tree` at `version` and `commit`, with its recorded `dependencies`.
 
     Raises:
         RewriteError: if a token naming pydra falls in no class or a pinned site has moved.
@@ -599,5 +610,5 @@ def rewrite(tree: Mapping[str, bytes], version: str, commit: str) -> dict[str, b
             out[path] = rewrite_file(path, tree[path].decode(), tree)[0].encode()
         else:
             out[path] = tree[path]
-    out[VERSION_FILE] = version_file(version, commit)
+    out[VERSION_FILE] = version_file(version, commit, dependencies)
     return dict(sorted(out.items()))

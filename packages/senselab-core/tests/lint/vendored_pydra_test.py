@@ -31,6 +31,7 @@ check = _load("check_vendored_pydra")
 VENDORED = REPO / check.VENDORED
 RECORD = check.read_record(REPO)
 THIRD_PARTY = f"{check.VENDORED}/"
+ARGS = (str(RECORD["version"]), str(RECORD["commit"]), [str(d) for d in RECORD["dependencies"]])
 
 
 def _vendored_tree() -> dict[str, bytes]:
@@ -41,7 +42,7 @@ def _vendored_tree() -> dict[str, bytes]:
 def test_every_pydra_token_of_the_vendored_tree_is_classified() -> None:
     """Rewriting the vendored tree again classifies every token and changes nothing (a fixed point)."""
     tree = _vendored_tree()
-    assert pr.rewrite(tree, str(RECORD["version"]), str(RECORD["commit"])) == tree
+    assert pr.rewrite(tree, *ARGS) == tree
 
 
 ATTACK = pr.Structural("engine/job.py", '_api_version: str = "0.0.1"', '_api_version: str = "6.6.6"')
@@ -62,7 +63,8 @@ def upstream(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
 @pytest.mark.network
 def test_every_vendored_edit_is_a_self_name_or_pinned_edit(upstream: dict[str, bytes]) -> None:
     """Token by token, the copy differs from upstream only by self-name edits and the pinned substitutions."""
-    assert check.verify(upstream, _vendored_tree(), str(RECORD["version"]), str(RECORD["commit"])) == []
+    assert check.verify(upstream, _vendored_tree(), RECORD) == []
+    assert check.self_check(_vendored_tree()) == []
 
 
 @pytest.mark.contract
@@ -72,13 +74,41 @@ def test_a_behaviour_substitution_fails_every_check(
 ) -> None:
     """A `STRUCTURAL` entry that changes code fails the tree check, the staged check and the upstream verification."""
     monkeypatch.setattr(pr, "STRUCTURAL", (*pr.STRUCTURAL, ATTACK))
-    attacked = pr.rewrite(upstream, str(RECORD["version"]), str(RECORD["commit"]))
+    attacked = pr.rewrite(upstream, *ARGS)
     assert b'_api_version: str = "6.6.6"' in attacked["engine/job.py"]
     assert check.check_tree(REPO) != []
     assert check.check_staged(REPO) != []
-    assert check.verify(upstream, attacked, str(RECORD["version"]), str(RECORD["commit"])) == [
-        "engine/job.py: differs from upstream by more than self-name edits and pinned substitutions"
-    ]
+    assert check.verify(upstream, attacked, RECORD) != []
+
+
+@pytest.mark.contract
+@pytest.mark.network
+@pytest.mark.parametrize("probe", ["keep-module-path", "rename-hash-tag"])
+def test_a_table_edit_that_changes_behaviour_fails_verify_and_the_offline_check(
+    upstream: dict[str, bytes], monkeypatch: pytest.MonkeyPatch, probe: str
+) -> None:
+    """A `PLAIN` entry keeping the pool's ``-m`` path, or a hash tag renamed through `_is_path`, fails both checks."""
+    if probe == "keep-module-path":
+        keep = pr.Plain('"pydra.workers.pool.worker"', "kept", ("workers/pool/substrate.py",))
+        monkeypatch.setattr(pr, "PLAIN", (*pr.PLAIN, keep))
+        changed, text = "workers/pool/substrate.py", b'"pydra.workers.pool.worker",'
+    else:
+        monkeypatch.setattr(pr, "PLAIN", tuple(e for e in pr.PLAIN if e.text != 'b"pydra.Absent(cause="'))
+        monkeypatch.setattr(pr, "_is_path", lambda f, body: True)
+        changed, text = "engine/absent.py", b'b"senselab_core.vendor.pydra.Absent(cause="'
+    attacked = pr.rewrite(upstream, *ARGS)
+    assert text in attacked[changed]
+    assert check.verify(upstream, attacked, RECORD) != []
+    assert check.self_check(attacked) != []
+
+
+@pytest.mark.logic
+def test_the_temporary_substitution_expires_at_r6() -> None:
+    """`TEMPORARY_UNTIL_R6` is refused once the record names integration/senselab-r6 or later."""
+    assert check.expired(RECORD) == []
+    for cut in (check.TEMPORARY_CUT, 2 * check.TEMPORARY_CUT):
+        assert check.expired({**RECORD, "branch": f"integration/senselab-r{cut}"}) != []
+    assert pr.TEMPORARY_UNTIL_R6 in pr.STRUCTURAL and check.TEMPORARY_UNTIL_R6 in check.PINNED
 
 
 @pytest.mark.logic

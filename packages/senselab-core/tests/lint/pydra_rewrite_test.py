@@ -26,6 +26,7 @@ def _load(name: str) -> ModuleType:
 
 pr = _load("pydra_rewrite")
 COMMIT = "c" * 40
+DEPS = ("attrs >=24.2.0",)
 
 PACKAGES = {
     "compose/__init__.py": "",
@@ -44,7 +45,7 @@ def _tree(files: dict[str, str]) -> dict[str, bytes]:
 
 
 def _one(path: str, source: str) -> str:
-    rewritten: bytes = pr.rewrite(_tree({path: source}), "1.0", COMMIT)[path]
+    rewritten: bytes = pr.rewrite(_tree({path: source}), "1.0", COMMIT, DEPS)[path]
     return rewritten.decode()
 
 
@@ -177,22 +178,26 @@ def test_unclassified_self_name_stops_the_rewrite(source: str) -> None:
 
 def test_tests_are_left_out() -> None:
     """``tests/`` directories and ``conftest.py`` are not copied."""
-    out = pr.rewrite(_tree({"engine/tests/test_a.py": "x = 1\n", "conftest.py": "", "engine/b.py": ""}), "1.0", COMMIT)
+    out = pr.rewrite(
+        _tree({"engine/tests/test_a.py": "x = 1\n", "conftest.py": "", "engine/b.py": ""}), "1.0", COMMIT, DEPS
+    )
     assert "engine/b.py" in out
     assert not [p for p in out if "tests/" in p or p.endswith("conftest.py")]
 
 
 def test_version_file_is_written_from_the_record() -> None:
     """``utils/_version.py`` holds the recorded version and its identity at the commit, whatever the input held."""
-    out = pr.rewrite(_tree({"utils/_version.py": '__version__ = "0"\n'}), "1.2.3", COMMIT)
-    assert out["utils/_version.py"] == f'__version__ = version = "1.2.3"\n__identity__ = "1.2.3@{COMMIT}"\n'.encode()
+    out = pr.rewrite(_tree({"utils/_version.py": '__version__ = "0"\n'}), "1.2.3", COMMIT, DEPS)
+    assert out["utils/_version.py"] == (
+        f'__version__ = version = "1.2.3"\n__identity__ = "1.2.3@{COMMIT}"\n__requires__ = {DEPS!r}\n'.encode()
+    )
 
 
 def test_rewrite_is_deterministic() -> None:
     """Two rewrites are byte-identical, and rewriting the output changes nothing."""
     tree = _tree({"a.py": "import pydra.workers\nfrom pydra.engine import job\nE = 'pydra.engine.run:run'\n"})
-    first = pr.rewrite(tree, "1.0", COMMIT)
-    assert first == pr.rewrite(tree, "1.0", COMMIT) == pr.rewrite(first, "1.0", COMMIT)
+    first = pr.rewrite(tree, "1.0", COMMIT, DEPS)
+    assert first == pr.rewrite(tree, "1.0", COMMIT, DEPS) == pr.rewrite(first, "1.0", COMMIT, DEPS)
 
 
 def _tokens(source: str) -> list[str]:

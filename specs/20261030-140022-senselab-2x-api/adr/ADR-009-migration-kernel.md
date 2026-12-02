@@ -178,9 +178,21 @@ out-of-memory crash.
   (hook and lint test) compares the tree ids and the rewrite's digest with `SOURCE.json`; `--staged` (hook) refuses a
   commit touching the copy or the rewrite without a new `commit` or `rewrite`; `--upstream` (CI) derives every
   `SOURCE.json` field from the recorded commit (dependencies, Python floor and version from it, never from the
-  record) and diffs the copy against upstream token by token: every change must be a self-name edit or one of the
-  checker's `PINNED` substitutions, exact old and new text. `--tree` and `--staged` refuse a rewrite table that
-  differs from `PINNED`, so a substitution that changes behaviour fails all three.
+  record) and compares the copy, token by token, with what upstream's shape alone requires: an import of a pydra
+  module, a string that is a module path of the tree (optionally `:attr`), a module path in `from`/`import`/`-m` code
+  text, an f-string package head, the bare root in an import call and a module-parts list compared with an open
+  slice carry the vendored root; every other token, bytes and docstrings included, is upstream's byte for byte; the
+  only other edits are the checker's `PINNED` substitutions, exact old and new text. A rename missing, an extra
+  rename or a table edit that keeps a module path fails it, whatever the rewrite's tables say. `--tree` and
+  `--staged` (offline) apply the same rule to the copy against the upstream text it implies, and refuse a rewrite
+  table that differs from `PINNED`. `PINNED` repeats `STRUCTURAL` in the same repository: a second key in the same
+  review, not a check against a senselab-side change made in both places.
+- **A temporary pydra behaviour change.** `TEMPORARY_UNTIL_R6` (in `STRUCTURAL` and `PINNED`) is the one pinned
+  substitution that changes pydra's behaviour: `engine/context.py` records the vendored engine as pydra at its
+  recorded commit, with its recorded dependencies' installed closure (ADR-002). It was reviewed and is pending
+  upstream: a nipype/pydra stack PR lets a vendoring package declare the engine identity it records, in the r6 cut
+  with B-20, and the entry is removed at Task 4d-11's refresh to r6. `--tree` refuses it once `SOURCE.json` names
+  `integration/senselab-r6` or later.
 - **The rewrite** works on token positions and fails closed: each token holding the word `pydra` is an import (`I1`,
   `I2`), a module path in a string (`P1`), an f-string package head (`P2`), the bare root in an import call (`P3`), a
   module-parts list (`P4`), code text in a string (`P5`, also `-mpydra.x`), a pinned substitution (`S`), a plain
