@@ -15,12 +15,11 @@ from typing import Any
 
 from senselab_core.kernel.formats import IDENTITY_POLICIES_FORMAT
 from senselab_core.kernel.identity import Grid, IdentityPolicy, ReusePolicy, TypeHasher
-from senselab_core.kernel.wire import WIRE_FORMATS
+from senselab_core.kernel.wire import TYPE_TAGS
 from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, Thresholds, TypeComparison
 from senselab_core.runtime.config import load_yaml
 
 _ENTRY_KEYS = frozenset({"canonical"})
-_KERNEL_TYPES = frozenset(t.split(".", 1)[0] for t in WIRE_FORMATS)
 _USER: dict[str, IdentityPolicy] = {}
 
 
@@ -58,7 +57,7 @@ def _bodies(policies: Mapping[str, Any]) -> dict[str, dict[str, object]]:
     for name, types in policies.items():
         if not isinstance(types, Mapping):
             raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: a mapping of kernel types")
-        if unknown := sorted(str(t) for t in types if t not in _KERNEL_TYPES):
+        if unknown := sorted(str(t) for t in types if t not in TYPE_TAGS):
             raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: unknown kernel types {unknown}")
     return {str(n): dict(t) for n, t in policies.items()}
 

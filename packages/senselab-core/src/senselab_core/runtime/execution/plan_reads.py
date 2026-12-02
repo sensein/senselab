@@ -11,6 +11,7 @@ from senselab_core.runtime.call import RunConfig, env_license, input_binding, in
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, bucket_edges, keyed_formation
 from senselab_core.runtime.execution.fragments import (
+    awaiting,
     fragment_jobs,
     job_units,
     node_call,
@@ -36,14 +37,14 @@ class ItemCounts:
     """What a resource class's jobs will do: `servable` from the store (`admits`), the rest computed.
 
     `computed` jobs are those the store would not serve. `undetermined` jobs cannot be told at plan time, for the
-    reasons in `why`; `later` names the nodes whose jobs wait on an upstream result.
+    reasons in `why`; `awaiting` names the nodes whose keys await upstream results (`fragments.awaiting`).
     """
 
     servable: int = 0
     computed: int = 0
     undetermined: int = 0
     why: tuple[str, ...] = ()
-    later: tuple[str, ...] = ()
+    awaiting: tuple[str, ...] = ()
 
 
 def job_asks(  # noqa: PLR0913 - the jobs and their keys, the env, and what the predicate reads
@@ -114,12 +115,15 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
     states = envs if envs is not None else EnvStates(profile)
     counts: dict[str, ItemCounts] = {}
     planned = plan_nodes(placed, values)
+    waiting = set(awaiting(placed))
     grid = BucketGrid.load_default()
     asked: list[tuple[str, Callable[[], bool]]] = []
     for node, record in placed.placement.nodes.items():
         held = counts.get(record.resource_class, ItemCounts())
+        if node in waiting:
+            counts[record.resource_class] = replace(held, awaiting=(*held.awaiting, node))
+            continue
         if node not in planned:
-            counts[record.resource_class] = replace(held, later=(*held.later, node))
             continue
         known = planned[node]
         jobs, placement = fragment_jobs(known.fragment, placed, values)

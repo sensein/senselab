@@ -23,7 +23,7 @@ from pydantic import Field, field_serializer, field_validator
 from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
 from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import field_pattern, index_free
-from senselab_core.kernel.wire import WIRE_FORMATS
+from senselab_core.kernel.wire import TYPE_TAGS
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.layers import BASE_PROFILE, JsonDocument, load_profile
@@ -286,7 +286,6 @@ class UndeclaredComparison(LookupError):
 
 Comparisons = Mapping[str, TypeComparison]
 """Per-type comparisons by `<name>@<major>`, as `parse_comparisons` returns them."""
-_KERNEL_TYPES = frozenset(t.split(".", 1)[0] for t in WIRE_FORMATS)
 
 
 def _type_of(leaf: Value | None, comparisons: Comparisons) -> str | None:
@@ -301,7 +300,7 @@ def _type_of(leaf: Value | None, comparisons: Comparisons) -> str | None:
     key = tag.split(".", 1)[0]
     if key in comparisons:
         return key
-    if key in _KERNEL_TYPES:
+    if key in TYPE_TAGS:
         raise UndeclaredComparison(tag)
     return None
 

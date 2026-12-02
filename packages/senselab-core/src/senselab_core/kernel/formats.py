@@ -77,7 +77,7 @@ PLACEMENT_FORMAT = "placement@3.0"
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@3.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@4.0"
 """The format of a plan fragment: jobs of one node of a plan, their input identities, the placement and the attempt."""
 
 RUN_EVENT_FORMAT = "run-event@2.3"

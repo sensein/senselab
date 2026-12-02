@@ -1,12 +1,13 @@
 """Identity policies: the packaged `bytes` and `close`, user registration, and what `close` derives from."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy
 import pytest
-from senselab_core.kernel.content import input_identity
+from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, ReusePolicy, TypeHasher
+from senselab_core.kernel.results import Embedding, Metric
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime import identity_policies
@@ -229,3 +230,39 @@ def test_the_packaged_table_is_the_one_loaded() -> None:
     path = Path(identity_policies.__file__).parent / "data" / "identity_policies.yaml"
     assert parse_policies(path.read_text("utf-8"), COMPARISONS, THRESHOLDS) == packaged_policies(THRESHOLDS)
     assert load_yaml(path, "identity policies")["format"] == "identity-policies@1.0"
+
+
+GOLDEN_VALUES: dict[str, Callable[[], object]] = {
+    "audio": lambda: Audio.from_array((numpy.arange(64, dtype=numpy.float32) - 32) / 64, 8000),
+    "embedding": lambda: Embedding(vector=numpy.array([0.125, -2.5, 3.0]), space="golden"),
+    "audio-between-steps": lambda: Audio.from_array(
+        numpy.array([0.12345612, 0.12345687, -0.00000031, -0.00000077, 0.5000004, 0.5000008], numpy.float32), 8000
+    ),
+    "embedding-between-steps": lambda: Embedding(vector=numpy.array([0.17, -2.56, 3.08]), space="golden"),
+    "metric-above-seam": lambda: Metric(
+        name="m", value=0.731256, unit="u", items=3, numerator=2.193768, denominator=3.0
+    ),
+}
+"""Fixed values: on bucket points, between them on both sides of half a step, and in the relative (logarithmic) region
+(a `metric@2` value above the seam `step / relative` of its `close` grid)."""
+
+GOLDEN = {
+    ("bytes", "audio"): "content:eff82c2a3ebf26621523f15ec91009ca00187f73814fac441083d6facf120bae",
+    ("bytes", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
+    ("close", "audio"): "content:e563bc4a9a9e45445253e1020ebb710c502ae441a6fb1a4773e1f925654ac9d8",
+    ("close", "embedding"): "content:3e344883795dfa7b009850e33afba07652262eececd3d03ac40103dc48915dbb",
+    ("bytes", "audio-between-steps"): "content:c68bee2d61b76e1de3022113ba1becb59535b2bb9a27820e64717f34f778481c",
+    ("close", "audio-between-steps"): "content:d78a3eb9b5202eba08da17abbd9aee659b3cf9000397a85e7616b638ad084c08",
+    ("bytes", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
+    ("close", "embedding-between-steps"): "content:bb99497cfdc6430fe13ed4aeed96689e3c85594f3231e8d71e578def3909798c",
+    ("bytes", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
+    ("close", "metric-above-seam"): "content:4ffeb788a32e9ad3961931754204e9f75e6e7873dce095dc75d7549f5ff93937",
+}
+"""The content identity of a fixed value per packaged policy. Stored port identities are read without a form version,
+so a change here goes with a bump of the store identity (`portable.IDENTITY`)."""
+
+
+@pytest.mark.parametrize(("policy", "value"), sorted(GOLDEN))
+def test_canonical_form_and_packaged_hashers_are_pinned(policy: str, value: str) -> None:
+    """Each fixed value keeps its identity under each packaged policy."""
+    assert content_identity(GOLDEN_VALUES[value](), identity_policy(policy)).identity == GOLDEN[(policy, value)]

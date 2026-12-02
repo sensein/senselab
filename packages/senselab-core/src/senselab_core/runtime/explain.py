@@ -229,14 +229,18 @@ def class_needs(name: str, profile: ExecutionProfile, current: CurrentValues, no
 
 
 def item_lines(counts: Mapping[str, "ItemCounts"]) -> list[str]:
-    """Return one line per resource class: its jobs the store would serve, those computed, and any it cannot tell."""
+    """Return one line per resource class: its jobs the store would serve, those computed, and any it cannot tell.
+
+    Nodes whose keys await upstream results are named as awaiting and counted in neither.
+    """
     lines = []
     for name, found in sorted(counts.items()):
-        parts = [f"{found.servable} servable", f"{found.computed} computed"]
+        counted = found.servable or found.computed or found.undetermined or not found.awaiting
+        parts = [f"{found.servable} servable", f"{found.computed} computed"] if counted else []
         if found.undetermined:
             parts.append(f"{found.undetermined} undetermined ({'; '.join(found.why)})")
-        if found.later:
-            parts.append(f"nodes {', '.join(found.later)} wait on an upstream result")
+        if found.awaiting:
+            parts.append(f"nodes {', '.join(found.awaiting)} awaiting upstream results")
         lines.append(f"class {name}: " + ", ".join(parts))
     return lines
 

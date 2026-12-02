@@ -1,43 +1,37 @@
 """senselab's results on a pydra `PortableStore`: the job a store entry is of, its identity, reuse rule and records.
 
 `open_store` opens a fresh store at a root every node sees: entries keyed by the senselab logical key's digest
-(`logical-key@7`), slotted by the execution context's fingerprint (`context@5`), the `pool` and `senselab` sections
+(`logical-key@8`), slotted by the execution context's fingerprint (`context@5`), the `pool` and `senselab` sections
 of a context recorded and never fingerprinted. `SenselabReuse` admits stored entries by the run's reuse policy and
 measured equivalence classes, refuses a result whose env license the run's policy refuses, and samples
 cross-context hits for verification. Each executed entry's activity is written to its run's provenance before the
 entry is renamed into place (`record_execution`, the store's `on_commit`), and each reuse when it is served.
 """
 
-import json
 import logging
-import os
-import re
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydra.engine.absent import absence_suffix
 from pydra.engine.lease import LeaseSettings
 from pydra.engine.portable.identity import ABSENT_KEY, absent_form, absent_triples
-from pydra.engine.portable.layout import (
-    HEADER_NAME,
-    LayoutHeader,
-    StoreLayoutMismatch,
-    StoreLayoutUnknown,
-)
+from pydra.engine.portable.layout import HEADER_NAME, LayoutHeader, StoreLayoutMismatch, StoreLayoutUnknown
 from pydra.engine.portable.reuse import Candidate, Verdict
 from pydra.engine.portable.store import PortableStore
 from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel import prov as kprov
+from senselab_core.kernel.content import Keyed
 from senselab_core.kernel.identity import (
     NO_EQUIVALENCE,
     Attestation,
     Equivalence,
     ExecutionContext,
+    IdentityPolicy,
     InputIdentity,
     LogicalKey,
     ReusePolicy,
@@ -58,12 +52,18 @@ from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.job import Job, job_context
-from senselab_core.runtime.execution.records import execution_records, plan_link, verify_attributes
+from senselab_core.runtime.execution.outputs import ports_of
+from senselab_core.runtime.execution.records import (
+    POLICY_ATTRIBUTE,
+    execution_records,
+    plan_link,
+    policy_record,
+    verify_attributes,
+)
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.servable import Servable, StoredContext, servable
-from senselab_core.runtime.storage import StorageDir
 from senselab_core.runtime.store import agent_record, context_record, key_record, output_identity
 from senselab_core.runtime.vocabulary import core_vocabulary
 
@@ -77,12 +77,17 @@ JOB = "senselab"
 """The recorded-only context section naming the run job a context is of: plan, node, element, attempt, inputs used."""
 ABSENT_SECTION = "absent"
 """The key of `JOB`'s section listing the absence classes a job's outputs hold (`absence.classes_in`)."""
+PORTS = "ports"
+"""The key of `JOB`'s section, and the pool job's output, holding each output port's identity and hasher digest
+under the run's identity policy (`outputs.ports_form`)."""
+IDENTITY_POLICY = "identity_policy"
+"""The key of `JOB`'s section naming the run's identity policy (`policy_record`)."""
 RECORDED_ONLY = frozenset({"pool", JOB})
 """The context sections an entry records and its slot never splits on."""
 EVIDENCE = "equivalence-evidence"
 """The store sidecar holding one verify-sampling comparison per file, named by its digest."""
 OUTPUTS = "outputs"
-"""The one output of a pool job: the stored outputs mapping (`as_stored`)."""
+"""The output of a pool job holding the stored outputs mapping (`as_stored`)."""
 
 
 @dataclass(frozen=True)
@@ -122,7 +127,7 @@ class JobDoc:
         return job_context(self.placement, self.env, self.expected, self.profile, self.job, self.code_license)
 
     def section(self) -> dict[str, Any]:
-        """Return the recorded-only `senselab` section: the job's plan, node, element, attempt and inputs used."""
+        """Return the recorded-only `senselab` section: plan, node, element, attempt, inputs used, identity policy."""
         ref = self.ref
         return {
             "plan": ref.plan_hash,
@@ -130,6 +135,7 @@ class JobDoc:
             "element": list(ref.element),
             "attempt": self.attempt,
             "used": [[port, identity] for port, identity in self.used],
+            IDENTITY_POLICY: policy_record(self.run.identity_policy),
         }
 
 
@@ -155,13 +161,14 @@ _VERIFIED: dict[str, str] = {}
 _RAN_LOCK = threading.Lock()
 
 
-def ran(checksum: str, started: datetime, output: str, absent: Sequence[str] = ()) -> None:
-    """Note, in the process that ran job `checksum`, its call's start and end, output identity and absence classes."""
+def ran(checksum: str, started: datetime, output: str, ports: Mapping[str, object], absent: Sequence[str] = ()) -> None:
+    """Note, where job `checksum` ran, its call's start and end, output identity, port identities and absences."""
     with _RAN_LOCK:
         _RAN[checksum] = {
             "started": started.isoformat(),
             "ended": _now(),
             "output": output,
+            PORTS: dict(ports),
             ABSENT_SECTION: list(absent),
         }
         _VERIFIED.pop(checksum, None)
@@ -181,7 +188,8 @@ def noted(checksum: str) -> dict[str, Any]:
     """Return, and forget, what `ran` noted for job `checksum` here; a job that noted nothing has no output."""
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
-    return found if found is not None else {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
+    nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, PORTS: {}, ABSENT_SECTION: []}
+    return found if found is not None else nothing
 
 
 def _now() -> str:
@@ -196,24 +204,25 @@ def entry_key(key: LogicalKey, absent: Sequence[tuple[str, int, str]]) -> dict[s
     return {**record, ABSENT_KEY: absent_form(absent)} if absent else record
 
 
-IDENTITY = "senselab-identity@2"
-"""The store identity senselab writes."""
-UPGRADED = "senselab-identity@1"
-"""The identity whose every entry is an `IDENTITY` entry: the two differ only for entries with absence triples, which
-it never wrote. A store header naming it is rewritten to `IDENTITY` (`open_store`)."""
+IDENTITY = "senselab-identity@3"
+"""The store identity senselab writes and reads; a store of any other is refused (`StoreIdentityMismatch`)."""
+
+
+class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra is untyped
+    """A results root written under another store identity than `IDENTITY`."""
 
 
 @dataclass(frozen=True)
 class SenselabIdentity:
-    """`senselab-identity@2`: the key is the job's `LogicalKey`, the slot its context's `context@5` fingerprint.
+    """`senselab-identity@3`: the key is the job's `LogicalKey`, the slot its context's `context@5` fingerprint.
 
     A job whose pydra checksum carries an absence suffix (`<digest>-absent-<hex>`) keys its entry by the logical key's
     fields plus `absent`, its absence triples in pydra's form, and its checksum is the logical key's digest plus the
-    suffix of those triples. `name` is `UPGRADED` only to read a store this account cannot upgrade.
+    suffix of those triples.
     """
 
     recorded_only: frozenset[str] = RECORDED_ONLY
-    name: str = IDENTITY
+    name: ClassVar[str] = IDENTITY
     fingerprint_name: ClassVar[str] = "context@5"
     scheme: ClassVar[int | None] = None
 
@@ -337,6 +346,21 @@ def serving(  # noqa: PLR0913 - the store and key, then the job's context, run, 
 def admits(store: PortableStore, key: str, here: ExecutionContext, run: RunConfig, backend: str) -> bool:
     """Whether `store` would serve the job of key digest `key` in `here` under `run` (`serving`)."""
     return serving(store, key, here, run, backend) is not None
+
+
+def recorded_ports(context: Mapping[str, Any], policy: IdentityPolicy) -> dict[str, Keyed] | None:
+    """Return the port identities an entry's recorded `context` holds, when taken under `policy`'s hashers; else None.
+
+    A record of a policy whose quantised hashers differ (`policy_record`'s `slice`) is not read: its identities are
+    recomputed by the caller.
+    """
+    section = context.get(JOB)
+    if not isinstance(section, Mapping) or PORTS not in section:
+        return None
+    record = section.get(IDENTITY_POLICY)
+    if not isinstance(record, Mapping) or record.get("slice") != policy_record(policy)["slice"]:
+        return None
+    return ports_of(section[PORTS])
 
 
 def entry_outputs(store: PortableStore, entry: Any) -> dict[str, object]:  # noqa: ANN401 - a pydra EntryRef
@@ -474,7 +498,7 @@ def record_execution(
     here = stored_context(context)
     ref = JobRef(plan_hash=section["plan"], node=section["node"], element=tuple(section["element"]))
     used = [(port, identity) for port, identity in section["used"]]
-    attributes: dict[str, object] = {}
+    attributes: dict[str, object] = {POLICY_ATTRIBUTE: section[IDENTITY_POLICY]}
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies
@@ -511,6 +535,7 @@ def record_reuse(
         "senselab:context": context_record(current),
         "senselab:storedContext": context_record(stored),
         "senselab:reusePolicy": policy.value,
+        POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy),
     }
     if stored.env_license is None:
         own["senselab:unlicensedReuse"] = True
@@ -542,62 +567,34 @@ def open_store(root: Path, work: Path, lease: LeaseSettings | None = None) -> Po
 
     Both are on storage every node sees; `work` is the run's private directory. `lease` bounds the store's job leases
     (`warm.lease_settings` of the run's profile); None keeps pydra's defaults, which a reader that takes no lease uses.
-    A store whose header names `UPGRADED`, and otherwise matches, has its header rewritten to `IDENTITY` when this
-    account can write the root (`upgrade_header`), and is read under `UPGRADED` when it cannot.
 
     Raises:
-        StoreLayoutMismatch: the root's header names another identity, or differs in any other key.
+        StoreIdentityMismatch: the root's header names another identity than `IDENTITY`.
+        StoreLayoutMismatch: the header differs in any other key.
     """
     work = Path(work).absolute()
 
     def work_dir(checksum: str, fingerprint: str, attempt: str) -> Path:
         return work / checksum / fingerprint / attempt
 
-    def opened(name: str) -> PortableStore:
+    try:
         return PortableStore(
             Path(root),
             trust="shared",
-            identity=SenselabIdentity(name=name),
+            identity=SenselabIdentity(),
             reuse=SenselabReuse(),
             on_commit=record_execution,
             work_dir=work_dir,
             lease_settings=lease,
         )
-
-    store = _following(opened, Path(root))
-    if store.identity.name == IDENTITY or not os.access(root, os.W_OK | os.X_OK):
-        return store
-    try:
-        upgrade_header(Path(root))
-    except OSError as err:
-        logger.warning("the store at %s was not upgraded to %s and is read under %s: %s", root, IDENTITY, UPGRADED, err)
-        return store
-    return _following(opened, Path(root))
-
-
-OPEN_ATTEMPTS: Final = 3  # invariant: two identity names and one upgrade between them
-"""Opens a store takes to follow its header: under `IDENTITY`, then under the name the header gives after the refusal
-(`UPGRADED`, or `IDENTITY` when another process upgraded it in between), then under `IDENTITY` once more if it was
-upgraded during the `UPGRADED` open. A header changes name at most once, so a later refusal is no race."""
-
-
-def _following(opened: Callable[[str], PortableStore], root: Path) -> PortableStore:
-    """Open the store at `root` under the senselab identity its header names, re-reading the header on each refusal.
-
-    Raises:
-        StoreLayoutMismatch: the header names another identity, or differs in any other key.
-    """
-    name = IDENTITY
-    for attempt in range(OPEN_ATTEMPTS):
-        try:
-            return opened(name)
-        except StoreLayoutMismatch as err:
-            found = _header_identity(root)
-            last = attempt == OPEN_ATTEMPTS - 1
-            if last or err.key != "identity" or found not in (IDENTITY, UPGRADED):
-                raise
-            name = str(found)
-    raise RuntimeError(f"OPEN_ATTEMPTS is {OPEN_ATTEMPTS}; a store open needs at least one")
+    except StoreLayoutMismatch as err:
+        if err.key != "identity":
+            raise
+        found = _header_identity(Path(root))
+        raise StoreIdentityMismatch(
+            "identity",
+            f"the results root {root} is a {found} store, not {IDENTITY}: use a new results root, or remove that one",
+        ) from err
 
 
 def _header_identity(root: Path) -> object:
@@ -606,26 +603,6 @@ def _header_identity(root: Path) -> object:
         return LayoutHeader.from_json((root / HEADER_NAME).read_bytes()).identity.get("name")
     except (OSError, StoreLayoutUnknown):
         return None
-
-
-def upgrade_header(root: Path) -> None:
-    """Rewrite the `UPGRADED` store header at `root` to name `IDENTITY`, keeping every other key and its mode.
-
-    `StorageDir.write_atomically` writes it: a fresh temporary given the header's mode through its descriptor, never
-    from the umask, synced and renamed over the old header, then the directory synced. A concurrent opener reads the
-    old or the new header whole, and two upgraders write the same bytes.
-    """
-    with StorageDir.open_root(root) as directory:
-        mode = (root / HEADER_NAME).stat().st_mode & 0o7777
-        doc = json.loads((root / HEADER_NAME).read_bytes())
-        doc["identity"]["name"] = IDENTITY
-        data = LayoutHeader.from_json(json.dumps(doc).encode()).to_json()
-        directory.write_atomically(HEADER_NAME, data, grammar=_HEADER, mode=mode)
-    logger.info("the store at %s was upgraded from %s to %s", root, UPGRADED, IDENTITY)
-
-
-_HEADER = re.compile(re.escape(HEADER_NAME))
-"""The store header's name, the one name `upgrade_header` writes."""
 
 
 def read_entry(store: PortableStore, checksum: str, identity: str) -> tuple[dict[str, object], ExecutionContext] | None:

@@ -73,6 +73,15 @@ class WireFormatRetired(ValueError):
 
 _TAGS: Mapping[type[Frozen], str] = FrozenMapping({t: tag for tag, t in WIRE_FORMATS.items()})
 
+TYPE_TAGS: frozenset[str] = frozenset(tag.split(".", 1)[0] for tag in WIRE_FORMATS)
+"""Every kernel type with a wire format, as `<name>@<major>`: the names an identity policy keys its hashers by."""
+
+
+def type_tag(cls: type) -> str | None:
+    """Return the kernel type `<name>@<major>` of `cls`, or None when `cls` has no wire format."""
+    tag = _TAGS.get(cls)
+    return None if tag is None else tag.split(".", 1)[0]
+
 
 def wire_form(value: Frozen, reader: SourceReader | None = None) -> dict[str, Any]:
     """Return `value`'s wire form; a file-backed regular group is decoded by `reader` into held samples.

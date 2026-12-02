@@ -6,8 +6,10 @@ from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.content import Keyed, content_identity
 from senselab_core.kernel.declare import TaskSpec, kernel_types
 from senselab_core.kernel.formats import readable
+from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
@@ -69,6 +71,25 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
     except ValueError as exc:
         raise OutputTypeMismatch(f"an output of {spec.name!r} holds an invalid absence: {exc}") from exc
     return out
+
+
+def port_identities(read: Mapping[str, object], policy: IdentityPolicy) -> dict[str, Keyed]:
+    """Return the content identity under `policy`, with its hasher digest, of each port of `read` (stored, `decoded`).
+
+    Raises:
+        As `content_identity`.
+    """
+    return {port: content_identity(value, policy) for port, value in read.items()}
+
+
+def ports_form(ports: Mapping[str, Keyed]) -> dict[str, dict[str, str]]:
+    """Return port identities as a record holds them: `{port: {identity, hasher}}`."""
+    return {port: {"identity": k.identity, "hasher": k.hasher} for port, k in ports.items()}
+
+
+def ports_of(form: Mapping[str, Mapping[str, str]]) -> dict[str, Keyed]:
+    """Return the port identities a record holds (`ports_form`)."""
+    return {port: Keyed(str(k["identity"]), str(k["hasher"])) for port, k in form.items()}
 
 
 def read_port(task: str, port: str, declared: str, form: object) -> object:

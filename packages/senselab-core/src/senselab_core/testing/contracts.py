@@ -434,6 +434,7 @@ def _varied_call(field: str, call: Call, placement: Placement) -> tuple[Call, Pl
         "model": VARIED_MODEL,
         "profile_slices": {"profile": "profile:" + identity_digest("contract-probe@1", ["slice"])},
         "service": VARIED_SERVICE,
+        "identity_slice": identity_digest("contract-probe@1", ["identity-slice"]),
     }
     if field in varied_call:
         if field == "service" and call.service is None:

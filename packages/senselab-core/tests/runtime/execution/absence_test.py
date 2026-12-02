@@ -224,7 +224,7 @@ def test_a_job_records_the_absence_classes_its_call_noted() -> None:
     from senselab_core.runtime.execution import portable
 
     job = SimpleNamespace(task=SimpleNamespace(job=_doc()), checksum="k" * 64)
-    portable.ran("k" * 64, datetime.now(timezone.utc), "output:x", ("environment",))
+    portable.ran("k" * 64, datetime.now(timezone.utc), "output:x", {}, ("environment",))
     recorded = portable.SenselabIdentity().context(job, "execute")
     assert recorded[portable.JOB][portable.ABSENT_SECTION] == ["environment"]
     again = portable.SenselabIdentity().context(job, "execute")

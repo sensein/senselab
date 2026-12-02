@@ -5,7 +5,14 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 
 from senselab_core.kernel import prov as kprov
-from senselab_core.kernel.identity import ExecutionContext, InputIdentity, LogicalKey, OutputIdentity
+from senselab_core.kernel.identity import (
+    ExecutionContext,
+    IdentityPolicy,
+    InputIdentity,
+    LogicalKey,
+    OutputIdentity,
+    policy_slice,
+)
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.equivalence import SAMPLING
 from senselab_core.runtime.execution.executor import JobRef
@@ -28,6 +35,18 @@ def add_plan_entity(provenance: ProvStore, plan_hash: str) -> None:
 def plan_link(agent: kprov.Record, job: JobRef) -> kprov.Association:
     """Return the association of `job`'s activity with `agent`: its role the job's node, its plan `plan:<hash>`."""
     return kprov.Association(agent.id, node_id=job.node, plan=f"plan:{job.plan_hash}")
+
+
+POLICY_ATTRIBUTE = "senselab:identityPolicy"
+"""The attribute of every execution and reuse naming the identity policy in force (`policy_record`)."""
+
+
+def policy_record(policy: IdentityPolicy) -> dict[str, str]:
+    """Return how a record names `policy`: its name, its digest and `slice`, the digest of its quantised hashers alone.
+
+    Two policies of one `slice` give every value one identity.
+    """
+    return {"name": policy.name, "digest": policy.digest(), "slice": policy_slice(policy.types)}
 
 
 def verify_attributes(run: RunConfig) -> dict[str, object]:

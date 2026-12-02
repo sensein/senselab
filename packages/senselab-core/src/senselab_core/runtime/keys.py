@@ -1,11 +1,14 @@
 """The one key builder: a call and its placement to the call's logical key (ADR-002, ADR-004)."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
+from senselab_worker.digest import identity_digest
+
 from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, key_for
 from senselab_core.kernel.identity import (
+    EXACT_SLICE,
     Attestation,
     ExecutionContext,
     InputIdentity,
@@ -21,6 +24,7 @@ from senselab_core.kernel.plan import slice_identity
 class Call:
     """A task call: the task, its params, input identities, resolved model and profile slices.
 
+    `identity_slice` is the slice over the hashers its inputs were hashed under (`identity_slice`).
     `service` is the attestation of the service answering a server backend's call, None for any other backend.
     """
 
@@ -30,6 +34,19 @@ class Call:
     model: ResolvedModel | None = None
     profile_slices: Mapping[str, ProfileSliceIdentity] = field(default_factory=dict)
     service: Attestation | None = None
+    identity_slice: str = EXACT_SLICE
+
+
+def identity_slice(hashers: Mapping[str, Sequence[str]]) -> str:
+    """Return a job's identity slice: the digest, per input port, of the hasher digests of the values it read.
+
+    `hashers` maps each port read from upstream to the hasher digest (`content_identity`) of its value, or of each
+    gathered value in position order. A port whose every value was hashed exact adds nothing, so a job of exact inputs
+    has `EXACT_SLICE` whatever the policy.
+    """
+    return identity_digest(
+        "identity-slice@1", {p: list(ds) for p, ds in sorted(hashers.items()) if any(d != EXACT_SLICE for d in ds)}
+    )
 
 
 class MissingProfileSlice(LookupError):
@@ -203,6 +220,7 @@ def call_key(call: Call, placement: Placement) -> LogicalKey:
         inputs=call.inputs,
         model=call.model,
         profile_slices=call.profile_slices,
+        identity_slice=call.identity_slice,
         batch_formation=placement.batch_formation if "batch_formation" in declared else None,
         chunk_grid=placement.chunk_grid if "chunk_grid" in declared else None,
         service=call.service,

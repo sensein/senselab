@@ -6,8 +6,14 @@ from pathlib import Path
 import numpy
 import pytest
 import soundfile
-from senselab_core.kernel.content import canonical_form, effective_hasher, input_identity, source_identity
-from senselab_core.kernel.identity import EXACT, Grid, TypeHasher
+from senselab_core.kernel.content import (
+    canonical_form,
+    content_identity,
+    effective_hasher,
+    input_identity,
+    source_identity,
+)
+from senselab_core.kernel.identity import EXACT, EXACT_SLICE, Grid, IdentityPolicy, TypeHasher
 from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.signals import (
     Audio,
@@ -188,3 +194,30 @@ def test_a_kernel_value_without_a_wire_form_is_hashed_by_its_canonical_digest() 
     assert input_identity(one, AUDIO_HASHER) == input_identity(one.model_copy(), AUDIO_HASHER)
     assert input_identity(one) != input_identity(other)
     assert input_identity([one]) != input_identity([other])
+
+
+def test_content_identity_hashes_each_kernel_value_by_its_own_type() -> None:
+    """Each kernel value takes its own type's hasher wherever it is held; every other leaf is exact."""
+    samples = _centres()
+    near = samples + 1e-9
+    policy = IdentityPolicy(name="p", types={"audio@3": AUDIO_HASHER})
+    one, two = content_identity(_audio(samples), policy), content_identity(_audio(near), policy)
+    assert (
+        one.identity == two.identity != content_identity(_audio(samples), IdentityPolicy(name="b", types={})).identity
+    )
+    assert one.hasher != EXACT_SLICE
+    for wrap in (lambda a: [a, 1], lambda a: {"k": a}, lambda a: [{"k": [a]}]):
+        assert content_identity(wrap(_audio(samples)), policy) == content_identity(wrap(_audio(near)), policy)
+    assert content_identity({"x": 1}, policy) == (input_identity({"x": 1}), EXACT_SLICE)
+    mixed = [_audio(samples), Recording(groups=_audio(samples).groups, anchor=_audio(samples).anchor)]
+    assert content_identity(mixed, IdentityPolicy(name="b", types={})) == (input_identity(mixed), EXACT_SLICE)
+    assert content_identity(mixed, policy).hasher == one.hasher
+
+
+def test_a_raw_number_beside_a_kernel_value_stays_exact() -> None:
+    """A policy's `*` precision applies inside a kernel value only: `[emb, 0.1]` and `[emb, 0.4]` differ."""
+    coarse = TypeHasher(canonical="quantised", precision={"*": Grid(step=1.0, relative=0.0)})
+    policy = IdentityPolicy(name="star", types={"embedding@1": coarse})
+    emb = Embedding(vector=numpy.array([0.25]), space="s")
+    assert content_identity([emb, 0.1], policy).identity != content_identity([emb, 0.4], policy).identity
+    assert content_identity(emb, policy) == content_identity(Embedding(vector=numpy.array([0.5]), space="s"), policy)
