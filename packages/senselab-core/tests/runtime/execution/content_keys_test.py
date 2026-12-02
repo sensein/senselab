@@ -453,14 +453,15 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
 
 
 class _Counted(IdentityPolicy):
-    """A user policy that notes each hasher lookup by the thread that made it; the driver runs on the main thread."""
+    """A user policy that notes each hasher lookup by the thread that made it; the driver runs on the test's thread."""
 
+    driver: ClassVar[int] = 0
     coordinator: ClassVar[list[str]] = []
     elsewhere: ClassVar[list[str]] = []
 
     def hasher(self, type_tag: str) -> TypeHasher:
         """Return the hasher of `type_tag`, noting which thread asked."""
-        on_driver = threading.current_thread() is threading.main_thread()
+        on_driver = threading.get_ident() == self.driver
         (self.coordinator if on_driver else self.elsewhere).append(type_tag)
         return super().hasher(type_tag)
 
@@ -483,6 +484,7 @@ def test_the_coordinator_hashes_ports_only_for_a_record_of_other_hashers(tmp_pat
         graph = _graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]")
         placed, values = _plan(graph, [{"number": "0.25"}, {"number": "3"}], _config(one.name))
         store = tmp_path / "first" / "pool" / "store"
+        _Counted.driver = threading.get_ident()
         _Counted.coordinator.clear()
         _Counted.elsewhere.clear()
         executed, _, _ = _run(placed, values, tmp_path / "first")
