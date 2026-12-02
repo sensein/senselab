@@ -43,7 +43,7 @@ def identity_slice(task: TaskSpec, ports: Iterable[str], policy: IdentityPolicy)
     `ports` are the inputs keyed under `policy`: those read from upstream jobs. A graph input is keyed by its exact
     identity under every policy, so a job fed by graph inputs alone has `EXACT_SLICE`.
     """
-    return policy.slice(t for p in ports for t in port_type_tags(task.inputs[p]))
+    return policy.slice({p: port_type_tags(task.inputs[p]) for p in ports})
 
 
 class MissingProfileSlice(LookupError):

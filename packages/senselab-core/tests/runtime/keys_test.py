@@ -158,3 +158,11 @@ def test_policy_change_for_unread_type_does_not_rekey() -> None:
         assert len({_sliced(exact, ports), _sliced(embedding, ports), _sliced(finer, ports)}) == 3
     assert _sliced(exact, ()) == _sliced(embedding, ()) == _sliced(audio, ())
     assert _sliced(exact, ("audio",)) != _sliced(audio, ("audio",))
+
+
+@pytest.mark.logic
+def test_the_slice_is_per_port() -> None:
+    """Two ports of one kernel type each reach the slice: which ports are upstream-fed changes the key."""
+    embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
+    one, other, both = (_sliced(embedding, p) for p in (("vector",), ("vectors",), ("vector", "vectors")))
+    assert len({one, other, both}) == 3

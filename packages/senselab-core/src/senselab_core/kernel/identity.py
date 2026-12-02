@@ -280,7 +280,7 @@ class Attestation(Frozen):
 
 
 def policy_slice(applied: Mapping[str, "TypeHasher"]) -> str:
-    """Return the digest of the hashers actually applied, by kernel type: what a key carries of the policy.
+    """Return the digest of the hashers actually applied, by name (a type, or a port and type): a key's policy part.
 
     An exact hasher contributes nothing, so the slice is `EXACT_SLICE` whenever every hasher applied is exact, whatever
     the policy's name.
@@ -547,6 +547,9 @@ class IdentityPolicy(Formatted):
         """Return the digest of the whole policy, name included."""
         return identity_digest("identity-policy@1", self.model_dump())
 
-    def slice(self, types: Iterable[str]) -> str:
-        """Return the slice of this policy over the kernel types `types` (`policy_slice`); the name is not in it."""
-        return policy_slice({t: self.hasher(t) for t in types})
+    def slice(self, ports: Mapping[str, Iterable[str]]) -> str:
+        """Return this policy's slice over the kernel types each port may carry, keyed `<port>:<type>` (`policy_slice`).
+
+        The policy's name is not in it.
+        """
+        return policy_slice({f"{p}:{t}": self.hasher(t) for p, types in ports.items() for t in types})
