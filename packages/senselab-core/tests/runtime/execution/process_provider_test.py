@@ -245,7 +245,7 @@ def test_close_gives_a_worker_deaf_to_its_stop_line_its_stop_window(
 ) -> None:
     """A provider close sends the stop line and waits the worker's `stop_s` before the group's stop gets what is left.
 
-    The worker ignores the line, so the group's term window is spent: at most half of `stop_s` is left, never all.
+    The worker ignores the line, so the stop window is spent and the group's term window is nothing.
     """
     profile = ExecutionProfile.load("laptop", {"devices": ["cpu"], "worker": {"stop_s": STOP_S}})
     env = EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
@@ -261,5 +261,5 @@ def test_close_gives_a_worker_deaf_to_its_stop_line_its_stop_window(
     monkeypatch.setattr(ProcessGroup, "stop", recorded)
     provider.close(handle)
     [(term_s, kill_s), *_] = seen
-    assert term_s <= STOP_S / 2 and kill_s == profile.worker.kill_s
+    assert term_s == 0.0 and kill_s == profile.worker.kill_s
     assert handle.group.members() == []

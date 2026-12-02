@@ -829,7 +829,7 @@ class WorkerClient:
         join = Deadline(0.0 if sys.is_finalizing() else self._graces.join, self._clock.now)
         self._unwatch.set()
         self._clock.wait(self._unwatched, join.remaining() or 0.0)
-        self._group.stop(max(stop.remaining() or 0.0, 0.0), self._graces.kill)
+        self._group.stop(stop.remaining() or 0.0, self._graces.kill)
         if proc is None:
             return
         assert proc.stdout is not None and proc.stderr is not None

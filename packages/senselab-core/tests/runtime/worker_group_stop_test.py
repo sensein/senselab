@@ -17,7 +17,7 @@ from lease_clock_fixture import Called, ManualClock
 from senselab_core.runtime.execution.providers import SupervisedGroup, open_worker
 from senselab_core.runtime.execution.supervisor import Supervisor
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.worker_client import ShutdownGraces
+from senselab_core.runtime.worker_client import ShutdownGraces, WorkerTimeout
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.processes import alive
 from senselab_core.testing.waits import until
@@ -276,16 +276,34 @@ def test_a_worker_group_is_refused_under_an_adopting_supervisor(array_parent: Pa
         open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)
 
 
+class _Announcing:
+    """A lock that sets `entered` when thread `name` asks for it, before it waits for it."""
+
+    def __init__(self, lock: Any, entered: threading.Event, name: str) -> None:  # noqa: ANN401 - the group's lock
+        self._lock, self._entered, self._name = lock, entered, name
+
+    def __enter__(self) -> object:
+        if threading.current_thread().name == self._name:
+            self._entered.set()
+        return self._lock.__enter__()
+
+    def __exit__(self, *exc: object) -> None:
+        self._lock.__exit__(*exc)
+
+
 @pytest.mark.logic
 def test_concurrent_stops_of_one_group_run_one_stop_and_reap_its_leader(
     array_parent: Path, tier_bound: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two threads stopping one worker group run one stop at a time, and the leader is reaped.
 
-    The second waits inside senselab's stop until the first is done; pydra's stop never runs twice at once.
+    The second asks for the group's lock while the first holds it, then runs only after the first is done; pydra's stop
+    never runs twice at once.
     """
     client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)
-    group = client.group
+    group: Any = client.group  # a `SerialGroup`, whose lock the test wraps
+    entered = threading.Event()
+    monkeypatch.setattr(group, "_serial", _Announcing(group._serial, entered, "second"))  # noqa: SLF001 - the lock seam
     inside: list[str] = []
     overlap: list[bool] = []
     first_in, release = threading.Event(), threading.Event()
@@ -307,7 +325,7 @@ def test_concurrent_stops_of_one_group_run_one_stop_and_reap_its_leader(
     stops[0].start()
     assert first_in.wait(tier_bound)
     stops[1].start()
-    until(lambda: _blocked_in_senselab_stop(stops[1]) or len(inside) > 1, "the second stop is held", poll_s=0.01)
+    until(lambda: entered.is_set() or len(inside) > 1, "the second stop asks for the lock", poll_s=0.01)
     release.set()
     for thread in stops:
         thread.join(tier_bound)
@@ -315,11 +333,39 @@ def test_concurrent_stops_of_one_group_run_one_stop_and_reap_its_leader(
     client.close()
 
 
-def _blocked_in_senselab_stop(thread: threading.Thread) -> bool:
-    """Whether `thread` is in senselab's stop of a worker group and not yet in pydra's."""
-    frame = sys._current_frames().get(thread.ident or -1)  # noqa: SLF001 - a thread's stack, read to see where it waits
-    names = []
-    while frame is not None:
-        names.append((Path(frame.f_code.co_filename).name, frame.f_code.co_name))
-        frame = frame.f_back
-    return ("providers.py", "stop") in names and ("worker_client_test.py", "recorded") not in names
+TIMEOUT_S = 6.0
+"""A request timeout on the test clock, which the test reaches by advancing it."""
+
+
+@pytest.mark.logic
+def test_a_timed_out_call_gives_the_group_what_is_left_of_its_stop_window(
+    array_parent: Path, lease_clock: Callable[..., ManualClock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A discard stop gives the group the stop window less the clock time spent before its stop: more than nothing.
+
+    A discard sends no stop line and waits for no exit first.
+    """
+    graces = ShutdownGraces(stop=8.0, kill=3.0, join=2.0)
+    clock = lease_clock(spends="park")
+    client = open_worker(
+        PYTHON, FAKE, init={}, array_parent=array_parent, request_timeout=TIMEOUT_S, graces=graces, clock=clock
+    )
+    stops: list[tuple[float, tuple[float, ...]]] = []
+    real = ProcessGroup.stop
+
+    def recorded(group: object, *args: float) -> None:
+        stops.append((clock.now(), args))
+        real(group, *args)
+
+    monkeypatch.setattr(ProcessGroup, "stop", recorded)
+    began = clock.now()
+    call = Called(lambda: client.run([{"id": "a", "inputs": {}}], {FAULT_KEY: {"latency_s": 60}}), hang_s=clock.hang_s)
+    assert clock.parked(call.thread)
+    clock.advance(TIMEOUT_S)
+    clock.drive(call.thread, graces.join / 4)
+    with pytest.raises(WorkerTimeout):
+        call.result()
+    [(at, (term_s, kill_s)), *_] = stops
+    spent = at - (began + TIMEOUT_S)
+    assert term_s == pytest.approx(graces.stop - spent) and term_s > 0 and kill_s == graces.kill
+    client.close()
