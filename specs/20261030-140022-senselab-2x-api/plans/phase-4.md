@@ -161,7 +161,7 @@ written into code, data or specs (P-28).
    in every backend task (13, 14, 16, 17, 18, 19, 27d, 29b).
 8. **A precision that does not fit the noise.** A precision finer than the real cross-hardware noise silently stops
    reuse (a miss, never a wrong hit); values farther apart than the precision must never share a digest; a key under one
-   policy is never served to another. Pinned in Task 4b-1 (`test_values_differing_beyond_precision_hash_apart`), Task
+   policy is served to another only when all its applied hashers are exact. Pinned in Task 4b-1 (`test_values_differing_beyond_precision_hash_apart`), Task
    4b-2 (`test_bytes_policy_never_served_close_result`), Task 4b-3 (`test_boundary_value_misses_never_wrong_hit`,
    `test_float_output_within_tolerance_reuses_downstream`) and Task 4b-3 Step 0's flag.
 
@@ -1789,7 +1789,7 @@ Recorded as given; each is applied in the tasks named.
 15. **Identity policies:** a named policy maps types to hashers; senselab ships `bytes` and `close` (names disjoint
     from `ReusePolicy`'s `exact`/`tolerant`); users register or select policies through the config (in `config_hash`) or
     the API; the policy slice is part of every key and the policy is recorded in provenance; a key under one policy is
-    never served to another (Tasks 4b-1, 4b-3, 7).
+    served to another only when all its applied hashers are exact (Tasks 4b-1, 4b-3, 7).
 16. **The anchor rule (P4-14) stands,** and is consistent with content keys everywhere (Tasks 4b-1, 4c).
 17. **(2026-11-29) An identity policy is a set of registered per-type hashers, nothing more.** Matching stays pydra's
     exact checksum comparison: a job's checksum is the key over each input's registered digest; `find` is an exact
