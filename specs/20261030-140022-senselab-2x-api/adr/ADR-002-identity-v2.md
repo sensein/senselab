@@ -395,12 +395,15 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
 - **A read is an address.** `UpstreamRef.item` is the item index; the ref's `port_identity` and `port_hasher` are the
   item's. The executor decodes that item alone (`outputs.read_element`) and refuses it, as the job's content fault,
   when its identity under the run's policy is not the one the ref names (`ElementIdentityMismatch`). `PlanFragment`
-  refuses an input whose identity is not that of the item its read names. A run parses a parent's entry once for all
-  its element jobs and drops it after the last (`job.EntryReads`, announced as each parent result is given): 16
-  elements of one parent read 1 entry of 17,652 B instead of 16 (282,432 B).
+  refuses an input whose identity is not that of the item its read names. Each dispatch round reads a parent's entry
+  once for all its element jobs in that round and drops it with the round (`job.EntryReads`), so nothing is held past
+  a round and no read has to be settled: 16 elements of one parent read 1 entry of 17,652 B instead of 16
+  (282,432 B). A twin dispatched in a later round reads the entry once more.
 - **Elements are named by pydra.** A mapped list port is a compiled node's `elements_<port>` output, a list of
   `ElementRef{key_digest, port, index, element_identity, element_hasher}`; the map compiles to pydra's split over it,
-  nested in the source's splits. `JobRef.element` is pydra's state key, `(row, item)` under the records. Items of one
+  nested in the source's splits. `JobRef.element` is pydra's state key, `(row, item)` under the records, and a job
+  and pydra's error entry for it are named by pydra's `element_label`, so a failed element fails that element and its
+  descendants alone. Items of one
   list with equal identities are twins: pydra runs one and the runner serves the other its entry, exact (R-305 for
   this case). `ElementRef` holds no `ResultRef`; its field names avoid `identity`, which the value contracts reserve
   for an identity derived from the value, and it carries the hasher digest the key's slice needs.
@@ -408,8 +411,9 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
   an `ElementRef` as its item identity; that hash never enters a senselab key.
 - **Contracts.** A result missing a declared `bool` port, or any output not of its declared type, is that item's
   content fault (`OutputTypeMismatch`). Identities given for a result (the pool job's, a twin's, a record's) must name
-  exactly its list items and `bool` ports.
+  exactly its list items and `bool` ports (`IdentitiesMismatch`); a stored record that does not is checked before its
+  reuse is recorded, and the job goes to the pool, which serves the entry with identities taken from its outputs.
 - **Not yet run** (`check_runnable`, Task 5): a `gather` over an element split, an element split also fed per record
-  (a record-bound side input or a graph input's `map`), and an element split fed a plain input by another element
-  split.
+  (a record-bound side input or a graph input's `map`), and an element split fed a plain input by any node that runs
+  per element (its splits hold a list port's, `graph.element_axis`), directly or through other plain nodes.
 - **Formats.** `plan-fragment@5.0`, `senselab-identity@4` (ADR-006 amendment of this date).
