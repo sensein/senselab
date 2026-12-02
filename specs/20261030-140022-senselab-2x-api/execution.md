@@ -497,11 +497,11 @@ are recorded here (R-200).
   store inside `execute`, through what the fragment records for it (`upstream`), so a runner deals in
   identities only and a node fed by an upstream node is a fragment like any other. A substrate executor reads graph
   inputs from the records instead of an admission's values.
-- **An `output:` input names one port.** A downstream input's identity is `port_output_identity(upstream key
-  digest, port)`, identity tag `port-output@1`, so two edges from different ports of one upstream job into one
-  downstream port key differently. The fragment's `upstream` records, for each such identity, the upstream key
-  digest, the stored entry's output identity (which context's outputs to read) and the port; `execute` reads that
-  entry from the store and takes the port's value. Which context computed the upstream entry never reaches the
+- **An upstream input is named by its content (ADR-002 amendment 2026-12-01).** A downstream input's identity is
+  the content identity its source's result records for the port (`ResultRef.port_identities`) under the run's
+  identity policy. The fragment's `upstream` records, for each such identity, the upstream key digest, the stored
+  entry's output identity (which context's outputs to read), the port and the identity; `execute` reads that entry
+  from the store and takes the port's value. Which context computed the upstream entry never reaches the
   downstream key, as a context never reaches any key.
 - **A gathered input names every element, in order.** A `gather` edge's input identity is `gather:` and
   `identity_digest("port-gather@1", [element port identities in element order])`, so changing any element or the
@@ -842,7 +842,8 @@ and `workflow.loop` (R11). What changed for senselab:
 - **senselab keys nothing on pydra's own checksums.** Every pydra task senselab defines supplies its checksum (the
   logical key's digest, or a records or plan name), so `pydra-identity@2` changes no senselab key. The run-scoped
   adapter store keeps its records in memory.
-- **The store identity is `senselab-identity@2` and accepts suffixed checksums.** A job with a supplied checksum that
+- **The store identity accepts suffixed checksums** (now `senselab-identity@3`, `logical-key@8`; ADR-002 amendment
+  2026-12-01). A job with a supplied checksum that
   accepted or dropped an `Absent` has `-absent-<sha256 of its triples>` appended to its checksum, and pydra's store
   now checks every published key against its checksum. senselab's identity keys such an entry by the logical key's
   fields plus `absent`, the triples in pydra's form, and its `check_key` accepts `<logical-key@7 digest><suffix>`,
@@ -851,7 +852,8 @@ and `workflow.loop` (R11). What changed for senselab:
   measures) and only the store's key record, which pydra already defines for this case, carries the triples. No
   senselab job produces an `Absent` today: senselab outputs are result references, a failure is `Failed`, and the
   compiled nodes' checksum functions read result references only.
-- **An @1 store is upgraded in place, so nothing recomputes (UX-61).** Every @1 entry is an @2 entry, because @1 never
+- **Superseded 2026-12-01 (Task 4b-2): the upgrade path is removed; a store of any identity but @3 is refused.**
+  **An @1 store is upgraded in place, so nothing recomputes (UX-61).** Every @1 entry is an @2 entry, because @1 never
   wrote absence triples. pydra refuses a root whose header names another identity (`StoreLayoutMismatch`), so
   `open_store` handles that refusal itself: when the stored name is `senselab-identity@1`, it opens the root under @1,
   which lets pydra check every other header key.

@@ -328,3 +328,10 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
   Reuse the resumes counted; the caller supplies the figure.
 - **Where it runs.** The execution tests run it after every test on every run directory the test left; a test that plants
   a run by hand is named, with its reason, in an allowlist next to the check.
+
+## Amendment 2026-12-01: the identity policy is recorded (Phase 4 Task 4b-2)
+
+Every execution and every `senselab:Reuse` activity records `senselab:identityPolicy`, `{name, digest}`, the identity
+policy its inputs were keyed under (ADR-002 amendment of 2026-12-01). It sits beside `senselab:reusePolicy` on a reuse.
+The digest is `identity-policy@1` of the whole policy, name included; the key carries only the policy's slice. An
+execution reads it from its entry's recorded `senselab` section, written where the job was submitted.
