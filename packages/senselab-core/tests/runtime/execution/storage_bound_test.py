@@ -3,17 +3,19 @@
 import ast
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 import senselab_core
-from pydra.engine.lease import LeaseSettings
-from pydra.workers.pool import probe as probes
 from senselab_core.runtime.execution.warm import PoolSession, check_storage, lease_settings
 from senselab_core.runtime.execution_settings import LeaseBoundError
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.storage import StorageUnsupported
 
 pytestmark = pytest.mark.logic
+
+probes = pytest.importorskip("pydra.workers.pool.probe")
+LeaseSettings = pytest.importorskip("pydra.engine.lease").LeaseSettings
 
 LEASE = {"stale_after_s": 4.0, "renew_fraction": 0.2, "attribute_delay_s": 0, "wait_s": 10.0}
 CPU = {"devices": ["cpu"], "resource_classes": {"cpu": {"device": "cpu", "mem_bytes": 2**30, "max_workers": 1}}}
@@ -37,13 +39,13 @@ def _between(profile: ExecutionProfile) -> float:
     return (lease.attribute_delay_s + largest) / 2
 
 
-def _probed(delay: float, **missing: bool) -> probes.ProbeResult:
+def _probed(delay: float, **missing: bool) -> Any:  # noqa: ANN401 - pydra's ProbeResult, imported only when present
     """Return pydra's probe result of a root with every primitive but `missing`, a change seen `delay` late."""
     have = dict.fromkeys(probes.ProbeResult._PRIMITIVES, True) | missing
     return probes.ProbeResult(**have, mtime_delay=delay)
 
 
-Probed = Callable[[Callable[[Path], probes.ProbeResult]], list[Path]]
+Probed = Callable[[Callable[[Path], Any]], list[Path]]
 """Installs an answer in place of pydra's probe and returns the roots it is asked for."""
 
 
@@ -51,10 +53,10 @@ Probed = Callable[[Callable[[Path], probes.ProbeResult]], list[Path]]
 def probed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Probed]:
     """Replace pydra's probe by `answer(root)`; return the roots it was asked for, in order."""
 
-    def install(answer: Callable[[Path], probes.ProbeResult]) -> list[Path]:
+    def install(answer: Callable[[Path], Any]) -> list[Path]:
         calls: list[Path] = []
 
-        def probe(root: Path, **_: object) -> probes.ProbeResult:
+        def probe(root: Path, **_: object) -> Any:  # noqa: ANN401 - as `_probed`
             calls.append(Path(root))
             return answer(Path(root))
 
