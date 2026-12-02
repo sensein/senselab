@@ -867,9 +867,9 @@ lists pydra's dependencies), `uv.lock`, `.pre-commit-config.yaml`, `packages/ruf
      `rewrite(upstream tree)` has the tree id `vendored_tree`. A hand edit, or a forged record, fails here.
   A git tree id depends only on names, modes and contents, so it is computed from files with no git.
 - **senselab's imports.** Every `from pydra...` in `sc/` and the tests becomes `from senselab_core.vendor.pydra...`.
-  import-linter: `one-pydra-importer` names `senselab_core.vendor.pydra` (only the pool adapters import it); new
-  contracts: `senselab_core.kernel` imports nothing under `senselab_core.vendor`; `senselab_core.vendor.pydra`
-  imports nothing else of senselab. `dependencies_test`: no source or test imports the top-level name `pydra`;
+  Only the pool adapters import it and `senselab_core.vendor.pydra` imports nothing else of senselab: AST tests in
+  `st/lint/vendored_pydra_test.py` (`ADAPTERS`), since grimp does not walk the namespace package (as delivered,
+  replacing `one-pydra-importer`); import-linter keeps `kernel-imports-no-vendor`. `dependencies_test`: no source or test imports the top-level name `pydra`;
   senselab-core's `pydra` extra equals `SOURCE.json`'s `dependencies`.
 - **Tools.** The vendored tree is third-party: excluded from ruff, ruff-format, mypy, pylint, codespell and the
   whitespace and format hooks (`.pre-commit-config.yaml`'s top-level `exclude` gains
@@ -1332,17 +1332,19 @@ branch (the r6 cut, vendored in Step 1). Runs before 4d-10.
    a `renew_fraction` and `stale_after_s` under which a live holder is taken over are accepted.
 3. `pydra/engine/lease.py:591-628`: `DirectoryLease.at` takes a path; it cannot work under an open directory
    descriptor, which `services.py`, `revision.py` and `run.py` rely on.
-4. `packages/senselab-core/pyproject.toml:14`: the vendored pydra's dependencies are an optional extra, and `.importlinter:178-195` allows only
-   the pool adapters to import it.
+4. `packages/senselab-core/pyproject.toml:14`: the vendored pydra's dependencies are an optional extra, senselab
+   requires it as `senselab-core[pydra]` (root `pyproject.toml:106`), and the `ADAPTERS` list of
+   `st/lint/vendored_pydra_test.py` (Task 4d-1b) allows only the pool adapters to import it.
 
 **Files:** `sc/runtime/locks.py` (rewritten as the adapter, about 60 lines), `sc/runtime/envs.py`,
 `sc/runtime/revision.py`, `sc/runtime/measures.py`, `sc/runtime/bep028.py`, `sc/runtime/vllm_server.py`,
 `sc/runtime/provenance.py`, `sc/runtime/execution/run.py`, `sc/runtime/execution/services.py`,
 `sc/runtime/execution/workers.py`, `sc/runtime/execution/warm.py` (`lease_settings` moves to `locks`),
 `sc/kernel/profile.py` or where `JobLease` lives (`check_bound` removed), `packages/senselab-core/pyproject.toml`
-(the extra's requirements become dependencies; the extra removed), `sc/vendor/pydra/**` and `uv.lock` (written by
-`scripts/vendor_pydra.py` only), `.importlinter` (`one-pydra-importer`; a new
-`kernel-and-worker-import-no-pydra`), `.github/workflows/2x-tests.yaml` (`core-only` and `core-pydra` become
+(the extra's requirements become dependencies; the extra removed), root `pyproject.toml:106` (the pin hook's
+`senselab-core[pydra]` becomes `senselab-core`), `sc/vendor/pydra/**` and `uv.lock` (written by
+`scripts/vendor_pydra.py` only), `st/lint/vendored_pydra_test.py` (`ADAPTERS` gains `runtime/locks.py`),
+`.importlinter` (`kernel-imports-no-vendor` kept; a new `worker-imports-no-vendor`), `.github/workflows/2x-tests.yaml` (`core-only` and `core-pydra` become
 `core`), `st/runtime/execution/conftest.py` (the not-collected list removed), `st/lint/host_bound_locks_test.py`,
 `benchmarks/exit/orcd/step-leases.sh`; tests `st/runtime/locks_test.py`, `st/lint/pydra_boundary_test.py`,
 `st/runtime/lease_callers_test.py`.
@@ -1366,8 +1368,9 @@ branch (the r6 cut, vendored in Step 1). Runs before 4d-10.
   enforces it.
 - **Import contract:** `senselab_core.kernel` and `senselab_worker` import nothing under `senselab_core.vendor`
   (import-linter, and an import in a subprocess with pydra's dependencies hidden); `senselab_core.runtime` may,
-  through `runtime.locks` and the pool adapters only (`one-pydra-importer` gains
-  `senselab_core.runtime.locks -> senselab_core.vendor.pydra`). Lease types are imported from
+  through `runtime.locks` and the pool adapters only: `runtime/locks.py` joins the `ADAPTERS` list of the AST
+  boundary test `st/lint/vendored_pydra_test.py` (grimp does not walk the vendored namespace package, so there is
+  no import-linter contract for it; Task 4d-1b). Lease types are imported from
   `senselab_core.vendor.pydra.engine.lease`.
 - **CI:** job `core` (Python matrix as `core-only` had): `uv sync --locked --no-editable --package senselab-core
   --group test` (the vendored pydra's dependencies are now core's); `pytest packages/senselab-core packages/senselab-worker -m "(logic or contract) and not model"`,
@@ -1389,7 +1392,7 @@ branch (the r6 cut, vendored in Step 1). Runs before 4d-10.
   `test_service_stops_when_its_lease_is_taken_over` (`prove()` on the tick; recorded calls),
   `test_unavailable_is_caught_before_timeout` (each caller's `except` order),
   `test_break_is_logged_from_pydras_broke`, `test_kernel_and_worker_import_with_pydras_dependencies_hidden` (subprocess),
-  `test_only_locks_and_the_pool_adapters_import_the_vendored_pydra` (import-linter),
+  `test_only_the_pool_adapters_import_the_vendored_pydra` (AST, `ADAPTERS` with `runtime/locks.py`),
   `test_no_pydra_extra_is_declared`, `test_core_dependencies_include_the_recorded_pydra_dependencies`,
   `test_no_host_bound_lock` (kept; its docstring's `runtime/locks.py` sentence updated).
 - [ ] **Step 3: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/locks_test.py
