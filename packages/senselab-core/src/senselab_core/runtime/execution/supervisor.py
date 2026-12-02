@@ -1,6 +1,8 @@
 """The supervisor of the processes a host launches: its table of them, their orphans, and a keeper outliving the host.
 
-Every process senselab starts goes through `Supervisor.popen`, in a new session, so it leads its own process group.
+The processes a vLLM server's launch starts go through `Supervisor.popen`, in a new session, so each leads its own
+process group. A backend worker's process group is pydra's (`providers.worker_group`), not the supervisor's: an
+entered, adopting supervisor would take it for an orphan, so a worker group is refused there (`SupervisedGroup`).
 The supervisor in force (`current`) is the innermost one entered in this process, else a process-wide one that
 supervises by process group alone.
 
@@ -41,6 +43,7 @@ from typing import IO, Any, Self
 
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import SupervisorSettings
+from senselab_core.runtime.hardware import read_start_time
 from senselab_core.runtime.profiles import ExecutionProfile
 
 logger = logging.getLogger(__name__)
@@ -49,43 +52,6 @@ PR_SET_CHILD_SUBREAPER = 36
 PR_GET_CHILD_SUBREAPER = 37
 REAPED_KEPT = 256
 """How many reaped orphans' exit statuses the table keeps, the oldest dropped first."""
-
-
-def read_start_time(pid: int, probe_s: float) -> str | None:
-    """Return the start time of process `pid`, or None when no process has that pid.
-
-    On Linux it is field 22 of `/proc/<pid>/stat`; elsewhere it is `ps -o lstart=`, which may take `probe_s` seconds.
-    The keeper runs this function's source.
-
-    Raises:
-        LookupError: the start time cannot be read (`/proc` unreadable, `ps` missing, failing or too slow).
-    """
-    if sys.platform == "linux":
-        if not os.access("/proc/self/stat", os.R_OK):
-            raise LookupError("/proc is not readable")
-        try:
-            with open(f"/proc/{pid}/stat", "rb") as f:
-                data = f.read()
-        except (FileNotFoundError, ProcessLookupError):
-            return None
-        except OSError as err:
-            raise LookupError(f"/proc/{pid}/stat: {err}") from err
-        return data[data.rfind(b")") + 2 :].split()[19].decode()
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        pass
-    try:
-        argv = ["ps", "-o", "lstart=", "-p", str(pid)]
-        out = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=probe_s)
-    except (OSError, subprocess.SubprocessError) as err:
-        raise LookupError(f"ps: {err}") from err
-    found = " ".join(out.stdout.split())
-    if out.returncode != 0 or not found:
-        raise LookupError(f"ps exited {out.returncode} with {found!r}")
-    return found
 
 
 _KEEPER_HEAD = r"""
@@ -569,6 +535,12 @@ def _pop(supervisor: Supervisor) -> None:
             _STACK.remove(supervisor)
 
 
+def adopting() -> bool:
+    """Whether the innermost supervisor entered in this process adopts orphans."""
+    with _STACK_LOCK:
+        return bool(_STACK) and _STACK[-1].adopting
+
+
 def current() -> Supervisor:
     """The innermost supervisor entered in this process, else the process-wide one, which supervises by group."""
     with _STACK_LOCK:
@@ -585,8 +557,8 @@ __all__ = [
     "Keeper",
     "Orphan",
     "Supervisor",
+    "adopting",
     "packaged_settings",
-    "read_start_time",
     "current",
     "own_children",
     "subreaper_supported",

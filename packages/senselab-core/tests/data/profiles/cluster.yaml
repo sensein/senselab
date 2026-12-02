@@ -185,3 +185,7 @@ vllm:
 worker:
   hello_s: 60
   exit_poll_s: 1
+  stop_s: 10
+  kill_s: 5
+  join_s: 2
+  settle_s: 30

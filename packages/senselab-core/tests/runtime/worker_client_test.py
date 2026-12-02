@@ -2,6 +2,7 @@
 
 import gc
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -24,11 +25,13 @@ from lease_clock_fixture import ManualClock
 from lifecycle_probes_fixture import gate, interpreter, listing
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime import worker_client
-from senselab_core.runtime.execution.providers import open_worker
+from senselab_core.runtime.clock import SystemClock
+from senselab_core.runtime.execution.providers import SupervisedGroup, open_worker
+from senselab_core.runtime.execution.supervisor import Supervisor
 from senselab_core.runtime.fake_backend import FAKE as FAKE_SPEC
 from senselab_core.runtime.host_worker import HostWorker
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import (
-    DEFAULT_GRACES,
     ConcurrentUse,
     ProtocolMismatch,
     ShutdownGraces,
@@ -158,6 +161,8 @@ def test_an_oversized_int_in_one_items_inputs_fails_only_that_item(worker: Worke
 
 
 _GRACE_FIELDS = ("stop", "kill", "join")
+SOME_GRACES = {"stop": 1.0, "kill": 1.0, "join": 1.0}
+"""Valid graces, one of which a case replaces."""
 _BAD_GRACES = [float("nan"), float("inf"), float("-inf"), -1.0, -1e-9, 1e20, threading.TIMEOUT_MAX * 2, True, "1", None]
 
 
@@ -167,16 +172,16 @@ _BAD_GRACES = [float("nan"), float("inf"), float("-inf"), -1.0, -1e-9, 1e20, thr
 def test_every_grace_outside_its_range_is_refused_at_construction(field: str, bad: object) -> None:
     """A non-finite, negative, oversize or non-numeric grace raises `ValueError` before any client uses it."""
     with pytest.raises(ValueError, match=f"grace {field}"):
-        ShutdownGraces(**{field: bad})  # type: ignore[arg-type]
+        ShutdownGraces(**{**SOME_GRACES, field: bad})  # type: ignore[arg-type]
 
 
 @pytest.mark.logic
 def test_grace_ranges_at_their_edges() -> None:
     """A zero grace or an oversize bound is refused; the least positive grace is not."""
-    assert ShutdownGraces(stop=1e-9).stop == 1e-9
+    assert ShutdownGraces(stop=1e-9, kill=1e-9, join=1e-9).stop == 1e-9
     for field in _GRACE_FIELDS:
         with pytest.raises(ValueError, match=field):
-            ShutdownGraces(**{field: 0.0})
+            ShutdownGraces(**{**SOME_GRACES, field: 0.0})
     third = threading.TIMEOUT_MAX / 2
     with pytest.raises(ValueError, match="bound"):
         ShutdownGraces(stop=third, kill=third, join=third)
@@ -187,7 +192,7 @@ def test_grace_ranges_at_their_edges() -> None:
 def test_graces_overflow_is_value_error(field: str) -> None:
     """An int too large for a float is refused as `ValueError`, as every other grace out of range is."""
     with pytest.raises(ValueError, match=f"grace {field}"):
-        ShutdownGraces(**{field: 10**400})
+        ShutdownGraces(**{**SOME_GRACES, field: 10**400})
 
 
 @pytest.mark.logic
@@ -223,10 +228,10 @@ def test_scripted_fixture_exhausted_raises_typed(array_parent: Path) -> None:
 def test_a_clients_graces_cannot_be_replaced(worker: WorkerClient) -> None:
     """`graces` is read-only on a live client, and the graces themselves are frozen."""
     with pytest.raises(AttributeError):
-        worker.graces = ShutdownGraces(stop=1.0)  # type: ignore[misc]
+        worker.graces = ShutdownGraces(stop=1.0, kill=1.0, join=1.0)  # type: ignore[misc]
     with pytest.raises(AttributeError):
         worker.graces.stop = 1e20  # type: ignore[misc]
-    assert worker.graces == DEFAULT_GRACES
+    assert worker.graces == ShutdownGraces.of(ExecutionProfile.packaged().worker)
 
 
 @pytest.mark.logic
@@ -1057,16 +1062,29 @@ def _interrupted_stops(monkeypatch: pytest.MonkeyPatch, times: int) -> None:
 
 
 @pytest.mark.logic
-def test_an_interrupted_idle_close_still_stops_the_group_and_removes_the_files(
+@pytest.mark.xfail(
+    strict=True,
+    reason="upstream: pydra's ProcessGroup.stop marks the group stopped though interrupted (procgroup.py:247-254)",
+)
+def test_an_interruption_inside_the_groups_stop_still_reaps_its_leader(
     array_parent: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`SystemExit` inside an idle `close()` still stops and reaps the group and removes the array directory."""
+    """`SystemExit` inside the group's own stop: the client's finishing pass still reaps the leader."""
     client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)
-    _interrupted_stops(monkeypatch, times=1)
+    real = ProcessGroup._wait_all_gone
+    calls = [0]
+
+    def interrupted(group: object, timeout: float) -> bool:
+        calls[0] += 1
+        if calls[0] == 1:
+            raise SystemExit(1)
+        return bool(real(group, timeout))
+
+    monkeypatch.setattr(ProcessGroup, "_wait_all_gone", interrupted)
     with pytest.raises(SystemExit):
         client.close()
-    assert client.returncode is not None and not client.array_dir.exists()
-    assert client.group.members() == []
+    assert calls[0] >= 1 and not client.array_dir.exists()
+    assert client.returncode is not None
 
 
 @pytest.mark.logic
@@ -1170,3 +1188,104 @@ def test_an_owner_sigkill_takes_the_workers_group_with_it(backends_importable: N
         owner.wait()
         owner.stdout.close()
         _end(pids)
+
+
+class _UnreadablePids:
+    """Every read of a process's start time fails, as a starved `ps` or an unreadable `/proc` does."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.failed = 0
+        real_popen, real_listdir, real_open = subprocess.Popen, os.listdir, open
+        reads = self
+
+        class Popen(real_popen):  # type: ignore[valid-type, misc]
+            def __init__(self, args: Any, *rest: Any, **kwargs: Any) -> None:  # noqa: ANN401
+                if isinstance(args, list | tuple) and args and Path(str(args[0])).name == "ps":
+                    reads.failed += 1
+                    raise OSError(11, "Resource temporarily unavailable")
+                super().__init__(args, *rest, **kwargs)
+
+        def listdir(path: Any = ".") -> list[str]:  # noqa: ANN401
+            if str(path) == "/proc":
+                reads.failed += 1
+                raise OSError(11, "Resource temporarily unavailable")
+            return real_listdir(path)
+
+        def opened(path: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+            name = str(path)
+            if name.startswith("/proc/") and name.endswith("/stat") and name != "/proc/self/stat":
+                reads.failed += 1
+                raise OSError(11, "Resource temporarily unavailable")
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "Popen", Popen)
+        monkeypatch.setattr(os, "listdir", listdir)
+        monkeypatch.setattr("builtins.open", opened)
+
+
+QUICK_LOOKS = ExecutionProfile.packaged().worker.model_copy(update={"exit_poll_s": 0.01})
+"""Worker settings that look for the worker's exit every hundredth of a second."""
+
+
+@pytest.mark.logic
+def test_a_failed_pid_read_does_not_end_a_live_request(array_parent: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """While every read of the worker's start time fails, a request still answers: unknown is not gone."""
+    client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent, settings=QUICK_LOOKS)
+    try:
+        reads = _UnreadablePids(monkeypatch)
+        [out] = client.run([{"id": "a", "inputs": {}}], {FAULT_KEY: {"latency_s": 0.5}})
+        monkeypatch.undo()
+        assert "outputs" in out and reads.failed > 0
+    finally:
+        monkeypatch.undo()
+        client.close()
+
+
+class _Waits(SystemClock):
+    """The system clock, recording each timed wait."""
+
+    def __init__(self) -> None:
+        self.waited: list[float] = []
+
+    def wait(self, event: threading.Event, timeout: float) -> bool:
+        self.waited.append(timeout)
+        return super().wait(event, timeout)
+
+
+@pytest.mark.logic
+def test_close_stops_the_group_within_its_graces_and_waits_one_join(
+    array_parent: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`close` keeps within `bound`: the stop window, then `kill`, then one shared `join` deadline.
+
+    The worker has `stop` after its stop line, the group what is left of it and `kill`; the other clock waits share
+    one `join` deadline.
+    """
+    graces = ShutdownGraces(stop=4.0, kill=3.0, join=2.0)
+    clock = _Waits()
+    client = open_worker(PYTHON, FAKE, init={}, array_parent=array_parent, graces=graces, clock=clock)
+    stops: list[tuple[float, ...]] = []
+    real = ProcessGroup.stop
+
+    def recorded(group: object, *args: float) -> None:
+        stops.append(args)
+        real(group, *args)
+
+    monkeypatch.setattr(ProcessGroup, "stop", recorded)
+    clock.waited.clear()
+    client.close()
+    [(term_s, kill_s)] = stops
+    assert term_s <= graces.stop and kill_s == graces.kill
+    graceful, *joins = clock.waited
+    assert graceful <= graces.stop and joins and joins[0] <= graces.join
+    assert all(b <= a for a, b in itertools.pairwise(joins))
+    assert graces.bound == graces.stop + graces.kill + graces.join
+
+
+@pytest.mark.contract
+@pytest.mark.skipif(not SUBREAPER, reason="only an entered supervisor on Linux adopts another session's children")
+def test_a_worker_group_is_refused_under_an_adopting_supervisor(array_parent: Path) -> None:
+    """An entered, adopting supervisor would take a worker's group for an orphan; starting one there is refused."""
+    with Supervisor() as sup, pytest.raises(SupervisedGroup):
+        assert sup.adopting
+        open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)

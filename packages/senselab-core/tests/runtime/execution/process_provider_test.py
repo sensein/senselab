@@ -10,10 +10,12 @@ from typing import Any
 
 import pytest
 import senselab_core.runtime.fake_backend as fake
+from lifecycle_probes_fixture import interpreter
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.providers import WORKER, Loader, Model, SenselabWorker, model_of
+from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient, WorkerLost, WorkerOOMKilled
 from senselab_core.testing.interpreter import source_tree_python
@@ -189,3 +191,44 @@ def test_oom_read_from_the_handle(
     monkeypatch.setattr(procgroup, "process_baseline", lambda: SimpleNamespace(take=lambda: kills))
     with pytest.raises(raised):
         handle.client.run(ITEM, {FAULT_KEY: {"crash_after": 0}})
+
+
+def _watching() -> bool:
+    return any(t.name == "senselab-worker-exit" and t.is_alive() for t in threading.enumerate())
+
+
+def test_close_stops_the_watcher_sends_the_stop_line_and_stops_within_the_profiles_graces(
+    handle: Any, provider: SenselabWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`close` ends the exit watcher before any stop, sends the stop line, and stops the group in the profile's graces.
+
+    The worker exits by itself (0), not by SIGTERM.
+    """
+    seen: list[tuple[bool, tuple[float, ...]]] = []
+    real = ProcessGroup.stop
+
+    def recorded(self: Any, *args: float) -> None:
+        seen.append((_watching(), args))
+        real(self, *args)
+
+    monkeypatch.setattr(ProcessGroup, "stop", recorded)
+    assert _watching()
+    provider.close(handle)
+    worker = PROFILE.worker
+    [(watching, (term_s, kill_s)), *_] = seen
+    assert not watching and term_s <= worker.stop_s and kill_s == worker.kill_s
+    assert handle.group.proc.returncode == 0
+
+
+def test_a_load_killed_for_memory_is_oom(
+    tmp_path: Path, provider: SenselabWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker lost during its load while the OOM baseline counts a kill is `WorkerOOMKilled`, as its load's cause."""
+    killed = iter([0, 1])
+    monkeypatch.setattr(
+        procgroup, "process_baseline", lambda: SimpleNamespace(take=lambda: next(killed, 0), reset=lambda: None)
+    )
+    dying = EnvHandle(str(interpreter(tmp_path, "exit 9")), platform.python_version(), "1" * 64, "2" * 64, None)
+    with pytest.raises(WorkerLoadFailed) as failed:
+        provider.load(Loader(ISOLATED, dying, None, "cpu", PROFILE).spec, Device())
+    assert isinstance(failed.value.__cause__, WorkerOOMKilled)

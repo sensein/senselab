@@ -28,7 +28,7 @@ TIMEOUT_S = 8.0
 STEP_S = 1.0
 """How far the test advances the clock each time a stop in progress is parked on it."""
 UNREACHED_S = 2.0**20
-GRACES = ShutdownGraces(stop=UNREACHED_S, kill=UNREACHED_S)
+GRACES = ShutdownGraces(stop=UNREACHED_S, kill=UNREACHED_S, join=STEP_S)
 """Graces no test reaches: a group signalled is waited for until it is gone, and a stopped worker until killed."""
 ITEMS = [{"id": "a", "inputs": {"x": numpy.arange(16, dtype="<f4")}}, {"id": "b", "inputs": {}}]
 

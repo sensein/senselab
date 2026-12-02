@@ -51,6 +51,7 @@ from senselab_worker.ownership import ARRAY_FILE, remove_owned
 from senselab_core.runtime import request_reports
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import WorkerSettings
+from senselab_core.runtime.hardware import read_start_time
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_pipes import Lines, Pump, WakeEvent
 
@@ -72,12 +73,12 @@ class ShutdownGraces:
         ValueError: on construction with a grace outside those ranges, or one that is not a real number.
     """
 
-    stop: float = 10.0
-    """From SIGTERM to SIGKILL."""
-    kill: float = 5.0
+    stop: float
+    """From the stop line (or, ungraceful, SIGTERM) to SIGKILL."""
+    kill: float
     """After SIGKILL, for the group to be gone."""
-    join: float = 2.0
-    """For the pipe readers to stop."""
+    join: float
+    """For the exit watcher and the pipe readers to stop."""
 
     def __post_init__(self) -> None:
         """Refuse graces outside their ranges."""
@@ -94,14 +95,15 @@ class ShutdownGraces:
         if self.bound > threading.TIMEOUT_MAX:
             raise ValueError(f"graces bound {self.bound} s exceeds threading.TIMEOUT_MAX ({threading.TIMEOUT_MAX})")
 
+    @classmethod
+    def of(cls, settings: WorkerSettings) -> "ShutdownGraces":
+        """Return the graces of the profile's `worker` section."""
+        return cls(stop=settings.stop_s, kill=settings.kill_s, join=settings.join_s)
+
     @property
     def bound(self) -> float:
-        """The longest `close` and every host fault take to stop the group and release the client."""
+        """The longest `close` and every host fault take, before pydra's one-second reap of the group's leader."""
         return self.stop + self.kill + self.join
-
-
-DEFAULT_GRACES = ShutdownGraces()
-"""The graces a `WorkerClient` uses unless given others."""
 
 
 class ProtocolMismatch(InfrastructureFault):
@@ -176,17 +178,22 @@ class WorkerGroup(Protocol):
         """SIGTERM the group, SIGKILL it after `term_timeout`, wait up to `kill_timeout` and reap; then nothing."""
 
 
-def _watch_exit(  # noqa: PLR0913 - the group, the worker, its output, the stop, the end and the period
-    group: WorkerGroup, pid: int, stdout: Pump, closed: threading.Event, done: threading.Event, poll_s: float
+def _watch_exit(  # noqa: PLR0913 - the worker, its start, its output, the stop, the end and the period
+    pid: int, start: str | None, stdout: Pump, closed: threading.Event, done: threading.Event, poll_s: float
 ) -> None:
-    """Finish the stdout pump once worker `pid` has left `group`, looking every `poll_s` real seconds until `closed`.
+    """Finish the stdout pump once process `pid` has gone, looking every `poll_s` real seconds until `closed`.
 
-    A descendant holding the worker's stdout keeps the group alive after the worker exits; finishing the pump ends
-    the reply the client awaits. `done` is set on return.
+    It has gone when no process has its pid or the start time there is not `start` (when known); a look that fails
+    looks again. A descendant holding the worker's stdout keeps its group alive after it exits; finishing the pump
+    ends the reply the client awaits. `done` is set on return.
     """
     try:
         while not closed.wait(poll_s):
-            if pid not in group.members():
+            try:
+                now = read_start_time(pid, poll_s)
+            except LookupError:
+                continue
+            if now is None or (start is not None and now != start):
                 stdout.finish()
                 return
     finally:
@@ -197,7 +204,7 @@ def _check_arguments(init: dict[str, Any], graces: object, max_line_bytes: objec
     """Raise the `ValueError` or `TypeError` a `WorkerClient`'s arguments earn."""
     if "array_dir" in init:
         raise ValueError("init key 'array_dir' is reserved")
-    if type(graces) is not ShutdownGraces:
+    if graces is not None and type(graces) is not ShutdownGraces:
         raise TypeError(f"graces must be a ShutdownGraces, got {type(graces).__name__}")
     if type(max_line_bytes) is not int or not 0 < max_line_bytes <= MAX_LINE_BYTES:
         raise ValueError(f"max_line_bytes must be an int in [1, {MAX_LINE_BYTES}], got {max_line_bytes!r}")
@@ -219,10 +226,10 @@ class WorkerClient:
     `WorkerTimeout`) discard the worker and carry its exit code and last stderr lines as a note.
     `hello` holds the worker's hello.
 
-    Shutdown is two steps, stopping the group and then removing the files, each recorded only once it
-    has completed and each run once; an interrupted shutdown finishes both before the interruption
-    propagates. A copy of the client in a forked child is foreign: closing or collecting it closes only
-    the child's descriptors.
+    Shutdown is two steps, stopping the group and then removing the files, each recorded only once it has
+    completed and each run once; an interrupted shutdown removes the files before the interruption propagates, and a
+    group whose own stop was interrupted is ended by its lifeline. A copy of the client in a forked child is foreign:
+    closing or collecting it closes only the child's descriptors.
     """
 
     def __init__(  # noqa: PLR0913, PLR0915 - keyword-only options; rolling the start back on failure
@@ -235,7 +242,7 @@ class WorkerClient:
         load_timeout: float | None = None,
         request_timeout: float | None = None,
         settings: WorkerSettings | None = None,
-        graces: ShutdownGraces = DEFAULT_GRACES,
+        graces: ShutdownGraces | None = None,
         max_line_bytes: int = MAX_LINE_BYTES,
         clock: Clock = SystemClock(),  # noqa: B008 - stateless
     ) -> None:
@@ -263,7 +270,8 @@ class WorkerClient:
         self._group = group
         self._max_line_bytes, self._request_timeout = max_line_bytes, request_timeout
         self._settings = settings if settings is not None else ExecutionProfile.packaged().worker
-        self._graces, self._clock = graces, clock
+        self._graces = graces if graces is not None else ShutdownGraces.of(self._settings)
+        self._clock = clock
         self._stderr: collections.deque[str] = collections.deque(maxlen=STDERR_TAIL_LINES)
         self._lines = Lines(clock)
         self._proc: subprocess.Popen[bytes] | None = None
@@ -333,6 +341,11 @@ class WorkerClient:
     def array_dir(self) -> Path:
         """The directory this client created for array files."""
         return self._array_dir
+
+    @property
+    def settings(self) -> WorkerSettings:
+        """The profile's `worker` section this client runs under."""
+        return self._settings
 
     @property
     def graces(self) -> ShutdownGraces:
@@ -536,10 +549,19 @@ class WorkerClient:
 
     def _watch(self, pid: int) -> None:
         """Start the thread that ends an awaited reply once the worker has exited (`_watch_exit`)."""
+        poll_s = self._settings.exit_poll_s
+        try:
+            start = read_start_time(pid, poll_s)
+        except LookupError:
+            start = None
+        else:
+            if start is None:
+                self._pumps[0].finish()
+                return
         self._unwatched.clear()
         threading.Thread(
             target=_watch_exit,
-            args=(self._group, pid, self._pumps[0], self._unwatch, self._unwatched, self._settings.exit_poll_s),
+            args=(pid, start, self._pumps[0], self._unwatch, self._unwatched, poll_s),
             name="senselab-worker-exit",
             daemon=True,
         ).start()
@@ -791,19 +813,26 @@ class WorkerClient:
         self._released = True
 
     def _terminate(self, *, graceful: bool) -> None:
-        """Close the channel, after the stop line when `graceful`, stop the group, then stop the pipe readers."""
+        """Close the channel; when `graceful`, send the stop line first and give the worker the `stop` window to exit.
+
+        Then stop the exit watcher, stop what is left of the group, and stop the pipe readers.
+        """
         proc = self._proc
+        stop = Deadline(self._graces.stop, self._clock.now)
         if proc is not None:
-            if graceful and not self._pumps[0].ended.is_set():
+            stdout = self._pumps[0].ended
+            if graceful and not stdout.is_set():
                 self._write_stop()
             self._retire_channel()
+            if graceful:
+                self._clock.wait(stdout, stop.remaining() or 0.0)
+        join = Deadline(0.0 if sys.is_finalizing() else self._graces.join, self._clock.now)
         self._unwatch.set()
-        self._clock.wait(self._unwatched, self._graces.join)
-        self._group.stop(self._graces.stop, self._graces.kill)
+        self._clock.wait(self._unwatched, join.remaining() or 0.0)
+        self._group.stop(stop.remaining() or 0.0, self._graces.kill)
         if proc is None:
             return
         assert proc.stdout is not None and proc.stderr is not None
-        join = Deadline(0.0 if sys.is_finalizing() else self._graces.join, self._clock.now)
         for pump in self._pumps:
             pump.finish()
         ended = [pump.ended for pump in self._pumps]

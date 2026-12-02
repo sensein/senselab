@@ -15,9 +15,9 @@ from senselab_core.runtime.execution.supervisor import (
     Keeper,
     Supervisor,
     packaged_settings,
-    read_start_time,
     subreaper_supported,
 )
+from senselab_core.runtime.hardware import read_start_time
 
 SETTLE_S = 10.0
 SLEEPER = "import threading; threading.Event().wait()"

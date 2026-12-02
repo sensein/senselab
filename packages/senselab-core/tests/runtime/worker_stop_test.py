@@ -36,7 +36,7 @@ STOP_S = 2.0
 """The stop grace: real seconds the group has after SIGTERM, which only a stopped worker waits out."""
 
 
-GRACES = ShutdownGraces(stop=STOP_S)
+GRACES = ShutdownGraces(stop=STOP_S, kill=STOP_S, join=STOP_S)
 
 
 def _waiting(clock: ManualClock, call: Called) -> None:

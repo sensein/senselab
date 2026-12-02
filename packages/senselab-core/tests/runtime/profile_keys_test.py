@@ -45,7 +45,7 @@ KEYS = {
     "timeouts": ["fetch_s"],
     "store": ["commit_attempts", "probe_bound_s", "probe_poll_s", "clock_tolerance_s"],
     "vllm": ["startup_s", "poll_s", "request_s", "stop_s", "health_s"],
-    "worker": ["hello_s", "exit_poll_s"],
+    "worker": ["hello_s", "exit_poll_s", "stop_s", "kill_s", "join_s", "settle_s"],
 }
 PAIRS = [(section, key) for section, keys in KEYS.items() for key in keys]
 

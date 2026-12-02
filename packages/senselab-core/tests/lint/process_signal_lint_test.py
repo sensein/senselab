@@ -4,8 +4,9 @@ A worker's process group is pydra's (`pydra.engine.procgroup`), so senselab send
 Read by AST from every module of `senselab_core`, however spelled: a reference to a signalling function (`kill`,
 `killpg`, `send_signal`, `terminate`, `pthread_kill`) or a process wait (`waitpid`, `waitid`, `wait3`, `wait4`,
 `os.wait`, a kqueue process filter), whether called, aliased, passed to `functools.partial` or named in a string to
-`getattr`; and `wait`, `poll` or `communicate` on a process-named receiver. The vllm server and the supervisor it is
-launched through keep theirs until vllm's process half moves to pydra.
+`getattr`; `wait`, `poll` or `communicate` on a process-named receiver; and, outside its own module, any reference
+to an allowed helper function. The vllm server and the supervisor it is launched through keep theirs until vllm's
+process half moves to pydra.
 """
 
 import ast
@@ -25,7 +26,6 @@ MODULES = {"os", "signal", "select"}
 ALLOWED = {
     "runtime/vllm_server.py": {"_killpg", "VllmServer.stop", "VllmServer._live", "VllmServer._await_health"},
     "runtime/execution/supervisor.py": {
-        "read_start_time",
         "_exited",
         "_reap",
         "_kill",
@@ -34,6 +34,8 @@ ALLOWED = {
     },
 }
 """The functions, by module, that signal or wait on a process: vllm's process half."""
+HELPERS = {name: module for module, names in ALLOWED.items() for name in names if "." not in name}
+"""The allowed module-level functions, each a signal or a wait wherever another module references it."""
 
 
 def _name(node: ast.AST) -> str | None:
@@ -51,11 +53,13 @@ def _process_receiver(node: ast.expr) -> bool:
     return last is not None and last.lstrip("_").split("_")[-1].lower() in PROCESSES
 
 
-def _breaks(node: ast.AST) -> bool:
-    """Whether `node`, alone, references a signal or a process wait."""
+def _breaks(node: ast.AST, helpers: frozenset[str]) -> bool:  # noqa: C901, PLR0911 - one case per node kind
+    """Whether `node`, alone, references a signal, a process wait or one of `helpers`."""
     named = SIGNALS | WAITS
+    if _name(node) in helpers and not (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)):
+        return True
     if isinstance(node, ast.alias):
-        found = node.name in named
+        found = node.name in named | helpers
     elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
         found = node.func.attr in SIGNALS
     elif isinstance(node, ast.Attribute):
@@ -72,7 +76,7 @@ def _breaks(node: ast.AST) -> bool:
     return found
 
 
-def offenders(source: str) -> set[str]:
+def offenders(source: str, helpers: frozenset[str] = frozenset(HELPERS)) -> set[str]:
     """The innermost functions (`Class.method` for a method) of `source` that signal or wait on a process."""
     found: set[str] = set()
 
@@ -84,7 +88,7 @@ def offenders(source: str) -> set[str]:
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
                 visit(child, f"{prefix}{child.name}", f"{prefix}{child.name}.")
                 continue
-            if _breaks(child):
+            if _breaks(child, helpers):
                 found.add(scope)
             visit(child, scope, prefix)
 
@@ -96,7 +100,9 @@ def test_no_process_signal_outside_pydra() -> None:
     """Only the allowed functions of vllm's process half signal or wait on a process, and each of them does."""
     found = {}
     for path in sorted(PACKAGE.rglob("*.py")):
-        names = offenders(path.read_text(encoding="utf-8"))
+        module = path.relative_to(PACKAGE).as_posix()
+        others = frozenset(name for name, owner in HELPERS.items() if owner != module)
+        names = offenders(path.read_text(encoding="utf-8"), others)
         if names:
             found[path.relative_to(PACKAGE).as_posix()] = names
     assert found == ALLOWED
@@ -125,6 +131,9 @@ BYPASSES = [
     "w = self._proc.wait\n    w()",
     "functools.partial(self._group.proc.wait, 1)()",
     "select.kevent(pid, filter=select.KQ_FILTER_PROC, fflags=select.KQ_NOTE_EXIT)",
+    "from senselab_core.runtime.execution.supervisor import _kill\n    _kill(pid, 9)",
+    "from senselab_core.runtime.vllm_server import _killpg as k\n    k(pgid, 9)",
+    "supervisor._reap(pid)",
 ]
 """Spellings of a process signal or wait."""
 

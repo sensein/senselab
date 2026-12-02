@@ -383,8 +383,16 @@ class WorkerSettings(Frozen):
 
     Attributes:
         hello_s: Seconds a started worker has to send its hello line.
-        exit_poll_s: Seconds between two looks at whether the worker has left its process group.
+        exit_poll_s: Seconds between two looks at whether the worker process has exited, and a look's bound.
+        stop_s: Seconds a stopped worker has, from its stop line (or SIGTERM) to SIGKILL.
+        kill_s: Seconds its process group has to be gone after SIGKILL.
+        join_s: Seconds the exit watcher and the pipe readers have to stop.
+        settle_s: Seconds a provider close waits for a stopped worker's device memory to be free.
     """
 
     hello_s: PositiveSeconds
     exit_poll_s: PositiveSeconds
+    stop_s: PositiveSeconds
+    kill_s: PositiveSeconds
+    join_s: PositiveSeconds
+    settle_s: PositiveSeconds

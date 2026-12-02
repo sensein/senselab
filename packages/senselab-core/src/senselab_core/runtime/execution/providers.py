@@ -10,6 +10,7 @@ the one a spec carries (`Loader.of`), so a job's payload carries its own loader 
 
 import functools
 import importlib
+import logging
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -17,7 +18,13 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import senselab_worker
-from pydra.engine.procgroup import ProcessGroup, ProcessHandle, ProcessProvider, process_baseline
+from pydra.engine import procgroup
+from pydra.engine.procgroup import (
+    ProcessGroup,
+    ProcessHandle,
+    ProcessProvider,
+    wait_device_memory_free,
+)
 from pydra.engine.resident import Footprint
 from senselab_worker import WIRE_VERSION
 from senselab_worker.digest import file_digest, identity_digest
@@ -28,6 +35,7 @@ from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import Attestation, ResolvedModel
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.services import service_registry
+from senselab_core.runtime.execution.supervisor import adopting
 from senselab_core.runtime.execution.workers import (
     Server,
     ServerStart,
@@ -46,7 +54,9 @@ from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import AttestationMismatch
-from senselab_core.runtime.worker_client import LAUNCHER, WorkerClient, WorkerLost, WorkerOOMKilled
+from senselab_core.runtime.worker_client import LAUNCHER, ShutdownGraces, WorkerClient, WorkerLost, WorkerOOMKilled
+
+logger = logging.getLogger(__name__)
 
 WORKER = "senselab-worker@3"
 """The process-owning provider: an isolated backend's worker process, or a server backend's server."""
@@ -182,8 +192,18 @@ def model_of(obj: object) -> Model:
     return loaded_model
 
 
+class SupervisedGroup(RuntimeError):
+    """A worker's group was to start under an entered, adopting `Supervisor`, which would take it for an orphan."""
+
+
 def worker_group(python: str | Path, module: str, variables: Mapping[str, str] | None = None) -> ProcessGroup:
-    """Start `module`'s worker under `python` (`launch`) as a pydra process group, its stdio piped."""
+    """Start `module`'s worker under `python` (`launch`) as a pydra process group, its stdio piped.
+
+    Raises:
+        SupervisedGroup: an entered supervisor adopts orphans here.
+    """
+    if adopting():
+        raise SupervisedGroup("a worker's process group cannot start under an entered, adopting Supervisor; leave it")
     started = launch(python, variables)
     pipe = subprocess.PIPE
     return ProcessGroup.start(
@@ -201,7 +221,10 @@ def _client(group: ProcessGroup, init: dict[str, Any], **options: Any) -> Worker
     try:
         return WorkerClient(group, init=init, **options)
     except BaseException:
-        group.stop()
+        graces = options.get("graces") or ShutdownGraces.of(
+            options.get("settings") or ExecutionProfile.packaged().worker
+        )
+        group.stop(graces.stop, graces.kill)
         raise
 
 
@@ -265,14 +288,15 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
     name: ClassVar[str] = WORKER
 
     def __init__(self, start: ServerStart = start_vllm) -> None:
-        """Start servers with `start`; stop groups within pydra's default graces."""
+        """Start servers with `start`."""
         super().__init__()
         self.start = start
 
     def load(self, spec: Mapping[str, Any], device: object) -> ProcessHandle | Model:  # noqa: ARG002 - the spec names the device
         """Start the worker process (or the server and its in-process worker) `spec` names and load its model.
 
-        The OOM baseline is taken once the worker has loaded, so a kill during the load is not charged to a call.
+        A worker lost during its load while the process's OOM baseline counts a kill fails as `WorkerOOMKilled`; the
+        baseline is taken again once the worker has loaded, so that kill is not charged to a call.
 
         Raises:
             WorkerLoadFailed: the worker or server failed to start or load, as its cause.
@@ -284,17 +308,38 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
             server, stops = server_of(found, self.start)
             return Model(server_worker(found.backend, init, server), stops)
         profile = found.profile
-        group = loaded(lambda: worker_group(found.env.python, found.backend.worker, network_variables(profile.network)))
-        client = loaded(lambda: _client(group, init, load_timeout=profile.timeouts.load_s, settings=profile.worker))
-        process_baseline().reset()
+        procgroup.process_baseline().take()
+
+        def start() -> WorkerClient:
+            group = worker_group(found.env.python, found.backend.worker, network_variables(profile.network))
+            try:
+                return _client(group, init, load_timeout=profile.timeouts.load_s, settings=profile.worker)
+            except WorkerLost as exc:
+                if not procgroup.process_baseline().take():
+                    raise
+                raise WorkerOOMKilled(
+                    f"the worker was killed for memory while it loaded: {exc}", returncode=exc.returncode
+                ) from exc
+
+        client = loaded(start)
+        group = client.group
+        assert isinstance(group, ProcessGroup)
+        procgroup.process_baseline().reset()
         handle = ProcessHandle(group, None)
         handle.client = Model(client, oom=handle.take_oom)
         return handle
 
     def close(self, obj: object) -> None:
-        """Stop what `load` started and wait: a group as pydra stops it, then its client's files; a server's `Model`."""
+        """Stop what `load` started and wait: a worker's client, then its device memory; a server's `Model`.
+
+        The client sends the stop line, then stops its group within the profile's graces; the device memory of the
+        group's processes is waited for `settle_s`.
+        """
         if isinstance(obj, ProcessHandle):
-            run_all(lambda: super(SenselabWorker, self).close(obj), model_of(obj).close)
+            model = model_of(obj)
+            obj.group.members()  # the group's descendants, known before it stops
+            pids = obj.group.known_pids()
+            run_all(model.close, lambda: _settle(pids, model))
         elif isinstance(obj, Model):
             obj.close()
 
@@ -305,6 +350,14 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
     def version(self) -> str:
         """The loader's code (`provider_version`)."""
         return provider_version(self.name)
+
+
+def _settle(pids: list[int], model: Model) -> None:
+    """Wait until no pid of `pids` holds device memory, for the worker's `settle_s`; log one still held."""
+    worker = model.worker
+    assert isinstance(worker, WorkerClient)
+    if not wait_device_memory_free(pids, worker.settings.settle_s):
+        logger.error("device memory of worker processes %s still held after %s s", pids, worker.settings.settle_s)
 
 
 def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable[[], None], ...]]:

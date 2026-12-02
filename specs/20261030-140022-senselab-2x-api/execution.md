@@ -983,3 +983,12 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   `tests/lint/process_signal_lint_test.py` allows no process signal or process wait in `senselab_core` outside vLLM's
   process half.
 - **Tests.** The worker client's tests start a pydra group, so they run in `core-pydra`, and `core-only` skips them.
+- **Fix round 1.** The exit watcher looks only at the worker's pid and its start time (`hardware.read_start_time`);
+  a failed or slow read is looked at again, never taken for an exit, and it never touches the group, so it does not
+  race pydra's stop (R-334 closed for senselab). A provider close closes the client first: the stop line, the watcher
+  stopped, then the group stopped within the profile's `worker.{stop_s, kill_s}`, the one set of stop windows; then
+  the group's device memory is waited for `worker.settle_s`. A close takes at most `stop + kill + join` plus pydra's
+  one-second leader reap (`ShutdownGraces.bound`). A worker lost during its load while the process's OOM baseline
+  counts a kill is `WorkerOOMKilled` again. A worker group is refused under an entered, adopting `Supervisor`
+  (`SupervisedGroup`), which would take it for an orphan. An interruption inside pydra's own stop leaves the leader
+  unreaped (R-336, upstream); a lost claim is acted on up to one renewal interval late (R-337, upstream).
