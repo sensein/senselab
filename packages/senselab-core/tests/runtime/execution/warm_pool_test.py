@@ -6,12 +6,14 @@ import shutil
 import tempfile
 import threading
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pool_stack_fixture import packaged, planned, registry, relabel_store, scoring
+from pydra.engine.lease import newest_mark
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.execution import warm
@@ -19,7 +21,7 @@ from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
 from senselab_core.runtime.execution.run import Run, start
-from senselab_core.runtime.execution.warm import PoolSession, claim_leases, newest_beat
+from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest, PlacementValues, load_overrides
@@ -187,6 +189,18 @@ class _Unlisted(_Refusing):
 
     def live(self) -> list[object]:
         raise RuntimeError("could not run squeue: timed out after 60 s")
+
+
+HANG_S = 30.0
+"""The cap on a wait for a condition the pool reaches in well under a second: reached only by a hang."""
+
+
+def _until(condition: Callable[[], bool]) -> None:
+    """Return once `condition()` holds, polled every `PROFILE.pool.poll_s`; fail after `HANG_S`."""
+    deadline = time.monotonic() + HANG_S
+    while not condition():
+        assert time.monotonic() < deadline, f"not reached within {HANG_S} s"
+        time.sleep(PROFILE.pool.poll_s)
 
 
 @pytest.fixture
@@ -657,22 +671,46 @@ def test_a_slurm_session_refuses_a_pool_root_on_node_local_storage(tmp_path: Pat
 def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
     tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """While a job runs, `claim_leases` finds its ticket's claim in pydra's pool layout and `newest_beat` moves."""
-    monkeypatch.setenv("SENSELAB_TEST_SLEEP_S", "4")
+    """While a held job runs, `claim_leases` finds its ticket's claim in pydra's pool layout and its mark moves."""
+    hold = tmp_path / "hold"
+    hold.touch()
+    monkeypatch.setenv("SENSELAB_TEST_HOLD", str(hold))
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path) as (session, _):
         placed, values = planned(TASK, PROFILE, ["a"])
         run = start(placed, session, values=values)
         pool = session.root / "pool"
-        deadline = time.monotonic() + 30
-        while not claim_leases(pool, ["cpu"]) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        [lease] = claim_leases(pool, ["cpu"])
-        first = newest_beat(lease)
-        time.sleep(2)
-        later = newest_beat(lease)
-        assert claim_leases(pool, ["cpu:other"]) == []
+        try:
+            _until(lambda: bool(claim_leases(pool, ["cpu"])))
+            [lease] = claim_leases(pool, ["cpu"])
+            first = newest_mark(lease)
+            assert first is not None
+            _until(lambda: (mark := newest_mark(lease)) is not None and mark > first)
+            assert claim_leases(pool, ["cpu:other"]) == []
+        finally:
+            hold.unlink()
         assert run.wait(timeout=60).done
-    assert first is not None and later is not None and later > first
+
+
+def test_a_beat_removed_while_its_lease_is_read_leaves_the_lease_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The heartbeat removes `beat-<n>` between a reader's listing and its stat: the lease still reads as beaten."""
+    lease = tmp_path / "t.lease"
+    beat = lease / "token" / "beat-1"
+    beat.mkdir(parents=True)
+
+    def racing(listing: Callable[[str | Path], Iterable[object]]) -> Callable[[str | Path], list[object]]:
+        def listed(path: str | Path) -> list[object]:
+            seen = list(listing(path))
+            if Path(path) == beat.parent and beat.exists():
+                beat.rmdir()
+            return seen
+
+        return listed
+
+    monkeypatch.setattr(os, "listdir", racing(os.listdir))
+    monkeypatch.setattr(os, "scandir", racing(os.scandir))
+    assert newest_mark(lease) is not None and not beat.exists()
 
 
 def test_a_class_broken_in_one_run_is_attempted_afresh_by_the_next_run_on_the_session(
