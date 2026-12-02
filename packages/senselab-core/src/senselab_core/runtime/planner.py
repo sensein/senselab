@@ -64,7 +64,7 @@ from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import check_licenses, node_licenses, place_nodes
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
+from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver, cache_root
 from senselab_core.runtime.site_placement import (
     PlacementHook,
     PlacementRequest,
@@ -738,9 +738,13 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
+        StorageUnsupported, LeaseBoundError: where pydra is installed, the store's or the run directory's root is
+            refused (`check_storage_roots`).
     """
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
+    if importlib.util.find_spec("pydra") is not None:
+        check_storage_roots(profile)
     catalogue = packaged().catalogue
     found = resolve_bound(
         target,
@@ -767,6 +771,19 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         overrides=overrides,
         hook=placement_hook,
     )
+
+
+def check_storage_roots(profile: ExecutionProfile) -> None:
+    """Refuse the result store's default root and the run directory root as a run's storage check would.
+
+    Raises:
+        StorageUnsupported, LeaseBoundError: as `warm.check_storage`.
+    """
+    from senselab_core.runtime.execution.events import runs_root  # noqa: PLC0415 - execution imports the planner
+    from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415 - as above
+    from senselab_core.runtime.execution.warm import check_storage  # noqa: PLC0415 - needs pydra
+
+    check_storage(profile, cache_root() / RESULTS_DIR, runs_root())
 
 
 def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the explicit values

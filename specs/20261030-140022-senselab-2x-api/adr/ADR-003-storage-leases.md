@@ -257,7 +257,7 @@ R-111. It replaces nothing in that amendment; it fixes what that amendment left 
   is not published; the manifest and the label map
   are not written. The vLLM start lease only orders starts: lost before the launch (checked by `prove()`), the
   start is refused; lost after it, the healthy server is kept and the loss is logged.
-- **The beat bound is checked at load.** `lease.attribute_delay_s` is data (the NFS default acdirmax, 60 s, in
+- **The beat bound is checked at load.** *(Superseded 2026-12-02: the probe and the bound are pydra's.)* `lease.attribute_delay_s` is data (the NFS default acdirmax, 60 s, in
   the `slurm` template; 0 on local disk) and a floor: `probe_capabilities` measures, from one client, how long a directory's mtime takes to show a new entry, and `check_storage` checks the bound at plan time against the larger of the two. One client cannot see another's stale attribute cache, so the probe only ever raises the floor. `ExecutionProfile.load` refuses a profile where
   `(1 + lease.missed_beats) × renew_fraction × stale_after_s + attribute_delay_s >= stale_after_s` with
   `LeaseBoundError`; the packaged profiles allow one missed beat (`lease.missed_beats` 1). Both packaged profiles load (slurm, once filled: 198 + 60 = 258 < 300).
@@ -411,7 +411,7 @@ as amended. At the Phase 3 head the profile's `lease` section had three keys, `s
 `attribute_delay_s`; Task 24-6 added the three above and `wait_s`, `poll_s` and `remove_attempts`, all required and
 set in both packaged profiles, each with its derivation in config-derivations.md.
 
-- **`lease.missed_beats`.** The beat bound is the ADR's: `(1 + missed_beats) × renew_fraction × stale_after_s +
+- **`lease.missed_beats`.** *(Superseded 2026-12-02 for where the bound is checked.)* The beat bound is the ADR's: `(1 + missed_beats) × renew_fraction × stale_after_s +
   attribute_delay_s < stale_after_s`, refused with `LeaseBoundError` at load (`JobLease.check_bound`); `check_storage`
   applies it at plan time with the larger of the profile's `attribute_delay_s`, a floor, and the delay measured on each
   root. The value is at least 1 (the beats a live holder may miss) and is 1 in both packaged profiles.
@@ -473,6 +473,16 @@ set in both packaged profiles, each with its derivation in config-derivations.md
 - **The measured delay reaches the leases.** `lease.attribute_delay_s` is a floor: `PoolSession` lays out the store,
   probes its root and the store's root, and builds the store's leases and the pool's with the larger of the floor and the
   greatest measured delay. The pool is opened with `probe=False`, so the session's probe is the pool root's only one and
-  a root senselab accepts is one the pool holds. This replaces "The beat bound is checked at load" and the
-  `lease.missed_beats` bullet of the 2026-11-10 amendment: the plan no longer probes storage; only a run, which needs the
-  pydra extra, reaches the check.
+  a root senselab accepts is one the pool holds. A session has no settings override.
+- **A reopened pool keeps its lease.** pydra refuses a lease that differs from the one its header records, and a
+  measurement differs from process to process. A session over an existing pool opens under the recorded delay when this
+  process's measurement is within it, and refuses with `StorageUnsupported`, naming both delays, when it exceeds it
+  (`warm.recorded_delay`).
+- **The plan checks the roots it knows.** Where pydra is installed, `plan` runs the same check on the result store's
+  default root and the run directory root (R-284), so bad storage or a lease section pydra refuses is found before a
+  job waits in the queue; the per-process cache means the run does not probe them again. Without pydra no run can
+  start, and the plan does not probe.
+- **Not covered.** senselab's own leases (`runtime/locks.Lease`: env builds, revision, measures, manifests) no longer
+  have a load-time beat bound. They move onto pydra's `DirectoryLease` in a separate task after an upstream change
+  (owner, 2026-12-02). The probe measures from one host (R-336), and the store root is not checked for node-locality
+  (R-337).

@@ -24,7 +24,7 @@ from senselab_core.runtime.execution import supervisor as supervisor_module
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.locks import Lease, LeaseTimeout
-from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.profiles import ExecutionProfile, UnknownProfileKey
 from senselab_core.runtime.store import STORE_DIR, ResultStore
 from senselab_core.runtime.vllm_server import VllmServer, VllmStartError
 from senselab_core.testing.leases import packaged_lease
@@ -76,6 +76,25 @@ def test_the_package_ships_no_equivalence_table_and_no_site_profile() -> None:
     assert sorted(p.name for p in PACKAGED.iterdir() if p.suffix == ".yaml") == ["laptop@1.yaml", "slurm@1.yaml"]
     forbidden = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
     assert "benchmarks" not in str(forbidden.get("tool", {}).get("hatch", {}).get("build", {}))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("section", "key"),
+    [("store", "probe_bound_s"), ("store", "probe_poll_s"), ("store", "clock_tolerance_s")],
+)
+def test_a_removed_key_is_refused_naming_it_and_the_known_keys(section: str, key: str) -> None:
+    """A profile that still sets a removed key is `UnknownProfileKey`, naming the key and what the section holds."""
+    with pytest.raises(UnknownProfileKey, match=rf"{section}\.{key}.*known keys: \['commit_attempts'\]"):
+        ExecutionProfile.load("laptop", {section: {key: 1}})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("section", ["store", "sizing", "vllm", "worker"])
+def test_an_unknown_key_of_every_section_is_refused_by_name(section: str) -> None:
+    """Each mapping section's keys are checked as the loader's own, not left to the model's validation."""
+    with pytest.raises(UnknownProfileKey, match=rf"{section}\.retired_key"):
+        ExecutionProfile.load("laptop", {section: {"retired_key": 1}})
 
 
 @pytest.mark.logic

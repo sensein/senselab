@@ -7,9 +7,17 @@ from typing import Any
 
 import pytest
 import senselab_core
+from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.execution.events import runs_root
+from senselab_core.runtime.execution.run import RESULTS_DIR
 from senselab_core.runtime.execution.warm import PoolSession, check_storage, lease_settings
 from senselab_core.runtime.execution_settings import LeaseBoundError
+from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.revision import cache_root
 from senselab_core.runtime.storage import StorageUnsupported
 
 pytestmark = pytest.mark.logic
@@ -79,11 +87,54 @@ def test_measured_delay_reaches_lease_settings(tmp_path: Path, probed: Probed) -
     """The lease settings a run's pool and store take carry the attribute delay its storage measured."""
     delay = _between(PROFILE)
     store = tmp_path / "store"
-    probed(lambda root: _probed(delay if root == store else 0.0))
+    calls = probed(lambda root: _probed(delay if root == store else 0.0))
     assert check_storage(PROFILE, store) == delay
     with PoolSession(PROFILE, tmp_path / "session", store) as session:
         assert session.store.lease_settings.attribute_delay == delay
         assert session.pool.settings.lease.attribute_delay == delay
+    assert calls == [store, tmp_path / "session"]
+
+
+def test_a_reopened_pool_keeps_its_recorded_delay_when_the_measurement_is_within_it(
+    tmp_path: Path, probed: Probed
+) -> None:
+    """A reopen measuring another delay within the pool's recorded one opens under the recorded lease."""
+    floored = _with_lease(attribute_delay_s=1.0)
+    first, again = tmp_path / "first", tmp_path / "again"
+    probed(lambda root: _probed({first: 1.3, again: 1.1}.get(root, 0.2)))
+    with PoolSession(floored, tmp_path / "session", first) as session:
+        assert session.pool.settings.lease.attribute_delay == 1.3
+    with PoolSession(floored, tmp_path / "session", again) as session:
+        assert session.pool.settings.lease.attribute_delay == 1.3
+        assert session.store.lease_settings.attribute_delay == 1.3
+
+
+def test_a_reopened_pool_is_refused_when_the_measurement_exceeds_its_recorded_delay(
+    tmp_path: Path, probed: Probed
+) -> None:
+    """A delay measured above the one the pool was opened under refuses the reopen, naming both."""
+    floored = _with_lease(attribute_delay_s=1.0)
+    first, again = tmp_path / "first", tmp_path / "again"
+    probed(lambda root: _probed(1.5 if root == again else 0.2))
+    with PoolSession(floored, tmp_path / "session", first):
+        pass
+    with pytest.raises(StorageUnsupported, match=r"1\.5.*1\b"):
+        PoolSession(floored, tmp_path / "session", again)
+
+
+def test_the_plan_refuses_storage_pydras_refusal_refuses(tmp_path: Path, probed: Probed) -> None:
+    """`plan` probes the result store's root and the run directory root before it resolves anything."""
+    calls = probed(lambda _: _probed(0.0, fsync_dir=False))
+    graph = Graph(
+        inputs={"text": "list[json]"},
+        nodes=(TaskNode(id="a", task="no.such_task", task_version="1"),),  # refused before the graph is read
+        edges=(Edge(source="input.text", target="a.text", kind="map"),),
+        outputs={"value": "a.value"},
+    )
+    rows = RecordSet([Record(id="r0", inputs={"text": ValueInput(value="x")})])
+    with pytest.raises(StorageUnsupported, match="fsync_dir"):
+        plan(graph, rows, config=RunConfig(), execution=PROFILE)
+    assert calls == [cache_root() / RESULTS_DIR, runs_root()]
 
 
 def test_one_probe_per_root_per_process(tmp_path: Path, probed: Probed) -> None:

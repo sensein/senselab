@@ -35,6 +35,7 @@ from pydra.workers.pool.faults import FaultRecord as PoolFault
 from pydra.workers.pool.fit import MeasuredFit
 from pydra.workers.pool.pool import WarmPool
 from pydra.workers.pool.settings import PoolSettings
+from pydra.workers.pool.storage import HEADER as POOL_HEADER
 from pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substrate
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
@@ -311,6 +312,28 @@ def check_storage(profile: ExecutionProfile, *roots: Path) -> float:
     return delay
 
 
+def recorded_delay(pool: Path, measured: float) -> float:
+    """Return the attribute delay to open the pool at `pool` under: the one its header records, else `measured`.
+
+    A header pydra cannot read is left to pydra's open, which refuses it.
+
+    Raises:
+        StorageUnsupported: `measured` exceeds the recorded delay; names both.
+    """
+    try:
+        recorded = float(json.loads((pool / POOL_HEADER).read_bytes())["lease"]["attribute_delay"])
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        return measured
+    if measured > recorded:
+        raise StorageUnsupported(
+            errno.ENOTSUP,
+            f"the storage's attribute delay measured {measured:g} s exceeds the {recorded:g} s the pool was opened "
+            "under; open a new pool root",
+            str(pool),
+        )
+    return recorded
+
+
 def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
     """Return the profile's pool settings: its lease at `measured`, polls, wall target and unmeasured workers."""
     return PoolSettings(
@@ -392,7 +415,6 @@ class PoolSession:
         store: Path,
         *,
         substrate: Substrate | None = None,
-        pool_settings: PoolSettings | None = None,
         placements: Mapping[str, ClassPlacement] | None = None,
         here: bool | None = None,
     ) -> None:
@@ -402,12 +424,13 @@ class PoolSession:
         `here` says the workers run on this host; when None, whether the substrate is a `LocalSubstrate`.
 
         `root` and `store` are probed (`check_storage`) once the store is laid out; the store's leases and the pool's
-        take the delay measured.
+        take the delay measured, or the one an existing pool at `root` records when the measurement is within it
+        (`recorded_delay`).
 
         Raises:
             NodeLocalStorage: the substrate refuses `root` (pydra's `SlurmSubstrate.check_root`): it is on storage
                 only this node sees. Nothing is written.
-            StorageUnsupported, LeaseBoundError: as `check_storage`.
+            StorageUnsupported, LeaseBoundError: as `check_storage` and `recorded_delay`.
         """
         chosen = substrate if substrate is not None else substrate_of(profile)
         chosen.check_root(Path(root))
@@ -419,7 +442,7 @@ class PoolSession:
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.root / "private").chmod(0o700)
         open_store(Path(store), work)  # laid out before its root is probed
-        delay = check_storage(profile, self.root, Path(store))
+        delay = recorded_delay(self.root / "pool", check_storage(profile, self.root, Path(store)))
         self.store = open_store(Path(store), work, lease_settings(profile, delay))
         calibration = DirectoryCalibration(calibration_root(profile) or self.root / "pool" / "calibration")
         self.calibration = calibration
@@ -433,7 +456,7 @@ class PoolSession:
             calibration=calibration,
             faults=budgets(profile),
             classify=classify,
-            settings=pool_settings if pool_settings is not None else settings(profile, delay),
+            settings=settings(profile, delay),
             probe=False,
         )
         self.submitter = Submitter(worker=self.pool, providers=list(self.providers), telemetry=False)

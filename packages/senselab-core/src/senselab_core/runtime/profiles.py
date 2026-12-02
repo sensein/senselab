@@ -399,6 +399,10 @@ _SECTIONS: Mapping[str, type[Frozen]] = {
     "timeouts": Timeouts,
     "services": ServiceSettings,
     "supervisor": SupervisorSettings,
+    "sizing": SizingSettings,
+    "store": StoreSettings,
+    "vllm": VllmSettings,
+    "worker": WorkerSettings,
 }
 
 
