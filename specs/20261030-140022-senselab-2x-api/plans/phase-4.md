@@ -33,6 +33,11 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   own digest never enters a senselab key (Tasks 4b-1..4b-3, 4c, ADR-002). A node's key is known once every upstream
   result it reads is stored or has run, so `plan()` and `explain` report the others `awaiting` (pydra's `deferred` is
   an unknown element count).
+- **pydra alignment before Task 5** (owner decisions 18-25). After Task 4c merges with its interim refusals, Tasks
+  4d-0..4d-10 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
+  F-21) in one repin. Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
+  (4d-3 → 4d-4, which 4d-7 and 4d-10 also need), storage (4d-5). 4d-2 fixes the record's final shape, so every key
+  changes once. Task 5 depends on 4d-10.
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
   builds a `Graph`), `DatasetProfile`, `Accelerometry`, `Video`. It still does no I/O (ADR-009).
 - **The runtime gains** the compiler for the new constructs (`runtime/execution/runner.py`), the merged loader
@@ -583,7 +588,7 @@ content.
 
 **Model:** opus implements; fresh opus reviews. **Tier:** logic, contract, ORCD. **Implements:** owner decisions 14,
 15 and 17 (the shipped `close` policy from `comparison.yaml`'s tolerances, user policies through config and API).
-**Depends on:** Task 4b-2. Lands before Task 15.
+**Depends on:** Task 4b-2. Lands before Task 15. The shipped `close` keeps `environment: {"*": "context"}`; Step 0's cross-hardware table is read under `context`.
 
 **Files:** `runtime/data/identity_policies.yaml` (`close`), `config-derivations.md`, `benchmarks/identity/noise.py`;
 tests `runtime/execution/close_policy_test.py`.
@@ -597,9 +602,8 @@ tests `runtime/execution/close_policy_test.py`.
   (logarithmic) bucket region included: `numpy.log` and `math.log1p` are not correctly rounded, and the pool job and
   the coordinator may compute identities on different hosts.
 - **Graph inputs under the policy (before Step 3's default flip).** One function,
-  `keys.graph_input_identity(manifest_identity, value, policy)`, returns `manifest_identity` unchanged when the
-  effective hasher is exact (every file, text, and every value under `bytes`) and `content_identity(value, policy)`
-  otherwise, with its hasher digest for the slice. It is called where a graph input enters a key: `_NodeKey`, the
+  `keys.graph_input_identity(manifest_identity, value, policy)`, returns the `InputRef` (`identity`, `hasher`) of the graph input: `manifest_identity` unchanged when the effective hasher is exact (every file, text, and every value under `bytes`) and `content_identity(value, policy)`
+  otherwise. It is called where a graph input enters a key: `_NodeKey`, the
   graph-input branch of `node_fragment`, and `fragment_keys`/`plan_nodes`. `bind_input`, `InputManifest`, the plan
   hash and `datasets.py` do not change; `PlanFragment` maps key identity to manifest identity for graph inputs, so
   `fragment_jobs` still finds the value. Tests: `test_in_memory_graph_input_within_tolerance_hits_under_close`,
@@ -662,15 +666,480 @@ source item); the gate values routes and loops read (L7). **Depends on:** Task 4
 - [ ] **Step 3:** review, compact, commit `feat(core): element splits, result scalars and one-element reads`; push; CI
   green. Spec: ADR-010 amendment; R-208 closed; R-305 updated.
 
+## The pydra alignment block (Tasks 4d-0 .. 4d-10; owner decisions 18-25)
+
+One pydra job per senselab job, keyed by pydra. Each compiled node is the task the pool runs; its inputs are typed
+references (`PortRef`, `ElementRef`, `InputRef`) and one `call: CallIdentity`, each with a registered digest
+(`register_digest(..., versioned=False)`); pydra's `record_checksum` over them is the job's checksum in the graph
+runner, the pool and the store. An exact input's digest is the same under every identity policy and a quantised one
+embeds its hasher, so the all-exact sharing rule holds without a slice field. Placement, run settings and the
+lookup context travel in an unkeyed input; the provider's name is unkeyed. The identity policy says, per backend,
+whether the worker's env lock is a keyed input (`environment: keyed`) or stays in the entry's slot (`context`, the
+default). The job is carried as JSON, the worker
+reads its inputs, and the coordinator reads no port value. The store identity is bumped once, in 4d-2
+(`senselab-identity@5`), with golden records. Audit: `briefs/pydra-duplication-audit.md` (items 1-23).
+
+### Task 4d-0: Reproduce the unverified audit items and the record probes
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** audit
+items 3-6 as failing tests; the record and pool probes. **Depends on:** Task 4c merged.
+
+**What blocks it today:** items 3 (F-1), 4 (F-14), 5 (F-7) and 6 (F-2) are derived from reading. A fix without a
+reproduction has no red test.
+
+**Files:** tests only: `st/runtime/execution/driver_serve_test.py`, `st/runtime/storage_bound_test.py`,
+`st/runtime/execution/terminal_states_test.py`, `st/runtime/execution/twin_key_test.py`,
+`st/runtime/execution/pydra_record_probe_test.py`.
+
+**Interfaces:** none. Each test is committed `xfail(strict=True)` with its audit item in the reason; a test that
+passes is deleted and its item struck in this plan, with one line in `review-register.md`.
+
+- [ ] **Step 1: Failing tests.**
+  - Item 3: `test_driver_takes_next_candidate_after_a_skip`, `test_reuse_record_names_the_context_whose_bytes_were_served`
+    (the entry replaced between `stored()` and `read()` through a store hook, no timing),
+    `test_hit_in_read_only_root_is_served_without_a_worker` (recorded pool submissions),
+    `test_refused_candidate_marks_the_job_replace`.
+  - Item 4: `test_root_senselab_accepts_is_accepted_by_the_pool` (injected probe, delay between the profile's value
+    and the bound), `test_measured_delay_reaches_lease_settings`.
+  - Item 5: `test_aborted_run_logs_no_blocked_for_jobs_nothing_blocked`, `test_status_not_done_after_no_progress`,
+    `test_block_under_a_failed_parent_is_recorded`.
+  - Item 6: `test_bucket_keyed_twin_is_served_by_the_driver` (recorded submissions),
+    `test_job_has_one_key_digest_in_its_events`.
+  - Probes: `test_record_of_senselab_typed_input_names_no_distribution` (expected red),
+    `test_node_outputs_independent_of_consumers` (expected red), `test_user_packages_setting_rekeys` (records the present behaviour;
+    asserts the present behaviour, not xfail), `test_registered_digest_applies_inside_a_list` (green; pins what the
+    gather relies on), `test_node_class_job_runs_on_the_pool_with_equal_checksum` (a fake provider; decides 4d-7's
+    shape), `test_pool_report_loads_no_output_member` (recorded store reads; expected red: F-21),
+    `test_unkeyed_input_is_absent_from_the_record` (expected red: E-3),
+    `test_provider_name_is_absent_from_the_record` (expected red: E-4),
+    `test_unset_input_is_absent_from_the_record` (green; pins what `environment: context` relies on).
+- [ ] **Step 2: Run** `uv run --no-sync pytest <the five files> -m "logic or contract"`, one file at a time.
+- [ ] **Step 3:** review, commit `test(core): reproduce the pydra alignment defects`; push; CI green.
+
+**Spec amendments:** `review-register.md`: one row per item, `reproduced` or `not reproduced`.
+
+### Task 4d-1: pydra E-1, E-2, E-3, E-4, F-21 and the repin
+
+**Model:** opus implements; fresh opus reviews (one PR each). **Tier:** pydra's own tests (`debug`, `cf`; F-21 on
+Slurm too); senselab `core-pydra`. **Implements:** upstream E-1, E-2, E-3, E-4, F-21 (§ pydra follow-ups). **Depends on:**
+4d-0 (its probes red).
+
+**Files:** in `$PYDRA_EXT`, PRs on stack E (above #1120) and stack F (top), each copied onto the integration
+branch: `pydra/utils/digest.py`, `pydra/utils/identity.py`, `pydra/engine/context.py`,
+`pydra/compose/base/field.py` and `task.py` (`_checksum_inputs`), `pydra/engine/resident.py` (`ProvidedBy`,
+`Provided`), `pydra/workers/pool/pool.py` (`_result`),
+RFC 0004 §3.1, §4.1 and RFC 0005 §5. In senselab: `pyproject.toml:102` (the pin).
+
+**Interfaces:**
+- E-1: `register_digest(type_, fn, *, replace=False, versioned=True)`. With `versioned=False` the type's
+  `<tag>@<n>` is its whole identity: `library_values` leaves its distribution out, at any depth. Default unchanged.
+- E-2: the record of a task with a declared version whose walk recorded no reference has empty
+  `walk.user_packages` and `walk.library_packages`, whatever `PYDRA_USER_PACKAGES` holds. With the variable unset
+  the record is unchanged, so E-2 moves no checksum.
+- E-3: `arg(keyed=False)`: the input is carried with the job and absent from `inputs` of the record, from
+  `library_values` and from twin comparison. Default `True`.
+- E-4: `Provided[T, name, keyed=False]` (`ProvidedBy.keyed`, default `True`): the field is left out of
+  `task.provided` (`identity.py:138-146`); a record with no keyed provided field has no `provided` at all, as today.
+- F-21: the pool reports a committed job as its `Committed` (entry address) without reading an output member; a
+  caller reads what it needs through the store.
+
+- [ ] **Step 1: Failing tests (pydra):** `test_unversioned_registered_type_adds_no_dist_value`,
+  `test_versioned_default_keeps_dist_value`, `test_unversioned_type_inside_list_adds_no_dist_value`,
+  `test_record_equal_on_editable_and_index_install`, `test_versioned_task_record_ignores_user_packages`,
+  `test_unversioned_task_record_keeps_user_packages`, `test_unkeyed_input_is_not_in_the_record`,
+  `test_jobs_differing_only_in_unkeyed_input_are_twins`, `test_unkeyed_input_reaches_the_worker`,
+  `test_unkeyed_provided_field_is_not_in_the_record`, `test_keyed_provided_default_unchanged`,
+  `test_unkeyed_provider_still_loads_and_is_resident`,
+  `test_pool_report_reads_no_output_member` (recorded reads), `test_committed_report_names_the_entry`.
+- [ ] **Step 2:** five PRs; cherry-pick onto the integration branch; repin senselab; the 4d-0 probes go green and
+  `test_user_packages_setting_rekeys` is inverted to `test_user_packages_setting_does_not_rekey`.
+- [ ] **Step 3:** review, commit `build: repin pydra for the alignment block`; push; CI green.
+
+**Spec amendments:** `pydra-extension-points.md` (the four options, the report); plan § pydra follow-ups rows.
+
+### Task 4d-2: pydra computes the checksum
+
+**Model:** opus implements (keys); **fable reviews** (ADR-001, ADR-002, store format). **Tier:** logic, contract
+(`core-pydra`). **Implements:** owner decision 18; audit items 6, 13, 23; F-20's third hash. **Depends on:** 4d-0,
+4d-1 (E-1, E-3, E-4).
+
+**What blocks it today:**
+1. `runner.py:377, 406, 431`: every compiled task supplies `checksum=`, so pydra's record is `{"scheme",
+   "supplied"}`. (`warm.py:121, 125` keep theirs until 4d-7.)
+2. `sc/kernel/identity.py:297-331`: `LogicalKey` holds the inputs and the slice and digests itself.
+3. `sc/runtime/execution/hashing.py:14-30`: kernel values go through `register_serializer`, so pydra's digest of
+   one is `py@1`.
+4. `runner.py:335-366`: one `REF` output for all ports; `elements_<port>` only where mapped, so a registered digest cannot see which port is read and the outputs depend on consumers.
+5. `runner.py:748-749, 841, 870` against `:1055-1070`: two digests for one job (item 6).
+
+**Files:** `sc/kernel/identity.py`, `sc/runtime/identity_policies.py`, `sc/runtime/data/identity_policies.yaml`
+(`identity-policies@2.0`), `sc/runtime/keys.py`, `sc/runtime/execution/hashing.py`,
+`sc/runtime/execution/runner.py` (`_NodeKey` deleted, `_node_class`, `_NodeOutputs`, `compile_plan`, `_twin`,
+`self.first`), `sc/runtime/execution/fragments.py` (`job_checksum`, `job_key`, `fragment_keys`),
+`sc/runtime/execution/executor.py` (`PortRef`, `InputRef`), `sc/runtime/execution/warm.py` (`_key_digest`),
+`sc/runtime/execution/portable.py` (`SenselabIdentity`, `IDENTITY`), `sc/runtime/execution/job.py` (`JobDoc`
+carries checksum and record), `sc/runtime/provenance.py`, `sc/runtime/explain.py`; tests
+`st/runtime/execution/pydra_checksum_test.py`, `st/runtime/execution/content_keys_test.py`,
+`st/runtime/keys_test.py`, `st/data/golden_records.json`.
+
+**Interfaces:**
+- `CallIdentity(Frozen)`: `LogicalKey` without `inputs` and `identity_slice`; `batch_formation` is the formation
+  class and grid id, never a bucket index. `LogicalKey` is deleted (P-14, no alias).
+- `PortRef(Frozen){key_digest, port, identity, hasher}` per output port; `InputRef(Frozen){identity, hasher}` per
+  graph input (from `graph_input_identity` once 4b-3 lands; exact until then). `ElementRef` unchanged.
+- `hashing.register_identity_digests()` replaces `register_kernel_hashes()`: `register_digest(T, fn,
+  versioned=False)` for `PortRef`, `ElementRef`, `InputRef` (the content rule of the block's introduction), `CallIdentity`
+  (`senselab_call@1`), `GraphScope{plan_hash, path}` (`senselab_scope@1`) and each kernel value type (its exact
+  content identity). `register_serializer` is no longer called.
+- `_node_class`: `python.define(run_node, version=NODE_VERSION, inputs={worker: Provided[..., keyed=False], call,
+  carried: arg(keyed=False), <port>...}, outputs=...)`, no `checksum=`. `run_node` is the worker call; the graph
+  runner never calls it. This is the record's final shape (the block's introduction), so 4d-7 moves no checksum. `WorkerSpec`'s
+  registered digest is its key-legit projection. Outputs are a function of the task spec: `port_<p>` for every
+  port, `scalar_<p>` for every `bool` port, `elements_<p>` for every `list[T]` port. The `records` node and the
+  plan workflow take `scope: GraphScope` and a declared version; no `checksum=`.
+- `IdentityPolicy.environment: Mapping[str, Literal["context", "keyed"]]`, backend name or `*`, default
+  `{"*": "context"}` (`identity-policy@2.0`); it is part of the policy's digest. `EnvLock(Frozen){digest}` with
+  registered digest `senselab_env@1:<digest>`. `keys.environment_input(policy, placement, context) -> EnvLock |
+  None`: the lock of the env the placement runs in when the backend's mode is `keyed`, None otherwise; the node's
+  `environment` input is set only when it is not None, so a `context` record has no such input. The lock is an
+  input, not a hasher: `policy_slice` does not see it. `register_identity_policy` and the config's
+  `identity.environment` mapping (merged over the selected policy's) are the only ways to set it; a `BackendSpec`
+  carries no default of its own.
+- A gathered input is the list of `PortRef` in position order; pydra digests the list. `gather_identity` stays
+  only where an entry's `senselab` section records it.
+- **Interim, removed by 4d-7:** `JobDoc.checksum`, `JobDoc.record`: the node job's, read from `job.checksum` and
+  `job.record` when the pool job is formed. `_key_digest` returns `doc.checksum`. `SenselabIdentity` (`senselab-identity@5`): `key(job)` is
+  `doc.record` plus pydra's absence triples, `check_key` is `record_checksum` plus the absence suffix. The
+  `senselab` context section keeps the `CallIdentity` fields readable.
+- One digest per job: `self.first`, `_twin`, `ResultRef.key_digest`, `queued` and `failed` events all carry
+  `job.checksum`.
+- **Invariant (lint + test):** no `checksum=` on a compiled node, the records node or the plan workflow; a
+  senselab record holds no `py@1:` digest anywhere, no `provided` field and no `dist:` value; `call` holds the
+  model's 40-hex commit or weights digest for every backend that has a model;
+  `Carried`'s fields are exactly those ADR-002 names as never keyed (a field-set test).
+
+- [ ] **Step 1: Failing tests:** `test_node_checksum_is_pydra_record_checksum`, `test_no_task_but_the_pool_carrier_supplies_a_checksum`
+  (AST sweep; the carrier allow-listed until 4d-7), `test_record_holds_no_py_digest_no_provided_and_no_dist_value`,
+  `test_carried_is_not_in_the_record`, `test_carried_fields_are_the_never_keyed_set`,
+  `test_worker_spec_digest_ignores_env_root_and_device`, `test_provider_protocol_bump_does_not_rekey`,
+  `test_model_commit_change_rekeys`, `test_env_lock_change_keeps_the_checksum_and_changes_the_slot` (`context`),
+  `test_keyed_environment_policy_gives_each_lock_its_own_checksum`,
+  `test_context_and_keyed_policies_never_serve_each_other` (all-exact inputs included),
+  `test_policies_of_one_environment_mode_share_all_exact_entries`, `test_environment_mode_is_per_backend`,
+  `test_keyed_lock_is_not_in_the_policy_slice`, `test_library_registered_policy_keys_its_backend`,
+  `test_config_environment_mapping_overrides_the_policy_and_is_in_config_hash`,
+  `test_tolerant_reuse_finds_no_other_lock_under_keyed`, `test_environment_mode_recorded_in_provenance`, `test_exact_input_digest_equal_under_every_policy`,
+  `test_quantised_input_digest_embeds_its_hasher`, `test_bytes_policy_never_served_close_result`,
+  `test_policy_name_is_not_in_the_record`, `test_policy_change_for_unread_type_does_not_rekey`,
+  `test_node_outputs_independent_of_consumers`, `test_gather_digest_follows_position_order`,
+  `test_pool_job_carries_the_node_checksum_and_record`, `test_store_key_record_digests_to_the_checksum`,
+  `test_absence_suffix_is_pydras`, `test_bucket_index_is_not_in_the_key`, 4d-0's two item 6 tests (xfail removed),
+  `test_golden_records` (whole record and checksum per fixture job; off-grid quantised values; relative branch),
+  `test_store_of_identity_4_is_refused`, `test_recomputed_equal_output_cuts_off_downstream` (kept from 4b-2),
+  `test_twin_is_equal_checksum` (kept).
+  Deleted with what they pinned: `test_pydra_hash_change_does_not_rekey` (replaced by the `py@1` invariant).
+- [ ] **Step 2: Implement; run** the three test files, serial, `-m "logic or contract"`.
+- [ ] **Step 3:** fable review; compact; commit `feat(core)!: pydra computes the job checksum`; push; CI green.
+
+**Spec amendments:** ADR-001 (`:45`, `:87`, `:125-137`: the node's checksum is pydra's digest of its record; the
+pool job carries it); ADR-002 (one identity rule restated over registered digests; `logical-key@8` retired; the
+slice is per input; bucket index not keyed); ADR-006 (`senselab-identity@5`, the four tags, retirements);
+ADR-010 (provenance records the record's checksum and the policy); `execution.md:842-846` (S2 reversed) and `:705`;
+owner decisions 18-25 appended; a ruling P4-n for the bucket index. For the environment mode: ADR-002 (`:56`,
+`:101` and the 2026-11-02 amendment: the env lock is in the slot under `context` and a keyed input under `keyed`,
+by identity policy and per backend; under `keyed` no reuse policy or equivalence class reaches another lock; the
+sharing rule is equal records, that is all-exact hashers and one environment mode); ADR-006 (`identity-policy@2.0`
+and `identity-policies@2.0` with `environment`; tag `senselab_env@1`; `@1.0` retired); ADR-010 (every execution and
+reuse records the policy's environment mode for its backend; under `keyed` a reuse has one env agent).
+
+### Task 4d-3: The worker provider is a `ProcessProvider`
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract, limits; ORCD (GPU). **Implements:** audit
+item 1 (F-16.1-16.5); the open follow-up "a provider `measure` by process" in `execution.md`. **Depends on:** 4d-0.
+
+**What blocks it today:** `sc/runtime/execution/providers.py:180-216`: `SenselabWorker.load` returns a `Model`, and
+pydra's worker stops a call only for a `ProcessHandle` (`pydra/workers/pool/worker.py:2461-2467`), so a lost claim
+or a drain leaves the senselab process computing.
+
+**Relation to PR #666.** #666 put every group signal and leader wait of `worker_client.py` behind `_signal_group`
+(`:280`) and `_await_leader` (`:995`), with a lint. This task deletes that half, the two functions included; the
+process is pydra's `ProcessGroup`, stopped by `ProcessGroup.stop`. The lint becomes stricter and simpler: no
+`killpg`, `os.kill` or leader wait anywhere in `sc/` except `vllm_server.py:305-307` (parked N-5, one allow-listed
+site with its register row). #666's shutdown-schedule cases are re-pointed at the provider and kept only where
+they pin senselab behaviour; those pinning the deleted mechanics go with it.
+
+**Files:** `sc/runtime/execution/providers.py`, `sc/runtime/worker_client.py` (`:186-365, 456-457, 909-1115`
+removed; the wire half stays), `sc/runtime/execution/supervisor.py` (client use removed), `sc/runtime/execution/
+warm.py` (`settings`: one call timeout), `st/lint/process_signal_lint_test.py`; tests
+`st/runtime/execution/process_provider_test.py`, `st/runtime/worker_client_test.py`.
+
+**Interfaces:** `SenselabWorker(ProcessProvider)`: `argv`/`env` from `Launch`; `connect(group, spec)` returns the
+`WorkerClient` over the group's pipes; `load` returns `ProcessHandle(group, client=Model)`; `close`, `measure` and
+the OOM baseline are pydra's (`ProcessHandle.take_oom`). The call is bounded once, by the pool's `call_timeout`.
+
+- [ ] **Step 1: Failing tests:** `test_load_returns_a_process_handle`, `test_lost_claim_stops_the_worker_process`
+  (recorded `ProcessGroup.stop`), `test_drain_stops_the_worker_process`, `test_measure_reports_device_bytes_by_pid`
+  (injected `gpu_memory_by_pid`), `test_close_waits_for_device_memory` (recorded call, fake clock),
+  `test_one_timer_bounds_a_call`, `test_oom_read_from_the_handle`, `test_no_process_signal_outside_pydra` (lint, AST,
+  alias and `partial` spellings included).
+- [ ] **Step 2: Implement; run** the touched test files, serial.
+- [ ] **Step 3:** review, commit `refactor(core): the worker provider is pydra's ProcessProvider`; push; CI green.
+- [ ] **Step 4 (ORCD, H100, `step-warm.sh` shape):** two workers, one claim broken mid-call. Must show: the first
+  worker's process gone before the second's result commits; `gpu_memory_by_pid` of the stopped pid 0; one
+  execution record. Evidence `<sha> <job id> <summary>`.
+
+**Spec amendments:** `execution.md` (provider contract; the follow-up closed); `route-b.md` (the process half is
+pydra's); register rows for #666's parked N-14..N-16 closed as moot or moved upstream.
+
+### Task 4d-4: One resident cache for host backends
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (GPU). **Implements:** audit item 2
+(F-17). **Depends on:** 4d-3 (same file).
+
+**What blocks it today:** `providers.py:261-286` and `sc/runtime/execution/workers.py:139-160, 233-238`: host state
+lives in `process_cache` under `model_cache_budget_bytes`; `Model.close` (`providers.py:142-145`) releases nothing;
+`footprint` returns nothing, so `ResidentSet` (`pydra/engine/resident.py:154-298`) budgets zero.
+
+**Files:** `sc/runtime/execution/providers.py`, `sc/runtime/execution/workers.py`, the profile's
+`model_cache_budget_bytes` (mapped to the pool's resident budget, or removed); tests
+`st/runtime/execution/resident_host_test.py`.
+
+**Interfaces:** `SenselabHost.load` returns the loaded state; `close` releases it; `footprint(spec)` and
+`measure(obj)` return `Footprint` from `state_bytes` and device bytes. `process_cache`, `_CACHES` and
+`release_process_caches` are deleted for pool use (a non-pool caller, if one remains, is named in the PR).
+
+- [ ] **Step 1: Failing tests:** `test_evicting_a_host_model_releases_its_state` (weakref), `test_close_releases_what_load_started`,
+  `test_footprint_is_the_state_bytes`, `test_budget_evicts_least_recently_used` (pydra's set, senselab provider),
+  `test_no_second_cache_holds_host_state` (import sweep).
+- [ ] **Step 2: Implement; run** the test file.
+- [ ] **Step 3:** review, commit `refactor(core): host backends resident in pydra's set only`; push; CI green.
+- [ ] **Step 4 (ORCD, H100):** two host models over one budget that fits one. Must show: device bytes after the
+  eviction at or below the baseline plus one model; no second load failure.
+
+**Spec amendments:** `execution.md` (resident state); ADR-006 only if the profile key changes
+(`execution-profile@7.x`), with `config-derivations.md`.
+
+### Task 4d-5: One storage probe and one lease bound
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (CPU, two nodes). **Implements:**
+audit item 4 (F-14). **Depends on:** 4d-0.
+
+**What blocks it today:** `sc/runtime/planner.py:758-789` and `sc/runtime/storage.py:989-1108` measure the delay in
+one process and raise the effective delay; `run.py:900-909` (`checked_lease`) returns the lease unchanged; `warm.py:
+256-264` builds `LeaseSettings` from the profile. pydra measures in a second process and refuses above
+`attribute_delay` (`pydra/workers/pool/probe.py:174-229`).
+
+**Files:** `sc/runtime/planner.py` (`check_storage`), `sc/runtime/storage.py` (`StorageCapabilities`,
+`probe_capabilities` removed), `sc/runtime/execution/run.py` (`checked_lease`), `sc/runtime/execution/warm.py`
+(`lease_settings(profile, measured)`), `benchmarks/exit/orcd/step-storage.sh`; tests
+`st/runtime/storage_bound_test.py`.
+
+**Interfaces:** `check_storage(profile, *roots) -> float` calls pydra's `probe` and `refusal` (lazy import, as
+`warm` is), once per root per process; the returned delay is the larger of the profile's floor and the measured
+one; `lease_settings` takes it, so the pool's and the store's leases run under it. One bound, pydra's
+`LeaseSettings` check; `JobLease.check_bound` delegates or goes. Where pydra is not installed the storage check is
+not reached (no run without the extra); stated in the docstring's one line.
+
+- [ ] **Step 1: Failing tests:** 4d-0's two item 4 tests (xfail removed), `test_one_probe_per_root_per_process`
+  (recorded calls), `test_root_above_the_bound_is_refused_once_with_pydras_reason`,
+  `test_profile_delay_is_a_floor`, `test_no_senselab_probe_remains` (import sweep).
+- [ ] **Step 2: Implement; run** the test file.
+- [ ] **Step 3:** review, commit `refactor(core): pydra's storage probe and one lease bound`; push; CI green.
+- [ ] **Step 4 (ORCD):** `--plan` first; fresh clone at the pushed SHA; `step-prepare.sh`, then `step-storage.sh`
+  on `$CPU_PARTITION`, shape `-c 8 --mem=32G -t 02:00:00`, two nodes as `step-5-crossnode.sh` does. Roots:
+  `$SCRATCH` (shared) and the node-local temporary directory. Must show, per root: the probe's `mtime_delay`; the
+  `attribute_delay` the pool's leases carry (equal to max(profile, measured)); that every root senselab accepts
+  opens a pool; that the node-local root is refused with pydra's reason and a typed senselab error. Evidence
+  `<sha> <job id> <summary>`; timing from an idle node only.
+
+**Spec amendments:** ADR-003 (the probe and the bound are pydra's; the measured delay reaches the leases);
+`crossnode-env.md` (the ORCD figures); `config-derivations.md` (`lease.attribute_delay_s` is a floor).
+
+### Task 4d-6: Serve driver hits through `PortableStore.find`; address entries by `EntryRef`
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** audit
+items 3, 9, 10 (F-1, F-3, F-8's reader, F-20's rehash). **Depends on:** 4d-2.
+
+**What blocks it today:** `runner.py:714-744` and `portable.py:304-360, 381-388` are a second lookup procedure;
+`portable.py:627-644` finds an upstream entry by reading and re-hashing candidates; `runner.py:948-953` parses the
+error record by hand; `runner.py:984` hashes outputs a third time.
+
+**Files:** `sc/runtime/execution/runner.py` (`_served`, `ref_of`, `served_ref`), `sc/runtime/execution/portable.py`
+(`serving`, `entry_outputs` deleted; `read_outputs`; `SenselabReuse.rank`/`served`), `sc/runtime/execution/
+executor.py` (`ResultRef.entry`, `UpstreamRef.entry`), `sc/runtime/execution/job.py` (the lookup context in `carried`;
+`EntryReads` keyed by entry, until 4d-7 deletes it), `sc/senselab_worker/codec.py`; tests `st/runtime/execution/driver_serve_test.py`,
+`st/runtime/execution/one_element_read_test.py`.
+
+**Interfaces:**
+- `_served`: form the pool job, call `session.store.find(pool_job)`; a `Hit` goes to `ref_of`, anything else is
+  submitted. The rule for which context the lookup runs in (`runner.py:725-730`) stays, as the condition for
+  calling `find`, and travels in `carried` for `SenselabReuse`.
+- `ResultRef.entry` and `UpstreamRef.entry`: pydra's `(checksum, fingerprint)`, set from `Committed.entry` or the
+  `Hit`; `PortRef.entry` likewise. `read_outputs` is one `store.read(EntryRef)`. `ResultRef.output_identity` is
+  read from the entry's recorded section.
+- A failed outcome is read by `pydra.engine.runner.result_error`.
+
+- [ ] **Step 1: Failing tests:** 4d-0's four item 3 tests (xfail removed),
+  `test_upstream_read_is_one_store_read` (recorded reads), `test_output_identity_is_not_rehashed_in_the_coordinator`
+  (recorded hash calls), `test_string_error_record_keeps_its_fault_class`,
+  `test_served_ref_reads_the_entry_the_hit_names`, `test_no_lookup_procedure_outside_find` (lint: `stored(` and
+  `ranked(` have one caller each).
+- [ ] **Step 2: Implement; run** the two test files.
+- [ ] **Step 3:** review, commit `refactor(core): driver hits through the store's find`; push; CI green.
+
+**Spec amendments:** ADR-003 or `execution.md` (one lookup procedure); ADR-006 (`plan-fragment@6.0`: `entry` on
+reads); ADR-010 (a reuse names the entry served).
+
+### Task 4d-7: One job, carried by reference
+
+**Model:** opus implements (wire); **fable reviews** (ADR-001, the wire and store formats). **Tier:** logic,
+contract (`core-pydra`); ORCD (CPU and H100). **Implements:** owner decision 20; audit item 21 (F-25); F-5 and
+F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6.
+
+**What blocks it today:**
+1. `warm.py:120-127`: `HostCall`/`WorkerCall` are a second task per job with `checksum=`.
+2. `sc/runtime/execution/job.py:149-185`: the coordinator reads every upstream value and pickles it into the
+   payload (`JobDoc`, `PrivatePickle`).
+3. `pydra/workers/pool/pool.py:1736-1742` loads each result in the follower; `runner.py:973-997` then decodes and
+   hashes it.
+
+**Files:** `sc/runtime/execution/warm.py` (`HostCall`, `WorkerCall`, `_key_digest`, `ItemFailed` wiring removed;
+`run_node`), `sc/runtime/execution/codec.py` (new: `SenselabJobCodec`), `sc/runtime/execution/job.py` (`JobDoc`,
+`EntryReads` and the coordinator reads deleted; the worker-side read), `sc/runtime/execution/outputs.py`,
+`sc/runtime/execution/runner.py` (`_Driver` submits the handed-out job's task; `ref_of` from `Committed`;
+`served_ref`'s decode deleted), `sc/runtime/execution/portable.py` (`doc_of` reads `carried`; `SCALARS`,
+`ELEMENTS` leave the section), `sc/runtime/execution/fragments.py` (`fragment_jobs` no longer reads values),
+`sc/runtime/datasets.py` or `call.py` (in-memory graph inputs written once), `sc/senselab_worker/codec.py`,
+`benchmarks/exit/orcd/step-datapath.sh`, `benchmarks/datapath/coordinator_cost.py`; tests
+`st/runtime/execution/one_job_test.py`, `st/runtime/execution/job_codec_test.py`,
+`st/runtime/execution/worker_reads_test.py`.
+
+**Interfaces:**
+- The driver submits to the pool a job of the node's task with the inputs pydra resolved; the pool's checksum is
+  pydra's and equals the graph runner's. No `checksum=` remains in `sc/`.
+- `SenselabJobCodec` (`name = "senselab-job@1"`, `application/json`): `call`, each port's `PortRef`/`ElementRef`/
+  `InputRef` (with `entry`), `carried`, the record and checksum as carried by pydra. No value, no pickle; `decode`
+  refuses a payload whose record does not digest to its checksum.
+- `run_node` reads each input in the worker: one `store.read` of the `PortRef`'s entry and port, one element
+  through `outputs.read_element`, a graph input from its `InputRef.locator` (the manifest's source, or the file
+  written once under the run root for an in-memory value). It refuses a value whose identity is not the ref's
+  (`IdentitiesMismatch`).
+- `ref_of` builds the `ResultRef` from the `Committed` entry's `context.json` and its `scalar_<p>`/`elements_<p>`
+  members; no port value is read or hashed in the coordinator.
+- **Invariant (test):** during a run the coordinator process reads no `port_<p>` member and decodes no kernel
+  value (recorded store reads and decodes).
+
+- [ ] **Step 0 (ORCD, before):** at 4d-6's merge SHA, `step-datapath.sh` on `$CPU_PARTITION` (idle node): N jobs at
+  three recording lengths (config, `config-derivations.md`). Must show a table: per job, coordinator CPU seconds
+  and peak RSS growth, payload bytes, result bytes read by the coordinator.
+- [ ] **Step 1: Failing tests:** `test_pool_job_is_the_node_task_with_equal_checksum`,
+  `test_no_checksum_is_supplied_anywhere` (AST sweep, empty allow-list), `test_payload_is_json_and_holds_no_value`,
+  `test_payload_size_independent_of_input_size`, `test_decode_refuses_a_record_not_matching_its_checksum`,
+  `test_worker_reads_each_upstream_port_once` (recorded reads), `test_worker_refuses_value_with_other_identity`,
+  `test_in_memory_graph_input_written_once_per_identity`, `test_coordinator_reads_no_port_member`,
+  `test_coordinator_decodes_no_kernel_value`, `test_ref_of_reads_context_and_scalars_only`,
+  `test_scalars_and_elements_have_one_home`, `test_elements_recomputed_under_another_policy_slice`,
+  `test_item_failure_keeps_its_fault_class` (until F-18, through the existing mark), 4c's
+  `test_worker_reads_one_element_without_decoding_the_list` (kept).
+- [ ] **Step 2: Implement; run** the three test files, serial, `-m "logic or contract"`.
+- [ ] **Step 3:** fable review; compact; commit `feat(core)!: one pydra job per senselab job, carried by reference`;
+  push; CI green.
+- [ ] **Step 4 (ORCD, after):** the same step at the pushed SHA, same node type, idle. Must show: coordinator bytes
+  read and payload bytes per job constant across the three lengths; the before and after table side by side;
+  `step-warm.sh` on H100 with items per second and GPU utilisation before and after (recorded, never asserted).
+  Evidence `<sha> <job id> <summary>` for each of the four jobs.
+
+**Spec amendments:** ADR-001 (`:129`: one task per job; the pool job is the node's); ADR-006 (`senselab-job@1`;
+the `senselab` section without `scalars` and `elements`; `plan-fragment` retired or reduced; `JobDoc` retired);
+ADR-007 (no pickle on the wire; the in-memory input file's mode and location); ADR-010 (reads are recorded by
+the worker); `wire-protocol.md`; `execution.md:705` and the data-path paragraph; `benchmarks.md` (the two tables).
+
+### Task 4d-8: Delete the positional element derivation; lift 4c's interim refusals
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** audit
+item 7 (F-4); the element shapes Task 5 listed. **Depends on:** 4d-7.
+
+**What blocks it today:** `fragments.py:76-146` and `runner.py:1155-1175` derive which upstream element a job
+reads from tuple position; `sc/runtime/planner.py:131-137` refuses three shapes that convention cannot express.
+After 4d-7 a job's inputs are the references pydra resolved, so the derivation has no reader on the run path.
+
+**Files:** `sc/runtime/execution/runner.py` (`_upstream`, `node_elements` deleted, `compile_plan`'s combine),
+`sc/runtime/execution/fragments.py` (`_elements`, `item_elements`, the positional picks deleted),
+`sc/runtime/planner.py` (`check_runnable`), `sc/runtime/provenance.py`; tests
+`st/runtime/execution/upstream_reads_test.py`, `st/runtime/planner_test.py`.
+
+**Interfaces:** provenance and events name what a job read from `GraphRunner.upstream(job)`
+(`pydra/engine/runner.py:2525-2586`); no senselab function maps an element tuple to an upstream element.
+`check_runnable` keeps the refusals for pipeline, route and loop nodes, `over`, `collect` and `input_absent`
+(Tasks 5, 6a-6c) and drops the three element ones: a gather over an element split (combined over the element
+field within each record, in item order), an element split also fed per record, and a plain input from a
+per-element node into an element split.
+
+- [ ] **Step 1: Failing tests:** `test_recorded_reads_come_from_pydras_upstream_mapping`,
+  `test_no_positional_element_derivation` (import sweep),
+  `test_gather_over_elements_is_per_record_in_item_order` and `test_element_split_with_record_bound_side_input`
+  (moved from Task 5), `test_plain_input_from_per_element_node_into_element_split`,
+  `test_sibling_element_nodes_zip_not_product`, `test_unsupported_shape_refusal_is_typed` (those that remain).
+- [ ] **Step 2: Implement; run** the two test files.
+- [ ] **Step 3:** review, commit `refactor(core): element reads are pydra's resolution`; push; CI green.
+
+**Spec amendments:** ADR-001 (element correspondence is pydra's); plan Task 5 (two tests moved); R-208 row updated.
+
+### Task 4d-9: Terminal states, foreign errors and status from pydra's records
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** audit
+items 5, 8, 12 (F-6, F-7, F-10's `started`). **Depends on:** 4d-8.
+
+**What blocks it today:** `runner.py:566-570, 583-589, 846, 872` join errors by label string;
+`runner.py:630-636, 893-907, 1178-1185` classify by complement; `runner.py:709` logs `started` at formation;
+`sc/runtime/execution/events.py:319-351` derives `BrokenEnv` from `failed` events.
+
+**Files:** `sc/runtime/execution/runner.py` (`self.reported` deleted, `_settle_round`, `close`, `_outcome`),
+`sc/runtime/execution/events.py`, `sc/runtime/status.py` or the `status` command's reader; tests
+`st/runtime/execution/terminal_states_test.py`, `st/runtime/execution/events_test.py`.
+
+**Interfaces:** a foreign error is `JobErrorEntry.phase != "run"`. `blocked` is logged from `Round.unrunnable`
+with its `upstream`, an unexpanded block included (`index=Block`). A job in flight or unreleased when the run
+aborts gets no terminal event; `RunStatus.done` is false. Submission logs `queued`; `started` only on evidence
+(upstream F-15); `status` adds `pool_status(root)`; `BrokenEnv` is the pool's hold (`NotRun(held=True)`).
+
+- [ ] **Step 1: Failing tests:** 4d-0's three item 5 tests (xfail removed),
+  `test_foreign_error_is_found_by_phase`, `test_same_label_in_two_frames_does_not_mask_a_foreign_error`,
+  `test_blocked_names_its_upstream`, `test_submitted_job_reads_queued_until_evidence`,
+  `test_status_reports_the_pools_holds`, `test_no_label_join` (lint: `self.reported` absent).
+- [ ] **Step 2: Implement; run** the two test files.
+- [ ] **Step 3:** review, commit `refactor(core): job states from pydra's records`; push; CI green.
+
+**Spec amendments:** ADR-008 (event kinds and their evidence); `execution.md` (status); `user-scenarios.md` where a
+status line is quoted.
+
+### Task 4d-10: Delete the dead copies
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract. **Implements:** audit item 11 (F-10,
+F-22, F-23); P-32. **Depends on:** 4d-4, 4d-9.
+
+**Files:** `sc/runtime/store.py` (`ResultStore` and its entry format, `:104-121, 164-181, 227-298, 330-1198`; the
+four record functions stay), `sc/runtime/execution/batching.py` (`form_batches`, `Batch`, `one_node`),
+`sc/runtime/execution/executor.py` (`ItemCrashedWorker`, `CorruptItem`, `WrongKey`, `MissingItem`, `Admission`,
+`PlanFragment.attempt`), `sc/runtime/execution/events.py` (`claimed`, `yielded`, `verify`, `reclaimed`,
+`LeaseBreak`, `RunStatus.reclaimed`), `sc/runtime/execution/supervisor.py` (the adoption half), and every test
+that only kept them alive.
+
+- [ ] **Step 1: Failing test:** `test_no_dead_runtime_names` (import sweep over the names above).
+- [ ] **Step 2: Delete; run** the touched test files; `core-limits` and `source-digests` on CI.
+- [ ] **Step 3:** review, commit `refactor(core): remove the deleted queue's remnants`; push; CI green.
+
+**Spec amendments:** ADR-006 (retired formats: the result-store entry, the retired event kinds);
+`migration-ledger.md`; `consolidation.md`.
+
 ### Task 5: Compile nesting, element splits and groups; one reuse walker
 
 **Model:** opus implements; fresh opus reviews (keys). **Tier:** logic, contract (`core-pydra`). **Implements:** design
-§4.5, §4.7; P-9, P-10; R-305 checked; ruling P4-13. **Depends on:** Task 4c.
+§4.5, §4.7; P-9, P-10; R-305 checked; ruling P4-13. **Depends on:** Task 4d-10.
 
 **From Task 4b-2 (R8, R12).** Between Task 4b-2 and this task a fully warm rerun explains every downstream node as
 `awaiting`. The chase reads a stored port identity only where the record's `identity_policy.slice` equals the
-reader's, as `portable.recorded_ports` does; a per-port hasher digest names no types, so it is not compared alone. Once the
-section carries `{identity, hasher}` per port, it also records the recording lengths `ResultRef.lengths_ns` needs, so a
+reader's, as `portable.recorded_ports` does; a per-port hasher digest names no types, so it is not compared alone. The section carries `{identity, hasher}` per port and the entry's `scalar_<p>` and `elements_<p>` members hold the scalars and element references (Task 4d-7); it also records the recording lengths `ResultRef.lengths_ns` needs, so a
 served entry and the plan-time chase read `context.json` only.
 
 **Files:** modify `runtime/execution/runner.py` (`compile_plan`, `_wired`, `SenselabStore`), `runtime/planner.py`,
@@ -678,23 +1147,18 @@ served entry and the plan-time chase read `context.json` only.
 `runtime/execution/{runner_nesting,runner_groups}_test.py`, `runtime/explain_test.py`.
 
 **Interfaces:**
-- A `pipeline` node compiles to a pydra nested workflow whose supplied checksum is `digest(plan hash, node path, input
-  identities)`, a function of its inputs like `_node_checksum`, never a constant; each inner node keeps the senselab key
+- A `pipeline` node compiles to a pydra nested workflow that declares a version and takes `scope: GraphScope{plan_hash, path}` and its `PortRef` inputs, so pydra computes its checksum; a workflow checksum addresses only the graph runner's in-memory store; each inner node keeps the senselab key
   it has when the inner graph is planned alone on the same inputs.
 - `over=k` compiles to a split over the plan's group index (`Plan.groups[k]: tuple[tuple[int, ...], ...]`, record rows
   per group value, sorted), each group's record-bound inputs gathered.
-- An element split nests under `records.row`: an element-split node with record-bound side inputs (language,
-  `protocol`) reads them at its record; a `gather` over an element split combines over the element field within each
-  record, in item order (today `compile_plan` combines only over `records.row`, `runner.py:318-320`).
 - A `collect` port is one pydra input holding the sources' references in position order; its identity is Task 3's.
-- **One reuse walker:** `SenselabStore.expected_hits(checksums)` asks the run's `PortableStore` through the reuse rule;
+- **One reuse walker:** `SenselabStore.expected_hits(checksums)` asks the run's `PortableStore` through the reuse rule (`PortableStore.verdict`, pydra D-1, when pinned; `portable.admits` otherwise);
   `Plan.explain()` takes node states (`deferred`, `looping`, `gated`, `absent`) and counts from pydra `plan()` over
   that store, and the counting in `plan_reads.py` and `explain.item_lines` that this replaces is deleted. Under content
   keys (Task 4b-2) `explain` chases through stored results by reading each entry's recorded `senselab` section
   (`port_identities`, `element_identities`, `scalars`; `context.json` only, no output documents) when `serving()` can
   name the entry (workers on this host, or `reuse: tolerant, verify: 0`), and reports `deferred` otherwise. Routes, loops and element splits not yet run
-  are `deferred`. If pydra `plan()` cannot ask supplied checksums for
-  unreleased elements, this is pydra follow-up F11 and `explain` shows those nodes `deferred`.
+  are `deferred`.
 
 - [ ] **Step 1: Failing tests:** `test_nested_node_keys_equal_standalone`, `test_nested_pipeline_reused_across_uses`,
   `test_mapped_nested_pipeline_elements_have_distinct_checksums`, `test_map_over_segments_runs_per_segment` (fake
@@ -703,7 +1167,6 @@ served entry and the plan-time chase read `context.json` only.
   `test_explain_counts_from_store_through_plan`, `test_downstream_of_split_is_deferred`,
   `test_keys_below_unrun_node_deferred`, `test_explain_chases_stored_results_from_context_only` (recorded reads),
   `test_explain_defers_when_serving_context_unknown`,
-  `test_gather_over_elements_is_per_record_in_item_order`, `test_element_split_with_record_bound_side_input`,
   `test_collect_runs_once_all_sources_done`, `test_equal_inputs_in_one_item_execute_once` (R-305 for records: pydra
   settles the twin; if not, the test records the count and R-305 stays open with owner).
 - [ ] **Step 2: Implement; run** the three test files with `-m "logic or contract"` (CI `core-pydra`).
@@ -720,7 +1183,7 @@ served entry and the plan-time chase read `context.json` only.
 
 **Interfaces:** a task's `TaskSpec.absent` becomes each pydra input field's `absent=`; a worker's returned kernel
 `Absent` is converted by `absence.to_pydra`; a plan-time `unfitted` node (Task 8) compiles to a pydra constant `Absent`
-output, so propagation is pydra's and no planner pass walks descendants.
+output, so propagation is pydra's and no planner pass walks descendants. The driver reads `Settled(how="gated"|"absent")`, `Round.loops` and `Round.absent_nodes` on the path Task 4d-9 builds for `Round.unrunnable`; the absence suffix is pydra's, on pydra's checksum.
 
 - [ ] **Step 1: Failing tests:** `test_absent_propagates_without_dispatch`, `test_accept_mode_passes_absent`,
   `test_drop_mode_gathers_present_only`, `test_absent_not_accepted_fails_typed`, `test_unfitted_is_a_pydra_constant`,
@@ -735,8 +1198,7 @@ output, so propagation is pydra's and no planner pass walks descendants.
 
 **Interfaces:** case `k`'s subgraph nodes are added with `when=<case k gate>` and `unless=` each earlier gate, where a
 gate is the predicate node's typed `bool` output (Task 4c, filled from the stored result's `scalars`; an `Absent` gate
-reaches pydra as `Absent`); outputs merge through `select(n)` (`n` = cases plus `otherwise`). A gate is a stored result,
-so a resume reads it from the store.
+reaches pydra as `Absent`); outputs merge through `select(n)` (`n` = cases plus `otherwise`). A gate is a stored result, so a resume reads it from the store. The driver reads `Settled(how="gated"|"absent")`, `Round.loops` and `Round.absent_nodes` on the path Task 4d-9 builds for `Round.unrunnable`; the absence suffix is pydra's, on pydra's checksum.
 
 - [ ] **Step 1: Failing tests:** `test_route_runs_only_first_true_case`, `test_route_without_otherwise_gives_not_routed`,
   `test_resume_takes_recorded_branch`, `test_route_branch_ids_in_provenance`.
@@ -751,8 +1213,7 @@ so a resume reads it from the store.
 **Interfaces:** a `loop` node compiles to `workflow.loop(body, until=, carry=, max_rounds=)`; `until` is the body's
 typed `bool` output (Task 4c); a round body's supplied checksum is `digest(plan hash, loop node path, input
 identities)` with no round index (carried inputs keyed by content, Task 4b-2), so a repeated round repeats its checksum;
-`r<k>` appears only in event and provenance ids (`<loop>/r<k>/<node>`). `stopped` is pydra's reason. senselab adds no
-convergence logic; `until` is a declared task's result.
+`r<k>` appears only in event and provenance ids (`<loop>/r<k>/<node>`). `stopped` is pydra's reason. senselab adds no convergence logic; `until` is a declared task's result. The driver reads `Settled(how="gated"|"absent")`, `Round.loops` and `Round.absent_nodes` on the path Task 4d-9 builds for `Round.unrunnable`; the absence suffix is pydra's, on pydra's checksum.
 
 - [ ] **Step 1: Failing tests:** one per loop requirement: `test_loop_stops_on_until` (L1),
   `test_loop_max_rounds_reports_max_rounds` (L2), `test_loop_cycle_stop_reports_cycle` (L3: pydra's repeat stop fires
@@ -767,7 +1228,7 @@ convergence logic; `until` is a declared task's result.
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** design §4.6 (three profile
 kinds), P-17, P-18, P-42; R-282 (owner ruling: exclusions are a floor), R-320; ruling P4-7; the `identity` section of
-owner decision 15. **Depends on:** Task 0.
+owner decision 15. **Depends on:** Task 0. The run config's `identity` section gains `environment` (a backend → mode mapping merged over the selected policy's); it is in `config_hash`.
 
 **Files:** create `runtime/layers.py`; modify `runtime/config.py` (keeps `load_yaml`, loses `merge_over`),
 `runtime/profiles.py`, `runtime/call.py`, `runtime/keys.py`, `runtime/data/profiles/{laptop,slurm}.yaml`,
@@ -804,7 +1265,7 @@ owner decision 15. **Depends on:** Task 0.
 ### Task 0b: Batched calls, `workers_per_device`, the batch-invariance contract (R-327, R-328)
 
 **Model:** opus implements; fresh opus reviews (execution semantics). **Tier:** logic, contract, ORCD H100.
-**Implements:** R-327, R-328; R-257 and R-258 checked against pydra's bisection. **Depends on:** Tasks 0, 7.
+**Implements:** R-327, R-328; R-257 and R-258 checked against pydra's bisection. **Depends on:** Tasks 0, 7, 4d-7.
 
 **Files:** modify `runtime/execution/warm.py`, `runtime/execution/providers.py`, `testing/contracts.py`; tests
 `runtime/execution/{warm_batch,warm_pool}_test.py`.
@@ -817,12 +1278,13 @@ owner decision 15. **Depends on:** Task 0.
 - `workers_per_device` from `execution-profile@7.0` reaches pydra's `WorkerClass.workers_per_device`.
 - The contract-test generator emits `test_batch_invariant_<backend>` for every backend: outputs at size 1 and at each
   probed size equal under run-config thresholds, run on the backend's env (tier `env`, ORCD H100).
+- `batched=` is declared on the compiled node's class (Task 4d-2), the one task the pool runs. pydra records a batched callable as `py@1` (`pydra/utils/identity.py:149-150`), which Task 4d-2's invariant refuses: pydra follow-up E-5 records a versioned task's batched callable by name and version. The bucket index is in no key; the grid id is in `call`.
 
 - [ ] **Step 1: Failing tests (local, fake stack):** `test_invariant_backend_submits_batched_class`,
   `test_keyed_backend_one_job_per_request`, `test_backend_without_invariance_evidence_unbatched`,
   `test_batched_outputs_equal_single_outputs` (64 items), `test_resource_fault_at_load_not_bisected` (R-257),
   `test_mixed_content_and_oom_request_resends_resource_items` (R-258), `test_workers_per_device_reaches_worker_class`,
-  `test_generator_emits_batch_invariance_per_backend`.
+  `test_generator_emits_batch_invariance_per_backend`, `test_batched_node_record_holds_no_py_digest`, `test_golden_records` re-cut for batched classes.
 - [ ] **Step 2:** if pydra's bisection fails R-257 or R-258, that test is `xfail(strict=True)` naming F5 or F6 and the
   rule is written in `execution.md` (amendment "Phase 4 batching"); senselab adds no bisection of its own.
 - [ ] **Step 3: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/execution/warm_batch_test.py -m "logic or contract"`.
@@ -1488,7 +1950,7 @@ measurement supports.
 ### Task 31: Phase 4 exit checks
 
 **Model:** sonnet implements; opus reviews; the P-1 check uses a fresh sonnet agent with no repository access.
-**Tier:** all. **Depends on:** Tasks 0-30.
+**Tier:** all. **Depends on:** Tasks 0-30. The identity checks read `st/data/golden_records.json`; caches written before Task 4d-2 are refused (`senselab-identity@4`) and recomputed once.
 
 - [ ] **Step 1 (quick gate):** `2x-tests` green at the head of `2x/phase-4`, `core-pydra` included. Not part of the
   heavy evidence (owner decision 13).
@@ -1607,8 +2069,25 @@ the area touches it, reviewed against senselab's principles.
 | F8 | Pool worker memory bounded per item (R-235) | Task 0 Step 5, if measured | nothing |
 | F9 | `MeasuredFit`'s item cost as `a0 + a1·jobs` (R-264) | Task 0 Step 5, if measured | nothing |
 | F10 | `SlurmSubstrate` reports a queued worker's expected start (R-267) | register | nothing |
-| F11 | `plan()` asks a supplied checksum's store for unreleased elements | Task 5, if needed | nothing (`explain` shows `deferred`) |
+| F11 | withdrawn: no checksum is supplied | — | — |
 | F12, F13 | withdrawn by owner decision 17 (no serving across differing hashers; no confirm on the loop cycle stop) | — | — |
+
+| Id | Item | Stack | File | What | senselab deletion that follows | Blocks |
+|---|---|---|---|---|---|---|
+| E-1 | new | E | `pydra/utils/digest.py`, `pydra/utils/identity.py`, `pydra/engine/context.py` | `register_digest(..., versioned=False)` (opt-in, decision 21): the type's distribution is left out of `task.values` | none; enables decision 18 | **4d-2** |
+| E-2 | new | E | `pydra/utils/identity.py` (`walk_classification`, `task_record`) | a versioned task whose walk recorded no reference has empty package overrides in `walk` | none | nothing: unchanged record when the variable is unset, so no bump whenever it lands; in 4d-1's repin |
+| E-3 | new | E | `pydra/compose/base/field.py`, `task.py` (`_checksum_inputs`) | `arg(keyed=False)`: carried, not in the record | `JobDoc` | **4d-2** |
+| E-4 | new | E | `pydra/engine/resident.py` (`ProvidedBy`), `pydra/utils/identity.py:138-146` | `Provided[T, name, keyed=False]`: the field is left out of `task.provided`; opt-in, no existing record moves | none; a wire-protocol bump no longer rekeys | **4d-2** |
+| D-1 | 14 | D | `pydra/engine/portable/store.py` | `PortableStore.verdict(job)`: first candidate and `Verdict`, `context.json` only, no `served`; `expected_hits` asks the reuse hook | `portable.admits` (`portable.py:358-360`) | nothing; Task 5 uses it if pinned, `admits` otherwise |
+| F-15 | 15 | F | `pydra/workers/pool/pool.py` (`bind`) | `bind(report, on_event=None)`: `claimed`, `reclaimed`, `held`, `expired` per job | the `queued`-for-`started` mapping of 4d-9 | nothing |
+| F-16 | 16 | F | `pydra/workers/pool/pool.py` (`_listing_failed`, `PoolSettings`) | no progress on a successful listing breaks the class | `NoProgress`, `PoolSession.working`, `claim_leases` (`warm.py:314-329, 394-415`; `runner.py:609-615`) | nothing |
+| F-17 | 17 | F | `pydra/workers/pool/pool.py` | public `coordinator_live(root)` | `warm.coordinator_live` (`warm.py:554-575`) | nothing |
+| F-18 | 18 | F | `pydra/workers/pool/pool.py:1717-1734` | the classified fault on the errored `Result` | `FAULT_MARK`, `item_failure`, `ItemFailed`'s JSON message (`warm.py:55, 66-76, 542-551`) | nothing |
+| E-5 | new | E | `pydra/utils/identity.py:149-150` | a versioned task's `batched` callable is recorded as name and version, not `py@1` | none | Task 0b |
+| A-19 | 19 | A | `pydra/engine/store.py` | an in-memory `ResultStore` | `SenselabStore`, `_EpochLease` (`runner.py:142-224`) | nothing |
+| B-20 | 20 | B | `pydra/engine/lease.py` | a descriptor-relative lease | `sc/runtime/locks.py`, most of `storage.py` (per `route-b.md`) | nothing in Phase 4 |
+| F-21 | 21 | F | `pydra/workers/pool/pool.py:1736-1742` | a pool report carrying `Committed` without loading outputs | `served_ref`'s decode (`runner.py:973-997`) | **4d-7** (dropped if 4d-0's probe is green) |
+
 
 ## Consolidation groups (initial, for Task 1b)
 
@@ -1801,3 +2280,19 @@ Recorded as given; each is applied in the tasks named.
 
 **Remaining for the owner:** no values to review. The one touchpoint is Task 4b-3 Step 0's flag (and its rerun in
 Task 30 Step 2): any type whose cross-hardware difference exceeds its `comparison.yaml` tolerance.
+
+## Owner decisions (2026-12-02)
+
+18. **pydra computes a job's checksum.** senselab registers per-type hashers and the identity policy's choice of
+    effective hasher; pydra's `record_checksum` combines the per-input digests and matches (Task 4d-2).
+19. **Order:** Task 4c with its interim refusals, then the pydra alignment block, then Task 5.
+20. **No supplied checksum:** the pool runs the node's task, carried as JSON by identity; the worker reads its
+    inputs and results return by reference (Task 4d-7).
+21. **E-1** is opt-in: `register_digest(..., versioned=False)`.
+22. **E-2** is raised upstream: a versioned task's record ignores `PYDRA_USER_PACKAGES`.
+23. **E-3** is a public pydra option, `arg(keyed=False)`.
+24. **A provider's name and protocol version never key** (E-4). senselab keys what changes results.
+25. **The env lock is keyed by policy.** `IdentityPolicy.environment` maps a backend (`*` for the rest) to `context`
+    (default: the lock stays in the entry's slot and the reuse policies and equivalence classes apply) or `keyed`
+    (the lock digest is a keyed input: one checksum per lock, no cross-lock lookup). Users and libraries select or
+    register it as any identity policy (Task 4d-2).
