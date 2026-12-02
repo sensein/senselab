@@ -9,8 +9,8 @@
 #          --export=ALL,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC" \
 #          step-storage.sh
 # Expected wall: setup, then at most the lease's stale_after_s per probe and for the cross-node watch. Results in
-# $WORK_ROOT/results/orcd-storage-<job>/: open-shared.json, open-local.json, see-shared.json, see-local.json,
-# make.json, watch.json, verdict.json.
+# $WORK_ROOT/results/orcd-storage-<job>/: profile.json, open-shared.json, open-local.json, see-shared.json,
+# see-local.json, make.json, watch.json, verdict.json.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0. It shows, per root, pydra's mtime_delay; for the
 # shared root, the pool's and the store's attribute_delay equal to max(floor, measured) and a pool opened; for the
 # node-local root, the pool's refusal (NodeLocalStorage) and that node 1 does not see it; the cross-node delay within the
@@ -28,6 +28,8 @@ LOCAL="${TMPDIR:-/tmp}/senselab-storage-$JOB"
 CROSS="$WORK/storage-cross"
 LIMIT=$(orcd_driver get --file "$PROFILE" --key lease.stale_after_s)
 POLL=0.005
+# The profile must load at this SHA before any multi-node command runs; a refused one stops the step here.
+"$PY" "$BOUND" profile --profile "$PROFILE" --out "$OUT/profile.json" 2>&1 | tee "$OUT/profile.log"
 set +e
 "$PY" "$BOUND" open --profile "$PROFILE" --root "$SHARED" --out "$OUT/open-shared.json" 2>&1 | tee "$OUT/open-shared.log"
 "$PY" "$BOUND" open --profile "$PROFILE" --root "$LOCAL" --out "$OUT/open-local.json" 2>&1 | tee "$OUT/open-local.log"

@@ -4,6 +4,8 @@
 Run with `uv run --no-sync python benchmarks/exit/storage_bound.py <command> ...` from a checkout. Each command writes
 one JSON document to `--out`.
 
+    profile load the profile and record its format and lease floor; the step's first command, so a profile this
+            SHA refuses stops the step before any multi-node command
     open    probe ROOT (`warm.check_storage`), then open a `PoolSession` at ROOT/session over ROOT/store with the
             profile's substrate; record every probe result, the delay, the leases' attribute delays or the refusal
     see     on another node: whether ROOT/session/pool/pool.json is visible there
@@ -31,6 +33,13 @@ def _write(out: Path, document: dict[str, Any]) -> None:
 
 def _refusal(err: BaseException) -> dict[str, str]:
     return {"type": type(err).__name__, "module": type(err).__module__, "reason": str(err)}
+
+
+def cmd_profile(args: argparse.Namespace) -> int:
+    """Load the profile, or fail naming why; record its format, name and lease floor."""
+    profile = ExecutionProfile.load(args.profile)
+    _write(args.out, {"format": profile.format, "name": profile.name, "floor": profile.lease.attribute_delay_s})
+    return 0
 
 
 def cmd_open(args: argparse.Namespace) -> int:
@@ -106,17 +115,18 @@ def main() -> int:
     """Run one command."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, function in (("open", cmd_open), ("see", cmd_see), ("watch", cmd_watch), ("make", cmd_make)):
+    named = (("profile", cmd_profile), ("open", cmd_open), ("see", cmd_see), ("watch", cmd_watch), ("make", cmd_make))
+    for name, function in named:
         sub = commands.add_parser(name)
         sub.set_defaults(function=function)
         sub.add_argument("--out", type=Path, required=True)
         if name in ("open", "see"):
             sub.add_argument("--root", type=Path, required=True)
-        else:
+        elif name in ("watch", "make"):
             sub.add_argument("--dir", type=Path, required=True)
             sub.add_argument("--limit", type=float, required=True)
             sub.add_argument("--poll", type=float, required=True)
-        if name == "open":
+        if name in ("profile", "open"):
             sub.add_argument("--profile", type=Path, required=True)
     args = parser.parse_args()
     return int(args.function(args))
