@@ -519,8 +519,8 @@ deleted); tests `kernel/graph_test.py`.
   field's run-config threshold: `atol` → `step`, `rtol` → `relative`; already derived and reviewed), and whose entry is
   `exact` for a type already bytewise stable across hardware (e.g. the float64 path). Until Task 4b-3 lands, `close` is
   not shipped and the default is `bytes`. `register_identity_policy(policy)` registers a user policy (user types included).
-- `IdentityPolicy.slice(types: Iterable[str]) -> str`: the digest of the hashers of the given types, one constant when
-  all are `exact` (no policy name); Task 4b-2 puts it in the key.
+- `policy_slice(applied) -> str`: the digest of the non-exact hashers applied, by kernel type, one constant when all
+  are `exact` (no policy name); Task 4b-2 builds the key's slice from it per port.
 
 - [ ] **Step 1: Failing tests:** `test_content_identity_equals_bind_input_rule`, `test_file_backed_identity_ignores_path`,
   `test_source_identity_is_bytes_under_every_policy`, `test_mixed_tolerance_uses_relative_grid_above_the_seam`,
@@ -552,16 +552,16 @@ content.
 - The worker writes, for every output port, its `content_identity` under the run's policy into
   `ResultRef.port_identities` and into the entry's recorded `senselab` context section beside `output` (so a chase
   reads `context.json` only).
-- `_NodeKey.identities` takes every input's identity from the source result's `port_identities` (a `collect` port is
-  `gather_identity` over its sources' entries in position order); graph inputs take `content_identity` at bind time.
+- `_NodeKey.resolved` takes every upstream input's identity from the source result's `port_identities` (a `collect`
+  port is `gather_identity` over its sources' entries in position order). Graph inputs keep their bound exact identity
+  until Task 4b-3's `graph_input_identity`, which equals the rule under `bytes`.
   The job checksum is senselab's key over these digests (pydra's `record_checksum` role); `find` is pydra's exact
   address lookup, and several candidates at one checksum only mean other roots or contexts. `port_output_identity` is
   deleted.
-- **The policy slice:** the logical key carries `IdentityPolicy.slice(<the job's input port types>)` (element and
-  `collect` member types included). A job whose inputs are all sources or exact-form types has one key under every
-  policy. A key under one policy is never served to a lookup under another, by construction; there is no cross-policy
-  serving. The policy's name and full digest go to provenance (`senselab:identityPolicy`, beside
-  `senselab:reusePolicy`).
+- **The policy slice:** the logical key carries `keys.identity_slice`, per upstream-fed port the hasher digests of the
+  values it read. A key whose applied hashers are all exact is one key under every policy and its entry serves all of
+  them; any other key embeds its hashers and is reached only by a run applying the same ones. The policy's name and
+  full digest go to provenance (`senselab:identityPolicy`, beside `senselab:reusePolicy`).
 - **Twins:** senselab serves twins (`runner.py:517`, `:554`, `_Batch.served`), and a twin is a job with the same
   checksum, so the same policy digests of its inputs; nothing else is compared.
 - ADR-002 amendment: one identity rule: an input's identity is its registered per-type digest under the identity policy
@@ -668,7 +668,8 @@ source item); the gate values routes and loops read (L7). **Depends on:** Task 4
 §4.5, §4.7; P-9, P-10; R-305 checked; ruling P4-13. **Depends on:** Task 4c.
 
 **From Task 4b-2 (R8, R12).** Between Task 4b-2 and this task a fully warm rerun explains every downstream node as
-`awaiting`. The chase reads a stored port identity only where its recorded hasher equals the reader's. Once the
+`awaiting`. The chase reads a stored port identity only where the record's `identity_policy.slice` equals the
+reader's, as `portable.recorded_ports` does; a per-port hasher digest names no types, so it is not compared alone. Once the
 section carries `{identity, hasher}` per port, it also records the recording lengths `ResultRef.lengths_ns` needs, so a
 served entry and the plan-time chase read `context.json` only.
 
@@ -1607,7 +1608,7 @@ the area touches it, reviewed against senselab's principles.
 | F9 | `MeasuredFit`'s item cost as `a0 + a1·jobs` (R-264) | Task 0 Step 5, if measured | nothing |
 | F10 | `SlurmSubstrate` reports a queued worker's expected start (R-267) | register | nothing |
 | F11 | `plan()` asks a supplied checksum's store for unreleased elements | Task 5, if needed | nothing (`explain` shows `deferred`) |
-| F12, F13 | withdrawn by owner decision 17 (no cross-policy serving; no confirm on the loop cycle stop) | — | — |
+| F12, F13 | withdrawn by owner decision 17 (no serving across differing hashers; no confirm on the loop cycle stop) | — | — |
 
 ## Consolidation groups (initial, for Task 1b)
 
@@ -1721,7 +1722,8 @@ PRs #524, #236 and #207 target other branches and are outside Phase 4's referenc
   and declared defaults (Review Focus 6); identity consequences per row; exit progress → 31 Step 7b.
 - **Type consistency.** `Absent`, `AbsentClass`, `AbsentMode` (2); `Node.kind`, `RouteCase`, `over`, `input_absent`
   (3); `Pipeline`, `Composable`, `Port`, `NodeRef` (4); `content_identity`, `IdentityPolicy`, `TypeHasher`,
-  `canonical_form`, `Grid`, `IdentityPolicy.slice` (4b-1); `ResultRef.port_identities` (4b-2); `ElementRef`, `UpstreamRef.item`,
+  `canonical_form`, `Grid`, `policy_slice` (4b-1); `Keyed`, `ResultRef.port_identities`/`port_hashers`,
+  `PlanFragment.reads`, `keys.identity_slice` (4b-2); `ElementRef`, `UpstreamRef.item`,
   `ResultRef.element_identities`/`scalars`, `register_kernel_hashes` (4c); `collect`, `like=` (3); `Plan.groups`,
   `SenselabStore.expected_hits` (5); `ProfileKind`, `ProfileRef`, `LoadedProfile`, `load_profile` (7); `DatasetProfile`,
   `TaskProtocol`, `EntitySpec`, `ViewSpec` (8); `IgnoredReason`, `Dataset.groups`, `Dataset.layers` (9);

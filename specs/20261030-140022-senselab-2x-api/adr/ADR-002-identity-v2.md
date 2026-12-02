@@ -339,7 +339,7 @@ wrong hit.
 
 - **Sharing across policies.** A key whose applied hashers are all exact is one key under every policy and its entry
   serves all of them. Any other key embeds its hashers and is reached only by a run applying the same ones. An entry's
-  port identities are recomputed, or read only where the recorded hasher equals the reader's.
+  port identities are recomputed, or read only where the record's quantised hashers equal the run's.
 - **The canonical walk.** Each kernel value, wherever an input holds it (in a list, a mapping or alone), is
   canonicalised under the hasher the policy gives its own type; every leaf outside a kernel value is exact. A list of
   kernel values of several types is therefore hashed member by member, and a raw number beside a kernel value is never

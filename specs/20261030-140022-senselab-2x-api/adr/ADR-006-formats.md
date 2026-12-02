@@ -878,12 +878,12 @@ and no sketch, and a result is never served across policies.
   whenever every hasher applied is exact, and it names no policy.
   - **A job's slice covers its inputs' effective hashers only.** A job whose inputs are all exact computes the same
     result under any policy, so a job reading sources has one key under every policy.
-  - **Output port identities are policy-specific.** They are derived under the consuming job's policy, or stored in a
-    sidecar keyed by that policy's slice of the output types, and never shared across policies: a downstream job reads
-    identities under its own policy's hashers.
-  - **The slice is per input port, not per type.** A port holding a source and a port holding an in-memory value of one
-    type contribute `EXACT` and the policy's hasher; a `collect` gives one entry per member port. Task 4b-2 builds
-    `applied` keyed by port, so two inputs of one type with different effective hashers both reach the slice.
+  - **Output port identities are taken under the reader's hashers.** A downstream job keys on identities its own run
+    computed, or on identities recorded in the entry's `senselab` section by a run whose policy has the same `slice`
+    (`policy_record`), which gives every value the same identity (ADR-002 amendment 2026-12-01).
+  - **A job's slice is per input port.** `keys.identity_slice` digests, per upstream-fed port, the hasher digest of
+    each value it read (`content_identity`'s `hasher`, a gather's in position order); a port whose values were all
+    hashed exact adds nothing.
 - **Identity tags** `identity-slice@1` (above) and `identity-policy@1` (`identity_digest` of a policy's `model_dump`,
   name included) are registered.
 
@@ -895,4 +895,6 @@ and no sketch, and a result is never served across policies.
 | `identity-slice@1` | identity tag | Unchanged tag; it now digests, per port, the hasher digests of the values read, and one value's applied hashers by type (`policy_slice`). |
 | `port-output@1` | identity tag | Retired: an upstream input is keyed by its content identity (ADR-002 amendment 2026-12-01). |
 | `plan-fragment@4.0` | data format | Replaces `@3.0` outright: `reads`, per job and port, the producers' `UpstreamRef`s `{key_digest, outputs, port, port_identity, port_hasher, length_ns}`, replaces `upstream` and `gathered`. |
-| `senselab-identity@3` | store identity | Replaces `@2` outright; a store of any other identity is refused. |
+| `senselab-identity@3` | store identity | Replaces `@2` outright; a store of any other identity is refused. An entry's `senselab` section holds `ports` (`{port: {identity, hasher}}`) and `identity_policy` (`{name, digest, slice}`). |
+
+Stored port identities are read without a form version, so any change to the canonical form or to a packaged hasher's output bumps `senselab-identity`; `test_canonical_form_and_packaged_hashers_are_pinned` holds golden identities of a fixed value under each packaged policy.
