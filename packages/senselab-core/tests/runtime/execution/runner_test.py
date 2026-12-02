@@ -411,6 +411,7 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
                     job=JobRef(plan_hash=placed.hash, node=node, element=element),
                     key_digest=job.checksum,
                     output_identity="output:" + "0" * 64,
+                    port_identities={"value": "content:" + "0" * 64},
                 ).model_dump(mode="json")
             )
             done = result_type(

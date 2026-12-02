@@ -6,8 +6,15 @@ from pathlib import Path
 import numpy
 import pytest
 import soundfile
-from senselab_core.kernel.content import canonical_form, effective_hasher, input_identity, source_identity
-from senselab_core.kernel.identity import EXACT, Grid, TypeHasher
+from senselab_core.kernel.content import (
+    MixedHashers,
+    canonical_form,
+    content_identity,
+    effective_hasher,
+    input_identity,
+    source_identity,
+)
+from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, TypeHasher
 from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.signals import (
     Audio,
@@ -188,3 +195,16 @@ def test_a_kernel_value_without_a_wire_form_is_hashed_by_its_canonical_digest() 
     assert input_identity(one, AUDIO_HASHER) == input_identity(one.model_copy(), AUDIO_HASHER)
     assert input_identity(one) != input_identity(other)
     assert input_identity([one]) != input_identity([other])
+
+
+def test_content_identity_hashes_a_value_and_a_list_by_their_kernel_type() -> None:
+    """A value takes its type's hasher, a list its members' one hasher; members hashed differently are refused."""
+    audio = _audio(_centres())
+    policy = IdentityPolicy(name="p", types={"audio@3": AUDIO_HASHER})
+    assert content_identity(audio, policy) == input_identity(audio, AUDIO_HASHER) != input_identity(audio)
+    assert content_identity([audio, audio], policy) == input_identity([audio, audio], AUDIO_HASHER)
+    assert content_identity({"x": 1}, policy) == input_identity({"x": 1})
+    mixed = [audio, Recording(groups=audio.groups, anchor=audio.anchor)]
+    assert content_identity(mixed, IdentityPolicy(name="b", types={})) == input_identity(mixed)
+    with pytest.raises(MixedHashers, match="audio@3"):
+        content_identity(mixed, policy)

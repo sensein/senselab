@@ -1123,7 +1123,7 @@ def _register_dataset_samples() -> None:
     identity = "content:" + "ab" * 32
     rows = (
         ManifestRow(id="a", entities={"sub": "01"}, inputs={"audio": identity}),
-        ManifestRow(id="b", entities={}, inputs={"audio": "output:" + "cd" * 32}),
+        ManifestRow(id="b", entities={}, inputs={"audio": "gather:" + "cd" * 32}),
     )
     register_samples(
         FileInput,

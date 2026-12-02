@@ -35,7 +35,7 @@ from pydra.utils.resources import ComputeResources
 from pydra.workers.pool.pool import UnplaceableJob
 
 from senselab_core.kernel.graph import Edge, fan_out_issues, mapped_nodes, order, split
-from senselab_core.kernel.identity import InputIdentity, ReusePolicy, gather_identity, port_output_identity
+from senselab_core.kernel.identity import InputIdentity, ReusePolicy, gather_identity
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation, recording_span_ns
 from senselab_core.runtime.execution.events import TERMINAL, UNPLACEABLE, EventKind, EventLog, run_dir_of
@@ -51,7 +51,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.fragments import fragment_jobs, job_checksum, node_fragment, plan_keys
 from senselab_core.runtime.execution.job import code_license, job_context, resolved, stale, used
-from senselab_core.runtime.execution.outputs import decoded
+from senselab_core.runtime.execution.outputs import decoded, port_identities
 from senselab_core.runtime.execution.portable import (
     OUTPUTS,
     JobDoc,
@@ -232,7 +232,11 @@ class _NodeKey:
         self.node = node
 
     def identities(self, inputs: Mapping[str, object]) -> dict[str, InputIdentity]:
-        """Return the input identity of each port, as `node_fragment` names it, from the job's resolved inputs."""
+        """Return the input identity of each port, as `node_fragment` names it, from the job's resolved inputs.
+
+        A graph input is its record's identity; an upstream input the content identity its source's result records
+        for the port (`ResultRef.port_identities`), a gathered one `gather_identity` over its sources in position order.
+        """
         rows = self.placed.manifest.rows
         found: dict[str, InputIdentity] = {}
         for feed in _feeds(self.placed, self.node):
@@ -241,10 +245,10 @@ class _NodeKey:
                 row = typing.cast(Mapping[str, int], value)[RECORD_FIELD] if feed.edge.kind == "map" else 0
                 found[feed.port] = rows[row].inputs[feed.source_port]
             elif feed.edge.kind == "gather":
-                ports = [port_output_identity(r.key_digest, feed.source_port) for r in _refs(value, feed.source)]
+                ports = [r.port_identities[feed.source_port] for r in _refs(value, feed.source)]
                 found[feed.port] = gather_identity(ports)
             else:
-                found[feed.port] = port_output_identity(_ref(value).key_digest, feed.source_port)
+                found[feed.port] = _ref(value).port_identities[feed.source_port]
         return found
 
     def checksum(self, inputs: Mapping[str, object]) -> str:
@@ -843,13 +847,17 @@ def ref_of(sent: _Sent, outcome: object) -> ResultRef:
 
 
 def served_ref(doc: JobDoc, outputs: Mapping[str, object], served: str | None) -> ResultRef:
-    """Return the `ResultRef` of `doc`'s job given `outputs`: their identity and lengths, `served` by that policy."""
+    """Return the `ResultRef` of `doc`'s job given `outputs`, `served` by that reuse policy.
+
+    It holds their output identity, each port's content identity under the run's identity policy and their lengths.
+    """
     read = decoded(doc.job.call.task, outputs)
     return ResultRef(
         job=doc.ref,
         key_digest=doc.key.digest(),
         output_identity=output_identity(dict(outputs)),
         served=served,
+        port_identities=port_identities(read, doc.run.identity_policy),
         lengths_ns={p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
     )
 

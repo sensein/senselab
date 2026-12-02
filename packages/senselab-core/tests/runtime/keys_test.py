@@ -5,9 +5,16 @@ from typing import Any
 
 import pytest
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, TaskParams, TaskSpec
-from senselab_core.kernel.identity import ExecutionContext
+from senselab_core.kernel.identity import EXACT, ExecutionContext, Grid, IdentityPolicy, TypeHasher
 from senselab_core.kernel.plan import slice_identity
-from senselab_core.runtime.keys import Call, MissingProfileSlice, Placement, build_key, profile_slices
+from senselab_core.runtime.keys import (
+    Call,
+    MissingProfileSlice,
+    Placement,
+    build_key,
+    identity_slice,
+    profile_slices,
+)
 from senselab_core.testing.contracts import BASE_CONTEXT
 
 TASK = TaskSpec(name="t", version="1", kind="transform", inputs={"audio": "Audio"}, outputs={}, params=TaskParams)
@@ -107,3 +114,47 @@ def test_nonkey_placement_fields_never_in_key(field: str, value: Any) -> None:  
         base = _placement(output_affecting=declared)
         varied = replace(base, **{field: value})
         assert build_key(CALL, varied, CONTEXT) == build_key(CALL, base, CONTEXT)
+
+
+READS = TaskSpec(
+    name="t",
+    version="1",
+    kind="transform",
+    inputs={"vector": "Embedding", "vectors": "list[Embedding]", "audio": "Audio"},
+    outputs={},
+    params=TaskParams,
+)
+COARSE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1.0, relative=0.0)})
+FINE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1e-3, relative=0.0)})
+
+
+def _sliced(policy: IdentityPolicy, ports: tuple[str, ...]) -> str:
+    """Return the key digest of a call of `READS` whose `ports` are read from upstream jobs, under `policy`."""
+    inputs = dict.fromkeys(READS.inputs, "content:" + "a" * 64)
+    call = Call(task=READS, params=TaskParams(), inputs=inputs, identity_slice=identity_slice(READS, ports, policy))
+    spec = _placement().backend.model_copy(update={"output_affecting": ()})
+    return build_key(call, replace(_placement(), backend=spec), CONTEXT).digest()
+
+
+@pytest.mark.logic
+def test_policy_name_is_not_in_the_key() -> None:
+    """Two policies of one set of hashers give one key; their own digests, which name them, differ."""
+    one = IdentityPolicy(name="one", types={"embedding@1": COARSE})
+    two = IdentityPolicy(name="two", types={"embedding@1": COARSE})
+    assert one.digest() != two.digest()
+    assert _sliced(one, ("vector",)) == _sliced(two, ("vector",))
+
+
+@pytest.mark.logic
+def test_policy_change_for_unread_type_does_not_rekey() -> None:
+    """A hasher of a type no upstream-fed port reads leaves the key; one of a read type or list member changes it."""
+    exact = IdentityPolicy(name="exact", types={})
+    audio = IdentityPolicy(name="audio", types={"audio@3": COARSE})
+    embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
+    finer = IdentityPolicy(name="finer", types={"embedding@1": FINE})
+    assert audio.hasher("embedding@1") == EXACT
+    for ports in (("vector",), ("vectors",)):
+        assert _sliced(exact, ports) == _sliced(audio, ports)
+        assert len({_sliced(exact, ports), _sliced(embedding, ports), _sliced(finer, ports)}) == 3
+    assert _sliced(exact, ()) == _sliced(embedding, ()) == _sliced(audio, ())
+    assert _sliced(exact, ("audio",)) != _sliced(audio, ("audio",))

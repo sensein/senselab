@@ -4,7 +4,7 @@ import functools
 import math
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, ClassVar, Final, Literal, assert_never
@@ -69,19 +69,14 @@ OutputIdentity = Annotated[str, StringConstraints(pattern=r"^output:[0-9a-f]{64}
 """The identity of a stored result's outputs: `output:` and a 64-hex digest."""
 
 GatherIdentity = Annotated[str, StringConstraints(pattern=r"^gather:[0-9a-f]{64}$")]
-"""The identity of a gathered input: `gather:` and the digest of its elements' port identities, in element order."""
+"""The identity of a gathered input: `gather:` and the digest of its elements' content identities, in element order."""
 
-InputIdentity = ContentIdentity | OutputIdentity | GatherIdentity
-"""What a logical key's input names: source content, one output port of an upstream job, or a gather of such ports."""
-
-
-def port_output_identity(key_digest: str, port: str) -> OutputIdentity:
-    """Return the identity of output `port` of the job keyed `key_digest` (identity tag `port-output@1`)."""
-    return "output:" + identity_digest("port-output@1", {"key": key_digest, "port": port})
+InputIdentity = ContentIdentity | GatherIdentity
+"""What a logical key's input names: the content identity of its value, or a gather of such identities."""
 
 
 def gather_identity(elements: Sequence[str]) -> GatherIdentity:
-    """Return the identity of a gathered input over `elements`, port output identities in element order."""
+    """Return the identity of a gathered input over `elements`, content identities in element order."""
     return "gather:" + identity_digest("port-gather@1", list(elements))
 
 
@@ -284,12 +279,28 @@ class Attestation(Frozen):
         }
 
 
+def policy_slice(applied: Mapping[str, "TypeHasher"]) -> str:
+    """Return the digest of the hashers actually applied, by kernel type: what a key carries of the policy.
+
+    An exact hasher contributes nothing, so the slice is `EXACT_SLICE` whenever every hasher applied is exact, whatever
+    the policy's name.
+    """
+    return identity_digest(
+        "identity-slice@1", {t: h.model_dump() for t, h in sorted(applied.items()) if h.canonical != "exact"}
+    )
+
+
+EXACT_SLICE: Final = identity_digest("identity-slice@1", {})
+"""The slice of a key whose inputs were all hashed exact (`policy_slice` of no quantised hasher)."""
+
+
 class LogicalKey(Frozen):
     """The exact, portable identity of a task call (ADR-002).
 
     `model` is a pinned model's identity; `params` and `backend_params` are canonicalised (NFC strings,
     JCS numbers) at construction and refused if they are not JSON; `inputs` maps input names to `content:` or
-    `output:` identities and `profile_slices` slice names to `profile:` identities; `service` is the attestation of
+    `gather:` identities and `profile_slices` slice names to `profile:` identities; `identity_slice` is the identity
+    policy's slice over the types the inputs were hashed as (`IdentityPolicy.slice`); `service` is the attestation of
     the service a server backend's call is answered by, None for any other backend. The digest is computed at
     construction, so a key that validates can be digested. No execution context, code or environment is part of the
     key.
@@ -307,15 +318,16 @@ class LogicalKey(Frozen):
     profile_slices: Annotated[
         Mapping[str, ProfileSliceIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)
     ] = FrozenMapping({})
+    identity_slice: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] = EXACT_SLICE
     batch_formation: NonEmptyStr | None = None
     chunk_grid: NonEmptyStr | None = None
     service: Attestation | None = None
 
     def _derived(self) -> Mapping[str, object]:
-        return {**super()._derived(), "_digest": identity_digest("logical-key@7", self.model_dump())}
+        return {**super()._derived(), "_digest": identity_digest("logical-key@8", self.model_dump())}
 
     def digest(self) -> str:
-        """Return `identity_digest("logical-key@7", fields)`, computed at construction."""
+        """Return `identity_digest("logical-key@8", fields)`, computed at construction."""
         return str(self.__pydantic_private__["_digest"])  # type: ignore[index]
 
 
@@ -535,13 +547,6 @@ class IdentityPolicy(Formatted):
         """Return the digest of the whole policy, name included."""
         return identity_digest("identity-policy@1", self.model_dump())
 
-
-def policy_slice(applied: Mapping[str, TypeHasher]) -> str:
-    """Return the digest of the hashers actually applied, by kernel type: what a key carries of the policy.
-
-    An exact hasher contributes nothing, so the slice is one constant whenever every hasher applied is exact, whatever
-    the policy's name.
-    """
-    return identity_digest(
-        "identity-slice@1", {t: h.model_dump() for t, h in sorted(applied.items()) if h.canonical != "exact"}
-    )
+    def slice(self, types: Iterable[str]) -> str:
+        """Return the slice of this policy over the kernel types `types` (`policy_slice`); the name is not in it."""
+        return policy_slice({t: self.hasher(t) for t in types})

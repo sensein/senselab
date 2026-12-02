@@ -38,7 +38,7 @@ from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.outputs import as_stored, as_wire
+from senselab_core.runtime.execution.outputs import as_stored, as_wire, decoded, port_identities
 from senselab_core.runtime.execution.portable import OUTPUTS, JobDoc, open_store, ran
 from senselab_core.runtime.execution.providers import HOST, WORKER, Loader, Model, SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
@@ -92,7 +92,8 @@ def _call(worker: Model, job: JobDoc) -> dict[str, object]:
     if "error" in result:
         raise ItemFailed(FaultRecord.of(result["error"]))
     _, outputs = as_stored(call.task, as_wire(result["outputs"]), job.job.anchors)
-    ran(job.key.digest(), started, output_identity(outputs), classes_in(outputs))
+    ports = port_identities(decoded(call.task, outputs), job.run.identity_policy)
+    ran(job.key.digest(), started, output_identity(outputs), ports, classes_in(outputs))
     return outputs
 
 

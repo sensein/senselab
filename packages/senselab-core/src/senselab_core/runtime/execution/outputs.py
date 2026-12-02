@@ -6,8 +6,10 @@ from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import TaskSpec, kernel_types
 from senselab_core.kernel.formats import readable
+from senselab_core.kernel.identity import ContentIdentity, IdentityPolicy
 from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
@@ -69,6 +71,15 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
     except ValueError as exc:
         raise OutputTypeMismatch(f"an output of {spec.name!r} holds an invalid absence: {exc}") from exc
     return out
+
+
+def port_identities(read: Mapping[str, object], policy: IdentityPolicy) -> dict[str, ContentIdentity]:
+    """Return the content identity under `policy` of each port of `read`, stored outputs `decoded`.
+
+    Raises:
+        As `content_identity`.
+    """
+    return {port: content_identity(value, policy) for port, value in read.items()}
 
 
 def read_port(task: str, port: str, declared: str, form: object) -> object:

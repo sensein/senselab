@@ -3,10 +3,13 @@
 from collections.abc import Mapping
 
 import numpy
+from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen, value_digest
 from senselab_core.kernel.identity import (
     EXACT,
+    ContentIdentity,
+    IdentityPolicy,
     InputIdentity,
     TypeHasher,
     bucket,
@@ -18,6 +21,7 @@ from senselab_core.kernel.signals import PlainText, Recording, RegularGroup, gro
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
 
 _WIRE_TYPES = tuple(WIRE_FORMATS.values())
+_TYPE_TAGS = {cls: tag.split(".", 1)[0] for tag, cls in WIRE_FORMATS.items()}
 
 
 def source_identity(value: object) -> str | None:
@@ -100,3 +104,26 @@ def input_identity(value: object, hasher: TypeHasher = EXACT) -> InputIdentity:
     return "content:" + value_digest(
         "identity-form", {"hasher": hasher.model_dump(), "form": canonical_form(value, hasher)}
     )
+
+
+class MixedHashers(ContentFault, ValueError):
+    """A list or tuple holds kernel values whose types the policy hashes differently, so no one hasher applies."""
+
+
+def content_identity(value: object, policy: IdentityPolicy) -> ContentIdentity:
+    """Return the content identity of `value` under `policy`: `input_identity` under its kernel type's hasher.
+
+    A list or tuple takes the one hasher its members' kernel types have; a value of no kernel type is exact.
+
+    Raises:
+        MixedHashers: a list or tuple holds kernel values whose types `policy` hashes differently.
+        ValueError: as `input_identity`.
+    """
+    members: list[object] = list(value) if isinstance(value, list | tuple) else [value]
+    tags = {_TYPE_TAGS[type(m)] for m in members if isinstance(m, Frozen) and type(m) in _TYPE_TAGS}
+    hashers = {policy.hasher(t) for t in tags}
+    if len(hashers) > 1:
+        raise MixedHashers(
+            f"a value holds kernel types {sorted(tags)}, which policy {policy.name!r} hashes differently"
+        )
+    return input_identity(value, hashers.pop() if hashers else EXACT)

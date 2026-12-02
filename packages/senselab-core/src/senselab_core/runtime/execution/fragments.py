@@ -1,7 +1,7 @@
 """Job formation over a placed plan: a node's jobs as a fragment, their keys and checksums, inputs and units.
 
 `node_fragment` names the jobs of one node with their input identities; `fragment_jobs` gives each its graph-input
-values and upstream inputs; `job_key` and `job_checksum` give the key each job runs under before anything runs.
+values and upstream inputs; `job_key` and `job_checksum` give the key each job runs under once its inputs are known.
 """
 
 from collections.abc import Mapping, Sequence
@@ -14,7 +14,7 @@ from senselab_core.kernel.graph import Edge, TaskNode, order, task_nodes
 from senselab_core.kernel.identity import InputIdentity, LogicalKey, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.calibration import UnitKind
-from senselab_core.runtime.call import TaskCall, packaged
+from senselab_core.runtime.call import RunConfig, TaskCall, packaged
 from senselab_core.runtime.execution import batching
 from senselab_core.runtime.execution.batching import BucketGrid, job_length_ns, job_text_chars
 from senselab_core.runtime.execution.executor import Admission, JobRef, PlanFragment, ResultRef, UpstreamRef
@@ -27,6 +27,7 @@ from senselab_core.runtime.keys import (
     Placement,
     call_key,
     fixed_formation,
+    identity_slice,
     request_components,
     request_size,
 )
@@ -53,8 +54,9 @@ def node_fragment(  # noqa: PLR0913 - the plan and admission, then keyword-only 
     feeds it; an unmapped node fed only by broadcast inputs has one job. A node fed only by upstream nodes has one job
     per element of their per-element results (one job when every edge into it is a `gather`), `upstream` giving each
     upstream node's results. An element reads its own record and the upstream result of the same element, or of the
-    unmapped one; a `gather` edge reads every element's result, in element order, as one `gather:` input. `elements`
-    selects some of the node's jobs; None selects every one.
+    unmapped one, by the content identity of its port (`ResultRef.port_identities`); a `gather` edge reads every
+    element's result, in element order, as one `gather:` input. `elements` selects some of the node's jobs; None
+    selects every one.
 
     Raises:
         ValueError: `node` is None and the plan has more than one node; the admission is of another plan; an
@@ -88,13 +90,13 @@ def node_fragment(  # noqa: PLR0913 - the plan and admission, then keyword-only 
                 [refs[e] for e in sorted(refs)] if feeds[port].kind == "gather" else [refs.get(element, refs.get(()))]
             )
             stored = [_stored(node, element, port, source_port, ref) for ref in picked]
-            read.update({ref.identity(): ref for ref in stored})
+            read.update({ref.port_identity: ref for ref in stored})
             if feeds[port].kind == "gather":
-                ordered = tuple(ref.identity() for ref in stored)
+                ordered = tuple(ref.port_identity for ref in stored)
                 entry[port] = gather_identity(ordered)
                 gathers[entry[port]] = ordered
             else:
-                entry[port] = stored[0].identity()
+                entry[port] = stored[0].port_identity
         inputs.append(entry)
     return PlanFragment(
         plan_hash=placed.hash,
@@ -131,11 +133,16 @@ def _elements(  # noqa: PLR0913 - the node, its plan and what feeds it
 
 
 def _stored(node: str, element: tuple[int, ...], port: str, source_port: str, ref: ResultRef | None) -> UpstreamRef:
-    """Return where port `source_port` of the upstream result `ref` is stored, refusing a missing result."""
-    if ref is None or ref.output_identity is None:
+    """Return where port `source_port` of the upstream result `ref` is stored, refusing a missing result or port."""
+    if ref is None or ref.output_identity is None or source_port not in ref.port_identities:
         raise ValueError(f"node {node!r} element {element} has no upstream result for input {port!r}")
-    length = ref.lengths_ns.get(source_port)
-    return UpstreamRef(key_digest=ref.key_digest, outputs=ref.output_identity, port=source_port, length_ns=length)
+    return UpstreamRef(
+        key_digest=ref.key_digest,
+        outputs=ref.output_identity,
+        port=source_port,
+        port_identity=ref.port_identities[source_port],
+        length_ns=ref.lengths_ns.get(source_port),
+    )
 
 
 def _results(node: str, source: str, upstream: Mapping[str, Sequence[ResultRef]]) -> dict[tuple[int, ...], ResultRef]:
@@ -170,8 +177,16 @@ def placement_of_record(record: NodePlacement, spec: TaskSpec, registry: Registr
     )
 
 
+def _feeds(placed: Plan, node: str) -> dict[str, tuple[str, str]]:
+    """Return the (node, port) each input port of `node` is fed from, `input` for a graph input."""
+    edges = placed.logical.graph.edges
+    return {e.target.split(".", 1)[1]: _source(e) for e in edges if e.target.split(".", 1)[0] == node}
+
+
 def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
     """Return the call node `node_id` of `placed` makes, its params parsed, before any input is bound.
+
+    Its identity slice is that of the plan's run config's identity policy over its upstream-fed ports.
 
     Raises:
         ValueError: the plan has no such node, or names another version of its task than the declared one.
@@ -184,7 +199,11 @@ def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
     if node.task_version != spec.version:
         raise ValueError(f"{node.task!r} is declared at version {spec.version!r}, not {node.task_version!r}")
     params = TaskCall.parse_params(node.task, node.params, registry)
-    return Call(spec, params, {}, placed.logical.models[node_id], placed.logical.profile_slices[node_id])
+    run = placed.config if placed.config is not None else RunConfig()
+    upstream = [p for p, (source, _) in _feeds(placed, node_id).items() if source != "input"]
+    sliced = identity_slice(spec, upstream, run.identity_policy)
+    models, slices = placed.logical.models[node_id], placed.logical.profile_slices[node_id]
+    return Call(spec, params, {}, models, slices, identity_slice=sliced)
 
 
 def job_key(
@@ -284,28 +303,18 @@ class PlannedNode:
 def plan_nodes(placed: Plan, values: Mapping[InputIdentity, object]) -> dict[str, PlannedNode]:
     """Return each node of `placed` whose job keys are known before any job runs, with them (`fragment_keys`).
 
-    An upstream input is identified by its upstream job's key digest and port, never by its outputs, so every key is
-    known before any job runs, a job whose length picks its formation measured from its graph-input `values`. A node
-    with no job (mapped over no record) has no key, nor does a node whose length-picked formation reads an upstream
-    input, whose length is known only once it ran, or any node below either.
+    Those are the nodes fed by graph inputs alone: an upstream input is keyed by the content of its value, known only
+    once its job ran. A job whose length picks its formation is measured from its graph-input `values`. A node with no
+    job (mapped over no record) has no key.
     """
     admission = Admission(id="keys", plan_hash=placed.hash)
     nodes: dict[str, PlannedNode] = {}
-    refs: dict[str, list[ResultRef]] = {}
-    unread = "output:" + "0" * 64
     for node in order(placed.logical.graph):
-        refs[node] = []
         try:
-            fragment = node_fragment(placed, admission, node, upstream=refs)
+            fragment = node_fragment(placed, admission, node, upstream={})
         except ValueError:
             continue
-        if fragment.upstream and fixed_formation(_backend(placed, fragment)) is None:
-            del refs[node]
-            continue
-        known = fragment_keys(fragment, placed, values)
-        nodes[node] = PlannedNode(fragment, tuple(known))
-        for job, key in zip(fragment.jobs, known, strict=True):
-            refs[node].append(ResultRef(job=job, key_digest=key, output_identity=unread))
+        nodes[node] = PlannedNode(fragment, tuple(fragment_keys(fragment, placed, values)))
     return nodes
 
 
@@ -355,8 +364,7 @@ def fragment_jobs(
     registry = packaged().registry
     base = node_call(placed, fragment.node, registry)
     nodes = {n.id: n for n in task_nodes(placed.logical.graph)}
-    edges = placed.logical.graph.edges
-    feeds = {e.target.split(".", 1)[1]: _source(e) for e in edges if e.target.split(".", 1)[0] == fragment.node}
+    feeds = _feeds(placed, fragment.node)
     jobs = []
     for ref, identities in zip(fragment.jobs, fragment.inputs, strict=True):
         held, upstream = {}, {}
@@ -384,10 +392,13 @@ def _upstream_input(
     """Return the upstream input `identity` of `fragment`, read from port `source` (node, port) of the graph.
 
     Raises:
-        ValueError: a stored element is of another port than the edge's.
+        ValueError: an element is not in the fragment's `upstream`, or is stored from another port than the edge's.
     """
     node, port = source
-    stored = tuple(fragment.upstream[e] for e in fragment.gathered.get(identity, (identity,)))
+    elements = fragment.gathered.get(identity, (identity,))
+    if missing := [e for e in elements if e not in fragment.upstream]:
+        raise ValueError(f"input {identity} reads {missing}, which the fragment does not say where to read")
+    stored = tuple(fragment.upstream[e] for e in elements)
     if any(s.port != port for s in stored):
         raise ValueError(f"input {identity} reads port {port!r} of node {node!r}, and is stored from another")
     task = nodes[node].task
