@@ -419,4 +419,5 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
   one list on two ports, a split nested in another, an outer and an inner map into one node. Also not yet run: a
   `gather` over an element split, an element split fed per record (a record-bound side input or a graph input's
   `map`), and one fed a plain input by any node that runs per element, directly or through other plain nodes.
+  Any other node that runs per element reads per-element inputs from at most one node (`NotRunYet` names its parents).
 - **Formats.** `plan-fragment@5.0`, `senselab-identity@4` (ADR-006 amendment of this date).
