@@ -460,6 +460,11 @@ def _on_unkilled(act: Callable[[], None]) -> Iterator[None]:
         logging.getLogger().removeHandler(handler)
 
 
+def _leader_waits(client: WorkerClient, *clocks: _WatchedClock) -> list[threading.Event]:
+    """The waits on `clocks` on the leader's exit or reaper events."""
+    return [event for clock in clocks for event in clock.waits if event in (client._exited, client._reaped)]
+
+
 def _driven(clock: ManualClock, fn: Callable[[], object]) -> Called:
     """Run `fn` on its own thread, advancing `clock` whenever it is parked, until it ends."""
     call = Called(fn, hang_s=clock.hang_s)
@@ -545,7 +550,7 @@ def test_a_leader_left_to_the_supervisor_is_never_signalled_or_waited_on_again( 
             _driven(clock, box[0].close).result()
         _driven(clock, box[0].close if then == "close" else box[0].__del__).result()
         assert [sig for _, _, sig in sent[mark[0] :] if sig != 0] == []
-        assert box[0]._exited not in clock.waits and reap_clock.waits == []
+        assert _leader_waits(box[0], clock, reap_clock) == [] and reap_clock.waits == []
     assert _unkilled(caplog) == [(pid,)]
 
 
@@ -557,25 +562,25 @@ def test_a_fault_while_stopping_waits_no_more_once_the_leader_is_left(  # noqa: 
     caplog: pytest.LogCaptureFixture,
     lease_clock: Callable[..., ManualClock],
 ) -> None:
-    """When signalling the group fails, the SIGKILL fallback leaves the leader without a kill-grace wait on it."""
+    """When signalling the group fails, the SIGKILL fallback leaves the leader with no further wait on it."""
 
     def sigcont_fails(sig: int) -> None:
         if sig == signal.SIGCONT:
             raise RuntimeError("SIGCONT could not be sent")
 
-    clock, reap_clock = _watched(lease_clock, spends="park"), lease_clock(waits="spend")
+    clock, reap_clock = _watched(lease_clock, spends="park"), _watched(lease_clock, waits="spend")
     with _unkillable(array_parent, monkeypatch, clock, reap_clock, fault=sigcont_fails) as (box, _, pid):
         sent = _record_killpg(monkeypatch, clock)
         mark: list[int] = []
 
         def left() -> None:
             mark.append(len(sent))
-            clock.watching = True
+            clock.watching = reap_clock.watching = True
 
         with _on_unkilled(left):
             _driven(clock, box[0].close).result()
         assert [sig for _, _, sig in sent[mark[0] :] if sig != 0] == []
-        assert box[0]._exited not in clock.waits
+        assert _leader_waits(box[0], clock, reap_clock) == []
     assert _unkilled(caplog) == [(pid,)]
 
 

@@ -992,16 +992,20 @@ class WorkerClient:
         pid = proc.pid
         return _signal_group(pid, sig, leader_exited=lambda: _exit_seen(pid, self._exited))
 
-    def _await_leader(self, timeout: float, clock: Clock, *, group: bool = False, reap: bool = False) -> bool | None:
+    def _await_leader(
+        self, timeout: float, clock: Clock, *, group: bool = False, reap: bool = False, reaper: bool = False
+    ) -> bool | None:
         """Wait up to `timeout` on `clock` for the leader's exit and, with `group`, its group to empty; then reap it.
 
         Returns whether that was seen, or None, at once, once the leader is left to the supervisor. With `reap`, a
         leader seen to exit is reaped, and one not seen by its reap deadline is left to the supervisor and logged.
-        Every wait on the leader comes here.
+        With `reaper`, waits instead for the reaper thread to finish. Every wait on the leader comes here.
         """
         proc = self._proc
         if proc is None or self._left_to_supervisor:
             return None
+        if reaper:
+            return clock.wait(self._reaped, timeout)
         pid, poll_max_s = proc.pid, self._settings.group_poll_max_s
         if group:
             live = self._supervisor.group_live
@@ -1093,12 +1097,13 @@ class WorkerClient:
         join = Deadline(0.0 if sys.is_finalizing() else self._graces.join, self._clock.now)
         for pump in self._pumps:
             pump.finish()
-        ended = [pump.ended for pump in self._pumps] + ([self._reaped] if self._pumps else [])
+        ended = [pump.ended for pump in self._pumps]
         for event in ended:
             self._clock.wait(event, join.remaining() or 0.0)
+        reaped = not self._pumps or self._await_leader(join.remaining() or 0.0, self._clock, reaper=True)
         self._lines.put(None)
-        if not all(event.is_set() for event in ended):
-            if not sys.is_finalizing():
+        if not (reaped and all(event.is_set() for event in ended)):
+            if reaped is not None and not sys.is_finalizing():
                 logger.warning(
                     "worker %d: pipe readers did not stop within %s s; its pipes stay open", pgid, self._graces.join
                 )
