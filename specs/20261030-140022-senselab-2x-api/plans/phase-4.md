@@ -33,10 +33,12 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   own digest never enters a senselab key (Tasks 4b-1..4b-3, 4c, ADR-002). A node's key is known once every upstream
   result it reads is stored or has run, so `plan()` and `explain` report the others `awaiting` (pydra's `deferred` is
   an unknown element count).
-- **pydra alignment before Task 5** (owner decisions 18-25). After Task 4c merges with its interim refusals, Tasks
-  4d-0..4d-10 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
-  F-21) in one repin. Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
-  (4d-3 → 4d-4, which 4d-7 and 4d-10 also need), storage (4d-5). 4d-2 fixes the record's final shape, so every key
+- **pydra alignment before Task 5** (owner decisions 18-29). After Task 4c merges with its interim refusals, Tasks
+  4d-0..4d-11 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
+  F-21) and S-1 in the r5 cut, and 4d-1b brings it in as the vendored `senselab_core.vendor.pydra`, which every
+  later task uses. Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
+  (4d-3 → 4d-4, which 4d-7 and 4d-10 also need), storage and leases (4d-5 → 4d-11, which 4d-10 also needs; 4d-11
+  waits on pydra B-20 in the r6 cut, vendored the same way). 4d-2 fixes the record's final shape, so every key
   changes once. Task 5 depends on 4d-10.
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
   builds a `Graph`), `DatasetProfile`, `Accelerometry`, `Video`. It still does no I/O (ADR-009).
@@ -45,7 +47,8 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
 - **Every task is namespaced** (`audio.*`, `text.*`, `signal.*`, `labels.*`, `multimodal.*`; owner decision 10).
   Pipelines are builder modules under `senselab.pipelines`.
 
-**Tech stack:** as Phase 3; pydra `integration/senselab-r3` at `d8fdeaa5` (Task 0); scipy for `sl.signal`; new
+**Tech stack:** as Phase 3; pydra `integration/senselab-r3` at `d8fdeaa5` (Task 0), and from Task 4d-1b the
+vendored copy in `external/pydra/` at the commit `SOURCE.json` records; scipy for `sl.signal`; new
 isolated envs for NeMo, Qwen3-ASR, TensorFlow (YAMNet), parselmouth, openSMILE and PyAV.
 
 **Spec:** `design.md` §4.1, §4.5, §4.6, §4.11, §4.15, §6.1, §6.2 (Phase 4 and its exit), §6.4; ADR-001, 002, 005,
@@ -100,14 +103,28 @@ written into code, data or specs (P-28).
 - **Licenses are transparent and the user's policy decides** (P-23); every new backend and env carries its license
   record in the PR that adds it (GPL parselmouth, audEERING openSMILE and NVIDIA model licenses included).
 - **Weights pinned by commit** (P-4, P-16); every new catalogue entry has a 40-hex revision.
+- **pydra is vendored and never edited here** (owner decisions 27, 28; from Task 4d-1b). `external/pydra/` holds
+  the `pydra/` tree of one commit of an `integration/senselab-r*` branch of nipype/pydra, recorded in
+  `SOURCE.json`. Every pydra change is a PR on a pydra stack, cut into an integration branch, and brought in by
+  `scripts/vendor_pydra.py`, the only writer of those paths. Enforced: the tree id must equal the recorded one
+  (lint and pre-commit); a commit touching the tree must change the recorded commit (pre-commit); the recorded
+  commit must be on an integration branch with that tree (CI); the script refuses any other commit. Tests, CI and
+  ORCD run this copy; it is also the release form.
 - **A backend submitted through the batched class has a passing batch-invariance run** (Task 0b's generated test, on
   its own env, ORCD H100); without one it goes through the unbatched class.
 - **Order of work in every task** (P2-34): implement and run the local tests → review and compact by the named
   reviewer (a different model and context, P-40) → commit and push; CI green → ORCD at that SHA. Evidence is cited
   `<sha> <job id> <summary line>`.
-- **GitHub CI is the quick gate:** `detect`, `pre-commit`, `core-only`, `core-pydra`, `senselab-lean`, `core-limits`,
-  `source-digests`, `pr-models`, `core-env`, `licenses`, `worker-floor`. Pipeline tests walk a plan, so they run in
-  `core-pydra`. CI is not the exit's heavy evidence (owner decision 13); that is an ORCD run at the head.
+- **GitHub CI is the quick gate:** `detect`, `pre-commit`, `core`, `senselab-lean`, `core-limits`,
+  `source-digests`, `pr-models`, `core-env`, `licenses`, `worker-floor` (until Task 4d-11: `core-only` and
+  `core-pydra` in place of `core`). Pipeline tests walk a plan, so they run in `core`. CI is not the exit's heavy
+  evidence (owner decision 13); that is an ORCD run at the head.
+- **`senselab_core.runtime` uses the vendored pydra; the kernel and the worker do not** (owner decision 26, from Task 4d-11).
+  `senselab_core.kernel` and the `senselab-worker` distribution import nothing under `senselab_core.vendor` and
+  run with pydra's dependencies absent (import-linter and a subprocess test). In `senselab_core.runtime`, the
+  vendored pydra is imported only by `runtime/locks.py` and the pool
+  adapters. No backend env installs pydra. pydra here is the vendored `senselab_core.vendor.pydra` of Task
+  4d-1b, which is also the release form (owner decisions 27-29); its dependencies are core's from this task.
 - **Local machine** (P-29): logic, contract and bounded model-free limits only, `uv run --no-sync`, scoped to the
   changed files, serial, never `pytest -n auto`, never `uv sync`, no new venvs, no model or dataset downloads.
 - **ORCD** (P2-33): every model, backend env, GPU, Slurm, multi-node and dataset run; an agent submits from a pinned
@@ -667,7 +684,7 @@ source item); the gate values routes and loops read (L7). **Depends on:** Task 4
 - [ ] **Step 3:** review, compact, commit `feat(core): element splits, result scalars and one-element reads`; push; CI
   green. Spec: ADR-010 amendment; R-208 closed; R-305 updated.
 
-## The pydra alignment block (Tasks 4d-0 .. 4d-10; owner decisions 18-25)
+## The pydra alignment block (Tasks 4d-0 .. 4d-11, with 4d-1b; owner decisions 18-29)
 
 One pydra job per senselab job, keyed by pydra. Each compiled node is the task the pool runs; its inputs are typed
 references (`PortRef`, `ElementRef`, `InputRef`) and one `call: CallIdentity`, each with a registered digest
@@ -719,7 +736,7 @@ passes is deleted and its item struck in this plan, with one line in `review-reg
 
 **Spec amendments:** `review-register.md`: one row per item, `reproduced` or `not reproduced`.
 
-### Task 4d-1: pydra E-1, E-2, E-3, E-4, F-21 and the repin
+### Task 4d-1: pydra E-1, E-2, E-3, E-4, F-21 and the r5 cut
 
 **Model:** opus implements; fresh opus reviews (one PR each). **Tier:** pydra's own tests (`debug`, `cf`; F-21 on
 Slurm too); senselab `core-pydra`. **Implements:** upstream E-1, E-2, E-3, E-4, F-21 (§ pydra follow-ups). **Depends on:**
@@ -753,21 +770,118 @@ RFC 0004 §3.1, §4.1 and RFC 0005 §5. In senselab: `pyproject.toml:102` (the p
   `test_unkeyed_provided_field_is_not_in_the_record`, `test_keyed_provided_default_unchanged`,
   `test_unkeyed_provider_still_loads_and_is_resident`,
   `test_pool_report_reads_no_output_member` (recorded reads), `test_committed_report_names_the_entry`.
-- [ ] **Step 2:** five PRs; cherry-pick onto the integration branch; repin senselab. At the repin the 4d-0 probes of
+- [ ] **Step 2:** five PRs; cherry-pick onto the integration branch and cut `integration/senselab-r5`. senselab
+  takes the cut in Task 4d-1b (`scripts/vendor_pydra.py`). At that refresh the 4d-0 probes of
   E-3 (`test_unkeyed_input_is_absent_from_the_record`), E-4 (`test_provider_name_is_absent_from_the_record`) and
   F-21 (`test_pool_report_loads_no_output_member`) go green, and `test_user_packages_setting_rekeys` is inverted to
   `test_user_packages_setting_does_not_rekey`. The E-1 probe (`test_record_of_senselab_typed_input_names_no_distribution`)
   and `test_node_outputs_independent_of_consumers` stay red until 4d-2, which registers senselab's types
   `versioned=False` and gives each node class outputs that are a function of its task spec.
-- [ ] **Step 3:** review, commit `build: repin pydra for the alignment block`; push; CI green.
+- [ ] **Step 3:** review each PR; pydra's CI green on the r5 cut. No senselab commit in this task.
 
 **Spec amendments:** `pydra-extension-points.md` (the four options, the report); plan § pydra follow-ups rows.
+
+### Task 4d-1b: pydra is a vendored copy inside senselab
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (CPU, one job). **Implements:**
+owner decisions 27 and 28. **Depends on:** 4d-1 (the integration branch's r5 cut exists). Tasks 4d-2 and later
+consume pydra only through this copy.
+
+**What blocks it today:**
+1. `pyproject.toml:102`: pydra is a git dependency at a commit; every install, CI job and ORCD `uv sync` clones
+   and builds it, and a built senselab names a pydra no index has.
+2. Nothing ties the pydra senselab runs to a commit of an `integration/senselab-r*` branch, and nothing stops an
+   edit of pydra inside senselab once a copy exists.
+
+**Files:** `external/pydra/pydra/**` (pydra's tree, never edited here), `external/pydra/LICENSE` (pydra's),
+`external/pydra/pyproject.toml`, `external/pydra/SOURCE.json`, `external/pydra/hatch_version_file.py` (build hook),
+`scripts/vendor_pydra.py`, `scripts/check_vendored_pydra.py`, `pyproject.toml` (`[tool.uv.workspace]`,
+`[tool.uv.sources]`, the pin hook's `pins` and `dependencies`, ruff and mypy `exclude`),
+`packages/senselab-core/pyproject.toml:14`, `uv.lock`, `.gitignore`, `.pre-commit-config.yaml`,
+`packages/ruff.toml`, `.importlinter`, `.github/workflows/2x-tests.yaml`, `scripts/data/license_policy.yaml`,
+`packages/senselab/src/senselab/data/env_licenses.yaml:508-510`, `scripts/check_local_paths.py`,
+`scripts/check_host_identity.py`, `scripts/check_source_digests.py`, `scripts/check_size_budgets.py` and
+`scripts/data/size_budget.yaml` (the vendored tree named as third-party), `benchmarks/exit/orcd/step-prepare.sh`,
+`sc/runtime/execution/pydra_boundary.py` (new: `ForeignPydra`), `st/lint/dependencies_test.py`; tests
+`st/lint/vendored_pydra_test.py`, `st/lint/vendor_pydra_script_test.py`,
+`st/runtime/execution/pydra_boundary_test.py`.
+
+**Interfaces:**
+- **Never edited here.** A pydra change is a PR on a nipype/pydra stack, cut into `integration/senselab-rN`, then
+  brought in by `scripts/vendor_pydra.py`. Three checks enforce it:
+  1. *The tree is the recorded commit's* (`check_vendored_pydra.py --tree`; a lint test and a pre-commit hook, no
+     network): the git tree id computed from `external/pydra/pydra/` (every file but `utils/_version.py`) equals
+     `SOURCE.json`'s `tree`, and `LICENSE` equals its recorded blob id.
+  2. *A change comes with a new source* (`check_vendored_pydra.py --staged`; pre-commit): a commit that touches
+     `external/pydra/pydra/`, `LICENSE` or the generated parts of `external/pydra/pyproject.toml` is refused unless
+     `SOURCE.json`'s `commit` changes in the same commit.
+  3. *The record is true* (`check_vendored_pydra.py --upstream`; a CI step, network): on nipype/pydra the recorded
+     `commit` is reachable from the recorded `branch`, which matches `integration/senselab-r*`, and its `pydra/`
+     tree id is the recorded `tree`. So a hand-edited `SOURCE.json` fails.
+- `scripts/vendor_pydra.py <commit>`: fetches `refs/heads/integration/senselab-r*` of
+  `https://github.com/nipype/pydra` into a scratch clone; refuses (`NotOnIntegration`) a commit reachable from none
+  of them, a short SHA, and a dirty `external/pydra/`; replaces `external/pydra/pydra/` and `LICENSE` from
+  `git archive`; writes `SOURCE.json` (`format: vendored-source@1.0`: `repository`, `commit` (40 hex), `branch`,
+  `tree`, `license_blob`, `version` as pydra's build would name it, `dependencies` and `requires_python` copied
+  from pydra's `pyproject.toml`, `entry_points`); regenerates the marked block of `external/pydra/pyproject.toml`
+  from it; runs `uv lock`. It is the only writer of those paths.
+- `external/pydra/pyproject.toml`: distribution `senselab-pydra`, `packages = ["pydra"]`, wheel excludes
+  `pydra/**/tests`, license `Apache-2.0` with `license-files = ["LICENSE"]`, the `pydracli` script and the
+  `pydra.providers` group as pydra declares them. Its version is `SOURCE.json`'s; the build hook writes
+  `pydra/utils/_version.py` from it.
+- **Resolution:** `[tool.uv.workspace] members = ["packages/senselab-*", "external/pydra"]`; `[tool.uv.sources]`
+  loses the `pydra` git entry and gains `senselab-pydra = { workspace = true }`; the root pin hook's
+  `dependencies` and `packages/senselab-core`'s `pydra` extra name `senselab-pydra`, pinned with the other
+  workspace distributions (`pins`). `uv.lock` holds no git source for pydra.
+- `pydra_boundary.require_vendored() -> None`, called once by each pydra-importing adapter before `import pydra`:
+  raises `ForeignPydra` unless `importlib.metadata.packages_distributions()["pydra"] == ["senselab-pydra"]`.
+- **Tools.** Vendored files are third-party: excluded from ruff, ruff-format, mypy, pylint, codespell, the
+  whitespace and format hooks (`.pre-commit-config.yaml`'s top-level `exclude` gains `external/pydra/pydra/`), and
+  from the identifier, local-path, source-digest and size-budget checks, each by one named entry. import-linter
+  contracts still name the module `pydra`; `dependencies_test` maps the import `pydra` to `senselab-pydra`.
+- **Licence.** pydra's `LICENSE` ships unchanged in the tree and in the wheel. `license_policy.yaml` allows
+  `senselab-pydra` under `permissive` for the distributions that need it; `env_licenses.yaml`'s `pydra` record
+  becomes `senselab-pydra`, its `source` the `SOURCE.json` commit and the `LICENSE` blob id, verified by
+  `check_licenses.py` against the file.
+- **CI.** `core-pydra` and `pre-commit` install from the workspace with no git build; the pre-commit job gains the
+  step `check_vendored_pydra.py --upstream`; the sdist loop builds `external/pydra` too.
+- **ORCD.** `step-prepare.sh` no longer builds pydra from git: a campaign's clone carries the copy, so jobs need
+  no route to GitHub for pydra and every job of a campaign runs one pydra by construction. `$PYDRA_EXT` stays the
+  worktree for pydra's own PRs.
+
+- [ ] **Step 0: Probe (recorded in the report, no code):** pydra reads its own distribution metadata nowhere
+  outside tests at the pinned commit (`importlib.metadata` uses name other packages); if a use is found, the
+  refresh carries nothing for it and it becomes a pydra PR.
+- [ ] **Step 1: Failing tests:** `test_vendored_tree_id_equals_recorded` (and its mutant: one byte changed fails),
+  `test_license_blob_equals_recorded`, `test_version_file_is_the_only_untracked_path`,
+  `test_source_record_is_complete_and_commit_is_40_hex`, `test_pyproject_block_equals_source_record`
+  (dependencies, requires-python, entry points), `test_staged_vendored_change_without_new_commit_is_refused` and
+  `test_staged_change_with_new_commit_passes` (a scratch git repository), `test_script_refuses_commit_off_integration`
+  and `test_script_refuses_short_sha` and `test_script_refuses_dirty_tree` (a local fixture remote, no network),
+  `test_script_output_passes_the_tree_check`, `test_upstream_check_fails_on_edited_record` (fixture remote),
+  `test_no_git_source_for_pydra_in_lock`, `test_pydra_is_provided_by_senselab_pydra_only`,
+  `test_foreign_pydra_is_refused_typed` (patched `packages_distributions`), `test_vendored_tree_excluded_from_every_hook`
+  (reads `.pre-commit-config.yaml`), `test_vendored_license_is_in_the_policy_and_the_wheel`,
+  `test_wheel_holds_no_pydra_tests`.
+- [ ] **Step 2: Implement:** run `scripts/vendor_pydra.py <r5 commit>`; run the three test files, one at a time.
+- [ ] **Step 3:** review, compact, commit twice: `build: pydra vendoring tools and checks`, then
+  `build(pydra): vendor integration/senselab-r5 @<sha12>` (the script's output alone); push; CI green.
+- [ ] **Step 4 (ORCD):** `--plan` first; fresh clone at the pushed SHA; `step-prepare.sh` then `step-tier.sh`
+  (`contract`) on `$CPU_PARTITION`. Must show: `uv sync` fetched no git repository; `pydra.__file__` under the
+  clone's `external/pydra/`; `check_vendored_pydra.py --tree` passing on the compute node. Evidence
+  `<sha> <job id> <summary>`.
+
+**Spec amendments:** ADR-009 (pydra is a vendored third-party tree inside senselab, never edited there; the three
+checks; `ForeignPydra`); ADR-006 (`vendored-source@1.0`); ADR-007 (the supply path: one repository, integration
+branches only, a recorded commit and tree id); `engineering.md` (the refresh procedure; vendored paths are outside
+P-28, P-31 and the linters, by name); `route-b.md` (how a pydra change reaches senselab); `crossnode-env.md` (ORCD
+needs no git build of pydra); `licenses` section of `docs.md`; `STATE.md` (the pin is `external/pydra/SOURCE.json`).
 
 ### Task 4d-2: pydra computes the checksum
 
 **Model:** opus implements (keys); **fable reviews** (ADR-001, ADR-002, store format). **Tier:** logic, contract
 (`core-pydra`). **Implements:** owner decision 18; audit items 6, 13, 23; F-20's third hash. **Depends on:** 4d-0,
-4d-1 (E-1, E-3, E-4).
+4d-1b (which carries 4d-1's E-1, E-3, E-4).
 
 **What blocks it today:**
 1. `runner.py:377, 406, 431`: every compiled task supplies `checksum=`, so pydra's record is `{"scheme",
@@ -943,8 +1057,9 @@ one process and raise the effective delay; `run.py:900-909` (`checked_lease`) re
 **Interfaces:** `check_storage(profile, *roots) -> float` calls pydra's `probe` and `refusal` (lazy import, as
 `warm` is), once per root per process; the returned delay is the larger of the profile's floor and the measured
 one; `lease_settings` takes it, so the pool's and the store's leases run under it. One bound, pydra's
-`LeaseSettings` check; `JobLease.check_bound` delegates or goes. Where pydra is not installed the storage check is
-not reached (no run without the extra); stated in the docstring's one line.
+`LeaseSettings` check for the pool's and the store's leases; `JobLease.check_bound` loses its callers here and is
+removed by Task 4d-11, which puts the runtime's own leases under the same check. Until Task 4d-11 the storage
+check is not reached where pydra is not installed.
 
 - [ ] **Step 1: Failing tests:** 4d-0's two item 4 tests, rewritten against pydra's probe (xfail removed),
   `test_one_probe_per_root_per_process` (recorded calls),
@@ -1123,7 +1238,7 @@ status line is quoted.
 ### Task 4d-10: Delete the dead copies
 
 **Model:** opus implements; fresh opus reviews. **Tier:** logic, contract. **Implements:** audit item 11 (F-10,
-F-22, F-23); P-32. **Depends on:** 4d-4, 4d-9.
+F-22, F-23); P-32. **Depends on:** 4d-4, 4d-9, 4d-11.
 
 **Files:** `sc/runtime/store.py` (`ResultStore` and its entry format, `:104-121, 164-181, 227-298, 330-1198`; the
 four record functions stay), `sc/runtime/execution/batching.py` (`form_batches`, `Batch`, `one_node`),
@@ -1132,12 +1247,110 @@ four record functions stay), `sc/runtime/execution/batching.py` (`form_batches`,
 `LeaseBreak`, `RunStatus.reclaimed`), `sc/runtime/execution/supervisor.py` (the adoption half), and every test
 that only kept them alive.
 
-- [ ] **Step 1: Failing test:** `test_no_dead_runtime_names` (import sweep over the names above).
+- [ ] **Step 1: Failing test:** `test_no_dead_runtime_names` (import sweep over the names above, and over
+  `Lease`, `LeaseState`, `BrokenLease`, `LEASE_SUFFIX` and `JobLease.check_bound`, which Task 4d-11 removed).
 - [ ] **Step 2: Delete; run** the touched test files; `core-limits` and `source-digests` on CI.
 - [ ] **Step 3:** review, commit `refactor(core): remove the deleted queue's remnants`; push; CI green.
 
 **Spec amendments:** ADR-006 (retired formats: the result-store entry, the retired event kinds);
 `migration-ledger.md`; `consolidation.md`.
+
+### Task 4d-11: senselab's leases are pydra's `DirectoryLease`
+
+**Model:** opus implements; fresh opus reviews (lease protocol: the impl-reviewer). **Tier:** logic, contract,
+limits; ORCD (CPU, two nodes). **Implements:** owner decision 26; audit item 20 (F-15's lease half); `route-b.md`
+row "Lease and storage probe", brought forward from M1. **Depends on:** 4d-1b, 4d-5; pydra B-20 on the integration
+branch (the r6 cut, vendored in Step 1). Runs before 4d-10.
+
+**What blocks it today:**
+1. `sc/runtime/locks.py:128-627`: `Lease` is a second lease implementation beside
+   `pydra.engine.lease.DirectoryLease`, with its own on-disk form, heartbeat and stale judgement.
+2. Task 4d-5 removed `JobLease.check_bound`'s caller, so a `Lease` built from the profile is checked by nothing:
+   a `renew_fraction` and `stale_after_s` under which a live holder is taken over are accepted.
+3. `pydra/engine/lease.py:591-628`: `DirectoryLease.at` takes a path; it cannot work under an open directory
+   descriptor, which `services.py`, `revision.py` and `run.py` rely on.
+4. `packages/senselab-core/pyproject.toml:14`: the vendored pydra's dependencies are an optional extra, and `.importlinter:178-195` allows only
+   the pool adapters to import it.
+
+**Files:** `sc/runtime/locks.py` (rewritten as the adapter, about 60 lines), `sc/runtime/envs.py`,
+`sc/runtime/revision.py`, `sc/runtime/measures.py`, `sc/runtime/bep028.py`, `sc/runtime/vllm_server.py`,
+`sc/runtime/provenance.py`, `sc/runtime/execution/run.py`, `sc/runtime/execution/services.py`,
+`sc/runtime/execution/workers.py`, `sc/runtime/execution/warm.py` (`lease_settings` moves to `locks`),
+`sc/kernel/profile.py` or where `JobLease` lives (`check_bound` removed), `packages/senselab-core/pyproject.toml`
+(the extra's requirements become dependencies; the extra removed), `sc/vendor/pydra/**` and `uv.lock` (written by
+`scripts/vendor_pydra.py` only), `.importlinter` (`one-pydra-importer`; a new
+`kernel-and-worker-import-no-pydra`), `.github/workflows/2x-tests.yaml` (`core-only` and `core-pydra` become
+`core`), `st/runtime/execution/conftest.py` (the not-collected list removed), `st/lint/host_bound_locks_test.py`,
+`benchmarks/exit/orcd/step-leases.sh`; tests `st/runtime/locks_test.py`, `st/lint/pydra_boundary_test.py`,
+`st/runtime/lease_callers_test.py`.
+
+**Interfaces:**
+- `locks.settings(lease: JobLease, measured_delay_s: float = 0.0) -> LeaseSettings`: the one place a profile's
+  `lease` section becomes pydra's settings (the pool's, the store's and every runtime lease's);
+  `attribute_delay` is the larger of the profile's floor and the measured delay (Task 4d-5). pydra's constructor
+  is the bound check; its `ValueError` is raised as senselab's `LeaseBoundError` naming the profile keys.
+- `locks.lease(path: Path, *, settings: LeaseSettings, directory: StorageDir | None = None, mode: int | None =
+  None) -> DirectoryLease`: a named lease over the resource `path` (`DirectoryLease.at`), under `directory` when
+  given. No other senselab code constructs a lease.
+- Callers hold pydra's object and catch pydra's errors: `LeaseTimeout`, `LeaseUnavailable` (a subclass of
+  `LeaseTimeout` in pydra, a `RuntimeError` in senselab today, so every `except` pair is re-ordered),
+  `LeaseRefused`, `LeaseLost`. senselab's `Lease`, `LeaseState`, `BrokenLease`, `LeaseTimeout`,
+  `LeaseUnavailable`, `LEASE_SUFFIX` and `keep_alive` are deleted (P-14: no alias). A holder that must stop when it
+  is taken over reads `DirectoryLease.prove()` on its existing tick (`services.py`); breaks reach the event log
+  from `DirectoryLease.broke`.
+- **On-disk form:** pydra's (`<lockfile>/<token>/holder.json`). No reader of the earlier form and no check for
+  it (P-14): checkouts from before and after this task must not share a `SENSELAB_CACHE` concurrently; nothing
+  enforces it.
+- **Import contract:** `senselab_core.kernel` and `senselab_worker` import nothing under `senselab_core.vendor`
+  (import-linter, and an import in a subprocess with pydra's dependencies hidden); `senselab_core.runtime` may,
+  through `runtime.locks` and the pool adapters only (`one-pydra-importer` gains
+  `senselab_core.runtime.locks -> senselab_core.vendor.pydra`). Lease types are imported from
+  `senselab_core.vendor.pydra.engine.lease`.
+- **CI:** job `core` (Python matrix as `core-only` had): `uv sync --locked --no-editable --package senselab-core
+  --group test` (the vendored pydra's dependencies are now core's); `pytest packages/senselab-core packages/senselab-worker -m "(logic or contract) and not model"`,
+  the execution tests included. Job `worker-floor` and the per-sdist wheel builds are unchanged.
+
+- [ ] **Step 0 (pydra, B-20):** the PR of § pydra follow-ups, with its tests, as the next PR of the chain
+  published on top of stack F (#1122-#1126), after S-1, so #1128 or later; cherry-picked onto the integration branch.
+  Failing tests there: `test_named_lease_under_an_open_directory`, `test_lease_never_follows_a_symlink_at_its_name`,
+  `test_lease_survives_a_renamed_parent` (the descriptor still names it), `test_lease_directories_have_the_given_mode`,
+  `test_path_form_unchanged`.
+- [ ] **Step 1: Refresh** the vendored copy to the integration branch's r6 commit (`scripts/vendor_pydra.py <sha>`;
+  its output is one commit); CI green on the refresh alone, before any senselab change.
+- [ ] **Step 2: Failing tests:** `test_profile_with_unbounded_beats_is_refused` (red today: nothing checks),
+  `test_every_runtime_lease_is_built_from_lease_settings` (AST sweep: `DirectoryLease` is constructed only in
+  `runtime/locks.py`), `test_no_senselab_lease_class_remains` (import sweep),
+  `test_live_holder_is_not_taken_over_within_the_bound` and `test_dead_holder_is_taken_over_after_stale_after`
+  (injected clock, two lease objects), `test_measured_delay_reaches_every_runtime_lease`,
+  `test_lease_under_an_open_directory_ignores_a_swapped_symlink`,
+  `test_service_stops_when_its_lease_is_taken_over` (`prove()` on the tick; recorded calls),
+  `test_unavailable_is_caught_before_timeout` (each caller's `except` order),
+  `test_break_is_logged_from_pydras_broke`, `test_kernel_and_worker_import_with_pydras_dependencies_hidden` (subprocess),
+  `test_only_locks_and_the_pool_adapters_import_the_vendored_pydra` (import-linter),
+  `test_no_pydra_extra_is_declared`, `test_core_dependencies_include_the_recorded_pydra_dependencies`,
+  `test_no_host_bound_lock` (kept; its docstring's `runtime/locks.py` sentence updated).
+- [ ] **Step 3: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/locks_test.py
+  packages/senselab-core/tests/runtime/lease_callers_test.py packages/senselab-core/tests/lint/pydra_boundary_test.py
+  packages/senselab-core/tests/lint/host_bound_locks_test.py -m "logic or contract"`, one file at a time.
+- [ ] **Step 4:** review, compact, commit `refactor(core)!: runtime leases are pydra's DirectoryLease`; push; CI
+  green (`core` on the full matrix by the `full-matrix` label, since the dependency set changed).
+- [ ] **Step 5 (ORCD):** `--plan` first; fresh clone at the pushed SHA; `step-prepare.sh`, then `step-leases.sh` on
+  `$CPU_PARTITION`, shape `-c 8 --mem=32G -t 02:00:00`, two nodes as `step-5-crossnode.sh` does, on `$SCRATCH`
+  with a fresh `SENSELAB_CACHE`. Must show: two nodes building one env take turns (one build, one wait, one
+  install marker); a holder killed with SIGKILL on node A is taken over from node B after `stale_after` and not
+  before (the two storage-clock ages printed); the `attribute_delay` each lease carried equals Task 4d-5's
+  measured figure for that root. Evidence `<sha> <job id> <summary>`; timing from an idle node only.
+
+**Spec amendments:** ADR-003 (one lease implementation, pydra's; the on-disk form; the bound is `LeaseSettings`';
+the measured delay reaches every lease; one line: checkouts from before and after Task 4d-11 must not share a
+`SENSELAB_CACHE` concurrently, and nothing enforces it); ADR-006 (the senselab lease directory
+form retired; `execution-profile@7.x` `lease` keys map one-to-one to `LeaseSettings`, with
+`config-derivations.md`); ADR-007 (lease and token directory modes are pydra's `mode`; `holder: anonymous` where
+the profile asks for no names); ADR-009 (the kernel imports no pydra; `senselab-core` depends on pydra; the
+`core-only` contract is replaced by `kernel-and-worker-import-no-pydra`); `route-b.md` (the lease row moves from
+"M1, after Phase 4" to done; `storage.py`'s `StorageDir` stays, registered); `engineering.md` and `testing.md`
+(the CI job list); `pydra-extension-points.md` (the descriptor-relative lease); `review-register.md` (a row for
+senselab's `StorageDir` beside `pydra.utils.storagedir.StorageDir`, the duplicate this task leaves).
 
 ### Task 5: Compile nesting, element splits and groups; one reuse walker
 
@@ -1997,8 +2210,9 @@ measurement supports.
   per member; the open-group count is below Task 1b's; every remaining open group names a Phase 5 task.
 - [ ] **Step 8:** Task 1 again (P-39). Every evidence line names its reference mark; a triage mark still at `T` is
   recorded as provisional with the open stack PRs, and Task 1 Step 4 carries it after the exit (owner decision 2: the
-  exit does not chain on the stack). Every pydra follow-up below is merged into `integration/senselab-r3` or carried by
-  a register row naming its owner.
+  exit does not chain on the stack). Every pydra follow-up below is merged into the pinned integration branch or
+  carried by a register row naming its owner. The evidence records the pinned pydra commit and the release form
+  (owner decisions 27-29): the vendored copy `senselab_core/vendor/pydra/`, whose `SOURCE.json` the evidence quotes.
 - [ ] **Step 9:** evidence in `reviews/phase4-exit-evidence.md` on `2x/phase-4-spec`, one line per step `<sha> <job
   id> <summary> <reference mark>`.
 
@@ -2061,8 +2275,10 @@ body's `until` (Task 23).
 
 ## pydra follow-ups
 
-Each is a draft PR onto `integration/senselab-r3` in `$PYDRA_EXT`, with tests on `debug` and `cf` and on Slurm where
-the area touches it, reviewed against senselab's principles.
+Each is a draft PR on a nipype/pydra stack, cut into an integration branch from `$PYDRA_EXT` (r5 for Task
+4d-1's five, r6 for B-20), with tests on `debug` and `cf` and on Slurm where the area touches it, reviewed
+against senselab's principles. senselab takes a cut only through `scripts/vendor_pydra.py` (Task 4d-1b); the
+vendored copy is never edited.
 
 | Id | What senselab needs | Raised by | Blocks |
 |---|---|---|---|
@@ -2092,7 +2308,7 @@ the area touches it, reviewed against senselab's principles.
 | F-18 | 18 | F | `pydra/workers/pool/pool.py:1717-1734` | the classified fault on the errored `Result` | `FAULT_MARK`, `item_failure`, `ItemFailed`'s JSON message (`warm.py:55, 66-76, 542-551`) | nothing |
 | E-5 | new | E | `pydra/utils/identity.py:149-150` | a versioned task's `batched` callable is recorded as name and version, not `py@1` | none | Task 0b |
 | A-19 | 19 | A | `pydra/engine/store.py` | an in-memory `ResultStore` | `SenselabStore`, `_EpochLease` (`runner.py:142-224`) | nothing |
-| B-20 | 20 | B | `pydra/engine/lease.py` | a descriptor-relative lease | `sc/runtime/locks.py`, most of `storage.py` (per `route-b.md`) | nothing in Phase 4 |
+| B-20 | 20 | B area; a PR of the chain on top of stack F (#1122-#1126), after S-1, so #1128 or later | `pydra/engine/lease.py` (`DirectoryLease`, `DirectoryLease.at`, `_Heartbeat`), `pydra/utils/storagedir.py` | a descriptor-relative lease: `DirectoryLease.at(lockfile, settings, *, directory: StorageDir \| None = None, mode: int \| None = None)`; with `directory`, every operation is relative to it and follows no symlink; lease and token directories are made with `mode`; the path form is unchanged | `sc/runtime/locks.py`'s `Lease` and its errors (about 590 lines), `JobLease.check_bound` | **4d-11** (through the r6 cut, vendored by `scripts/vendor_pydra.py`) |
 | F-21 | 21 | F | `pydra/workers/pool/pool.py:1736-1742` | a pool report carrying `Committed` without loading outputs | `served_ref`'s decode (`runner.py:973-997`) | **4d-7** (dropped if 4d-0's probe is green) |
 
 
@@ -2303,3 +2519,16 @@ Task 30 Step 2): any type whose cross-hardware difference exceeds its `compariso
     (default: the lock stays in the entry's slot and the reuse policies and equivalence classes apply) or `keyed`
     (the lock digest is a keyed input: one checksum per lock, no cross-lock lookup). Users and libraries select or
     register it as any identity policy (Task 4d-2).
+26. **senselab's leases are pydra's.** `runtime/locks.Lease` and every caller move onto `DirectoryLease` inside the
+    alignment block, so one `LeaseSettings` check bounds every lease. `senselab-core` depends on pydra; the kernel
+    and `senselab-worker` do not. Blocked on pydra B-20, a descriptor-relative lease, the next PR of the chain on
+    top of stack F, after S-1 (Task 4d-11). The lease's on-disk form changes with no compatibility reader: checkouts from
+    before and after Task 4d-11 must not share a `SENSELAB_CACHE` concurrently, and nothing enforces it.
+27. **Release form of the pydra dependency.** If pydra is not released, a copy of the pinned commit is included in
+    senselab itself as an external (vendored) package and used. Decisions 28 and 29 make that copy the one
+    senselab tests with now, under a private import name (Task 4d-1b); Task 4d-11 depends on it.
+28. **pydra is vendored now.** A copy of the pinned pydra commit lives in `external/pydra/` and senselab's tests,
+    CI and ORCD campaigns use it; there is no git dependency on pydra. All pydra changes happen on the pydra
+    stacks and reach senselab only through `scripts/vendor_pydra.py`, which records the source commit and refuses
+    one not on an `integration/senselab-r*` branch; a lint, a pre-commit hook and a CI step refuse a vendored tree
+    that differs from the recorded commit's (Task 4d-1b).
