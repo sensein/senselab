@@ -190,6 +190,25 @@ def test_a_dependency_upgrade_gives_a_new_context(monkeypatch: pytest.MonkeyPatc
     assert after["cloudpickle"] != before["cloudpickle"] and after["pydra"] == before["pydra"]
 
 
+@pytest.mark.parametrize("installed", [None, "1.0.0", "1.1.0"])
+def test_another_pydra_beside_the_engine_makes_the_context_unknown(
+    monkeypatch: pytest.MonkeyPatch, installed: str | None
+) -> None:
+    """Another pydra beside the engine (installed 1.0.0 or 1.1.0, or unowned) is unknown: no stale reuse."""
+    context = pytest.importorskip(f"{ROOT}.engine.context")
+    modules = context.reached_modules(python.define(_plus_one, version="1", name="PlusOne")(x=1))
+    found = dict(context._distributions())
+    if installed is not None:
+        model = found["cloudpickle"]
+        found["pydra"] = type(model)(name="pydra", version=installed, requires=[], direct=None, dist=model.dist)
+    monkeypatch.setattr(context, "_distributions", lambda: found)
+    owned = context._owners
+    monkeypatch.setattr(context, "_owners", lambda m: (["pydra"] if installed else None) if m == "pydra" else owned(m))
+    versions = context.package_versions({*modules, "pydra"})
+    assert versions["pydra"] is None
+    assert versions["cloudpickle"] == found["cloudpickle"].identity
+
+
 def test_task_type_and_plugin_names_resolve_under_the_vendored_root() -> None:
     """A task's type, a worker's and an environment's plugin names are read from their vendored module paths."""
     task = python.define(_plus_one, version="1", name="PlusOne")

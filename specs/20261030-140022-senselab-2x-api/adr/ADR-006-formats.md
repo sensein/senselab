@@ -746,4 +746,5 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   `commit` (40 hex), `branch` (an `integration/senselab-r*` branch holding the commit), `upstream_tree` (git's tree id of
   `pydra/` at the commit), `vendored_tree` (the tree id of the rewritten copy, without `SOURCE.json` and `LICENSE`),
   `rewrite` (sha256 of `scripts/pydra_rewrite.py`), `license_blob` (git's blob id of `LICENSE`), `version`,
-  `dependencies` and `requires_python` (pydra's, at the commit). Written only by `scripts/vendor_pydra.py`.
+  `version_tag` (the upstream tag the version counts from, an ancestor of the commit), `dependencies` and
+  `requires_python` (pydra's, at the commit). Written only by `scripts/vendor_pydra.py`.

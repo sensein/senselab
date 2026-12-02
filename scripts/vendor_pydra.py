@@ -34,6 +34,7 @@ RECORD_ORDER = (
     "rewrite",
     "license_blob",
     "version",
+    "version_tag",
     "dependencies",
     "requires_python",
 )

@@ -338,3 +338,5 @@ pydra's job context records the vendored engine as `pydra` at `<SOURCE.json vers
 identities of the installed distributions that `SOURCE.json`'s `dependencies` name, with their installed requirements:
 the closure a plain pydra install records. It never records senselab-core (owner, 2026-12-02). Results are reused
 across senselab commits while pydra and those distributions are unchanged; a dependency upgrade gives a new context.
+When another pydra (installed, or a module `pydra` no distribution owns) is reached beside the vendored engine, the
+`pydra` entry is `None` and the result is not reused.

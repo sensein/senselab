@@ -169,7 +169,7 @@ def test_staged_change_with_new_source_passes(remote: dict[str, str], senselab: 
     vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
     _commit(senselab, "vendor")
     record = check.read_record(senselab)
-    record["commit"] = "0" * 40
+    record["rewrite"] = "0" * 64
     (senselab / check.SOURCE).write_text(json.dumps(record))
     (senselab / check.VENDORED / "utils" / "helper.py").write_text("X = 5\n")
     _git(senselab, "add", "-A")
@@ -198,6 +198,7 @@ def test_upstream_check_reproduces_the_vendored_tree(remote: dict[str, str], sen
         {"dependencies": []},
         {"edit": True},
         {"version": "9.9.9"},
+        {"version_tag": "v0.9"},
     ],
 )
 def test_upstream_check_fails_on_forged_record(
@@ -273,10 +274,11 @@ def _attacked_copy(remote: dict[str, str], senselab: Path) -> list[str]:
 
 
 def _fails_every_check(remote: dict[str, str], senselab: Path) -> None:
-    assert _attacked_copy(remote, senselab) != []
+    verdict = _attacked_copy(remote, senselab)
+    assert verdict != []
     assert check.check_tree(senselab) != []
     assert check.check_staged(senselab) != []
-    assert any("differs from upstream" in p for p in check.check_upstream(senselab, repository=remote["url"]))
+    assert set(verdict) <= set(check.check_upstream(senselab, repository=remote["url"]))
 
 
 def test_a_plain_entry_that_keeps_a_module_path_fails_every_check(
@@ -303,3 +305,33 @@ def test_renaming_a_plain_hash_tag_fails_every_check(
     with pytest.raises(vp.UnpinnedEdit):
         vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
     _fails_every_check(remote, senselab)
+
+
+@pytest.mark.parametrize("probe", ["appended-code", "forged-identity"])
+def test_a_version_file_the_rewrite_alters_fails_every_check(
+    remote: dict[str, str], senselab: Path, monkeypatch: pytest.MonkeyPatch, probe: str
+) -> None:
+    """Code appended to ``utils/_version.py``, or a forged ``__identity__``, from the rewrite is refused everywhere."""
+    vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    _commit(senselab, "vendor")
+    original = pr.version_file
+
+    def forged(version: str, commit: str, dependencies: list[str]) -> bytes:
+        rendered: bytes = original(version, commit if probe == "appended-code" else "0" * 40, dependencies)
+        return rendered + (b"import os\n" if probe == "appended-code" else b"")
+
+    monkeypatch.setattr(pr, "version_file", forged)
+    with pytest.raises(vp.UnpinnedEdit):
+        vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    _fails_every_check(remote, senselab)
+
+
+def test_a_later_upstream_tag_leaves_the_record_valid(remote: dict[str, str], senselab: Path) -> None:
+    """A tag made upstream after the refresh changes nothing; a removed recorded tag fails the upstream check."""
+    vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    record = check.read_record(senselab)
+    assert record["version_tag"] == "v1.0a1"
+    _git(Path(remote["url"]), "tag", "v1.0a2", remote["cut"])
+    assert check.check_upstream(senselab, repository=remote["url"]) == []
+    _git(Path(remote["url"]), "tag", "-d", "v1.0a1")
+    assert check.check_upstream(senselab, repository=remote["url"]) != []

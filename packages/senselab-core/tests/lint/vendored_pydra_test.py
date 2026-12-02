@@ -64,7 +64,7 @@ def upstream(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
 def test_every_vendored_edit_is_a_self_name_or_pinned_edit(upstream: dict[str, bytes]) -> None:
     """Token by token, the copy differs from upstream only by self-name edits and the pinned substitutions."""
     assert check.verify(upstream, _vendored_tree(), RECORD) == []
-    assert check.self_check(_vendored_tree()) == []
+    assert check.self_check(_vendored_tree(), RECORD) == []
 
 
 @pytest.mark.contract
@@ -99,7 +99,7 @@ def test_a_table_edit_that_changes_behaviour_fails_verify_and_the_offline_check(
     attacked = pr.rewrite(upstream, *ARGS)
     assert text in attacked[changed]
     assert check.verify(upstream, attacked, RECORD) != []
-    assert check.self_check(attacked) != []
+    assert check.self_check(attacked, RECORD) != []
 
 
 @pytest.mark.logic

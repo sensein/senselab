@@ -43,20 +43,52 @@ UNTRACKED = frozenset({"SOURCE.json", "LICENSE"})
 DESCRIBE = re.compile(r"v?(?P<tag>.+)-(?P<distance>[0-9]+)-g[0-9a-f]+")
 TEMPORARY_UNTIL_R6 = (
     "engine/context.py",
-    "    for module in sorted(set(modules)):\n        owners = _owners(module)",
+    "    versions = {}\n"
+    "    for module in sorted(set(modules)):\n"
+    "        owners = _owners(module)\n"
+    "        if owners is None:\n"
+    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
+    "            versions[module] = None\n"
+    "            continue\n"
+    "        for name in owners:\n"
+    "            for dep in {name} | _requirements(name):\n"
+    "                dist = distributions[dep]\n"
+    "                if dist.identity is None:\n"
+    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
+    "                versions[dep] = dist.identity\n"
+    "    return dict(sorted(versions.items()))",
+    "    versions = {}\n"
+    "    vendored = False\n"
     "    for module in sorted(set(modules)):\n"
     '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
-    "            from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
-    '            versions["pydra"] = __identity__\n'
-    "            installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
-    "            for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
-    "                versions[dep] = distributions[dep].identity\n"
+    "            vendored = True\n"
     "            continue\n"
-    "        owners = _owners(module)",
+    "        owners = _owners(module)\n"
+    "        if owners is None:\n"
+    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
+    "            versions[module] = None\n"
+    "            continue\n"
+    "        for name in owners:\n"
+    "            for dep in {name} | _requirements(name):\n"
+    "                dist = distributions[dep]\n"
+    "                if dist.identity is None:\n"
+    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
+    "                versions[dep] = dist.identity\n"
+    "    if vendored:\n"
+    "        from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
+    "        installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
+    "        for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
+    "            versions.setdefault(dep, distributions[dep].identity)\n"
+    '        if "pydra" in versions:\n'
+    '            _unknown("pydra", "another pydra is reached beside the vendored engine")\n'
+    '            versions["pydra"] = None\n'
+    "        else:\n"
+    '            versions["pydra"] = __identity__\n'
+    "    return dict(sorted(versions.items()))",
 )
 """The pin of `pydra_rewrite.TEMPORARY_UNTIL_R6`, a reviewed pydra behaviour change pending upstream."""
 TEMPORARY_CUT = 6
-"""The integration cut that carries the change upstream (with B-20); from it on, the temporary entry is refused."""
+"""The integration cut from which `TEMPORARY_UNTIL_R6` is refused."""
 PINNED = (
     (
         "utils/hash.py",
@@ -82,7 +114,7 @@ BINDING = tuple((tokenize.NAME, t) for t in ("from", "senselab_core")) + (
 )
 ROOT_NAME = ((tokenize.NAME, "senselab_core"), (tokenize.OP, "."), (tokenize.NAME, "vendor"), (tokenize.OP, "."))
 PREFIX = "senselab_core.vendor."
-CODE = re.compile(r"(?:(?:(?<![\w.])from|(?<![\w.])import)\s+|(?<![\w-])-m\s*)(pydra(?:\.[A-Za-z_]\w*)*)")
+CODE = re.compile(r"(?:(?:(?<![\w.])from|(?<![\w.])import)\s+|(?<![\w-])-m\s*)(pydra(?:\.[A-Za-z_]\w*)*)(?!\w)")
 IMPORT_CALLS = frozenset({"files", "import_module", "__import__", "find_spec"})
 ROOT_TUPLES = frozenset({"LIBRARY_PACKAGES"})
 BINDING_LINE = re.compile(r"\n[ \t]*from senselab_core\.vendor import pydra(?=\n)")
@@ -187,7 +219,7 @@ def check_tree(root: Path = ROOT) -> list[str]:
     """The ways the copy under `root` differs from its record, and unpinned or expired substitutions; empty when none."""
     record = read_record(root)
     on_disk = files_on_disk(root / VENDORED)
-    problems = pinned_problems() + expired(record) + self_check({p: data for p, (_, data) in on_disk.items()})
+    problems = pinned_problems() + expired(record) + self_check({p: d for p, (_, d) in on_disk.items()}, record)
     problems += [] if record.get("format") == FORMAT else [f"{SOURCE} is not {FORMAT}"]
     if tree_id(on_disk) != record.get("vendored_tree"):
         problems.append(f"{VENDORED} is not the recorded vendored_tree; refresh it with scripts/vendor_pydra.py")
@@ -214,7 +246,7 @@ def check_staged(root: Path = ROOT) -> list[str]:
     before, after = _record_at(root, f"HEAD:{SOURCE}"), _record_at(root, f":{SOURCE}")
     if after and any(before.get(k) != after.get(k) for k in ("commit", "rewrite")):
         on_disk = {p: data for p, (_, data) in files_on_disk(root / VENDORED).items()}
-        return pinned_problems() + self_check(on_disk)
+        return pinned_problems() + self_check(on_disk, after)
     return [f"{VENDORED} is written only by scripts/vendor_pydra.py; a pydra change goes through nipype/pydra"]
 
 
@@ -256,11 +288,40 @@ def next_dev_version(described: str, commit: str) -> str:
     return f"{bumped}.dev{distance}+g{commit[:9]}"
 
 
-def derive(clone: Path, commit: str, repository: str) -> tuple[dict[str, object], dict[str, bytes], bytes]:
-    """The source record of `commit` in `clone` (all but `branch`), its upstream ``pydra/`` tree and its licence."""
+def tagged_version(clone: Path, commit: str, tag: str | None) -> tuple[str, str]:
+    """``(tag, version)`` of `commit`: `tag` when given (it must be an ancestor), else the one ``git describe`` finds.
+
+    Raises:
+        SourceError: if `tag` is not a tag of the repository or not an ancestor of `commit`.
+    """
+    if tag is None:
+        described = git(clone, "describe", "--tags", "--long", "--match", "*[0-9]*", commit).strip()
+        tag = described.rsplit("-", 2)[0]
+    try:
+        git(clone, "merge-base", "--is-ancestor", f"refs/tags/{tag}", commit)
+    except RuntimeError:
+        raise SourceError(f"{tag!r} is not a tag of the repository that is an ancestor of {commit}") from None
+    distance = git(clone, "rev-list", "--count", f"refs/tags/{tag}..{commit}").strip()
+    return tag, next_dev_version(f"{tag}-{distance}-g{commit[:9]}", commit)
+
+
+def version_file(record: Mapping[str, object]) -> bytes:
+    """The ``utils/_version.py`` a copy of `record` carries: its three assignments, rendered here, nothing else."""
+    version, commit = str(record["version"]), str(record["commit"])
+    requires = tuple(str(d) for d in record["dependencies"])  # type: ignore[attr-defined]
+    return f'__version__ = version = "{version}"\n__identity__ = "{version}@{commit}"\n__requires__ = {requires!r}\n'.encode()
+
+
+def derive(
+    clone: Path, commit: str, repository: str, tag: str | None = None
+) -> tuple[dict[str, object], dict[str, bytes], bytes]:
+    """The source record of `commit` in `clone` (all but `branch`), its upstream ``pydra/`` tree and its licence.
+
+    The version is counted from `tag`, or from the tag ``git describe`` finds when it is None.
+    """
     project = tomllib.loads(git(clone, "show", f"{commit}:pyproject.toml"))["project"]
     dependencies = [str(d) for d in project["dependencies"]]
-    version = next_dev_version(git(clone, "describe", "--tags", "--long", "--match", "*[0-9]*", commit).strip(), commit)
+    tag, version = tagged_version(clone, commit, tag)
     upstream = archive(clone, commit, "pydra")
     license_text = git_bytes(clone, "show", f"{commit}:LICENSE")
     record: dict[str, object] = {
@@ -272,6 +333,7 @@ def derive(clone: Path, commit: str, repository: str) -> tuple[dict[str, object]
         "rewrite": sha256(Path(pydra_rewrite.__file__).read_bytes()),
         "license_blob": blob_id(license_text),
         "version": version,
+        "version_tag": tag,
         "dependencies": dependencies,
         "requires_python": project["requires-python"],
     }
@@ -416,13 +478,16 @@ def _upstream_form(path: str, text: str) -> str:
     return text.replace(pydra_rewrite.ROOT, "pydra")
 
 
-def self_check(vendored: Mapping[str, bytes]) -> list[str]:
-    """Offline: every file of the copy is what upstream's shape requires of the upstream text it implies.
+def self_check(vendored: Mapping[str, bytes], record: Mapping[str, object]) -> list[str]:
+    """Offline: every file of the copy is what upstream's shape requires of the upstream text it implies, and its
+    version file is the one `record` gives.
 
-    A module path left unrenamed, or any other string renamed, fails.
+    A module path left unrenamed, any other string renamed, or any other version file fails.
     """
     names = frozenset().union(*pydra_rewrite._names(vendored))
     problems = []
+    if vendored.get(pydra_rewrite.VERSION_FILE) != version_file(record):
+        problems.append(f"{pydra_rewrite.VERSION_FILE}: not the version file of {SOURCE}")
     for path in sorted(p for p in vendored if p.endswith(".py") and p != pydra_rewrite.VERSION_FILE):
         text = vendored[path].decode()
         implied = _upstream_form(path, text)
@@ -443,12 +508,7 @@ def verify(upstream: Mapping[str, bytes], vendored: Mapping[str, bytes], record:
     kept = {p for p in upstream if not pydra_rewrite._left_out(p) and p != pydra_rewrite.VERSION_FILE}
     problems = [f"{p}: not in the upstream tree" for p in sorted(set(vendored) - kept - {pydra_rewrite.VERSION_FILE})]
     problems += [f"{p}: missing from the copy" for p in sorted(kept - set(vendored))]
-    expected = pydra_rewrite.version_file(
-        str(record["version"]),
-        str(record["commit"]),
-        [str(d) for d in record["dependencies"]],  # type: ignore[attr-defined]
-    )
-    if vendored.get(pydra_rewrite.VERSION_FILE) != expected:
+    if vendored.get(pydra_rewrite.VERSION_FILE) != version_file(record):
         problems.append(f"{pydra_rewrite.VERSION_FILE}: not the version file of the record")
     names = frozenset().union(*pydra_rewrite._names(upstream))
     for path in sorted(kept & set(vendored)):
@@ -481,7 +541,10 @@ def check_upstream(root: Path = ROOT, repository: str = REPOSITORY) -> list[str]
             git(clone, "merge-base", "--is-ancestor", commit, f"origin/{branch}")
         except RuntimeError:
             return [f"{commit} is not reachable from {branch} of {repository}"]
-        derived, upstream, _ = derive(clone, commit, repository)
+        try:
+            derived, upstream, _ = derive(clone, commit, repository, str(record.get("version_tag")))
+        except SourceError as error:
+            return [f"{SOURCE} version_tag: {error}"]
     problems = [
         f"{SOURCE} {k} is {record.get(k)!r}; the commit gives {v!r}" for k, v in derived.items() if record.get(k) != v
     ]

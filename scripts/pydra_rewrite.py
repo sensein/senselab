@@ -71,19 +71,51 @@ class Plain:
 
 TEMPORARY_UNTIL_R6 = Structural(
     "engine/context.py",
-    "    for module in sorted(set(modules)):\n        owners = _owners(module)",
+    "    versions = {}\n"
+    "    for module in sorted(set(modules)):\n"
+    "        owners = _owners(module)\n"
+    "        if owners is None:\n"
+    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
+    "            versions[module] = None\n"
+    "            continue\n"
+    "        for name in owners:\n"
+    "            for dep in {name} | _requirements(name):\n"
+    "                dist = distributions[dep]\n"
+    "                if dist.identity is None:\n"
+    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
+    "                versions[dep] = dist.identity\n"
+    "    return dict(sorted(versions.items()))",
+    "    versions = {}\n"
+    "    vendored = False\n"
     "    for module in sorted(set(modules)):\n"
     '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
-    "            from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
-    '            versions["pydra"] = __identity__\n'
-    "            installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
-    "            for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
-    "                versions[dep] = distributions[dep].identity\n"
+    "            vendored = True\n"
     "            continue\n"
-    "        owners = _owners(module)",
+    "        owners = _owners(module)\n"
+    "        if owners is None:\n"
+    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
+    "            versions[module] = None\n"
+    "            continue\n"
+    "        for name in owners:\n"
+    "            for dep in {name} | _requirements(name):\n"
+    "                dist = distributions[dep]\n"
+    "                if dist.identity is None:\n"
+    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
+    "                versions[dep] = dist.identity\n"
+    "    if vendored:\n"
+    "        from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
+    "        installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
+    "        for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
+    "            versions.setdefault(dep, distributions[dep].identity)\n"
+    '        if "pydra" in versions:\n'
+    '            _unknown("pydra", "another pydra is reached beside the vendored engine")\n'
+    '            versions["pydra"] = None\n'
+    "        else:\n"
+    '            versions["pydra"] = __identity__\n'
+    "    return dict(sorted(versions.items()))",
 )
-"""A reviewed pydra behaviour change pending upstream: the vendored engine is recorded as pydra at its commit, with the
-installed distributions its recorded dependencies name. Removed at the refresh to integration/senselab-r6."""
+"""A reviewed pydra behaviour change pending upstream (ADR-009): the vendored engine is recorded as pydra at its
+commit with its recorded dependencies' installed closure, and as unknown beside another pydra."""
 
 STRUCTURAL = (
     Structural(
