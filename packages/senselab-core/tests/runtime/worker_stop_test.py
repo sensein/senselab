@@ -17,6 +17,7 @@ import pytest
 from lease_clock_fixture import Called, ManualClock
 from lifecycle_probes_fixture import Gate, gate, recorded_pids
 from senselab_core.runtime import worker_client
+from senselab_core.runtime.clock import SystemClock
 from senselab_core.runtime.execution.supervisor import Supervisor
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import (
@@ -363,6 +364,33 @@ def test_a_probe_failing_after_sigkill_sends_no_second_sigkill(
     )
     clients[0].close()
     assert reaped_at_raise == [True] and _sigkills(sent) == 1
+
+
+class _FailsOnceAfterReap(SystemClock):
+    """A system clock whose first wait once `reaped()` answers True raises `OSError`."""
+
+    def __init__(self) -> None:
+        self.reaped: Callable[[], bool] = lambda: False
+        self.failed = False
+
+    def wait(self, event: threading.Event, timeout: float) -> bool:
+        if not self.failed and self.reaped():
+            self.failed = True
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return super().wait(event, timeout)
+
+
+@pytest.mark.logic
+def test_a_stop_rerun_after_the_leader_was_reaped_releases_its_group_once(array_parent: Path) -> None:
+    """A `close()` that reaped the leader but failed after is run again without releasing the group a second time."""
+    clock = _FailsOnceAfterReap()
+    with _ScriptedSupervisor() as sup:
+        client = WorkerClient(PYTHON, FAKE, init={}, array_parent=array_parent, supervisor=sup, clock=clock)
+        clock.reaped = lambda: client.returncode is not None
+        client.close()
+        assert clock.failed
+        client.close()
+    assert sup.released_groups == [client.hello["pid"]]
 
 
 CAP_S = ExecutionProfile.packaged().worker.sigkill_reap_cap_s

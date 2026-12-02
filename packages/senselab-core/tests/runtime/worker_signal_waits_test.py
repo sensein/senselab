@@ -47,7 +47,7 @@ def _in_wait_on(event: str) -> str:
 
 
 CASES = {
-    # file:line of the wait, as of this change
+    # where SIGTERM is delivered
     "wait_exited": _BUILT
     + _in_wait_on("client._exited")
     + "result = client.wait_exited(30.0)\n",  # worker_client.py wait_exited, on `_exited`
@@ -55,7 +55,7 @@ CASES = {
     + "state = deliver_in(signal.SIGTERM, lambda f: f.f_code.co_name == '_await_leader' and f.f_locals.get('self') "
     "is client, (worker_pipes.__file__.replace('worker_pipes', 'worker_client'),))\n"
     + "try:\n    client.run([{'id': 'a', 'inputs': {}}], {FAULT_KEY: {'crash_after': 0}})\n"
-    "except WorkerLost:\n    result = 'WorkerLost'\n",  # `_fail`, in `_await_leader`
+    "except WorkerLost:\n    result = 'WorkerLost'\n",  # in `_fail`'s leader wait call, before it waits
     "terminate_reaped": _BUILT + _in_wait_on("client._reaped") + "client.close()\nresult = 'closed'\n",
     "terminate_stdout_ended": _BUILT + _in_wait_on("client._pumps[0].ended") + "client.close()\nresult = 'closed'\n",
     "terminate_stderr_ended": _BUILT + _in_wait_on("client._pumps[1].ended") + "client.close()\nresult = 'closed'\n",

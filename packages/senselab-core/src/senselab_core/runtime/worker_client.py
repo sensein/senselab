@@ -1015,7 +1015,7 @@ class WorkerClient:
         if reap and seen and proc.returncode is None:
             self._supervisor.released(pid)
             proc.wait()
-        elif reap and not seen and self._reap_deadline is not None:
+        elif reap and not seen:
             self._left_to_supervisor = True
             logger.error(UNKILLED_LEADER, pid)
         return seen
@@ -1031,7 +1031,7 @@ class WorkerClient:
             self._reap_leader()
 
     def _reap_leader(self) -> None:
-        """Reap the leader once its exit is seen, waiting on the reap clock until its reap deadline (none unset)."""
+        """Reap the leader once its exit is seen, waiting on the reap clock until its reap deadline, if one is set."""
         deadline = self._reap_deadline
         self._await_leader(0.0 if deadline is None else deadline.remaining() or 0.0, self._reap_clock, reap=True)
 
