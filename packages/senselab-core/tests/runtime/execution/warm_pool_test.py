@@ -26,6 +26,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest, PlacementValues, load_overrides
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
 from senselab_core.testing.pools import served
+from senselab_core.testing.waits import until
 
 pytestmark = pytest.mark.contract
 
@@ -188,18 +189,6 @@ class _Unlisted(_Refusing):
 
     def live(self) -> list[object]:
         raise RuntimeError("could not run squeue: timed out after 60 s")
-
-
-HANG_S = 30.0
-"""The cap on a wait for a condition the pool reaches in well under a second: reached only by a hang."""
-
-
-def _until(condition: Callable[[], bool]) -> None:
-    """Return once `condition()` holds, polled every `PROFILE.pool.poll_s`; fail after `HANG_S`."""
-    deadline = time.monotonic() + HANG_S
-    while not condition():
-        assert time.monotonic() < deadline, f"not reached within {HANG_S} s"
-        time.sleep(PROFILE.pool.poll_s)
 
 
 @pytest.fixture
@@ -680,11 +669,17 @@ def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
         run = start(placed, session, values=values)
         pool = session.root / "pool"
         try:
-            _until(lambda: bool(claim_leases(pool, ["cpu"])))
+            until(
+                lambda: bool(claim_leases(pool, ["cpu"])), "the job's claim never appeared", poll_s=PROFILE.pool.poll_s
+            )
             [lease] = claim_leases(pool, ["cpu"])
             first = newest_mark(lease)
             assert first is not None
-            _until(lambda: (mark := newest_mark(lease)) is not None and mark > first)
+            until(
+                lambda: (mark := newest_mark(lease)) is not None and mark > first,
+                "the claim's mark never moved",
+                poll_s=PROFILE.pool.poll_s,
+            )
             assert claim_leases(pool, ["cpu:other"]) == []
         finally:
             hold.unlink()
@@ -711,11 +706,12 @@ def test_a_claim_whose_beat_is_removed_while_it_is_read_counts_as_working(
 
             return listed
 
-        monkeypatch.setattr(os, "listdir", racing(os.listdir))
-        monkeypatch.setattr(os, "scandir", racing(os.scandir))
-        looked = session.working(["cpu"])
-        monkeypatch.undo()
-    assert looked is True and not beat.exists()
+        with monkeypatch.context() as patched:
+            patched.setattr(os, "listdir", racing(os.listdir))
+            patched.setattr(os, "scandir", racing(os.scandir))
+            looked = session.working(["cpu"])
+    assert not beat.exists()
+    assert looked is True
 
 
 def test_a_class_broken_in_one_run_is_attempted_afresh_by_the_next_run_on_the_session(
