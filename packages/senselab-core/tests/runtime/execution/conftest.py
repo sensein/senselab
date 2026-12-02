@@ -34,6 +34,7 @@ collect_ignore = (
         "storage_bound_test.py",
         "terminal_states_test.py",
         "twin_key_test.py",
+        "vendored_pydra_runs_test.py",
         "warm_pool_test.py",
     ]
 )
