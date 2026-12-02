@@ -388,9 +388,16 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
   port identities: `ResultRef.element_identities` and `element_hashers` (per `list[T]` port, in item order), recorded
   in the entry's `senselab` section as `elements` (`{port: [{identity, hasher}, ...]}`). A served entry's are read from
   its record under the same rule as `ports`, else recomputed.
+- **List ports are values item by item.** A `list[T]` port of a kernel type is decoded and re-bound item by item, so
+  its items are stored on the identity clock as a single value is, and its port identity is that of its decoded
+  items. Each item's recording span is recorded (`ResultRef.element_lengths_ns`, an item ref's `length_ns`), so a
+  backend whose formation its job's length picks reads elements like any recording input.
 - **A read is an address.** `UpstreamRef.item` is the item index; the ref's `port_identity` and `port_hasher` are the
-  item's. The executor reads the entry once and decodes that item alone (`outputs.read_element`). `PlanFragment`
-  refuses an input whose identity is not that of the item its read names.
+  item's. The executor decodes that item alone (`outputs.read_element`) and refuses it, as the job's content fault,
+  when its identity under the run's policy is not the one the ref names (`ElementIdentityMismatch`). `PlanFragment`
+  refuses an input whose identity is not that of the item its read names. A run parses a parent's entry once for all
+  its element jobs and drops it after the last (`job.EntryReads`, announced as each parent result is given): 16
+  elements of one parent read 1 entry of 17,652 B instead of 16 (282,432 B).
 - **Elements are named by pydra.** A mapped list port is a compiled node's `elements_<port>` output, a list of
   `ElementRef{key_digest, port, index, element_identity, element_hasher}`; the map compiles to pydra's split over it,
   nested in the source's splits. `JobRef.element` is pydra's state key, `(row, item)` under the records. Items of one
@@ -399,7 +406,10 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
   for an identity derived from the value, and it carries the hasher digest the key's slice needs.
 - **pydra's hash.** `hashing.register_kernel_hashes` makes pydra hash a kernel value as its exact content identity and
   an `ElementRef` as its item identity; that hash never enters a senselab key.
-- **Not yet run** (`check_runnable`, Task 5): a `gather` over an element split, and an element split also fed per
-  record (a record-bound side input or a graph input's `map`). An item's recording length is not recorded, so a
-  backend whose formation its job's length picks cannot read an element yet (Task 5 records lengths in the section).
+- **Contracts.** A result missing a declared `bool` port, or any output not of its declared type, is that item's
+  content fault (`OutputTypeMismatch`). Identities given for a result (the pool job's, a twin's, a record's) must name
+  exactly its list items and `bool` ports.
+- **Not yet run** (`check_runnable`, Task 5): a `gather` over an element split, an element split also fed per record
+  (a record-bound side input or a graph input's `map`), and an element split fed a plain input by another element
+  split.
 - **Formats.** `plan-fragment@5.0`, `senselab-identity@4` (ADR-006 amendment of this date).
