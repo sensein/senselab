@@ -1,6 +1,9 @@
 """A job's outputs between the backend, the store and the caller: wire forms, declared types and clocks."""
 
+import typing
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
 
 from senselab_worker.faults import ContentFault
 
@@ -9,6 +12,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import Keyed, content_identity
 from senselab_core.kernel.declare import TaskSpec, kernel_types
 from senselab_core.kernel.formats import readable
+from senselab_core.kernel.graph import list_item
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
@@ -82,14 +86,95 @@ def port_identities(read: Mapping[str, object], policy: IdentityPolicy) -> dict[
     return {port: content_identity(value, policy) for port, value in read.items()}
 
 
-def ports_form(ports: Mapping[str, Keyed]) -> dict[str, dict[str, str]]:
-    """Return port identities as a record holds them: `{port: {identity, hasher}}`."""
-    return {port: {"identity": k.identity, "hasher": k.hasher} for port, k in ports.items()}
+PORTS = "ports"
+"""The key of a `ResultIdentities` form holding each port's identity and hasher digest."""
+ELEMENTS = "elements"
+"""The key of a `ResultIdentities` form holding each list port's element identities and hasher digests."""
+SCALARS = "scalars"
+"""The key of a `ResultIdentities` form holding each `bool` port's value."""
 
 
-def ports_of(form: Mapping[str, Mapping[str, str]]) -> dict[str, Keyed]:
-    """Return the port identities a record holds (`ports_form`)."""
-    return {port: Keyed(str(k["identity"]), str(k["hasher"])) for port, k in form.items()}
+def _keyed_form(k: Keyed) -> dict[str, str]:
+    return {"identity": k.identity, "hasher": k.hasher}
+
+
+def _keyed(form: Mapping[str, str]) -> Keyed:
+    return Keyed(str(form["identity"]), str(form["hasher"]))
+
+
+@dataclass(frozen=True)
+class ResultIdentities:
+    """A result's ports by content under one identity policy.
+
+    `ports` holds each port's identity and hasher digest, `elements` those of each element of each `list[T]` port in
+    item order, and `scalars` the value of each `bool` port.
+    """
+
+    ports: Mapping[str, Keyed]
+    elements: Mapping[str, tuple[Keyed, ...]] = field(default_factory=dict)
+    scalars: Mapping[str, bool | Absent] = field(default_factory=dict)
+
+    def form(self) -> dict[str, dict[str, Any]]:
+        """Return the identities as a record holds them: `{ports, elements, scalars}` (`ResultIdentities.of`)."""
+        return {
+            PORTS: {port: _keyed_form(k) for port, k in self.ports.items()},
+            ELEMENTS: {port: [_keyed_form(k) for k in items] for port, items in self.elements.items()},
+            SCALARS: {
+                port: v if isinstance(v, bool) else v.model_dump(mode="json") for port, v in self.scalars.items()
+            },
+        }
+
+    @classmethod
+    def of(cls, form: Mapping[str, Any]) -> "ResultIdentities":
+        """Return the identities a record holds (`form`).
+
+        Raises:
+            KeyError, ValueError: the record is not such a form.
+        """
+        scalars = {p: v if isinstance(v, bool) else Absent.model_validate(v) for p, v in form[SCALARS].items()}
+        return cls(
+            ports={port: _keyed(k) for port, k in form[PORTS].items()},
+            elements={port: tuple(_keyed(k) for k in items) for port, items in form[ELEMENTS].items()},
+            scalars=scalars,
+        )
+
+
+def result_identities(spec: TaskSpec, outputs: Mapping[str, object], policy: IdentityPolicy) -> ResultIdentities:
+    """Return the identities under `policy` of stored `outputs` of `spec`: ports, list elements and `bool` values.
+
+    Each element is read alone (`read_element`) and keyed as the same value is as a graph input.
+
+    Raises:
+        OutputTypeMismatch: as `decoded` or `read_element`.
+        As `content_identity`.
+    """
+    read = decoded(spec, outputs)
+    elements = {
+        port: tuple(
+            content_identity(read_element(spec.name, port, declared, outputs[port], i), policy)
+            for i in range(len(typing.cast(list[object], outputs[port])))
+        )
+        for port, declared in spec.outputs.items()
+        if list_item(declared) is not None and isinstance(outputs.get(port), list)
+    }
+    scalars = {
+        port: typing.cast(bool | Absent, read[port]) for port, d in spec.outputs.items() if d == "bool" and port in read
+    }
+    return ResultIdentities(port_identities(read, policy), elements, scalars)
+
+
+def read_element(task: str, port: str, declared: str, form: object, index: int) -> object:
+    """Return item `index` of the stored `list[T]` output `port` of `task`, read as a `T` (`read_port`) alone.
+
+    Raises:
+        OutputTypeMismatch: `declared` is no list type, `form` holds no item `index`, or the item is not a wire form
+            of `T`.
+        WireFormatRetired: the item is in a retired wire format.
+    """
+    item = list_item(declared)
+    if item is None or not isinstance(form, list) or not 0 <= index < len(form):
+        raise OutputTypeMismatch(f"output {port!r} of {task!r} holds no item {index} of a {declared}")
+    return read_port(task, port, item, form[index])
 
 
 def read_port(task: str, port: str, declared: str, form: object) -> object:
@@ -103,6 +188,8 @@ def read_port(task: str, port: str, declared: str, form: object) -> object:
     """
     types = kernel_types()
     absent = isinstance(form, Mapping) and readable(ABSENT_FORMAT, form.get("format"))
+    if declared == "bool" and not absent and not isinstance(form, bool):
+        raise OutputTypeMismatch(f"output {port!r} of {task!r} is declared bool, got {type(form).__name__}")
     if declared not in types and not absent:
         return form
     try:
@@ -120,8 +207,12 @@ def read_port(task: str, port: str, declared: str, form: object) -> object:
 
 
 def as_wire(values: Mapping[str, object]) -> dict[str, object]:
-    """Return `values` with each kernel value as its wire form."""
-    return {port: wire_form(v, READER) if isinstance(v, Frozen) else v for port, v in values.items()}
+    """Return `values` with each kernel value, and each one a list holds, as its wire form."""
+
+    def wired(v: object) -> object:
+        return wire_form(v, READER) if isinstance(v, Frozen) else v
+
+    return {port: [wired(e) for e in v] if isinstance(v, list) else wired(v) for port, v in values.items()}
 
 
 def as_stored(

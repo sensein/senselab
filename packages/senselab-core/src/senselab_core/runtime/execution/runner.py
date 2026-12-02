@@ -35,13 +35,15 @@ from pydra.utils.resources import ComputeResources
 from pydra.workers.pool.pool import UnplaceableJob
 
 from senselab_core.kernel.content import Keyed
-from senselab_core.kernel.graph import Edge, fan_out_issues, mapped_nodes, order, split
+from senselab_core.kernel.graph import INPUT, Edge, fan_out_issues, mapped_nodes, node_splits, order, split, task_nodes
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy, gather_identity
 from senselab_core.runtime.call import RunConfig, packaged
+from senselab_core.runtime.execution.absence import to_pydra
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation, recording_span_ns
 from senselab_core.runtime.execution.events import TERMINAL, UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     Admission,
+    ElementRef,
     FaultRecord,
     JobRef,
     NoProgress,
@@ -50,18 +52,25 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     RunCancelled,
 )
-from senselab_core.runtime.execution.fragments import fragment_jobs, job_checksum, node_fragment, plan_keys
+from senselab_core.runtime.execution.fragments import (
+    fragment_jobs,
+    item_elements,
+    job_checksum,
+    node_fragment,
+    plan_keys,
+)
+from senselab_core.runtime.execution.hashing import register_kernel_hashes
 from senselab_core.runtime.execution.job import code_license, job_context, resolved, stale, used
-from senselab_core.runtime.execution.outputs import decoded, port_identities, ports_of
+from senselab_core.runtime.execution.outputs import ResultIdentities, decoded, result_identities
 from senselab_core.runtime.execution.portable import (
+    IDENTITIES,
     OUTPUTS,
-    PORTS,
     JobDoc,
     entry_outputs,
     read_entry,
     read_outputs,
     record_reuse,
-    recorded_ports,
+    recorded_identities,
     serving,
     stored_context,
 )
@@ -84,7 +93,11 @@ RECORDS = "records"
 RECORD_FIELD = "row"
 """The records node's input, a row index; `records.row` is the split every gather combines over."""
 REF = "ref"
-"""The one output of every compiled node: the job's `ResultRef` as JSON (the row index, for the records node)."""
+"""The output of every compiled node: the job's `ResultRef` as JSON (the row index, for the records node)."""
+SCALAR = "scalar_"
+"""The prefix of a compiled node's typed `bool` output of each `bool` port, from `ResultRef.scalars`."""
+ELEMENTS = "elements_"
+"""The prefix of a compiled node's output of each list port a `map` reads: its `ElementRef`s in item order."""
 
 
 class ElementFailed(RuntimeError):
@@ -238,7 +251,8 @@ class _NodeKey:
         """Return the input identity of each port, as `node_fragment` names it, and the hasher digests of upstream ones.
 
         A graph input is its record's identity; an upstream input the content identity its source's result records
-        for the port (`ResultRef.port_identities`), a gathered one `gather_identity` over its sources in position order.
+        for the port (`ResultRef.port_identities`), a gathered one `gather_identity` over its sources in position order,
+        and an element the identity its `ElementRef` names.
 
         Raises:
             ValueError: a source's result names no identity for the port.
@@ -251,6 +265,10 @@ class _NodeKey:
             if feed.source == "input":
                 row = typing.cast(Mapping[str, int], value)[RECORD_FIELD] if feed.edge.kind == "map" else 0
                 found[feed.port] = rows[row].inputs[feed.source_port]
+                continue
+            if feed.edge.kind == "map":
+                element = ElementRef.model_validate(value)
+                found[feed.port], hashers[feed.port] = element.element_identity, (element.element_hasher,)
                 continue
             gathered = feed.edge.kind == "gather"
             refs = _refs(value, feed.source) if gathered else [_ref(value)]
@@ -280,7 +298,7 @@ def _records_key(plan_hash: str) -> Callable[[object, Mapping[str, object]], str
     return checksum
 
 
-def _never(**inputs: object) -> object:
+def _never(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the node class's
     """Stand in for a compiled node's function, which the runner never calls: its executor runs the job."""
     raise RuntimeError(f"a compiled node is run by its executor, not called; got {sorted(inputs)}")
 
@@ -290,10 +308,58 @@ def _record(row: int) -> object:
     return {RECORD_FIELD: row}
 
 
-def _node_class(placed: Plan, node: str) -> Any:  # noqa: ANN401 - a pydra task class
+@dataclass(frozen=True)
+class _NodeOutputs:
+    """A compiled node's outputs: `REF`, a typed `bool` per `bool` port and the elements of each list port mapped."""
+
+    scalars: tuple[str, ...]
+    mapped: tuple[str, ...]
+
+    def declared(self) -> dict[str, Any]:
+        """Return each output's name and pydra type."""
+        return {
+            REF: Any,
+            **{f"{SCALAR}{p}": bool for p in self.scalars},
+            **{f"{ELEMENTS}{p}": list for p in self.mapped},
+        }
+
+    def of(self, ref: ResultRef) -> dict[str, object]:
+        """Return the outputs of `ref`'s pydra job; an `Absent` scalar is pydra's `Absent`."""
+        found: dict[str, object] = {REF: ref.model_dump(mode="json")}
+        for port in self.scalars:
+            scalar = ref.scalars[port]
+            found[f"{SCALAR}{port}"] = scalar if isinstance(scalar, bool) else to_pydra(scalar)
+        for port in self.mapped:
+            found[f"{ELEMENTS}{port}"] = [
+                ref.element(port, i) for i in range(len(ref.element_identities.get(port, ())))
+            ]
+        return found
+
+
+def _node_outputs(placed: Plan) -> dict[str, _NodeOutputs]:
+    """Return the outputs of each compiled node of `placed`."""
+    graph, registry = placed.logical.graph, packaged().registry
+    mapped: dict[str, set[str]] = {}
+    for e in graph.edges:
+        if e.kind == "map" and split(e.source)[0] != INPUT:
+            mapped.setdefault(split(e.source)[0], set()).add(split(e.source)[1])
+    return {
+        n.id: _NodeOutputs(
+            tuple(sorted(p for p, declared in registry.spec(n.task).outputs.items() if declared == "bool")),
+            tuple(sorted(mapped.get(n.id, ()))),
+        )
+        for n in task_nodes(graph)
+    }
+
+
+def _node_class(placed: Plan, node: str, outputs: _NodeOutputs) -> Any:  # noqa: ANN401 - a pydra task class
     ports = {f.port: Any for f in _feeds(placed, node)}
     cls = python.define(
-        _never, inputs=ports, outputs={REF: Any}, name=f"n_{node}", checksum=_node_checksum(_NodeKey(placed, node))
+        _never,
+        inputs=ports,
+        outputs=outputs.declared(),
+        name=f"n_{node}",
+        checksum=_node_checksum(_NodeKey(placed, node)),
     )
     cls.senselab_node = node
     return cls
@@ -303,8 +369,10 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     """Return `placed` as a pydra workflow task, every node's checksum the senselab key digest of its job.
 
     A `map` edge from a graph input reads the `records` node's row; a broadcast graph input is the one identity every
-    row holds; a node with several mapped upstreams (the records included) is split over them zipped; a `gather` edge
-    reads a copy of its source combined over `records.row`. Each node carries its resource class as a routing tag.
+    row holds; a node with several mapped upstreams (the records included) is split over them zipped; a `map` edge
+    from a node's list port is a split over that node's `elements_<port>` output, nested in its splits; a `gather`
+    edge reads a copy of its source combined over `records.row`. Each node carries its resource class as a routing
+    tag.
 
     Raises:
         ValueError: the graph has a nested fan-out (`fan_out_issues`).
@@ -315,8 +383,10 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     if refused:
         raise ValueError("; ".join(i.message for i in refused))
     check_runnable(graph)
+    register_kernel_hashes()
     mapped = mapped_nodes(placed.logical.graph)
-    classes = {n.id: _node_class(placed, n.id) for n in graph.nodes}
+    typed = _node_outputs(placed)
+    classes = {n.id: _node_class(placed, n.id, typed[n.id]) for n in graph.nodes}
     records = python.define(
         _record, inputs={RECORD_FIELD: Any}, outputs={REF: Any}, name=RECORDS, checksum=_records_key(placed.hash)
     )
@@ -351,9 +421,12 @@ def _wired(placed: Plan, node: str, classes: Mapping[str, Any], added: Mapping[s
     """Return a task of `node`, each input wired to its lazy source, split over its mapped upstreams zipped."""
     values: dict[str, Any] = {}
     upstreams: list[str] = []
+    items: dict[str, Any] = {}
     rows = placed.manifest.rows
     for feed in _feeds(placed, node):
-        if feed.source == "input" and feed.edge.kind == "map":
+        if feed.source != "input" and feed.edge.kind == "map":
+            items[feed.port] = getattr(added[f"n_{feed.source}"], f"{ELEMENTS}{feed.source_port}")
+        elif feed.source == "input" and feed.edge.kind == "map":
             values[feed.port] = getattr(added[RECORDS], REF)
             upstreams.append(RECORDS)
         elif feed.source == "input":
@@ -365,13 +438,20 @@ def _wired(placed: Plan, node: str, classes: Mapping[str, Any], added: Mapping[s
             if feed.source in mapped:
                 upstreams.append(f"n_{feed.source}")
     task = classes[node](**values)
+    if items:
+        return task.split(tuple(items) if len(items) > 1 else next(iter(items)), **items)
     states = sorted(set(upstreams))
     return task.split(tuple(f"_{u}" for u in states)) if len(states) > 1 else task
 
 
 def _senselab(job: Job) -> tuple[str | None, tuple[int, ...]]:
-    """Return the senselab node of a pydra job (None for a `records` job) and its element: the row, or `()`."""
+    """Return the senselab node of a pydra job (None for a `records` job) and its element.
+
+    The element is pydra's state key, `(row, item)` for an element split; else the row, or `()`.
+    """
     node = getattr(type(job.task), "senselab_node", None)
+    if job.state_key is not None:
+        return node, tuple(int(i) for i in job.state_key)
     return node, () if job.state_index is None else (int(job.state_index),)
 
 
@@ -433,6 +513,7 @@ class _Driver:
         self.placed, self.values, self.session, self.run = placed, values, session, run
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
         self.no_progress_s = no_progress_s
+        self.outputs = _node_outputs(placed)
         self.moved = time.monotonic()
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
@@ -638,10 +719,10 @@ class _Driver:
             return None
         policy = ReusePolicy(candidate.admitted_by)
         record_reuse(doc, stored_context(candidate.context), outputs, policy, current=here)
-        return served_ref(doc, outputs, policy.value, recorded_ports(candidate.context, doc.run.identity_policy))
+        return served_ref(doc, outputs, policy.value, recorded_identities(candidate.context, doc.run.identity_policy))
 
     def _twin(self, doc: JobDoc) -> ResultRef | None:
-        """Return the entry the run's first job of `doc`'s key committed, served exact with its port identities."""
+        """Return the entry the run's first job of `doc`'s key committed, served exact with its identities."""
         store, key = self.session.store, doc.key.digest()
         first = self.first.get(key)
         if first is None or first.output_identity is None:
@@ -651,8 +732,7 @@ class _Driver:
             return None
         outputs, stored = found
         record_reuse(doc, stored, outputs, ReusePolicy.EXACT, current=stored)
-        ports = {p: Keyed(i, first.port_hashers[p]) for p, i in first.port_identities.items()}
-        return served_ref(doc, outputs, ReusePolicy.EXACT.value, ports)
+        return served_ref(doc, outputs, ReusePolicy.EXACT.value, identities_of(first))
 
     def _row(self, job: Job) -> Result:
         """Return the result of a `records` job: its row."""
@@ -745,7 +825,7 @@ class _Driver:
             graph.complete(job, Failed(ElementFailed(ref.failure)))
             return
         try:
-            result = self._result(job, {REF: ref.model_dump(mode="json")})
+            result = self._result(job, self.outputs[batch.node].of(ref))
         except Exception as error:  # noqa: BLE001 - pydra's error of the job, which the run raises
             graph.complete(job, Failed(error))
             return
@@ -789,13 +869,8 @@ class _Driver:
         )
 
     def expected(self) -> list[tuple[str, tuple[int, ...]]]:
-        """Return every job of the plan as (node, element): a mapped node's per record, any other once."""
-        graph = self.placed.logical.graph
-        mapped = mapped_nodes(graph)
-        rows = len(self.placed.manifest.rows)
-        return [(n, (i,)) for n in order(graph) if n in mapped for i in range(rows)] + [
-            (n, ()) for n in order(graph) if n not in mapped
-        ]
+        """Return every job of the plan known so far as (node, element) (`node_elements`)."""
+        return [(n, e) for n, every in node_elements(self.placed, self.results).items() for e in every]
 
     def close(self) -> None:
         """Give every job with no terminal event its own: `cancelled` once cancelled, else `blocked`.
@@ -857,28 +932,43 @@ def ref_of(sent: _Sent, outcome: object) -> ResultRef:
     outputs = dict(getattr(outcome.outputs, OUTPUTS))
     hit = outcome.committed is None or outcome.committed.served
     served = (doc.run.reuse.value if outcome.cross_context else ReusePolicy.EXACT.value) if hit else None
-    return served_ref(doc, outputs, served, None if hit else ports_of(getattr(outcome.outputs, PORTS)))
+    return served_ref(doc, outputs, served, None if hit else ResultIdentities.of(getattr(outcome.outputs, IDENTITIES)))
 
 
 def served_ref(
-    doc: JobDoc, outputs: Mapping[str, object], served: str | None, ports: Mapping[str, Keyed] | None = None
+    doc: JobDoc, outputs: Mapping[str, object], served: str | None, identities: ResultIdentities | None = None
 ) -> ResultRef:
     """Return the `ResultRef` of `doc`'s job given `outputs`, `served` by that reuse policy.
 
-    It holds their output identity, each port's content identity and hasher digest under the run's identity policy,
-    and their lengths. `ports` are the port identities already taken under that policy (the pool job's own, a twin's
-    first job's, or an entry's record of the same hashers); without them they are computed from `outputs`.
+    It holds their output identity, their identities under the run's identity policy (`result_identities`) and their
+    lengths. `identities` are those already taken under that policy (the pool job's own, a twin's first job's, or an
+    entry's record of the same hashers); without them they are computed from `outputs`.
     """
-    read = decoded(doc.job.call.task, outputs)
-    held = ports if ports is not None else port_identities(read, doc.run.identity_policy)
+    task = doc.job.call.task
+    held = identities if identities is not None else result_identities(task, outputs, doc.run.identity_policy)
     return ResultRef(
         job=doc.ref,
         key_digest=doc.key.digest(),
         output_identity=output_identity(dict(outputs)),
         served=served,
-        port_identities={p: k.identity for p, k in held.items()},
-        port_hashers={p: k.hasher for p, k in held.items()},
-        lengths_ns={p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
+        port_identities={p: k.identity for p, k in held.ports.items()},
+        port_hashers={p: k.hasher for p, k in held.ports.items()},
+        element_identities={p: tuple(k.identity for k in ks) for p, ks in held.elements.items()},
+        element_hashers={p: tuple(k.hasher for k in ks) for p, ks in held.elements.items()},
+        scalars=held.scalars,
+        lengths_ns={p: n for p, v in decoded(task, outputs).items() if (n := recording_span_ns(v)) is not None},
+    )
+
+
+def identities_of(ref: ResultRef) -> ResultIdentities:
+    """Return the identities `ref` holds, as `served_ref` takes them."""
+    return ResultIdentities(
+        ports={p: Keyed(i, ref.port_hashers[p]) for p, i in ref.port_identities.items()},
+        elements={
+            p: tuple(Keyed(i, h) for i, h in zip(ids, ref.element_hashers[p], strict=True))
+            for p, ids in ref.element_identities.items()
+        },
+        scalars=dict(ref.scalars),
     )
 
 
@@ -1023,13 +1113,33 @@ class PydraRunner:
         return _outcome(placed, driver.results)
 
 
+def node_elements(
+    placed: Plan, results: Mapping[str, Mapping[tuple[int, ...], ResultRef]]
+) -> dict[str, list[tuple[int, ...]]]:
+    """Return every element of each node known from `results`, in graph order.
+
+    An unsplit node runs once and a node over the records once per record; a node split over a node's list port runs
+    once per item of each result of that node given, its element the result's element and the item index.
+    """
+    graph = placed.logical.graph
+    axes = node_splits(graph)
+    rows = len(placed.manifest.rows)
+    every: dict[str, list[tuple[int, ...]]] = {}
+    for node in order(graph):
+        if not axes[node]:
+            every[node] = [()]
+        elif axes[node][-1] == INPUT:
+            every[node] = [(i,) for i in range(rows)]
+        else:
+            source, port = split(axes[node][-1])
+            every[node] = item_elements(results.get(source, {}), port)
+    return every
+
+
 def _outcome(placed: Plan, results: Mapping[str, Mapping[tuple[int, ...], ResultRef]]) -> RunOutcome:
     """Return the run's outcome; each element given no result is `blocked`."""
-    mapped = mapped_nodes(placed.logical.graph)
-    rows = len(placed.manifest.rows)
     found, blocked = {}, {}
-    for node in order(placed.logical.graph):
-        every = [(i,) for i in range(rows)] if node in mapped else [()]
+    for node, every in node_elements(placed, results).items():
         got = results.get(node, {})
         found[node] = tuple(got[e] for e in every if e in got)
         blocked[node] = tuple(e for e in every if e not in got)

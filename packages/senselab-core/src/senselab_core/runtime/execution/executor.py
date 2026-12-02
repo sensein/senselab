@@ -6,7 +6,7 @@ import pwd
 import re
 import socket
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import (
     AfterValidator,
@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     SerializerFunctionWrapHandler,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_serializer,
@@ -22,6 +23,7 @@ from pydantic import (
 from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, error_record, wire_text
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import PLAN_FRAGMENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import NodeId
 from senselab_core.kernel.identity import (
@@ -32,9 +34,6 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import ReuseName
-
-if TYPE_CHECKING:
-    pass
 
 logger = logging.getLogger("senselab")
 
@@ -206,17 +205,32 @@ SpanNs = Annotated[int, Field(strict=True, ge=0)]
 class UpstreamRef(Frozen):
     """Where an upstream input is stored: the upstream job's key digest, its entry's output identity, and the port.
 
-    `port_identity` is the port's content identity and `port_hasher` the digest of the hashers it was taken under
-    (`ResultRef.port_identities`, `ResultRef.port_hashers`); `length_ns` is the span of the port's value when it is a
-    recording (`ResultRef.lengths_ns`), else None.
+    `item` is the index of the element read from a list port, None for the whole port. `port_identity` is the content
+    identity of what is read and `port_hasher` the digest of the hashers it was taken under (`ResultRef.port_identities`
+    and `port_hashers`, or `element_identities` and `element_hashers` for an item); `length_ns` is the span of the
+    port's value when it is a recording (`ResultRef.lengths_ns`), else None.
     """
 
     key_digest: Hex64
     outputs: OutputIdentity
     port: NonEmptyStr
+    item: Annotated[int, Field(ge=0)] | None = None
     port_identity: ContentIdentity
     port_hasher: Hex64
     length_ns: SpanNs | None = None
+
+
+class ElementRef(Frozen):
+    """One element of a list output port: the result's key digest, the port, the item index, its identity and hasher.
+
+    `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`.
+    """
+
+    key_digest: Hex64
+    port: NonEmptyStr
+    index: Annotated[int, Field(ge=0)]
+    element_identity: ContentIdentity
+    element_hasher: Hex64
 
 
 def _reads(v: Mapping[str, tuple[UpstreamRef, ...]]) -> Mapping[str, tuple[UpstreamRef, ...]]:
@@ -239,14 +253,14 @@ class Admission(Frozen):
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@4.0` document: jobs of one node of one admitted plan, their input identities, the placement.
+    """A `plan-fragment@5.0` document: jobs of one node of one admitted plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `admission`
     names the admission whose graph-input values the jobs read. `reads` holds, per job in the same order, where each
-    upstream input's value is stored, by its producer's address: one ref for a plain edge, whose `port_identity` is
-    the input's identity, and the gathered refs in position order for a `gather:` input, whose identity is
-    `gather_identity` over theirs; `reads` is empty when no job reads an upstream node. `attempt` counts the
-    submissions of these jobs.
+    upstream input's value is stored, by its producer's address: one ref for a plain edge or for an element of a list
+    port (with its `item`), whose `port_identity` is the input's identity, and the gathered refs in position order for
+    a `gather:` input, whose identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream
+    node. `attempt` counts the submissions of these jobs.
     """
 
     format: FormatTag = PLAN_FRAGMENT_FORMAT
@@ -288,13 +302,26 @@ class PlanFragment(Formatted):
         return self.reads[index] if self.reads else FrozenMapping({})
 
 
+def _elements_form(v: Mapping[str, tuple[str, ...]]) -> dict[str, list[str]]:
+    return {port: list(items) for port, items in v.items()}
+
+
+def _scalars_form(v: Mapping[str, "bool | Absent"]) -> dict[str, object]:
+    return {port: s if isinstance(s, bool) else s.model_dump(mode="json") for port, s in v.items()}
+
+
+PerElement = Annotated[Mapping[str, tuple[str, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)]
+"""A value of each element of each list port, in item order."""
+
+
 class ResultRef(Frozen):
     """What one job gave: its key's digest and either its output identity or its failure.
 
     `served` is the reuse policy under which a stored result gave it, None when the job executed. `port_identities`
     holds the content identity of each output port under the run's identity policy and `port_hashers` the digest of
-    the hashers each was taken under (`content_identity`); `lengths_ns` holds the span of each recording output, by
-    port. All are taken when the result was given.
+    the hashers each was taken under (`content_identity`); `element_identities` and `element_hashers` hold the same of
+    each element of each `list[T]` port, in item order; `scalars` holds the value of each `bool` port; `lengths_ns`
+    holds the span of each recording output, by port. All are taken when the result was given.
     """
 
     job: JobRef
@@ -311,6 +338,11 @@ class ResultRef(Frozen):
     lengths_ns: Annotated[Mapping[str, SpanNs], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping(
         {}
     )
+    element_identities: PerElement = FrozenMapping({})
+    element_hashers: PerElement = FrozenMapping({})
+    scalars: Annotated[
+        Mapping[str, StrictBool | Absent], AfterValidator(FrozenMapping), PlainSerializer(_scalars_form)
+    ] = FrozenMapping({})
 
     @model_validator(mode="after")
     def _check_one(self) -> "ResultRef":
@@ -320,7 +352,28 @@ class ResultRef(Frozen):
             raise ValueError("a result names exactly one of an output identity and a failure")
         if set(self.port_hashers) != set(self.port_identities):
             raise ValueError("a result names a hasher digest for each port identity, and no other")
+        if {p: len(i) for p, i in self.element_identities.items()} != {
+            p: len(h) for p, h in self.element_hashers.items()
+        }:
+            raise ValueError("a result names a hasher digest for each element identity, and no other")
         return self
+
+    def element(self, port: str, index: int) -> ElementRef:
+        """Return element `index` of list port `port`.
+
+        Raises:
+            ValueError: the result records no such element.
+        """
+        items = self.element_identities.get(port, ())
+        if not 0 <= index < len(items):
+            raise ValueError(f"result {self.key_digest} records {len(items)} elements of port {port!r}, not {index}")
+        return ElementRef(
+            key_digest=self.key_digest,
+            port=port,
+            index=index,
+            element_identity=items[index],
+            element_hasher=self.element_hashers[port][index],
+        )
 
 
 class QueueHeld(RuntimeError):

@@ -20,11 +20,14 @@ from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
+    INPUT,
     Edge,
     Graph,
     GraphIssue,
     TaskNode,
     grouping_issues,
+    node_splits,
+    split,
     task_node,
     task_nodes,
     validate,
@@ -104,8 +107,9 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a pipeline, route or loop node, `over`, a `collect` edge, a `map` over a node's list output (one element
-    of a stored list has no identity yet) and an `input_absent` mode.
+    That is a pipeline, route or loop node, `over`, a `collect` edge, an `input_absent` mode, a `gather` over an
+    element split, and an element split also fed per record (a split over a node's list output reads the rest of its
+    inputs once, or per element).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -117,11 +121,16 @@ def check_runnable(graph: Graph) -> None:
             raise NotRunYet(node.id, f"a {node.kind} node")
         if node.over is not None:
             raise NotRunYet(node.id, f"over={node.over!r}")
+    axes = node_splits(graph)
     for e in graph.edges:
+        target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect":
-            raise NotRunYet(e.target.split(".", 1)[0], f"a collect edge from {e.source}")
-        if e.kind == "map" and not e.source.startswith("input."):
-            raise NotRunYet(e.target.split(".", 1)[0], f"a map over {e.source}, a node's list output")
+            raise NotRunYet(target, f"a collect edge from {e.source}")
+        if e.kind == "gather" and axes.get(source, ())[-1:] not in ((), (INPUT,)):
+            raise NotRunYet(target, f"a gather over {e.source}, an element split")
+        per_record = (e.kind == "map" and source == INPUT) or (e.kind == "plain" and axes.get(source))
+        if per_record and axes[target] != axes.get(source, (INPUT,)):
+            raise NotRunYet(target, f"{e.source} per record into an element split")
 
 
 class InvalidGraph(ValueError):
