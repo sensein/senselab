@@ -17,13 +17,17 @@ collect_ignore = (
     if importlib.util.find_spec("pydra") is not None
     else [
         "content_keys_test.py",
+        "driver_serve_test.py",
         "element_identity_test.py",
         "portable_test.py",
         "provenance_check_test.py",
+        "pydra_record_probe_test.py",
         "resume_test.py",
         "run_test.py",
         "runner_test.py",
         "served_pool_test.py",
+        "terminal_states_test.py",
+        "twin_key_test.py",
         "warm_pool_test.py",
     ]
 )
