@@ -2,7 +2,6 @@
 
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +9,7 @@ from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.fetch import DataManifest
+from senselab_core.runtime.layers import packaged_file
 from senselab_core.runtime.profiles import packaged_profiles
 
 from senselab._api.describe import describe
@@ -294,9 +294,7 @@ def executor_rows(root: Path | None = None) -> list[tuple[str, ...]]:
     bound that executor; whether it passed is the phase table's.
     """
     kinds = {
-        name: load_yaml(
-            resources.files("senselab_core.runtime").joinpath("data", "profiles", f"{name}.yaml"), "profile"
-        )["substrate"]["kind"]
+        name: load_yaml(packaged_file("execution", name), "profile")["substrate"]["kind"]
         for name in packaged_profiles()
     }
     bounds = set(exit_checks(root).get("bounds", ()))

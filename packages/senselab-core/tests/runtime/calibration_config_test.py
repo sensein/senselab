@@ -8,7 +8,8 @@ import pytest
 from senselab_core.kernel import formats
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.execution_settings import CalibrationSettings
-from senselab_core.runtime.profiles import ExecutionProfile, UnknownProfileKey, UnsetProfileVariable
+from senselab_core.runtime.layers import UnsetProfileVariable
+from senselab_core.runtime.profiles import ExecutionProfile, UnknownProfileKey
 
 CLUSTER = (
     next(p for p in Path(__file__).resolve().parents if p.name == "packages")
@@ -122,7 +123,7 @@ def test_run_config_trust_overrides_the_profile(name: str) -> None:
 @pytest.mark.parametrize("name", NAMES)
 def test_every_calibration_key_is_described(name: str) -> None:
     """The section carries exactly the model's keys, each under a `#` comment line, and no prose value."""
-    lines = (PROFILES / f"{name}.yaml").read_text().splitlines()
+    lines = (PROFILES / f"{name}@1.yaml").read_text().splitlines()
     start = lines.index("calibration:")
     body = []
     for line in lines[start + 1 :]:

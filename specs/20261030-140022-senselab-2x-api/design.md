@@ -322,7 +322,7 @@ ds = ds.filter(task="reading-passage")
   logical plan's `bind`, so an automatic bind and the explicit bind it resolves to give one plan hash.
 - **Adapters.** The BIDS adapter parses entities once, with one implementation. The in-memory
   adapter wraps lists, dicts, frames, or HF datasets.
-- **Three profile kinds**, versioned as `name:version`, deep-merged over packaged defaults, and
+- **Three profile kinds**, versioned as `name:version`, merged over packaged defaults through `extends:`, and
   with their derivations in a sibling file:
 
   | Profile | Holds |

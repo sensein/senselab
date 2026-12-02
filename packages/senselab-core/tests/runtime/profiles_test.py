@@ -14,6 +14,7 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.execution_settings import LeaseBoundError
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import build_key
+from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
     ExecutionProfile,
     IncompleteProfile,
@@ -23,9 +24,7 @@ from senselab_core.runtime.profiles import (
     UnfilledProfile,
     UnknownProfileKey,
     UnlistedSource,
-    UnsetProfileVariable,
     WrittenFormsGiven,
-    expand_profile,
     packaged_profiles,
     resolve_execution,
 )
@@ -195,7 +194,7 @@ def test_retry_policy_read_from_profile(tmp_path: Path) -> None:
 def test_packaged_profile_comments_every_key_and_holds_no_derivations(name: str) -> None:
     """Each packaged profile validates, carries a `#` comment above every top-level key and no `derivations` key."""
     assert _packaged(name).name == name
-    path = Path(__file__).parents[2] / "src/senselab_core/runtime/data/profiles" / f"{name}.yaml"
+    path = Path(__file__).parents[2] / "src/senselab_core/runtime/data/profiles" / f"{name}@1.yaml"
     lines = path.read_text().splitlines()
     keys = [(i, line.split(":")[0]) for i, line in enumerate(lines) if line[:1].isalpha()]
     assert "derivations" not in {k for _, k in keys}
@@ -251,25 +250,25 @@ def test_an_unset_variable_anywhere_in_a_profile_is_refused_at_load_naming_key_a
     assert "SENSELAB_UNSET_PARTITION" in str(caught.value) and "gpu:h100.partition" in str(caught.value)
     document = ExecutionProfile.load(CLUSTER).model_dump(mode="json")
     for key in _string_paths(document):
-        planted: Any = "$SENSELAB_UNSET_PARTITION"
+        planted: Any = "${SENSELAB_UNSET_PARTITION}"
         for part in reversed(key.replace("[", ".[").split(".")):
             planted = [planted] if part.startswith("[") else {part: planted}
         with pytest.raises(UnsetProfileVariable, match="SENSELAB_UNSET_PARTITION"):
-            expand_profile(planted)
+            expand_document(planted)
 
 
 @pytest.mark.logic
 def test_every_variable_form_is_expanded_at_load_and_an_optional_item_is_left_out(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`${VAR}`, `$VAR` and `${VAR:-fallback}` expand; `${VAR:-}` drops a list item; `${cache_root}` stays."""
+    """`${VAR}` and `${VAR:-fallback}` expand, a bare `$VAR` stays text, `${VAR:-}` drops a list item."""
     monkeypatch.setenv("SENSELAB_TEST_PARTITION", "p1")
     monkeypatch.setenv("SENSELAB_TEST_EMPTY", "")
     monkeypatch.delenv("SENSELAB_MEASURES_ROOT", raising=False)
     override = {
         "resource_classes": {
             "cpu": {"partition": "${SENSELAB_TEST_PARTITION}"},
-            "gpu:h100": {"partition": "$SENSELAB_TEST_PARTITION-gpu"},
+            "gpu:h100": {"partition": "${SENSELAB_TEST_PARTITION}-gpu"},
             "gpu": {"partition": "${SENSELAB_TEST_EMPTY:-fallback}"},
         },
         "substrate": {"exclude_nodes": ["${SENSELAB_TEST_EMPTY:-}", "n1"]},
@@ -344,14 +343,14 @@ def test_profile1_refused(tmp_path: Path) -> None:
     """An `execution-profile@1.0` to `@5.0` override or file is refused as retired, naming both tags."""
     for old in ("1", "2", "3", "4", "5"):
         retired = f"execution-profile@{old}.0"
-        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@6\.2"):
+        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@7\.0"):
             ExecutionProfile.load("laptop", {"format": retired})
     path = tmp_path / "site.yaml"
     path.write_text("format: execution-profile@1.0\nnetwork: offline\n")
     with pytest.raises(ProfileFormatRetired, match="retired format execution-profile@1.0"):
         ExecutionProfile.load(CLUSTER, path)
-    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@6.2"}
-    assert _packaged("slurm").format == "execution-profile@6.2"
+    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@7.0"}
+    assert _packaged("slurm").format == "execution-profile@7.0"
 
 
 @pytest.mark.logic
@@ -441,8 +440,8 @@ def test_senselab_ships_only_generic_profiles() -> None:
 def test_a_partial_file_passed_as_a_profile_says_to_use_an_override(tmp_path: Path) -> None:
     """One clear error, not a list of missing fields, and `load(name, file)` is the layering that works."""
     partial = tmp_path / "partial.yaml"
-    partial.write_text("format: execution-profile@6.2\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
-    with pytest.raises(IncompleteProfile, match=r"must be complete.*override"):
+    partial.write_text("format: execution-profile@7.0\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
+    with pytest.raises(IncompleteProfile, match=r"lacks name.*extends: laptop:1.*override"):
         ExecutionProfile.load(partial)
     assert ExecutionProfile.load("laptop", partial).retry.attempts == 6
 
@@ -466,7 +465,7 @@ def test_the_slurm_template_refuses_to_load_until_every_placeholder_is_filled() 
 @pytest.mark.logic
 def test_a_profile_file_is_a_whole_profile_and_a_copy_of_the_template_loads_when_filled(tmp_path: Path) -> None:
     """A path loads that file; a user's filled copy of the template is a site profile, named by its file."""
-    template = resources.files("senselab_core.runtime").joinpath("data", "profiles", "slurm.yaml").read_text()
+    template = resources.files("senselab_core.runtime").joinpath("data", "profiles", "slurm@1.yaml").read_text()
     mine = tmp_path / "mysite.yaml"
     mine.write_text(template.replace("name: slurm", "name: mysite"))
     with pytest.raises(UnfilledProfile):

@@ -87,10 +87,17 @@ WORKER_READY_FORMAT = "worker-ready@1.0"
 SERVICE_ENTRY_FORMAT = "service-entry@1.0"
 """The format of a service's registry entry, `<registry>/svc-<identity digest>.json`: its identity and endpoint."""
 
-EXECUTION_PROFILE_FORMAT = "execution-profile@6.2"
-"""The format of an execution profile, `runtime/data/profiles/<name>.yaml` or a user's override."""
+EXECUTION_PROFILE_FORMAT = "execution-profile@7.0"
+"""The format of an execution profile, `runtime/data/profiles/<name>@<version>.yaml` or a user's file."""
 RETIRED_EXECUTION_PROFILE_FORMATS = frozenset(
-    {"execution-profile@1", "execution-profile@2", "execution-profile@3", "execution-profile@4", "execution-profile@5"}
+    {
+        "execution-profile@1",
+        "execution-profile@2",
+        "execution-profile@3",
+        "execution-profile@4",
+        "execution-profile@5",
+        "execution-profile@6",
+    }
 )
 """Execution-profile formats 2.x no longer reads, as `<name>@<major>`."""
 
@@ -124,8 +131,8 @@ MEASURE_OOM_FORMAT = "measure-oom@1.1"
 MEASURE_UNFIT_FORMAT = "measure-unfit@1.0"
 """The format of a unit's load that ran out of memory in a grant: the unit does not fit that class."""
 
-RUN_CONFIG_FORMAT = "run-config@2.1"
-"""The format of a run config, `runtime/data/run_config.yaml` or a user's: comparison thresholds and calibration."""
+RUN_CONFIG_FORMAT = "run-config@2.2"
+"""The format of a run config, `runtime/data/run/default@1.yaml` or a user's: thresholds, calibration, identity."""
 
 PLACEMENT_REQUEST_FORMAT = "placement-request@1.0"
 """The format of what a run needs, handed to a site's placement hook."""

@@ -6,7 +6,6 @@ profiles, the example's dataset terms from the benchmark manifest and its model 
 
 import re
 from collections.abc import Mapping
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +19,7 @@ from senselab_core.runtime.execution.events import RunStatus
 from senselab_core.runtime.execution.warm import PoolSession, worker_classes
 from senselab_core.runtime.execution.warm import substrate_of as pool_substrate
 from senselab_core.runtime.fetch import DataManifest
+from senselab_core.runtime.layers import packaged_file
 from senselab_core.runtime.profiles import ExecutionProfile, packaged_profiles
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest
 
@@ -203,7 +203,7 @@ def profile_rows(name: str) -> dict[str, Any]:
 
 
 def _profile_file(name: str) -> Any:  # noqa: ANN401 - a package resource
-    return resources.files("senselab_core.runtime").joinpath("data", "profiles", f"{name}.yaml")
+    return packaged_file("execution", name)
 
 
 def _section_rows(
@@ -252,11 +252,12 @@ def profiles_page() -> str:
     ]
     return f"""{BADGES["2x"]}
 
-An execution profile (`execution-profile@6`) says where and how a plan runs: devices, resource classes, the substrate
+An execution profile (`execution-profile@7`) says where and how a plan runs: devices, resource classes, the substrate
 that starts workers, the pool, calibration, leases and fault budgets. It is recorded with each result and never
 reaches a key, so a plan has one hash under every profile. The packaged profiles are
 {", ".join(f"`{p}`" for p in packaged_profiles())}. `ExecutionProfile.load(name_or_path)` reads one; a mapping or file
-given with it is deep-merged over the profile it names, and a key the format does not define is refused.
+given with it is merged over the profile it names, a profile file may `extends:` another and then names itself,
+an `exclude_nodes` list adds to the earlier layers' and never lifts a node, and an unknown key is refused.
 
 {_api.entry("ExecutionProfile.load", ExecutionProfile.load, level=2)}
 ## Site profiles

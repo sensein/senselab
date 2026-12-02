@@ -54,7 +54,7 @@ PAIRS = [(section, key) for section, keys in KEYS.items() for key in keys]
 @pytest.mark.parametrize("name", ["laptop", "slurm"])
 def test_both_packaged_profiles_carry_every_key(name: str) -> None:
     """The generic profiles, the local one and the Slurm template, set each key; no value is a site's figure."""
-    raw = yaml.safe_load((PACKAGED / f"{name}.yaml").read_text())
+    raw = yaml.safe_load((PACKAGED / f"{name}@1.yaml").read_text())
     assert [(s, k) for s, k in PAIRS if k not in raw[s]] == []
 
 
@@ -73,7 +73,7 @@ def test_the_package_ships_no_equivalence_table_and_no_site_profile() -> None:
     """The wheel's tree holds no `equivalence.yaml`; its only profiles are the two generic ones."""
     package = Path(senselab_core.__file__).parent
     assert [p for p in package.rglob("*") if "equivalence" in p.name and p.suffix in {".yaml", ".yml"}] == []
-    assert sorted(p.name for p in PACKAGED.iterdir() if p.suffix == ".yaml") == ["laptop.yaml", "slurm.yaml"]
+    assert sorted(p.name for p in PACKAGED.iterdir() if p.suffix == ".yaml") == ["laptop@1.yaml", "slurm@1.yaml"]
     forbidden = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
     assert "benchmarks" not in str(forbidden.get("tool", {}).get("hatch", {}).get("build", {}))
 

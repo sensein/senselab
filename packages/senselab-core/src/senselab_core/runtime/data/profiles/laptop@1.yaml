@@ -1,18 +1,16 @@
-# A Slurm template, not a site profile: every `<fill: ...>` is yours to set, and the profile refuses to load until none is left.
-# Copy it to your own file, fill the values, rename it, and pass the file as `--execution`.
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, by profile and key.
 # The profile's format.
-format: execution-profile@6.2
-# The profile's name; rename it in your copy.
-name: slurm
+format: execution-profile@7.0
+# The packaged profile's name.
+name: laptop
 # Per task, its stacks best first; empty lets each task's declared backend order decide.
 stack_preferences: {}
 # Device kinds best first; a node takes the first one its backend declares that a class offers.
-devices: [cuda, cpu]
+devices: [cuda, mps, cpu]
 # Per env kind, the directory env trees are built under.
 env_roots:
-  isolated: '<fill: a directory on storage every compute node reaches, not the home directory>'
-  server: '<fill: a directory on that storage for server envs>'
+  isolated: ~/.cache/senselab/venvs
+  server: ~/.cache/senselab/servers
 # The server start wait margin and the torch wheel index override (null: probed from the host).
 envs:
   server_start_margin_s: 60
@@ -27,36 +25,22 @@ retry:
   first_backoff_s: 1.0
 # online, or offline to forbid any fetch.
 network: online
-# The worker classes nodes are placed on, by name, each with its grant and caps; a server backend takes a svc class first.
-# `gpu:<type>` and `svc:<type>` classes are added the same way; a class that is not wanted is deleted.
+# The worker classes nodes are placed on, by name, each with its grant and caps.
 resource_classes:
   cpu:
     device: cpu
-    cpus: '<fill: CPUs per CPU worker>'
-    mem_bytes: '<fill: host memory in bytes per CPU worker>'
-    time_s: '<fill: seconds a CPU worker may run>'
-    partition: '<fill: Slurm partition for CPU workers>'
-    max_workers: '<fill: most CPU workers at once>'
+    max_workers: 1
+  mps:
+    device: mps
+    max_workers: 1
   gpu:
     device: cuda
-    cpus: '<fill: CPUs per GPU worker>'
-    mem_bytes: '<fill: host memory in bytes per GPU worker>'
-    time_s: '<fill: seconds a GPU worker may run>'
-    partition: '<fill: Slurm partition for GPU workers>'
-    gres: '<fill: the Slurm gres of one GPU, for example gpu:1>'
-    max_workers: '<fill: most GPU workers at once>'
-# What starts pool workers; the site's placement hook (a `module:callable`, none by default) and the seconds it may
-# take; each Slurm command's timeout, tries and first retry wait.
+    max_workers: 1
+# What starts pool workers; the site's placement hook and the seconds it may take.
 substrate:
-  kind: slurm
-  qos_cpu_cap:
-  exclude_nodes: []
+  kind: local
   placement_hook:
-  placement_hook_s: 1
-  commands:
-    timeout_s: 60
-    attempts: 3
-    retry_first_s: 0.5
+  placement_hook_s: 0.05
 # The quantum ceilings, how pool workers poll and how long they stay idle, the threads that ask the store which jobs it
 # would serve, how often a following coordinator checks a cancel, how often `Run.wait` reads another process's run, and
 # how long a run with jobs in the pool waits with no outcome, no ready or starting worker and no claim heartbeat
@@ -65,12 +49,12 @@ substrate:
 pool:
   quantum_items: 100
   quantum_s: 300
-  poll_s: 30
+  poll_s: 1
   admit_threads: 8
-  idle_polls: 3
+  idle_polls: 300
   cancel_check_s: 0.05
   event_poll_s: 0.5
-  no_progress_s: 2700
+  no_progress_s: 1800
   start_deadline_s: 120
   start_deadline_failures: 3
 # The fractions and targets each unit's batch, quantum and worker count are derived from: the load's largest share of a
@@ -86,8 +70,7 @@ sizing:
   device_query_s: 30
 # How a unit without a measure is probed, where measures are kept and whose are trusted, and when a measure is stale.
 calibration:
-  # Roots read in order and pooled; writes go to the first writable one. ${cache_root} is senselab's cache root
-  # (SENSELAB_CACHE, else its default); a group that shares measures lists its shared root first and sets trust: group.
+  # Roots read in order and pooled; writes go to the first writable one. ${cache_root} is senselab's cache root.
   measures_roots:
   - ${cache_root}/2x/measures
   # group reads every file of every root; own only the reader's own files.
@@ -117,7 +100,7 @@ calibration:
 lease:
   stale_after_s: 300
   renew_fraction: 0.33
-  attribute_delay_s: 60
+  attribute_delay_s: 0
   missed_beats: 1
   wait_s: 600
   poll_s: 0.05
@@ -148,7 +131,7 @@ supervisor:
 # to move, the poll between reads, and the skew from the host's clock that is tolerated.
 store:
   commit_attempts: 3
-  probe_bound_s: 65
+  probe_bound_s: 5
   probe_poll_s: 0.005
   clock_tolerance_s: 3600
 # How a vllm server is started and watched: the wait for it to be healthy, the poll between health reads, a request's
