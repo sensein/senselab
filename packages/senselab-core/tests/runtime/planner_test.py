@@ -752,6 +752,42 @@ _INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source
             },
             "a plain input from per-element node 'm' into element split 'j'",
         ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("hear"),
+                    _score("b"),
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "hear.text", "kind": "map"},
+                    {"source": "s.items", "target": "b.text", "kind": "map"},
+                    {"source": "hear.value", "target": "j.a"},
+                    {"source": "b.value", "target": "j.b"},
+                ],
+            },
+            "node 'j' uses per-element inputs from 'b', 'hear'",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("hear"),
+                    _score("j"),
+                    {"id": "k", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "hear.text", "kind": "map"},
+                    {"source": "hear.value", "target": "j.text"},
+                    {"source": "j.value", "target": "k.a"},
+                    {"source": "hear.value", "target": "k.b"},
+                ],
+            },
+            "node 'k' uses per-element inputs from 'hear', 'j'",
+        ),
     ],
 )
 def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], construct: str) -> None:
