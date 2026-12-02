@@ -3,8 +3,8 @@
 Task, pipeline, route and loop nodes are joined by plain, `map`, `gather` and `collect` edges. A graph is data:
 it is read from JSON with `read_graph`, checked against a registry with `validate` (and against a dataset's entities
 with `grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its per-element nodes named
-by `mapped_nodes`, its fan-out issues by `fan_out_issues`, its nodes at every level by `walk`, and identified by
-`graph_digest`. `graph_schema` is its published JSON Schema.
+by `mapped_nodes` and their splits by `node_splits`, its fan-out issues by `fan_out_issues`, its nodes at every
+level by `walk`, and identified by `graph_digest`. `graph_schema` is its published JSON Schema.
 """
 
 import heapq
@@ -481,6 +481,12 @@ class GraphIssue(Frozen):
     message: NonEmptyStr
 
 
+def list_item(port_type: str) -> str | None:
+    """Return `T` of a `list[T]` port type, None for any other."""
+    found = _LIST.match(port_type)
+    return found[1] if found else None
+
+
 def _accepts(source: str, target: str) -> bool:
     """Whether a value of port type `source` may be wired into a port of type `target`."""
     if source == target:
@@ -669,6 +675,19 @@ def _splits(graph: Graph, *, root: bool = True) -> _Splits:
 def mapped_nodes(graph: Graph) -> set[str]:
     """The nodes of the root graph `graph` that run once per element or group: those with a split (`_Splits`)."""
     return {n for n, axes in _splits(graph).axes.items() if axes}
+
+
+def element_axis(axis: str) -> bool:
+    """Whether split `axis` (`node_splits`) is over a node's list output, not over the records or a group."""
+    return axis != _RECORD_AXIS and _group((axis,)) is None
+
+
+def node_splits(graph: Graph) -> dict[str, tuple[str, ...]]:
+    """Return each node's splits in the root graph `graph`, outermost first.
+
+    A split is `input` for the records, `over:<key>` for groups, or the `<node>.<port>` list output it is over.
+    """
+    return dict(_splits(graph).axes)
 
 
 def fan_out_issues(graph: Graph) -> list[GraphIssue]:

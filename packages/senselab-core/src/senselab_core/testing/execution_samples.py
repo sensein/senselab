@@ -10,6 +10,7 @@ from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.events import BrokenEnv, Event, LeaseBreak, PlacementRecord
 from senselab_core.runtime.execution.executor import (
     Admission,
+    ElementRef,
     FaultRecord,
     JobRef,
     PlanFragment,
@@ -97,7 +98,8 @@ def register_execution_samples(register: Register) -> None:
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@5.0"},
+            {"format": "plan-fragment@6.0"},
+            {"format": "plan-fragment@4.0"},
             {"inputs": ()},
             {"attempt": 0},
             {"jobs": ()},
@@ -116,7 +118,7 @@ def register_execution_samples(register: Register) -> None:
 
 
 def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: tuple[FaultRecord, ...]) -> None:
-    """Register the samples of `ResultRef` and `UpstreamRef`, which name `jobs` and `faults`."""
+    """Register the samples of `ResultRef`, `UpstreamRef` and `ElementRef`, which name `jobs` and `faults`."""
     register(
         ResultRef,
         lambda: [
@@ -131,6 +133,16 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
                 port_hashers={"audio": _HASHER},
                 lengths_ns={"audio": 0},
             ),
+            ResultRef(
+                job=jobs[0],
+                key_digest=_PLAN,
+                output_identity=_OUTPUT,
+                port_identities={"segments": _PORT, "ok": _INPUT},
+                port_hashers={"segments": _HASHER, "ok": _HASHER},
+                element_identities={"segments": (_INPUT, _PORT)},
+                element_hashers={"segments": (_HASHER, _HASHER)},
+                scalars={"ok": True},
+            ),
         ],
         invalid_updates=[
             {"key_digest": "k"},
@@ -139,12 +151,16 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"lengths_ns": {"audio": -1}},
             {"port_identities": {"audio": _OUTPUT}},
             {"port_hashers": {"video": _HASHER}},
+            {"element_identities": {"segments": (_INPUT,)}},
+            {"element_hashers": {"segments": ("h",)}},
+            {"scalars": {"ok": "yes"}},
         ],
     )
     register(
         UpstreamRef,
         lambda: [
             _STORED,
+            _STORED.model_copy(update={"item": 1}),
             UpstreamRef(
                 key_digest="cd" * 32,
                 outputs=_OUTPUT,
@@ -161,6 +177,21 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"port_identity": _OUTPUT},
             {"port_hasher": "h"},
             {"length_ns": -1},
+            {"item": -1},
+        ],
+    )
+    register(
+        ElementRef,
+        lambda: [
+            ElementRef(key_digest=_PLAN, port="segments", index=0, element_identity=_INPUT, element_hasher=_HASHER),
+            ElementRef(key_digest="cd" * 32, port="segments", index=2, element_identity=_PORT, element_hasher=_HASHER),
+        ],
+        invalid_updates=[
+            {"key_digest": "k"},
+            {"port": ""},
+            {"index": -1},
+            {"element_identity": _OUTPUT},
+            {"element_hasher": "h"},
         ],
     )
 

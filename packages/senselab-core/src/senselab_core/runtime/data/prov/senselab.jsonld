@@ -88,6 +88,17 @@
             "rdfs:comment": "The identity policy the activity's inputs were keyed under: its name and digest."
         },
         {
+            "@id": "senselab:elementsRead",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "Each element of an upstream list output the activity's job read: its input port, and the element's key, port, index, identity and hasher."
+        },
+        {
             "@id": "senselab:nodeId",
             "@type": "rdf:Property",
             "rdfs:domain": {

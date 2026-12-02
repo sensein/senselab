@@ -590,8 +590,8 @@ def test_unsupported_param_value_refused_at_plan() -> None:
 
 
 @pytest.mark.logic
-def test_a_map_over_a_node_output_is_refused_at_plan_time() -> None:
-    """A valid graph mapping a node's list output does not plan: one item of a stored list output has no identity."""
+def test_a_map_over_a_node_output_plans() -> None:
+    """A valid graph mapping a node's list output plans: each element is keyed by its own content when it runs."""
     graph = Graph.model_validate(
         {
             "inputs": {"text": "list[json]", "seed": "json"},
@@ -607,9 +607,8 @@ def test_a_map_over_a_node_output_is_refused_at_plan_time() -> None:
             ],
         }
     )
-    with pytest.raises(NotRunYet, match="a map over s.items") as raised:
-        resolve(graph, _records("x"), config=RunConfig(), bind={"text": "text"}, inputs={"seed": 1})
-    assert raised.value.node == "n"
+    check_runnable(graph)
+    resolve(graph, _records("x"), config=RunConfig(), bind={"text": "text"}, inputs={"seed": 1})
 
 
 def _score(node_id: str, **fields: Any) -> dict[str, Any]:  # noqa: ANN401 - node fields as JSON
@@ -647,10 +646,152 @@ _INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source
             },
             "a collect edge",
         ),
+        (
+            {
+                "nodes": [{"id": "s", "task": SPLIT.name, "task_version": "1"}, _score("e"), _score("g")],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "e.text", "kind": "map"},
+                    {"source": "e.value", "target": "g.text", "kind": "gather"},
+                ],
+            },
+            "a gather over e.value, an element split",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("n"),
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    _SCORED,
+                    {"source": "s.items", "target": "j.a", "kind": "map"},
+                    {"source": "n.value", "target": "j.b"},
+                ],
+            },
+            "n.value, read per record, into element split 'j'",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "j.a", "kind": "map"},
+                    {"source": "s.items", "target": "j.b", "kind": "map"},
+                ],
+            },
+            "an element split over s.items -> j.a, s.items -> j.b",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "c", "task": SPLIT.name, "task_version": "1"},
+                    _score("h"),
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "c.text", "kind": "map"},
+                    {"source": "c.items", "target": "h.text", "kind": "map"},
+                ],
+            },
+            "node 'h' uses an element split over c.items -> h.text",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "c", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "c.text", "kind": "map"},
+                    {"source": "c.items", "target": "j.a", "kind": "map"},
+                    {"source": "s.items", "target": "j.b", "kind": "map"},
+                ],
+            },
+            "node 'j' uses an element split over c.items -> j.a, s.items -> j.b",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("e"),
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "e.text", "kind": "map"},
+                    {"source": "s.items", "target": "j.a", "kind": "map"},
+                    {"source": "e.value", "target": "j.b"},
+                ],
+            },
+            "a plain input from per-element node 'e' into element split 'j'",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("e"),
+                    _score("m"),
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "e.text", "kind": "map"},
+                    {"source": "e.value", "target": "m.text"},
+                    {"source": "s.items", "target": "j.a", "kind": "map"},
+                    {"source": "m.value", "target": "j.b"},
+                ],
+            },
+            "a plain input from per-element node 'm' into element split 'j'",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("hear"),
+                    _score("b"),
+                    {"id": "j", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "hear.text", "kind": "map"},
+                    {"source": "s.items", "target": "b.text", "kind": "map"},
+                    {"source": "hear.value", "target": "j.a"},
+                    {"source": "b.value", "target": "j.b"},
+                ],
+            },
+            "node 'j' uses per-element inputs from 'b', 'hear'",
+        ),
+        (
+            {
+                "nodes": [
+                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    _score("hear"),
+                    _score("j"),
+                    {"id": "k", "task": PAIR.name, "task_version": "1"},
+                ],
+                "edges": [
+                    {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "s.items", "target": "hear.text", "kind": "map"},
+                    {"source": "hear.value", "target": "j.text"},
+                    {"source": "j.value", "target": "k.a"},
+                    {"source": "hear.value", "target": "k.b"},
+                ],
+            },
+            "node 'k' uses per-element inputs from 'hear', 'j'",
+        ),
     ],
 )
 def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], construct: str) -> None:
-    """`check_runnable` refuses input_absent, pipeline, route and loop nodes, `over` and `collect`, naming each."""
+    """`check_runnable` refuses each construct it does not run yet, naming it."""
     graph = Graph.model_validate({"inputs": {"text": "list[json]"}, **document})
     with pytest.raises(NotRunYet, match=re.escape(construct)):
         check_runnable(graph)

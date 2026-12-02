@@ -25,7 +25,6 @@ from pydra.engine.portable.store import PortableStore
 from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel import prov as kprov
-from senselab_core.kernel.content import Keyed
 from senselab_core.kernel.identity import (
     NO_EQUIVALENCE,
     Attestation,
@@ -51,8 +50,8 @@ from senselab_core.runtime.equivalence import split as split_class
 from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import JobRef
-from senselab_core.runtime.execution.job import Job, job_context
-from senselab_core.runtime.execution.outputs import ports_of
+from senselab_core.runtime.execution.job import Job, elements_read, job_context
+from senselab_core.runtime.execution.outputs import ELEMENTS, PORTS, SCALARS, ResultIdentities
 from senselab_core.runtime.execution.records import (
     POLICY_ATTRIBUTE,
     execution_records,
@@ -74,12 +73,16 @@ if TYPE_CHECKING:
 logger = logging.getLogger("senselab")
 
 JOB = "senselab"
-"""The recorded-only context section naming the run job a context is of: plan, node, element, attempt, inputs used."""
+"""The recorded-only context section naming the run job a context is of: plan, node, element, attempt, what it read."""
 ABSENT_SECTION = "absent"
 """The key of `JOB`'s section listing the absence classes a job's outputs hold (`absence.classes_in`)."""
-PORTS = "ports"
-"""The key of `JOB`'s section, and the pool job's output, holding each output port's identity and hasher digest
-under the run's identity policy (`outputs.ports_form`)."""
+IDENTITIES = "identities"
+"""The output of a pool job holding its result's identities under the run's identity policy (`ResultIdentities.form`);
+`JOB`'s section holds the form's keys."""
+ELEMENTS_READ = "elements_read"
+"""The key of `JOB`'s section listing each element a job read, by input port (`job.elements_read`)."""
+ELEMENTS_ATTRIBUTE = "senselab:elementsRead"
+"""The attribute of an execution or reuse of a job that read elements of list outputs, listing them."""
 IDENTITY_POLICY = "identity_policy"
 """The key of `JOB`'s section naming the run's identity policy (`policy_record`)."""
 RECORDED_ONLY = frozenset({"pool", JOB})
@@ -127,7 +130,7 @@ class JobDoc:
         return job_context(self.placement, self.env, self.expected, self.profile, self.job, self.code_license)
 
     def section(self) -> dict[str, Any]:
-        """Return the recorded-only `senselab` section: plan, node, element, attempt, inputs used, identity policy."""
+        """Return the recorded-only `senselab` section: plan, node, element, attempt, what it read, identity policy."""
         ref = self.ref
         return {
             "plan": ref.plan_hash,
@@ -135,8 +138,14 @@ class JobDoc:
             "element": list(ref.element),
             "attempt": self.attempt,
             "used": [[port, identity] for port, identity in self.used],
+            ELEMENTS_READ: elements_read_form(self.job),
             IDENTITY_POLICY: policy_record(self.run.identity_policy),
         }
+
+
+def elements_read_form(job: Job) -> list[list[object]]:
+    """Return each element `job` reads as a record lists it: `[port, ElementRef]`, in port order."""
+    return [[port, element.model_dump(mode="json")] for port, element in elements_read(job)]
 
 
 def doc_of(task: object) -> JobDoc:
@@ -161,14 +170,16 @@ _VERIFIED: dict[str, str] = {}
 _RAN_LOCK = threading.Lock()
 
 
-def ran(checksum: str, started: datetime, output: str, ports: Mapping[str, object], absent: Sequence[str] = ()) -> None:
-    """Note, where job `checksum` ran, its call's start and end, output identity, port identities and absences."""
+def ran(
+    checksum: str, started: datetime, output: str, identities: Mapping[str, object], absent: Sequence[str] = ()
+) -> None:
+    """Note, where job `checksum` ran, its call's start and end, output identity, identities form and absences."""
     with _RAN_LOCK:
         _RAN[checksum] = {
             "started": started.isoformat(),
             "ended": _now(),
             "output": output,
-            PORTS: dict(ports),
+            **identities,
             ABSENT_SECTION: list(absent),
         }
         _VERIFIED.pop(checksum, None)
@@ -188,7 +199,8 @@ def noted(checksum: str) -> dict[str, Any]:
     """Return, and forget, what `ran` noted for job `checksum` here; a job that noted nothing has no output."""
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
-    nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, PORTS: {}, ABSENT_SECTION: []}
+    nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
+    nothing.update({PORTS: {}, ELEMENTS: {}, SCALARS: {}})
     return found if found is not None else nothing
 
 
@@ -204,7 +216,7 @@ def entry_key(key: LogicalKey, absent: Sequence[tuple[str, int, str]]) -> dict[s
     return {**record, ABSENT_KEY: absent_form(absent)} if absent else record
 
 
-IDENTITY = "senselab-identity@3"
+IDENTITY = "senselab-identity@4"
 """The store identity senselab writes and reads; a store of any other is refused (`StoreIdentityMismatch`)."""
 
 
@@ -214,7 +226,7 @@ class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra
 
 @dataclass(frozen=True)
 class SenselabIdentity:
-    """`senselab-identity@3`: the key is the job's `LogicalKey`, the slot its context's `context@5` fingerprint.
+    """`senselab-identity@4`: the key is the job's `LogicalKey`, the slot its context's `context@5` fingerprint.
 
     A job whose pydra checksum carries an absence suffix (`<digest>-absent-<hex>`) keys its entry by the logical key's
     fields plus `absent`, its absence triples in pydra's form, and its checksum is the logical key's digest plus the
@@ -348,19 +360,22 @@ def admits(store: PortableStore, key: str, here: ExecutionContext, run: RunConfi
     return serving(store, key, here, run, backend) is not None
 
 
-def recorded_ports(context: Mapping[str, Any], policy: IdentityPolicy) -> dict[str, Keyed] | None:
-    """Return the port identities an entry's recorded `context` holds, when taken under `policy`'s hashers; else None.
+def recorded_identities(context: Mapping[str, Any], policy: IdentityPolicy) -> ResultIdentities | None:
+    """Return the identities an entry's recorded `context` holds, when taken under `policy`'s hashers; else None.
 
-    A record of a policy whose quantised hashers differ (`policy_record`'s `slice`) is not read: its identities are
-    recomputed by the caller.
+    A record of a policy whose quantised hashers differ (`policy_record`'s `slice`), or one that is not a
+    `ResultIdentities` form, is not read: its identities are recomputed by the caller.
     """
     section = context.get(JOB)
-    if not isinstance(section, Mapping) or PORTS not in section:
+    if not isinstance(section, Mapping):
         return None
     record = section.get(IDENTITY_POLICY)
     if not isinstance(record, Mapping) or record.get("slice") != policy_record(policy)["slice"]:
         return None
-    return ports_of(section[PORTS])
+    try:
+        return ResultIdentities.of(section)
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def entry_outputs(store: PortableStore, entry: Any) -> dict[str, object]:  # noqa: ANN401 - a pydra EntryRef
@@ -499,6 +514,8 @@ def record_execution(
     ref = JobRef(plan_hash=section["plan"], node=section["node"], element=tuple(section["element"]))
     used = [(port, identity) for port, identity in section["used"]]
     attributes: dict[str, object] = {POLICY_ATTRIBUTE: section[IDENTITY_POLICY]}
+    if section[ELEMENTS_READ]:
+        attributes[ELEMENTS_ATTRIBUTE] = section[ELEMENTS_READ]
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies
@@ -539,6 +556,8 @@ def record_reuse(
     }
     if stored.env_license is None:
         own["senselab:unlicensedReuse"] = True
+    if read := elements_read_form(doc.job):
+        own[ELEMENTS_ATTRIBUTE] = read
     if policy is ReusePolicy.EQUIVALENT:
         own["senselab:equivalence"] = equivalence_digest(doc.equivalence)
     now = datetime.now(timezone.utc)

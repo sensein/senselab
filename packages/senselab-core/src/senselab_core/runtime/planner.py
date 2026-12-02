@@ -20,11 +20,15 @@ from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
+    INPUT,
     Edge,
     Graph,
     GraphIssue,
     TaskNode,
+    element_axis,
     grouping_issues,
+    node_splits,
+    split,
     task_node,
     task_nodes,
     validate,
@@ -104,8 +108,10 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a pipeline, route or loop node, `over`, a `collect` edge, a `map` over a node's list output (one element
-    of a stored list has no identity yet) and an `input_absent` mode.
+    That is a pipeline, route or loop node, `over`, a `collect` edge, an `input_absent` mode, a `gather` over an
+    element split, and an element split of any but the one shape run: one `map` edge, from a list port of a node not
+    split per element, its other inputs read once (none per record, none from a node that runs per element), and any
+    other node run per element reading per-element inputs from more than one node.
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -117,11 +123,51 @@ def check_runnable(graph: Graph) -> None:
             raise NotRunYet(node.id, f"a {node.kind} node")
         if node.over is not None:
             raise NotRunYet(node.id, f"over={node.over!r}")
+    axes = node_splits(graph)
+    element_splits = _element_split_shapes(graph, axes)
+    per_element = {n for n, splits in axes.items() if any(map(element_axis, splits))}
     for e in graph.edges:
+        target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect":
-            raise NotRunYet(e.target.split(".", 1)[0], f"a collect edge from {e.source}")
-        if e.kind == "map" and not e.source.startswith("input."):
-            raise NotRunYet(e.target.split(".", 1)[0], f"a map over {e.source}, a node's list output")
+            raise NotRunYet(target, f"a collect edge from {e.source}")
+        if e.kind == "gather" and axes.get(source, ())[-1:] not in ((), (INPUT,)):
+            raise NotRunYet(target, f"a gather over {e.source}, an element split")
+        per_record = (e.kind == "map" and source == INPUT) or (e.kind == "plain" and axes.get(source))
+        if per_record and axes[target] != axes.get(source, (INPUT,)):
+            raise NotRunYet(target, f"{e.source}, read per record, into element split {target!r}")
+        if e.kind == "plain" and target in element_splits and source in per_element:
+            raise NotRunYet(target, f"a plain input from per-element node {source!r} into element split {target!r}")
+    _check_one_per_element_parent(graph, per_element - element_splits, per_element)
+
+
+def _check_one_per_element_parent(graph: Graph, nodes: set[str], per_element: set[str]) -> None:
+    """Refuse a node of `nodes` that reads inputs from more than one node of `per_element`.
+
+    Raises:
+        NotRunYet: naming the first such node and its parents.
+    """
+    for node in sorted(nodes):
+        parents = sorted({split(e.source)[0] for e in graph.edges if split(e.target)[0] == node} & per_element)
+        if len(parents) > 1:
+            listed = ", ".join(map(repr, parents))
+            raise NotRunYet(node, f"per-element inputs from {listed}; one reads per-element inputs from one node")
+
+
+def _element_split_shapes(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
+    """Return the element splits of `graph`, each of the one shape run: one `map`, from a node not split per element.
+
+    Raises:
+        NotRunYet: naming the first element split of another shape.
+    """
+    element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
+    for node in (n.id for n in graph.nodes if n.id in element_splits):
+        maps = [e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node]
+        if len(maps) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
+            over = ", ".join(f"{e.source} -> {e.target}" for e in maps)
+            raise NotRunYet(
+                node, f"an element split over {over}; one runs over one list of a node not split per element"
+            )
+    return element_splits
 
 
 class InvalidGraph(ValueError):

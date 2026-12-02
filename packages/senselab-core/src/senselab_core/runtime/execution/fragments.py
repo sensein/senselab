@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.declare import BackendSpec, Registry, TaskSpec
-from senselab_core.kernel.graph import Edge, TaskNode, order, task_nodes
+from senselab_core.kernel.graph import INPUT, Edge, TaskNode, node_splits, order, task_nodes
 from senselab_core.kernel.identity import InputIdentity, LogicalKey, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.calibration import UnitKind
@@ -53,16 +53,18 @@ def node_fragment(  # noqa: PLR0913 - the plan and admission, then keyword-only 
     A node fed by a graph input has one job per manifest record, its element the record's index when a `map` edge
     feeds it; an unmapped node fed only by broadcast inputs has one job. A node fed only by upstream nodes has one job
     per element of their per-element results (one job when every edge into it is a `gather`), `upstream` giving each
-    upstream node's results. An element reads its own record and the upstream result of the same element, or of the
-    unmapped one, keyed by the content identity of its port (`ResultRef.port_identities`) and read from that
-    result's own entry (`PlanFragment.reads`); a `gather` edge reads every element's result, in element order, as one
-    `gather:` input. `elements` selects some of the node's jobs; None selects every one.
+    upstream node's results; a `map` over an upstream list port has one job per item of each of its results, its
+    element the result's element and the item index. An element reads its own record and the upstream result of the
+    same element, or of the unmapped one, keyed by the content identity of its port (`ResultRef.port_identities`)
+    or of its item (`ResultRef.element_identities`) and read from that result's own entry (`PlanFragment.reads`); a
+    `gather` edge reads every element's result, in element order, as one `gather:` input. `elements` selects some of
+    the node's jobs; None selects every one.
 
     Raises:
         ValueError: `node` is None and the plan has more than one node; the admission is of another plan; an
-            upstream node's results are not given, are missing an element or hold a failure; the manifest holds no
-            record, or records that differ in a broadcast input of an unmapped node; `elements` names a job the
-            node lacks.
+            upstream node's results are not given, are missing an element or item or hold a failure; the manifest
+            holds no record, or records that differ in a broadcast input of an unmapped node; `elements` names a job
+            the node lacks.
     """
     graph = placed.logical.graph
     if node is None:
@@ -79,16 +81,23 @@ def node_fragment(  # noqa: PLR0913 - the plan and admission, then keyword-only 
     if not set(chosen) <= set(every):
         raise ValueError(f"node {node!r} has elements {every}; {sorted(set(chosen) - set(every))} are not among them")
     rows = placed.manifest.rows
+    per_record = node_splits(graph)[node][:1] == (INPUT,)
     inputs: list[dict[str, str]] = []
     reads: list[dict[str, tuple[UpstreamRef, ...]]] = []
     for element in chosen:
-        entry: dict[str, str] = {p: rows[element[0] if element else 0].inputs[g] for p, g in given.items()}
+        entry: dict[str, str] = {p: rows[element[0] if per_record else 0].inputs[g] for p, g in given.items()}
         read: dict[str, tuple[UpstreamRef, ...]] = {}
         for port, refs in results.items():
-            source_port = _source(feeds[port])[1]
-            gathered = feeds[port].kind == "gather"
-            picked = [refs[e] for e in sorted(refs)] if gathered else [refs.get(element, refs.get(()))]
-            read[port] = tuple(_stored(node, element, port, source_port, ref) for ref in picked)
+            source_port, kind = _source(feeds[port])[1], feeds[port].kind
+            gathered = kind == "gather"
+            picked: list[tuple[ResultRef | None, int | None]]
+            if gathered:
+                picked = [(refs[e], None) for e in sorted(refs)]
+            elif kind == "map":
+                picked = [(refs.get(element[:-1]), element[-1])]
+            else:
+                picked = [(refs.get(element, refs.get(())), None)]
+            read[port] = tuple(_stored(node, element, port, source_port, ref, item) for ref, item in picked)
             held = [ref.port_identity for ref in read[port]]
             entry[port] = gather_identity(held) if gathered else held[0]
         inputs.append(entry)
@@ -112,12 +121,18 @@ def _elements(  # noqa: PLR0913 - the node, its plan and what feeds it
     results: Mapping[str, Mapping[tuple[int, ...], ResultRef]],
     feeds: Mapping[str, Edge],
 ) -> list[tuple[int, ...]]:
-    """Return every element of `node`: a record's index per record when a `map` edge feeds it, else per upstream."""
+    """Return every element of `node`: per record, per item of each upstream result, or per upstream element.
+
+    A graph input's `map` splits it per record and an upstream `map` per item; else it has its upstreams' elements.
+    """
     rows = placed.manifest.rows
     if "map" in kinds:
         if not rows:
             raise ValueError(f"node {node!r} is mapped over a manifest of no record")
         return [(i,) for i in range(len(rows))]
+    for p, refs in results.items():
+        if feeds[p].kind == "map":
+            return item_elements(refs, _source(feeds[p])[1])
     per_element = [refs for p, refs in results.items() if feeds[p].kind != "gather"]
     if per_element:
         return sorted({element for refs in per_element for element in refs})
@@ -126,18 +141,41 @@ def _elements(  # noqa: PLR0913 - the node, its plan and what feeds it
     return [()]
 
 
-def _stored(node: str, element: tuple[int, ...], port: str, source_port: str, ref: ResultRef | None) -> UpstreamRef:
-    """Return where port `source_port` of the upstream result `ref` is stored, refusing a missing result or port."""
+def item_elements(results: Mapping[tuple[int, ...], ResultRef], port: str) -> list[tuple[int, ...]]:
+    """Return the element of each item of list port `port` of `results`: its result's element, then its index."""
+    return [(*e, i) for e, r in sorted(results.items()) for i in range(len(r.element_identities.get(port, ())))]
+
+
+def _stored(  # noqa: PLR0913 - the job and port, then the result and item it reads
+    node: str, element: tuple[int, ...], port: str, source_port: str, ref: ResultRef | None, item: int | None
+) -> UpstreamRef:
+    """Return where port `source_port`, or its `item`, of the upstream result `ref` is stored.
+
+    Raises:
+        ValueError: the result, its port or the item is missing.
+    """
     if ref is None or ref.output_identity is None or source_port not in ref.port_identities:
         raise ValueError(f"node {node!r} element {element} has no upstream result for input {port!r}")
+    if item is None:
+        identity, hasher = ref.port_identities[source_port], ref.port_hashers[source_port]
+    else:
+        found = ref.element(source_port, item)
+        identity, hasher = found.element_identity, found.element_hasher
     return UpstreamRef(
         key_digest=ref.key_digest,
         outputs=ref.output_identity,
         port=source_port,
-        port_identity=ref.port_identities[source_port],
-        port_hasher=ref.port_hashers[source_port],
-        length_ns=ref.lengths_ns.get(source_port),
+        item=item,
+        port_identity=identity,
+        port_hasher=hasher,
+        length_ns=ref.lengths_ns.get(source_port) if item is None else _item_length(ref, source_port, item),
     )
+
+
+def _item_length(ref: ResultRef, port: str, item: int) -> int | None:
+    """Return the span of item `item` of list port `port` of `ref`, None when its items are not recordings."""
+    lengths = ref.element_lengths_ns.get(port)
+    return None if lengths is None else lengths[item]
 
 
 def read_hashers(reads: Mapping[str, Sequence[UpstreamRef]]) -> dict[str, tuple[str, ...]]:

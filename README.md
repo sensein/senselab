@@ -23,7 +23,9 @@ environments.
 - Phase 4 namespaces every task and its generated API (`sl.audio.speech_to_text`, `sl.signal.resample`,
   `sl.metrics.wer`, ...); `signal.resample` is version 3 (torchaudio's `kaiser_best`
   kernel summed in float64), its output the same series type with float32 samples. A bare name is refused naming its
-  replacement. A backend may declare the param values it supports, checked at plan time. Pipelines are not ported yet.
+  replacement. A backend may declare the param values it supports, checked at plan time. A `map` over a task's list
+  output runs one job per element, each keyed by the element's own content, so equal elements run once. Pipelines are
+  not ported yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.
