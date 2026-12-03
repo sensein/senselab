@@ -341,7 +341,8 @@ identities of the installed distributions that `SOURCE.json`'s `dependencies` na
 the closure a plain pydra install records. It never records senselab-core (owner, 2026-12-02). Results are reused
 across senselab commits while pydra and those distributions are unchanged; a dependency upgrade gives a new context.
 When another pydra (installed, or a module `pydra` no distribution owns) is reached beside the vendored engine, the
-`pydra` entry is `None` and the result is not reused.
+`pydra` entry is `None` and the result is not reused. Since Task 4d-1c this is pydra's own engine-identity hook,
+read from the copy's generated `utils/_engine.py` (ADR-009).
 
 ## Amendment 2026-12-02: one identity rule over registered digests; the env lock by policy (Phase 4 Task 4d-2)
 

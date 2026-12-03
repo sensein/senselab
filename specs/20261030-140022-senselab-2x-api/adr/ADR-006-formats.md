@@ -753,6 +753,12 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   `version_tag` (the upstream tag the version counts from, an ancestor of the commit), `dependencies` and
   `requires_python` (pydra's, at the commit). Written only by `scripts/vendor_pydra.py`.
 
+## Amendment 2026-12-03: `senselab-identity@6` (Phase 4 Task 4d-1c)
+
+pydra r7 records an unkeyed provider in the clear (`task.provided` is `{"worker": ""}`, not a `py@1` digest), which
+moves every node record and checksum. The store identity is `senselab-identity@6`; a results root of `@5` is refused
+with `StoreIdentityMismatch`. The golden records are regenerated: only `task.provided` and the checksums changed.
+
 ## Amendment 2026-12-02: `senselab-identity@5` and the registered digests (Phase 4 Task 4d-2)
 
 - **Store identity `senselab-identity@5`.** An entry's key is its compiled node job's pydra record, plus `absent`, its

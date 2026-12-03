@@ -171,7 +171,7 @@ representations are registered, and the second amendment's supplied checksums an
 - **The records node and the plan workflow** take a `GraphScope` (plan hash, branch path) and a declared version.
   No task supplies `checksum=` but the pool carrier (`HostCall`, `WorkerCall`) until Task 4d-7.
 - **The pool job carries the node job's checksum and record** (`JobDoc.node`); the carrier's checksum is that checksum,
-  and the store keys the entry by that record (`senselab-identity@5`, ADR-006). The graph runner, the pool, the store,
+  and the store keys the entry by that record (`senselab-identity@6`, ADR-006). The graph runner, the pool, the store,
   `ResultRef.key_digest` and every event name a job by this one checksum.
 
 ### Fix round 2026-12-02 (Task 4d-2)
