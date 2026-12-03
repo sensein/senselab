@@ -227,9 +227,13 @@ out-of-memory crash.
 
 ## Amendment 2026-12-03: the copy is at r8 (Phase 4 Task 4d-1e)
 
-- The copy is the fork's `integration/senselab-r8` @`379d9e59`: r7 plus G-11 (the submitter's process resident
-  budget; `Worker.in_process`) and G-12 (`ResidentSet` charges a provider's `measure` of the loaded state, called
-  once after the load). The refresh needed no new rewrite entries.
+- The copy is the fork's `integration/senselab-r8` @`379d9e59`: r7 plus G-11 and G-12. The refresh needed no new
+  rewrite entries.
+- **G-11.** Each pool worker's resident set is budgeted at its class grant less its baselines.
+  `Submitter(resident_budget=…)` is for in-process workers (`Worker.in_process`) only; the pool refuses it.
+- **G-12.** `ResidentSet` charges a provider's `measure` of the loaded state, called once after the load. Eviction
+  happens only on a miss. A `measure` that raises or returns neither a `Footprint` nor `None` raises
+  `MeasureFailed` and fails the load.
 - The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
 
 ## Amendment log
