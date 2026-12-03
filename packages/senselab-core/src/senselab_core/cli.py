@@ -1,9 +1,10 @@
 """The ``data`` group and the ``status``, ``plan``, ``explain`` and ``run`` commands."""
 
 import argparse
+import functools
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -128,18 +129,37 @@ def _placement_lines(events: list[Event], resource_class: str | None = None) -> 
     return lines
 
 
-REFUSED = (OSError, ValueError, FormatRetired)
-"""What a run command reports as one error line: an unreadable file, an invalid value or a retired format."""
+REFUSED: tuple[type[BaseException], ...] = (
+    OSError,
+    ValueError,
+    KeyError,
+    FormatRetired,
+    QueueHeld,
+    PlacementHookFailed,
+)
+"""What a run command reports as one error line: an unreadable file or record, an invalid value, a retired format,
+a held queue or a failed placement hook."""
 
 
+def reading_a_run(command: Callable[[argparse.Namespace], int]) -> Callable[[argparse.Namespace], int]:
+    """Return `command`, a command reading a run directory, reporting each `REFUSED` error as one line and exit 1."""
+
+    @functools.wraps(command)
+    def refusing(args: argparse.Namespace) -> int:
+        try:
+            return command(args)
+        except REFUSED as err:
+            print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
+            return 1
+
+    return refusing
+
+
+@reading_a_run
 def run_status(args: argparse.Namespace) -> int:
     """Run a parsed ``status``: the jobs of a run by state, its faults and its broken envs, from its events."""
-    try:
-        run = Run(_run_directory(args.run_ref))
-        status = run.status()
-    except REFUSED as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    run = Run(_run_directory(args.run_ref))
+    status = run.status()
     state = "cancelled" if status.cancelled else "done" if status.done else "not done"
     print(f"run {run.manifest().get('plan_hash', run.run_dir.name)}: {state}; last event {status.last_event_ns}")
     print("jobs: " + ", ".join(f"{k} {v}" for k, v in status.counts.items()))
@@ -190,16 +210,13 @@ def _failure_text(failure: FaultRecord) -> str:
     return f"{head}fault {failure.fault}: {failure.type}\n{_tail(failure.message)}"
 
 
+@reading_a_run
 def run_explain(args: argparse.Namespace) -> int:
     """Run a parsed ``explain``: why a node or key failed, was skipped, hit the cache or was placed where it was."""
-    try:
-        run = Run(_run_directory(args.run_ref))
-        document = json.loads((run.run_dir / PLAN_FILE).read_text(encoding="utf-8"))
-        logical = LogicalPlan.model_validate(document["logical"])
-        events = run.events()
-    except (OSError, ValueError, KeyError) as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    run = Run(_run_directory(args.run_ref))
+    document = json.loads((run.run_dir / PLAN_FILE).read_text(encoding="utf-8"))
+    logical = LogicalPlan.model_validate(document["logical"])
+    events = run.events()
     tasks = {n.id: n.task for n in task_nodes(logical.graph)}
     matched = [e for e in events if e.node == args.target or (e.key is not None and e.key.startswith(args.target))]
     nodes = sorted({e.node for e in matched if e.node is not None} | ({args.target} if args.target in tasks else set()))
@@ -208,11 +225,7 @@ def run_explain(args: argparse.Namespace) -> int:
         return 1
     for node in nodes:
         shown = [e for e in matched if e.node == node] or [e for e in events if e.node == node]
-        try:
-            placement = _placement(run.run_dir, shown)
-        except REFUSED as err:
-            print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-            return 1
+        placement = _placement(run.run_dir, shown)
         print(node_line(node, tasks[node], placement) if node in placement.nodes else f"node {node}")
         if node in placement.nodes:
             for line in _placement_lines(events, placement.nodes[node].resource_class):
@@ -247,18 +260,15 @@ def _with_placement(placed: Plan, args: argparse.Namespace) -> Plan:
     return replace(placed, overrides=load_overrides(args.placement), hook=args.placement_hook)
 
 
+@reading_a_run
 def run_plan_request(args: argparse.Namespace) -> int:
     """Run a parsed ``plan``: print what each resource class of a run needs, as `placement-request@1.0` JSON.
 
     Nothing is computed, no model downloaded and no worker started.
     """
-    try:
-        profile = _profile(args.profile)
-        placed = _with_placement(run_plan(_run_directory(args.run_ref), profile), args)
-        document = placed.placement_request().document()
-    except REFUSED as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    profile = _profile(args.profile)
+    placed = _with_placement(run_plan(_run_directory(args.run_ref), profile), args)
+    document = placed.placement_request().document()
     print(json.dumps(document, indent=2, sort_keys=True))
     return 0
 
@@ -277,21 +287,16 @@ def run_plan(run_dir: Path, profile: ExecutionProfile) -> Plan:
     return replace(stored, execution=profile, config=config)
 
 
+@reading_a_run
 def run_run(args: argparse.Namespace) -> int:
     """Run a parsed ``run``: run the plan of a run directory again, as a new attempt on a warm pool, and wait.
 
     The run uses the process's default session for the profile (`default_session`), whose substrate starts its
     workers; it is closed when the command exits.
     """
-    try:
-        profile = _profile(args.profile)
-        run_dir = _run_directory(args.run_ref)
-        placed = _with_placement(run_plan(run_dir, profile), args)
-        run = placed.run()
-        status = run.wait()
-    except (OSError, ValueError, QueueHeld, PlacementHookFailed) as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    profile = _profile(args.profile)
+    placed = _with_placement(run_plan(_run_directory(args.run_ref), profile), args)
+    status = placed.run().wait()
     counts = ", ".join(f"{n} {state}" for state, n in sorted(status.counts.items()))
     print(f"run {placed.hash}: {'done' if status.done else 'not done'}; {counts}")
     return 0 if status.done else 1

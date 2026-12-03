@@ -323,6 +323,38 @@ def test_explain_names_fault_and_placement(
 
 
 @pytest.mark.contract
+@pytest.mark.parametrize("command", ["explain", "run"])
+def test_a_run_command_on_retired_events_is_a_one_line_refusal(
+    tmp_path: Path,
+    session: PoolSession,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+) -> None:
+    """`explain` and `run` on a run directory holding a `run-event@2` line exit 1 with one error line.
+
+    `run`'s new attempt runs on the process's default session, whose workers import the test backends from here.
+    """
+    monkeypatch.setenv(
+        "PYTHONPATH", os.pathsep.join([str(Path(__file__).parents[1]), os.environ.get("PYTHONPATH", "")])
+    )
+    run, _ = _started(session)
+    line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
+    retired = run.run_dir / "events" / "retired.jsonl"
+    retired.write_text(json.dumps(line) + "\n", encoding="utf-8")
+    profile = tmp_path / "profile.json"
+    profile.write_text(session.profile.model_dump_json(), encoding="utf-8")
+    capsys.readouterr()
+    argv = [command, str(run.run_dir), *(["a"] if command == "explain" else ["--profile", str(profile)])]
+    try:
+        assert cli_main(argv) == 1
+    finally:
+        retired.unlink()
+    [error] = capsys.readouterr().err.splitlines()
+    assert error.startswith("senselab: error:") and "run-event@2.3" in error
+
+
+@pytest.mark.contract
 def test_status_command_reports_jobs_faults_and_state(
     tmp_path: Path, session: PoolSession, capsys: pytest.CaptureFixture[str]
 ) -> None:
