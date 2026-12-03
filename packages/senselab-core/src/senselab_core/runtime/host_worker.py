@@ -85,8 +85,9 @@ class HostWorker:
             backend = importlib.import_module(module)
             self._handle = backend.handle
             began = time.perf_counter()
-            self._state: object | None = backend.load(dict(init))
+            self._state: object = backend.load(dict(init))
             self._tally.loaded(time.perf_counter() - began)
+        self.closed = False
 
     def state_bytes(self) -> int:
         """Return the bytes the held state counts (`size_of`); 0 once closed.
@@ -94,7 +95,7 @@ class HostWorker:
         Raises:
             ValueError: `size_of` returns anything but a non-negative int.
         """
-        if self._state is None:
+        if self.closed:
             return 0
         size = self._size_of(self._state)
         if type(size) is not int or size < 0:
@@ -109,7 +110,7 @@ class HostWorker:
             HostWorkerClosed: the state was released.
         """
         state = self._state
-        if state is None:
+        if self.closed:
             raise HostWorkerClosed("the host worker's state was released by close; load it again")
         try:
             validate_message({"id": "in-process", "items": items, "params": params}, "request")
@@ -126,9 +127,9 @@ class HostWorker:
 
     def close(self) -> None:
         """Release the state, and the device memory torch caches for it."""
-        if self._state is None:
+        if self.closed:
             return
-        self._state = None
+        self.closed, self._state = True, None
         gc.collect()
         if (cuda := cuda_in_use()) is not None:
             cuda.empty_cache()

@@ -1,18 +1,20 @@
 """Pydra pool helpers for tests and benchmarks.
 
 A pool served on threads (`served`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over measured values
-(`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), and a
-pydra cache migration (`migrate_pickle_cache`).
+(`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), a
+pydra cache migration (`migrate_pickle_cache`), and two models over a resident budget for one (`evict_one_of_two`).
 """
 
 import contextlib
 import json
+import os
 import statistics
 import tempfile
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -283,3 +285,36 @@ def worker_peaks(roots: Sequence[Path], since: float, until: float) -> dict[str,
 def device_bytes(pid: int) -> int:
     """Return the device bytes process `pid` holds, by pydra's `gpu_memory_by_pid`; 0 for none or without a GPU."""
     return int((gpu_memory_by_pid([pid]) or {}).get(pid, 0))
+
+
+def evict_one_of_two(provider: Any, specs: Sequence[Mapping[str, Any]], fits_one: float) -> dict[str, Any]:  # noqa: ANN401 - a pydra provider
+    """Load `specs[0]` on cuda, budget the process set at `fits_one` times its device bytes, load `specs[1]`, then 0.
+
+    Each spec loads through `provider` into this process's pydra `ResidentSet` as pydra's `bound` does, keyed by its
+    position. Returns the first's charged bytes, the budget, this process's device bytes at the start, with the first
+    resident and after the second's load, and the keys resident after the second load and after the first's reload.
+    """
+    resident.set_process_device(resident.Device("cuda", 0))
+    rs, pid = resident.process_set(), os.getpid()
+
+    def take(position: int) -> resident.ResidentKey:
+        key, spec = resident.ResidentKey("provider", provider.name, str(position)), specs[position]
+        rs.get(key, lambda: provider.load(spec, None), close=provider.close, measure=provider.measure)
+        rs.release(key)
+        return key
+
+    record: dict[str, Any] = {"baseline_bytes": device_bytes(pid)}
+    charged = rs.footprint(take(0))
+    record["charged_device_bytes"] = None if charged is None else charged.device
+    record["one_model_bytes"] = device_bytes(pid)
+    record["budget_device_bytes"] = int((record["charged_device_bytes"] or 0) * fits_one)
+    resident.set_process_budget(resident.Footprint(device=record["budget_device_bytes"]))
+    take(1)
+    record["resident_after_second"] = [k.spec for k in rs.keys()]
+    record["after_eviction_bytes"] = device_bytes(pid)
+    take(0)
+    record["resident_after_reload"] = [k.spec for k in rs.keys()]
+    resident.close_process_set()
+    resident.set_process_budget(None)
+    resident.set_process_device(None)
+    return record

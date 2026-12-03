@@ -14,6 +14,7 @@ from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.pools import evict_one_of_two
 from senselab_core.vendor.pydra.engine.resident import Footprint, MeasureFailed, ResidentKey, ResidentSet
 from senselab_core.vendor.pydra.workers.pool.calibration import Gpu, HardwareClass
 from senselab_core.vendor.pydra.workers.pool.worker import check_hardware
@@ -54,12 +55,19 @@ def _live() -> list[bool]:
     return [ref() is not None for ref in sized.LOADED]
 
 
-@pytest.mark.parametrize(("device", "expected"), [("cpu", Footprint(host=7)), ("cuda", Footprint(device=7))])
-def test_footprint_is_the_state_bytes(monkeypatch: pytest.MonkeyPatch, device: str, expected: Footprint) -> None:
+@pytest.mark.parametrize(("device", "expected"), [("cpu", Footprint(host=7)), ("cuda:0", Footprint(device=7))])
+def test_footprint_is_the_state_bytes(device: str, expected: Footprint) -> None:
     """The measure is the module's `state_bytes`, on the device the state loaded on."""
-    monkeypatch.setattr(host_worker, "require_device", lambda _: None)
     provider, spec = SenselabHost(), _spec("a", device)
     assert provider.measure(provider.load(spec, None)) == expected
+
+
+def test_two_models_over_a_budget_that_fits_one_evict_each_other() -> None:
+    """`evict_one_of_two`: the second load evicts the first, and the first's reload evicts the second."""
+    found = evict_one_of_two(SenselabHost(), [_spec("a", "cuda:0"), _spec("b", "cuda:0")], 1.5)
+    assert (found["charged_device_bytes"], found["budget_device_bytes"]) == (7, 10)
+    assert (found["resident_after_second"], found["resident_after_reload"]) == (["1"], ["0"])
+    assert _live() == [False, False, False]
 
 
 def test_close_releases_what_load_started() -> None:
@@ -70,6 +78,21 @@ def test_close_releases_what_load_started() -> None:
     assert _live() == [False]
     with pytest.raises(host_worker.HostWorkerClosed):
         model.run([{"id": "x", "inputs": {}}], {})
+
+
+def test_a_backend_whose_state_is_none_answers_until_closed() -> None:
+    """A backend that loads no state (None) answers requests and counts 0 bytes; only `close` ends it."""
+    worker = host_worker.HostWorker(
+        "backends.stateless_backend_fixture",
+        init={},
+        key=("stateless", "c" * 40, "cpu", "default"),
+        size_of=lambda _: 0,
+    )
+    assert worker.run([{"id": "x", "inputs": {}}], {})[0]["outputs"] == {"value": "x"}
+    assert worker.state_bytes() == 0
+    worker.close()
+    with pytest.raises(host_worker.HostWorkerClosed):
+        worker.run([{"id": "x", "inputs": {}}], {})
 
 
 def test_close_returns_the_device_memory_torch_caches(monkeypatch: pytest.MonkeyPatch) -> None:
