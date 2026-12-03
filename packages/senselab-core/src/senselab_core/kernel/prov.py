@@ -35,7 +35,10 @@ from senselab_core.kernel.formats import (
     PROV_ACTIVITY_TAG,
     PROV_NODE_TAG,
     PROVENANCE_FORMAT,
+    RETIRED_SENSELAB_VOCAB_FORMATS,
     SENSELAB_VOCAB_FORMAT,
+    FormatVerdict,
+    check,
     readable,
 )
 
@@ -149,10 +152,10 @@ class Vocabulary:
 
     @classmethod
     def from_document(cls, document: object, base: "Vocabulary | None" = None) -> "Vocabulary":
-        """Return `base` (or the PROV classes alone) extended by the terms of a `senselab-vocab@1` document.
+        """Return `base` (or the PROV classes alone) extended by the terms of a `senselab-vocab@2` document.
 
         The document is `{"@context": CONTEXT_URL, "@graph": [...]}`. One node is the ontology,
-        `{"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@1.<minor>"}`;
+        `{"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@2.<minor>"}`;
         each other node defines one `senselab:` term, either a class
         (`"@type": "rdfs:Class"`, `"rdfs:subClassOf": {"@id": <known class>}`) or a property
         (`"@type": "rdf:Property"`, `"rdfs:domain"` a known class, `"rdfs:range"` one of `LITERAL_RANGES` or a
@@ -170,6 +173,9 @@ class Vocabulary:
         classes = dict(base._classes if base else PROV_CLASSES)
         properties = dict(base._properties if base else {})
         ontologies = [n for n in graph if isinstance(n, Mapping) and n.get("@type") == "owl:Ontology"]
+        found = ontologies[0].get("owl:versionInfo") if len(ontologies) == 1 else None
+        if check(SENSELAB_VOCAB_FORMAT, found, RETIRED_SENSELAB_VOCAB_FORMATS) is FormatVerdict.RETIRED:
+            raise VocabularyError(f"{found} is retired; a vocabulary document is {SENSELAB_VOCAB_FORMAT}")
         if len(ontologies) != 1 or not _readable_format(ontologies[0]):
             raise VocabularyError(f"a vocabulary document carries one ontology node of {SENSELAB_VOCAB_FORMAT}")
         for node in graph:

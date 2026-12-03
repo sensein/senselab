@@ -60,16 +60,16 @@ from senselab_core.runtime.execution.nodes import (
     PORT,
     RECORD_FIELD,
     RECORDS,
-    EnvLocks,
+    KeyedLockUnreadable,
+    NodeInputs,
     NodeOutputs,
-    env_locks,
     graph_input,
-    no_env_locks,
     node_class,
     node_inputs,
     plan_class,
     plan_config,
     plan_keys,
+    port_input,
     records_class,
     row_inputs,
 )
@@ -245,8 +245,11 @@ def _at(ref: ResultRef, node: str, element: tuple[int, ...]) -> ResultRef:
     return ref.model_copy(update={"job": JobRef(plan_hash=ref.job.plan_hash, node=node, element=element)})
 
 
-def compile_plan(placed: Plan, locks: EnvLocks = no_env_locks) -> Any:  # noqa: ANN401 - a pydra workflow task
-    """Return `placed` as a pydra workflow task of compiled nodes (`nodes.node_class`), `locks` the keyed env locks.
+def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
+    """Return `placed` as a pydra workflow task of compiled nodes (`nodes.node_class`).
+
+    A node whose keyed env lock cannot be read is compiled unkeyed and its class holds the refusal as
+    `senselab_refusal`: the driver fails its jobs with it, and every other node runs.
 
     A `map` edge from a graph input reads the `records` node's `input_<port>` output; a broadcast graph input is the
     one identity every row holds; a node with several mapped upstreams (the records included) is split over them
@@ -265,8 +268,17 @@ def compile_plan(placed: Plan, locks: EnvLocks = no_env_locks) -> Any:  # noqa: 
     check_runnable(graph)
     mapped = mapped_nodes(graph)
     policy = plan_config(placed).identity_policy
-    given = {n.id: node_inputs(placed, n.id, policy, locks) for n in graph.nodes}
+    given: dict[str, NodeInputs] = {}
+    unreadable: dict[str, KeyedLockUnreadable] = {}
+    for n in graph.nodes:
+        try:
+            given[n.id] = node_inputs(placed, n.id, policy)
+        except KeyedLockUnreadable as error:
+            unreadable[n.id] = error
+            given[n.id] = node_inputs(placed, n.id, policy.model_copy(update={"environment": {"*": "context"}}))
     classes = {n.id: node_class(placed, n.id, given[n.id]) for n in graph.nodes}
+    for node, refusal in unreadable.items():
+        classes[node].senselab_refusal = refusal
     records = records_class(placed)
     scope = GraphScope(plan_hash=placed.hash)
     gathered = {split(e.source)[0] for e in graph.edges if e.kind == "gather"}
@@ -309,16 +321,16 @@ def _wired(  # noqa: PLR0913 - the node, its classes and constant inputs, and wh
     rows = placed.manifest.rows
     for feed in _feeds(placed, node):
         if feed.source != "input" and feed.edge.kind == "map":
-            items[feed.port] = getattr(added[f"n_{feed.source}"], f"{ELEMENTS}{feed.source_port}")
+            items[port_input(feed.port)] = getattr(added[f"n_{feed.source}"], f"{ELEMENTS}{feed.source_port}")
         elif feed.source == "input" and feed.edge.kind == "map":
-            values[feed.port] = getattr(added[RECORDS], f"{GRAPH_INPUT}{feed.source_port}")
+            values[port_input(feed.port)] = getattr(added[RECORDS], f"{GRAPH_INPUT}{feed.source_port}")
             upstreams.append(RECORDS)
         elif feed.source == "input":
-            values[feed.port] = graph_input(rows[0].inputs[feed.source_port]) if rows else None
+            values[port_input(feed.port)] = graph_input(rows[0].inputs[feed.source_port]) if rows else None
         elif feed.edge.kind == "gather":
-            values[feed.port] = getattr(added[f"g_{feed.source}"], f"{PORT}{feed.source_port}")
+            values[port_input(feed.port)] = getattr(added[f"g_{feed.source}"], f"{PORT}{feed.source_port}")
         else:
-            values[feed.port] = getattr(added[f"n_{feed.source}"], f"{PORT}{feed.source_port}")
+            values[port_input(feed.port)] = getattr(added[f"n_{feed.source}"], f"{PORT}{feed.source_port}")
             if feed.source in mapped:
                 upstreams.append(f"n_{feed.source}")
     task = classes[node](**values)
@@ -549,6 +561,10 @@ class _Driver:
 
     def _formed(self, graph: GraphRunner, batch: _Batch, reads: Reader) -> list[object]:
         """Return the pool jobs of `batch`, each logged `started`; a job that cannot be formed is settled here."""
+        refusal = next((getattr(type(j.task), "senselab_refusal", None) for j in batch.jobs.values()), None)
+        if refusal is not None:
+            self._unsent(graph, batch, list(batch.jobs), refusal)
+            return []
         try:
             fragment = node_fragment(
                 self.placed,
@@ -739,7 +755,7 @@ class _Driver:
             raise error
         failure = FaultRecord.from_exception(error)
         self.completed += 1
-        if not isinstance(error, LicenseRefused):
+        if not isinstance(error, (LicenseRefused, KeyedLockUnreadable)):
             self._record(error)
         for element in elements:
             job = batch.jobs[element]
@@ -1021,12 +1037,11 @@ class PydraRunner:
         driver = _Driver(
             placed, values, session, plan_config(placed), store, events, cancel, pool.cancel_check_s, pool.no_progress_s
         )
-        locks = env_locks(placed, session.profile)
-        keys = plan_keys(placed, locks)
+        keys = plan_keys(placed)
         for node, element in driver.expected():
             driver.log("queued", node, element, key=keys.get((node, element)))
         try:
-            driver.drive(compile_plan(placed, locks))
+            driver.drive(compile_plan(placed))
         finally:
             driver.close()
         return _outcome(placed, driver.results)

@@ -18,7 +18,7 @@ from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_pack
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.envs import EnvHandle, lock_file_sha
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events
 from senselab_core.runtime.identity_policies import register_identity_policy, unregister_identity_policy
@@ -51,9 +51,10 @@ SPAN = _spec("span", {"audio": "Audio"}, {"spans": "Intervals"})
 TWIN = _spec("twin", {"both": "json"}, {"x": "json", "y": "json"})
 JOIN = _spec("join", {"left": "json", "right": "json"}, {"value": "json"})
 TAGGED = _spec("tagged", {"vector": "Embedding", "tag": "json"}, {"value": "json"})
+NAMED = _spec("named", {"call": "json", "environment": "json"}, {"value": "json"})
 
 REGISTRY = Registry()
-for _task in (STEM, READ, EMBED, USE, HEAR, TWIN, JOIN, TAGGED):
+for _task in (STEM, READ, EMBED, USE, HEAR, TWIN, JOIN, TAGGED, NAMED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
@@ -79,20 +80,37 @@ EMBEDDED = [("e", EMBED), ("u", USE)]
 EMBEDDED_EDGES = [("input.number", "e.number", "map"), ("e.vector", "u.vector", "plain")]
 
 
-LOCK = ["1" * 64]
-"""The lock sha every env opens at; `use_lock` sets it."""
+LOCK: list[Path] = []
+"""The lock file every env is built from; `use_lock` writes it."""
+OPENED: list[str] = []
+"""The backend of every env opened, in order."""
+UNLOCKED: set[str] = set()
+"""The backends whose env lock cannot be read."""
 
 
-def use_lock(lock: str) -> None:
-    """Open every env at lock sha `lock` from now on."""
-    LOCK[0] = lock
+def use_lock(text: str) -> str:
+    """Write `text` as the lock every env is built from; return its lock sha."""
+    LOCK[0].write_text(text, encoding="utf-8")
+    return lock_file_sha(LOCK[0])
+
+
+def lock_of(backend: BackendSpec) -> Path:
+    """Return the lock file every env is built from, unless the backend is in `UNLOCKED`.
+
+    Raises:
+        LookupError: the backend is in `UNLOCKED`.
+    """
+    if backend.name in UNLOCKED:
+        raise LookupError(f"no lock is known for {backend.name!r}")
+    return LOCK[0]
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
+    OPENED.append(backend.name)
     return EnvHandle(
         python=source_tree_python(),
         python_version=platform.python_version(),
-        lock_sha=LOCK[0],
+        lock_sha=lock_file_sha(LOCK[0]),
         wheel_set="2" * 64,
         torch_index=None,
     )
@@ -104,9 +122,12 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     verified = {"date": "2026-11-02", "how": "pep639"}
     records = {"pkg": license_record("MIT", source="lock", verified=verified, gated=False)}
-    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, REGISTRY, lambda _: records))
+    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, REGISTRY, lambda _: records, env_lock=lock_of))
     register_identity_policy(FAKE_CLOSE)
-    use_lock("1" * 64)
+    LOCK[:] = [tmp_path / "env.lock"]
+    OPENED.clear()
+    UNLOCKED.clear()
+    use_lock("lock one\n")
     yield
     unregister_identity_policy(FAKE_CLOSE.name)
     use_packaged(previous)

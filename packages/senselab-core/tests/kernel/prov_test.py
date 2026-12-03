@@ -34,7 +34,7 @@ E2 = "output:" + "2" * 64
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def _vocab_doc(*nodes: dict[str, Any], version: str = "senselab-vocab@1.0") -> dict[str, Any]:
+def _vocab_doc(*nodes: dict[str, Any], version: str = "senselab-vocab@2.0") -> dict[str, Any]:
     ontology = {"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": version}
     return {"@context": CONTEXT_URL, "@graph": [ontology, *nodes]}
 
@@ -434,7 +434,7 @@ def test_document_holds_each_node_once_in_id_order() -> None:
 @pytest.mark.parametrize(
     "doc",
     [
-        _vocab_doc(version="senselab-vocab@2.0"),
+        _vocab_doc(version="senselab-vocab@3.0"),
         {"@context": "https://example.org/other.jsonld", "@graph": []},
         _vocab_doc({"@id": "senselab:Run", "@type": "rdfs:Class", "rdfs:subClassOf": {"@id": "prov:Activity"}}),
         _vocab_doc({"@id": "ex:Thing", "@type": "rdfs:Class", "rdfs:subClassOf": {"@id": "prov:Entity"}}),
@@ -462,9 +462,9 @@ def test_malformed_vocabulary_refused(doc: dict[str, Any]) -> None:
 
 @pytest.mark.logic
 def test_vocabulary_reads_a_later_minor() -> None:
-    """A vocabulary of a later minor of senselab-vocab@1 is read."""
+    """A vocabulary of a later minor of senselab-vocab@2 is read."""
     vocab = Vocabulary.from_document(
-        _vocab_doc(_prop("senselab:x", "prov:Entity", "xsd:string"), version="senselab-vocab@1.7"), base=CORE
+        _vocab_doc(_prop("senselab:x", "prov:Entity", "xsd:string"), version="senselab-vocab@2.7"), base=CORE
     )
     assert vocab.property("senselab:x") == prov.Property(domain="prov:Entity", range="xsd:string")
 

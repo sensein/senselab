@@ -24,7 +24,7 @@ from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.formats import PLAN_FRAGMENT_FORMAT, FormatTag, Formatted
+from senselab_core.kernel.formats import PLAN_FRAGMENT_FORMAT, RETIRED_PLAN_FRAGMENT_FORMATS, FormatTag, Formatted
 from senselab_core.kernel.graph import NodeId
 from senselab_core.kernel.identity import (
     ContentIdentity,
@@ -327,6 +327,7 @@ class PlanFragment(Formatted):
 
     format: FormatTag = PLAN_FRAGMENT_FORMAT
     port_value: ClassVar[bool] = False
+    retired: ClassVar[frozenset[str]] = RETIRED_PLAN_FRAGMENT_FORMATS
     plan_hash: Hex64
     node: NodeId
     admission: NonEmptyStr

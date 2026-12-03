@@ -94,16 +94,18 @@ def servable_jobs(  # noqa: PLR0913 - the fragment's jobs and keys, the env, and
         return list(threads.map(lambda ask: ask(), asks))
 
 
-def _lock_of(env: EnvHandle, node: str) -> str:  # noqa: ARG001 - an `EnvLocks` of one node's env
-    return env.lock_sha
+def _checksums(fragment: PlanFragment, placed: Plan) -> list[str] | LookupError:
+    """Return the checksum pydra gives each job of `fragment`, or why a keyed env lock keeps them unknown."""
+    from senselab_core.runtime.execution.nodes import (  # noqa: PLC0415 - needs pydra
+        KeyedLockUnreadable,
+        fragment_checksums,
+        plan_config,
+    )
 
-
-def _checksums(fragment: PlanFragment, placed: Plan, env: EnvHandle) -> list[str]:
-    """Return the checksum pydra gives each job of `fragment`, whose node's env is `env`."""
-    from senselab_core.runtime.execution.nodes import fragment_checksums, plan_config  # noqa: PLC0415 - needs pydra
-
-    policy = plan_config(placed).identity_policy
-    return fragment_checksums(fragment, placed, policy, functools.partial(_lock_of, env))
+    try:
+        return fragment_checksums(fragment, placed, plan_config(placed).identity_policy)
+    except KeyedLockUnreadable as err:
+        return err
 
 
 def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
@@ -141,12 +143,14 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
         jobs, placement = fragment_jobs(fragment, placed, values)
         backend = placement.backend
         env = states.get(backend, placement.device)
-        if isinstance(env, Unresolved):
+        keys = None if isinstance(env, Unresolved) else _checksums(fragment, placed)
+        if isinstance(env, Unresolved) or isinstance(keys, LookupError):
+            why = env.reason if isinstance(env, Unresolved) else str(keys)
             counts[record.resource_class] = replace(
-                held, undetermined=held.undetermined + len(jobs), why=(*held.why, env.reason)
+                held, undetermined=held.undetermined + len(jobs), why=(*held.why, why)
             )
             continue
-        keys = _checksums(fragment, placed, env)
+        assert isinstance(keys, list)
         for ask in job_asks(jobs, placement, keys, env, profile=profile, admits=admits, run=run, grid=grid):
             asked.append((record.resource_class, ask))
     with ThreadPoolExecutor(max_workers=profile.pool.admit_threads) as pool:

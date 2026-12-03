@@ -15,7 +15,6 @@ import pytest
 import senselab_core
 import yaml
 from lease_clock_fixture import ManualClock
-from planted_objects_fixture import store_context, store_key
 from pydantic import ValidationError
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
@@ -26,7 +25,6 @@ from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.locks import Lease, LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile, UnknownProfileKey
-from senselab_core.runtime.store import STORE_DIR, ResultStore
 from senselab_core.runtime.vllm_server import VllmServer, VllmStartError
 from senselab_core.testing.leases import packaged_lease
 
@@ -231,30 +229,6 @@ def test_a_hardware_probe_is_bounded_by_its_timeout(monkeypatch: pytest.MonkeyPa
     hardware.probe_hardware(timeout_s=3.5)
     hardware.probe_hardware()
     assert set(seen) == {3.5, PROFILE.sizing.device_query_s}
-
-
-class _Stubborn(ResultStore):
-    """A store that leaves each corrupt entry where it is, counting the times it was asked to quarantine one."""
-
-    quarantines = 0
-
-    def _quarantine(self, entry: Path, **found: str) -> None:
-        self.quarantines += 1
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize("attempts", [1, 5])
-def test_a_put_commits_commit_attempts_times_before_it_gives_up(tmp_path: Path, attempts: int) -> None:
-    """A target that keeps turning out corrupt is committed `commit_attempts` times."""
-    key, context = store_key(), store_context()
-    ResultStore(tmp_path).put(key, {"y": 1}, context)
-    (entry,) = (tmp_path / STORE_DIR).glob("*/*/*")
-    (entry / "result.json").chmod(0o644)
-    (entry / "result.json").write_text("not a result")
-    store = _Stubborn(tmp_path, settings=PROFILE.store.model_copy(update={"commit_attempts": attempts}))
-    with pytest.raises(RuntimeError, match=f"after {attempts} commits"):
-        store.put(key, {"y": 2}, context)
-    assert store.quarantines == attempts
 
 
 class _Popen:

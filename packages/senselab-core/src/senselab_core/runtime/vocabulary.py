@@ -19,7 +19,7 @@ def load_vocabulary(package: str, file_name: str, base: Vocabulary | None = None
     """Return `base` extended by the vocabulary file a package ships in its `data/prov/`.
 
     Raises:
-        VocabularyError: if the file is not a `senselab-vocab@1` document over `base`.
+        VocabularyError: if the file is not a `senselab-vocab@2` document over `base`.
     """
     return Vocabulary.from_document(read_prov_file(package, file_name), base)
 

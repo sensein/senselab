@@ -99,7 +99,7 @@ def equivalence_digest(table: Equivalence) -> str:
 
 
 def load_equivalence(path: Path) -> Equivalence:
-    """Return the equivalence table in the file `path`, read-only; pass it as `ResultStore(equivalence=)`.
+    """Return the equivalence table in the file `path`, read-only; a run's `equivalence` takes it.
 
     The package ships none: a group keeps the table it measured on its own resources, and a store given none admits no
     class. `scripts/regenerate_equivalence.py` writes one.

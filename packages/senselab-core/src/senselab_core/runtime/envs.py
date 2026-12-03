@@ -328,7 +328,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     stem, index = _stem(env, parsed, settings, workers, device)
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
-    lock_sha = file_digest("file@1", parsed.path)
+    lock_sha = lock_file_sha(parsed.path)
     wanted = (lock_sha, without_userinfo(index.url) if index else None)
     current = _read_record(root, stem)
     if current is not None and (current.lock_sha, current.torch_index) == wanted:
@@ -377,7 +377,7 @@ def current_env(  # noqa: PLR0913 - the env, its lock, root, profile settings, d
     parsed = EnvLock.read(lock)
     stem, index = _stem(env, parsed, settings, workers, device)
     current = _read_record(Path(root), stem) if Path(root).is_dir() else None
-    wanted = (file_digest("file@1", parsed.path), without_userinfo(index.url) if index else None)
+    wanted = (lock_file_sha(parsed.path), without_userinfo(index.url) if index else None)
     if current is None or (current.lock_sha, current.torch_index) != wanted:
         return None
     return _handle(Path(root), current, parsed.path)
@@ -425,6 +425,15 @@ def _read_record(root: Path, stem: str) -> EnvRecord | None:
     return record if (root / record.directory).is_dir() else None
 
 
+def lock_file_sha(lock: Path) -> str:
+    """Return the lock sha of an env built or checked from the lock file `lock`: its `file@1` digest.
+
+    Raises:
+        OSError: the file cannot be read.
+    """
+    return file_digest("file@1", lock)
+
+
 def _host_env(lock: Path | None, uv: Uv, requirements: Sequence[str]) -> EnvHandle:
     suffix = "t" if sysconfig.get_config_var("Py_GIL_DISABLED") else ""
     managed = _check(uv("python", "dir"), "find the uv-managed interpreters").stdout.strip()
@@ -436,7 +445,7 @@ def _host_env(lock: Path | None, uv: Uv, requirements: Sequence[str]) -> EnvHand
     return EnvHandle(
         python=sys.executable,
         python_version=platform.python_version() + suffix,
-        lock_sha=file_digest("file@1", lock) if lock else _requirements_digest(requirements),
+        lock_sha=lock_file_sha(lock) if lock else _requirements_digest(requirements),
         wheel_set=_wheel_set(Path(sysconfig.get_paths()["purelib"])),
         torch_index=None,
     )

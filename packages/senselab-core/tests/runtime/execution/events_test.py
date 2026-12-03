@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from senselab_core.cli import main as cli_main
 from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.formats import FormatRetired
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
@@ -86,7 +87,8 @@ def test_a_reclaimed_event_round_trips_changes_no_state_and_is_counted() -> None
     status = status_from(events)
     assert status.counts["running"] == 1 and status.reclaimed == 1 and status_from(events[::2]).reclaimed == 0
     older = {k: v for k, v in events[0].model_dump(mode="json").items() if k != "lease"} | {"format": "run-event@2.2"}
-    assert Event.model_validate(older).kind == "queued"
+    with pytest.raises(FormatRetired, match="run-event@3"):
+        Event.model_validate(older)
     with pytest.raises(ValueError, match="reclaimed"):
         _event("reclaimed", (0,))
     with pytest.raises(ValueError, match="reclaimed"):
@@ -266,7 +268,7 @@ def test_a_torn_last_line_and_a_corrupt_middle_line_are_quarantined(tmp_path: Pa
     log.record("queued", "a")
     log.record("started", "a")
     with log.path.open("a") as handle:
-        handle.write('{"format":"run-event@2.0","kind":"fini')
+        handle.write('{"format":"run-event@3.0","kind":"fini')
     assert [e.kind for e in read_events(tmp_path)] == ["queued", "started"]
     lines = log.path.read_text().splitlines()
     log.path.write_text("\n".join([lines[0], "not json", lines[1]]) + "\n")
@@ -283,7 +285,7 @@ def test_a_torn_line_is_counted_in_the_status_and_reported_once(
     log.record("queued", "a")
     log.record("started", "a")
     with log.path.open("a") as handle:
-        handle.write('{"format":"run-event@2.3","kind":"fini')
+        handle.write('{"format":"run-event@3.0","kind":"fini')
     with caplog.at_level("WARNING", logger="senselab"):
         read_events(tmp_path)
         read_events(tmp_path)

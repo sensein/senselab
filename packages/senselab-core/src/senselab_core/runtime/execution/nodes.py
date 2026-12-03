@@ -1,12 +1,12 @@
 """The compiled node of a placed plan: the pydra task each graph node is, and the checksum pydra gives its job.
 
-A node's inputs are `call` (its `CallIdentity`), one typed reference per input port (`InputRef` for a graph input,
-`PortRef` for an upstream port, `ElementRef` for an item of a mapped list port, a list of `PortRef` in position order
-for a gather) and, when the identity policy keys its backend's env, `environment` (an `EnvLock`). `worker` is provided
-by a provider whose name is not keyed, and `carried` is not keyed. Each input has a registered digest
-(`hashing.register_identity_digests`), so pydra's `record_checksum` of the job's record is its checksum. A node's
-outputs are a function of its task: `port_<p>` for every output port, `scalar_<p>` for every `bool` port and
-`elements_<p>` for every `list[T]` port.
+A node's inputs are `call` (its `CallIdentity`), one typed reference per input port as `in_<port>` (`InputRef` for a
+graph input, `PortRef` for an upstream port, `ElementRef` for an item of a mapped list port, a list of `PortRef` in
+position order for a gather) and, when the identity policy keys its backend's env, `environment` (an `EnvLock`).
+`worker` is provided by a provider whose name is not keyed, and `carried` is not keyed. Each input has a registered
+digest (`hashing.register_identity_digests`), so pydra's `record_checksum` of the job's record is its checksum. Every
+class declares its version and code-hash tier. A node's outputs are a function of its task: `port_<p>` for every
+output port, `scalar_<p>` for every `bool` port and `elements_<p>` for every `list[T]` port.
 """
 
 import typing
@@ -15,7 +15,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
-from senselab_core.kernel.declare import TaskSpec
+import attrs
+
+from senselab_core.kernel.declare import BackendSpec, TaskSpec
 from senselab_core.kernel.graph import INPUT, list_item, order, split, task_nodes
 from senselab_core.kernel.identity import (
     EXACT_SLICE,
@@ -26,14 +28,17 @@ from senselab_core.kernel.identity import (
     ReusePolicy,
 )
 from senselab_core.runtime.call import RunConfig, packaged
+from senselab_core.runtime.envs import lock_file_sha
 from senselab_core.runtime.execution.absence import to_pydra
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.executor import (
     Admission,
     Carried,
+    ElementRef,
     GraphScope,
     InputRef,
     PlanFragment,
+    PortRef,
     ResultRef,
     WorkerSpec,
 )
@@ -43,7 +48,6 @@ from senselab_core.runtime.execution.providers import HOST, WORKER
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import call_identity_of, environment_input, fixed_formation, request_components
 from senselab_core.runtime.planner import Plan
-from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.resident import ProvidedBy
 from senselab_core.vendor.pydra.utils.identity import record_checksum, task_record
@@ -66,6 +70,19 @@ GRAPH_INPUT = "input_"
 """The prefix of the records node's output of each graph input, its row's `InputRef`."""
 ENVIRONMENT = "environment"
 """The input of a compiled node holding its `EnvLock` under a `keyed` environment mode; absent otherwise."""
+PORT_INPUT = "in_"
+"""The prefix of a compiled node's input of each input port, so no port name meets the node's own inputs."""
+CODE_HASH = "user"
+"""The code-hash tier every compiled class declares, so `PYDRA_CODE_HASH` never reaches a record."""
+
+
+class KeyedLockUnreadable(LookupError):
+    """The identity policy keys a backend's env, and no lock file of that env can be read."""
+
+
+def port_input(port: str) -> str:
+    """Return the input of a compiled node that reads input port `port`."""
+    return f"{PORT_INPUT}{port}"
 
 
 def run_node(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the node class's
@@ -92,6 +109,7 @@ def plan_class(construct: Callable[..., Any], nodes: Sequence[str]) -> Any:  # n
             outputs={f"n_{node}": Any for node in nodes},
             name="plan",
             version=NODE_VERSION,
+            code_hash=CODE_HASH,
         )
 
 
@@ -139,31 +157,6 @@ def plan_config(placed: Plan) -> RunConfig:
     return placed.config if placed.config is not None else RunConfig(reuse=ReusePolicy(placed.logical.reuse))
 
 
-EnvLocks = Callable[[str], str]
-"""The lock sha of the env a node runs in, by node id; asked only of a node whose backend's env is keyed."""
-
-
-def no_env_locks(node: str) -> str:
-    """The `EnvLocks` of a caller that opens no env: a node whose env is keyed raises.
-
-    Raises:
-        LookupError: always, naming the node.
-    """
-    raise LookupError(f"the identity policy keys the env of node {node!r}; give its env lock (`env_locks`)")
-
-
-def env_locks(placed: Plan, profile: ExecutionProfile) -> EnvLocks:
-    """Return the lock sha of the env each node of `placed` runs in under `profile`, the env opened when asked."""
-    registry = packaged().registry
-
-    def lock(node: str) -> str:
-        record = placed.placement.nodes[node]
-        backend = placement_of_record(record, node_call(placed, node, registry).task, registry).backend
-        return packaged().open_env(backend, profile, record.device).lock_sha
-
-    return lock
-
-
 @dataclass(frozen=True)
 class NodeInputs:
     """The inputs of a node's job that its ports do not give: the worker, the call, the carried fields, the env lock."""
@@ -182,13 +175,26 @@ class NodeInputs:
         return found
 
 
-def node_inputs(placed: Plan, node: str, policy: IdentityPolicy, locks: EnvLocks) -> NodeInputs:
+def keyed_lock(backend: BackendSpec) -> str:
+    """Return the lock sha of `backend`'s env read from its packaged lock file (`envs.lock_file_sha`), building nothing.
+
+    Raises:
+        KeyedLockUnreadable: no lock file of the env is named or readable (a host env with no lock included).
+    """
+    try:
+        return lock_file_sha(packaged().env_lock(backend))
+    except (LookupError, OSError) as err:
+        raise KeyedLockUnreadable(f"backend {backend.name!r} keys its env, whose lock cannot be read: {err}") from err
+
+
+def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
     """Return the inputs of node `node` of `placed` that its ports do not give, under identity policy `policy`.
 
     The call's batch formation is its class: the backend's fixed one, or `bucket:<grid id>`.
 
     Raises:
         ValueError, UnpinnedModel: as `node_call`, `placement_of_record` or `call_identity_of`.
+        KeyedLockUnreadable: as `keyed_lock`, for a keyed backend.
     """
     registry = packaged().registry
     call = node_call(placed, node, registry)
@@ -198,7 +204,7 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy, locks: EnvLocks
     formation = fixed_formation(backend) or BucketGrid.load_default().unindexed
     keyed = replace(placement, **request_components(backend, formation))
     identity = call_identity_of(replace(call, service=service_of(backend, call.model)), keyed)
-    mode = policy.environment_mode(backend.name)
+    lock = keyed_lock(backend) if policy.environment_mode(backend.name) == "keyed" else None
     worker = WorkerSpec(
         backend=backend.name,
         backend_version=backend.version,
@@ -211,7 +217,7 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy, locks: EnvLocks
         worker=worker,
         call=identity,
         carried=Carried.of(record),
-        environment=environment_input(policy, keyed, locks(node)) if mode == "keyed" else None,
+        environment=None if lock is None else environment_input(policy, keyed, lock),
     )
 
 
@@ -223,12 +229,17 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
         "worker": Annotated[WorkerSpec, ProvidedBy(given.provider, keyed=False)],
         "call": CallIdentity,
         "carried": python.arg(type=Carried, keyed=False),
-        **{split(e.target)[1]: Any for e in placed.logical.graph.edges if split(e.target)[0] == node},
+        **{port_input(split(e.target)[1]): Any for e in placed.logical.graph.edges if split(e.target)[0] == node},
     }
     if given.environment is not None:
         inputs[ENVIRONMENT] = EnvLock
     cls = python.define(
-        run_node, version=NODE_VERSION, inputs=inputs, outputs=NodeOutputs.of(spec).declared(), name=NODE_NAME
+        run_node,
+        version=NODE_VERSION,
+        code_hash=CODE_HASH,
+        inputs=inputs,
+        outputs=NodeOutputs.of(spec).declared(),
+        name=NODE_NAME,
     )
     cls.senselab_node = node
     return cls
@@ -244,7 +255,7 @@ def graph_input(identity: InputIdentity) -> InputRef:
     return InputRef(input_identity=identity, input_hasher=EXACT_SLICE)
 
 
-def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy, locks: EnvLocks) -> list[str]:
+def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy) -> list[str]:
     """Return the checksum pydra gives each job of `fragment`, a node fed by graph inputs alone.
 
     Raises:
@@ -252,9 +263,12 @@ def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPol
     """
     if fragment.reads:
         raise ValueError(f"node {fragment.node!r} reads an upstream node; its checksums wait on its results")
-    cls = node_class(placed, fragment.node, given := node_inputs(placed, fragment.node, policy, locks))
+    cls = node_class(placed, fragment.node, given := node_inputs(placed, fragment.node, policy))
     constant = given.given()
-    return [checksum_of(cls(**constant, **{p: graph_input(i) for p, i in held.items()})) for held in fragment.inputs]
+    return [
+        checksum_of(cls(**constant, **{port_input(p): graph_input(i) for p, i in held.items()}))
+        for held in fragment.inputs
+    ]
 
 
 @dataclass(frozen=True)
@@ -265,11 +279,11 @@ class PlannedNode:
     keys: tuple[str, ...]
 
 
-def plan_nodes(placed: Plan, locks: EnvLocks = no_env_locks) -> dict[str, PlannedNode]:
+def plan_nodes(placed: Plan) -> dict[str, PlannedNode]:
     """Return each node of `placed` whose job checksums are known before any job runs, with them.
 
-    Those are the nodes fed by graph inputs alone (`awaiting` names the others). A node over a manifest of no record
-    has no job and no checksum.
+    Those are the nodes fed by graph inputs alone (`awaiting` names the others) whose keyed env lock, if any, is
+    readable. A node over a manifest of no record has no job and no checksum.
 
     Raises:
         ValueError: as `node_fragment` or `fragment_checksums`, for a node fed by graph inputs alone.
@@ -282,15 +296,18 @@ def plan_nodes(placed: Plan, locks: EnvLocks = no_env_locks) -> dict[str, Planne
         if node in waiting or not placed.manifest.rows:
             continue
         fragment = node_fragment(placed, admission, node)
-        nodes[node] = PlannedNode(fragment, tuple(fragment_checksums(fragment, placed, policy, locks)))
+        try:
+            nodes[node] = PlannedNode(fragment, tuple(fragment_checksums(fragment, placed, policy)))
+        except KeyedLockUnreadable:
+            continue
     return nodes
 
 
-def plan_keys(placed: Plan, locks: EnvLocks = no_env_locks) -> dict[tuple[str, tuple[int, ...]], str]:
+def plan_keys(placed: Plan) -> dict[tuple[str, tuple[int, ...]], str]:
     """Return the checksum of every job `plan_nodes` knows, by (node, element)."""
     return {
         (node, job.element): key
-        for node, known in plan_nodes(placed, locks).items()
+        for node, known in plan_nodes(placed).items()
         for job, key in zip(known.fragment.jobs, known.keys, strict=True)
     }
 
@@ -306,6 +323,7 @@ def records_class(placed: Plan) -> Any:  # noqa: ANN401 - a pydra task class
     cls = python.define(
         record_row,
         version=NODE_VERSION,
+        code_hash=CODE_HASH,
         inputs={"scope": GraphScope, RECORD_FIELD: int},
         outputs={f"{GRAPH_INPUT}{g}": Any for g in graph_inputs(placed)},
         name=RECORDS,
@@ -318,3 +336,26 @@ def row_inputs(placed: Plan, row: int) -> dict[str, object]:
     """Return the records node's outputs of `row`: each graph input's `InputRef`."""
     held = placed.manifest.rows[row].inputs
     return {f"{GRAPH_INPUT}{g}": graph_input(held[g]) for g in graph_inputs(placed)}
+
+
+def reference_form(value: object) -> object:
+    """Return a node input's reference as a record reads it: `{identity, hasher}`, or a list of them for a gather."""
+    if isinstance(value, list):
+        return [reference_form(v) for v in value]
+    if isinstance(value, InputRef):
+        return {"identity": value.input_identity, "hasher": value.input_hasher}
+    if isinstance(value, PortRef):
+        return {"identity": value.port_identity, "hasher": value.port_hasher}
+    if isinstance(value, ElementRef):
+        return {"identity": value.element_identity, "hasher": value.element_hasher}
+    raise TypeError(f"a node's port input is a reference, got {type(value).__name__}")
+
+
+def port_references(task: object) -> dict[str, object]:
+    """Return each port input of a compiled node's task as `reference_form` gives it, by port."""
+    fields = attrs.asdict(task, recurse=False)  # type: ignore[arg-type]
+    return {
+        name.removeprefix(PORT_INPUT): reference_form(value)
+        for name, value in sorted(fields.items())
+        if name.startswith(PORT_INPUT)
+    }

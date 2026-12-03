@@ -39,7 +39,7 @@ VOCAB = Vocabulary.from_document(
     {
         "@context": CONTEXT_URL,
         "@graph": [
-            {"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@1.0"},
+            {"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@2.0"},
             _prop("senselab:label", "prov:Entity", "xsd:string"),
             _prop("senselab:waveform", "prov:Entity", "senselab:File"),
             _prop("senselab:loudness", "prov:Entity", "xsd:double"),

@@ -37,6 +37,10 @@ POLICY_ATTRIBUTE = "senselab:identityPolicy"
 """The attribute of every execution and reuse naming the identity policy in force (`policy_record`)."""
 CHECKSUM_ATTRIBUTE = "senselab:checksum"
 """The attribute of every execution and reuse naming the checksum of the job's record, its entry's key."""
+CALL_ATTRIBUTE = "senselab:call"
+"""The attribute of every execution and reuse holding the job's call identity, as its record's `call` digests it."""
+INPUTS_ATTRIBUTE = "senselab:inputs"
+"""The attribute of every execution and reuse holding each port's reference, as its record's inputs digest them."""
 
 
 def policy_record(policy: IdentityPolicy, backend: str) -> dict[str, str]:

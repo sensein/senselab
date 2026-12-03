@@ -16,7 +16,6 @@ from pydantic import ValidationError
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import OutputIdentity
 from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
@@ -35,7 +34,6 @@ from senselab_core.runtime.fake_backend import EchoParams
 from senselab_core.runtime.keys import MIXED, SINGLE, Call, Placement, call_identity_of, request_components
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.store import ResultStore
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import mit_lock_records
 from senselab_worker.units import NS_PER_S
@@ -118,17 +116,6 @@ def _text_jobs(*texts: str) -> list[Job]:
 
 
 SHORT, LONG = GRID.edges_ns[0] // 2, GRID.edges_ns[-1]
-
-
-class _CountingStore(ResultStore):
-    """A result store that counts the stored outputs read through it."""
-
-    reads = 0
-
-    def outputs_of(self, key_digest: str, identity: OutputIdentity) -> dict[str, object] | None:
-        """Count the read, then read."""
-        self.reads += 1
-        return super().outputs_of(key_digest, identity)
 
 
 @pytest.mark.logic

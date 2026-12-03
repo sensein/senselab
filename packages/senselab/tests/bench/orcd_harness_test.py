@@ -23,17 +23,14 @@ import numpy
 import pytest
 from exit_fake_stack_fixture import fake_stack  # noqa: F401 - a fixture of every test here
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelIdentity
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.envs import read_lock_inputs
 from senselab_core.runtime.execution.events import read_events, run_dir_of
-from senselab_core.runtime.execution.run import RESULTS_DIR
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.store import ResultStore
 from senselab_core.testing.values import samples_of
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -526,33 +523,6 @@ def _series(scale: float) -> dict[str, object]:
     """The output of one resampled record: a regular group, its samples scaled by `scale`."""
     group = wire_form(samples_of(WIRE_FORMATS["regular-group@3.0"])[0], READER)
     return {"series": {**group, "data": numpy.asarray(group["data"]) * scale}}
-
-
-KEY = CallIdentity(
-    task="resample", task_version="1", backend="b", backend_version="1", params={}, backend_params={},
-    model=ModelIdentity(id="o/m", identity="0" * 40),
-)  # fmt: skip
-CONTEXT = ExecutionContext(
-    env_lock="lock", platform="linux", wheel_set="w", numerics={}, decoder=None, driver={}, host="h", protocol="p",
-    model_source="local", env_license=None,
-)  # fmt: skip
-
-
-def _compare_step2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_scale: float) -> list[str]:
-    """Return what `_array_differences` reports for a laptop output against one scaled by `run_scale`.
-
-    Both outputs are committed to real result stores, one for the laptop and one for this run; r1 has equal identities.
-    """
-    stores = {name: ResultStore(tmp_path / name / "cache" / RESULTS_DIR) for name in ("laptop", "run")}
-    identity = {
-        "laptop": stores["laptop"].put(KEY, _series(1.0), CONTEXT),
-        "run": stores["run"].put(KEY, _series(run_scale), CONTEXT),
-    }
-    monkeypatch.setattr(orcd_driver, "_keyed_outputs", lambda cache, plan_hash: {"r0": (KEY.digest(), identity["run"])})
-    laptop = {"step": "resample", "hash": "h", "identities": {"r0": identity["laptop"], "r1": "output:c"}}
-    run = {"step": "resample", "hash": "h", "identities": {"r0": identity["run"], "r1": "output:c"}}
-    cache = {name: tmp_path / name / "cache" for name in stores}
-    return orcd_driver._array_differences(laptop, run, cache["laptop"], cache["run"])  # type: ignore[no-any-return]  # noqa: SLF001
 
 
 def _parity_files(  # noqa: PLR0913 - one label's stand-ins
