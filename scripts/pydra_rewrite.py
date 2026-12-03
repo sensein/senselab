@@ -1,7 +1,8 @@
 """Rewrite pydra's ``pydra/`` tree so that it runs as ``senselab_core.vendor.pydra``.
 
 `rewrite(tree, version, commit, dependencies)` takes ``{path: bytes}`` of pydra's ``pydra/`` directory (paths relative to it) and returns
-the vendored tree. Every occurrence of the word ``pydra`` (`WORD`) in a Python token falls in exactly one class; one in
+the vendored tree. Every occurrence of the word ``pydra`` (`WORD`) in a Python token (of `tokens`, which reads a source
+alike on every supported Python) falls in exactly one class; one in
 none raises `UnclassifiedSelfName` and nothing is returned. Classes:
 
 - ``I1`` ``from pydra[.x] import``; ``I2`` ``import pydra[.x]`` (without ``as``, a line
@@ -26,6 +27,7 @@ import re
 import tokenize
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 ROOT = "senselab_core.vendor.pydra"
 PREFIX = "senselab_core.vendor."
@@ -139,6 +141,144 @@ PLAIN = (
 )
 
 
+class Token(NamedTuple):
+    """A token of `tokens`: its type name (as `tokenize.tok_name` gives it), its text and its ``(row, col)`` span."""
+
+    type: str
+    string: str
+    start: tuple[int, int]
+    end: tuple[int, int]
+
+
+QUOTE = re.compile(r"([A-Za-z]*)('''|\"\"\"|'|\")")
+WORD_CHARS = re.compile(r"\w*")
+STRING_PREFIXES = frozenset({"r", "u", "b", "br", "rb", "f", "fr", "rf"})
+FIELD_DROPPED = frozenset({"NEWLINE", "ENDMARKER", "INDENT", "DEDENT"})
+"""Token types the tokenizer adds around a field's expression, which the source does not hold."""
+
+
+def tokens(source: str) -> list[Token]:
+    """The tokens of `source`, the same on every supported Python.
+
+    An f-string is ``FSTRING_START``, its literal parts and format specs as written (``FSTRING_MIDDLE``), each field as
+    ``OP "{"``, its expression's tokens, ``OP "!"`` and the conversion ``NAME``, ``OP ":"`` and the spec, ``OP "}"``,
+    then ``FSTRING_END``; other tokens are `tokenize`'s.
+    """
+    return _Scanner(source, _line_starts(source)).code(0, len(source), field=False)
+
+
+def _line_starts(text: str) -> list[int]:
+    """The offset of each line of `text` as `tokenize` counts lines, and of the line after the last."""
+    starts = [0, *(m.end() for m in re.finditer("\n", text))]
+    return starts if text.endswith("\n") else [*starts, len(text)]
+
+
+def _position(starts: list[int], offset: int) -> tuple[int, int]:
+    """The ``(row, col)`` of `offset` under line `starts`."""
+    lo, hi = 0, len(starts) - 1
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        lo, hi = (mid, hi) if starts[mid] <= offset else (lo, mid - 1)
+    return lo + 1, offset - starts[lo]
+
+
+@dataclass(frozen=True)
+class _Scanner:
+    source: str
+    starts: list[int]
+
+    def token(self, kind: str, a: int, b: int) -> Token:
+        return Token(kind, self.source[a:b], _position(self.starts, a), _position(self.starts, b))
+
+    def code(self, a: int, b: int, field: bool) -> list[Token]:
+        """The tokens of ``source[a:b]``; a `field` expression is tokenized in parentheses, which are dropped."""
+        text = f"({self.source[a:b]})" if field else self.source[a:b]
+        shift, local = (a - 1 if field else a), _line_starts(text)
+        raw = list(tokenize.generate_tokens(io.StringIO(text).readline))
+        out: list[Token] = []
+        i = 0
+        while i < len(raw):
+            t, kind = raw[i], tokenize.tok_name[raw[i].type]
+            start = shift + local[t.start[0] - 1] + t.start[1]
+            if kind == "FSTRING_START":
+                depth, i = 1, i + 1
+                while depth:
+                    depth += {"FSTRING_START": 1, "FSTRING_END": -1}.get(tokenize.tok_name[raw[i].type], 0)
+                    i += 1
+                out += self.string(start)[0]
+                continue
+            end = shift + local[t.end[0] - 1] + t.end[1]
+            if kind == "STRING":
+                out += self.string(start)[0]
+            elif not field:
+                out.append(Token(kind, t.string, t.start, t.end))
+            elif kind not in FIELD_DROPPED and a <= start and end <= b:
+                out.append(self.token(kind, start, end))
+            i += 1
+        return out
+
+    def string(self, a: int) -> tuple[list[Token], int]:
+        """The tokens of the string literal at `a` (one ``STRING``, or an f-string's parts) and its end offset."""
+        m = QUOTE.match(self.source, a)
+        assert m is not None
+        prefix, quote = m.group(1).lower(), m.group(2)
+        parts: list[Token] = []
+        body = self.literal(m.end(), quote, "r" in prefix, "f" in prefix, parts)
+        end = body + len(quote)
+        if "f" not in prefix:
+            return [self.token("STRING", a, end)], end
+        return [self.token("FSTRING_START", a, m.end()), *parts, self.token("FSTRING_END", body, end)], end
+
+    def literal(self, i: int, quote: str | None, raw: bool, fields: bool, out: list[Token]) -> int:
+        """Scan literal text from `i` to its closing `quote` (a format spec, `quote` None, ends at ``}``); append its
+        parts and fields to `out` and return the offset of the terminator."""
+        text, begin = self.source, i
+        while not (text.startswith(quote, i) if quote else text[i] == "}"):
+            if text[i] == "\\" and not raw and fields and text.startswith("N{", i + 1):
+                i = text.index("}", i) + 1
+            elif text[i] == "\\" and text[i + 1] not in "{}":
+                i += 2
+            elif fields and quote and text.startswith(("{{", "}}"), i):
+                i += 2
+            elif fields and text[i] == "{":
+                out += [self.token("FSTRING_MIDDLE", begin, i)] if i > begin else []
+                i = begin = self.field(i, raw, out)
+            else:
+                i += 1
+        out += [self.token("FSTRING_MIDDLE", begin, i)] if fields and i > begin else []
+        return i
+
+    def field(self, i: int, raw: bool, out: list[Token]) -> int:
+        """Append the tokens of the f-string field at `i` (its ``{``) to `out`; return the offset after its ``}``."""
+        out.append(self.token("OP", i, i + 1))
+        j = self.expression_end(i + 1)
+        out += self.code(i + 1, j, field=True)
+        if self.source[j] == "!":
+            k = WORD_CHARS.match(self.source, j + 1).end()  # type: ignore[union-attr]
+            out += [self.token("OP", j, j + 1), self.token("NAME", j + 1, k)]
+            j = k
+        if self.source[j] == ":":
+            out.append(self.token("OP", j, j + 1))
+            j = self.literal(j + 1, None, raw, True, out)
+        out.append(self.token("OP", j, j + 1))
+        return j + 1
+
+    def expression_end(self, i: int) -> int:
+        """The offset of the ``!``, ``:`` or ``}`` that ends the field expression starting at `i`."""
+        text, depth = self.source, 0
+        while depth or not (text[i] in ":}" or (text[i] == "!" and text[i + 1] != "=")):
+            word = WORD_CHARS.match(text, i).end()  # type: ignore[union-attr]
+            if text[i] in "'\"" or (text[word : word + 1] in ("'", '"') and text[i:word].lower() in STRING_PREFIXES):
+                i = self.string(i)[1]
+                continue
+            if text[i] == "#":
+                i = text.index("\n", i)
+                continue
+            depth += 1 if text[i] in "([{" else -1 if text[i] in ")]}" else 0
+            i = max(word, i + 1)
+        return i
+
+
 class RewriteError(Exception):
     """The tree cannot be rewritten; nothing is written."""
 
@@ -178,6 +318,7 @@ class _File:
     modules: frozenset[str]
     packages: frozenset[str]
     starts: list[int] = field(default_factory=list)
+    tokens: list[Token] = field(default_factory=list)
     tree: ast.Module = field(default_factory=lambda: ast.Module(body=[], type_ignores=[]))
     parents: dict[int, ast.AST] = field(default_factory=dict)
     nodes: dict[int, ast.Constant] = field(default_factory=dict)
@@ -192,11 +333,7 @@ class _File:
         return self.starts[row - 1] + col
 
     def line_of(self, offset: int) -> int:
-        lo, hi = 0, len(self.starts) - 1
-        while lo < hi:
-            mid = (lo + hi + 1) // 2
-            lo, hi = (mid, hi) if self.starts[mid] <= offset else (lo, mid - 1)
-        return lo + 1
+        return _position(self.starts, offset)[0]
 
     def record(self, cls: str, start: int, end: int, new: str | None = None, reason: str = "") -> None:
         old = self.source[start:end]
@@ -231,14 +368,17 @@ def _left_out(path: str) -> bool:
 
 
 def _index(f: _File) -> None:
-    f.starts = [0]
-    for line in f.source.splitlines(keepends=True):
-        f.starts.append(f.starts[-1] + len(line))
+    f.starts = _line_starts(f.source)
+    f.tokens = tokens(f.source)
     f.tree = ast.parse(f.source)
     lines = f.source.splitlines(keepends=True)
     for node in ast.walk(f.tree):
         for child in ast.iter_child_nodes(node):
             f.parents[id(child)] = node
+        parent = f.parents.get(id(node))
+        # An f-string's parts and format spec carry their own position only from 3.12; the f-string stands for them.
+        if isinstance(parent, ast.JoinedStr) or (isinstance(parent, ast.FormattedValue) and node is parent.format_spec):
+            continue
         if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
             col = len(lines[node.lineno - 1].encode()[: node.col_offset].decode())
             f.nodes[f.offset(node.lineno, col)] = node
@@ -272,21 +412,20 @@ def _structural(f: _File) -> None:
 def _imports(f: _File) -> set[int]:
     """Rewrite the import statements; return the offsets of the ``pydra`` names they hold."""
     handled: set[int] = set()
-    tokens = list(tokenize.generate_tokens(io.StringIO(f.source).readline))
     for node in ast.walk(f.tree):
         if isinstance(node, ast.ImportFrom):
-            handled |= _import_from(f, node, tokens)
+            handled |= _import_from(f, node)
         elif isinstance(node, ast.Import):
             handled |= _import(f, node)
     return handled
 
 
-def _import_from(f: _File, node: ast.ImportFrom, tokens: list[tokenize.TokenInfo]) -> set[int]:
+def _import_from(f: _File, node: ast.ImportFrom) -> set[int]:
     begin, end = _start(f, node), _end(f, node)
     words = [
         f.offset(*t.start)
-        for t in tokens
-        if t.type == tokenize.NAME and t.string == "pydra" and begin <= f.offset(*t.start) < end
+        for t in f.tokens
+        if t.type == "NAME" and t.string == "pydra" and begin <= f.offset(*t.start) < end
     ]
     if node.level == 0 and node.module is not None and PATH.fullmatch(node.module):
         f.record("I1", words[0], words[0] + len("pydra"), PREFIX + "pydra")
@@ -332,41 +471,45 @@ def _import(f: _File, node: ast.Import) -> set[int]:
 
 
 def _string_units(f: _File) -> Iterator[tuple[int, int, str, bool]]:
-    """Yield ``(start, end, masked body, is_fstring)`` per string literal; f-string fields are masked by NUL."""
-    tokens = list(tokenize.generate_tokens(io.StringIO(f.source).readline))
-    fstring = getattr(tokenize, "FSTRING_START", None)
-    i = 0
-    while i < len(tokens):
-        t = tokens[i]
-        if t.type == tokenize.STRING:
+    """Yield ``(start, end, masked body, is_fstring)`` per string literal and per f-string format spec; f-string fields
+    are masked by NUL."""
+    tokens = f.tokens
+    braces: list[int] = []
+    for i, t in enumerate(tokens):
+        if t.type == "FSTRING_MIDDLE" and braces and braces[-1]:
+            yield f.offset(*t.start), f.offset(*t.end), t.string, True
+        elif t.type == "OP" and braces and t.string in ("{", "}"):
+            braces[-1] += 1 if t.string == "{" else -1
+        elif t.type == "FSTRING_END":
+            braces.pop()
+        elif t.type == "STRING":
             start, end = f.offset(*t.start), f.offset(*t.end)
-            quote = re.match(r"[A-Za-z]*('''|\"\"\"|'|\")", t.string)
+            quote = QUOTE.match(t.string)
             assert quote is not None
             yield (
                 start + quote.end(),
-                end - len(quote.group(1)),
-                f.source[start + quote.end() : end - len(quote.group(1))],
+                end - len(quote.group(2)),
+                f.source[start + quote.end() : end - len(quote.group(2))],
                 False,
             )
-        elif fstring is not None and t.type == fstring:
+        elif t.type == "FSTRING_START":
             j, depth = i + 1, 1
             while depth:
-                depth += {fstring: 1, tokenize.FSTRING_END: -1}.get(tokens[j].type, 0)
+                depth += {"FSTRING_START": 1, "FSTRING_END": -1}.get(tokens[j].type, 0)
                 j += 1
+            braces.append(0)
             yield _fstring_unit(f, tokens[i:j])
-            i = j - 1
-        i += 1
 
 
-def _fstring_unit(f: _File, tokens: list[tokenize.TokenInfo]) -> tuple[int, int, str, bool]:
+def _fstring_unit(f: _File, tokens: list[Token]) -> tuple[int, int, str, bool]:
     begin, finish = f.offset(*tokens[0].end), f.offset(*tokens[-1].start)
     body = list(f.source[begin:finish])
     depth, field_start = 0, 0
     for t in tokens[1:-1]:
-        if t.type == tokenize.OP and t.string == "{":
+        if t.type == "OP" and t.string == "{":
             field_start = field_start if depth else f.offset(*t.start)
             depth += 1
-        elif t.type == tokenize.OP and t.string == "}" and depth:
+        elif t.type == "OP" and t.string == "}" and depth:
             depth -= 1
             if not depth:
                 for k in range(field_start, f.offset(*t.end)):
@@ -407,7 +550,7 @@ def _classify_string(f: _File, begin: int, body: str, is_fstring: bool, at: int)
 def _is_message(f: _File, begin: int) -> bool:
     """Whether the literal at `begin` is message text: an argument of a log, warning or exception call, or of a
     `MESSAGE_KEYWORDS` keyword, reached through f-strings, concatenation and ``%``/``.format``."""
-    node: ast.AST | None = next((n for start, end, n in f.literals if start <= begin < end), None)
+    node: ast.AST | None = _literal_at(f, begin)
     while node is not None:
         parent = f.parents.get(id(node))
         if isinstance(parent, ast.keyword):
@@ -434,6 +577,12 @@ def _is_message(f: _File, begin: int) -> bool:
     return False
 
 
+def _literal_at(f: _File, begin: int) -> ast.AST | None:
+    """The innermost string literal of `f` holding offset `begin`."""
+    held = [(end - start, n) for start, end, n in f.literals if start <= begin < end]
+    return min(held, key=lambda h: h[0])[1] if held else None
+
+
 def _callee(call: ast.Call) -> str:
     func = call.func
     return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
@@ -448,7 +597,7 @@ def _is_path(f: _File, body: str) -> bool:
 
 def _plain(f: _File, begin: int, body: str) -> Plain | None:
     """The `PLAIN` entry the literal at `begin` is, marked used; None if none."""
-    node = next((n for start, end, n in f.literals if start <= begin < end), None)
+    node = _literal_at(f, begin)
     parent = f.parents.get(id(node))
     names = {t.id for t in parent.targets if isinstance(t, ast.Name)} if isinstance(parent, ast.Assign) else set()
     names |= {parent.arg} if isinstance(parent, ast.keyword) and parent.arg else set()
@@ -537,15 +686,14 @@ def _check_plain(f: _File) -> None:
 
 def _names_and_comments(f: _File, handled: set[int]) -> None:
     """Classify comments (D) and the name ``pydra`` outside import statements (``use``)."""
-    tokens = list(tokenize.generate_tokens(io.StringIO(f.source).readline))
-    for before, t in zip([None, *tokens], tokens, strict=False):
+    for before, t in zip([None, *f.tokens], f.tokens, strict=False):
         start = f.offset(*t.start)
-        if t.type == tokenize.COMMENT:
+        if t.type == "COMMENT":
             for m in WORD.finditer(t.string):
                 f.record("D", start + m.start(), start + m.end())
             continue
         attribute = before is not None and before.string == "."
-        if t.type != tokenize.NAME or t.string != "pydra" or attribute or start in handled or _in_covered(f, start):
+        if t.type != "NAME" or t.string != "pydra" or attribute or start in handled or _in_covered(f, start):
             continue
         if not _binds_pydra(f):
             raise f.fail(start, t.string)
