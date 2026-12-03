@@ -788,7 +788,7 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - **The pydra-owned parts of a record.** Besides the five senselab tags, a node's record holds `scheme`
   (`pydra-identity@2`), `kind`, `walk` (`code_hash` is always `user`; the package overrides are empty), `task.code`
   (`code@1` of the node function's dotted path and declared version), `task.refs` and `task.values` (empty),
-  `task.provided` (`py@1` of the provided-field marker, `{"worker": ""}`), `outputs` (`type@1` of the output class)
+  `task.provided` (the provided-field marker in the clear, `{"worker": ""}`), `outputs` (`type@1` of the output class)
   and, for the records node, `json@1` of its row. A change to any of them is a change of identity.
 - **The node functions are identity.** `senselab_core.runtime.execution.nodes.run_node` and `.record_row`, with
   `NODE_VERSION`, are part of every checksum: moving or renaming either rekeys every entry.
