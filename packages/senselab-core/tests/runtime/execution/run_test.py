@@ -37,6 +37,7 @@ from senselab_core.runtime.execution.run import (
     Run,
     RunFileUnreadable,
     RunPrivate,
+    _write_once,
     bind_inputs,
     load_plan,
     read_placement,
@@ -434,6 +435,38 @@ def test_a_documented_refusal_of_run_is_one_line(
 
 
 @pytest.mark.contract
+@pytest.mark.parametrize("damage", ["malformed provenance", "truncated manifest", "missing inputs"])
+def test_a_damaged_run_directory_is_a_one_line_refusal(
+    tmp_path: Path, session: PoolSession, capsys: pytest.CaptureFixture[str], damage: str
+) -> None:
+    """A malformed `prov/` document, a truncated manifest and a missing `inputs.json` each give one line and exit 1."""
+    run, _ = _started(session)
+    document = next((run.run_dir / "prov").glob("*.jsonld"))
+    written = document.read_bytes()
+    if damage == "malformed provenance":
+        document.write_text("{", encoding="utf-8")
+        argv = ["status", str(run.run_dir), "--check-provenance"]
+    elif damage == "truncated manifest":
+        manifest = run.run_dir / "private" / "manifest.json"
+        manifest.write_text(manifest.read_text(encoding="utf-8")[:10], encoding="utf-8")
+        argv = ["status", str(run.run_dir)]
+    else:
+        (run.run_dir / "private" / "inputs.json").unlink()
+        argv = ["run", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]
+    capsys.readouterr()
+    try:
+        assert cli_main(argv) == 1
+    finally:
+        document.write_bytes(written)
+    expected = {
+        "malformed provenance": "not canonical JSON",
+        "truncated manifest": "manifest.json",
+        "missing inputs": "input sources",
+    }
+    assert expected[damage] in _one_error(capsys)
+
+
+@pytest.mark.contract
 def test_a_malformed_plan_json_is_a_typed_refusal_naming_the_file(
     tmp_path: Path, session: PoolSession, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -449,6 +482,15 @@ def test_a_malformed_plan_json_is_a_typed_refusal_naming_the_file(
     assert "plan.json" in _one_error(capsys)
     assert cli_main(["explain", str(run.run_dir), "a"]) == 1
     assert "plan.json" in _one_error(capsys)
+
+
+@pytest.mark.logic
+def test_a_run_directory_holding_another_plan_is_refused(tmp_path: Path) -> None:
+    """Writing a plan's document over one of another plan is a `Refused` naming both hashes."""
+    path = tmp_path / "abc" / "plan.json"
+    _write_once(path, {"plan_hash": "abc"})
+    with pytest.raises(Refused, match="holds the plan abc, not def"):
+        _write_once(path, {"plan_hash": "def"})
 
 
 @pytest.mark.logic

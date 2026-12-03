@@ -117,6 +117,14 @@ class RunFileUnreadable(ValueError, Refused):
         self.path = path
 
 
+class OtherPlan(ValueError, Refused):
+    """A run directory that holds the document of another plan than the one written to it."""
+
+    def __init__(self, path: Path, held: object, given: object) -> None:
+        """Name the directory, the plan it holds and the plan given."""
+        super().__init__(f"{path.parent.name} holds the plan {held}, not {given}; run each plan in its own directory")
+
+
 def _parsed(path: Path, parse: Callable[[Any], T]) -> T:
     """Return `parse` of the JSON document at `path`.
 
@@ -158,7 +166,7 @@ class InputsUnavailable(ValueError, Refused):
         )
 
 
-class SourcesUnrecorded(ValueError):
+class SourcesUnrecorded(ValueError, Refused):
     """The plan records no sources of its inputs, as one read from a run directory without its inputs file."""
 
     def __init__(self) -> None:
@@ -579,9 +587,10 @@ class Run:
 
         Raises:
             RunPrivate: the run is another account's, so its manifest is not readable.
+            RunFileUnreadable: the manifest is not JSON.
         """
         try:
-            found = json.loads((self.run_dir / MANIFEST_FILE).read_text(encoding="utf-8"))
+            found = _parsed(self.run_dir / MANIFEST_FILE, lambda document: document)
         except FileNotFoundError:
             return {}
         except PermissionError as err:
@@ -804,13 +813,14 @@ def _write_once(path: Path, document: Mapping[str, object]) -> None:
     """Write `document` as JSON to `path` unless a file is there; one that is must name the same `plan_hash`.
 
     Raises:
-        ValueError: `path` holds the document of another plan.
+        OtherPlan: `path` holds the document of another plan.
+        RunFileUnreadable: the file there is not a JSON object.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if not publish(path, json.dumps(document, sort_keys=True, indent=1).encode()):
-        held = json.loads(path.read_text(encoding="utf-8")).get("plan_hash")
+        held = _parsed(path, lambda found: found.get("plan_hash"))
         if held != document["plan_hash"]:
-            raise ValueError(f"{path.parent.name} holds the plan {held}, not {document['plan_hash']}")
+            raise OtherPlan(path, held, document["plan_hash"])
 
 
 def _durable(source: object) -> object:

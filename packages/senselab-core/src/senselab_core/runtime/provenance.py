@@ -63,7 +63,7 @@ _ENDPOINT_KEYS = ("prov:used", "prov:generated", "prov:wasAssociatedWith")
 _REBUILD_ERRORS = (ValueError, TypeError, KeyError, AttributeError)
 
 
-class ConflictingNode(ValueError):
+class ConflictingNode(ValueError, Refused):
     """Two different nodes under one `@id`.
 
     Attributes:
@@ -76,7 +76,7 @@ class ConflictingNode(ValueError):
         self.node_id = node_id
 
 
-class DanglingReference(ValueError):
+class DanglingReference(ValueError, Refused):
     """A relation or attribute naming an `@id` no writer's document holds.
 
     Attributes:
@@ -91,7 +91,7 @@ class DanglingReference(ValueError):
         self.target = target
 
 
-class MalformedDocument(ValueError):
+class MalformedDocument(ValueError, Refused):
     """A writer's document, or a node in it, that the record builders would not write.
 
     Attributes:
