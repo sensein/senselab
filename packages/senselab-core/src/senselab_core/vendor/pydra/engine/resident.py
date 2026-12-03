@@ -28,6 +28,7 @@ __all__ = [
     "Device",
     "Footprint",
     "EmptyProviderName",
+    "MeasureFailed",
     "Provided",
     "ProvidedBy",
     "Provider",
@@ -36,11 +37,14 @@ __all__ = [
     "UnregisteredProvider",
     "provided_fields",
     "residency_digest",
+    "check_budget",
     "close_process_set",
     "existing_process_set",
     "find_provider",
+    "process_budget",
     "process_device",
     "process_set",
+    "set_process_budget",
     "set_process_device",
     "spec_key",
 ]
@@ -118,13 +122,19 @@ class Provider(ty.Protocol):
         stops the process group and waits for its members and device memory"""
 
     def footprint(self, spec: ty.Any) -> Footprint | None:
-        """The declared bytes ``spec`` will hold, host and device"""
+        """The declared bytes ``spec`` will hold, host and device: the estimate a load is
+        admitted by"""
 
     def measure(self, obj: object) -> Footprint | None:
-        """The bytes the loaded state holds now"""
+        """The bytes the loaded state holds now; called once, right after the load, and
+        charged to the resident budget"""
 
     def version(self) -> str:
         """The loader's code, which binds calibration"""
+
+
+class MeasureFailed(RuntimeError):
+    """A provider's ``measure`` raised or returned neither a `Footprint` nor ``None``"""
 
 
 class UnregisteredProvider(LookupError):
@@ -174,9 +184,10 @@ class _Entry:
 class ResidentSet:
     """Loaded state in LRU order under a host and a device byte budget
 
-    State in use (taken with :meth:`get` and not yet :meth:`release`-d) is never
-    evicted; eviction calls the entry's ``close``. A budget that busy entries alone
-    exceed is exceeded.
+    Entries are evicted only on a miss, least recent first, and never while in use
+    (taken with :meth:`get` and not yet :meth:`release`-d); eviction calls the entry's
+    ``close``. A budget that the entries in use alone exceed is exceeded, and stays so
+    until the next miss.
 
     Parameters
     ----------
@@ -230,6 +241,20 @@ class ResidentSet:
             and device + (extra.device or 0) > self.device_budget
         )
 
+    def set_budget(self, budget: Footprint) -> None:
+        """Set the host and device budgets (``None`` unbounded) and evict idle entries,
+        least recent first, until the set fits"""
+        with self._lock:
+            self.host_budget, self.device_budget = budget.host, budget.device
+            doomed = self._take_evictable(Footprint())
+        self._close_all(doomed)
+
+    def footprint(self, key: ResidentKey) -> Footprint | None:
+        """The bytes charged to ``key``, or ``None`` when it is not resident"""
+        with self._lock:
+            entry = self._entries.get(key)
+            return None if entry is None else entry.footprint
+
     def _take_evictable(self, extra: Footprint) -> list[_Entry]:
         """Remove idle entries, least recent first, until ``extra`` fits; the caller
         holds the lock and closes what is returned after releasing it"""
@@ -265,13 +290,24 @@ class ResidentSet:
         *,
         close: ty.Callable[[ty.Any], None] | None = None,
         footprint: Footprint | None = None,
+        measure: ty.Callable[[ty.Any], Footprint | None] | None = None,
     ) -> ty.Any:
         """The object held under ``key``, loaded by ``loader()`` on a miss, marked busy
-        until :meth:`release`. Idle entries are evicted, least recent first, and closed
-        (outside the lock, their errors logged) to make room for ``footprint`` before a
-        load"""
+        until :meth:`release`. On a miss idle entries are evicted, least recent first, and
+        closed (outside the lock, their errors logged): before the load to make room for
+        the declared ``footprint``, and after it until the set fits the entry's charged
+        footprint, ``measure(obj)`` right after the load with each unknown figure taken
+        from ``footprint``
+
+        Raises
+        ------
+        MeasureFailed
+            ``measure`` raised or returned neither a `Footprint` nor ``None``; the loaded
+            state is closed
+        """
         footprint = footprint or Footprint()
         while True:
+            failed = None
             with self._lock:
                 entry = self._entries.get(key)
                 if entry is not None:
@@ -279,12 +315,22 @@ class ResidentSet:
                     entry.busy += 1
                     return entry.obj
                 doomed = self._take_evictable(footprint)
-                if not doomed:
+                loaded = not doomed
+                if loaded:
                     entry = _Entry(loader(), close, footprint)
-                    self._entries[key] = entry
-                    entry.busy += 1
-                    return entry.obj
+                    try:
+                        entry.footprint = _measured(measure, entry.obj, footprint)
+                    except MeasureFailed as exc:
+                        failed, doomed = exc, [entry]
+                    else:
+                        self._entries[key] = entry
+                        entry.busy += 1
+                        doomed = self._take_evictable(Footprint())
             self._close_all(doomed)
+            if failed is not None:
+                raise failed
+            if loaded:
+                return entry.obj
 
     def release(self, key: ResidentKey) -> None:
         """End one use of ``key``; the entry becomes evictable when none remain"""
@@ -293,8 +339,6 @@ class ResidentSet:
             if entry is None or not entry.busy:
                 return
             entry.busy -= 1
-            doomed = self._take_evictable(Footprint())
-        self._close_all(doomed)
 
     @contextmanager
     def use(self, key: ResidentKey, loader, **kwargs) -> ty.Iterator[ty.Any]:
@@ -314,8 +358,59 @@ class ResidentSet:
             raise ExceptionGroup("closing resident state failed", errors)
 
 
+def _measured(
+    measure: ty.Callable[[ty.Any], Footprint | None] | None,
+    obj: ty.Any,
+    declared: Footprint,
+) -> Footprint:
+    """``measure(obj)``, each unknown figure taken from ``declared``; ``declared`` when
+    there is no ``measure`` or it returns ``None``"""
+    if measure is None:
+        return declared
+    name = getattr(measure, "__qualname__", repr(measure))
+    try:
+        measured = measure(obj)
+    except Exception as exc:
+        raise MeasureFailed(f"{name} raised {exc!r}") from exc
+    if measured is None:
+        return declared
+    if not isinstance(measured, Footprint):
+        raise MeasureFailed(
+            f"{name} returned {measured!r}; a measure returns a Footprint or None"
+        )
+    return Footprint(
+        host=declared.host if measured.host is None else measured.host,
+        device=declared.device if measured.device is None else measured.device,
+    )
+
+
 _PROCESS_SET: ResidentSet | None = None
 _PROCESS_DEVICE: Device = Device()
+_PROCESS_BUDGET: Footprint = Footprint()
+
+
+def check_budget(budget: ty.Any) -> Footprint:
+    """``budget``, or an unbounded `Footprint` for ``None``; `TypeError` for anything else"""
+    if budget is None:
+        return Footprint()
+    if not isinstance(budget, Footprint):
+        raise TypeError(f"A resident budget is a Footprint or None, not {budget!r}")
+    return budget
+
+
+def set_process_budget(budget: Footprint | None) -> None:
+    """Set the host and device bytes this process's set may hold (a pool worker sets its
+    class's grant), now and for each set :func:`process_set` creates after
+    :func:`close_process_set`; ``None`` is unbounded"""
+    global _PROCESS_BUDGET
+    _PROCESS_BUDGET = check_budget(budget)
+    if _PROCESS_SET is not None:
+        _PROCESS_SET.set_budget(_PROCESS_BUDGET)
+
+
+def process_budget() -> Footprint:
+    """The budget of this process's set (see :func:`set_process_budget`)"""
+    return _PROCESS_BUDGET
 
 
 def set_process_device(device: Device | None) -> None:
@@ -345,7 +440,7 @@ def process_set() -> ResidentSet:
     """The set of this process, for workers that have no ``Submitter`` of their own"""
     global _PROCESS_SET
     if _PROCESS_SET is None:
-        _PROCESS_SET = ResidentSet()
+        _PROCESS_SET = ResidentSet(_PROCESS_BUDGET.host, _PROCESS_BUDGET.device)
         # a pool worker leaves through multiprocessing's exit function, which skips
         # atexit handlers, so register with both
         atexit.register(_close_process_set)
@@ -484,6 +579,7 @@ def bound(job: "Job") -> ty.Iterator[dict[str, ty.Any]]:
                     lambda p=provider, s=spec, d=device: p.load(s, d),
                     close=provider.close,
                     footprint=provider.footprint(spec),
+                    measure=provider.measure,
                 )
             )
         yield values

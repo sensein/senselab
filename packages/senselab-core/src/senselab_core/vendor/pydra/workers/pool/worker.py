@@ -48,7 +48,7 @@ from senselab_core.vendor.pydra.workers.pool.codec import JobCodec, PrivatePickl
 from senselab_core.vendor.pydra.workers.pool import bisect as engine
 from senselab_core.vendor.pydra.workers.pool import faults as _faults
 from senselab_core.vendor.pydra.workers.pool.bisect import Abandon
-from senselab_core.vendor.pydra.workers.pool.fit import probe_batch
+from senselab_core.vendor.pydra.workers.pool.fit import _grants, probe_batch
 from senselab_core.vendor.pydra.workers.pool.faults import (
     Classifier,
     FaultBudgets,
@@ -409,6 +409,34 @@ def warm_shell_job(job: "Job") -> bool:
     return isinstance(job.task, ShellTask) and job.environment.warm_requested
 
 
+def _charged_bytes(footprints) -> tuple[int | None, int | None]:
+    """The host and device bytes a resident set charged ``footprints``; each ``None`` when
+    a footprint is missing or leaves that figure unknown."""
+
+    def total(figures):
+        figures = list(figures)
+        return None if None in figures else sum(figures)
+
+    known = [f for f in footprints if f is not None]
+    if len(known) < len(footprints):
+        return None, None
+    return total(f.host for f in known), total(f.device for f in known)
+
+
+def _larger(a: int | None, b: int | None) -> int | None:
+    """The larger of ``a`` and ``b``, either when the other is unknown."""
+    if a is None or b is None:
+        return b if a is None else a
+    return max(a, b)
+
+
+def _less(grant: int | None, baseline: int | None) -> int | None:
+    """``grant`` less ``baseline`` (at least 0); ``grant`` when ``baseline`` is unknown."""
+    if grant is None or baseline is None:
+        return grant
+    return max(0, grant - baseline)
+
+
 class Worker:
     """A pool worker of one class; `run` is the loop of RFC 0005 section 4.3.
 
@@ -709,6 +737,7 @@ class Worker:
             from senselab_core.vendor.pydra.engine import resident
 
             resident.set_process_device(self._device())
+            resident.set_process_budget(self._resident_budget())
             self.pool.write_worker_record(
                 self.token,
                 "ready.json",
@@ -803,6 +832,17 @@ class Worker:
             return Device("cuda", 0)
         return Device()
 
+    def _resident_budget(self):
+        """The resident set's budget: the class's grant (`fit._grants`) less the worker's
+        baseline host and device bytes, each where it has been read."""
+        from senselab_core.vendor.pydra.engine.resident import Footprint
+
+        grant = Footprint(**_grants(self.cls))
+        return Footprint(
+            host=_less(grant.host, self._baseline_bytes),
+            device=_less(grant.device, self._device_baseline),
+        )
+
     def _shutdown(self) -> None:
         for claim in list(self._held.values()):
             self._release(claim)
@@ -813,6 +853,7 @@ class Worker:
                 self._drop(session)
             resident.close_process_set()
             resident.set_process_device(None)
+            resident.set_process_budget(None)
         finally:
             if self._worker_lease is not None:
                 self._beater_release(self._worker_lease.token_dir)
@@ -1041,6 +1082,9 @@ class Worker:
         if self.cls.device == "cuda" and not self._device_read:
             self._device_baseline = self.device_memory()
             self._device_read = True
+            from senselab_core.vendor.pydra.engine import resident
+
+            resident.set_process_budget(self._resident_budget())
         try:
             for claim in held:
                 if self.stop.is_set() or self.recycle is not None:
@@ -1300,26 +1344,33 @@ class Worker:
         fresh = any(k not in rs for k in keys)
         before = self._held_bytes() if fresh else None
         began, loaded = time.monotonic(), False
-        for field, name in fields:
-            provider = resident.find_provider(job, name)
-            spec = getattr(job.task, field)
-            key = resident.spec_key(job.task, field, name)
-            loaded = loaded or key not in rs
-            rs.get(
-                key,
-                lambda p=provider, s=spec: p.load(s, resident.process_device()),
-                close=provider.close,
-                footprint=provider.footprint(spec),
-            )
-            rs.release(key)
+        with contextlib.ExitStack() as stack:  # every field in use until all are loaded
+            for field, name in fields:
+                provider = resident.find_provider(job, name)
+                spec = getattr(job.task, field)
+                key = resident.spec_key(job.task, field, name)
+                loaded = loaded or key not in rs
+                stack.enter_context(
+                    rs.use(
+                        key,
+                        lambda p=provider, s=spec: p.load(s, resident.process_device()),
+                        close=provider.close,
+                        footprint=provider.footprint(spec),
+                        measure=provider.measure,
+                    )
+                )
+            charged = [rs.footprint(k) for k in keys]
         took = time.monotonic() - began
         if loaded:
             self._load_s[residency_key(keys)] = took
         if before is not None:
             after = self._held_bytes()
-            self._load_bytes[residency_key(keys)] = tuple(  # type: ignore[assignment]
+            gained = (
                 None if a is None or b is None else max(0, a - b)
                 for a, b in zip(after, before)
+            )
+            self._load_bytes[residency_key(keys)] = tuple(  # type: ignore[assignment]
+                _larger(c, g) for c, g in zip(_charged_bytes(charged), gained)
             )
         return took, loaded
 
