@@ -383,8 +383,10 @@ Owner decisions 18, 21-25. This restates Decision 1 and supersedes `logical-key@
   lock for an isolated or server env, the senselab lock for a host env. Nothing is opened or built to read it. A keyed
   backend with no readable lock, a host env whose install ships no lock included, fails its node with
   `KeyedLockUnreadable`.
-- **The worker checks the lock.** A job keyed by a lock carries it (`NodeJob.environment`); building its execute
-  context in an env of another lock raises `KeyedLockMismatch` before the call runs, so an entry under one lock's
-  checksum never holds another lock's result.
+- **The coordinator checks the lock.** A job keyed by a lock carries it (`NodeJob.environment`). When the job is
+  formed, the env the coordinator opened for its node is compared with that lock; another lock fails the job with
+  `KeyedLockMismatch`, a fault of that node alone, before a pool job exists. Building the execute context checks the
+  same pair again when the entry is committed. The env the worker itself runs in is not measured until Task 4d-7
+  rewrites the worker path.
 - **The readable call.** An entry's `senselab` section and every execution and reuse record the call identity and each
   input's identity and hasher (`call`, `inputs`), which digest back to the record's inputs.
