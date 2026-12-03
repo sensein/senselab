@@ -20,8 +20,8 @@ from senselab_worker.canonical import jcs_dumps, jcs_loads, require_json_depth
 from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.formats import LABELS_FORMAT, RETIRED_LABELS_FORMATS, FormatVerdict, check
 from senselab_core.kernel.refused import Refused
+from senselab_core.runtime import locks
 from senselab_core.runtime.execution_settings import JobLease
-from senselab_core.runtime.locks import Lease, LeaseUnavailable
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import (
     FILE_LABEL,
@@ -141,8 +141,12 @@ class LabelMap:
         with (
             StorageDir.open_root(self._run, create=True) as run,
             run.walk(PRIVATE_DIR, create=True, mode=PRIVATE_DIR_MODE, aside=None) as private,
-            Lease(private.path / LABELS_NAME, settings=settings, mode=PRIVATE_DIR_MODE, directory=private) as lease,
-            lease.keep_alive(settings.renew_fraction) as state,
+            locks.lease(
+                private.path / LABELS_NAME,
+                settings=locks.settings(settings, locks.measured_delay(private.path)),
+                directory=private,
+                mode=PRIVATE_DIR_MODE,
+            ) as lease,
         ):
             labels = _read_labels(private)
             by_address = {address: label for label, (address, _) in labels.items()}
@@ -157,8 +161,8 @@ class LabelMap:
                 assigned.append(label)
             record = {k: {"address": a, "paths": p} for k, (a, p) in labels.items()}
             body = jcs_dumps({"format": LABELS_FORMAT, "labels": record})
-            if state.lost or not lease.prove():
-                raise LeaseUnavailable(lease.path, "the label map's lease was lost; nothing was written")
+            if not lease.prove():
+                raise locks.LeaseLost("the label map's lease was taken over; nothing was written", lease.lockfile)
             private.write_atomically(LABELS_NAME, body, grammar=_LABELS_FILE, mode=LABELS_MODE)
             return assigned
 

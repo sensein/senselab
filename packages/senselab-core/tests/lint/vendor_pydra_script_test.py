@@ -39,7 +39,7 @@ UPSTREAM = {
     "LICENSE": "Apache License 2.0\n",
     "pyproject.toml": '[project]\nname = "pydra"\nrequires-python = ">=3.11"\ndependencies = ["attrs >=24.2.0"]\n',
 }
-CORE = '[project]\nname = "senselab-core"\n\n[project.optional-dependencies]\npydra = ["pydra"]\n'
+CORE = '[project]\nname = "senselab-core"\n\n[tool.hatch.metadata.hooks.custom]\nvendored = ["pydra"]\n'
 
 
 TAG = pr.Plain('b"pydra.Tag("', "a hash tag of the fixture", ("utils/tag.py",))
@@ -117,7 +117,7 @@ def test_script_refuses_dirty_tree(remote: dict[str, str], senselab: Path) -> No
 
 
 def test_script_output_passes_the_tree_check(remote: dict[str, str], senselab: Path) -> None:
-    """The script's output matches its record, sets the extra, and its record names the cut's branch and version."""
+    """The script's output matches its record and sets core's vendored dependencies; its record names the cut."""
     vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
     assert check.check_tree(senselab) == []
     record = check.read_record(senselab)
@@ -127,7 +127,7 @@ def test_script_output_passes_the_tree_check(remote: dict[str, str], senselab: P
         f"1.0a2.dev1+g{remote['cut'][:9]}",
     )
     assert record["dependencies"] == ["attrs >=24.2.0"]
-    assert 'pydra = [\n  "attrs >=24.2.0"\n]' in (senselab / vp.CORE_PYPROJECT).read_text()
+    assert 'vendored = [\n  "attrs >=24.2.0"\n]' in (senselab / vp.CORE_PYPROJECT).read_text()
     engine = (senselab / check.VENDORED / pr.ENGINE_FILE).read_bytes()
     assert engine == check.engine_file(record)
     run = (senselab / check.VENDORED / "engine" / "run.py").read_text()

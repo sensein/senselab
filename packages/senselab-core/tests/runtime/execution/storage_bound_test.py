@@ -10,11 +10,12 @@ import pytest
 import senselab_core
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.runtime import locks
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.events import runs_root
 from senselab_core.runtime.execution.run import RESULTS_DIR
-from senselab_core.runtime.execution.warm import PoolSession, check_storage, lease_settings, recorded_delay
+from senselab_core.runtime.execution.warm import PoolSession, check_storage, recorded_delay
 from senselab_core.runtime.execution_settings import LeaseBoundError
 from senselab_core.runtime.planner import InvalidGraph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -219,26 +220,26 @@ def test_profile_delay_is_a_floor(tmp_path: Path, probed: Probed) -> None:
     probed(lambda root: _probed(0.5 if root == below else 1.5))
     assert check_storage(floored, below) == 1.0
     assert check_storage(floored, above) == 1.5
-    assert lease_settings(floored, 0.5).attribute_delay == 1.0
+    assert locks.settings(floored.lease, 0.5).attribute_delay == 1.0
 
 
 def test_missed_beats_reaches_pydras_bound() -> None:
     """`lease.missed_beats` is the bound's: `(1 + missed_beats) × renew_fraction × stale_after_s + delay`."""
-    assert lease_settings(_with_lease(missed_beats=3), 0.0).missed_beats == 3
-    assert lease_settings(PROFILE, 1.0).attribute_delay == 1.0
+    assert locks.settings(_with_lease(missed_beats=3).lease, 0.0).missed_beats == 3
+    assert locks.settings(PROFILE.lease, 1.0).attribute_delay == 1.0
     with pytest.raises(LeaseBoundError, match=r"\(1 \+ 3\)"):
-        lease_settings(_with_lease(missed_beats=3), 1.0)
+        locks.settings(_with_lease(missed_beats=3).lease, 1.0)
 
 
 def test_a_lease_whose_beat_cannot_outrun_the_attribute_delay_is_refused() -> None:
     """2 × 0.33 × 300 + 102 ≥ 300: a lease one beat late could look stale, so pydra's bound refuses it."""
     with pytest.raises(LeaseBoundError, match=r"102.*300"):
-        lease_settings(ExecutionProfile.load(CLUSTER, {"lease": {"attribute_delay_s": 102}}), 0.0)
-    assert lease_settings(ExecutionProfile.load(CLUSTER), 101.0).attribute_delay == 101
+        locks.settings(ExecutionProfile.load(CLUSTER, {"lease": {"attribute_delay_s": 102}}).lease, 0.0)
+    assert locks.settings(ExecutionProfile.load(CLUSTER).lease, 101.0).attribute_delay == 101
 
 
 def test_no_senselab_probe_remains() -> None:
-    """No senselab module defines a storage probe or a second lease bound; the check imports pydra's probe."""
+    """No senselab module defines a storage probe or a second lease bound; the check calls pydra's probe and refusal."""
     gone = {"StorageCapabilities", "probe_capabilities", "checked_lease", "check_bound", "_mtime_after_entry"}
     source = Path(senselab_core.__file__).parent
     defined = sorted(
@@ -249,14 +250,21 @@ def test_no_senselab_probe_remains() -> None:
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in gone
     )
     assert defined == []
-    warm = ast.parse((source / "runtime" / "execution" / "warm.py").read_text())
-    probe_module = next(
-        alias.asname or alias.name
-        for node in warm.body
-        if isinstance(node, ast.ImportFrom) and node.module == "senselab_core.vendor.pydra.workers.pool"
-        for alias in node.names
-        if alias.name == "probe"
-    )
-    check = next(n for n in ast.walk(warm) if isinstance(n, ast.FunctionDef) and n.name == "check_storage")
-    called = {ast.unparse(node.func) for node in ast.walk(check) if isinstance(node, ast.Call)}
-    assert {f"{probe_module}.probe", f"{probe_module}.refusal"} <= called
+    called = {}
+    for module, function in (("execution/warm.py", "check_storage"), ("locks.py", "probe")):
+        tree = ast.parse((source / "runtime" / module).read_text())
+        probe_module = next(
+            alias.asname or alias.name
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom) and node.module == "senselab_core.vendor.pydra.workers.pool"
+            for alias in node.names
+            if alias.name == "probe"
+        )
+        body = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == function)
+        called[function] = {
+            ast.unparse(node.func).replace(probe_module, "probe")
+            for node in ast.walk(body)
+            if isinstance(node, ast.Call)
+        }
+    assert "probe.refusal" in called["check_storage"] and "locks.probe" in called["check_storage"]
+    assert "probe.probe" in called["probe"]

@@ -1,6 +1,6 @@
 """A clock a test advances, for leases: monotonic time, the storage clock and waits all move only when told to.
 
-`ManualClock` is passed as `Lease(clock=...)`. `wait` on an event, and `select` on a selector, return when it is
+`ManualClock` is passed as `locks.lease(clock=...)`. `wait` on an event, and `select` on a selector, return when it is
 ready or the clock has been advanced past the timeout (or, built with `waits="spend"`, spends the timeout at
 once). `sleep` advances the clock, only yields (`spends=False`) or parks until advanced (`spends="park"`).
 `settle` returns once every thread parked in `wait` has seen the latest advance, so a test that advanced the clock
@@ -270,8 +270,8 @@ def gate(directory: str, takers: int, *, hang_s: float) -> None:
 
 
 def age(parent: Path, by: float) -> None:
-    """Backdate by `by` seconds the stamps of every lease directory in `parent` and every entry directly in them."""
+    """Backdate by `by` seconds the stamps of every lease directory in `parent` and of everything in them."""
     for lease in parent.glob("*.lease"):
-        for path in (*lease.iterdir(), lease):
+        for path in (*lease.rglob("*"), lease):
             stamp = os.lstat(path).st_mtime - by
             os.utime(path, (stamp, stamp), follow_symlinks=False)

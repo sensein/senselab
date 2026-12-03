@@ -30,7 +30,7 @@ from senselab_core.runtime.execution.run import ResultSet
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.keys import MissingProfileSlice
 from senselab_core.runtime.licenses import LicenseRefused
-from senselab_core.runtime.locks import LeaseTimeout, LeaseUnavailable
+from senselab_core.runtime.locks import LeaseLost, LeaseTimeout
 from senselab_core.runtime.models import ModelResolutionError
 from senselab_core.runtime.placement import BackendParamsMismatch
 from senselab_core.runtime.profiles import NoBackend, NoDevice, UnlistedSource
@@ -105,7 +105,7 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
     (VllmStartError, "server_start_failed", "see the server log; retry once the host has the resources it needs"),
     (AttestationMismatch, "attestation_mismatch", "start the server as the backend declares it"),
     (LeaseTimeout, "resource_busy", "retry when the other holder of the resource has finished"),
-    (LeaseUnavailable, "resource_busy", "retry when the other holder of the resource has finished"),
+    (LeaseLost, "resource_busy", "retry; another process took the resource over while this call held it"),
     (WorkerLoadFailed, "worker_load_failed", _LOAD_FIX),
     (WorkerFatal, "worker_failed", "the worker stopped; this is a fault of the host, not of the input"),
     (WorkerLost, "worker_failed", "the worker stopped; this is a fault of the host, not of the input"),

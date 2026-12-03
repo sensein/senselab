@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from pool_stack_fixture import relabel_store
+from senselab_core.runtime import locks
 from senselab_core.runtime.execution import portable, warm
 from senselab_core.testing.pools import POOL_PROFILE, migrate_pickle_cache
 from senselab_core.vendor.pydra.utils.identity import record_checksum
@@ -69,7 +70,7 @@ def test_a_store_of_any_other_identity_is_refused_and_left_as_it_was(tmp_path: P
 @pytest.mark.logic
 def test_the_store_leases_are_bounded_by_the_profiles_lease_section(tmp_path: Path) -> None:
     """A session's store takes, beats and waits on its job leases as the profile's `lease` says, as its pool does."""
-    bounds = warm.lease_settings(POOL_PROFILE, POOL_PROFILE.lease.attribute_delay_s)
+    bounds = locks.settings(POOL_PROFILE.lease, POOL_PROFILE.lease.attribute_delay_s)
     lease = POOL_PROFILE.lease
     assert (bounds.stale_after, bounds.renew_fraction, bounds.attribute_delay) == (
         lease.stale_after_s,

@@ -22,10 +22,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from senselab_core.runtime import locks
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
-from senselab_core.runtime.execution.warm import POOLS_DIR, claim_leases, lease_settings
+from senselab_core.runtime.execution.warm import POOLS_DIR, claim_leases
 from senselab_core.runtime.planner import one_node_graph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
@@ -59,7 +60,7 @@ def hold_seconds(profile: ExecutionProfile, given: float | None) -> float:
     Raises:
         ValueError: `given` is no longer than one renewal interval.
     """
-    renew = float(lease_settings(profile, profile.lease.attribute_delay_s).renew_interval)
+    renew = float(locks.settings(profile.lease, profile.lease.attribute_delay_s).renew_interval)
     if given is None:
         return NOTICE_INTERVALS * renew
     if given <= renew:

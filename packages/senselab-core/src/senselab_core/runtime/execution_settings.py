@@ -235,24 +235,23 @@ class CalibrationSettings(Frozen):
 
 
 class LeaseBoundError(ValueError, Refused):
-    """pydra's lease settings refuse a lease section at its storage's attribute delay; the message is pydra's."""
+    """pydra's lease settings refuse a lease section at its storage's attribute delay; the message names its keys."""
 
 
 class JobLease(Frozen):
-    """How every lease is kept and taken (`Lease`, `Lease.keep_alive`).
+    """How every lease is kept and taken: pydra's `LeaseSettings` (`locks.settings`), its mode and its retakes.
 
     Attributes:
         stale_after_s: Seconds on the storage clock after which another process breaks the lease.
         renew_fraction: The share of `stale_after_s` between two beats.
         attribute_delay_s: The floor of the seconds a client of the storage may show a directory's stale mtime; a run's
-            leases take the larger of it and the delay measured on its storage (`check_storage`).
+            leases take the larger of it and the delay measured on its storage (`locks.measured_delay`).
         missed_beats: Beats a live holder may miss without its lease being broken, at least 1; pydra's lease bound
             (`LeaseSettings`) allows `1 + missed_beats` renewal intervals between two beats.
-        wait_s: Seconds a wait for a lease may take by default; at least `stale_after_s + attribute_delay_s`, the time a
-            taker needs to break a dead holder's lease.
-        poll_s: Seconds between two attempts to take a lease.
-        remove_attempts: Times a lease moved aside is removed while a taker that reached it before the move races
-            the removal.
+        wait_s: Seconds a wait for a lease lasts with no renewal seen and no takeover possible (pydra's `timeout`);
+            at least `stale_after_s + attribute_delay_s`, the time a taker needs to take over a dead holder's lease,
+            and raised to `stale_after_s` plus a larger measured delay.
+        poll_s: Seconds before the second attempt to take a held lease; later attempts back off to pydra's `POLL_MAX`.
         record_attempts: Times a holder displaced before its write takes the lease again and merges, for a run's
             `inputs.json` and a run manifest.
         dir_mode: The octal mode of a lease directory and its token directory, such as `2770`.
@@ -264,7 +263,6 @@ class JobLease(Frozen):
     missed_beats: PositiveInt
     wait_s: PositiveSeconds
     poll_s: PositiveSeconds
-    remove_attempts: PositiveInt
     record_attempts: PositiveInt
     dir_mode: Annotated[str, StringConstraints(pattern=r"^[0-7]{3,4}$")]
 

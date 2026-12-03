@@ -60,7 +60,6 @@ def measure_roots(profile: ExecutionProfile) -> MeasureRoots:
     return MeasureRoots.from_profile(
         profile.calibration,
         StorePolicy.load_default(),
-        stale_after_s=profile.lease.stale_after_s,
         lease=profile.lease,
         cache=cache_root(),
     )

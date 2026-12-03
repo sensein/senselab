@@ -95,6 +95,6 @@ def test_no_index_url_in_any_readable_record(tmp_path: Path) -> None:
         {"job": "1", "run": "r", "senselab": {"version": "2.0.0", "commit": "a" * 40}, "profile": "d" * 64}
         | {"hardware": UNIT.hardware.model_dump()}
     )
-    roots = MeasureRoots((shared,), StorePolicy.load_default(), "group", os.geteuid(), stale_after_s=60.0)
+    roots = MeasureRoots((shared,), StorePolicy.load_default(), "group", os.geteuid(), lease=packaged_lease(60.0, 0.33))
     roots.put_observations(unit, "p1", [observation(probe=None, item="i")], provenance)
     assert any(shared.rglob("*.json")) and identity_leaks(shared, tmp_path) == []

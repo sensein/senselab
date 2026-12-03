@@ -12,12 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from lease_clock_fixture import ManualClock, age
+from lease_clock_fixture import ManualClock
+from lease_time_fixture import install
 from senselab_core.kernel.identity import Attestation, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.runtime import vllm_server as vs
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import DeviceMemory
-from senselab_core.runtime.locks import Lease, LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.processes import group_gone
 from senselab_worker.digest import identity_digest
@@ -354,29 +354,20 @@ def test_the_start_lease_outlasts_its_stale_bound_while_it_beats(
     env: EnvHandle, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lease_clock: Callable[..., ManualClock]
 ) -> None:
     """While the server starts, the storage clock passes the start lease's stale bound; it beats and is never broken."""
-    clock, real_popen = lease_clock(spends=False), subprocess.Popen
-    started, breaks = [0], [0]
+    storage, real_popen = install(monkeypatch), subprocess.Popen
+    started = [False]
 
     class Popen(real_popen):  # type: ignore[misc,valid-type]
         def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
             if not started[0]:
-                for _ in range(4):
-                    started[0] += 1
-                    age(tmp_path / "locks", LEASE.stale_after_s / 3)
-                    clock.advance(LEASE.stale_after_s / 3)
-                    clock.settle()
-                    (lease,) = (tmp_path / "locks").glob("*.lease")
-                    try:
-                        with Lease(lease.with_suffix(""), timeout=0, stale_after=LEASE.stale_after_s):
-                            breaks[0] += 1
-                    except LeaseTimeout:
-                        pass
+                started[0] = True
+                storage.outlast(tmp_path / "locks", LEASE)
             super().__init__(*args, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", Popen)
-    with _server(env, tmp_path, clock=clock) as server:
+    with _server(env, tmp_path, clock=lease_clock(spends=False)) as server:
         assert server.attestation is not None
-    assert started[0] == 4 and breaks[0] == 0
+    assert storage.attempts == 4 and storage.breaks == 0
 
 
 def test_a_start_lease_lost_after_the_launch_keeps_the_healthy_server(
@@ -391,7 +382,7 @@ def test_a_start_lease_lost_after_the_launch_keeps_the_healthy_server(
     failing, failed, clock = threading.Event(), threading.Event(), lease_clock(spends=False)
 
     def mkdir(path: Any, mode: int = 0o777, *, dir_fd: int | None = None) -> None:  # noqa: ANN401
-        if failing.is_set() and os.fsdecode(path).startswith("beat-"):
+        if failing.is_set() and os.path.basename(os.fsdecode(path)).startswith("beat-"):
             failed.set()
             raise FileNotFoundError(2, "No such file or directory", os.fsdecode(path))
         real_mkdir(path, mode, dir_fd=dir_fd)

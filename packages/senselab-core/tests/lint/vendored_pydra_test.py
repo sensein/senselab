@@ -244,15 +244,10 @@ def test_no_pydra_requirement_in_lock_or_metadata() -> None:
     assert "pydra" not in root["tool"]["uv"]["sources"]
     assert "pydra" not in root["tool"]["hatch"]["metadata"]["hooks"]["custom"].get("dependencies", [])
     core = tomllib.loads((CORE / "pyproject.toml").read_text())
-    specs = [s for extra in core["project"]["optional-dependencies"].values() for s in extra]
+    hook = core["tool"]["hatch"]["metadata"]["hooks"]["custom"]
+    specs = [*hook["dependencies"], *hook["vendored"]]
+    specs += [s for extra in core["project"].get("optional-dependencies", {}).values() for s in extra]
     assert [s for s in specs if re.split(r"[\s<>=!~;\[]", s, maxsplit=1)[0] == "pydra"] == []
-
-
-@pytest.mark.logic
-def test_pydra_extra_equals_recorded_dependencies() -> None:
-    """senselab-core's ``pydra`` extra is the recorded dependencies of the copy."""
-    core = tomllib.loads((CORE / "pyproject.toml").read_text())
-    assert core["project"]["optional-dependencies"]["pydra"] == RECORD["dependencies"]
 
 
 @pytest.mark.logic
@@ -322,9 +317,10 @@ ADAPTERS = {
     "senselab_core/runtime/execution/hashing.py",
     "senselab_core/runtime/execution/nodes.py",
     "senselab_core/runtime/execution/providers.py",
+    "senselab_core/runtime/locks.py",
     "senselab_core/testing/pools.py",
 }
-"""The pool adapters: the only senselab modules that import the vendored pydra."""
+"""The pool adapters and the lease adapter: the only senselab modules that import the vendored pydra."""
 
 
 def _vendored_imports(tree: ast.AST) -> list[str]:
@@ -341,7 +337,7 @@ def _vendored_imports(tree: ast.AST) -> list[str]:
 
 @pytest.mark.logic
 def test_only_the_pool_adapters_import_the_vendored_pydra() -> None:
-    """Outside the copy, only the pool adapters import `senselab_core.vendor.pydra`, at any depth; the harness never."""
+    """Outside the copy, only `ADAPTERS` import `senselab_core.vendor.pydra`, at any depth; the harness never."""
     sources = [p for p in REPO.glob("packages/*/src/**/*.py") if not p.is_relative_to(VENDORED)]
     importers = {
         "/".join(p.relative_to(REPO).parts[3:]) for p in sources if _vendored_imports(ast.parse(p.read_text()))
@@ -386,7 +382,7 @@ def test_kernel_imports_nothing_under_vendor() -> None:
         (f"from {ROOT}.engine import job\n", True),
         (f"import {ROOT}.engine.job\n", True),
         ("def f():\n    from senselab_core.vendor import pydra\n", True),
-        ("from senselab_core.vendor import pydra_installed\n", False),
+        ("from senselab_core.vendor import other\n", False),
     ],
 )
 def test_a_planted_vendored_import_is_found(planted: str, found: bool) -> None:

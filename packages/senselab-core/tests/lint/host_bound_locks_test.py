@@ -1,10 +1,10 @@
 """No 2.x source holds a lock whose stale break depends on the holder's host: `filelock`, `flock`, `lockf`.
 
 `filelock`'s `SoftFileLock` breaks a stale lock only when its holder's pid is dead on the host that wrote it, so a
-coordinator killed on one node leaves a lock no process of another node can break. The runtime's exclusion is the lease
-(`runtime/locks.py`) and the epoch, both judged on the storage clock. A lock primitive of the forms below, anywhere in
-a package's `src/`, fails here unless `ALLOWED` names it and says why it may stay. pydra's own store lock is the
-`DirectoryLease`, judged on the storage clock; senselab's store takes none (`SenselabStore.acquire`).
+coordinator killed on one node leaves a lock no process of another node can break. The runtime's exclusion is pydra's
+`DirectoryLease` (taken through `runtime/locks.py`) and the epoch, both judged on the storage clock; senselab's store
+takes none (`SenselabStore.acquire`). A lock primitive of the forms below, anywhere in a package's `src/`, fails here
+unless `ALLOWED` names it and says why it may stay.
 """
 
 import ast
@@ -90,7 +90,7 @@ def test_every_host_bound_lock_form_is_found(source: str, primitive: str) -> Non
 def test_a_lease_and_an_atomic_create_are_not_host_bound_locks() -> None:
     """The runtime's own exclusions, and a file created exclusively, pass."""
     source = (
-        "import os\nfd = os.open(p, os.O_CREAT | os.O_EXCL)\nfrom senselab_core.runtime.locks import Lease\nLease(p)\n"
+        "import os\nfd = os.open(p, os.O_CREAT | os.O_EXCL)\nfrom senselab_core.runtime import locks\nlocks.lease(p)\n"
     )
     assert findings(source) == []
 

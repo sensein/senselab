@@ -176,11 +176,19 @@ ignore_imports =
     senselab_core.runtime.config -> yaml
 
 # grimp does not walk the vendored pydra (a namespace package), so its import boundaries are checked by
-# packages/senselab-core/tests/lint/vendored_pydra_test.py; this contract covers the regular package above it.
+# packages/senselab-core/tests/lint/vendored_pydra_test.py; these contracts cover the regular package above it.
 [importlinter:contract:kernel-imports-no-vendor]
 name = senselab_core.kernel imports nothing vendored
 type = forbidden
 source_modules =
     senselab_core.kernel
+forbidden_modules =
+    senselab_core.vendor
+
+[importlinter:contract:worker-imports-no-vendor]
+name = senselab_worker imports nothing vendored
+type = forbidden
+source_modules =
+    senselab_worker
 forbidden_modules =
     senselab_core.vendor

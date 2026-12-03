@@ -18,7 +18,7 @@ from hypothesis import strategies as st
 from lease_clock_fixture import ManualClock
 from lease_time_fixture import install, on_create
 from planted_objects_fixture import BAD_ATTEMPT_IDS, LEASE, NAME_BOUND_S, UNOPENABLE_NAMES, bounded
-from senselab_core.runtime.locks import LeaseUnavailable
+from senselab_core.runtime.locks import LeaseLost
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.retry import RetryPolicy
 from senselab_core.runtime.revision import (
@@ -534,9 +534,9 @@ def test_attempt_id_over_name_max_refused(tmp_path: Path) -> None:
 
 @pytest.mark.logic
 def test_a_lease_displaced_on_every_take_is_a_typed_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A holder displaced on each of `lease.record_attempts` takes raises `LeaseUnavailable` and writes nothing."""
+    """A holder displaced on each of `lease.record_attempts` takes raises `LeaseLost` and writes nothing."""
     displaced = displace_after_take(monkeypatch, f"{MANIFEST_NAME}.lease")
-    with pytest.raises(LeaseUnavailable, match="displaced"):
+    with pytest.raises(LeaseLost, match="displaced"):
         record_resolution("org/m", "main", SHA_A, run="r", root=tmp_path)
     assert len(displaced) == ExecutionProfile.packaged().lease.record_attempts
     assert read_manifest("r", root=tmp_path) == {}
@@ -656,11 +656,10 @@ def test_an_unopenable_file_at_a_lease_or_manifest_name_never_wedges_record_reso
 
 @pytest.mark.logic
 @pytest.mark.skipif(os.geteuid() == 0, reason="root renames in a read-only directory")
-def test_an_unopenable_lease_that_cannot_be_moved_is_a_typed_error_naming_its_remedy(tmp_path: Path) -> None:
-    """When the run directory refuses the move too, the error is `LeaseUnavailable` naming the lease and its owner."""
+def test_a_lease_in_a_run_directory_refusing_writes_is_a_permission_error(tmp_path: Path) -> None:
+    """When the run directory refuses writes, taking its lease fails with the storage's `PermissionError`."""
     report = bounded("probe_record_with_plant", str(tmp_path), LEASE, "unmovable")
-    assert report["error"] == "LeaseUnavailable", report
-    assert LEASE in report["message"] and "owned by" in report["message"], report
+    assert report["error"] == "PermissionError", report
 
 
 @pytest.mark.logic
@@ -671,7 +670,7 @@ def test_the_manifest_lease_outlasts_its_stale_bound_while_it_beats(
     lease = packaged_lease(30, 0.01, 0)
     clock = install(monkeypatch)
     run_dir = manifest_path("r", root=tmp_path).parent
-    on_create(monkeypatch, f".{MANIFEST_NAME}.", lambda: clock.outlast(run_dir, lease.stale_after_s))
+    on_create(monkeypatch, f".{MANIFEST_NAME}.", lambda: clock.outlast(run_dir, lease))
     assert record_resolution("org/m", "main", SHA_A, run="r", root=tmp_path, lease=lease) == SHA_A
     assert clock.attempts == 4 and clock.breaks == 0
     assert read_manifest("r", root=tmp_path) == {manifest_key("org/m", "main"): SHA_A}
@@ -683,7 +682,7 @@ def test_a_holder_displaced_just_before_its_commit_does_not_write(
 ) -> None:
     """The manifest is committed only after a fresh `mkdir` proves the lease; one displaced before it writes nothing."""
     displaced = displace_before_proof(monkeypatch, f"{MANIFEST_NAME}.lease")
-    with pytest.raises(LeaseUnavailable, match="displaced"):
+    with pytest.raises(LeaseLost, match="displaced"):
         record_resolution("org/m", "main", SHA_A, run="r", root=tmp_path)
     assert len(displaced) == ExecutionProfile.packaged().lease.record_attempts
     assert read_manifest("r", root=tmp_path) == {}

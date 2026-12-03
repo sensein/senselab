@@ -24,37 +24,43 @@ def _write(root: Path, events: list[dict[str, Any]]) -> None:
             handle.write(json.dumps(event) + "\n")
 
 
-def _run(hosts: tuple[str, str, str] = ("a", "b", "c"), *, release_b: bool = True) -> list[dict[str, Any]]:
+def _run(hosts: tuple[str, str] = ("a", "b"), *, release: bool = True, took_age: float = 125.0) -> list[dict[str, Any]]:
     events = [
-        {"role": "A", "host": hosts[0], "event": "held", "storage_t": 0.0},
-        {"role": "B", "host": hosts[1], "event": "refused", "storage_t": 10.0},
-        {"role": "C", "host": hosts[2], "event": "refused", "storage_t": 11.0},
+        {"role": "A", "host": hosts[0], "event": "held", "storage_t": 0.0, "attribute_delay": 60.0, "measured": 0.0},
+        {"role": "B", "host": hosts[1], "event": "refused", "storage_t": 10.0, "age": 5.0},
         {"role": "A", "host": hosts[0], "event": "kill", "storage_t": 360.0},
-        {"role": "B", "host": hosts[1], "event": "took", "storage_t": 470.0},
-        {"role": "C", "host": hosts[2], "event": "took", "storage_t": 720.0},
-        {"role": "C", "host": hosts[2], "event": "released", "storage_t": 960.0},
+        {"role": "B", "host": hosts[1], "event": "refused", "storage_t": 470.0, "age": 110.0},
+        {"role": "B", "host": hosts[1], "event": "took", "storage_t": 485.0, "broke": [took_age]},
     ]
-    if release_b:
-        events.append({"role": "B", "host": hosts[1], "event": "released", "storage_t": 710.0})
+    if release:
+        events.append({"role": "B", "host": hosts[1], "event": "released", "storage_t": 725.0})
     return events
 
 
-def test_three_hosts_with_a_takeover_inside_the_bound_pass(tmp_path: Path) -> None:
-    """A takeover 110 s after the kill on a 120 s bound, with three hosts and no overlap, passes."""
+def test_two_hosts_with_a_takeover_after_the_bound_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A takeover judged 125 s old on a 120 s bound, 125 s after the kill, with every refusal younger, passes."""
     _write(tmp_path, _run())
     assert probe.verdict(tmp_path, 120, 75)
+    report = json.loads(capsys.readouterr().out)
+    assert (report["took_age_s"], report["oldest_refused_age_s"], report["attribute_delays"]) == (125.0, 110.0, [60.0])
+
+
+def test_a_take_judged_within_the_bound_fails(tmp_path: Path) -> None:
+    """A takeover pydra judged no older than `stale_after` took over a holder that could have been live."""
+    _write(tmp_path, _run(took_age=119.0))
+    assert not probe.verdict(tmp_path, 120, 75)
 
 
 def test_a_take_without_a_release_fails_rather_than_crashing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A taker that logged `took` and never `released` is a failed verdict that counts it, not a `StopIteration`."""
-    _write(tmp_path, _run(release_b=False))
+    _write(tmp_path, _run(release=False))
     assert not probe.verdict(tmp_path, 120, 75)
     assert json.loads(capsys.readouterr().out)["unreleased_takes"] == 1
 
 
-def test_fewer_than_three_hosts_fail(tmp_path: Path) -> None:
+def test_one_host_fails(tmp_path: Path) -> None:
     """A run whose roles shared a node is not a cross-node check, and fails."""
-    _write(tmp_path, _run(("a", "b", "b")))
+    _write(tmp_path, _run(("a", "a")))
     assert not probe.verdict(tmp_path, 120, 75)

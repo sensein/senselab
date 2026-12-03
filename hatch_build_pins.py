@@ -7,7 +7,7 @@ from packaging.version import Version
 
 
 class PinHook(MetadataHookInterface):
-    """Set ``dependencies`` to the hook's ``dependencies`` plus ``<pin>==<version>`` for each of its ``pins``."""
+    """Set ``dependencies`` to the hook's ``dependencies`` and ``vendored``, plus ``<pin>==<version>`` per ``pins``."""
 
     PLUGIN_NAME = "custom"
 
@@ -20,4 +20,5 @@ class PinHook(MetadataHookInterface):
         version = str(metadata["version"])
         if Version(version).local is not None:
             raise ValueError(f"refusing to pin {', '.join(self.config['pins'])}=={version}: a local version segment")
-        metadata["dependencies"] = [*self.config["dependencies"], *(f"{pin}=={version}" for pin in self.config["pins"])]
+        pins = (f"{pin}=={version}" for pin in self.config["pins"])
+        metadata["dependencies"] = [*self.config["dependencies"], *self.config.get("vendored", []), *pins]

@@ -19,12 +19,8 @@ from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import InputsUnavailable, NotRun, Output, ResultSet, Run
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.vendor import pydra_installed
 
 import senselab as sl
-
-needs_runner = pytest.mark.skipif(not pydra_installed(), reason="the pydra extra is not installed")
-
 
 SPEECH_TO_TEXT_PLAN = "8b24b7d9c7ff4fdc191e29b305e7d96aa5a79110344125e8ab8db59b5cbefd96"
 """The plan hash of `SpeechToText` over the one-recording BIDS tree of the BIDS binding test."""
@@ -43,7 +39,6 @@ def session_restored() -> Iterator[None]:
 
 
 @pytest.mark.contract
-@needs_runner
 @pytest.mark.usefixtures("fake_stack")
 def test_map_equals_per_record_calls() -> None:
     """`Task.map(dataset)` gives, per record, the keys, output identities and outputs `Task(...)(payload)` gives."""
@@ -60,7 +55,6 @@ def test_map_equals_per_record_calls() -> None:
 
 
 @pytest.mark.contract
-@needs_runner
 @pytest.mark.usefixtures("fake_stack")
 def test_map_binds_a_port_from_the_record_input_bind_names() -> None:
     """`bind={"payload": "other"}` reads each record's `other` input for port `payload`."""
@@ -71,7 +65,6 @@ def test_map_binds_a_port_from_the_record_input_bind_names() -> None:
 
 
 @pytest.mark.contract
-@needs_runner
 @pytest.mark.usefixtures("fake_stack")
 def test_facade_plan_run_and_resume_agree_with_map() -> None:
     """`sl.plan` gives the plan, `sl.run` and `sl.resume` its results; all equal `.map`, which is the same run."""
@@ -87,7 +80,6 @@ def test_facade_plan_run_and_resume_agree_with_map() -> None:
 
 
 @pytest.mark.contract
-@needs_runner
 @pytest.mark.usefixtures("fake_stack")
 def test_a_session_store_is_where_runs_write_and_read(tmp_path: Path) -> None:
     """`sl.run` and `sl.resume` write and read the results in the session's store, not the default one."""
@@ -103,7 +95,6 @@ def test_a_session_store_is_where_runs_write_and_read(tmp_path: Path) -> None:
 
 
 @pytest.mark.contract
-@needs_runner
 @pytest.mark.usefixtures("fake_stack")
 def test_a_call_given_an_object_runs_live_and_a_resume_from_disk_names_the_input() -> None:
     """An object input is admitted live and its job runs; resuming the `Run` from the directory raises, naming it."""

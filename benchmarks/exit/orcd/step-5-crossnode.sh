@@ -8,8 +8,8 @@
 #          --export=ALL,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",CPU_PARTITION="$CPU_PARTITION",GPU_PARTITION="$GPU_PARTITION"[,FFMPEG_LIB=...] \
 #          step-5-crossnode.sh
 # Add --nodelist only if `orcd_submit.py --plan` says so (never exclude nodes by name). The probe directory is on
-# $WORK_ROOT (the shared filesystem the profile's roots live on). Expected wall: about 25 minutes (lease: hold 360 s,
-# break until 1200 s). Results in $WORK_ROOT/results/orcd-crossnode-<job>/: lease-verdict.json (the probe's own JSON),
+# $WORK_ROOT (the shared filesystem the profile's roots live on). Expected wall: the holder's hold (2 x the profile's
+# lease.stale_after_s + 60 s), a takeover after stale_after_s and the taker's hold (2 x stale_after_s). Results in $WORK_ROOT/results/orcd-crossnode-<job>/: lease-verdict.json (the probe's own JSON),
 # lease.log, verdict.json.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: the probe verdict "pass": true over three distinct
 # hosts. The probe's own checks are listed in its module docstring.
@@ -22,19 +22,20 @@ export PYTHONPATH="$CK/packages/senselab-core/src:$CK/packages/senselab/src:$CK/
 PY="$CK/.venv/bin/python"
 LEASE="$WORK/probe-lease"
 mkdir -p "$LEASE"
-STALE=120
-FRACTION=0.25
+STALE=$(orcd_driver get --file "$PROFILE" --key lease.stale_after_s)
+HOLD=$(awk -v s="$STALE" 'BEGIN { print 2 * s + 60 }')
+UNTIL=$(awk -v s="$STALE" 'BEGIN { print 6 * s + 600 }')
 SLACK=75
 set +e
 # Lease: node 0 holds, nodes 1 and 2 try to break. SIGKILL of the holder is its designed end, so exit statuses are not read.
 echo "lease probe start $(date +%T)"
 srun --nodes=3 --ntasks=3 --ntasks-per-node=1 --cpus-per-task="${SLURM_CPUS_PER_TASK:-1}" --kill-on-bad-exit=0 bash -c '
   case "$SLURM_PROCID" in
-    0) exec "$0" "$1" hold "$2" --stale "$3" --fraction "$4" --hold 360 ;;
-    1) exec "$0" "$1" break "$2" --stale "$3" --fraction "$4" --name B --until 1200 ;;
-    2) exec "$0" "$1" break "$2" --stale "$3" --fraction "$4" --name C --until 1200 ;;
-  esac' "$PY" "$CK/scripts/probe_lease_cross_node.py" "$LEASE" "$STALE" "$FRACTION" 2>&1 | tee "$OUT/lease.log"
-"$PY" "$CK/scripts/probe_lease_cross_node.py" verdict "$LEASE" --stale "$STALE" --slack "$SLACK" | tee "$OUT/lease.verdict.raw"
+    0) exec "$0" "$1" hold "$2" --profile "$3" --hold "$4" ;;
+    1) exec "$0" "$1" break "$2" --profile "$3" --name B --until "$5" ;;
+    2) exec "$0" "$1" break "$2" --profile "$3" --name C --until "$5" ;;
+  esac' "$PY" "$CK/scripts/probe_lease_cross_node.py" "$LEASE" "$PROFILE" "$HOLD" "$UNTIL" 2>&1 | tee "$OUT/lease.log"
+"$PY" "$CK/scripts/probe_lease_cross_node.py" verdict "$LEASE" --profile "$PROFILE" --slack "$SLACK" --hosts 3 | tee "$OUT/lease.verdict.raw"
 tail -n 1 "$OUT/lease.verdict.raw" > "$OUT/lease-verdict.json"
 orcd_driver crossnode --out "$WORK/verdict.json" --dir "$OUT"
 exit $?

@@ -10,6 +10,7 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 import pytest
@@ -20,10 +21,10 @@ from planted_objects_fixture import identity_leaks
 from pydantic import ValidationError
 from senselab_core.kernel.formats import MEASURE_OBSERVATIONS_FORMAT
 from senselab_core.kernel.identity import ModelIdentity
+from senselab_core.runtime import locks
 from senselab_core.runtime.calibration import Estimate, HardwareClass, Observation
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import ResourceClass, Trust
-from senselab_core.runtime.locks import Lease, LeaseTimeout
 from senselab_core.runtime.measures import (
     ESTIMATE_RECORDS,
     PACKAGE_IN_CHECKOUT,
@@ -55,7 +56,8 @@ CLUSTER = (
 POLICY = StorePolicy.load_default()
 UID = os.geteuid()
 STRANGER = UID + 1
-STALE_S = ExecutionProfile.load(CLUSTER).lease.stale_after_s
+LEASE = ExecutionProfile.load(CLUSTER).lease
+STALE_S = LEASE.stale_after_s
 PROVENANCE = Provenance(
     job="1234", run="run-1", senselab=Build(version="2.0.0", commit="a" * 40), profile="d" * 64, hardware=UNIT.hardware
 )
@@ -73,7 +75,7 @@ def _observation(item: str = "i") -> Observation:
 
 
 def _roots(*roots: Path, trust: Trust = "group", uid: int = UID, clock: Clock = SystemClock()) -> MeasureRoots:  # noqa: B008
-    return MeasureRoots(roots, POLICY, trust, uid, stale_after_s=STALE_S, clock=clock)
+    return MeasureRoots(roots, POLICY, trust, uid, lease=LEASE, clock=clock)
 
 
 def _files(root: Path) -> list[Path]:
@@ -189,7 +191,7 @@ def test_no_measures_record_carries_an_account_or_host_name(tmp_path: Path) -> N
         roots.put_record(UNIT, kind, _payload(kind), PROVENANCE)
     roots.note_seen(DECLARED, UNIT.hardware)
     lease = roots.probe_lease(UNIT)
-    assert isinstance(lease, Lease)
+    assert isinstance(lease, AbstractContextManager)
     with lease:
         pass
     assert len(_files(tmp_path)) == 7
@@ -441,24 +443,26 @@ def test_a_live_peer_lease_is_found_in_any_root_and_taken_only_in_the_write_root
     shared, own = tmp_path / "shared", tmp_path / "own"
     peer, me = _roots(shared), _roots(shared, own, trust="group")
     held = peer.probe_lease(UNIT)
-    assert isinstance(held, Lease)
+    assert isinstance(held, AbstractContextManager)
     with held:
         assert me.peer_holds(UNIT) and me.probe_lease(UNIT) == PeerProbing()
-        with pytest.raises(LeaseTimeout):
-            with Lease(shared / "measures@1" / "units" / UNIT.digest()[:2] / UNIT.digest() / "probe", timeout=0):
+        unit_dir = shared / "measures@1" / "units" / UNIT.digest()[:2] / UNIT.digest()
+        with pytest.raises(locks.LeaseTimeout):
+            with locks.lease(unit_dir / "probe", settings=locks.settings(LEASE), max_wait=0.0):
                 pass
         assert not _roots(shared, trust="own", uid=STRANGER).peer_holds(UNIT)
     assert not me.peer_holds(UNIT)
     taken = me.probe_lease(UNIT)
-    assert isinstance(taken, Lease)
-    assert taken.path.parent == shared / "measures@1" / "units" / UNIT.digest()[:2] / UNIT.digest()
+    assert isinstance(taken, AbstractContextManager)
+    with taken as lease:
+        assert lease.lockfile.parent == shared / "measures@1" / "units" / UNIT.digest()[:2] / UNIT.digest()
 
 
 @pytest.mark.contract
 def test_under_trust_own_a_foreign_live_lease_means_probe_without_a_lease(tmp_path: Path) -> None:
     """The filter that ignores a foreign lease also stops a take that would only time out: no lease, no wait."""
     holder = _roots(tmp_path).probe_lease(UNIT)
-    assert isinstance(holder, Lease)
+    assert isinstance(holder, AbstractContextManager)
     with holder:
         stranger = _roots(tmp_path, trust="own", uid=STRANGER)
         assert not stranger.peer_holds(UNIT)
@@ -476,7 +480,9 @@ def test_the_lease_is_taken_in_the_first_writable_root_and_no_root_is_a_typed_ou
     shared.chmod(stat.S_IRUSR | stat.S_IXUSR)
     try:
         lease = _roots(shared, own).probe_lease(UNIT)
-        assert isinstance(lease, Lease) and own in lease.path.parents
+        assert isinstance(lease, AbstractContextManager)
+        with lease as held:
+            assert own in held.lockfile.parents
         assert _roots(shared).probe_lease(UNIT) == Unleased("no writable root")
     finally:
         shared.chmod(0o700)
@@ -487,7 +493,7 @@ def test_the_lease_is_taken_in_the_first_writable_root_and_no_root_is_a_typed_ou
 def test_a_live_lease_is_seen_in_a_root_that_cannot_be_written(tmp_path: Path) -> None:
     """A read-only group root cannot give the storage clock, so liveness falls back to the local clock."""
     holder = _roots(tmp_path).probe_lease(UNIT)
-    assert isinstance(holder, Lease)
+    assert isinstance(holder, AbstractContextManager)
     with holder:
         subprocess.run(["chmod", "-R", "a-w", str(tmp_path)], check=True)
         try:
@@ -511,7 +517,7 @@ def test_a_stale_lease_is_not_live_in_a_root_that_cannot_be_written(
     """On a read-only root the lease's age is judged on the clock's local time, so it goes stale as that advances."""
     clock = lease_clock(storage_root=tmp_path)
     holder = _roots(tmp_path, clock=clock).probe_lease(UNIT)
-    assert isinstance(holder, Lease)
+    assert isinstance(holder, AbstractContextManager)
     with holder:
         subprocess.run(["chmod", "-R", "a-w", str(tmp_path)], check=True)
         try:
@@ -565,9 +571,7 @@ def test_an_unset_group_root_variable_is_no_root_and_blank_or_repeated_roots_are
     assert resolve_roots(profile.calibration.measures_roots, cache_root()) == (tmp_path / "cache" / "2x" / "measures",)
     monkeypatch.setenv("SENSELAB_MEASURES_ROOT", str(tmp_path / "group"))
     profile = ExecutionProfile.load(CLUSTER)
-    roots = MeasureRoots.from_profile(
-        profile.calibration, POLICY, stale_after_s=profile.lease.stale_after_s, cache=cache_root()
-    )
+    roots = MeasureRoots.from_profile(profile.calibration, POLICY, lease=profile.lease, cache=cache_root())
     assert roots.roots == (tmp_path / "group", tmp_path / "cache" / "2x" / "measures") and roots.trust == "group"
     assert resolve_roots([str(tmp_path / "group"), str(tmp_path / "group")], cache_root()) == (tmp_path / "group",)
     for bad in (["a", "a"], ["/a", "  "], ["relative/root"], ["./x"]):
@@ -710,7 +714,7 @@ def test_a_wrong_kind_entry_in_obs_is_malformed_and_silences_no_later_fault(
 def test_the_local_clock_fallback_is_logged_once_per_root(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Judging a lease on the local clock in a root that cannot be written is said once."""
     holder = _roots(tmp_path).probe_lease(UNIT)
-    assert isinstance(holder, Lease)
+    assert isinstance(holder, AbstractContextManager)
     with holder:
         subprocess.run(["chmod", "-R", "a-w", str(tmp_path)], check=True)
         try:

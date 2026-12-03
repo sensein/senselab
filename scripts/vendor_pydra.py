@@ -5,7 +5,7 @@ Usage::
     uv run python scripts/vendor_pydra.py <40-hex commit>
 
 Writes ``senselab_core/vendor/pydra/`` (the rewritten ``pydra/``, its ``LICENSE`` and ``SOURCE.json``), sets
-senselab-core's ``pydra`` extra to pydra's dependencies and runs ``uv lock``. The only writer of that directory.
+senselab-core's ``vendored`` dependencies to pydra's and runs ``uv lock``. The only writer of that directory.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import check_vendored_pydra as check
 import pydra_rewrite
 
 CORE_PYPROJECT = "packages/senselab-core/pyproject.toml"
-EXTRA = re.compile(r"^pydra = \[[^\]]*\]$", re.MULTILINE)
+VENDORED_DEPENDENCIES = re.compile(r"^vendored = \[[^\]]*\]$", re.MULTILINE)
 RECORD_ORDER = (
     "format",
     "repository",
@@ -78,13 +78,13 @@ def integration_branch(clone: Path, commit: str) -> str:
     return held[0]
 
 
-def set_extra(root: Path, dependencies: list[str]) -> None:
-    """Set senselab-core's ``pydra`` extra to `dependencies`."""
+def set_dependencies(root: Path, dependencies: list[str]) -> None:
+    """Set senselab-core's ``vendored`` dependencies, which its metadata hook adds to its own, to `dependencies`."""
     path = root / CORE_PYPROJECT
     listed = ",\n".join(f'  "{d}"' for d in dependencies)
-    text, count = EXTRA.subn(f"pydra = [\n{listed}\n]", path.read_text())
+    text, count = VENDORED_DEPENDENCIES.subn(f"vendored = [\n{listed}\n]", path.read_text())
     if count != 1:
-        raise VendorError(f"{CORE_PYPROJECT} has no single pydra extra to set")
+        raise VendorError(f"{CORE_PYPROJECT} has no single vendored dependency list to set")
     path.write_text(text)
 
 
@@ -126,7 +126,7 @@ def vendor(commit: str, root: Path = check.ROOT, repository: str = check.REPOSIT
         raise UnpinnedEdit("; ".join(problems))
     record = {**derived, "branch": branch}
     write_copy(root, tree, license_text, {k: record[k] for k in RECORD_ORDER})
-    set_extra(root, dependencies)
+    set_dependencies(root, dependencies)
     if lock:
         subprocess.run(["uv", "lock"], cwd=root, check=True)
 

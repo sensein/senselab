@@ -5,7 +5,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from senselab_core.runtime.execution.warm import lease_settings
+from senselab_core.runtime import locks
 from senselab_core.runtime.profiles import ExecutionProfile
 
 pytestmark = pytest.mark.logic
@@ -26,7 +26,7 @@ def _module() -> ModuleType:
 def test_the_request_outlasts_the_claims_renewal_interval() -> None:
     """With no hold given, a request lasts past the interval at which the pool worker and its beater see the claim."""
     profile = ExecutionProfile.load("laptop", {"lease": SITE_LEASE})
-    renew = lease_settings(profile, profile.lease.attribute_delay_s).renew_interval
+    renew = locks.settings(profile.lease, profile.lease.attribute_delay_s).renew_interval
     assert _module().hold_seconds(profile, None) > renew
 
 

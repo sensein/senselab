@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 import senselab_core.runtime.fake_backend as fake
-from lease_clock_fixture import ManualClock, age
+from lease_clock_fixture import age
+from lease_time_fixture import install
 from planted_objects_fixture import MIRROR_INDEX, identity_leaks
 from senselab_core.kernel.declare import BackendSpec, Env, ServerConfig
 from senselab_core.kernel.identity import Attestation, ModelRef, ResolvedModel
@@ -114,20 +115,16 @@ def starts() -> Iterator[list[StandIn]]:
         server.stop()
 
 
-def test_service_registered_under_renewed_lease(tmp_path: Path, lease_clock: Callable[..., ManualClock]) -> None:
+def test_service_registered_under_renewed_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An entry `{identity, endpoint}` stays live past its stale bound while its lease beats, and not once it stops."""
-    clock = lease_clock()
-    registry = ServiceRegistry(tmp_path / "registry", lease=PROFILE.lease, clock=clock)
+    registry = ServiceRegistry(tmp_path / "registry", lease=PROFILE.lease)
     service = registry.register(IDENTITY, "http://127.0.0.1:1")
     try:
-        beat_s = PROFILE.lease.renew_fraction * PROFILE.lease.stale_after_s
-        clock.settle()
-        for _ in range(round(3 * PROFILE.lease.stale_after_s / beat_s)):
-            age(registry.root, beat_s)
-            clock.advance(beat_s)
-            clock.settle()
+        storage = install(monkeypatch)
+        storage.outlast(registry.root, PROFILE.lease)
+        assert (storage.attempts, storage.breaks) == (4, 0)
         assert registry.lookup(IDENTITY) == ServiceEntry(identity=IDENTITY, endpoint="http://127.0.0.1:1")
-        assert service.state.beats >= 2 and not service.state.lost
+        monkeypatch.undo()
         written = json.loads((registry.root / f"{registry.name(IDENTITY)}.json").read_text())
         assert set(written) == {"format", "identity", "endpoint"}
         with pytest.raises(LeaseTimeout):
@@ -319,24 +316,30 @@ def _nothing_left(registry: ServiceRegistry, before: list[str]) -> None:
     assert _scaler_threads() == before
 
 
-@pytest.mark.parametrize(
-    ("function", "prefix"),
-    [("mkdir", "proof-"), ("unlink", "svc-")],
-    ids=["proof", "withdraw"],
-)
 def test_a_fault_while_withdrawing_the_entry_still_releases_the_lease(
-    registry: ServiceRegistry, monkeypatch: pytest.MonkeyPatch, function: str, prefix: str
+    registry: ServiceRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`close` meets a storage fault at the lease proof or at the entry's removal: the lease is still released."""
+    """`close` meets a storage fault at the entry's removal: the error is raised and the lease is still released."""
     before = _scaler_threads()
     service = registry.register(IDENTITY, "http://127.0.0.1:1")
     with monkeypatch.context() as patch:
-        refused = refuse_call(patch, function, prefix, FAULT)
+        refused = refuse_call(patch, "unlink", "svc-", FAULT)
         with pytest.raises(OSError, match="storage fault"):
             service.close()
     assert refused
     _nothing_left(registry, before)
     service.close()
+
+
+def test_a_fault_at_the_proof_is_no_takeover(registry: ServiceRegistry, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A storage fault at `close`'s lease proof does not show the lease taken over: the entry is withdrawn."""
+    before = _scaler_threads()
+    service = registry.register(IDENTITY, "http://127.0.0.1:1")
+    with monkeypatch.context() as patch:
+        refused = refuse_call(patch, "mkdir", "proof-", FAULT)
+        service.close()
+    assert refused
+    _nothing_left(registry, before)
 
 
 def test_every_teardown_step_runs_and_the_first_error_is_raised(registry: ServiceRegistry) -> None:
@@ -369,17 +372,21 @@ def test_an_interrupt_in_one_teardown_step_still_runs_the_rest() -> None:
     assert ran == ["first", "second"] and any("ZeroDivisionError" in n for n in raised.value.__notes__)
 
 
-def test_a_fault_releasing_the_lease_is_raised_after_the_renewer_ended(
-    registry: ServiceRegistry, monkeypatch: pytest.MonkeyPatch
+def test_a_fault_releasing_the_lease_leaves_it_to_go_stale_and_ends_its_heartbeat(
+    registry: ServiceRegistry, monkeypatch: pytest.MonkeyPatch, hang_s: float
 ) -> None:
-    """EIO at the release of the registration lease: `close` raises, and the lease's renewer thread has ended."""
+    """EIO at the release of the registration lease: `close` returns, the lease's heartbeat ends, and it goes stale."""
     service = registry.register(IDENTITY, "http://127.0.0.1:1")
     with monkeypatch.context() as patch:
         refused = refuse_call(patch, "rename", "gone-", FAULT)
-        with pytest.raises(OSError, match="storage fault"):
-            service.close()
+        service.close()
     assert refused
-    assert [t.name for t in threading.enumerate() if t.name.startswith("lease-renewer")] == []
+    beating = [t for t in threading.enumerate() if t.name.startswith("pydra-lease-")]
+    for thread in beating:
+        thread.join(hang_s)
+    assert [t.name for t in beating if t.is_alive()] == []
+    age(registry.root, 10 * PROFILE.lease.stale_after_s)
+    registry.register(IDENTITY, "http://127.0.0.1:2").close()
 
 
 class Recording(StandIn):

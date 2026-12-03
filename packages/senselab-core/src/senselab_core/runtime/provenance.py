@@ -29,7 +29,7 @@ from senselab_core.kernel.formats import (
     check,
 )
 from senselab_core.kernel.refused import Refused
-from senselab_core.runtime.locks import LeaseUnavailable
+from senselab_core.runtime.locks import LeaseLost
 from senselab_core.runtime.storage import TEMPORARY_NAME, WrongKindError, write_atomically
 from senselab_core.runtime.vocabulary import core_vocabulary
 
@@ -139,7 +139,7 @@ def pathless(name: str, operation: Callable[[], T]) -> T:
     """
     try:
         return operation()
-    except (OSError, WrongKindError, LeaseUnavailable) as err:
+    except (OSError, WrongKindError, LeaseLost) as err:
         logger.warning("%s failed: %s", name, err)
         failure = RunIOError(err)
     raise failure

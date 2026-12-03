@@ -46,10 +46,20 @@ from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.identity import ModelIdentity
-from senselab_core.runtime.locks import Lease, LeaseTimeout
-from senselab_core.runtime.measures import UNIT_FILE, Build, MeasureRoots, MeasureUnit, PeerProbing, Provenance
+from senselab_core.runtime import locks
+from senselab_core.runtime.execution_settings import JobLease
+from senselab_core.runtime.measures import (
+    UNIT_FILE,
+    Build,
+    MeasureRoots,
+    MeasureUnit,
+    PeerProbing,
+    Provenance,
+    Unleased,
+)
 from senselab_core.runtime.storage import StorageDir, StorePolicy
 from senselab_core.testing.calibration_samples import UNIT, observation
+from senselab_core.testing.leases import packaged_lease
 
 LEASE_UNIT = UNIT.model_copy(update={"model": ModelIdentity(id="openai/whisper-base", identity="e" * 40)})
 OBSERVATIONS_PER_PROBE = 3
@@ -67,8 +77,8 @@ def _unit(round_: int) -> MeasureUnit:
     return UNIT.model_copy(update={"params": {"word_timestamps": False, "round": round_}})
 
 
-def _roots(*roots: Path, stale: float) -> MeasureRoots:
-    return MeasureRoots(roots, StorePolicy.load_default(), "group", os.geteuid(), stale_after_s=stale)
+def _roots(*roots: Path, lease: JobLease) -> MeasureRoots:
+    return MeasureRoots(roots, StorePolicy.load_default(), "group", os.geteuid(), lease=lease)
 
 
 def _now(events: Path) -> float:
@@ -143,10 +153,10 @@ class _CommitRendezvous:
 
 
 def write(  # noqa: PLR0913 - the role's command-line options
-    shared: Path, events: Path, name: str, probes: int, writers: int, stale: float, bound: float, poll: float
+    shared: Path, events: Path, name: str, probes: int, writers: int, lease: JobLease, bound: float, poll: float
 ) -> None:
     """Write one probe of a fresh unit per round: stage, meet at a commit barrier, commit together; then read back."""
-    roots = _roots(shared, stale=stale)
+    roots = _roots(shared, lease=lease)
     with _CommitRendezvous(events, name, writers, grace=10.0, poll=COMMIT_POLL_S) as commits:
         for n in range(probes):
             _barrier(events, f"go-{n}", name, writers, bound, poll)
@@ -166,49 +176,49 @@ def write(  # noqa: PLR0913 - the role's command-line options
     _log(events, name, event="read", writers=names, missing_rounds=missing)
 
 
-def hold(shared: Path, events: Path, stale: float, fraction: float, seconds: float, poll: float) -> None:  # noqa: PLR0913 - the role's command-line options
-    """Take the probe lease, beat for `seconds`, then SIGKILL this process while holding it."""
-    lease = _roots(shared, stale=stale).probe_lease(LEASE_UNIT)
-    if not isinstance(lease, Lease):
-        _log(events, "A", event="no-lease", why=type(lease).__name__)
+def hold(shared: Path, events: Path, lease: JobLease, seconds: float, poll: float) -> None:
+    """Take the probe lease, hold it for `seconds`, then SIGKILL this process while holding it."""
+    taken = _roots(shared, lease=lease).probe_lease(LEASE_UNIT)
+    if isinstance(taken, (PeerProbing, Unleased)):
+        _log(events, "A", event="no-lease", why=type(taken).__name__)
         return
-    with lease, lease.keep_alive(fraction) as state:
+    with taken as held:
         _log(events, "A", event="held")
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             time.sleep(poll)
-            _log(events, "A", event="beat", beats=state.beats, lost=state.lost, owns=lease.owns())
-        _log(events, "A", event="kill", beats=state.beats, lost=state.lost)
+            _log(events, "A", event="beat", lost=not held.prove())
+        _log(events, "A", event="kill", lost=not held.prove())
         os.kill(os.getpid(), signal.SIGKILL)
 
 
-def breaker(shared: Path, events: Path, stale: float, fraction: float, name: str, until: float, poll: float) -> None:  # noqa: PLR0913 - the role's command-line options
+def breaker(shared: Path, events: Path, lease: JobLease, name: str, until: float, poll: float) -> None:  # noqa: PLR0913 - the role's command-line options
     """Look for a live lease and try to take it every `poll` seconds; a taker proves it, writes, holds two bounds."""
-    roots = _roots(shared, stale=stale)
+    roots = _roots(shared, lease=lease)
     deadline = time.monotonic() + until
     while time.monotonic() < deadline:
-        lease = roots.probe_lease(LEASE_UNIT)
-        if isinstance(lease, Lease):
+        taken = roots.probe_lease(LEASE_UNIT)
+        if not isinstance(taken, (PeerProbing, Unleased)):
             try:
-                with lease, lease.keep_alive(fraction) as state:
-                    _log(events, name, event="took", broke=[str(p) for p in lease.broke], proved=lease.prove())
+                with taken as held:
+                    _log(events, name, event="took", broke=[b["age"] for b in held.broke], proved=held.prove())
                     roots.put_observations(
                         LEASE_UNIT, f"lease-{name}", [observation(probe=None, item=name)], PROVENANCE
                     )
-                    time.sleep(2 * stale)
-                    owned = lease.owns()
-                _log(events, name, event="released", owns=owned, lost=state.lost)
+                    time.sleep(2 * lease.stale_after_s)
+                    lost = not held.prove()
+                _log(events, name, event="released", lost=lost)
                 return
-            except LeaseTimeout:
+            except locks.LeaseTimeout:
                 pass
-        _log(events, name, event="refused", peer=isinstance(lease, PeerProbing))
+        _log(events, name, event="refused", peer=isinstance(taken, PeerProbing))
         time.sleep(poll)
     _log(events, name, event="gave-up")
 
 
-def readonly(shared: Path, events: Path, own: Path, stale: float, until: float, poll: float) -> None:  # noqa: PLR0913 - the role's command-line options
+def readonly(shared: Path, events: Path, own: Path, lease: JobLease, until: float, poll: float) -> None:  # noqa: PLR0913 - the role's command-line options
     """During A's hold, with `shared` mounted read-only, see its lease, then write one probe and fall back to `own`."""
-    roots = _roots(shared, own, stale=stale)
+    roots = _roots(shared, own, lease=lease)
     deadline = time.monotonic() + until
     log = events / "events-A.jsonl"
     while not (log.exists() and '"held"' in log.read_text()) and time.monotonic() < deadline:
@@ -319,16 +329,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--barrier-poll", type=float, default=0.25)
     args = parser.parse_args(argv)
     events = args.events or args.shared.with_name(args.shared.name + ".events")
+    lease = packaged_lease(args.stale, args.fraction)
     if args.role == "write":
-        write(args.shared, events, args.name, args.probes, args.writers, args.stale, args.until, args.barrier_poll)
+        write(args.shared, events, args.name, args.probes, args.writers, lease, args.until, args.barrier_poll)
     elif args.role == "hold":
-        hold(args.shared, events, args.stale, args.fraction, args.hold, args.poll)
+        hold(args.shared, events, lease, args.hold, args.poll)
     elif args.role == "break":
-        breaker(args.shared, events, args.stale, args.fraction, args.name, args.until, args.poll)
+        breaker(args.shared, events, lease, args.name, args.until, args.poll)
     elif args.role == "readonly":
         if args.own is None:
             parser.error("readonly needs --own")
-        readonly(args.shared, events, args.own, args.stale, args.until, args.poll)
+        readonly(args.shared, events, args.own, lease, args.until, args.poll)
     else:
         return 0 if verdict(args.shared, events, args) else 1
     return 0

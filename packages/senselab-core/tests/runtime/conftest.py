@@ -16,24 +16,6 @@ import pytest
 from huggingface_hub import errors
 from huggingface_hub.errors import HfHubHTTPError
 from lease_clock_fixture import ManualClock
-from senselab_core.vendor import pydra_installed
-
-collect_ignore = (
-    []
-    if pydra_installed()
-    else [
-        "envs_env_test.py",
-        "fake_backend_test.py",
-        "request_reports_test.py",
-        "worker_client_test.py",
-        "worker_fds_test.py",
-        "worker_group_stop_test.py",
-        "worker_lifecycle_contract_test.py",
-        "worker_stop_test.py",
-    ]
-)
-"""The modules whose workers run in a pydra process group, not collected where the pydra extra is not installed (the
-core-only job)."""
 
 
 def _hub_client() -> ModuleType:

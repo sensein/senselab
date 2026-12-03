@@ -8,7 +8,7 @@ job's recorded context notes so that an environment absence is not served.
 
 from collections.abc import Iterator, Mapping
 from functools import cache
-from typing import TYPE_CHECKING, Any, Self, get_args
+from typing import Any, Self, get_args
 
 from pydantic import model_validator
 
@@ -17,9 +17,8 @@ from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.storage import load_policy_values
-
-if TYPE_CHECKING:
-    from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
+from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED
+from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 
 ABSENT_FORMAT = str(Absent.model_fields["format"].default)
 """The format tag of an `Absent`'s wire form."""
@@ -81,28 +80,23 @@ def check_cause(absent: Absent) -> Absent:
     return absent
 
 
-def to_pydra(absent: Absent) -> "PydraAbsent":
+def to_pydra(absent: Absent) -> PydraAbsent:
     """Return pydra's `Absent` for `absent`: cause `<class>:<cause>` (`not-routed` as pydra spells it), same source.
 
     Raises:
         UnknownCause: the cause is not in the vocabulary.
     """
-    from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
-    from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent  # noqa: PLC0415
-
     checked = check_cause(absent)
     cause = NOT_ROUTED if (checked.cause_class, checked.cause) == ("content", NOT_ROUTED) else None
     return PydraAbsent(cause=cause or f"{checked.cause_class}:{checked.cause}", source=checked.source)
 
 
-def from_pydra(absent: "PydraAbsent") -> Absent:
+def from_pydra(absent: PydraAbsent) -> Absent:
     """Return the kernel `Absent` of pydra's: `<class>:<cause>` split, pydra's own `not-routed` a content cause.
 
     Raises:
         UnknownCause: the cause is not `<class>:<cause>` of the vocabulary.
     """
-    from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED  # noqa: PLC0415 - pydra is an optional extra
-
     cause_class, _, cause = absent.cause.partition(":")
     if absent.cause == NOT_ROUTED:
         cause_class, cause = "content", NOT_ROUTED

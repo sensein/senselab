@@ -94,7 +94,7 @@ def workflow_ruff_pins(text: str) -> set[str]:
 
 @pytest.mark.logic
 def test_ci_installs_the_locked_ruff() -> None:
-    """The ruff the core-only job installs (inline or by the core test group) is the version uv.lock pins."""
+    """The ruff the core job installs (inline or by the core test group) is the version uv.lock pins."""
     lock = tomllib.loads((REPO / "uv.lock").read_text())
     pins = workflow_ruff_pins((REPO / ".github" / "workflows" / "tests.yaml").read_text())
     pins |= workflow_ruff_pins((REPO / "packages" / "senselab-core" / "pyproject.toml").read_text())

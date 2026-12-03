@@ -4,8 +4,8 @@ An isolated env is a uv venv on a uv-managed interpreter (`--python-preference o
 version, `t` for free-threaded), installed from its lock: a lock with `torch:` pins installs them from the PyTorch
 wheel index the target device selects (`pick_torch_index`), then the lock body with `--no-deps`. Under `root`, env
 `<name>` lives in `<name>[-<tag>]-<uuid>/`, and `<name>[-<tag>].json` (`env-record@1.0`) names the current build;
-both are written under a `Lease` on `<name>[-<tag>]`, kept alive by beats while the build runs. A builder whose
-lease was lost, or cannot prove it right before publishing (`Lease.prove`), does not publish its record. A build is
+both are written under a lease on `<name>[-<tag>]` (`locks.lease`), renewed while the build runs. A builder whose
+lease cannot be proven right before publishing (`DirectoryLease.prove`) does not publish its record. A build is
 never moved or removed here, so a broken lease costs a duplicate build, never a mixed env, and a superseded build
 stays until an explicit clean-up. The worker runtime, and the worker modules a backend declares, are copied into
 every env as an overlay that leaves its wheel set unchanged.
@@ -39,10 +39,10 @@ from senselab_worker.digest import file_digest, identity_digest
 
 from senselab_core.kernel.declare import Env
 from senselab_core.kernel.formats import FormatTag, Formatted
+from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution_settings import JobLease
-from senselab_core.runtime.locks import Lease
 from senselab_core.runtime.network import Network, require_online
 from senselab_core.runtime.profiles import Envs
 from senselab_core.runtime.storage import write_atomically
@@ -290,8 +290,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         root: The directory the profile's `env_roots` gives for `env.kind`; unused for a host env.
         settings: The profile's `envs`: `torch_index` replaces the device's index when set.
         device: The device the env's workers run on (`cuda`, `mps`, `cpu`); it selects the torch build.
-        lease: The profile's `lease`: the build's lease beats under it, and a waiter waits `stale_after_s` plus
-            `lease.wait_s`.
+        lease: The profile's `lease`: the build's lease is taken under it at the delay measured on `root`.
         requirements: The backend's requirements; required for a host env, which is refused unless `lock` covers each.
         workers: The backend's worker modules, dotted name to source file; each is copied into the env's
             site-packages as that module, beside the worker runtime, when the env is built.
@@ -306,7 +305,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         EnvLockError: the lock's header lacks what a build needs, or a host env got no `requirements`.
         HostLockLacksBackend: a host env whose `lock` does not pin every one of `requirements`.
         RuntimeError: another `uv` step failed; the message carries uv's stderr.
-        LeaseTimeout, LeaseUnavailable: as `Lease`.
+        LeaseTimeout: as `locks.lease`.
         Offline: the env is not built and `network` is `offline`.
     """
     uv = uv or Uv.find()
@@ -333,13 +332,14 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     current = _read_record(root, stem)
     if current is not None and (current.lock_sha, current.torch_index) == wanted:
         return _handle(root, current, parsed.path)
-    held = Lease(root / stem, settings=lease, timeout=lease.stale_after_s + lease.wait_s, clock=clock)
-    with held, held.keep_alive(lease.renew_fraction) as state:
+    with locks.lease(
+        root / stem, settings=locks.settings(lease, locks.measured_delay(root)), mode=lease.mode, clock=clock
+    ) as held:
         current = _read_record(root, stem)
         if current is None or (current.lock_sha, current.torch_index) != wanted:
             require_online(network, f"building env {stem}")
             current = _build(root, stem, parsed, lock_sha, index, uv, device, workers or {})
-            if state.lost or not held.prove():
+            if not held.prove():
                 logger.warning("env %s: its build lease was lost; the build is used here and not published", stem)
             else:
                 write_atomically(root / f"{stem}.json", current.model_dump_json().encode())

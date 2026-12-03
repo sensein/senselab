@@ -24,6 +24,7 @@ from typing import Any
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
+from senselab_core.runtime import locks
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, as_wire, result_identities
@@ -38,7 +39,7 @@ from senselab_core.runtime.execution.providers import (
     model_of,
 )
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
-from senselab_core.runtime.execution_settings import LeaseBoundError, ResourceClass
+from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -265,55 +266,19 @@ def budgets(profile: ExecutionProfile) -> FaultBudgets:
     )
 
 
-def lease_settings(profile: ExecutionProfile, measured: float) -> LeaseSettings:
-    """Return the profile's `lease` section as pydra's lease settings, for the pool's leases and the store's.
-
-    The attribute delay is the larger of the profile's `lease.attribute_delay_s`, a floor, and `measured`, the delay
-    measured on the run's storage (`check_storage`).
-
-    Raises:
-        LeaseBoundError: pydra's lease bound refuses the section at that delay; the message is pydra's.
-    """
-    lease = profile.lease
-    delay = max(lease.attribute_delay_s, measured)
-    try:
-        return LeaseSettings(
-            stale_after=lease.stale_after_s,
-            renew_fraction=lease.renew_fraction,
-            attribute_delay=delay,
-            missed_beats=lease.missed_beats,
-            timeout=max(lease.wait_s, lease.stale_after_s + delay),
-        )
-    except ValueError as err:
-        raise LeaseBoundError(str(err)) from err
-
-
-_PROBED: dict[Path, pool_probe.ProbeResult] = {}
-_PROBE_LOCK = threading.Lock()
-"""Held while a root is probed, so threads probe a root once between them."""
-
-
 def check_storage(profile: ExecutionProfile, *roots: Path) -> float:
     """Return the attribute delay a run's leases take on `roots`, refusing a root pydra's pool could not hold.
 
-    Each root is made if missing and probed by pydra's `probe` once in this process, which waits at most the lease's
-    `stale_after_s` to see a change; the delay is `lease_settings`' at the greatest measured one. A refusal is cached
-    with the probe. This module needs pydra: the check is reached by a run and, where pydra is installed, by `plan`.
+    Each root is probed once in this process (`locks.probe`), waiting at most the lease's `stale_after_s` to see a
+    change; the delay is `locks.settings`' at the greatest measured one. The check is reached by a run and by `plan`.
 
     Raises:
         StorageUnsupported: pydra's `refusal` refuses a root; the message is pydra's.
-        LeaseBoundError: pydra's lease bound refuses the delay; the message is pydra's.
+        LeaseBoundError: as `locks.settings`.
     """
-    found: dict[Path, pool_probe.ProbeResult] = {}
-    for root in roots:
-        key = Path(root).absolute()
-        with _PROBE_LOCK:
-            if key not in _PROBED:
-                key.mkdir(parents=True, exist_ok=True)
-                _PROBED[key] = pool_probe.probe(key, limit=profile.lease.stale_after_s)
-        found[key] = _PROBED[key]
+    found = {Path(root).absolute(): locks.probe(root, limit=profile.lease.stale_after_s) for root in roots}
     measured = max((r.mtime_delay for r in found.values() if r.mtime_delay is not None), default=0.0)
-    delay = float(lease_settings(profile, measured).attribute_delay)
+    delay = float(locks.settings(profile.lease, measured).attribute_delay)
     for key, result in found.items():
         if why := pool_probe.refusal(result, delay):
             raise StorageUnsupported(errno.ENOTSUP, f"cannot hold a pool here: {why}", str(key))
@@ -361,7 +326,7 @@ def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
     `timeouts.request_s` is the pool's `call_timeout`, the one bound on a call: the worker client has none.
     """
     return PoolSettings(
-        lease=lease_settings(profile, measured),
+        lease=locks.settings(profile.lease, measured),
         poll_s=profile.pool.poll_s,
         idle_polls=profile.pool.idle_polls,
         call_timeout=profile.timeouts.request_s,
@@ -467,7 +432,7 @@ class PoolSession:
         (self.root / "private").chmod(0o700)
         open_store(Path(store), work)  # laid out before its root is probed
         delay = recorded_delay(self.root / "pool", check_storage(profile, self.root, Path(store)))
-        self.store = open_store(Path(store), work, lease_settings(profile, delay))
+        self.store = open_store(Path(store), work, locks.settings(profile.lease, delay))
         calibration = DirectoryCalibration(calibration_root(profile) or self.root / "pool" / "calibration")
         self.calibration = calibration
         self.providers = (SenselabWorker(), SenselabHost())

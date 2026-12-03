@@ -21,9 +21,9 @@ from typing import Optional
 from senselab_worker.canonical import jcs_dumps
 from senselab_worker.digest import COMMIT_HEX
 
+from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import JobLease
-from senselab_core.runtime.locks import LEASE_SUFFIX, Lease, LeaseUnavailable
 from senselab_core.runtime.network import Network, require_online
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.retry import RetryPolicy, retry_on_transient_error
@@ -248,20 +248,19 @@ def record_resolution(  # noqa: PLR0913 - the binding and its run, then keyword-
 ) -> str:
     """Record ``(repo_id, ref) -> sha`` for this run under `root` (`cache_root()` when None); return the binding SHA.
 
-    Append-if-absent under a `Lease` on the manifest: a concurrent writer's entries are kept, and an
+    Append-if-absent under a lease on the manifest (`locks.lease`): a concurrent writer's entries are kept, and an
     existing commit SHA for the key wins over ``sha``. ``2x/runs/<run>/`` is reached through `StorageDir`
     and made with the `StorePolicy`'s `shared_dir_mode`, as is the manifest's lease; the manifest gets the policy's
     file mode, whatever the umask. Under the lease, a dead writer's temporaries beside the manifest are removed,
-    as are objects moved aside under ``2x/runs/`` past the quarantine age on `clock`'s storage time. The lease
-    beats under `lease` (the packaged `laptop` profile's when None) and waits on `clock`; a holder whose lease was
-    lost does not write.
+    as are objects moved aside under ``2x/runs/`` past the quarantine age on `clock`'s storage time. The lease is
+    taken under `lease` (the packaged `laptop` profile's when None) and waits on `clock`; a holder whose lease was
+    taken over does not write.
 
     Raises:
         RevisionResolutionError: ``sha`` is not a 40-hex commit SHA.
         ValueError: ``run`` (or this run's id) is refused by `run_component`.
-        LeaseTimeout: the manifest's lease could not be taken within its timeout.
-        LeaseUnavailable: the manifest's lease cannot be taken in the run's directory, what is at its name
-            cannot be moved aside, or it was displaced on each of `settings.record_attempts` takes.
+        LeaseTimeout: the manifest's lease could not be taken (`LeaseUnavailable`: a stale one could not be removed).
+        LeaseLost: the manifest's lease was taken over on each of `settings.record_attempts` takes.
         WrongKindError: an object of the wrong kind at ``2x/``, ``2x/runs/`` or the run's directory cannot be
             moved aside.
     """
@@ -285,22 +284,24 @@ def _record_in(  # noqa: PLR0913 - the two directories, the entry, then the stor
 ) -> str:
     """Append-if-absent `key -> sha` to the manifest in `run_dir`, under the manifest's lease.
 
-    The commit is one atomic replace of the merged manifest, made only after `Lease.prove` shows the lease is
+    The commit is one atomic replace of the merged manifest, made only after `DirectoryLease.prove` shows the lease is
     still held. A holder whose lease was displaced before its write (or whose temporary the new holder removed)
     takes the lease again and re-reads and merges the manifest, so its entry is kept beside the entries of the
     holder that displaced it, up to `settings.record_attempts` takes.
 
     Raises:
-        LeaseUnavailable: the lease was displaced on every one of `settings.record_attempts` takes.
+        LeaseLost: the lease was displaced on every one of `settings.record_attempts` takes.
     """
     path = run_dir.path / MANIFEST_NAME
     for _ in range(settings.record_attempts):
-        lease = Lease(path, settings=settings, mode=shared_dir_mode(policy), directory=run_dir, clock=clock)
-        with lease, lease.keep_alive(settings.renew_fraction) as state:
-
-            def owns() -> bool:
-                return not state.lost and lease.prove()
-
+        with locks.lease(
+            path,
+            settings=locks.settings(settings, locks.measured_delay(path)),
+            directory=run_dir,
+            mode=shared_dir_mode(policy),
+            clock=clock,
+        ) as lease:
+            owns = lease.prove
             _remove_leftovers(runs, run_dir, policy, clock)
             current = _read_in(run_dir)
             winner = current.get(key)
@@ -321,11 +322,10 @@ def _record_in(  # noqa: PLR0913 - the two directories, the entry, then the stor
                 else:
                     return sha
         logger.warning("run manifest %s: lease displaced; re-reading and merging", path)
-    raise LeaseUnavailable(
-        path.with_name(MANIFEST_NAME + LEASE_SUFFIX),
+    raise locks.LeaseLost(
         f"the lease on {path} was displaced on each of {settings.record_attempts} takes; its stale_after is shorter "
-        "than a "
-        "manifest write, or another process keeps breaking it",
+        "than a manifest write, or another process keeps taking it over",
+        locks.lockfile(path),
     )
 
 

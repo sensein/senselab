@@ -16,31 +16,6 @@ pytestmark = pytest.mark.logic
 
 RUNTIME = Path(__file__).resolve().parents[2] / "src" / "senselab_core" / "runtime"
 BASELINE: dict[str, dict[str, str]] = {
-    "locks.py": {
-        "senselab_core.runtime.clock.Clock": (
-            "time seam; pydra takes a clock through its settings (route-b.md Summary)"
-        ),
-        "senselab_core.runtime.clock.SystemClock": ("default of the Clock seam (route-b.md Summary)"),
-        "senselab_core.runtime.execution_settings.JobLease": (
-            "lease timing; becomes pydra LeaseSettings (route-b.md Summary)"
-        ),
-        "senselab_core.runtime.profiles.ExecutionProfile": (
-            "policy carrier; passed as hooks when the module moves (route-b.md Summary)"
-        ),
-        "senselab_core.runtime.storage.StorageDir": (
-            "same move group: storage.py moves with this module (route-b.md section 4)"
-        ),
-        "senselab_core.runtime.storage.WrongKindError": (
-            "same move group: storage.py moves with this module (route-b.md section 4)"
-        ),
-        "senselab_core.runtime.storage.owner_remedy": (
-            "same move group: storage.py moves with this module (route-b.md section 4)"
-        ),
-        "senselab_core.runtime.storage.path_component": (
-            "same move group: storage.py moves with this module (route-b.md section 4)"
-        ),
-        "senselab_worker.ownership.UUID_HEX": ("stays in senselab-worker (route-b.md Summary)"),
-    },
     "storage.py": {
         "senselab_core.kernel._base.Frozen": ("pydantic base of the module's value types"),
         "senselab_core.runtime.config.load_yaml": ("the one YAML loader"),
@@ -147,7 +122,7 @@ def test_planted_import_in_real_source_is_new(module: str) -> None:
 @pytest.mark.parametrize(
     ("planted", "module", "expected"),
     [
-        ("from . import x\n", "locks.py", {"senselab_core.runtime.x"}),
+        ("from . import x\n", "storage.py", {"senselab_core.runtime.x"}),
         ("from ..store import X\n", "execution/supervisor.py", {"senselab_core.runtime.store.X"}),
         ("from .sub import Y\n", "execution/supervisor.py", {"senselab_core.runtime.execution.sub.Y"}),
         ("from ..store import X\n", "storage.py", {"senselab_core.store.X"}),

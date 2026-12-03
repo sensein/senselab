@@ -145,7 +145,6 @@ lease:
   missed_beats: 1
   wait_s: 600
   poll_s: 0.05
-  remove_attempts: 3
   record_attempts: 3
   dir_mode: '2770'
 # Retries per fault class before an item fails or its env is reported broken.

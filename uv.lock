@@ -4103,7 +4103,7 @@ wheels = [
 name = "senselab"
 source = { editable = "." }
 dependencies = [
-    { name = "senselab-core", extra = ["pydra"] },
+    { name = "senselab-core" },
     { name = "senselab-worker" },
 ]
 
@@ -4164,7 +4164,6 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "senselab-core", editable = "packages/senselab-core" },
-    { name = "senselab-core", extras = ["pydra"], editable = "packages/senselab-core" },
     { name = "senselab-worker", editable = "packages/senselab-worker" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.4" },
     { name = "transformers", marker = "extra == 'torch'", specifier = ">=5.8" },
@@ -4218,10 +4217,16 @@ test = [
 name = "senselab-core"
 source = { editable = "packages/senselab-core" }
 dependencies = [
+    { name = "attrs" },
+    { name = "click" },
+    { name = "cloudpickle" },
+    { name = "etelemetry" },
+    { name = "fileformats" },
     { name = "huggingface-hub" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "packaging" },
+    { name = "platformdirs" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "senselab-worker" },
@@ -4231,15 +4236,6 @@ dependencies = [
 [package.optional-dependencies]
 pandas = [
     { name = "pandas" },
-]
-pydra = [
-    { name = "attrs" },
-    { name = "click" },
-    { name = "cloudpickle" },
-    { name = "etelemetry" },
-    { name = "fileformats" },
-    { name = "packaging" },
-    { name = "platformdirs" },
 ]
 
 [package.dev-dependencies]
@@ -4259,23 +4255,23 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "attrs", marker = "extra == 'pydra'", specifier = ">=24.2.0" },
-    { name = "click", marker = "extra == 'pydra'", specifier = ">=8.2.0" },
-    { name = "cloudpickle", marker = "extra == 'pydra'", specifier = ">=3.0.0" },
-    { name = "etelemetry", marker = "extra == 'pydra'", specifier = ">=0.3.1" },
-    { name = "fileformats", marker = "extra == 'pydra'", specifier = ">=0.22.2" },
+    { name = "attrs", specifier = ">=24.2.0" },
+    { name = "click", specifier = ">=8.2.0" },
+    { name = "cloudpickle", specifier = ">=3.0.0" },
+    { name = "etelemetry", specifier = ">=0.3.1" },
+    { name = "fileformats", specifier = ">=0.22.2" },
     { name = "huggingface-hub", specifier = ">=1.3,<3" },
     { name = "numpy", specifier = ">=1.23" },
     { name = "packaging" },
-    { name = "packaging", marker = "extra == 'pydra'", specifier = ">=22" },
+    { name = "packaging", specifier = ">=22" },
     { name = "pandas", marker = "extra == 'pandas'" },
-    { name = "platformdirs", marker = "extra == 'pydra'", specifier = ">=2" },
+    { name = "platformdirs", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "pyyaml" },
     { name = "senselab-worker", editable = "packages/senselab-worker" },
     { name = "soundfile", specifier = ">=0.12" },
 ]
-provides-extras = ["pandas", "pydra"]
+provides-extras = ["pandas"]
 
 [package.metadata.requires-dev]
 test = [
