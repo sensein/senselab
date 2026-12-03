@@ -220,7 +220,7 @@ def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path)
         for ref in outcome.results["cut"]:
             fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", upstream={"cut": [ref]})
             for job in fragment_jobs(fragment, placed, values)[0]:
-                read, failure = resolved(job, lambda r: read_outputs(session.store, r.key_digest, r.outputs), policy)
+                read, failure = resolved(job, lambda r: read_outputs(session.store, r.entry, r.outputs), policy)
                 assert failure is None
                 item = read.values["audio"]
                 assert isinstance(item, Audio)

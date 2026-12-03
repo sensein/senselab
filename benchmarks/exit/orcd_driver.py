@@ -171,7 +171,7 @@ def _array_differences(
     stores, under the key this run's events give it, and compared array by array.
     """
     from senselab_core.runtime.compare import RunConfigFile, compare  # noqa: PLC0415
-    from senselab_core.runtime.execution.portable import open_store, read_outputs  # noqa: PLC0415
+    from senselab_core.runtime.execution.portable import open_store, read_recorded  # noqa: PLC0415
     from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415
 
     lines = [f"step: {laptop['step']} != {run['step']}"] if laptop["step"] != run["step"] else []
@@ -190,13 +190,13 @@ def _array_differences(
     agreed = 0
     for record in differing:
         key = keys[record][0]
-        ours, theirs = read_outputs(stores[0], key, left[record]), read_outputs(stores[1], key, right[record])
+        ours, theirs = (read_recorded(s, key, i) for s, i in ((stores[0], left[record]), (stores[1], right[record])))
         if ours is None or theirs is None:
             lines.append(
                 f"{record}: outputs not in {'the laptop' if ours is None else 'this run'}'s store under key {key}"
             )
             continue
-        found = compare(ours, theirs, thresholds)
+        found = compare(ours[0], theirs[0], thresholds)
         if found.agree:
             agreed += 1
         else:

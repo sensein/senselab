@@ -705,9 +705,9 @@ class Run:
 
     def entry(self, key: str, identity: str) -> "tuple[dict[str, object], ExecutionContext] | None":
         """Return the stored outputs and context of output identity `identity` under key digest `key`, or None."""
-        from senselab_core.runtime.execution.portable import read_entry  # noqa: PLC0415 - needs pydra
+        from senselab_core.runtime.execution.portable import read_recorded  # noqa: PLC0415 - needs pydra
 
-        return read_entry(self.store(), key, identity)
+        return read_recorded(self.store(), key, identity)
 
     def reused(self, key: str) -> ReusePolicy | None:
         """Return the policy a stored result of key digest `key` was served under, None when it was computed."""

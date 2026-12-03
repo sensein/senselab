@@ -21,7 +21,7 @@ from senselab_core.runtime import audio_io
 from senselab_core.runtime.call import RunConfig, env_license, host_hardware
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import one_node
-from senselab_core.runtime.execution.executor import ElementRef, FaultRecord, JobRef, UpstreamRef
+from senselab_core.runtime.execution.executor import ElementRef, EntryAddress, FaultRecord, JobRef, UpstreamRef
 from senselab_core.runtime.execution.outputs import (
     AmbiguousClock,
     Anchors,
@@ -39,8 +39,8 @@ from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
 
-EntryReader = Callable[[str, str], Mapping[str, object] | None]
-"""Reads the stored outputs of an upstream entry by its key digest and output identity; None when absent."""
+EntryReader = Callable[[EntryAddress, str], Mapping[str, object] | None]
+"""Reads the stored outputs of an upstream entry by its address and output identity; None when absent."""
 Reader = Callable[[UpstreamRef], Mapping[str, object] | None]
 """Reads the stored outputs of the entry an upstream ref names; None when absent."""
 
@@ -55,16 +55,15 @@ class EntryReads:
     def __init__(self, read: EntryReader) -> None:
         """Read entries through `read`."""
         self._read = read
-        self._held: dict[tuple[str, str], Mapping[str, object] | None] = {}
+        self._held: dict[EntryAddress, Mapping[str, object] | None] = {}
 
     def __call__(self, ref: UpstreamRef) -> Mapping[str, object] | None:
         """Return the stored outputs `ref` reads (a `Reader`)."""
-        address = (ref.key_digest, ref.outputs)
         if ref.item is None:
-            return self._read(*address)
-        if address not in self._held:
-            self._held[address] = self._read(*address)
-        return self._held[address]
+            return self._read(ref.entry, ref.outputs)
+        if ref.entry not in self._held:
+            self._held[ref.entry] = self._read(ref.entry, ref.outputs)
+        return self._held[ref.entry]
 
 
 @dataclass(frozen=True)
@@ -211,7 +210,7 @@ def elements_read(job: Job) -> tuple[tuple[str, ElementRef], ...]:
         (
             port,
             ElementRef(
-                key_digest=r.key_digest,
+                key_digest=r.entry.checksum,
                 port=r.port,
                 index=r.item,
                 element_identity=r.port_identity,

@@ -46,7 +46,7 @@ from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import fragments, runner
 from senselab_core.runtime.execution.events import run_dir_of
-from senselab_core.runtime.execution.executor import Admission, JobRef, ResultRef
+from senselab_core.runtime.execution.executor import Admission, EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.nodes import plan_keys, plan_nodes
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire, decoded, port_identities
@@ -74,7 +74,7 @@ def test_every_result_records_port_identities(tmp_path: Path) -> None:
     assert status.done
     for node, spec in (("a", STEM), ("b", READ), ("e", EMBED), ("u", USE)):
         for ref in status.results[node]:
-            outputs = read_outputs(store, ref.key_digest, ref.output_identity)
+            outputs = read_outputs(store, ref.entry, ref.output_identity)
             assert outputs is not None
             expected = {p: content_identity(v, policy).identity for p, v in decoded(spec, outputs).items()}
             assert dict(ref.port_identities) == expected and set(expected) == set(spec.outputs)
@@ -219,7 +219,7 @@ def test_two_ports_of_one_job_with_equal_values_each_read_their_own_port(tmp_pat
     assert status.done
     [t], [p] = status.results["t"], status.results["p"]
     assert t.port_identities["x"] == t.port_identities["y"]
-    assert read_outputs(store, p.key_digest, p.output_identity) == {"value": "v|v"}
+    assert read_outputs(store, p.entry, p.output_identity) == {"value": "v|v"}
     assert _used(placed, p) == {t.output_identity}
 
 
@@ -234,7 +234,7 @@ def test_two_elements_with_equal_output_identity_each_read_their_own_entry(tmp_p
     e, g = status.results["e"], status.results["g"]
     assert status.done and e[0].port_identities == e[1].port_identities
     assert e[0].output_identity != e[1].output_identity
-    assert [read_outputs(store, r.key_digest, r.output_identity) for r in g] == [
+    assert [read_outputs(store, r.entry, r.output_identity) for r in g] == [
         {"value": "0.25:a"},
         {"value": "0.5:b"},
     ]
@@ -315,6 +315,7 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
         ResultRef(
             job=JobRef(plan_hash=placed.hash, node="e", element=(i,)),
             key_digest=f"python-{str(i) * 64}",
+            entry=EntryAddress(checksum=f"python-{str(i) * 64}", fingerprint=str(i) * 64),
             output_identity="output:" + str(i) * 64,
             port_identities={"vector": same.identity},
             port_hashers={"vector": same.hasher},
@@ -323,7 +324,7 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
     ]
     fragment = node_fragment(placed, Admission(id="x", plan_hash=placed.hash), "g", upstream={"e": refs})
     jobs, _ = fragment_jobs(fragment, placed, values)
-    assert [[r.key_digest for r in j.upstream["vector"].refs] for j in jobs] == [[r.key_digest] for r in refs]
+    assert [[r.entry.checksum for r in j.upstream["vector"].refs] for j in jobs] == [[r.key_digest] for r in refs]
 
 
 class _Counted(IdentityPolicy):

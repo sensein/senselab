@@ -3,6 +3,7 @@
 import dataclasses
 import hashlib
 import json
+import types
 import typing
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -15,8 +16,10 @@ from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import EventLog, read_events, run_dir_of
-from senselab_core.runtime.execution.portable import open_store
+from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
+from senselab_core.runtime.execution.portable import open_store, read_outputs
 from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.warm import ItemFailed
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served
@@ -26,6 +29,7 @@ pytestmark = pytest.mark.contract
 WarmPool = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool").WarmPool
 PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
 Root = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.trust").Root
+Result = pytest.importorskip("senselab_core.vendor.pydra.engine.result").Result
 
 TASK = scoring("driver_serve_test.score")
 TOLERANT = RunConfig(ReusePolicy.TOLERANT, 0.0)
@@ -102,7 +106,6 @@ def _with(document: dict[str, Any], **fields: object) -> dict[str, Any]:
     return {**document, "context": {**document["context"], **fields}}
 
 
-@pytest.mark.xfail(strict=True, reason="the driver considers only the first candidate")
 def test_driver_takes_next_candidate_after_a_skip(tmp_path: Path, submitted: list[Submitted]) -> None:
     """The entry of this context is corrupt; the driver takes the next candidate, which the run's policy admits."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"], TOLERANT)
@@ -134,7 +137,6 @@ def _reuses(placed: Plan) -> list[dict[str, Any]]:
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="the entry is read unbound to the context that was ranked")
 def test_reuse_record_names_the_context_whose_bytes_were_served(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -168,7 +170,6 @@ def test_reuse_record_names_the_context_whose_bytes_were_served(
     assert replaced and [c["host"] for c in _reuses(placed)] == [other_host]
 
 
-@pytest.mark.xfail(strict=True, reason="the driver reads only its store's own root")
 def test_hit_in_read_only_root_is_served_without_a_worker(tmp_path: Path, submitted: list[Submitted]) -> None:
     """The job's entry is in a read-only root of the session's store: the driver serves it and submits nothing."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"])
@@ -184,7 +185,6 @@ def test_hit_in_read_only_root_is_served_without_a_worker(tmp_path: Path, submit
     assert result.served == ReusePolicy.EXACT.value and submitted == []
 
 
-@pytest.mark.xfail(strict=True, reason="a refused candidate is not marked replace")
 def test_refused_candidate_marks_the_job_replace(tmp_path: Path, submitted: list[Submitted]) -> None:
     """The entry at the job's address holds an environment absence: the job is submitted marked to replace it."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"])
@@ -197,3 +197,89 @@ def test_refused_candidate_marks_the_job_replace(tmp_path: Path, submitted: list
     submitted.clear()
     outcome, _ = _run(placed, values, tmp_path / "again", store)
     assert outcome.done and [s.replace for s in submitted] == [True]
+
+
+def _elsewhere(store: Path, work: Path) -> tuple[Any, str]:
+    """Publish the one entry of `store` again in another context; return the store and the new entry's fingerprint."""
+    record, document = _stored(_entry(store))
+    opened = open_store(store, work)
+    committed = opened.publish(
+        record["checksum"], record["key"], _with(document, wheel_set="5" * 64)["context"], record["outputs"], None, None
+    )
+    return opened, committed.entry.fingerprint
+
+
+def test_upstream_read_is_one_store_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A result's entry is read by its address: one `store.read` of that entry, its checksum's entries never listed."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    store = tmp_path / "store"
+    outcome, _ = _run(placed, values, tmp_path / "first", store)
+    [ref] = outcome.results["a"]
+    own = _entry(store).name
+    opened, _ = _elsewhere(store, tmp_path / "work")
+    reads: list[tuple[str, str]] = []
+    listed: list[str] = []
+    read, stored = PortableStore.read, PortableStore.stored
+
+    def reading(held: Any, entry: Any, task: object) -> object:  # noqa: ANN401 - a pydra store and EntryRef
+        reads.append((entry.cdir, entry.fingerprint))
+        return read(held, entry, task)
+
+    def listing(held: Any, checksum: str) -> object:  # noqa: ANN401 - a pydra store
+        listed.append(checksum)
+        return stored(held, checksum)
+
+    monkeypatch.setattr(PortableStore, "read", reading)
+    monkeypatch.setattr(PortableStore, "stored", listing)
+    assert ref.entry == EntryAddress(checksum=ref.key_digest, fingerprint=own)
+    assert ref.output_identity is not None and read_outputs(opened, ref.entry, ref.output_identity) is not None
+    assert reads == [(ref.key_digest, own)] and listed == []
+
+
+def test_output_identity_is_not_rehashed_in_the_coordinator(tmp_path: Path) -> None:
+    """A served result's output identity is the one its entry records, not a digest the coordinator takes again."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    entry = _entry(store)
+    _, document = _stored(entry)
+    planted = "output:" + "9" * 64
+    _rewrite(entry, context=_with(document, senselab={**document["context"]["senselab"], "output": planted}))
+    outcome, events = _run(placed, values, tmp_path / "again", store)
+    [result] = outcome.results["a"]
+    assert result.served == ReusePolicy.EXACT.value and result.output_identity == planted
+    assert [e.output for e in events if e.kind == "cache_hit"] == [planted]
+
+
+def test_served_ref_reads_the_entry_the_hit_names(tmp_path: Path, submitted: list[Submitted]) -> None:
+    """The entry of this context is corrupt and another context's is served: the result names that entry."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"], TOLERANT)
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    entry = _entry(store)
+    record, _ = _stored(entry)
+    _, fingerprint = _elsewhere(store, tmp_path / "work")
+    _rewrite(entry, outputs={**record["outputs"], "outputs": {"value": "not what was committed"}})
+    submitted.clear()
+    outcome, _ = _run(placed, values, tmp_path / "again", store)
+    [result] = outcome.results["a"]
+    assert submitted == [] and result.entry == EntryAddress(checksum=result.key_digest, fingerprint=fingerprint)
+
+
+FAILURE = FaultRecord.of({"type": "DeviceOutOfMemory", "message": "the item did not fit", "fault": "resource"})
+"""A failure whose class is not the content class an unrecognised error record gets."""
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        f"Traceback (most recent call last):\nItemFailed: {ItemFailed(FAILURE)}\n",
+        [f"ItemFailed: {ItemFailed(FAILURE)}"],
+    ],
+    ids=["string", "list"],
+)
+def test_string_error_record_keeps_its_fault_class(tmp_path: Path, recorded: object) -> None:
+    """An errored result's record, a string or a list of lines, gives the item's own failure with its fault class."""
+    (tmp_path / "_error.json").write_text(json.dumps({"error message": recorded}), encoding="utf-8")
+    job = types.SimpleNamespace(name="a", cache_dir=tmp_path)
+    assert runner.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True)) == FAILURE
