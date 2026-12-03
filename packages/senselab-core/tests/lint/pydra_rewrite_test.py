@@ -114,6 +114,26 @@ def test_fstring_fields_are_code() -> None:
         _one("a.py", 'x = f"{pydra.engine}"\n')
 
 
+@pytest.mark.parametrize(
+    ("source", "cls", "vendored"),
+    [
+        ("x = f\"{'pydra.compose'}\"\n", "P1", "x = f\"{'senselab_core.vendor.pydra.compose'}\"\n"),
+        ("x = f\"{__import__('pydra')}\"\n", "P3", "x = f\"{__import__('senselab_core.vendor.pydra')}\"\n"),
+    ],
+)
+def test_a_string_in_an_fstring_field_is_classified(source: str, cls: str, vendored: str) -> None:
+    """A string literal inside an f-string's field is classified and rewritten like any other."""
+    assert [s.cls for s in pr.rewrite_file("a.py", source, _tree({}))[1]] == [cls]
+    assert _one("a.py", source) == vendored
+
+
+@pytest.mark.parametrize("source", ["x = f\"{'pydra'}\"\n", 'x = f"{v:pydra}"\n', 'x = f"{v:pydra.compose}"\n'])
+def test_an_unclassified_name_in_a_field_or_format_spec_stops_the_rewrite(source: str) -> None:
+    """The word in a string inside a field, or in a format spec, falls in a class or stops the rewrite."""
+    with pytest.raises(pr.UnclassifiedSelfName):
+        _one("a.py", source)
+
+
 def test_fstring_tokens_are_the_same_on_every_python() -> None:
     """An f-string is its literal parts, fields and format specs, alike on every supported Python."""
     kinds = [(t.type, t.string) for t in pr.tokens('f"a{{b}}{c!r:>{w}}d"\n')]

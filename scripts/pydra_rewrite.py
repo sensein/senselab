@@ -471,10 +471,18 @@ def _import(f: _File, node: ast.Import) -> set[int]:
 
 
 def _string_units(f: _File) -> Iterator[tuple[int, int, str, bool]]:
-    """Yield ``(start, end, masked body, is_fstring)`` per string literal; f-string fields are masked by NUL."""
+    """Yield ``(start, end, masked body, is_fstring)`` per string literal and per f-string format spec; f-string fields
+    are masked by NUL."""
     tokens = f.tokens
+    braces: list[int] = []
     for i, t in enumerate(tokens):
-        if t.type == "STRING":
+        if t.type == "FSTRING_MIDDLE" and braces and braces[-1]:
+            yield f.offset(*t.start), f.offset(*t.end), t.string, True
+        elif t.type == "OP" and braces and t.string in ("{", "}"):
+            braces[-1] += 1 if t.string == "{" else -1
+        elif t.type == "FSTRING_END":
+            braces.pop()
+        elif t.type == "STRING":
             start, end = f.offset(*t.start), f.offset(*t.end)
             quote = QUOTE.match(t.string)
             assert quote is not None
@@ -489,6 +497,7 @@ def _string_units(f: _File) -> Iterator[tuple[int, int, str, bool]]:
             while depth:
                 depth += {"FSTRING_START": 1, "FSTRING_END": -1}.get(tokens[j].type, 0)
                 j += 1
+            braces.append(0)
             yield _fstring_unit(f, tokens[i:j])
 
 
