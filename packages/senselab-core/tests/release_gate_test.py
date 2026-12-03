@@ -452,7 +452,8 @@ def test_versions_are_pinned_equal(
     hook = _load_hook(path, monkeypatch).PinHook(str(REPO), config)
     out: dict[str, Any] = {"version": version}
     hook.update(out)
-    assert out["dependencies"] == [*config["dependencies"], *(f"{pin}=={version}" for pin in pins)]
+    pinned = (f"{pin}=={version}" for pin in pins)
+    assert out["dependencies"] == [*config["dependencies"], *config.get("vendored", []), *pinned]
 
 
 @pytest.mark.env

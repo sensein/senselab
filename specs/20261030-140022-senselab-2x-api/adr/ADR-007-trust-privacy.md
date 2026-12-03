@@ -133,3 +133,9 @@ senselab runs one pydra: the copy under `senselab_core/vendor/pydra/`. It comes 
 upstream and vendored tree ids and the rewrite's digest. CI's `--upstream` check refetches the commit, confirms it is on
 the recorded branch and rebuilds the copy; a hand edit or a forged record fails it. No install, CI job or ORCD run
 fetches pydra from git.
+
+## Amendment 2026-12-03: lease directories (Phase 4 Task 4d-11)
+
+- Lease and token directories are made with pydra's `mode`, the caller's `lease.dir_mode` (or its store's mode).
+- Every senselab lease is `holder: anonymous`: its record holds a token, a start time and `stale_after`, and messages say
+  "another process", so no lease file or message names an account, a host or a pid.

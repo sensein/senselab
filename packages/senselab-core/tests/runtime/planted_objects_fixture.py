@@ -16,7 +16,10 @@ import stat
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from senselab_core.runtime.execution_settings import JobLease
 
 HERE = Path(__file__).resolve().parent
 PAYLOAD = b"hello senselab data" * 1000
@@ -243,8 +246,15 @@ def _run(op: str, root: Path) -> bool:
         paths = fetch(_manifest(["a/voice.wav"]), cache_root=root, opener=_opener)
         return paths["a/voice.wav"].read_bytes() == PAYLOAD
     os.environ["SENSELAB_CACHE"] = str(root)
-    revision.record_resolution("org/m", "main", "a" * 40, run="r1")
+    revision.record_resolution("org/m", "main", "a" * 40, run="r1", lease=_short_lease())
     return revision.read_manifest("r1") == {revision.manifest_key("org/m", "main"): "a" * 40}
+
+
+def _short_lease() -> "JobLease":
+    """A lease section stale after `LEASE_STALE_S`, so an object planted at a lease name is taken over in the bound."""
+    from senselab_core.testing.leases import packaged_lease
+
+    return packaged_lease(LEASE_STALE_S, LEASE_RENEW_FRACTION)
 
 
 def _directories(op: str, scratch: Path) -> list[str]:
@@ -396,17 +406,23 @@ PLANTS = ("symlink", "hardlink", "directory", "corrupt")
 NAME_TYPED = {"", "WrongKindError", "ManifestConflictError", "LeaseTimeout", "LeaseUnavailable"}
 OLD = 10**9
 NAME_BOUND_S = 30.0
+LEASE_STALE_S = 0.5
+"""The stale bound of every lease a planted-name run takes: a planted object at a lease name looks like a live holder
+until it passes, so it is far inside `NAME_BOUND_S`."""
+LEASE_RENEW_FRACTION = 0.2
+"""The share of `LEASE_STALE_S` between beats; pydra's bound needs `(1 + missed_beats) x` it below 1."""
 
 
 def _run_named(op: str, root: Path) -> bool:
     """Run `op` (the directory contract's operations, plus taking and releasing a lease) against `root`."""
     if op != "lease":
         return _run(op, root)
-    from senselab_core.runtime.locks import Lease
+    from senselab_core.runtime import locks
 
     root.mkdir(parents=True, exist_ok=True)
-    with Lease(root / "thing", timeout=5, stale_after=0.5) as lease:
-        return lease.owns()
+    settings = locks.settings(_short_lease())
+    with locks.lease(root / "thing", settings=settings, max_wait=NAME_BOUND_S) as lease:
+        return bool(lease.held)
 
 
 def _fd_path(fd: int) -> Path:
@@ -475,13 +491,12 @@ def _ephemeral(rel: Path) -> bool:
     live lease; planting at the lease's own name is what tests the lease.
     """
     from senselab_core.runtime.fetch import LINK_STAGING_NAME
-    from senselab_core.runtime.locks import LEASE_NAME
     from senselab_core.runtime.storage import TEMPORARY_NAME
     from senselab_worker.ownership import UUID_HEX
 
     return (
         any(UUID_HEX.fullmatch(p) for p in rel.parts)
-        or any(LEASE_NAME.fullmatch(p) for p in rel.parts[:-1])
+        or any(p.endswith(".lease") for p in rel.parts[:-1])
         or bool(TEMPORARY_NAME.fullmatch(rel.name) or LINK_STAGING_NAME.fullmatch(rel.name))
     )
 

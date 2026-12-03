@@ -1,9 +1,11 @@
 """Tests for `senselab_core.runtime.envs`, with `uv` faked by `fake_uv_fixture.py` at its command line."""
 
+import itertools
 import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from lease_clock_fixture import ManualClock
 from lease_time_fixture import install, on_create
 from senselab_core.kernel.declare import Env
 from senselab_core.kernel.identity import ExecutionContext
+from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.envs import (
     CPU_INDEX,
@@ -35,7 +38,7 @@ from senselab_core.runtime.envs import (
     read_lock_inputs,
 )
 from senselab_core.runtime.execution_settings import JobLease
-from senselab_core.runtime.profiles import Envs, ExecutionProfile
+from senselab_core.runtime.profiles import Envs
 from senselab_core.testing.leases import packaged_lease
 from senselab_worker.digest import identity_digest
 from syscall_faults_fixture import displace_before_proof
@@ -46,7 +49,6 @@ FAKE_UV = Uv((sys.executable, str(Path(__file__).with_name("fake_uv_fixture.py")
 PROFILE_INDEX = "https://mirror.example/whl/cu126"
 MIRROR = "https://user:secret@mirror.internal/whl/cu128"
 SETTINGS = Envs(server_start_margin_s=1.0)
-POLL_S = ExecutionProfile.packaged().lease.poll_s
 LEASE = packaged_lease(30.0, 0.01, 0)
 
 
@@ -359,7 +361,7 @@ def test_profile_lease_bound_breaks_an_expired_build_lease(
     lease = _plant_lease(tmp_path, clock, age_s=0.0)
     young = packaged_lease(1.0, 0.33, 0)
     _ensure(tmp_path, _lock(tmp_path, body="scipy==1.14.0\n"), lease=young, clock=clock)
-    assert young.stale_after_s <= clock.now() < young.stale_after_s + 2 * POLL_S, "held until it aged past its bound"
+    assert young.stale_after_s <= clock.now() < young.stale_after_s + locks.settings(young).poll_max, "held until stale"
     assert not lease.exists()
 
 
@@ -368,10 +370,34 @@ def test_the_build_lease_outlasts_its_stale_bound_while_it_beats(
 ) -> None:
     """Before the build's record is written the storage clock passes the lease's stale bound; it is never broken."""
     clock = install(monkeypatch)
-    on_create(monkeypatch, ".demo-", lambda: clock.outlast(tmp_path / "envs", LEASE.stale_after_s))
+    on_create(monkeypatch, ".demo-", lambda: clock.outlast(tmp_path / "envs", LEASE))
     handle = _ensure(tmp_path, _lock(tmp_path))
     assert clock.attempts == 4 and clock.breaks == 0
     assert handle.python and list((tmp_path / "envs").glob("demo-*.json"))
+
+
+def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_gives_up_after_stale_after_plus_wait(
+    tmp_path: Path, uv_log: Path, lease_clock: Callable[..., ManualClock]
+) -> None:
+    """A builder that renews but never finishes holds the waiter `stale_after_s + wait_s`, then `LeaseTimeout`.
+
+    The holder's mark is stamped afresh at each of the waiter's polls, as its heartbeat would be across that time.
+    """
+    lock = _lock(tmp_path)
+    overlay = identity_digest(OVERLAY_DIGEST_TAG, [senselab_worker.runtime_identity(), []])
+    resource = tmp_path / "envs" / f"demo-cu128-{overlay[:16]}"
+    resource.parent.mkdir(parents=True)
+    renewals = itertools.count(1)
+
+    def renew(_: float) -> None:
+        stamp = time.time() + next(renewals)
+        os.utime(locks.lockfile(resource), (stamp, stamp))
+
+    clock = lease_clock(on_sleep=renew)
+    with locks.lease(resource, settings=locks.settings(LEASE)):
+        with pytest.raises(locks.LeaseTimeout, match="another process"):
+            _ensure(tmp_path, lock, clock=clock)
+    assert clock.now() == pytest.approx(LEASE.stale_after_s + LEASE.wait_s)
 
 
 def test_a_builder_displaced_just_before_publishing_does_not_publish(

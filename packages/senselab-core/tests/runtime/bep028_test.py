@@ -412,7 +412,7 @@ def test_the_label_map_lease_outlasts_its_stale_bound_while_it_beats(
     """Before the map is written the storage clock passes the stale bound; the lease beats, is never broken, writes."""
     lease = packaged_lease(30, 0.01, 0)
     clock = install(monkeypatch)
-    on_create(monkeypatch, f".{LABELS_NAME}.", lambda: clock.outlast(tmp_path / "private", lease.stale_after_s))
+    on_create(monkeypatch, f".{LABELS_NAME}.", lambda: clock.outlast(tmp_path / "private", lease))
     assert LabelMap(tmp_path, lease=lease).assign([("content:" + "1" * 64, "a.wav")]) == ["file-1"]
     assert clock.attempts == 4 and clock.breaks == 0
     assert LabelMap(tmp_path).paths() == {"file-1": ["a.wav"]}

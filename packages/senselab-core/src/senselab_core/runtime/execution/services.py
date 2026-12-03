@@ -4,8 +4,8 @@ A `ServiceRegistry` is a directory, one per host and set of visible devices (`se
 identity is an `Attestation` is named `svc-<identity digest>`:
 
 - `<name>.json` is its `service-entry@1.0` entry, `{identity, endpoint}`;
-- `<name>.lease` is the `Lease` its server's process holds and renews (`Lease.keep_alive`); the entry is live while
-  that lease is, so the entry carries no heartbeat;
+- `<name>.lease` is the lease its server's process holds (`locks.lease`), renewed by pydra's heartbeat; the entry is
+  live while that lease is, so the entry carries no heartbeat;
 - `<name>.consumers/<uuid>.lease` is one consumer's lease, renewed the same way.
 
 A `svc:<id>` resource class is served by a pool worker that starts each server it needs, registers it
@@ -16,30 +16,27 @@ A consumer (`ConsumerLease`) sends each request to the entry's endpoint and chec
 import contextlib
 import logging
 import math
-import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
 from pydantic import ValidationError
+from senselab_worker.ownership import UUID_HEX
 
 from senselab_core.kernel._base import NonEmptyStr
 from senselab_core.kernel.formats import SERVICE_ENTRY_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import Attestation
+from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import JobLease, VllmSettings
 from senselab_core.runtime.hardware import device_set, host_token
-from senselab_core.runtime.locks import LEASE_SUFFIX, Lease, LeaseState, LeaseTimeout, LeaseUnavailable
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.storage import write_atomically
 from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import Attested, StaleAttestation, attest_reply, chat, complete
 
 logger = logging.getLogger("senselab")
-
-CONSUMER_LEASE = re.compile(rf"^([0-9a-f]{{32}}){re.escape(LEASE_SUFFIX)}$")
-"""A consumer's lease in a service's `consumers` directory."""
 
 
 class ServiceEntry(Formatted):
@@ -56,7 +53,7 @@ class ServiceRegistry:
 
     Args:
         root: The registry directory, made on first use.
-        lease: The profile's `lease`: every registration and consumer lease beats under it.
+        lease: The profile's `lease`: every registration and consumer lease is taken under it.
         vllm: The profile's `vllm` section, whose `request_s` bounds a consumer's request; the packaged profile's
             when None.
         clock: The clock every lease and every consumed-since reading is timed on.
@@ -80,28 +77,33 @@ class ServiceRegistry:
         """Return the registry name of the service attesting `identity`."""
         return f"svc-{identity.canonical_digest()}"
 
-    def _lease(self, resource: Path, timeout: float) -> Lease:
-        return Lease(resource, settings=self.lease, timeout=timeout, clock=self.clock)
+    def _taken(self, resource: Path) -> contextlib.AbstractContextManager[locks.DirectoryLease]:
+        """The lease over `resource`, taken in one attempt."""
+        return locks.lease(
+            resource,
+            settings=locks.settings_on(self.lease, self.root),
+            mode=self.lease.mode,
+            max_wait=0.0,
+            clock=self.clock,
+        )
 
-    def _kept(self, resource: Path) -> tuple[Lease, contextlib.ExitStack, LeaseState]:
-        """Take the lease over `resource` at once and keep it alive; return it, what releases it, and its state.
+    def _kept(self, resource: Path) -> tuple[locks.DirectoryLease, contextlib.ExitStack]:
+        """Take the lease over `resource` at once; return it and what releases it.
 
         Raises:
             LeaseTimeout: a live lease holds `resource`.
         """
         resource.parent.mkdir(parents=True, exist_ok=True)
-        lease, stack = self._lease(resource, 0), contextlib.ExitStack()
+        stack = contextlib.ExitStack()
         try:
-            stack.enter_context(lease)
-            state = stack.enter_context(lease.keep_alive(self.lease.renew_fraction))
+            lease = stack.enter_context(self._taken(resource))
         except BaseException:
             stack.close()
             raise
-        return lease, stack, state
+        return lease, stack
 
     def _live(self, resource: Path) -> bool:
-        age = self._lease(resource, 0).age()
-        return age is not None and age <= self.lease.stale_after_s
+        return locks.live(resource, locks.settings(self.lease), clock=self.clock)
 
     def reserve(self, identity: Attestation) -> "ServiceLease":
         """Take the registration lease of `identity`, renewed until the `ServiceLease` closes, and publish nothing yet.
@@ -112,20 +114,20 @@ class ServiceRegistry:
             LeaseTimeout: a live registration of this identity exists.
         """
         name = self.name(identity)
-        lease, stack, state = self._kept(self.root / name)
+        lease, stack = self._kept(self.root / name)
         try:
             (self.root / f"{name}.json").unlink(missing_ok=True)
         except BaseException:
             stack.close()
             raise
-        return ServiceLease(self, identity, lease, stack, state)
+        return ServiceLease(self, identity, lease, stack)
 
     def register(self, identity: Attestation, endpoint: str) -> "ServiceLease":
         """Register the server attesting `identity` at `endpoint`: `reserve`, then `ServiceLease.publish`.
 
         Raises:
             LeaseTimeout: a live registration of this identity exists.
-            LeaseUnavailable: the lease was lost before the entry was written.
+            LeaseLost: the lease was taken over before the entry was written.
         """
         service = self.reserve(identity)
         try:
@@ -151,45 +153,44 @@ class ServiceRegistry:
 
     def consume(self, identity: Attestation) -> "ConsumerLease":
         """Take a consumer lease on the service attesting `identity`, renewed until the `ConsumerLease` stops."""
-        _, stack, state = self._kept(self.root / f"{self.name(identity)}.consumers" / uuid.uuid4().hex)
-        return ConsumerLease(self, identity, stack, state)
+        lease, stack = self._kept(self.root / f"{self.name(identity)}.consumers" / uuid.uuid4().hex)
+        return ConsumerLease(self, identity, lease, stack)
 
     def live_consumers(self, identity: Attestation) -> int:
         """Return how many consumer leases of the service attesting `identity` are live; stale ones are removed."""
         directory = self.root / f"{self.name(identity)}.consumers"
         try:
-            names = [m.group(1) for n in sorted(p.name for p in directory.iterdir()) if (m := CONSUMER_LEASE.match(n))]
+            found = {p.name for p in directory.iterdir()}
         except FileNotFoundError:
             return 0
+        tokens = sorted(t for n in found if UUID_HEX.fullmatch(t := n[:32]) and locks.lockfile(directory / t).name == n)
         live = 0
-        for token in names:
+        for token in tokens:
             if self._live(directory / token):
                 live += 1
                 continue
-            with contextlib.suppress(LeaseTimeout, LeaseUnavailable, OSError), self._lease(directory / token, 0):
+            with contextlib.suppress(OSError), self._taken(directory / token):
                 pass
         return live
 
 
 class ServiceLease:
-    """A service's registration of `identity`, kept by its lease's renewer until `close`; its entry once published.
+    """A service's registration of `identity`, held by its lease until `close`; its entry once published.
 
     Attributes:
         identity: What the service attests.
         entry: The published entry; None until `publish`.
-        state: The lease's renewer state; once it is lost the entry is not live.
     """
 
     def __init__(
         self,
         registry: ServiceRegistry,
         identity: Attestation,
-        lease: Lease,
+        lease: locks.DirectoryLease,
         stack: contextlib.ExitStack,
-        state: LeaseState,
     ) -> None:
         """Hold the registration of `identity` by `lease`, released by `stack`; consumed as of now."""
-        self.registry, self.identity, self.state = registry, identity, state
+        self.registry, self.identity = registry, identity
         self.entry: ServiceEntry | None = None
         self._lease, self._stack = lease, stack
         self._consumed = registry.clock.now()
@@ -198,12 +199,12 @@ class ServiceLease:
         """Write the entry `{identity, endpoint}` while the lease is proven held; consumed as of now.
 
         Raises:
-            LeaseUnavailable: the lease was lost.
+            LeaseLost: the lease was taken over.
         """
         entry = ServiceEntry(identity=self.identity, endpoint=endpoint)
-        if self.state.lost or not self._lease.prove():
-            raise LeaseUnavailable(
-                self._lease.path, f"the service lease {self._lease.path} was lost before it published"
+        if not self._lease.prove():
+            raise locks.LeaseLost(
+                f"the service lease {self._lease.lockfile} was taken over before it published", self._lease.lockfile
             )
         write_atomically(
             self.registry.root / f"{self.registry.name(self.identity)}.json", entry.model_dump_json().encode()
@@ -218,9 +219,9 @@ class ServiceLease:
     def idle_s(self) -> float:
         """Return the seconds since a consumer lease was last seen live (since registration or `touch` if later).
 
-        Infinite once the registration's lease is lost.
+        Infinite once the registration's lease was taken over, which `DirectoryLease.prove` asks the storage.
         """
-        if self.state.lost:
+        if not self._lease.prove():
             return math.inf
         if self.registry.live_consumers(self.identity):
             self._consumed = self.registry.clock.now()
@@ -234,7 +235,7 @@ class ServiceLease:
         run_all(self._withdraw, self._stack.close)
 
     def _withdraw(self) -> None:
-        if self._lease.owns() and self._lease.prove():
+        if self._lease.prove():
             (self.registry.root / f"{self.registry.name(self.identity)}.json").unlink(missing_ok=True)
 
 
@@ -249,11 +250,15 @@ class ConsumerLease:
     """
 
     def __init__(
-        self, registry: ServiceRegistry, identity: Attestation, stack: contextlib.ExitStack, state: LeaseState
+        self,
+        registry: ServiceRegistry,
+        identity: Attestation,
+        lease: locks.DirectoryLease,
+        stack: contextlib.ExitStack,
     ) -> None:
-        """Hold the consumer lease released by `stack`."""
+        """Hold the consumer `lease`, released by `stack`."""
         self.registry, self.identity, self.label = registry, identity, identity.served_model
-        self._stack, self._state, self._stopped = stack, state, False
+        self._lease, self._stack, self._stopped = lease, stack, False
         self._request_s = registry.vllm.request_s
 
     @property
@@ -268,7 +273,7 @@ class ConsumerLease:
         return None if entry is None else entry.endpoint
 
     def _entry(self) -> ServiceEntry:
-        entry = None if self._stopped or self._state.lost else self.registry.lookup(self.identity)
+        entry = None if self._stopped or not self._lease.held else self.registry.lookup(self.identity)
         if entry is None:
             raise StaleAttestation(f"the service of {self.label} is not registered under a live lease")
         return entry
@@ -334,7 +339,6 @@ def service_registry(
 
 
 __all__ = [
-    "CONSUMER_LEASE",
     "ConsumerLease",
     "ServiceEntry",
     "ServiceLease",

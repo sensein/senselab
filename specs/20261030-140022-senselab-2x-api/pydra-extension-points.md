@@ -287,6 +287,7 @@ it lets any external scheduler (work pools, Ray, Parsl) drive pydra graphs.
 
 | area | generic, so upstream in pydra | senselab-specific |
 |---|---|---|
+| leases | `DirectoryLease` and `LeaseSettings`; a lease under an open `StorageDir` with a given `mode` (B-20, in use since Task 4d-11) | the profile's `lease` section, the measured delay (`locks.settings`, `locks.measured_delay`) |
 | workers | per-node worker routing; Slurm fixes, arrays; a shared-FS lease-queue worker as `pydra-workers-pool` | partition and QOS policy, controller tuning |
 | environments | `Environment.checksum`; Python tasks in environments; a `Venv` env with a pluggable runner | `ensure_venv`, CUDA routing, lock grouping, worker-runtime codec |
 | provenance | `ProvSink` from `post_run_task`; offline context | ProvStore schema, model and weights agents, BEP028 |

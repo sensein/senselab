@@ -8,38 +8,8 @@ import pytest
 from host_fixture import host_shape  # noqa: F401 - a fixture of every test here
 from lease_clock_fixture import ManualClock
 from senselab_core.runtime.execution.provenance_check import check_provenance
-from senselab_core.vendor import pydra_installed
 
 CLOCK_START = 1000.0
-
-collect_ignore = (
-    []
-    if pydra_installed()
-    else [
-        "content_keys_test.py",
-        "driver_serve_test.py",
-        "element_identity_test.py",
-        "fault_class_test.py",
-        "host_worker_reports_test.py",
-        "portable_test.py",
-        "process_provider_test.py",
-        "provenance_check_test.py",
-        "pydra_checksum_test.py",
-        "pydra_record_probe_test.py",
-        "resume_test.py",
-        "run_test.py",
-        "runner_test.py",
-        "served_pool_test.py",
-        "services_gpu_test.py",
-        "services_test.py",
-        "storage_bound_test.py",
-        "terminal_states_test.py",
-        "twin_key_test.py",
-        "vendored_pydra_runs_test.py",
-        "warm_pool_test.py",
-    ]
-)
-"""The modules that run on pydra's pool, not collected where the pydra extra is not installed (the core-only job)."""
 
 
 @pytest.fixture(autouse=True)

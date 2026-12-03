@@ -17,7 +17,7 @@ from senselab_core.runtime.call import packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import measured_budget, probe_hardware
 from senselab_core.runtime.host_worker import HostWorker
-from senselab_core.runtime.locks import LeaseTimeout, LeaseUnavailable
+from senselab_core.runtime.locks import LeaseLost, LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import (
     VllmServer,
@@ -80,7 +80,7 @@ def start_vllm(backend: BackendSpec, env: EnvHandle, model: ResolvedModel, profi
     """Start the `VllmServer` of `backend`'s server settings over `env` and `model`, under `profile`'s env roots.
 
     Raises:
-        VllmStartError, LeaseTimeout, LeaseUnavailable: the server did not start.
+        VllmStartError, LeaseTimeout, LeaseLost: the server did not start.
     """
     assert backend.server is not None
     root = profile.env_root("server")
@@ -197,12 +197,12 @@ def loaded(start: Callable[[], Started]) -> Started:
     """Return the worker `start` starts and loads.
 
     Raises:
-        LeaseTimeout, LeaseUnavailable: a start lease is busy or cannot be read, as raised.
+        LeaseTimeout, LeaseLost: a start lease is busy, cannot be taken over, or was taken over, as raised.
         WorkerLoadFailed: whatever else the start or load raised, as its cause; it has the cause's fault class.
     """
     try:
         return start()
-    except (LeaseTimeout, LeaseUnavailable):
+    except (LeaseTimeout, LeaseLost):
         raise
     except Exception as exc:
         failed = WorkerLoadFailed(f"{type(exc).__name__}: {exc}")

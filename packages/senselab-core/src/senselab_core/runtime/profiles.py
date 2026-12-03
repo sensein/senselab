@@ -81,7 +81,7 @@ class NoDevice(RuntimeError):
 _DROPPED_KEYS: Final = {
     "execution-profile@3": "; drop calibration.probe_items and calibration.resolve_s, which are now derived",
     "execution-profile@4": (
-        "; add the keys it lacks: lease.{missed_beats,wait_s,poll_s,remove_attempts,record_attempts,dir_mode},"
+        "; add the keys it lacks: lease.{missed_beats,wait_s,poll_s,record_attempts,dir_mode},"
         " pool.{idle_polls,cancel_check_s,event_poll_s}, supervisor.{reap_poll_s,exit_bound_s},"
         " timeouts.fetch_s and the store, vllm and worker sections"
     ),

@@ -41,7 +41,6 @@ logger = logging.getLogger("senselab")
 
 _PATH = re.compile(r"(?<![\w.:/~-])(?:~|/)[^\s'\"`,;)\]}>]*")
 _OWNER = re.compile(r"owned by \S+ \(uid (\d+)\); as \S+,")
-_HOLDER = re.compile(r"('user': )'[^']*'")
 
 
 def _token(name: str) -> re.Pattern[str]:
@@ -51,12 +50,10 @@ def _token(name: str) -> re.Pattern[str]:
 def stored_message(message: str) -> str:
     """Return `message` for a record other users read: paths, account and host names rendered to labels.
 
-    The full text goes to the operator log. An account is the running user's, the owner `owner_remedy` names, or the
-    lease holder `Lease.holder` names; a host is this one's name or its first label; a path is any absolute one. A
-    name is matched as a whole token.
+    The full text goes to the operator log. An account is the running user's or the owner `owner_remedy` names; a
+    host is this one's name or its first label; a path is any absolute one. A name is matched as a whole token.
     """
     kept = _OWNER.sub(r"owned by uid \1; as its owner,", message)
-    kept = _HOLDER.sub(r"\1'<account>'", kept)
     shown = _token(pwd.getpwuid(os.getuid()).pw_name).sub("<account>", _PATH.sub("<path>", kept))
     host = socket.gethostname()
     for name in sorted({host, host.split(".")[0]} - {""}, key=len, reverse=True):

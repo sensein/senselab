@@ -111,7 +111,6 @@ from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
 from senselab_core.testing.identity_samples import register_identity_samples
 from senselab_core.testing.placement_samples import register_placement_samples
-from senselab_core.vendor import pydra_installed
 
 Case = Callable[[], None]
 Factory = Callable[[], Sequence[Frozen]]
@@ -156,33 +155,11 @@ def registered_types() -> set[type[Frozen]]:
     return set(_SAMPLES)
 
 
-PYDRA_MODULES = frozenset(
-    f"senselab_core.{name}"
-    for name in (
-        "runtime.execution.runner",
-        "runtime.execution.warm",
-        "runtime.execution.portable",
-        "runtime.execution.calls",
-        "runtime.execution.hashing",
-        "runtime.execution.nodes",
-        "runtime.execution.providers",
-        "testing.pools",
-    )
-)
-"""Modules that import the vendored pydra, which needs the ``pydra`` extra."""
-
-
-def importable(module: str) -> bool:
-    """Whether `module` can be imported here: every module but one needing the ``pydra`` extra where it is missing."""
-    return module not in PYDRA_MODULES or pydra_installed()
-
-
 def frozen_types() -> list[type[Frozen]]:
     """Return every `Frozen` subclass defined under `SCANNED_PACKAGES`, after importing all their importable modules."""
     for package in (senselab_core.kernel, senselab_core.runtime):
         for module in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
-            if importable(module.name):
-                importlib.import_module(module.name)
+            importlib.import_module(module.name)
     found: list[type[Frozen]] = []
     pending = list(Frozen.__subclasses__())
     while pending:

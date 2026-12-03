@@ -18,12 +18,11 @@ from lease_clock_fixture import ManualClock
 from pydantic import ValidationError
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
-from senselab_core.runtime import envs, hardware
+from senselab_core.runtime import envs, hardware, locks
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import supervisor as supervisor_module
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.execution_settings import JobLease
-from senselab_core.runtime.locks import Lease, LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile, UnknownProfileKey
 from senselab_core.runtime.vllm_server import VllmServer, VllmStartError
 from senselab_core.testing.leases import packaged_lease
@@ -31,7 +30,7 @@ from senselab_core.testing.leases import packaged_lease
 PACKAGED = Path(senselab_core.__file__).parent / "runtime" / "data" / "profiles"
 PROFILE = ExecutionProfile.packaged()
 KEYS = {
-    "lease": ["missed_beats", "wait_s", "poll_s", "remove_attempts", "record_attempts", "dir_mode"],
+    "lease": ["missed_beats", "wait_s", "poll_s", "record_attempts", "dir_mode"],
     "pool": [
         "idle_polls",
         "cancel_check_s",
@@ -79,12 +78,17 @@ def test_the_package_ships_no_equivalence_table_and_no_site_profile() -> None:
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
-    ("section", "key"),
-    [("store", "probe_bound_s"), ("store", "probe_poll_s"), ("store", "clock_tolerance_s")],
+    ("section", "key", "known"),
+    [
+        ("store", "probe_bound_s", r"known keys: \['commit_attempts'\]"),
+        ("store", "probe_poll_s", r"known keys: \['commit_attempts'\]"),
+        ("store", "clock_tolerance_s", r"known keys: \['commit_attempts'\]"),
+        ("lease", "remove_attempts", "did you mean 'record_attempts'"),
+    ],
 )
-def test_a_removed_key_is_refused_naming_it_and_the_known_keys(section: str, key: str) -> None:
+def test_a_removed_key_is_refused_naming_it_and_the_known_keys(section: str, key: str, known: str) -> None:
     """A profile that still sets a removed key is `UnknownProfileKey`, naming the key and what the section holds."""
-    with pytest.raises(UnknownProfileKey, match=rf"{section}\.{key}.*known keys: \['commit_attempts'\]"):
+    with pytest.raises(UnknownProfileKey, match=rf"{section}\.{key}.*{known}"):
         ExecutionProfile.load("laptop", {section: {key: 1}})
 
 
@@ -113,57 +117,26 @@ def test_missed_beats_is_at_least_one() -> None:
 
 
 @pytest.mark.logic
-def test_a_wait_for_a_lease_is_bounded_by_wait_s_and_polled_every_poll_s(
+def test_a_wait_for_a_lease_is_bounded_by_wait_s_and_polled_from_poll_s(
     tmp_path: Path, lease_clock: Callable[..., ManualClock]
 ) -> None:
-    """A second taker polls every `poll_s` and gives up after `wait_s`, on the injected clock."""
-    settings = packaged_lease(1.0, 0.2, wait_s=3.0, poll_s=0.5)
-    resource = tmp_path / "thing"
-    clock = lease_clock()
-    with Lease(resource, settings=settings, timeout=0, clock=clock):
-        with pytest.raises(LeaseTimeout):
-            with Lease(resource, settings=settings, clock=clock):
+    """A second taker first polls after `poll_s`, backs off, and gives up after `wait_s` unrenewed, on the clock."""
+    settings = packaged_lease(100.0, 0.3, wait_s=103.0, poll_s=0.5)
+    resource, clock = tmp_path / "thing", lease_clock()
+    with locks.lease(resource, settings=locks.settings(settings), clock=clock):
+        with pytest.raises(locks.LeaseTimeout):
+            with locks.lease(resource, settings=locks.settings(settings), clock=clock):
                 pass
-    assert clock.slept == [0.5] * 6
+    assert clock.slept[:3] == [0.5, 1.0, 2.0] and sum(clock.slept) == pytest.approx(settings.wait_s)
 
 
 @pytest.mark.logic
 def test_a_lease_directory_is_made_with_dir_mode(tmp_path: Path) -> None:
-    """The lease directory's mode is the profile's `dir_mode`, not a constant."""
+    """A lease taken with the profile's `dir_mode` has that mode, not a constant."""
     settings = PROFILE.lease.model_copy(update={"dir_mode": "0700"})
-    with Lease(tmp_path / "thing", settings=settings, timeout=0) as held:
-        assert os.stat(held.path).st_mode & 0o7777 == 0o700
+    with locks.lease(tmp_path / "thing", settings=locks.settings(settings), mode=settings.mode) as held:
+        assert os.stat(held.lockfile).st_mode & 0o7777 == 0o700
     assert settings.mode == 0o700 and PROFILE.lease.mode == 0o2770
-
-
-def _stats_in_a_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attempts: int) -> int:
-    """The `os.lstat` calls `Lease._remove` makes on a moved-aside lease that cannot be removed: one per attempt."""
-    settings = PROFILE.lease.model_copy(update={"remove_attempts": attempts})
-    work = tmp_path / f"w{attempts}"
-    work.mkdir()
-    held = Lease(work / "thing", settings=settings, timeout=0)
-    aside = "gone-" + "0" * 32
-    (work / aside).mkdir()
-    (work / aside / "foreign.txt").write_text("not a token")
-    held._directory()
-    stats: list[str] = []
-    real = os.lstat
-
-    def counting(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:  # noqa: ANN401
-        stats.append(str(path))
-        return real(path, *args, **kwargs)
-
-    with monkeypatch.context() as patched:
-        patched.setattr(os, "lstat", counting)
-        held._remove(aside)
-    assert len(held.set_aside) == 1
-    return len(stats)
-
-
-@pytest.mark.logic
-def test_a_lease_moved_aside_is_removed_remove_attempts_times(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A removal that never takes is tried `remove_attempts` times: 3 more attempts look at the lease 3 more times."""
-    assert _stats_in_a_removal(tmp_path, monkeypatch, 4) - _stats_in_a_removal(tmp_path, monkeypatch, 1) == 3
 
 
 @pytest.mark.logic

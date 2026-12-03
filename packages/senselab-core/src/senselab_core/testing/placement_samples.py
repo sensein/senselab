@@ -216,7 +216,6 @@ def _register_sections(register: Register) -> None:
                 {"missed_beats": 0},
                 {"wait_s": 0},
                 {"poll_s": 0},
-                {"remove_attempts": 0},
                 {"record_attempts": 0},
                 {"dir_mode": "rwx"},
                 {"dir_mode": "9770"},

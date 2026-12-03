@@ -1,8 +1,9 @@
-"""Storage time advanced at the `os` boundary, and the beats lease renewers make, for tests of beating leases.
+"""Storage time advanced at the `os` boundary, and the beats pydra's heartbeat makes, for tests of renewed leases.
 
-`install(monkeypatch)` wraps `os.lstat` relative to a directory so a stamp made after an advance reads that much
-later, and wraps `os.mkdir` to count beat directories. `outlast` advances the storage clock past a lease's stale
-bound in steps, waits for a beat after each, and tries to break the lease each time.
+`install(monkeypatch)` wraps `os.lstat` so a stamp made after an advance reads that much later, the storage clock's
+probe included, and wraps `os.mkdir` to count beat directories; the returned clock reads the system's time.
+`outlast` advances the storage clock past a lease's stale bound in steps, waits for a beat after each, and tries to
+take the lease over each time.
 """
 
 import os
@@ -13,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from senselab_core.runtime.locks import Lease, LeaseTimeout
+from senselab_core.runtime import locks
+from senselab_core.runtime.clock import SystemClock
+from senselab_core.runtime.execution_settings import JobLease
 
 BEAT = re.compile(r"beat-[0-9]+")
 WAIT_S = 10.0
@@ -34,7 +37,10 @@ class _Shifted:
 
 
 class LeaseTime:
-    """The storage clock a test advances, the beats made so far, and the breaks `outlast` achieved."""
+    """The storage clock a test advances, the beats made so far, and the takeovers `outlast` achieved.
+
+    It is a `Clock` reading the system's time, whose storage clock reads a directory's stamps through `os.lstat`.
+    """
 
     def __init__(self) -> None:
         """Start with no advance, no beat and no break."""
@@ -49,6 +55,10 @@ class LeaseTime:
         self.advances.append((time.time(), seconds))
         time.sleep(0.05)
 
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - a `Clock` method of the system clock
+        """Return the system clock's `name`."""
+        return getattr(SystemClock(), name)
+
     def offset(self, mtime: float) -> float:
         """Return how far the storage clock was advanced before the stamp `mtime`."""
         return sum(by for at, by in self.advances if mtime >= at)
@@ -60,20 +70,20 @@ class LeaseTime:
             time.sleep(0.01)
         assert self.beats > seen, f"no beat within {WAIT_S}s"
 
-    def outlast(self, parent: Path, stale_after: float, steps: int = 4) -> None:
-        """Advance the storage clock by a third of `stale_after` `steps` times; after each beat, try to break.
+    def outlast(self, parent: Path, lease: JobLease, steps: int = 4) -> None:
+        """Advance the storage clock by a third of `stale_after_s` `steps` times; after each beat, try to take over.
 
         The one lease in `parent` is the target; each attempt that took it is counted in `breaks`.
         """
         for _ in range(steps):
-            self.advance(stale_after / 3)
+            self.advance(lease.stale_after_s / 3)
             self.wait_beat()
-            (lease,) = parent.glob("*.lease")
+            (held,) = parent.glob("*.lease")
             self.attempts += 1
             try:
-                with Lease(lease.with_suffix(""), timeout=0, stale_after=stale_after):
+                with locks.lease(held.with_suffix(""), settings=locks.settings(lease), max_wait=0.0, clock=self):
                     self.breaks += 1
-            except LeaseTimeout:
+            except locks.LeaseTimeout:
                 pass
 
 
@@ -83,7 +93,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> LeaseTime:
 
     def lstat(path: Any, *, dir_fd: int | None = None) -> object:  # noqa: ANN401
         st = real_lstat(path, dir_fd=dir_fd)
-        return st if dir_fd is None else _Shifted(st, clock.offset(st.st_mtime))
+        return _Shifted(st, clock.offset(st.st_mtime))
 
     def mkdir(path: Any, mode: int = 0o777, *, dir_fd: int | None = None) -> None:  # noqa: ANN401
         real_mkdir(path, mode, dir_fd=dir_fd)

@@ -42,6 +42,7 @@ from senselab_core.kernel.formats import (
     reading,
 )
 from senselab_core.kernel.identity import CallIdentity, ModelIdentity, Params, ProfileSlices
+from senselab_core.runtime import locks
 from senselab_core.runtime.calibration import (
     DriftRecord,
     Estimate,
@@ -63,7 +64,6 @@ from senselab_core.runtime.execution_settings import (
     resolve_root,
 )
 from senselab_core.runtime.keys import Placement
-from senselab_core.runtime.locks import Lease
 from senselab_core.runtime.storage import (
     Staging,
     StorageDir,
@@ -500,19 +500,14 @@ class MeasureRoots:
         trust: Trust,
         uid: int,
         *,
-        stale_after_s: float,
-        lease: JobLease | None = None,
+        lease: JobLease,
         clock: Clock = SystemClock(),  # noqa: B008 - stateless
     ) -> None:
-        """Hold `roots` in order, the reader's `trust` and `uid`; probe leases go stale after `stale_after_s`.
-
-        `lease` is the profile's lease section the probe leases are taken under (the packaged profile's when None).
-        """
+        """Hold `roots` in order, the reader's `trust` and `uid`; probe leases are taken and judged under `lease`."""
         self.roots = tuple(roots)
         self.policy = policy
         self.trust = trust
         self.uid = uid
-        self.stale_after_s = stale_after_s
         self._lease = lease
         self._clock = clock
         self._dir_mode = shared_dir_mode(policy)
@@ -528,10 +523,9 @@ class MeasureRoots:
         calibration: CalibrationSettings,
         policy: StorePolicy,
         *,
-        stale_after_s: float,
         cache: Path,
+        lease: JobLease,
         uid: int | None = None,
-        lease: JobLease | None = None,
     ) -> Self:
         """Return the roots `calibration` names, resolved against `cache`, read as `uid` (default: this process's)."""
         roots = resolve_roots(calibration.measures_roots, cache)
@@ -540,7 +534,6 @@ class MeasureRoots:
             policy,
             calibration.trust,
             os.geteuid() if uid is None else uid,
-            stale_after_s=stale_after_s,
             lease=lease,
         )
 
@@ -926,15 +919,10 @@ class MeasureRoots:
                             found[name] = loaded.value
         return tuple(found[n] for n in sorted(found))
 
-    def _lease_age(self, unit_dir: StorageDir) -> float | None:
+    def _lease_live(self, unit_dir: StorageDir) -> bool:
+        settings = locks.settings(self._lease)
         try:
-            return Lease(
-                unit_dir.path / PROBE_LEASE,
-                settings=self._lease,
-                stale_after=self.stale_after_s,
-                directory=unit_dir,
-                clock=self._clock,
-            ).age()
+            return locks.live(unit_dir.path / PROBE_LEASE, settings, clock=self._clock)
         except PermissionError:
             pass
         except OSError as err:
@@ -945,21 +933,14 @@ class MeasureRoots:
             "lease liveness in %s is judged on the local clock",
             unit_dir.path.parents[3],
         )
-        newest = 0.0
-        with unit_dir.child(PROBE_LEASE + ".lease") as lease:
-            for token in lease.listdir():
-                with lease.child(token) as held:
-                    beats = (i.st_mtime for n in held.listdir() if (i := held.lstat(n)) is not None)
-                    newest = max([newest, os.fstat(held.fd).st_mtime, *beats])
-        return self._clock.local_now() - newest if newest else None
+        return locks.live(unit_dir.path / PROBE_LEASE, settings, clock=self._clock, local=True)
 
     def _lease_owner(self, unit_dir: StorageDir) -> int | None:
-        name = PROBE_LEASE + ".lease"
+        name = locks.lockfile(unit_dir.path / PROBE_LEASE).name
         info = unit_dir.lstat(name)
         if info is None or unit_dir.kind(name) != "directory":
             return None
-        age = self._lease_age(unit_dir)
-        return info.st_uid if age is not None and age <= self.stale_after_s else None
+        return info.st_uid if self._lease_live(unit_dir) else None
 
     def peer_holds(self, unit: MeasureUnit) -> bool:
         """Return whether a live probe lease of `unit` is held in any root by an owner the trust filter admits."""
@@ -972,29 +953,30 @@ class MeasureRoots:
         self._each_unit(self._digest(unit), visit)
         return any(self._admits(o) for o in owners)
 
-    def probe_lease(self, unit: MeasureUnit) -> Lease | PeerProbing | Unleased:
+    def probe_lease(
+        self, unit: MeasureUnit
+    ) -> contextlib.AbstractContextManager[locks.DirectoryLease] | PeerProbing | Unleased:
         """Return the probe lease of `unit` in the write root, not taken, or why none is to be held.
 
         `PeerProbing`: an admitted peer holds one in some root; wait for its observations up to `peer_wait_s`.
-        `Unleased`: probe without a lease and do not wait. A `Lease` is taken with `with lease` (`LeaseTimeout`: a peer
-        won the race; `LeaseUnavailable`: a stale lease this uid cannot break), renewed with `keep_alive` and
-        `prove`d before the probe's observations are written.
+        `Unleased`: probe without a lease and do not wait. A lease is taken in one attempt with `with lease`
+        (`LeaseTimeout`: a peer won the race; `LeaseUnavailable`: a stale lease this uid cannot remove) and `prove`d
+        before the probe's observations are written.
         """
         if self.peer_holds(unit):
             return PeerProbing()
         digest = self._digest(unit)
 
-        def take(root: Path) -> Lease | PeerProbing | Unleased:
+        def take(root: Path) -> contextlib.AbstractContextManager[locks.DirectoryLease] | PeerProbing | Unleased:
             with self._unit_dir(root, unit, digest) as unit_dir:
                 if (owner := self._lease_owner(unit_dir)) is not None:
                     return PeerProbing() if self._admits(owner) else Unleased("foreign lease")
                 path = unit_dir.path / PROBE_LEASE
-            return Lease(
+            return locks.lease(
                 path,
-                settings=self._lease,
-                timeout=0,
-                stale_after=self.stale_after_s,
+                settings=locks.settings_on(self._lease, root),
                 mode=self._dir_mode,
+                max_wait=0.0,
                 clock=self._clock,
             )
 

@@ -35,7 +35,7 @@ def declared_dependencies(pyproject: dict[str, object]) -> set[str]:
     project = pyproject["project"]
     assert isinstance(project, dict)
     hook = pyproject.get("tool", {}).get("hatch", {}).get("metadata", {}).get("hooks", {}).get("custom", {})  # type: ignore[attr-defined]
-    specs = [*project.get("dependencies", []), *hook.get("dependencies", [])]
+    specs = [*project.get("dependencies", []), *hook.get("dependencies", []), *hook.get("vendored", [])]
     specs += hook.get("pins", [])
     return {_normalise(re.split(r"[\s<>=!~;\[]", spec, maxsplit=1)[0]) for spec in specs}
 

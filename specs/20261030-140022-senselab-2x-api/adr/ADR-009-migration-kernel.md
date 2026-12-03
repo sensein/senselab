@@ -197,8 +197,8 @@ out-of-memory crash.
   from the record's version.
 - **Boundaries.** `senselab_core.kernel` imports nothing under `senselab_core.vendor` (import-linter). grimp does not walk
   namespace packages, so "only the pool adapters import the copy" and "the copy imports nothing of senselab" are AST
-  tests (`tests/lint/vendored_pydra_test.py`). Whether the `pydra` extra is installed is read from the copy's recorded
-  dependencies (`senselab_core.vendor.pydra_installed`), never from `find_spec("pydra")`.
+  tests (`tests/lint/vendored_pydra_test.py`). Superseded by the 2026-12-03 amendment (Task 4d-11): the extra and
+  `senselab_core.vendor.pydra_installed` are removed; the copy's dependencies are core's own.
 
 ## Amendment 2026-12-03: the copy comes from the owner's fork, at r7 (Phase 4 Task 4d-1c)
 
@@ -216,6 +216,15 @@ out-of-memory crash.
   passed as (`ENGINE = "pydra"` in `engine/context.py`, `appname="pydra"`); each entry is then matched by itself,
   and an entry no literal matches stops the refresh.
 
+## Amendment 2026-12-03: the kernel imports no pydra; senselab-core depends on pydra (Phase 4 Task 4d-11)
+
+- The vendored pydra's dependencies are `senselab-core`'s own (the hook's `vendored` list, written by
+  `scripts/vendor_pydra.py`); the `pydra` extra is removed and the root distribution requires `senselab-core`.
+- `senselab_core.kernel` and `senselab_worker` import nothing under `senselab_core.vendor` (import-linter
+  `kernel-imports-no-vendor` and `worker-imports-no-vendor`, and a subprocess import with pydra's dependencies hidden).
+  In the runtime only `runtime/locks.py` and the pool adapters import it. This replaces the `core-only` contract.
+- CI's `core-only` and `core-pydra` jobs are one job, `core`.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -229,3 +238,4 @@ out-of-memory crash.
 - 2026-11-12: placement fits a unit to its class: an unfit or too-small class is skipped, none left is `Unplaceable`, a load OOM records the fact (T24-7).
 - 2026-12-02: pydra is vendored as `senselab_core.vendor.pydra`, written only by `scripts/vendor_pydra.py` and checked against nipype/pydra (Task 4d-1b).
 - 2026-12-03: the copy comes from the owner's fork and is at r7; pydra's engine-identity hook replaces the temporary substitution (Task 4d-1c).
+- 2026-12-03: the kernel and the worker import no pydra; core depends on pydra's dependencies; one `core` CI job (Task 4d-11).

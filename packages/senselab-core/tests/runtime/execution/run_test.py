@@ -1,7 +1,6 @@
 """A run's lifecycle over the fake stack: its directory, status, wait, results, cancel and the CLI that reads it."""
 
 import argparse
-import contextlib
 import errno
 import json
 import os
@@ -9,7 +8,6 @@ import socket
 import subprocess
 import sys
 from collections.abc import Iterator
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +25,7 @@ from runner_test import (  # noqa: F401 - `packaged` is the autouse fixture of t
 from senselab_core.cli import main as cli_main
 from senselab_core.cli import reading_a_run
 from senselab_core.kernel.refused import Refused
+from senselab_core.runtime import locks
 from senselab_core.runtime.execution.events import placements, read_events
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import (
@@ -43,10 +42,9 @@ from senselab_core.runtime.execution.run import (
     read_placement,
 )
 from senselab_core.runtime.execution.warm import PoolSession
-from senselab_core.runtime.locks import Lease, LeaseTimeout
-from senselab_core.runtime.storage import FileOps, owner_remedy, using_file_ops
+from senselab_core.runtime.storage import owner_remedy
+from senselab_core.testing.leases import packaged_lease
 from senselab_core.testing.pools import served
-from senselab_core.vendor import pydra_installed
 
 pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
 
@@ -149,9 +147,10 @@ def test_a_stored_fault_message_names_no_host(tmp_path: Path) -> None:
 def test_a_stored_fault_message_names_no_account_or_path(tmp_path: Path, slack_tests: dict[str, Any]) -> None:
     """A lease holder's user, an owner remedy's account and any absolute path are rendered to labels."""
     times = slack_tests["held_lease"]
-    held = Lease(tmp_path / "lock", stale_after=times["stale_after_s"])
-    with held, pytest.raises(LeaseTimeout) as timeout:
-        Lease(tmp_path / "lock", stale_after=times["stale_after_s"], timeout=times["timeout_s"]).__enter__()
+    settings = locks.settings(packaged_lease(times["stale_after_s"], 0.2))
+    with locks.lease(tmp_path / "lock", settings=settings), pytest.raises(locks.LeaseTimeout) as timeout:
+        with locks.lease(tmp_path / "lock", settings=settings, max_wait=times["timeout_s"]):
+            pass
     remedy = owner_remedy(tmp_path)
     for text in (str(timeout.value), remedy, f"open {tmp_path / 'x.wav'}: denied", f"in ~/data and {Path.home()}"):
         stored = FaultRecord.of({"fault": "infrastructure", "type": "T", "message": text}).message
@@ -331,35 +330,6 @@ def test_explain_names_fault_and_placement(
     assert cli_main(["explain", str(run.run_dir), "nope"]) == 1
 
 
-@contextlib.contextmanager
-def _pydra_reported_missing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Report the pydra dependency `cloudpickle` as not installed for the block."""
-    found = metadata.version
-
-    def version(name: str) -> str:
-        if name == "cloudpickle":
-            raise metadata.PackageNotFoundError(name)
-        return found(name)
-
-    pydra_installed.cache_clear()
-    try:
-        with monkeypatch.context() as patched:
-            patched.setattr(metadata, "version", version)
-            yield
-    finally:
-        pydra_installed.cache_clear()
-
-
-class _NoInputsLease(FileOps):
-    """File operations that refuse to make the lease of a run's `inputs.json`."""
-
-    def mkdir(self, name: str, mode: int, *, dir_fd: int) -> None:
-        """Refuse `inputs.json.lease`; make any other directory."""
-        if name == "inputs.json.lease":
-            raise PermissionError(errno.EACCES, "permission denied", name)
-        super().mkdir(name, mode, dir_fd=dir_fd)
-
-
 def _profile_file(tmp_path: Path, session: PoolSession) -> Path:
     profile = tmp_path / "profile.json"
     profile.write_text(session.profile.model_dump_json(), encoding="utf-8")
@@ -399,7 +369,7 @@ def test_a_run_command_on_retired_events_refuses_before_any_work(
 
 
 @pytest.mark.contract
-@pytest.mark.parametrize("refusal", ["input changed", "missing extra", "lease unavailable"])
+@pytest.mark.parametrize("refusal", ["input changed", "lease refused"])
 def test_a_documented_refusal_of_run_is_one_line(
     tmp_path: Path,
     session: PoolSession,
@@ -407,11 +377,7 @@ def test_a_documented_refusal_of_run_is_one_line(
     monkeypatch: pytest.MonkeyPatch,
     refusal: str,
 ) -> None:
-    """`senselab run` reports `InputChanged`, `MissingExtra` and `LeaseUnavailable` as one line and exits 1.
-
-    `MissingExtra` comes from a pydra dependency reported as not installed, and `LeaseUnavailable` from a refused
-    `mkdir` of the inputs' lease.
-    """
+    """`senselab run` reports `InputChanged` and a refused `mkdir` of the inputs' lease as one line and exits 1."""
     run, _ = _started(session)
     if refusal == "input changed":
         document = json.loads((run.run_dir / "private" / "inputs.json").read_text())
@@ -419,17 +385,19 @@ def test_a_documented_refusal_of_run_is_one_line(
         (run.run_dir / "private" / "inputs.json").write_text(json.dumps(document))
     capsys.readouterr()
     argv = ["run", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]
-    condition: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
-    if refusal == "missing extra":
-        condition = _pydra_reported_missing(monkeypatch)
-    elif refusal == "lease unavailable":
-        condition = using_file_ops(_NoInputsLease())
-    with condition:
-        assert cli_main(argv) == 1
+    if refusal == "lease refused":
+        real = os.mkdir
+
+        def refusing(path: Any, mode: int = 0o777, *, dir_fd: int | None = None) -> None:  # noqa: ANN401
+            if os.path.basename(os.fsdecode(path)) == "inputs.json.lease":
+                raise PermissionError(errno.EACCES, "permission denied", os.fsdecode(path))
+            real(path, mode, dir_fd=dir_fd)
+
+        monkeypatch.setattr(os, "mkdir", refusing)
+    assert cli_main(argv) == 1
     expected = {
         "input changed": "changed since the plan",
-        "missing extra": "'pydra'",
-        "lease unavailable": "inputs.json.lease",
+        "lease refused": "inputs.json.lease",
     }
     assert expected[refusal] in _one_error(capsys)
 

@@ -40,7 +40,7 @@ pretending to be a pydra `Worker`. (2) The executor side is pydra's: senselab's 
 
 | Subsystem (senselab, lines) | Moves to pydra as | Hook for senselab policy | When |
 |---|---|---|---|
-| Lease and storage probe: `locks.py` 651, `storage.py:989-1108` | C, landed: `DirectoryLease`, `LeaseSettings`, `pydra.utils.storage` (#924, #928 open) | `LeaseSettings` built from `profile.lease` (R-210); a `broke` report for the event log | M1, after Phase 4. Needs descriptor-relative operation in pydra first |
+| Lease and storage probe: `locks.py` 651, `storage.py:989-1108` | C, landed: `DirectoryLease`, `LeaseSettings`, `pydra.utils.storage` (#924, #928; descriptor-relative lease B-20 in r7) | `LeaseSettings` built from `profile.lease` (`locks.settings`); `broke` logged by `locks.lease` | done (Task 4d-11): `locks.py` is the adapter. `storage.py`'s `StorageDir` stays, registered as a duplicate of `pydra.utils.storagedir.StorageDir` (review-register) |
 | Graph bridge: `runner.py` 925 | §3.10 RFC: `GraphRunner.ready/complete/plan` | node `checksum=` (K2, in use); senselab's executor behind the `Executor` protocol | RFC written before Phase 4 extends `compile_plan`; switch after Phase 4 |
 | Batching and bisection: split engine in `job.py:291-380`, `batching.py` 181 | H: batching worker, "a failing batch is bisected" (proposal §3.6) | `trigger_of` (which exception splits), fault class of an exception, `FaultBudgets`, the bucket grid | M3, after Phase 5 |
 | Queue, pool worker loop, controller, epoch, substrates: about 4,760 | I: `pydra-workers-pool` | opaque item payload and `run_claim(claim)`; scaling caps; the site placement hook; item weight | M4, after Phase 5. Largest and last of the execution moves |
@@ -136,7 +136,7 @@ pydra user as a default or option, and (c) senselab's own policy with the hook p
   `LeaseSettings`; senselab checks them in `JobLease` (`execution_settings.py:208`, `LeaseBoundError`). Legacy
   `SoftFileLock` files are taken over once stale.
 - **(c)** The values. Hook: `PickleStore(lease_settings=LeaseSettings(...))`, which exists.
-- **Gap to close before senselab deletes `locks.py`:** pydra's lease is path-based. senselab's opens the
+- **Closed by Task 4d-11** (B-20 gives `DirectoryLease` a `directory` and a `mode`; `locks.lease` logs `broke`). The gap was: pydra's lease is path-based. senselab's opens the
   parent once and never follows a symlink, which ADR-003 (amendment 2026-10-31) and ADR-007 require. pydra's
   also gives no record of the leases it broke; senselab logs each as a `LeaseBreak` event.
 - **R-210 as written is moot.** It says to pass `profile.lease` to `LeaseSettings`. Since T24-9 senselab's

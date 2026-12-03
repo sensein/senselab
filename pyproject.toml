@@ -103,7 +103,7 @@ senselab-worker = { workspace = true }
 [tool.hatch.metadata.hooks.custom]
 path = "hatch_build_pins.py"
 pins = ["senselab-core", "senselab-worker"]
-dependencies = ["senselab-core[pydra]"]
+dependencies = []
 
 [tool.senselab.release]
 RELEASE_FLOOR = "2.0.0a0"

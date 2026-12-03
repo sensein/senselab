@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
+from senselab_core.vendor.pydra.engine.lease import HOLDER_FILE
 
 Step = Literal["open", "read", "write", "fsync"]
 """Where `fail_at` makes a file's I/O fail."""
@@ -209,10 +210,10 @@ def pause_replaces(
 
 
 def displace_after_take(monkeypatch: pytest.MonkeyPatch, name: str) -> list[str]:
-    """Remove the lease directory `name` at the first file or directory made after each take of it, as a breaker would.
+    """Remove the lease directory `name` at the first file or directory made after each take of it, as a takeover would.
 
-    A take is the `os.mkdir` of `name` and then of a token in it; the removal renames `name` aside in its parent
-    and removes the tree. Returns the list each displacement appends `name` to.
+    A take is the `os.mkdir` of `name`, then of a token in it, then its holder record; the removal renames `name`
+    aside in its parent and removes the tree. Returns the list each displacement appends `name` to.
     """
     real_mkdir, real_open = os.mkdir, os.open
     parent: list[int] = []
@@ -236,7 +237,7 @@ def displace_after_take(monkeypatch: pytest.MonkeyPatch, name: str) -> list[str]
             made[0] += 1
 
     def opened(path: Any, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:  # noqa: ANN401
-        if parent and flags & os.O_CREAT:
+        if parent and flags & os.O_CREAT and HOLDER_FILE not in os.fsdecode(path):
             displace()
         return real_open(path, flags, mode, dir_fd=dir_fd)
 
@@ -246,25 +247,26 @@ def displace_after_take(monkeypatch: pytest.MonkeyPatch, name: str) -> list[str]
 
 
 def displace_before_proof(monkeypatch: pytest.MonkeyPatch, name: str) -> list[str]:
-    """Remove the lease directory just before each `Lease.prove` makes its proof directory, as a breaker would.
+    """Remove the lease directory just before each `DirectoryLease.prove` makes its proof, as a takeover would.
 
-    The lease is the last directory made whose name ends with `name`. Returns the list each displacement appends the
-    lease's name to.
+    The lease is the last directory made whose name ends with `name`, by path or relative to a directory. Returns the
+    list each displacement appends the lease's name to.
     """
     real_mkdir = os.mkdir
-    parent: list[tuple[int, str]] = []
+    parent: list[tuple[int | None, str]] = []
     displaced: list[str] = []
 
     def mkdir(path: Any, mode: int = 0o777, *, dir_fd: int | None = None) -> None:  # noqa: ANN401
-        if os.fsdecode(path).startswith("proof-") and parent:
+        made = os.fsdecode(path)
+        if os.path.basename(made).startswith("proof-") and parent:
             fd, lease = parent[0]
-            aside = uuid.uuid4().hex
+            aside = os.path.join(os.path.dirname(lease), uuid.uuid4().hex)
             os.rename(lease, aside, src_dir_fd=fd, dst_dir_fd=fd)
             shutil.rmtree(aside, dir_fd=fd)
-            displaced.append(lease)
+            displaced.append(os.path.basename(lease))
         real_mkdir(path, mode, dir_fd=dir_fd)
-        if os.fsdecode(path).endswith(name) and dir_fd is not None:
-            parent[:] = [(dir_fd, os.fsdecode(path))]
+        if made.endswith(name):
+            parent[:] = [(dir_fd, made)]
 
     monkeypatch.setattr(os, "mkdir", mkdir)
     return displaced

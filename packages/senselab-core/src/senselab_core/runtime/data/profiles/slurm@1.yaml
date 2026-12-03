@@ -112,8 +112,8 @@ calibration:
   unmeasured_workers: 1
 # Every lease: seconds after which another process breaks it, the share of that between beats, the floor of the storage's
 # attribute delay (a run takes the larger of it and the delay pydra's probe measures),
-# the beats a live holder may miss (1), the default wait, the poll between takes, the attempts to remove a
-# moved lease and to re-take it after a displacement, and the octal directory mode; pydra's lease settings refuse
+# the beats a live holder may miss (1), the default wait, the poll between takes, the attempts to re-take it
+# after a displacement, and the octal directory mode; pydra's lease settings refuse
 # (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s >= stale_after_s.
 lease:
   stale_after_s: 300
@@ -122,7 +122,6 @@ lease:
   missed_beats: 1
   wait_s: 600
   poll_s: 0.05
-  remove_attempts: 3
   record_attempts: 3
   dir_mode: '2770'
 # Retries per fault class before an item fails or its env is reported broken.

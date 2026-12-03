@@ -72,7 +72,6 @@ from senselab_core.runtime.site_placement import (
     current_values,
     load_overrides,
 )
-from senselab_core.vendor import pydra_installed
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.run import Run
@@ -501,7 +500,6 @@ class Plan:
 
         Raises:
             ValueError: as `run.start`.
-            MissingExtra: the `pydra` extra is not installed.
         """
         from senselab_core.runtime.execution.run import start  # noqa: PLC0415 - run imports this module
 
@@ -597,11 +595,10 @@ class Plan:
             except (InputChanged, InputsUnavailable, SourcesUnrecorded) as err:
                 unbound = str(err)
         opened = None
-        if pydra_installed():
-            from senselab_core.runtime.execution.portable import admits, open_store  # noqa: PLC0415 - needs pydra
+        from senselab_core.runtime.execution.portable import admits, open_store  # noqa: PLC0415 - as above
 
-            work = run_dir_of(self.hash) / "private" / "work"
-            opened = functools.partial(admits, open_store(store if store is not None else results_root(), work))
+        work = run_dir_of(self.hash) / "private" / "work"
+        opened = functools.partial(admits, open_store(store if store is not None else results_root(), work))
         return _Reading(
             unit_reads.source,
             opened,
@@ -747,13 +744,11 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
-        StorageUnsupported, LeaseBoundError: where pydra is installed, the store's or the run directory's root is
-            refused (`check_storage_roots`).
+        StorageUnsupported, LeaseBoundError: the store's or the run directory's root is refused (`check_storage_roots`).
     """
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
-    if pydra_installed():
-        check_storage_roots(profile)
+    check_storage_roots(profile)
     catalogue = packaged().catalogue
     found = resolve_bound(
         target,
@@ -890,7 +885,6 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         InputsUnavailable: an input was held in memory by the process that planned the run.
         UnlistedSource, BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused,
             LicenseConflict: as `place`.
-        MissingExtra: as `Plan.run`.
     """
     from senselab_core.runtime.execution.events import run_dir_of  # noqa: PLC0415 - execution imports the planner
     from senselab_core.runtime.execution.run import (  # noqa: PLC0415 - as above

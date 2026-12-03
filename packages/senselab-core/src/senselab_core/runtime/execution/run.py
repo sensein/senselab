@@ -31,6 +31,7 @@ from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.signals import StaleSource
+from senselab_core.runtime import locks
 from senselab_core.runtime.call import InputUnreadable, bind_input
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution.events import (
@@ -48,14 +49,12 @@ from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
-from senselab_core.runtime.locks import Lease, LeaseUnavailable
 from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.revision import cache_root, fresh_attempt_id
 from senselab_core.runtime.site_placement import Placer
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir, publish, write_atomically
-from senselab_core.vendor import pydra_installed
 
 PLAN_FILE = "plan.json"
 INPUTS_FILE = f"{PRIVATE_DIR}/inputs.json"
@@ -873,25 +872,25 @@ def merged_sources(placed: Plan, run_dir: Path) -> dict[str, Any]:
 def record_sources(placed: Plan, run_dir: Path) -> None:
     """Merge the input sources of `placed` into `run_dir`'s `inputs.json` (`merged_sources`) under its lease.
 
-    The lease, kept alive under the plan's profile's `lease` section, is proven before the write, so two coordinators
+    The lease, taken under the plan's profile's `lease` section, is proven before the write, so two coordinators
     starting one plan merge one after the other and neither loses a durable source. A merge whose proof failed is
     made again, up to `lease.record_attempts` times.
 
     Raises:
         ConflictingSources: as `merged_sources`; nothing is written.
-        LeaseUnavailable: the merge's lease was lost on every attempt.
-        LeaseTimeout: another holder kept the lease for its whole timeout.
+        LeaseLost: the merge's lease was taken over on every attempt.
+        LeaseTimeout: as `locks.lease`.
     """
     lease = _lease_of(placed)
     private_dir(run_dir / PRIVATE_DIR)
+    path = run_dir / INPUTS_FILE
     for _ in range(lease.record_attempts):
-        held = Lease(run_dir / INPUTS_FILE, settings=lease)
-        with held, held.keep_alive(lease.renew_fraction):
+        with locks.lease(path, settings=locks.settings_on(lease, run_dir.parent), mode=lease.mode) as held:
             sources = merged_sources(placed, run_dir)
             if held.prove():
                 _write(run_dir / INPUTS_FILE, sources)
                 return
-    raise LeaseUnavailable(run_dir / INPUTS_FILE, f"the lease on {run_dir / INPUTS_FILE} was lost on every merge")
+    raise locks.LeaseLost(f"the lease on {path} was taken over on every merge", locks.lockfile(path))
 
 
 def prepare(placed: Plan, run_dir: Path, store: Path, pool: Path) -> tuple[str, int]:
@@ -903,7 +902,7 @@ def prepare(placed: Plan, run_dir: Path, store: Path, pool: Path) -> tuple[str, 
 
     Raises:
         ValueError: `run_dir` holds another plan.
-        ConflictingSources, LeaseUnavailable, LeaseTimeout: as `record_sources`; a source conflicts only with a
+        ConflictingSources, LeaseLost, LeaseTimeout: as `record_sources`; a source conflicts only with a
             recorded run, whose plan is already written, so nothing is written.
         LaxerLicensePolicy: the plan's policy allows what the run's stored policy refuses.
     """
@@ -1033,13 +1032,10 @@ def start(
         InputChanged: an input changed since the plan was made.
         InputsUnavailable: an input held in memory is not held by `placed` (a plan read from disk).
         ConflictingSources: a source the run records reads other content than the plan's.
-        LeaseUnavailable, LeaseTimeout: as `record_sources`.
+        LeaseLost, LeaseTimeout: as `record_sources`.
         StorageUnsupported, LeaseBoundError: the default session's storage check refuses (`warm.check_storage`).
-        MissingExtra: pydra is not installed.
     """
-    if not pydra_installed():
-        raise MissingExtra("pydra")
-    from senselab_core.runtime.execution.runner import PydraRunner  # noqa: PLC0415 - needs pydra
+    from senselab_core.runtime.execution.runner import PydraRunner  # noqa: PLC0415 - imports this module
 
     default = session.profile if session is not None else ExecutionProfile.load()
     profile = placed.execution if placed.execution is not None else default

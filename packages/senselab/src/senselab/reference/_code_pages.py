@@ -86,8 +86,8 @@ everything it does under its run directory, named by the plan hash: its plan, it
 placements. Any process can open that directory with `Run(run_dir)`, read the status, wait for the run and read its
 results, whether or not it started the run.
 
-Running a plan needs the `pydra` extra of `senselab-core`, which compiles the plan to a workflow; without it `Plan.run`
-raises `MissingExtra`. Planning, `explain` and `describe` need no extra.
+Running a plan compiles it to a workflow of the pydra copy `senselab-core` carries; planning, `explain` and `describe`
+compile nothing.
 
 ## Running
 
@@ -418,7 +418,7 @@ resource class says how many items the result store would serve and how many com
 
 ## Running it
 
-Running needs the `pydra` extra of `senselab-core`. On one GPU worker, {run["committed"]} of {run["items"]}
+On one GPU worker, {run["committed"]} of {run["items"]}
 utterances were committed (commit `{run["commit"]}`). A run stopped with {run["interrupted_at"]} of {run["items"]}
 committed, a third of the items being the target, and resumed (`senselab.resume`) served the committed items from the
 store and computed only the rest, under the same plan hash. Both are in the [run reference](runs.html).

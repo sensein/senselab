@@ -1,6 +1,6 @@
 """A ``vllm serve`` process in an `Env.server` env, owned by the calling process, and its HTTP clients.
 
-`VllmServer` starts ``<env>/bin/vllm serve`` on a pinned model under a beating `Lease` named by the host and the
+`VllmServer` starts ``<env>/bin/vllm serve`` on a pinned model under a lease (`locks.lease`) named by the host and the
 devices, so servers that share a card start one at a time. It waits for ``/health``, reads the served version and model,
 and holds an `Attestation` (engine version, model identity, config digest) that every reply it returns carries
 and that its `context_fields` put in the execution context. The server is launched through the supervisor in force
@@ -36,13 +36,13 @@ from senselab_worker.digest import identity_digest
 from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault
 
 from senselab_core.kernel.identity import Attestation, ResolvedModel
+from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.supervisor import current
 from senselab_core.runtime.execution_settings import JobLease, VllmSettings
 from senselab_core.runtime.hardware import DeviceMemory, device_free_memory, device_set, host_token
 from senselab_core.runtime.launch import Launch, launch
-from senselab_core.runtime.locks import Lease, LeaseUnavailable
 from senselab_core.runtime.network import Network, network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 
@@ -327,12 +327,11 @@ def _served(model: ResolvedModel) -> tuple[str, list[str], str]:
 class VllmServer:
     """One ``vllm serve`` of a pinned model in a built `Env.server` env, listening on loopback while open.
 
-    On entry it takes a `Lease` on ``<start_lock_dir>/vllm-start-<host token>-<devices>``, starts
-    ``<env>/bin/vllm serve``
-    in its own session once each of its devices has `gpu_memory_utilization` of its memory free (a hub model with
-    ``--revision`` and ``--tokenizer-revision`` set to its commit; ``CUDA_VISIBLE_DEVICES`` set to `devices` when
-    given), waits for ``/health`` and releases the lease; the lease beats while it is held. A start whose lease is lost
-    before the launch is refused; one lost after it is logged, and the healthy server is kept, since the lease only
+    On entry it takes a lease on ``<start_lock_dir>/vllm-start-<host token>-<devices>``, starts
+    ``<env>/bin/vllm serve`` in its own session once each of its devices has `gpu_memory_utilization` of its memory
+    free (a hub model with ``--revision`` and ``--tokenizer-revision`` set to its commit; ``CUDA_VISIBLE_DEVICES`` set
+    to `devices` when given), waits for ``/health`` and releases the lease. A start whose lease is taken over before
+    the launch is refused; one taken over after it is logged, and the healthy server is kept, since the lease only
     orders starts. It then reads ``/version`` and checks that ``/v1/models`` serves the model. On exit, and on any
     start failure, the server's process group gets SIGTERM, then SIGKILL.
 
@@ -420,23 +419,29 @@ class VllmServer:
         Raises:
             VllmStartError: The server exited before it was healthy, was not healthy in time, or serves another
                 model; `VllmOutOfMemory` when a device lacked the memory it asks for.
-            LeaseTimeout, LeaseUnavailable: as `Lease`; `LeaseUnavailable` also when the start lease was lost before
-                the launch.
+            LeaseTimeout: as `locks.lease`.
+            LeaseLost: the start lease was taken over before the launch.
         """
         self.start_lock_dir.mkdir(parents=True, exist_ok=True)
         try:
-            stale_after = self.lease.stale_after_s
-            wait = self.vllm.startup_s + self.start_margin_s + stale_after + self.lease.wait_s
-            held = Lease(self.lock_path, settings=self.lease, timeout=wait, clock=self._clock)
-            with held, held.keep_alive(self.lease.renew_fraction) as state:
-                if state.lost or not held.prove():
-                    raise LeaseUnavailable(held.path, f"the start lease {held.path} was lost before the server started")
+            with locks.lease(
+                self.lock_path,
+                settings=locks.settings_on(self.lease, self.start_lock_dir),
+                mode=self.lease.mode,
+                max_wait=self.vllm.startup_s + self.start_margin_s + self.lease.stale_after_s + self.lease.wait_s,
+                clock=self._clock,
+            ) as held:
+                if not held.prove():
+                    raise locks.LeaseLost(
+                        f"the start lease {held.lockfile} was taken over before the start", held.lockfile
+                    )
                 self._check_memory()
                 self._launch()
                 self._await_health()
-                if state.lost:
+                if not held.prove():
                     logger.warning(
-                        "start lease %s was lost while the server started; the healthy server is kept", held.path
+                        "start lease %s was taken over while the server started; the healthy server is kept",
+                        held.lockfile,
                     )
             self.attestation = self._attest()
         except BaseException:
