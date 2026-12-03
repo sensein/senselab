@@ -1,4 +1,4 @@
-"""The execution profile (`execution-profile@7`) and `resolve_execution`, which places a task call under it.
+"""The execution profile (`execution-profile@8`) and `resolve_execution`, which places a task call under it.
 
 A profile holds stack preferences per task, device preference, env roots, the torch index override, the model-source
 allowlist, the model-cache budget, the retry policy, the network policy, the resource classes, the substrate, the
@@ -93,11 +93,15 @@ _DROPPED_KEYS: Final = {
         "; it adds `extends`, `resource_classes.<name>.workers_per_device` and exclusion lists that add across layers,"
         " and a bare `$VAR` is no longer expanded: write `${VAR}`"
     ),
+    "execution-profile@7": (
+        "; drop model_cache_budget_bytes: a host backend's state is budgeted by its worker class's memory"
+        " (`resource_classes.<name>.mem_bytes`) and the device memory its worker sees"
+    ),
 }
 
 
 class ProfileFormatRetired(ValueError, Refused):
-    """A profile in a retired format; it is rewritten as `execution-profile@7.0`."""
+    """A profile in a retired format; it is rewritten as `execution-profile@8.0`."""
 
     def __init__(self, found: str) -> None:
         """Name the declared format, and the keys a newer major dropped from it."""
@@ -182,7 +186,6 @@ class ExecutionProfile(Formatted):
             where the root is used.
         envs: Env settings.
         model_sources: Allowed hub organisations; None allows those of the catalogue entries.
-        model_cache_budget_bytes: Cap on the model cache; None measures it (`hardware.measured_budget`).
         retry: How a transient fault is retried.
         network: `online`, or `offline` to forbid any fetch.
         resource_classes: The worker classes a node is placed on, by name (`cpu`, `gpu:<type>`, `mps`, `svc:<id>`).
@@ -209,7 +212,6 @@ class ExecutionProfile(Formatted):
     env_roots: Mapping[str, NonEmptyStr]
     envs: Envs
     model_sources: tuple[NonEmptyStr, ...] | None
-    model_cache_budget_bytes: int | None
     retry: RetryPolicy
     network: Network
     resource_classes: Mapping[NonEmptyStr, ResourceClass]

@@ -3,9 +3,10 @@
 `senselab-worker@3` is pydra's `ProcessProvider`: a `WorkerClient` speaking wire protocol v3 to a worker in the
 backend's locked env, in a pydra process group, or, for a server backend, a server private to the pydra worker (a live
 registered service attesting the same is consumed instead). `senselab-host@3` loads a host backend in the pydra
-worker's own process, its state in the process model cache. A provided field's spec (`Loader.spec`) is the job's
-own loader as JSON: its backend, env, model, device, profile and attestation. A provider holds no loader; it rebuilds
-the one a spec carries (`Loader.of`), so a job's payload carries its own loader and no other.
+worker's own process, its state held by the pydra worker's `ResidentSet` alone. A provided field's spec
+(`Loader.spec`) is the job's own loader as JSON: its backend, env, model, device, profile and attestation. A provider
+holds no loader; it rebuilds the one a spec carries (`Loader.of`), so a job's payload carries its own loader and no
+other.
 """
 
 import functools
@@ -35,7 +36,6 @@ from senselab_core.runtime.execution.workers import (
     WorkerLoadFailed,
     host_model_key,
     loaded,
-    process_cache,
     server_worker,
     size_of_state,
     start_vllm,
@@ -181,9 +181,8 @@ class Model:
             raise killed from exc
 
     def close(self) -> None:
-        """Stop the worker process and any server it started, waiting for each."""
-        closing = (self.worker.close,) if isinstance(self.worker, WorkerClient) else ()
-        run_all(*closing, *self._stops)
+        """Stop the worker process, or release the in-process state, then stop any server it started; wait for each."""
+        run_all(self.worker.close, *self._stops)
 
 
 def model_of(obj: object) -> Model:
@@ -426,7 +425,7 @@ def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable
 
 
 class SenselabHost(_Provider):
-    """`senselab-host@3`: a host backend in this process, its state in the process model cache."""
+    """`senselab-host@3`: a host backend in this process; `close` releases its state, `measure` counts its bytes."""
 
     name: ClassVar[str] = HOST
 
@@ -439,15 +438,20 @@ class SenselabHost(_Provider):
         """
         found = Loader.of(spec)
         init = worker_init(found.device, found.model)
-        profile = found.profile
         return Model(
             loaded(
                 lambda: HostWorker(
                     found.backend.worker,
                     init=backend_init(init),
                     key=host_model_key(found.backend, found.env, found.model, found.device),
-                    cache=process_cache(profile.model_cache_budget_bytes, profile.sizing.device_query_s),
                     size_of=size_of_state(found.backend),
                 )
             )
         )
+
+    def measure(self, obj: object) -> Footprint:
+        """Return the state's bytes (its module's `state_bytes`): device bytes on a `cuda` device, else host bytes."""
+        worker = model_of(obj).worker
+        assert isinstance(worker, HostWorker)
+        held = worker.state_bytes()
+        return Footprint(device=held) if worker.device.partition(":")[0] == "cuda" else Footprint(host=held)

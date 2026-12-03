@@ -1,4 +1,4 @@
-"""What starts a backend's worker: its init, the process model cache, a server and the worker over it."""
+"""What starts a backend's worker: its init, a server and the worker over it."""
 
 import importlib
 import threading
@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Protocol, TypeVar
 
 from senselab_worker.faults import FaultClass, at_load, classification
-from senselab_worker.model_cache import ModelCache, ModelKey
+from senselab_worker.model_cache import ModelKey
 from senselab_worker.serve import backend_init
 
 from senselab_core.kernel._base import value_digest
@@ -15,8 +15,7 @@ from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import Attestation, ResolvedModel
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.hardware import measured_budget, probe_hardware
-from senselab_core.runtime.host_worker import HostWorker
+from senselab_core.runtime.host_worker import HostWorker, Tally
 from senselab_core.runtime.locks import LeaseLost, LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import (
@@ -128,7 +127,7 @@ def service_of(backend: BackendSpec, model: ResolvedModel | None) -> Attestation
 def worker_init(device: str, model: ResolvedModel | None) -> dict[str, Any]:
     """Return a worker's init: the device, the dtype (`PRECISION`) and, with a model, its source, id and identity.
 
-    A worker loads a model through its `ModelCache` under that identity, device and dtype.
+    A worker process loads a model through its `ModelCache` under that identity, device and dtype.
     """
     init: dict[str, Any] = {"device": device, "dtype": PRECISION}
     if model is not None:
@@ -136,10 +135,9 @@ def worker_init(device: str, model: ResolvedModel | None) -> dict[str, Any]:
     return init
 
 
-_SERVERS = ModelCache(2**63 - 1)  # invariant: the largest signed 64-bit size, read as no bound
-"""The state and request count of each server instance this process consumes."""
-_CACHES: dict[int | None, ModelCache] = {}
-_CACHES_LOCK = threading.Lock()
+_SERVERS: dict[str, Tally] = {}
+"""The request count of each server instance this process consumes, by instance digest."""
+_SERVERS_LOCK = threading.Lock()
 
 
 def _attested(server: Server) -> dict[str, Any]:
@@ -147,37 +145,26 @@ def _attested(server: Server) -> dict[str, Any]:
     return {} if attestation is None else attestation.model_dump(mode="json")
 
 
-def process_cache(budget: int | None, device_query_s: float | None = None) -> ModelCache:
-    """Return this process's model cache of `budget` bytes, made on first use; None measures it (`measured_budget`).
-
-    The measure reads the devices within `device_query_s` seconds (`sizing.device_query_s`).
-    """
-    with _CACHES_LOCK:
-        if budget not in _CACHES:
-            _CACHES[budget] = ModelCache(
-                budget if budget is not None else measured_budget(probe_hardware(timeout_s=device_query_s))
-            )
-        return _CACHES[budget]
-
-
 def server_worker(backend: BackendSpec, init: dict[str, Any], server: Server) -> HostWorker:
     """Return the in-process worker of a server backend, given `server` as `init["server"]`.
 
-    Its requests are counted per attested server instance, in this process's server cache: a second consumer of a
-    server another has used reports no load.
+    Its requests are counted per attested server instance (`_SERVERS`): a second consumer of a server another has
+    used reports no load.
     """
     instance = value_digest("server", {"url": server.url, "attestation": _attested(server)})
+    with _SERVERS_LOCK:
+        tally = _SERVERS.setdefault(instance, Tally())
     return HostWorker(
         backend.worker,
         init={**backend_init(init), "server": server},
         key=(backend.name, instance, init["device"], PRECISION),
-        cache=_SERVERS,
         size_of=lambda _: 0,
+        tally=tally,
     )
 
 
 def host_model_key(backend: BackendSpec, env: EnvHandle, model: ResolvedModel | None, device: str) -> ModelKey:
-    """Return the process `ModelCache` key of a host backend, as (backend code, identity, device, dtype).
+    """Return the key naming a host backend's state, as (backend code, identity, device, dtype).
 
     The backend code is `<name>:<worker module>@<version>`, so backends of different code never share a loaded state.
     The identity is the model's, so two tasks on one backend code and one model share it; without a model it is the
@@ -212,7 +199,7 @@ def loaded(start: Callable[[], Started]) -> Started:
 
 
 def size_of_state(backend: BackendSpec) -> Callable[[object], int]:
-    """Return how a backend's state counts against the model-cache budget: by its module's `state_bytes`.
+    """Return how a backend's state counts against the resident budget: by its module's `state_bytes`.
 
     A backend that declares no `models` and no `state_bytes` holds none, and counts 0.
 
@@ -225,14 +212,6 @@ def size_of_state(backend: BackendSpec) -> Callable[[object], int]:
     if backend.models:
         raise ValueError(
             f"backend {backend.name!r} serves models and its module {backend.worker!r} defines no state_bytes, "
-            "so the model-cache budget cannot hold it"
+            "so the resident budget cannot hold it"
         )
     return lambda _: 0
-
-
-def release_process_caches() -> None:
-    """Drop every state the process model caches hold, so a later load loads again."""
-    with _CACHES_LOCK:
-        caches = list(_CACHES.values())
-    for cache in caches:
-        cache.clear()

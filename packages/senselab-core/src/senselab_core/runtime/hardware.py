@@ -338,12 +338,6 @@ def device_free_memory(
     )
 
 
-def measured_budget(info: HardwareInfo, environ: Optional[Mapping[str, str]] = None) -> int:
-    """Return the bytes a process's model cache may hold here: its smallest visible GPU's memory, else the host's."""
-    gpus = visible_gpus(info, environ)
-    return min(g.memory_bytes for g in gpus) if gpus else info.memory_bytes
-
-
 def numerics_class(
     info: HardwareInfo, device: str, precision: str, *, environ: Optional[Mapping[str, str]] = None
 ) -> dict[str, str]:

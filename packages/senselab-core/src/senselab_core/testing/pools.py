@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
-from senselab_core.runtime.execution.workers import release_process_caches
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.vendor.pydra.compose import python
+from senselab_core.vendor.pydra.engine import resident
 from senselab_core.vendor.pydra.engine.portable.migrate import migrate
 from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 from senselab_core.vendor.pydra.engine.procgroup import gpu_memory_by_pid
@@ -138,10 +138,10 @@ def served(
     """Open a session over `tmp_path` whose pool workers run here, `workers` of the first class, closed after.
 
     Its results are in the store at `store` (`<tmp_path>/store` when None). `here` false makes the session one whose
-    workers its coordinator treats as on other hosts, as a Slurm pool's are. The process model caches are emptied
+    workers its coordinator treats as on other hosts, as a Slurm pool's are. The process's resident set is closed
     before and after, so a test's loads are its own.
     """
-    release_process_caches()
+    resident.close_process_set()
     root = store if store is not None else tmp_path / "store"
     session = PoolSession(profile, tmp_path / "session", root, substrate=ExternalSubstrate(), here=here)
     pool = Served(session)
@@ -153,7 +153,7 @@ def served(
         pool.stop_watching()
         session.close()
         pool.close()
-        release_process_caches()
+        resident.close_process_set()
 
 
 def probe_size(per_unit_s: Mapping[int, Sequence[float]], bound: int, samples: int, gain: float) -> int:

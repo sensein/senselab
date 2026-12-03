@@ -135,7 +135,7 @@ def test_bare_dollar_not_expanded(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_execution_profile_loads_through_layers(tmp_path: Path) -> None:
     """A site file that extends a packaged profile states only its differences; the layers say where each came from."""
     site = _write(
-        tmp_path, "site.yaml", "format: execution-profile@7.0\nextends: laptop:1\nname: mine\nnetwork: offline\n"
+        tmp_path, "site.yaml", "format: execution-profile@8.0\nextends: laptop:1\nname: mine\nnetwork: offline\n"
     )
     loaded = ExecutionProfile.load(site)
     assert (
@@ -182,7 +182,7 @@ def test_profile_6x_refused_naming_new_keys() -> None:
     for tag in ("execution-profile@6.2", "execution-profile@6.0"):
         with pytest.raises(ProfileFormatRetired, match=r"extends.*workers_per_device") as caught:
             ExecutionProfile.load("laptop", {"format": tag})
-        assert "execution-profile@7.0" in str(caught.value)
+        assert "execution-profile@8.0" in str(caught.value)
 
 
 @pytest.mark.logic
