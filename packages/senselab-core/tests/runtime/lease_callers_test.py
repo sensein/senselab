@@ -161,7 +161,7 @@ def test_measured_delay_reaches_every_runtime_lease(
     delay = 0.5
     asked = measured(delay)
     record_resolution("org/m", "main", "b" * 40, "run-1", lease=LEASE)
-    LabelMap(tmp_path / "run", lease=LEASE).assign([("content:" + "2" * 64, "a.wav")])
+    LabelMap(tmp_path / "runs" / "run", lease=LEASE).assign([("content:" + "2" * 64, "a.wav")])
     ServiceRegistry(tmp_path / "registry", lease=LEASE).reserve(IDENTITY).close()
     roots = MeasureRoots((tmp_path / "measures",), StorePolicy.load_default(), "own", os.geteuid(), lease=LEASE)
     probe_lease = roots.probe_lease(UNIT)
@@ -171,6 +171,18 @@ def test_measured_delay_reaches_every_runtime_lease(
     _build_env(tmp_path / "envs")
     assert [lease.settings.attribute_delay for lease in taken] == [delay] * 5
     assert tmp_path / "registry" in asked and tmp_path / "envs" in asked
+
+
+def test_runs_under_one_runs_root_probe_it_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, measured: Callable[[float], list[Path]]
+) -> None:
+    """Manifests and label maps of two runs under one runs root probe that root once in a process, not each run."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    asked = measured(0.5)
+    for run in ("run-1", "run-2"):
+        record_resolution("org/m", "main", "b" * 40, run, lease=LEASE)
+        LabelMap(tmp_path / "runs" / run, lease=LEASE).assign([("content:" + "2" * 64, "a.wav")])
+    assert sorted(asked) == sorted([tmp_path / "cache" / "2x" / "runs", tmp_path / "runs"])
 
 
 def test_an_unprobed_env_root_measured_beyond_the_bound_is_refused_in_a_fresh_process(tmp_path: Path) -> None:

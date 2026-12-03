@@ -506,7 +506,7 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   `LeaseBoundError` naming the profile keys.
 - **The measured delay reaches every lease.** `locks.probe(root, limit)` holds the per-process probe cache that
   `warm.check_storage` reads. Every lease's settings are `locks.settings_on(lease, root)` over its declared root (an
-  env root, the vLLM start-lock directory, the service registry, a measures root, a run directory): the delay
+  env root, the vLLM start-lock directory, the service registry, a measures root, the runs root): the delay
   measured on that root or the nearest probed root above it, and a root with none is probed then, in whatever
   process takes the lease, pool workers included.
 - **Liveness is pydra's rule.** A reader that judges a lease without taking it (`locks.live`) reads pydra's
@@ -519,5 +519,5 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   off to pydra's `POLL_MAX`.
 - **Not covered.** A planted directory at a lease name with a fresh entry in it reads as a live holder until
   `stale_after`; the earlier lease set it aside at once. Taking a lease in a directory that refuses writes fails with
-  the storage's `PermissionError` from pydra's storage probe, which names no remedy. `locks.age` reads a lease by path
+  the storage's `PermissionError` from pydra's storage probe, which names no remedy. `locks.live` reads a lease by path
   (pydra's `newest_mark`), not through the directory's descriptor.

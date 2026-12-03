@@ -41,8 +41,10 @@ from senselab_core.vendor.pydra.workers.pool import probe as pool_probe
 logger = logging.getLogger("senselab")
 
 _PROBED: dict[Path, pool_probe.ProbeResult] = {}
-_PROBE_LOCK = threading.Lock()
-"""Held while a root is probed, so threads probe a root once between them."""
+_ROOT_LOCKS: dict[Path, threading.Lock] = {}
+"""One lock per root, held while that root is probed, so threads probe a root once and other roots meanwhile."""
+_ROOT_LOCKS_LOCK = threading.Lock()
+"""Held only while a root's lock is looked up or made."""
 
 
 def settings(lease: JobLease, measured_delay_s: float = 0.0) -> LeaseSettings:
@@ -165,7 +167,9 @@ def _local_now(clock: Clock | None) -> float:
 def probe(root: Path, limit: float) -> pool_probe.ProbeResult:
     """Return pydra's probe of the storage root `root`, made if missing, measured once per process within `limit` s."""
     key = Path(root).absolute()
-    with _PROBE_LOCK:
+    with _ROOT_LOCKS_LOCK:
+        lock = _ROOT_LOCKS.setdefault(key, threading.Lock())
+    with lock:
         if key not in _PROBED:
             key.mkdir(parents=True, exist_ok=True)
             _PROBED[key] = pool_probe.probe(key, limit=limit)

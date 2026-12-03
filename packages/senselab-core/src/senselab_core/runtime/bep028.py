@@ -143,7 +143,7 @@ class LabelMap:
             run.walk(PRIVATE_DIR, create=True, mode=PRIVATE_DIR_MODE, aside=None) as private,
             locks.lease(
                 private.path / LABELS_NAME,
-                settings=locks.settings_on(settings, private.path),
+                settings=locks.settings_on(settings, Path(run.path).parent),
                 directory=private,
                 mode=PRIVATE_DIR_MODE,
             ) as lease,

@@ -5,8 +5,10 @@ import signal
 import subprocess
 import sys
 import textwrap
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from lease_clock_fixture import ManualClock
@@ -200,6 +202,36 @@ def test_measured_delay_is_the_nearest_probed_roots(tmp_path: Path, monkeypatch:
     assert locks.measured_delay(tmp_path / "a" / "c", JOB.stale_after_s) == 0.5
     delays[tmp_path / "d"] = 0.75
     assert locks.measured_delay(tmp_path / "d", JOB.stale_after_s) == 0.75
+
+
+def test_a_probe_in_progress_on_one_root_does_not_block_settings_on_another_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hang_s: float
+) -> None:
+    """While one root's probe runs, a lease on another root gets its settings, probing that root meanwhile."""
+    probes = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.probe")
+    have = dict.fromkeys(probes.ProbeResult._PRIMITIVES, True)
+    slow, quick = tmp_path / "slow", tmp_path / "quick"
+    started, release = threading.Event(), threading.Event()
+
+    def probe(root: Path, **_: object) -> Any:  # noqa: ANN401 - pydra's ProbeResult
+        if Path(root) == slow:
+            started.set()
+            release.wait(hang_s)
+        return probes.ProbeResult(**have, mtime_delay=0.0)
+
+    monkeypatch.setattr(probes, "probe", probe)
+    probing = threading.Thread(target=locks.probe, args=(slow,), kwargs={"limit": JOB.stale_after_s})
+    probing.start()
+    try:
+        assert started.wait(hang_s)
+        got: list[locks.LeaseSettings] = []
+        settling = threading.Thread(target=lambda: got.append(locks.settings_on(JOB, quick)))
+        settling.start()
+        settling.join(hang_s)
+        assert got and not release.is_set()
+    finally:
+        release.set()
+        probing.join(hang_s)
 
 
 def test_job_lease_has_no_key_pydra_does_not_take() -> None:

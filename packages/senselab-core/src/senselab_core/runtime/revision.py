@@ -296,7 +296,7 @@ def _record_in(  # noqa: PLR0913 - the two directories, the entry, then the stor
     for _ in range(settings.record_attempts):
         with locks.lease(
             path,
-            settings=locks.settings_on(settings, run_dir.path),
+            settings=locks.settings_on(settings, runs.path),
             directory=run_dir,
             mode=shared_dir_mode(policy),
             clock=clock,
