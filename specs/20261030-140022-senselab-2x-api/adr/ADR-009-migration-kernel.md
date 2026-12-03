@@ -225,6 +225,17 @@ out-of-memory crash.
   In the runtime only `runtime/locks.py` and the pool adapters import it. This replaces the `core-only` contract.
 - CI's `core-only` and `core-pydra` jobs are one job, `core`.
 
+## Amendment 2026-12-03: the copy is at r8 (Phase 4 Task 4d-1e)
+
+- The copy is the fork's `integration/senselab-r8` @`379d9e59`: r7 plus G-11 and G-12. The refresh needed no new
+  rewrite entries.
+- **G-11.** Each pool worker's resident set is budgeted at its class grant less its baselines.
+  `Submitter(resident_budget=…)` is for in-process workers (`Worker.in_process`) only; the pool refuses it.
+- **G-12.** `ResidentSet` charges a provider's `measure` of the loaded state, called once after the load. Eviction
+  happens only on a miss. A `measure` that raises or returns neither a `Footprint` nor `None` raises
+  `MeasureFailed` and fails the load.
+- The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -239,3 +250,4 @@ out-of-memory crash.
 - 2026-12-02: pydra is vendored as `senselab_core.vendor.pydra`, written only by `scripts/vendor_pydra.py` and checked against nipype/pydra (Task 4d-1b).
 - 2026-12-03: the copy comes from the owner's fork and is at r7; pydra's engine-identity hook replaces the temporary substitution (Task 4d-1c).
 - 2026-12-03: the kernel and the worker import no pydra; core depends on pydra's dependencies; one `core` CI job (Task 4d-11).
+- 2026-12-03: the copy is at r8, r7 plus the process resident budget and measured residency (Task 4d-1e).
