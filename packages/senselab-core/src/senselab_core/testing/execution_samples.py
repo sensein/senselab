@@ -12,6 +12,7 @@ from senselab_core.runtime.execution.executor import (
     Admission,
     Carried,
     ElementRef,
+    EntryAddress,
     FaultRecord,
     GraphScope,
     InputRef,
@@ -34,8 +35,11 @@ _INPUT = "content:" + "cd" * 32
 _OUTPUT = "output:" + "ef" * 32
 _PORT = "content:" + "34" * 32
 _HASHER = "56" * 32
+_FINGERPRINT = "78" * 32
+_ENTRY = EntryAddress(checksum=_CHECKSUM, fingerprint=_FINGERPRINT)
+_OTHER_ENTRY = EntryAddress(checksum=_OTHER_CHECKSUM, fingerprint=_FINGERPRINT)
 _STORED = UpstreamRef(
-    key_digest=_CHECKSUM, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
+    entry=_ENTRY, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
 )
 _GATHER = gather_identity([_PORT])
 
@@ -105,7 +109,7 @@ def register_execution_samples(register: Register) -> None:
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@7.0"},
+            {"format": "plan-fragment@8.0"},
             {"format": "plan-fragment@4.0"},
             {"inputs": ()},
             {"attempt": 0},
@@ -130,11 +134,12 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
     register(
         ResultRef,
         lambda: [
-            ResultRef(job=jobs[0], key_digest=_CHECKSUM, output_identity=_OUTPUT),
+            ResultRef(job=jobs[0], key_digest=_CHECKSUM, entry=_ENTRY, output_identity=_OUTPUT),
             ResultRef(job=jobs[1], key_digest=_CHECKSUM, failure=faults[0]),
             ResultRef(
                 job=jobs[0],
                 key_digest=_CHECKSUM,
+                entry=_ENTRY,
                 output_identity=_OUTPUT,
                 served="exact",
                 port_identities={"audio": _PORT},
@@ -144,6 +149,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             ResultRef(
                 job=jobs[0],
                 key_digest=_CHECKSUM,
+                entry=_ENTRY,
                 output_identity=_OUTPUT,
                 port_identities={"segments": _PORT, "ok": _INPUT},
                 port_hashers={"segments": _HASHER, "ok": _HASHER},
@@ -154,6 +160,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
         ],
         invalid_updates=[
             {"key_digest": "k"},
+            {"entry": _OTHER_ENTRY.model_dump()},
             {"output_identity": _OUTPUT, "failure": faults[0].model_dump()},
             {"served": "other"},
             {"lengths_ns": {"audio": -1}},
@@ -170,7 +177,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             _STORED,
             _STORED.model_copy(update={"item": 1}),
             UpstreamRef(
-                key_digest=_OTHER_CHECKSUM,
+                entry=_OTHER_ENTRY,
                 outputs=_OUTPUT,
                 port="audio",
                 port_identity=_INPUT,
@@ -179,7 +186,8 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             ),
         ],
         invalid_updates=[
-            {"key_digest": "k"},
+            {"entry": {"checksum": "k", "fingerprint": _FINGERPRINT}},
+            {"entry": {"checksum": _CHECKSUM, "fingerprint": "f"}},
             {"outputs": _INPUT},
             {"port": ""},
             {"port_identity": _OUTPUT},
@@ -211,10 +219,20 @@ def register_node_input_samples(register: Register) -> None:
     register(
         PortRef,
         lambda: [
-            PortRef(key_digest=_CHECKSUM, port="value", port_identity=_PORT, port_hasher=_HASHER),
-            PortRef(key_digest=_OTHER_CHECKSUM, port="audio", port_identity=_INPUT, port_hasher=_HASHER),
+            PortRef(entry=_ENTRY, port="value", port_identity=_PORT, port_hasher=_HASHER),
+            PortRef(entry=_OTHER_ENTRY, port="audio", port_identity=_INPUT, port_hasher=_HASHER),
         ],
-        invalid_updates=[{"key_digest": "k"}, {"port": ""}, {"port_identity": _OUTPUT}, {"port_hasher": "h"}],
+        invalid_updates=[
+            {"entry": {"checksum": "k", "fingerprint": _FINGERPRINT}},
+            {"port": ""},
+            {"port_identity": _OUTPUT},
+            {"port_hasher": "h"},
+        ],
+    )
+    register(
+        EntryAddress,
+        lambda: [_ENTRY, _OTHER_ENTRY],
+        invalid_updates=[{"checksum": "k"}, {"fingerprint": "f"}],
     )
     register(
         InputRef,
@@ -277,6 +295,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
                 placement_digest="12" * 32,
                 env="host",
                 output=_OUTPUT,
+                entry=_ENTRY,
                 t_ns=2,
             ),
             Event(
@@ -295,8 +314,10 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
                 kind="cache_hit",
                 node="n",
                 job=jobs[1],
+                key=_CHECKSUM,
                 reuse="equivalent",
                 output=_OUTPUT,
+                entry=_ENTRY,
                 attempt="a",
                 ordinal=1,
                 writer="w",
@@ -330,7 +351,8 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             ),
         ],
         invalid_updates=[
-            {"format": "run-event@4.0"},
+            {"format": "run-event@5.0"},
+            {"entry": _OTHER_ENTRY.model_dump()},
             {"kind": "other"},
             {"attempt": ""},
             {"seq": -1},

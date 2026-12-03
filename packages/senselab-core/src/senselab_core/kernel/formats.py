@@ -80,13 +80,13 @@ PLACEMENT_FORMAT = "placement@3.0"
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@6.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@7.0"
 """The format of a plan fragment: jobs of one node of a plan, their input identities, the placement and the attempt."""
-RETIRED_PLAN_FRAGMENT_FORMATS = frozenset({"plan-fragment@5"})
+RETIRED_PLAN_FRAGMENT_FORMATS = frozenset({"plan-fragment@5", "plan-fragment@6"})
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
-RUN_EVENT_FORMAT = "run-event@3.0"
-RETIRED_RUN_EVENT_FORMATS = frozenset({"run-event@2"})
+RUN_EVENT_FORMAT = "run-event@4.0"
+RETIRED_RUN_EVENT_FORMATS = frozenset({"run-event@2", "run-event@3"})
 """Run-event formats 2.x no longer reads, as `<name>@<major>`."""
 WORKER_READY_FORMAT = "worker-ready@1.0"
 """The format of one run event, a line of `<run>/events/<writer>.jsonl`: a job's state change and its fault."""

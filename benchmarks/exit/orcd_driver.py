@@ -138,8 +138,8 @@ def cmd_profile(args: argparse.Namespace) -> int:
     return 0
 
 
-def _keyed_outputs(cache: Path, plan_hash: str) -> dict[str, tuple[str, str]]:
-    """Return each record id's (key digest, output identity) from the run's terminal events under cache root `cache`."""
+def _stored_entries(cache: Path, plan_hash: str) -> dict[str, Any]:
+    """Return each record id's result entry (`EntryAddress`) from the run's terminal events under cache root `cache`."""
     from senselab_core.runtime.execution.events import (  # noqa: PLC0415
         RESULTS,
         read_events,
@@ -153,9 +153,9 @@ def _keyed_outputs(cache: Path, plan_hash: str) -> dict[str, tuple[str, str]]:
     rows = load_plan(run_dir).manifest.rows
     terminal = terminal_events(read_events(run_dir))
     return {
-        rows[element[0]].id: (e.key, e.output)
+        rows[element[0]].id: e.entry
         for (_, element), e in terminal.items()
-        if e.kind in RESULTS and element and e.key is not None and e.output is not None
+        if e.kind in RESULTS and element and e.entry
     }
 
 
@@ -168,7 +168,7 @@ def _array_differences(
     config's thresholds (`runtime.compare`; series data by `samples`).
 
     Equal identities agree without a read. A record whose identities differ is read from both cache roots' result
-    stores, under the key this run's events give it, and compared array by array.
+    stores, at the entry each side's own events name, and compared array by array.
     """
     from senselab_core.runtime.compare import RunConfigFile, compare  # noqa: PLC0415
     from senselab_core.runtime.execution.portable import open_store, read_outputs  # noqa: PLC0415
@@ -185,16 +185,18 @@ def _array_differences(
     if laptop_cache is None or cache is None:
         return [f"{len(differing)} identities differ; give --laptop-cache and --cache to compare their arrays"]
     thresholds = RunConfigFile.load().thresholds
-    keys = _keyed_outputs(cache, run["hash"])
-    stores = tuple(open_store(root / RESULTS_DIR, root / "2x" / "work") for root in (laptop_cache, cache))
+    roots = (laptop_cache, cache)
+    entries = [_stored_entries(root, side["hash"]) for root, side in zip(roots, (laptop, run), strict=True)]
+    stores = tuple(open_store(root / RESULTS_DIR, root / "2x" / "work") for root in roots)
     agreed = 0
     for record in differing:
-        key = keys[record][0]
-        ours, theirs = read_outputs(stores[0], key, left[record]), read_outputs(stores[1], key, right[record])
+        named = [found.get(record) for found in entries]
+        ours, theirs = (
+            None if at is None else read_outputs(store, at, identity)
+            for store, at, identity in zip(stores, named, (left[record], right[record]), strict=True)
+        )
         if ours is None or theirs is None:
-            lines.append(
-                f"{record}: outputs not in {'the laptop' if ours is None else 'this run'}'s store under key {key}"
-            )
+            lines.append(f"{record}: outputs not in {'the laptop' if ours is None else 'this run'}'s store")
             continue
         found = compare(ours, theirs, thresholds)
         if found.agree:

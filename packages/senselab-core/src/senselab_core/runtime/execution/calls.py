@@ -78,9 +78,9 @@ def call(
     assert isinstance(given, Output)
     fragment = node_fragment(placed, Admission(id="call", plan_hash=placed.hash))
     placement = fragment_jobs(fragment, placed, held)[1]
-    checksum, identity = next(iter(given.keys.values())), next(iter(given.identities.values()))
-    found = run.entry(checksum, identity)
+    entry, identity = next(iter(given.entries.values())), next(iter(given.identities.values()))
+    found = run.entry(entry, identity)
     if found is None:
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
     outputs = rebound(decoded(spec, found[0]), anchors)
-    return Result(outputs, identity, checksum, found[1], placement, run.reused(checksum))
+    return Result(outputs, identity, entry.checksum, entry, found[1], placement, run.reused(entry.checksum))

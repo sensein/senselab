@@ -261,8 +261,7 @@ def test_environment_absent_never_served_and_content_absent_served(
 
     store = _store(tmp_path, "s")
     _publish(store, classes, _form("environment" if classes == ["environment"] else "content", "unfitted"))
-    found = portable.serving(store, CHECKSUM, HERE, UNLICENSED_OK, "b")
-    assert (found is not None) is served
+    assert portable.admits(store, CHECKSUM, HERE, UNLICENSED_OK, "b") is served
 
 
 def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its job and its declared outputs
@@ -297,10 +296,8 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
         replace=True,
         expected=found.replaces,
     )
-    assert committed.stored
-    served = portable.serving(store, CHECKSUM, HERE, UNLICENSED_OK, "b")
-    assert served is not None
-    assert portable.entry_outputs(store, served.entry) == {"v": 1}
+    assert committed.stored and portable.admits(store, CHECKSUM, HERE, UNLICENSED_OK, "b")
+    assert portable.held_outputs(store.read(committed.entry, None)) == {"v": 1}
 
 
 @pytest.mark.logic

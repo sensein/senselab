@@ -89,6 +89,13 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
     return out
 
 
+def identities_fit(spec: TaskSpec, read: Mapping[str, object], held: "ResultIdentities") -> bool:
+    """Whether `held` name exactly the list items and `bool` ports of the `decoded` outputs `read`."""
+    lists = {p: v for p, v in read.items() if isinstance(v, list) and list_item(spec.outputs.get(p, "")) is not None}
+    items = {p: len(v) for p, v in lists.items()} == {p: len(ks) for p, ks in held.elements.items()}
+    return items and set(held.scalars) == {p for p, declared in spec.outputs.items() if declared == "bool"}
+
+
 def port_identities(read: Mapping[str, object], policy: IdentityPolicy) -> dict[str, Keyed]:
     """Return the content identity under `policy`, with its hasher digest, of each port of `read` (stored, `decoded`).
 

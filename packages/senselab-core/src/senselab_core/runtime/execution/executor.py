@@ -203,8 +203,15 @@ SpanNs = Annotated[int, Field(strict=True, ge=0)]
 """A recording's span in ns."""
 
 
+class EntryAddress(Frozen):
+    """Where a result is stored: pydra's address of its entry, the job's checksum and its context's fingerprint."""
+
+    checksum: Checksum
+    fingerprint: Hex64
+
+
 class UpstreamRef(Frozen):
-    """Where an upstream input is stored: the upstream job's key digest, its entry's output identity, and the port.
+    """Where an upstream input is stored: the upstream result's entry, its output identity, and the port.
 
     `item` is the index of the element read from a list port, None for the whole port. `port_identity` is the content
     identity of what is read and `port_hasher` the digest of the hashers it was taken under (`ResultRef.port_identities`
@@ -212,7 +219,7 @@ class UpstreamRef(Frozen):
     port's value when it is a recording (`ResultRef.lengths_ns`), else None.
     """
 
-    key_digest: Checksum
+    entry: EntryAddress
     outputs: OutputIdentity
     port: NonEmptyStr
     item: Annotated[int, Field(ge=0)] | None = None
@@ -235,12 +242,12 @@ class ElementRef(Frozen):
 
 
 class PortRef(Frozen):
-    """One output port of a result as a compiled node's output: the result's checksum, the port, its identity, hasher.
+    """One output port of a result as a compiled node's output: the result's entry, the port, its identity, hasher.
 
     `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`.
     """
 
-    key_digest: Checksum
+    entry: EntryAddress
     port: NonEmptyStr
     port_identity: ContentIdentity
     port_hasher: Hex64
@@ -313,11 +320,11 @@ class Admission(Frozen):
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@6.0` document: jobs of one node of one admitted plan, their input identities, the placement.
+    """A `plan-fragment@7.0` document: jobs of one node of one admitted plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `admission`
     names the admission whose graph-input values the jobs read. `reads` holds, per job in the same order, where each
-    upstream input's value is stored, by its producer's address: one ref for a plain edge or for an element of a list
+    upstream input's value is stored, by its producer's entry: one ref for a plain edge or for an element of a list
     port (with its `item`), whose `port_identity` is the input's identity, and the gathered refs in position order for
     a `gather:` input, whose identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream
     node. `attempt` counts the submissions of these jobs.
@@ -377,18 +384,20 @@ PerElement = Annotated[Mapping[str, tuple[str, ...]], AfterValidator(FrozenMappi
 
 
 class ResultRef(Frozen):
-    """What one job gave: its checksum (`key_digest`) and either its output identity or its failure.
+    """What one job gave: its checksum (`key_digest`) and either its output identity and entry, or its failure.
 
-    `served` is the reuse policy under which a stored result gave it, None when the job executed. `port_identities`
-    holds the content identity of each output port under the run's identity policy and `port_hashers` the digest of
-    the hashers each was taken under (`content_identity`); `element_identities` and `element_hashers` hold the same of
-    each element of each `list[T]` port, in item order, and `element_lengths_ns` the span of each item of a port of
-    recordings; `scalars` holds the value of each `bool` port; `lengths_ns`
-    holds the span of each recording output, by port. All are taken when the result was given.
+    `entry` is where its outputs are stored: the entry its job committed or was served. `served` is the reuse policy
+    under which a stored result gave it, None when the job executed. `port_identities` holds the content identity of
+    each output port under the run's identity policy and `port_hashers` the digest of the hashers each was taken under
+    (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
+    port, in item order, and `element_lengths_ns` the span of each item of a port of recordings; `scalars` holds the
+    value of each `bool` port; `lengths_ns` holds the span of each recording output, by port. All are taken when the
+    result was given.
     """
 
     job: JobRef
     key_digest: Checksum
+    entry: EntryAddress | None = None
     output_identity: OutputIdentity | None = None
     failure: FaultRecord | None = None
     served: ReuseName | None = None
@@ -416,6 +425,10 @@ class ResultRef(Frozen):
             raise ValueError("only a result that was given can have been served from the store")
         if (self.output_identity is None) == (self.failure is None):
             raise ValueError("a result names exactly one of an output identity and a failure")
+        if (self.entry is None) != (self.output_identity is None):
+            raise ValueError("a result names its entry exactly when it names an output identity")
+        if self.entry is not None and self.entry.checksum != self.key_digest:
+            raise ValueError(f"result {self.key_digest} names the entry of {self.entry.checksum}")
         if set(self.port_hashers) != set(self.port_identities):
             raise ValueError("a result names a hasher digest for each port identity, and no other")
         if {p: len(i) for p, i in self.element_identities.items()} != {
@@ -432,10 +445,10 @@ class ResultRef(Frozen):
         Raises:
             ValueError: the result records no identity of that port.
         """
-        if port not in self.port_identities:
+        if port not in self.port_identities or self.entry is None:
             raise ValueError(f"result {self.key_digest} records no identity of port {port!r}")
         return PortRef(
-            key_digest=self.key_digest,
+            entry=self.entry,
             port=port,
             port_identity=self.port_identities[port],
             port_hasher=self.port_hashers[port],

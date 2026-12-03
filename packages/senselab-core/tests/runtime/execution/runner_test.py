@@ -21,7 +21,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import portable, runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of, status_from
-from senselab_core.runtime.execution.executor import JobRef, ResultRef, RunCancelled
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, RunCancelled
 from senselab_core.runtime.execution.nodes import NodeOutputs, row_inputs
 from senselab_core.runtime.execution.portable import read_outputs, stored_evidence
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
@@ -268,7 +268,7 @@ def test_records_of_one_content_are_one_execution_and_exact_reuses(tmp_path: Pat
         first, second = status.results[node]
         assert (first.key_digest, first.output_identity) == (second.key_digest, second.output_identity)
         assert [(e.kind, e.reuse) for e in _terminal(events, node)] == [("finished", None), ("cache_hit", "exact")]
-        outputs = [read_outputs(store, e.key, e.output) for e in _terminal(events, node)]
+        outputs = [read_outputs(store, r.entry, r.output_identity) for r in (first, second) if r.entry]
         assert outputs[0] is not None and outputs[0] == outputs[1]
     plan_entity = ProvStore()
     add_plan_entity(plan_entity, placed.hash)
@@ -415,6 +415,7 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
                     ResultRef(
                         job=JobRef(plan_hash=placed.hash, node=node, element=element),
                         key_digest=job.checksum,
+                        entry=EntryAddress(checksum=job.checksum, fingerprint="0" * 64),
                         output_identity="output:" + "0" * 64,
                         port_identities={"value": "content:" + "0" * 64},
                         port_hashers={"value": EXACT_SLICE},

@@ -47,9 +47,17 @@ from senselab_core.runtime.equivalence import (
 from senselab_core.runtime.equivalence import split as split_class
 from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
-from senselab_core.runtime.execution.executor import JobRef
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
-from senselab_core.runtime.execution.outputs import ELEMENTS, PORTS, SCALARS, ResultIdentities
+from senselab_core.runtime.execution.outputs import (
+    ELEMENTS,
+    PORTS,
+    SCALARS,
+    ResultIdentities,
+    decoded,
+    identities_fit,
+    result_identities,
+)
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
     CHECKSUM_ATTRIBUTE,
@@ -64,15 +72,17 @@ from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.servable import Servable, StoredContext, servable
-from senselab_core.runtime.store import agent_record, context_record, output_identity
+from senselab_core.runtime.store import agent_record, context_record
 from senselab_core.runtime.vocabulary import core_vocabulary
 from senselab_core.vendor.pydra.engine.lease import LeaseSettings
+from senselab_core.vendor.pydra.engine.portable.entry import EntryRef
 from senselab_core.vendor.pydra.engine.portable.identity import PydraIdentityV2
 from senselab_core.vendor.pydra.engine.portable.layout import (
     HEADER_NAME,
     LayoutHeader,
     StoreLayoutMismatch,
     StoreLayoutUnknown,
+    cdir_for,
 )
 from senselab_core.vendor.pydra.engine.portable.reuse import Candidate, Verdict
 from senselab_core.vendor.pydra.engine.portable.store import PortableStore
@@ -80,6 +90,7 @@ from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 if TYPE_CHECKING:
     from senselab_core.vendor.pydra.engine.job import Job as PydraJob
     from senselab_core.vendor.pydra.engine.portable.entry import StoredEntry
+    from senselab_core.vendor.pydra.engine.result import Result
 
 logger = logging.getLogger("senselab")
 
@@ -161,8 +172,10 @@ class JobDoc:
     """One job as a pool worker runs it: the job and its resolved inputs, where it runs, its node job and context.
 
     `node` is the compiled node's job, whose checksum keys the entry. `context` is the lookup context, built where
-    the job is submitted; the execute context is built where it runs (`execute_context`). `used` names each input
-    entity by port, for the execution's activity; `attempt` is the run attempt that submitted the job.
+    the job is submitted; the execute context is built where it runs (`execute_context`). `lookup` is whether entries
+    are ranked in `context`, which the coordinator looks the job up in, rather than in the execute context
+    (`lookup_context`). `used` names each input entity by port, for the execution's activity; `attempt` is the run
+    attempt that submitted the job.
     """
 
     job: Job
@@ -177,6 +190,7 @@ class JobDoc:
     used: tuple[tuple[str, InputIdentity], ...]
     attempt: str
     equivalence: Equivalence = field(default_factory=lambda: NO_EQUIVALENCE)
+    lookup: bool = False
 
     @property
     def ref(self) -> JobRef:
@@ -215,6 +229,10 @@ class JobDoc:
         if keyed is not None and here.env_lock != keyed:
             raise KeyedLockMismatch(keyed_mismatch(self.ref, keyed, here.env_lock))
         return here
+
+    def lookup_context(self) -> ExecutionContext:
+        """Return the context the job's entries are ranked in: `context` when `lookup`, else `execute_context`."""
+        return self.context if self.lookup else self.execute_context()
 
     def section(self) -> dict[str, Any]:
         """Return the recorded-only `senselab` section: plan, node, element, attempt, what it read, policy, model.
@@ -415,30 +433,14 @@ def refuses(context: Mapping[str, Any]) -> bool:
     return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
-def serving(  # noqa: PLR0913 - the store and key, then the job's context, run, backend and classes
-    store: PortableStore,
-    key: str,
-    here: ExecutionContext,
-    run: RunConfig,
-    backend: str,
-    equivalence: Equivalence = NO_EQUIVALENCE,
-) -> Candidate | None:
-    """Return the entry `store` would serve the job of key digest `key` in `here` under `run`, or None.
-
-    The first admitted entry is the one a lookup takes; it is served unless the run refuses its license or samples it
-    for verification. An entry that `refuses` is not served. Only each entry's `context.json` is read.
-    """
-    found = ranked(store.stored(key), here, ReusePolicy(run.reuse), backend, store.reuse.equivalence(equivalence))
-    if not found or refuses(found[0].context):
-        return None
-    first = found[0]
-    entry = StoredContext(first.entry.fingerprint, stored_context(first.context), ReusePolicy(first.admitted_by))
-    return first if servable(run, key, here, entry) is Servable.SERVE else None
-
-
 def admits(store: PortableStore, key: str, here: ExecutionContext, run: RunConfig, backend: str) -> bool:
-    """Whether `store` would serve the job of key digest `key` in `here` under `run` (`serving`)."""
-    return serving(store, key, here, run, backend) is not None
+    """Whether `store` would serve the job of key digest `key` in `here` under `run`, its entry left unread.
+
+    The store's reuse hook ranks the stored entries and decides on the first (`SenselabReuse.admitted`, `decide`).
+    """
+    hook = store.reuse
+    found = hook.admitted(store.stored(key), here, ReusePolicy(run.reuse), backend, NO_EQUIVALENCE)
+    return bool(found) and hook.decide(found[0], run, key, here) is Verdict.SERVE
 
 
 def recorded_identities(context: Mapping[str, Any], policy: IdentityPolicy) -> ResultIdentities | None:
@@ -459,14 +461,29 @@ def recorded_identities(context: Mapping[str, Any], policy: IdentityPolicy) -> R
         return None
 
 
-def entry_outputs(store: PortableStore, entry: Any) -> dict[str, object]:  # noqa: ANN401 - a pydra EntryRef
-    """Return the stored outputs of `entry`, as a job's one output holds them.
+def served_identities(doc: JobDoc, outputs: Mapping[str, object], context: Mapping[str, Any]) -> ResultIdentities:
+    """Return the identities of a served entry's `outputs` under the run's identity policy.
+
+    They are the ones its recorded `context` holds (`recorded_identities`) when those name the outputs' list items and
+    `bool` ports; otherwise they are taken from the outputs, and a recorded set that does not fit is logged.
 
     Raises:
-        OSError, ValueError: the entry cannot be read.
+        ValueError: the outputs cannot be read (`decoded`).
     """
-    outputs = store.read(entry, None).outputs
-    return dict(outputs[OUTPUTS] if isinstance(outputs, Mapping) else getattr(outputs, OUTPUTS))
+    task, policy = doc.job.call.task, doc.run.identity_policy
+    recorded = recorded_identities(context, policy)
+    if recorded is not None and identities_fit(task, decoded(task, outputs), recorded):
+        return recorded
+    if recorded is not None:
+        logger.warning("a stored entry of %s records identities its outputs do not hold; they are taken again", doc.ref)
+    return result_identities(task, outputs, policy)
+
+
+def recorded_output(context: Mapping[str, Any]) -> str | None:
+    """Return the output identity an entry's recorded `context` names (`ran`), None when it names none."""
+    section = context.get(JOB)
+    output = section.get("output") if isinstance(section, Mapping) else None
+    return output if isinstance(output, str) else None
 
 
 class SenselabReuse:
@@ -511,36 +528,61 @@ class SenselabReuse:
     def rank(
         self, current: Mapping[str, Any], stored: Sequence[tuple[Any, Mapping[str, Any], str]], task: object
     ) -> list[Candidate]:
-        """Return the admitted entries, the equal fingerprint first, then those the job's policy accepts."""
+        """Return the admitted entries for the job in its `lookup_context`."""
         doc = doc_of(task)
-        table = self.equivalence(doc.equivalence)
-        return ranked(stored, doc.execute_context(), ReusePolicy(doc.run.reuse), doc.backend, table)
+        return self.admitted(stored, doc.lookup_context(), ReusePolicy(doc.run.reuse), doc.backend, doc.equivalence)
+
+    def admitted(
+        self,
+        stored: Sequence[tuple[Any, Mapping[str, Any], str]],
+        here: ExecutionContext,
+        policy: ReusePolicy,
+        backend: str,
+        equivalence: Equivalence,
+    ) -> list[Candidate]:
+        """Return the entries admitted in `here`, the equal fingerprint first, then those `policy` accepts."""
+        return ranked(stored, here, policy, backend, self.equivalence(equivalence))
 
     def verdict(self, candidate: Candidate, current: Mapping[str, Any], task: object) -> Verdict:  # noqa: ARG002
-        """Return what the run does with `candidate`.
+        """Return what the run does with `candidate` for the job in its `lookup_context` (`decide`)."""
+        doc = doc_of(task)
+        return self.decide(candidate, doc.run, doc.checksum, doc.lookup_context())
+
+    def decide(self, candidate: Candidate, run: RunConfig, key: str, here: ExecutionContext) -> Verdict:
+        """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
         An entry that `refuses` is replaced; one whose license the run refuses is refused; a sampled hit is verified;
         any other is served.
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
-        doc = doc_of(task)
         entry = StoredContext(
             candidate.entry.fingerprint, stored_context(candidate.context), ReusePolicy(candidate.admitted_by)
         )
-        said = servable(doc.run, doc.checksum, doc.execute_context(), entry)
+        said = servable(run, key, here, entry)
         return {Servable.SERVE: Verdict.SERVE, Servable.VERIFY: Verdict.VERIFY, Servable.REFUSE: Verdict.REFUSE}[said]
 
     def served(
         self,
         candidate: Candidate,
-        current: Mapping[str, Any],
+        current: Mapping[str, Any],  # noqa: ARG002
         task: object,
-        entry: "StoredEntry",  # noqa: ARG002
+        entry: "StoredEntry",
     ) -> None:
-        """Write the reuse activity of serving `entry` for the job to its run's provenance, before it is served."""
+        """Write the reuse activity of serving `entry` for the job to its run's provenance, before it is served.
+
+        The entry's outputs are read and their identities taken first (`served_identities`).
+
+        Raises:
+            ValueError: the entry records no output identity, or its outputs cannot be read; it is not served.
+        """
         doc = doc_of(task)
-        record_reuse(doc, stored_context(candidate.context), entry.outputs[OUTPUTS], ReusePolicy(candidate.admitted_by))
+        identity = recorded_output(entry.context)
+        if identity is None:
+            raise ValueError(f"the entry {entry.ref.fingerprint} of {doc.checksum} records no output identity")
+        served_identities(doc, entry.outputs[OUTPUTS], entry.context)
+        policy = ReusePolicy(candidate.admitted_by)
+        record_reuse(doc, stored_context(candidate.context), identity, policy, current=doc.lookup_context())
 
     def compare(
         self,
@@ -626,18 +668,12 @@ def record_execution(
 
 
 def record_reuse(
-    doc: JobDoc,
-    stored: ExecutionContext,
-    outputs: Mapping[str, object],
-    policy: ReusePolicy,
-    current: ExecutionContext | None = None,
+    doc: JobDoc, stored: ExecutionContext, identity: str, policy: ReusePolicy, current: ExecutionContext
 ) -> None:
-    """Write the `senselab:Reuse` of serving a stored entry for `doc`'s job to its run's provenance.
+    """Write the `senselab:Reuse` of serving a stored entry of output identity `identity` for `doc`'s job.
 
-    `current` is the context the entry was admitted for: where the job would run (`execute_context`) when None.
+    `current` is the context the entry was admitted for. The activity goes to the job's run's provenance.
     """
-    current = current if current is not None else doc.execute_context()
-    identity = output_identity(dict(outputs))
     agent, stored_agent = agent_record(doc.model, current), agent_record(doc.model, stored)
     own: dict[str, object] = {
         "senselab:storedAgent": stored_agent.id,
@@ -720,21 +756,32 @@ def _header_identity(root: Path) -> object:
         return None
 
 
-def read_entry(store: PortableStore, checksum: str, identity: str) -> tuple[dict[str, object], ExecutionContext] | None:
-    """Return the stored outputs and context of the entry of `checksum` whose output identity is `identity`, or None."""
-    for entry, context, _ in store.stored(checksum):
-        try:
-            outputs = store.read(entry, None).outputs
-        except (OSError, ValueError) as err:
-            logger.warning("an entry of %s was skipped: %s", checksum, err)
-            continue
-        found = dict(outputs[OUTPUTS] if isinstance(outputs, Mapping) else getattr(outputs, OUTPUTS))
-        if output_identity(found) == identity:
-            return found, stored_context(context)
-    return None
+def read_entry(
+    store: PortableStore, entry: EntryAddress, identity: str
+) -> tuple[dict[str, object], ExecutionContext] | None:
+    """Return the stored outputs and context of `entry` in the store's own root, or None.
+
+    None when the entry is not there, cannot be read, or records another output identity than `identity`.
+    """
+    try:
+        found = store.read(EntryRef(store.path, cdir_for(entry.checksum), entry.fingerprint), None)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as err:
+        logger.warning("the entry %s of %s was not read: %s", entry.fingerprint, entry.checksum, err)
+        return None
+    if recorded_output(found.context) != identity:
+        return None
+    return held_outputs(found), stored_context(found.context)
 
 
-def read_outputs(store: PortableStore, checksum: str, identity: str) -> dict[str, object] | None:
-    """Return the stored outputs of the entry of `checksum` whose output identity is `identity`, or None."""
-    found = read_entry(store, checksum, identity)
+def held_outputs(result: "Result") -> dict[str, object]:
+    """Return the stored outputs mapping a pool job's result holds (`OUTPUTS`)."""
+    outputs = result.outputs
+    return dict(outputs[OUTPUTS] if isinstance(outputs, Mapping) else getattr(outputs, OUTPUTS))
+
+
+def read_outputs(store: PortableStore, entry: EntryAddress, identity: str) -> dict[str, object] | None:
+    """Return the stored outputs of `entry` when it records output identity `identity`, or None (`read_entry`)."""
+    found = read_entry(store, entry, identity)
     return None if found is None else found[0]

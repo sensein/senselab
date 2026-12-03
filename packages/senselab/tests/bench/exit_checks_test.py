@@ -16,7 +16,7 @@ from senselab_core.kernel.declare import TaskSpec
 from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.execution.events import Event, EventKind, EventLog, read_events
-from senselab_core.runtime.execution.executor import FaultRecord, JobRef
+from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, JobRef
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 
@@ -80,7 +80,9 @@ def test_plans_over_two_profiles_differ_only_in_placement(fake_stack: TaskSpec) 
 
 def _record(log: EventLog, kind: EventKind, element: int, key: str, output: str | None = None) -> None:
     job = JobRef(plan_hash=HASH, node="call", element=(element,))
-    log.record(kind, "call", job=job, key="python-" + key * 64, output=output)
+    checksum = "python-" + key * 64
+    entry = EntryAddress(checksum=checksum, fingerprint="0" * 64) if kind in {"finished", "cache_hit"} else None
+    log.record(kind, "call", job=job, key=checksum, output=output, entry=entry)
 
 
 def _output(index: str) -> str:
@@ -516,11 +518,13 @@ _WRITER = """
 import signal, sys
 from pathlib import Path
 from senselab_core.runtime.execution.events import EventLog
-from senselab_core.runtime.execution.executor import JobRef
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef
 log = EventLog(Path(sys.argv[1]), "a2", 1, epoch=1)
 for i in range(3):
     job = JobRef(plan_hash=sys.argv[2], node="call", element=(i,))
-    log.record("finished", "call", job=job, key="python-" + str(i) * 64, output="output:" + str(i) * 64)
+    key = "python-" + str(i) * 64
+    entry = EntryAddress(checksum=key, fingerprint="0" * 64)
+    log.record("finished", "call", job=job, key=key, output="output:" + str(i) * 64, entry=entry)
 signal.pause()
 """
 

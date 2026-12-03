@@ -144,7 +144,7 @@ def _stored(  # noqa: PLR0913 - the job and port, then the result and item it re
     Raises:
         ValueError: the result, its port or the item is missing.
     """
-    if ref is None or ref.output_identity is None or source_port not in ref.port_identities:
+    if ref is None or ref.entry is None or ref.output_identity is None or source_port not in ref.port_identities:
         raise ValueError(f"node {node!r} element {element} has no upstream result for input {port!r}")
     if item is None:
         identity, hasher = ref.port_identities[source_port], ref.port_hashers[source_port]
@@ -152,7 +152,7 @@ def _stored(  # noqa: PLR0913 - the job and port, then the result and item it re
         found = ref.element(source_port, item)
         identity, hasher = found.element_identity, found.element_hasher
     return UpstreamRef(
-        key_digest=ref.key_digest,
+        entry=ref.entry,
         outputs=ref.output_identity,
         port=source_port,
         item=item,

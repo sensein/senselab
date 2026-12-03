@@ -14,6 +14,7 @@ from senselab._api.facade import PlanKwargs, session
 from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import InputsUnavailable, NotRun, Output, ResultSet, Run
@@ -49,7 +50,7 @@ def test_map_equals_per_record_calls() -> None:
         single = echo({"v": i})
         assert isinstance(output, Output) and record.entities["n"] == str(i)
         assert output.outputs == single.outputs
-        assert output.keys == {"value": single.checksum}
+        assert output.entries == {"value": single.entry}
         assert output.identities == {"value": single.output_identity}
     assert mapped.outputs("value") == [echo({"v": i}).outputs["value"] for i in range(3)]
 
@@ -221,11 +222,12 @@ def test_a_configured_task_is_a_pipeline_node_and_validate_takes_every_form(tmp_
     assert dict(task.backend_params) == {"scipy": {"k": 1}}
     p = _resampled()
     node = p.graph().nodes[0]
-    assert node.task == "signal.resample" and node.params == {"target_rate": 16000}  # type: ignore[union-attr]
+    assert isinstance(node, TaskNode) and node.task == "signal.resample" and node.params == {"target_rate": 16000}
     configured = sl.Pipeline("configured")
     configured.add(task, series=configured.input("series", "RegularSeries"))
     carried = configured.graph(validate=False).nodes[0]
-    assert dict(carried.backend_params["scipy"]) == {"k": 1} and carried.model == "org/m@main"  # type: ignore[union-attr]
+    assert isinstance(carried, TaskNode) and dict(carried.backend_params["scipy"]) == {"k": 1}
+    assert carried.model == "org/m@main"
     text = p.graph().model_dump_json()
     path = tmp_path / "graph.json"
     path.write_text(text)

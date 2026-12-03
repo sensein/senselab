@@ -19,11 +19,12 @@ from senselab_core.runtime.execution.events import (
     status_from,
     terminal_events,
 )
-from senselab_core.runtime.execution.executor import FaultRecord, JobRef
+from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, JobRef
 from senselab_core.runtime.execution.run import MissingExtra, NotRun, Output, ResultSet, Run
 
 PLAN = "ab" * 32
 CHECKSUM = "python-" + "ab" * 32
+ENTRY = EntryAddress(checksum=CHECKSUM, fingerprint="0" * 64)
 CONTENT = FaultRecord(fault="content", type="ContentFault", message="bad input", gap=False, charged=True)
 INFRA = FaultRecord(fault="infrastructure", type="WorkerLost", message="gone", gap=False, charged=False)
 
@@ -40,6 +41,9 @@ def _event(  # noqa: PLR0913 - the fields of an event
 ) -> Event:
     job = JobRef(plan_hash=PLAN, node=node, element=element)
     ordinal = int(attempt[1:])
+    if kind in {"finished", "cache_hit"}:
+        key = str(fields.setdefault("key", CHECKSUM))
+        fields.setdefault("entry", EntryAddress(checksum=key, fingerprint="0" * 64))
     return Event(
         kind=kind, node=node, job=job, t_ns=t_ns, seq=seq, attempt=attempt, ordinal=ordinal, writer=writer, **fields
     )
@@ -88,7 +92,7 @@ def test_a_reclaimed_event_round_trips_changes_no_state_and_is_counted() -> None
     status = status_from(events)
     assert status.counts["running"] == 1 and status.reclaimed == 1 and status_from(events[::2]).reclaimed == 0
     older = {k: v for k, v in events[0].model_dump(mode="json").items() if k != "lease"} | {"format": "run-event@2.2"}
-    with pytest.raises(FormatRetired, match="run-event@3"):
+    with pytest.raises(FormatRetired, match="run-event@4"):
         Event.model_validate(older)
     with pytest.raises(ValueError, match="reclaimed"):
         _event("reclaimed", (0,))
@@ -238,7 +242,7 @@ def test_two_writers_one_event_log(tmp_path: Path) -> None:
     second.record("queued", "a", job=jobs[1])
     first.record("started", "a", job=jobs[0])
     second.record("started", "a", job=jobs[1])
-    first.record("finished", "a", job=jobs[0], key=CHECKSUM)
+    first.record("finished", "a", job=jobs[0], key=CHECKSUM, entry=ENTRY)
     files = sorted(p.name for p in (tmp_path / "events").iterdir())
     assert files == sorted([f"{first.writer}.jsonl", f"{second.writer}.jsonl"])
     merged = read_events(tmp_path)
@@ -255,7 +259,7 @@ def test_a_clock_stepping_back_or_skewed_across_writers_changes_no_status(tmp_pa
     worker = EventLog(tmp_path, "a1", 1, clock=iter([60, 70]).__next__)
     controller.record("queued", "a", job=job)
     worker.record("started", "a", job=job)
-    worker.record("finished", "a", job=job, key=CHECKSUM, output="output:" + "0" * 64)
+    worker.record("finished", "a", job=job, key=CHECKSUM, output="output:" + "0" * 64, entry=ENTRY)
     controller.record("queued", "a", job=job)
     merged = read_events(tmp_path)
     assert [e.seq for e in merged if e.t_ns in (100, 50)] == [0, 1]
