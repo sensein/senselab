@@ -2,8 +2,7 @@
 
 `settings` turns the section into pydra's `LeaseSettings`, whose constructor is the one bound check; `lease` takes a
 named lease over a resource; `live` judges one as a taker would; `probe` measures a storage root once per process,
-`measured_delay` gives a root the delay measured on it or the nearest probed root above it, and `settings_on`
-builds a lease's settings at that delay.
+`measured_delay` gives a root the delay measured on it, and `settings_on` builds a lease's settings at that delay.
 """
 
 import contextlib
@@ -177,10 +176,8 @@ def probe(root: Path, limit: float) -> pool_probe.ProbeResult:
 
 
 def measured_delay(root: Path, limit: float) -> float:
-    """Return the mtime delay measured on the nearest probed root at or above `root`, probing `root` when none is."""
-    key = Path(root).absolute()
-    found = next((_PROBED[r] for r in (key, *key.parents) if r in _PROBED), None)
-    return (found or probe(key, limit)).mtime_delay or 0.0
+    """Return the mtime delay measured on the storage root `root` (`probe`)."""
+    return probe(root, limit).mtime_delay or 0.0
 
 
 def settings_on(lease: JobLease, root: Path) -> LeaseSettings:

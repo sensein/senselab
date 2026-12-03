@@ -190,18 +190,22 @@ def test_the_system_clock_leaves_the_lease_on_pydras_storage_clock(
     assert read and set(read) == {tmp_path}
 
 
-def test_measured_delay_is_the_nearest_probed_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A root takes the delay measured on the nearest probed root at or above it; one with none is probed."""
+def test_measured_delay_is_each_roots_own_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A root takes the delay measured on itself, probed once; a probed root above it does not stand in for it."""
     probes = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.probe")
-    delays = {tmp_path / "a": 0.5, tmp_path / "a" / "b": 0.25}
+    delays = {tmp_path: 0.25, tmp_path / "a": 0.5}
+    asked: list[Path] = []
     have = dict.fromkeys(probes.ProbeResult._PRIMITIVES, True)
-    monkeypatch.setattr(probes, "probe", lambda root, **_: probes.ProbeResult(**have, mtime_delay=delays[Path(root)]))
-    for root in delays:
-        locks.probe(root, limit=JOB.stale_after_s)
-    assert locks.measured_delay(tmp_path / "a" / "b" / "c", JOB.stale_after_s) == 0.25
-    assert locks.measured_delay(tmp_path / "a" / "c", JOB.stale_after_s) == 0.5
-    delays[tmp_path / "d"] = 0.75
-    assert locks.measured_delay(tmp_path / "d", JOB.stale_after_s) == 0.75
+
+    def probe(root: Path, **_: object) -> Any:  # noqa: ANN401 - pydra's ProbeResult
+        asked.append(Path(root))
+        return probes.ProbeResult(**have, mtime_delay=delays[Path(root)])
+
+    monkeypatch.setattr(probes, "probe", probe)
+    locks.probe(tmp_path, limit=JOB.stale_after_s)
+    assert locks.measured_delay(tmp_path / "a", JOB.stale_after_s) == 0.5
+    assert locks.measured_delay(tmp_path / "a", JOB.stale_after_s) == 0.5
+    assert asked == [tmp_path, tmp_path / "a"]
 
 
 def test_a_probe_in_progress_on_one_root_does_not_block_settings_on_another_root(

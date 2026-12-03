@@ -507,8 +507,7 @@ set in both packaged profiles, each with its derivation in config-derivations.md
 - **The measured delay reaches every lease.** `locks.probe(root, limit)` holds the per-process probe cache that
   `warm.check_storage` reads. Every lease's settings are `locks.settings_on(lease, root)` over its declared root (an
   env root, the vLLM start-lock directory, the service registry, a measures root, the runs root): the delay
-  measured on that root or the nearest probed root above it, and a root with none is probed then, in whatever
-  process takes the lease, pool workers included.
+  measured on that root itself, probed once by each process that takes a lease on it, pool workers included.
 - **Liveness is pydra's rule.** A reader that judges a lease without taking it (`locks.live`) reads pydra's
   `newest_mark`, the holder record (`read_holder_record`) and `holder_stale_after`, so it honours a holder's longer
   recorded `stale_after` as a taker does. A lease runs on pydra's own storage clock unless a test injects a clock.
