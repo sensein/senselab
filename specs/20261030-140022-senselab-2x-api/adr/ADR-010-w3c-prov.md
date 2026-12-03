@@ -347,7 +347,9 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
 ## Amendment 2026-12-03: a reuse names the entry it served (Phase 4 Task 4d-6)
 
 - A `senselab:Reuse` written when an entry is served is written by the reuse rule's `served`, inside pydra's one lookup
-  procedure, after the entry was read through the `context.json` bytes that were ranked. Its `senselab:storedContext`
+  procedure, after the entry was read through the `context.json` bytes that were ranked, except a twin's, served by
+  the address its run's first job committed. `served` reads the outputs and takes their identities before it writes the
+  record, so an entry that cannot be read is not served and has no Reuse. Its `senselab:storedContext`
   is therefore the context of the entry served, which with `senselab:checksum` names that entry: a reuse never names a
   context whose outputs it did not serve.
 - Its `prov:used` entity is the output identity the entry records; the coordinator takes no digest of the outputs.

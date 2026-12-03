@@ -55,15 +55,16 @@ class EntryReads:
     def __init__(self, read: EntryReader) -> None:
         """Read entries through `read`."""
         self._read = read
-        self._held: dict[EntryAddress, Mapping[str, object] | None] = {}
+        self._held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
 
     def __call__(self, ref: UpstreamRef) -> Mapping[str, object] | None:
         """Return the stored outputs `ref` reads (a `Reader`)."""
         if ref.item is None:
             return self._read(ref.entry, ref.outputs)
-        if ref.entry not in self._held:
-            self._held[ref.entry] = self._read(ref.entry, ref.outputs)
-        return self._held[ref.entry]
+        address = (ref.entry, ref.outputs)
+        if address not in self._held:
+            self._held[address] = self._read(*address)
+        return self._held[address]
 
 
 @dataclass(frozen=True)

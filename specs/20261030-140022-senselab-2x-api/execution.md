@@ -710,7 +710,10 @@ classifier and the driver read back.
 session's workers run on the coordinator's host (`PoolSession.here`), else the declared one, its numerics the device kind
 and precision alone (a coordinator on a CPU node cannot read a GPU it does not have). The reuse rule ranks stored entries
 in the lookup context when the coordinator looks the job up (`JobDoc.lookup`), and otherwise against the context of
-running the job in the process that looks up, so a GPU job's exact hit is judged on the GPU (Task 4d-6). The execute context adds
+running the job in the process that looks up, so a GPU job's exact hit is judged on the GPU (Task 4d-6). pydra keys
+a job's lease and work directory by the lookup context's fingerprint, so both follow it: a job leased on a local session
+and on a remote one takes two leases, and a resumable job resumed on the other kind of session starts a new work
+directory. The execute context adds
 the recorded-only `senselab` section (plan, node, element, attempt, the inputs used, when the call ran, its output
 identity, the evidence it verified) and pydra adds `pool`; neither splits a slot.
 
@@ -750,10 +753,16 @@ settles as the twin of another of its key is served the entry that job committed
 the result's entry by pydra's address, `EntryAddress{checksum, fingerprint}`: the entry its job committed
 (`Committed.entry`) or was served. An upstream read is one `store.read` of that entry in the store's own root, accepted
 when the entry records the output identity the reference names; a round's element jobs read it once (`EntryReads`).
-`ResultRef.output_identity` is the one the entry's `senselab` section records, so the coordinator hashes no outputs;
-an errored result's failure is read with pydra's `result_error`, so an error record of any form keeps the item's fault
-class. A run's results, whose events name a checksum and an output identity, are read from the entry of the store's
-own root that records that identity (`portable.read_recorded`).
+`ResultRef.output_identity` is the one the entry's `senselab` section records, and an executed job's identities are
+the worker's own, refused (`IdentitiesMismatch`) when they do not fit its outputs. A served entry's identities are its
+recorded ones; the coordinator takes them from the outputs only when the record does not fit them, and logs it. The
+reuse rule's `served` reads the outputs and takes their identities before it records the reuse, so an entry it cannot
+read is not served and leaves no record. A result whose outputs lost the address to another entry (`Committed.stored`
+false) is the gap `OutputsNotStored`. An errored result's failure is read with pydra's `result_error`, so an error
+record of any form keeps the item's fault class. A `finished` or `cache_hit` event names the entry (`run-event@4.0`),
+and a run's results are read from it. pydra reads an entry by address in the store's own root only: a result served
+from a read-only root has no downstream read, so its readers fail with `UpstreamMissing` (`calls.call` with
+`MissingOutput`).
 
 **Placement.** A run's explicit placement values and the site's hook are resolved once, when the run starts, for each
 class its plan uses (fix round 1). A pydra pool fixes its worker classes when it opens, so the resolved values (partition,

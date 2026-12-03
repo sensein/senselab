@@ -49,7 +49,15 @@ from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
-from senselab_core.runtime.execution.outputs import ELEMENTS, PORTS, SCALARS, ResultIdentities
+from senselab_core.runtime.execution.outputs import (
+    ELEMENTS,
+    PORTS,
+    SCALARS,
+    ResultIdentities,
+    decoded,
+    identities_fit,
+    result_identities,
+)
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
     CHECKSUM_ATTRIBUTE,
@@ -453,6 +461,24 @@ def recorded_identities(context: Mapping[str, Any], policy: IdentityPolicy) -> R
         return None
 
 
+def served_identities(doc: JobDoc, outputs: Mapping[str, object], context: Mapping[str, Any]) -> ResultIdentities:
+    """Return the identities of a served entry's `outputs` under the run's identity policy.
+
+    They are the ones its recorded `context` holds (`recorded_identities`) when those name the outputs' list items and
+    `bool` ports; otherwise they are taken from the outputs, and a recorded set that does not fit is logged.
+
+    Raises:
+        ValueError: the outputs cannot be read (`decoded`).
+    """
+    task, policy = doc.job.call.task, doc.run.identity_policy
+    recorded = recorded_identities(context, policy)
+    if recorded is not None and identities_fit(task, decoded(task, outputs), recorded):
+        return recorded
+    if recorded is not None:
+        logger.warning("a stored entry of %s records identities its outputs do not hold; they are taken again", doc.ref)
+    return result_identities(task, outputs, policy)
+
+
 def recorded_output(context: Mapping[str, Any]) -> str | None:
     """Return the output identity an entry's recorded `context` names (`ran`), None when it names none."""
     section = context.get(JOB)
@@ -545,13 +571,16 @@ class SenselabReuse:
     ) -> None:
         """Write the reuse activity of serving `entry` for the job to its run's provenance, before it is served.
 
+        The entry's outputs are read and their identities taken first (`served_identities`).
+
         Raises:
-            ValueError: the entry records no output identity; it is not served.
+            ValueError: the entry records no output identity, or its outputs cannot be read; it is not served.
         """
         doc = doc_of(task)
         identity = recorded_output(entry.context)
         if identity is None:
             raise ValueError(f"the entry {entry.ref.fingerprint} of {doc.checksum} records no output identity")
+        served_identities(doc, entry.outputs[OUTPUTS], entry.context)
         policy = ReusePolicy(candidate.admitted_by)
         record_reuse(doc, stored_context(candidate.context), identity, policy, current=doc.lookup_context())
 
@@ -756,16 +785,3 @@ def read_outputs(store: PortableStore, entry: EntryAddress, identity: str) -> di
     """Return the stored outputs of `entry` when it records output identity `identity`, or None (`read_entry`)."""
     found = read_entry(store, entry, identity)
     return None if found is None else found[0]
-
-
-def read_recorded(
-    store: PortableStore, checksum: str, identity: str
-) -> tuple[dict[str, object], ExecutionContext] | None:
-    """Return the stored outputs and context of the entry of `checksum` recording output identity `identity`, or None.
-
-    The entry is found in the store's own root by each entry's `context.json` alone, then read once (`read_entry`).
-    """
-    for ref, context, _ in store.stored(checksum):
-        if ref.root == store.path and recorded_output(context) == identity:
-            return read_entry(store, EntryAddress(checksum=checksum, fingerprint=ref.fingerprint), identity)
-    return None

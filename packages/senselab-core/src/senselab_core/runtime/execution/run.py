@@ -44,7 +44,7 @@ from senselab_core.runtime.execution.events import (
     status_from,
     terminal_events,
 )
-from senselab_core.runtime.execution.executor import FaultRecord, RunCancelled
+from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, RunCancelled
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
@@ -175,10 +175,10 @@ class SourcesUnrecorded(ValueError, Refused):
 
 @dataclass(frozen=True)
 class Output:
-    """What one record gave: each graph output's value by name, with the key digest and output identity it came from."""
+    """What one record gave: each graph output's value by name, with the entry and output identity it came from."""
 
     outputs: Mapping[str, object]
-    keys: Mapping[str, str] = field(default_factory=dict)
+    entries: Mapping[str, EntryAddress] = field(default_factory=dict)
     identities: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -481,7 +481,7 @@ class _Reader:
         self.mapped = mapped_nodes(graph)
         self.read = read
         self.latest = terminal_events(events)
-        self.held: dict[tuple[str, str], Mapping[str, object] | None] = {}
+        self.held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
 
     def _because(self, index: int | None) -> FaultRecord | None:
         """Return the failure of a job of record `index` (any, for None) that failed, if one did."""
@@ -501,21 +501,21 @@ class _Reader:
             return NotRun("blocked", self._because(index))
         return NotRun("cancelled") if event.kind == "cancelled" else None
 
-    def gave(self, name: str, index: int | None) -> tuple[str, str, object] | Given:
-        """Return graph output `name` of record `index` as (key digest, output identity, value), or why it is not."""
+    def gave(self, name: str, index: int | None) -> tuple[EntryAddress, str, object] | Given:
+        """Return graph output `name` of record `index` as (entry, output identity, value), or why it is not."""
         node, port = split(self.graph.outputs[name])
         event = self.latest.get((node, (index,) if index is not None and node in self.mapped else ()))
         stopped = self._stopped(event, index)
         if stopped is not None:
             return stopped
-        assert event is not None and event.key is not None and event.output is not None
-        wanted = (event.key, event.output)
+        assert event is not None and event.entry is not None and event.output is not None
+        wanted = (event.entry, event.output)
         if wanted not in self.held:
             self.held[wanted] = self.read(*wanted)
         found = self.held[wanted]
         if found is None or port not in found:
             return FaultRecord.gap_of("MissingOutput", f"output {port!r} of {node!r} is not in the result store")
-        return event.key, event.output, found[port]
+        return event.entry, event.output, found[port]
 
     def collect(self, names: Sequence[str], index: int | None) -> Given:
         """Return the graph outputs `names` of record `index` (the run's, for None), or why the record gave none.
@@ -528,14 +528,14 @@ class _Reader:
                 if stopped is not None:
                     return stopped
         values: dict[str, object] = {}
-        keys: dict[str, str] = {}
+        entries: dict[str, EntryAddress] = {}
         identities: dict[str, str] = {}
         for name in names:
             found = self.gave(name, index)
             if isinstance(found, Output | FaultRecord | NotRun):
                 return found
-            keys[name], identities[name], values[name] = found
-        return Output(values, keys, identities)
+            entries[name], identities[name], values[name] = found
+        return Output(values, entries, identities)
 
 
 def _later(reader: _Reader, names: Sequence[str], index: int | None) -> Callable[[], Given]:
@@ -698,16 +698,16 @@ class Run:
             self._opened = open_store(root, private_dir(self.run_dir / PRIVATE_DIR) / "work")
         return self._opened
 
-    def _read(self, key: str, identity: str) -> Mapping[str, object] | None:
-        """Return the stored outputs of output identity `identity` under key digest `key`, or None."""
-        found = self.entry(key, identity)
+    def _read(self, entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
+        """Return the stored outputs of `entry` when it records output identity `identity`, or None."""
+        found = self.entry(entry, identity)
         return None if found is None else found[0]
 
-    def entry(self, key: str, identity: str) -> "tuple[dict[str, object], ExecutionContext] | None":
-        """Return the stored outputs and context of output identity `identity` under key digest `key`, or None."""
-        from senselab_core.runtime.execution.portable import read_recorded  # noqa: PLC0415 - needs pydra
+    def entry(self, entry: EntryAddress, identity: str) -> "tuple[dict[str, object], ExecutionContext] | None":
+        """Return the stored outputs and context of `entry` when it records output identity `identity`, or None."""
+        from senselab_core.runtime.execution.portable import read_entry  # noqa: PLC0415 - needs pydra
 
-        return read_recorded(self.store(), key, identity)
+        return read_entry(self.store(), entry, identity)
 
     def reused(self, key: str) -> ReusePolicy | None:
         """Return the policy a stored result of key digest `key` was served under, None when it was computed."""
@@ -716,8 +716,8 @@ class Run:
         return None if latest is None or latest.reuse is None else ReusePolicy(latest.reuse)
 
 
-Reader = Callable[[str, str], "Mapping[str, object] | None"]
-"""Reads stored outputs by key digest and output identity."""
+Reader = Callable[[EntryAddress, str], "Mapping[str, object] | None"]
+"""Reads stored outputs by entry and output identity."""
 
 
 def results_root(named: object = None) -> Path:

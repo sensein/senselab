@@ -39,6 +39,7 @@ from senselab_core.testing.pools import POOL_PROFILE, served
 pydra_absent = pytest.importorskip("senselab_core.vendor.pydra.engine.absent")
 pydra_general = pytest.importorskip("senselab_core.vendor.pydra.utils.general")
 PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
+Root = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.trust").Root
 canonical = functools.partial(json.dumps, sort_keys=True)
 
 
@@ -81,6 +82,20 @@ def _run(
             placed, session, values=values, events=EventLog(root / "run", "a1", 1), **kw
         )
     return outcome, read_events(root / "run")
+
+
+@pytest.mark.contract
+@pytest.mark.xfail(strict=True, reason="pydra reads no entry outside the store's own root by its address")
+def test_a_downstream_read_of_a_read_only_root_hit(tmp_path: Path) -> None:
+    """The split is served from a read-only root of the session's store; its elements are read for the hear jobs."""
+    placed, values = _segments(["a,b"])
+    first, _ = _run(placed, values, tmp_path / "one")
+    with served(tmp_path / "two" / "pool", store=tmp_path / "two" / "store") as (session, _):
+        session.store.readonly = (Root(tmp_path / "one" / "pool" / "store"),)
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "two" / "pydra").run_plan(
+            placed, session, values=values, events=EventLog(tmp_path / "two" / "run", "a1", 1)
+        )
+    assert first.done and outcome.done
 
 
 def _terminal(events: Sequence[Any], node: str) -> dict[tuple[int, ...], tuple[str, str | None]]:

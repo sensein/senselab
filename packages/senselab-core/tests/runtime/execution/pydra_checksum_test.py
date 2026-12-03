@@ -159,7 +159,10 @@ def test_node_checksum_is_pydra_record_checksum(tmp_path: Path) -> None:
 
 @pytest.mark.logic
 def test_no_task_but_the_pool_carrier_supplies_a_checksum() -> None:
-    """No `define` call under `senselab_core` passes `checksum=`, but the pool carrier's in `warm.py`."""
+    """No call under `senselab_core` passes `checksum=`, but the pool carrier's `define` in `warm.py`.
+
+    An entry's address (`EntryAddress`) names its checksum and supplies none.
+    """
     found = []
     for path in sorted(SRC.rglob("*.py")):
         if "vendor" in path.parts:
@@ -167,7 +170,7 @@ def test_no_task_but_the_pool_carrier_supplies_a_checksum() -> None:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and any(k.arg == "checksum" for k in node.keywords):
                 name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-                if name == "define":
+                if name != "EntryAddress":
                     found.append((path.relative_to(SRC).as_posix(), name, node.lineno))
     assert [(p, n) for p, n, _ in found] == [("runtime/execution/warm.py", "define")] * 2, found
 
@@ -700,9 +703,11 @@ def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, docs:
     ("model", "record"),
     [
         (Event, {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
+        (Event, {"format": "run-event@3.0", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
         (PlanFragment, {"format": "plan-fragment@5.0"}),
+        (PlanFragment, {"format": "plan-fragment@6.0", "reads": [{"x": [{"key_digest": "python-" + "0" * 64}]}]}),
     ],
-    ids=["run-event", "plan-fragment"],
+    ids=["run-event-2", "run-event-3", "plan-fragment-5", "plan-fragment-6"],
 )
 def test_a_retired_format_is_refused_typed(model: Any, record: dict[str, object]) -> None:  # noqa: ANN401 - a model
     """A record of a retired major is refused with `FormatRetired`, naming its replacement."""
@@ -716,7 +721,7 @@ def test_a_run_directory_of_retired_events_is_refused(tmp_path: Path) -> None:
     (tmp_path / "events").mkdir()
     line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
-    with pytest.raises(FormatRetired, match="run-event@3"):
+    with pytest.raises(FormatRetired, match="run-event@4"):
         read_events(tmp_path)
 
 

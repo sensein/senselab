@@ -1,6 +1,6 @@
 """A run's event log and the status derived from it: `Event`, `EventLog`, `read_events` and `status_from`.
 
-Every state change of a job, and each class's placement in an epoch, is one `run-event@3` line in
+Every state change of a job, and each class's placement in an epoch, is one `run-event@4` line in
 `<run>/events/<writer>.jsonl`; a writer appends to its own file only, so any number of processes log one run
 without sharing a file. A run's status, its counts and its faults are computed from the job events alone.
 """
@@ -25,7 +25,7 @@ from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import RETIRED_RUN_EVENT_FORMATS, RUN_EVENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import NodeId
 from senselab_core.kernel.identity import OutputIdentity
-from senselab_core.runtime.execution.executor import Checksum, FaultName, FaultRecord, JobRef
+from senselab_core.runtime.execution.executor import Checksum, EntryAddress, FaultName, FaultRecord, JobRef
 from senselab_core.runtime.revision import NAMESPACE, cache_root
 from senselab_core.runtime.site_placement import (
     ClassNeeds,
@@ -127,7 +127,7 @@ class PlacementRecord(Frozen):
 
 
 class Event(Formatted):
-    """A `run-event@3` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+    """A `run-event@4` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
     `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
     attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
@@ -135,8 +135,8 @@ class Event(Formatted):
     it, `seq` its position in that file, `placement_digest` the digest of the node's placement, `fault` the class of a
     failure, `failure` the record of it, `reuse` the policy that served a `cache_hit` (its value), `env` the env the job
     ran in, `replaced` whether a failed job was queued again on a larger resource class (its fault is then not counted
-    against the env), `output` the output identity of a `finished` or `cache_hit` job, `lease` the stale lease a
-    `reclaimed` claim broke and `t_ns` the wall-clock nanoseconds of the event.
+    against the env), `output` the output identity of a `finished` or `cache_hit` job, `entry` the entry its result
+    is stored at, `lease` the stale lease a `reclaimed` claim broke and `t_ns` the wall-clock nanoseconds of the event.
     """
 
     format: FormatTag = RUN_EVENT_FORMAT
@@ -157,6 +157,7 @@ class Event(Formatted):
     reuse: Literal["exact", "equivalent", "tolerant"] | None = None
     env: NonEmptyStr | None = None
     output: OutputIdentity | None = None
+    entry: EntryAddress | None = None
     placement: PlacementRecord | None = None
     replaced: bool = False
     lease: LeaseBreak | None = None
@@ -179,11 +180,14 @@ class Event(Formatted):
                         self.reuse,
                         self.env,
                         self.lease,
+                        self.entry,
                     )
                 )
                 or self.placement_digest is not None
             ):
-                raise ValueError("a placement event carries its record alone: no node, job, key, fault, output or env")
+                raise ValueError(
+                    "a placement event carries its record alone: no node, job, key, fault, output, entry or env"
+                )
             return self
         if self.node is None or self.placement is not None:
             raise ValueError("a job event names its node and carries no placement record")
@@ -197,9 +201,16 @@ class Event(Formatted):
             raise ValueError("only a failed event carries a fault, and whether the job was placed on a larger class")
         if self.reuse is not None and self.kind != "cache_hit":
             raise ValueError("only a cache_hit event carries a reuse policy")
+        self._check_entry()
         if (self.kind == "reclaimed") != (self.lease is not None):
             raise ValueError("a reclaimed event carries the lease it broke, and no other event does")
         return self
+
+    def _check_entry(self) -> None:
+        if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
+            raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
+        if self.entry is not None and self.entry.checksum != self.key:
+            raise ValueError(f"an event of key {self.key} names the entry of {self.entry.checksum}")
 
 
 class BrokenEnv(Frozen):
@@ -369,7 +380,7 @@ def status_from(
 
 @dataclass(frozen=True)
 class Quarantined:
-    """A line of an event file that is no `run-event@3` document.
+    """A line of an event file that is no `run-event@4` document.
 
     Attributes:
         writer: The writer whose file holds it.
@@ -470,6 +481,7 @@ class EventLog:
         reuse: str | None = None,
         env: str | None = None,
         output: str | None = None,
+        entry: EntryAddress | None = None,
         placement: PlacementRecord | None = None,
         replaced: bool = False,
         lease: LeaseBreak | None = None,
@@ -494,6 +506,7 @@ class EventLog:
             reuse=reuse,
             env=env,
             output=output,
+            entry=entry,
             placement=placement,
             replaced=replaced,
             lease=lease,
@@ -509,7 +522,7 @@ def runs_root(root: Path | None = None) -> Path:
 
 
 def _lines(path: Path, quarantined: list[Quarantined]) -> Iterator[Event]:
-    """Yield the events of one writer's file in order; each line that is no `run-event@3` is added to `quarantined`.
+    """Yield the events of one writer's file in order; each line that is no `run-event@4` is added to `quarantined`.
 
     Raises:
         FormatRetired: a line declares a retired format.
@@ -540,7 +553,7 @@ def scan_events(run_dir: Path) -> EventScan:
     The events are merged by time, each writer's in its file order.
 
     The merge keeps every writer's own order whatever its clock did, so a clock stepping back reorders nothing in a
-    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@3`
+    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@4`
     document, wherever it sits, is quarantined: skipped, and counted by writer and `seq`.
     """
     quarantined: list[Quarantined] = []

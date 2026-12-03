@@ -76,7 +76,7 @@ from senselab_core.runtime.execution.nodes import (
     records_class,
     row_inputs,
 )
-from senselab_core.runtime.execution.outputs import ResultIdentities, decoded, result_identities
+from senselab_core.runtime.execution.outputs import ResultIdentities, decoded, identities_fit
 from senselab_core.runtime.execution.portable import (
     IDENTITIES,
     JobDoc,
@@ -87,8 +87,8 @@ from senselab_core.runtime.execution.portable import (
     read_entry,
     read_outputs,
     record_reuse,
-    recorded_identities,
     recorded_output,
+    served_identities,
 )
 from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.run import PYDRA_DIR
@@ -104,7 +104,15 @@ from senselab_core.vendor.pydra.compose import workflow
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
 from senselab_core.vendor.pydra.engine.result import Result
-from senselab_core.vendor.pydra.engine.runner import Failed, GraphRunner, NotRun, Round, element_label, result_error
+from senselab_core.vendor.pydra.engine.runner import (
+    Failed,
+    GraphRunner,
+    NotRun,
+    Round,
+    element_label,
+    find_before_dispatch,
+    result_error,
+)
 from senselab_core.vendor.pydra.engine.store import ResultStore, context_key
 from senselab_core.vendor.pydra.engine.submitter import Submitter, WorkflowError
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
@@ -616,17 +624,13 @@ class _Driver:
         """Return the result the store serves `doc`'s job (`PortableStore.find`), or None to send it to the pool.
 
         The job is looked up only when the coordinator knows the context it would run in (`JobDoc.lookup`); the verify
-        or replace mark the lookup sets travels with the pool job. A store or entry that cannot be read sends it.
+        or replace mark the lookup sets travels with the pool job. A store that cannot be read sends it unmarked.
         """
         if not doc.lookup:
             return None
-        try:
-            result = pool_job.accept_found(self.session.store.find(pool_job), complete=True)
-            return None if result is None else ref_of(pool_job, doc, result)
-        except (OSError, ValueError) as err:
-            logger.warning("the store was not read for %s; the job is sent to the pool: %s", doc.checksum, err)
-            pool_job.accept_found(None)
-            return None
+        found, complete = find_before_dispatch(self.session.store, pool_job, lookup=True)
+        result = pool_job.accept_found(found, complete=complete)
+        return None if result is None else ref_of(pool_job, doc, result)
 
     def _twin(self, doc: JobDoc) -> ResultRef | None:
         """Return the entry the run's first job of `doc`'s key committed, served exact with its identities."""
@@ -771,6 +775,7 @@ class _Driver:
             key=ref.key_digest,
             failure=ref.failure,
             output=ref.output_identity,
+            entry=ref.entry,
             reuse=ref.served,
         )
 
@@ -799,6 +804,7 @@ class _Driver:
         key: str | None = None,
         failure: FaultRecord | None = None,
         output: str | None = None,
+        entry: EntryAddress | None = None,
         reuse: str | None = None,
     ) -> None:
         """Append the event of `kind` for the job of `node` at `element`, with the node's placement and env."""
@@ -814,6 +820,7 @@ class _Driver:
             failure=failure,
             env=placement.env,
             output=output,
+            entry=entry,
             reuse=reuse,
         )
 
@@ -825,8 +832,9 @@ ADMISSION = Admission(id="run", plan_hash="0" * 64)
 def ref_of(pool_job: Job, doc: JobDoc, outcome: object) -> ResultRef:
     """Return the `ResultRef` of a pool job's outcome: its entry, output identity and lengths, or its failure.
 
-    The output identity is the one the entry records. A served entry's identities are those its record holds under
-    the run's identity policy (`recorded_identities`); an executed job's are the pool job's own.
+    The output identity is the one the entry records. A served entry's identities are those its record holds
+    (`served_identities`); an executed job's are the pool job's own. A result whose outputs are not the entry's (kept
+    aside after losing the address) or that records no entry or output identity is a gap.
     """
     ref, key = doc.ref, doc.checksum
     if isinstance(outcome, Failed):
@@ -838,13 +846,16 @@ def ref_of(pool_job: Job, doc: JobDoc, outcome: object) -> ResultRef:
     if committed is None or output is None:
         unnamed = FaultRecord.gap_of("EntryUnrecorded", f"the result of {ref} names no entry and output identity")
         return ResultRef(job=ref, key_digest=key, failure=unnamed)
+    if not committed.stored:
+        kept = FaultRecord.gap_of("OutputsNotStored", f"the outputs of {ref} lost its address to another entry")
+        return ResultRef(job=ref, key_digest=key, failure=kept)
     entry = EntryAddress(checksum=key, fingerprint=committed.entry.fingerprint)
+    outputs = held_outputs(outcome)
     if committed.served:
         served = doc.run.reuse.value if outcome.cross_context else ReusePolicy.EXACT.value
-        identities = recorded_identities(outcome.context, doc.run.identity_policy)
-        return served_ref(doc, held_outputs(outcome), served, entry, output, identities)
+        return served_ref(doc, outputs, served, entry, output, served_identities(doc, outputs, outcome.context))
     identities = ResultIdentities.of(getattr(outcome.outputs, IDENTITIES))
-    return served_ref(doc, held_outputs(outcome), None, entry, output, identities)
+    return served_ref(doc, outputs, None, entry, output, identities)
 
 
 def result_failure(job: Job, result: Result) -> FaultRecord:
@@ -865,31 +876,22 @@ def served_ref(  # noqa: PLR0913 - the job, its outputs and how they were given
     served: str | None,
     entry: EntryAddress,
     output: str,
-    identities: ResultIdentities | None = None,
+    held: ResultIdentities,
 ) -> ResultRef:
     """Return the `ResultRef` of `doc`'s job given `outputs`, stored at `entry` as output identity `output`.
 
-    `served` is the reuse policy that gave them, None when the job executed. It holds their identities under the run's
-    identity policy (`result_identities`) and their lengths. `identities` are those already taken under that policy
-    (the pool job's own, a twin's first job's, or an entry's record of the same hashers); they are taken when they
-    name the list items and `bool` ports `outputs` hold, and are otherwise computed from `outputs`.
+    `served` is the reuse policy that gave them, None when the job executed. `held` are their identities under the
+    run's identity policy (the pool job's own, a twin's first job's, or a served entry's, `served_identities`); the
+    reference holds them and the outputs' lengths.
 
     Raises:
-        IdentitiesMismatch: the identities computed from `outputs` name other list items or `bool` ports than they hold.
+        IdentitiesMismatch: `held` name other list items or `bool` ports than `outputs` hold.
     """
     task = doc.job.call.task
     read = decoded(task, outputs)
-    lists = {p: v for p, v in read.items() if isinstance(v, list) and list_item(task.outputs.get(p, "")) is not None}
-    bools = {p for p, declared in task.outputs.items() if declared == "bool"}
-
-    def fits(held: ResultIdentities) -> bool:
-        items = {p: len(v) for p, v in lists.items()} == {p: len(ks) for p, ks in held.elements.items()}
-        return items and set(held.scalars) == bools
-
-    held = identities if identities is not None and fits(identities) else None
-    held = held if held is not None else result_identities(task, outputs, doc.run.identity_policy)
-    if not fits(held):
+    if not identities_fit(task, read, held):
         raise IdentitiesMismatch(f"the identities of {doc.ref} name other list items or bool ports than its outputs")
+    lists = {p: v for p, v in read.items() if isinstance(v, list) and list_item(task.outputs.get(p, "")) is not None}
     return ResultRef(
         job=doc.ref,
         key_digest=doc.checksum,

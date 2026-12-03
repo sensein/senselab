@@ -109,7 +109,7 @@ def register_execution_samples(register: Register) -> None:
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@7.0"},
+            {"format": "plan-fragment@8.0"},
             {"format": "plan-fragment@4.0"},
             {"inputs": ()},
             {"attempt": 0},
@@ -295,6 +295,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
                 placement_digest="12" * 32,
                 env="host",
                 output=_OUTPUT,
+                entry=_ENTRY,
                 t_ns=2,
             ),
             Event(
@@ -313,8 +314,10 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
                 kind="cache_hit",
                 node="n",
                 job=jobs[1],
+                key=_CHECKSUM,
                 reuse="equivalent",
                 output=_OUTPUT,
+                entry=_ENTRY,
                 attempt="a",
                 ordinal=1,
                 writer="w",
@@ -348,7 +351,8 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             ),
         ],
         invalid_updates=[
-            {"format": "run-event@4.0"},
+            {"format": "run-event@5.0"},
+            {"entry": _OTHER_ENTRY.model_dump()},
             {"kind": "other"},
             {"attempt": ""},
             {"seq": -1},

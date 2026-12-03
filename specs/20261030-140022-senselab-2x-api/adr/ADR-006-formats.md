@@ -810,8 +810,11 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 
 - `EntryAddress{checksum, fingerprint}` is pydra's address of a stored entry: the job's checksum and its context's
   `context@5` fingerprint. It is a document type only; nothing keys on it.
-- `plan-fragment@6.0`: an `UpstreamRef` names `entry` in place of `key_digest`. The format was introduced in this phase
-  and never released, so the tag stays `@6.0`.
+- `plan-fragment@7.0` replaces `@6.0`: an `UpstreamRef` names `entry` in place of `key_digest`. `@6` is refused with
+  `FormatRetired`.
+- `run-event@4.0` replaces `@3.0`: a `finished` or `cache_hit` event names `entry`, the entry of its result, whose
+  checksum is the event's `key`; no other event names one. `@3` is refused with `FormatRetired`. A run's `Output` and
+  a call's `Result` carry the entry.
 - `ResultRef` gains `entry`, set exactly when it names an output identity, its checksum the result's `key_digest`;
   `PortRef` names `entry` in place of `key_digest`. A `PortRef`'s registered digest is its content alone, so no
   checksum changes.
