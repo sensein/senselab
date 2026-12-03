@@ -488,3 +488,30 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   have a load-time beat bound. They move onto pydra's `DirectoryLease` in a separate task after an upstream change
   (owner, 2026-12-02). The probe measures from one host (R-339), and the store root is not checked for node-locality
   (R-340). The store records no lease, so two sessions over one store may lease its jobs at different delays.
+
+## Amendment 2026-12-03: one lease implementation, pydra's (Phase 4 Task 4d-11, owner decision 26)
+
+- **One implementation.** `runtime/locks.Lease`, its renewer, its stale judgement and its errors are removed. Every
+  runtime lease (env builds, vLLM starts, run manifests, label maps, measure probes, `inputs.json`, services) is
+  pydra's `DirectoryLease`, taken through `locks.lease(path, settings=..., directory=..., mode=..., max_wait=...,
+  clock=...)` over `<path>.lease`; no other senselab module constructs one. Callers catch pydra's `LeaseTimeout`,
+  `LeaseUnavailable` (a `LeaseTimeout`), `LeaseRefused` and `LeaseLost`; a holder proves its lease with
+  `DirectoryLease.prove()` before it commits, and a service reads it on its idle tick. Each takeover in
+  `DirectoryLease.broke` is logged to senselab's log.
+- **The on-disk form is pydra's**: `<lockfile>/<token>/holder.json` with `beat-<n>` marks. There is no reader of the
+  earlier form and no check for it. Checkouts from before and after Task 4d-11 must not share a `SENSELAB_CACHE`
+  concurrently, and nothing enforces it.
+- **One bound.** `locks.settings(lease, measured_delay_s)` is the one place a profile's `lease` section becomes
+  `LeaseSettings`, for the pool, the store and every runtime lease; pydra's constructor is the check, and its refusal is
+  `LeaseBoundError` naming the profile keys.
+- **The measured delay reaches every lease.** `locks.probe(root, limit)` holds the per-process probe cache that
+  `warm.check_storage` reads; `locks.measured_delay(path)` gives a lease the delay measured on the nearest probed root
+  above it (0 when none is probed, so the floor applies).
+- **Wait semantics are pydra's.** `lease.wait_s` is `timeout`: the wait ends after that long with no renewal seen and no
+  takeover possible, and a waiter behind a renewing holder waits as long as the holder runs; `max_wait` caps a wait
+  where a caller needs it (one attempt: 0; a vLLM start: its start-up bound). `lease.poll_s` is the first poll, backing
+  off to pydra's `POLL_MAX`.
+- **Not covered.** A planted directory at a lease name with a fresh entry in it reads as a live holder until
+  `stale_after`; the earlier lease set it aside at once. Taking a lease in a directory that refuses writes fails with
+  the storage's `PermissionError` from pydra's storage probe, which names no remedy. `locks.age` reads a lease by path
+  (pydra's `newest_mark`), not through the directory's descriptor.

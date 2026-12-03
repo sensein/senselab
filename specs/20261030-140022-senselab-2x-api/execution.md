@@ -871,7 +871,7 @@ and `workflow.loop` (R11). What changed for senselab:
   - **Any other identity name** is still refused.
   - The default result store keeps its root, `<cache>/2x/results`.
 - **The store's job leases follow the profile** (closes the 300 s resume item of the S1b amendment). A session's
-  `PortableStore` gets the `LeaseSettings` its pool gets (`warm.lease_settings`: `stale_after_s`, `renew_fraction`,
+  `PortableStore` gets the `LeaseSettings` its pool gets (`locks.settings`: `stale_after_s`, `renew_fraction`,
   `attribute_delay_s`, and a timeout of the larger of `wait_s` and `stale_after_s + attribute_delay_s`). A holder
   records its `stale_after` and a taker honours the larger of its own and the holder's, at most pydra's
   `max_honoured_stale_after` (1200 s by default), so a resume under a shorter profile still waits out a holder that ran
@@ -984,7 +984,7 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   (`ProcessGroup._stopped`). pydra's waits are on its own monotonic clock, not an injected one. The lint
   `tests/lint/process_signal_lint_test.py` allows no process signal or process wait in `senselab_core` outside vLLM's
   process half.
-- **Tests.** The worker client's tests start a pydra group, so they run in `core-pydra`, and `core-only` skips them.
+- **Tests.** The worker client's tests start a pydra group; they run in `core` (Task 4d-11).
 - **Fix round 1.** The exit watcher looks only at the worker's pid and its start time (`hardware.read_start_time`);
   a failed or slow read is looked at again, never taken for an exit, and it never touches the group. A provider
   close closes the client first: the stop line, the watcher stopped, then the group stopped within the profile's

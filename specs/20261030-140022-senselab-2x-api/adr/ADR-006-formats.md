@@ -797,3 +797,11 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - **Golden records** pin, besides the five fixtures, a gather of two references, an element, an exact port, a call with
   a model, a host-provided node (equal to its worker-provided twin), an absence-suffixed key and checksum, and the
   digests of a fixed `CallIdentity`, an exact and a quantised content value and a `GraphScope`.
+
+## Amendment 2026-12-03: senselab's lease directory form is retired (Phase 4 Task 4d-11)
+
+- A lease's directory is pydra's (`<lockfile>/<token>/holder.json`, ADR-003 amendment of this date).
+- `execution-profile@7.x` `lease` keys map one-to-one to `LeaseSettings` (`config-derivations.md`): `stale_after_s` →
+  `stale_after`, `renew_fraction`, `attribute_delay_s` → the floor of `attribute_delay`, `missed_beats`, `wait_s` →
+  `timeout`, `poll_s` → `poll_min`. `dir_mode` is the lease's `mode` and `record_attempts` a caller's retake count.
+  `lease.remove_attempts` is removed; a profile that sets it is refused (`UnknownProfileKey`).
