@@ -197,8 +197,8 @@ out-of-memory crash.
   from the record's version.
 - **Boundaries.** `senselab_core.kernel` imports nothing under `senselab_core.vendor` (import-linter). grimp does not walk
   namespace packages, so "only the pool adapters import the copy" and "the copy imports nothing of senselab" are AST
-  tests (`tests/lint/vendored_pydra_test.py`). Whether the `pydra` extra is installed is read from the copy's recorded
-  dependencies (`senselab_core.vendor.pydra_installed`), never from `find_spec("pydra")`.
+  tests (`tests/lint/vendored_pydra_test.py`). Superseded by the 2026-12-03 amendment (Task 4d-11): the extra and
+  `senselab_core.vendor.pydra_installed` are removed; the copy's dependencies are core's own.
 
 ## Amendment 2026-12-03: the copy comes from the owner's fork, at r7 (Phase 4 Task 4d-1c)
 

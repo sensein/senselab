@@ -505,11 +505,17 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   `LeaseSettings`, for the pool, the store and every runtime lease; pydra's constructor is the check, and its refusal is
   `LeaseBoundError` naming the profile keys.
 - **The measured delay reaches every lease.** `locks.probe(root, limit)` holds the per-process probe cache that
-  `warm.check_storage` reads; `locks.measured_delay(path)` gives a lease the delay measured on the nearest probed root
-  above it (0 when none is probed, so the floor applies).
+  `warm.check_storage` reads. Every lease's settings are `locks.settings_on(lease, root)` over its declared root (an
+  env root, the vLLM start-lock directory, the service registry, a measures root, a run directory): the delay
+  measured on that root or the nearest probed root above it, and a root with none is probed then, in whatever
+  process takes the lease, pool workers included.
+- **Liveness is pydra's rule.** A reader that judges a lease without taking it (`locks.live`) reads pydra's
+  `newest_mark`, the holder record (`read_holder_record`) and `holder_stale_after`, so it honours a holder's longer
+  recorded `stale_after` as a taker does. A lease runs on pydra's own storage clock unless a test injects a clock.
 - **Wait semantics are pydra's.** `lease.wait_s` is `timeout`: the wait ends after that long with no renewal seen and no
   takeover possible, and a waiter behind a renewing holder waits as long as the holder runs; `max_wait` caps a wait
-  where a caller needs it (one attempt: 0; a vLLM start: its start-up bound). `lease.poll_s` is the first poll, backing
+  where a caller needs it (one attempt: 0; a vLLM start: its start-up bound; an env build: `stale_after_s +
+  wait_s`, so a waiter behind a hung builder that keeps renewing gives up with a `LeaseTimeout` naming the lease). `lease.poll_s` is the first poll, backing
   off to pydra's `POLL_MAX`.
 - **Not covered.** A planted directory at a lease name with a fresh entry in it reads as a live holder until
   `stale_after`; the earlier lease set it aside at once. Taking a lease in a directory that refuses writes fails with

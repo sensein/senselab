@@ -15,6 +15,7 @@ import pytest
 from lease_clock_fixture import ManualClock
 from lease_time_fixture import install
 from senselab_core.kernel.identity import Attestation, ExecutionContext, ModelRef, ResolvedModel
+from senselab_core.runtime import locks
 from senselab_core.runtime import vllm_server as vs
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import DeviceMemory
@@ -364,6 +365,7 @@ def test_the_start_lease_outlasts_its_stale_bound_while_it_beats(
                 storage.outlast(tmp_path / "locks", LEASE)
             super().__init__(*args, **kwargs)
 
+    locks.probe(tmp_path / "locks", limit=LEASE.stale_after_s)
     monkeypatch.setattr(subprocess, "Popen", Popen)
     with _server(env, tmp_path, clock=lease_clock(spends=False)) as server:
         assert server.attestation is not None
@@ -395,6 +397,7 @@ def test_a_start_lease_lost_after_the_launch_keeps_the_healthy_server(
                 assert failed.wait(tier_bound)
             super().__init__(*args, **kwargs)
 
+    locks.probe(tmp_path / "locks", limit=LEASE.stale_after_s)
     monkeypatch.setattr(os, "mkdir", mkdir)
     monkeypatch.setattr(subprocess, "Popen", Popen)
     with _server(env, tmp_path, clock=clock) as server:

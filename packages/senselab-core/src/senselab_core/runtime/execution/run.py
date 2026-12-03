@@ -885,7 +885,7 @@ def record_sources(placed: Plan, run_dir: Path) -> None:
     private_dir(run_dir / PRIVATE_DIR)
     path = run_dir / INPUTS_FILE
     for _ in range(lease.record_attempts):
-        with locks.lease(path, settings=locks.settings(lease, locks.measured_delay(path)), mode=lease.mode) as held:
+        with locks.lease(path, settings=locks.settings_on(lease, run_dir), mode=lease.mode) as held:
             sources = merged_sources(placed, run_dir)
             if held.prove():
                 _write(run_dir / INPUTS_FILE, sources)

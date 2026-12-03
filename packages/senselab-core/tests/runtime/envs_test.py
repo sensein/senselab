@@ -1,9 +1,11 @@
 """Tests for `senselab_core.runtime.envs`, with `uv` faked by `fake_uv_fixture.py` at its command line."""
 
+import itertools
 import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -372,6 +374,30 @@ def test_the_build_lease_outlasts_its_stale_bound_while_it_beats(
     handle = _ensure(tmp_path, _lock(tmp_path))
     assert clock.attempts == 4 and clock.breaks == 0
     assert handle.python and list((tmp_path / "envs").glob("demo-*.json"))
+
+
+def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_gives_up_after_stale_after_plus_wait(
+    tmp_path: Path, uv_log: Path, lease_clock: Callable[..., ManualClock]
+) -> None:
+    """A builder that renews but never finishes holds the waiter `stale_after_s + wait_s`, then `LeaseTimeout`.
+
+    The holder's mark is stamped afresh at each of the waiter's polls, as its heartbeat would be across that time.
+    """
+    lock = _lock(tmp_path)
+    overlay = identity_digest(OVERLAY_DIGEST_TAG, [senselab_worker.runtime_identity(), []])
+    resource = tmp_path / "envs" / f"demo-cu128-{overlay[:16]}"
+    resource.parent.mkdir(parents=True)
+    renewals = itertools.count(1)
+
+    def renew(_: float) -> None:
+        stamp = time.time() + next(renewals)
+        os.utime(locks.lockfile(resource), (stamp, stamp))
+
+    clock = lease_clock(on_sleep=renew)
+    with locks.lease(resource, settings=locks.settings(LEASE)):
+        with pytest.raises(locks.LeaseTimeout, match="another process"):
+            _ensure(tmp_path, lock, clock=clock)
+    assert clock.now() == pytest.approx(LEASE.stale_after_s + LEASE.wait_s)
 
 
 def test_a_builder_displaced_just_before_publishing_does_not_publish(

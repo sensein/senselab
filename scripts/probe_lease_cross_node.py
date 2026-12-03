@@ -4,7 +4,7 @@ Roles share one directory on the filesystem under test, each on its own node, at
 profile. Every lease is `locks.lease` at `locks.settings` of the profile's `lease` section and the delay `locks.probe`
 measured on the directory. Node A takes the lease on ``<dir>/resource`` and holds it for ``--hold`` seconds (more than
 ``lease.stale_after_s``), then SIGKILLs itself. The other nodes wait for A's ``held`` event, then try to take it every
-second, logging the lease's age (`locks.age`) at each refusal; a taker logs the age pydra's `broke` judged it by, holds
+second, logging the lease's age (pydra's `newest_mark` on its storage clock) at each refusal; a taker logs the age pydra's `broke` judged it by, holds
 the lease for two bounds and releases it. ``verdict`` passes when no take precedes the kill, the first take follows the
 kill within ``stale_after_s`` plus ``--slack`` and was judged older than ``stale_after_s``, every refusal after the kill
 saw an age within it, no two holds overlap, no holder lost its lease, and ``--hosts`` distinct hosts took part. Every
@@ -35,6 +35,8 @@ from pathlib import Path
 from senselab_core.runtime import locks
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.storage import StorageDir
+from senselab_core.vendor.pydra.engine.lease import newest_mark
+from senselab_core.vendor.pydra.utils.storage import storage_now
 
 DIR_VARIABLE = "SENSELAB_LEASE_PROBE_DIR"
 EVENT_POLL_S = 5.0
@@ -58,19 +60,27 @@ def _log(root: Path, role: str, **event: object) -> None:
 
 def _settings(root: Path, profile: ExecutionProfile) -> locks.LeaseSettings:
     """The lease settings of `profile` at the delay measured on `root`."""
-    locks.probe(root, limit=profile.lease.stale_after_s)
-    return locks.settings(profile.lease, locks.measured_delay(root))
+    return locks.settings_on(profile.lease, root)
 
 
-def _delays(root: Path, settings: locks.LeaseSettings) -> dict[str, float]:
-    return {"attribute_delay": settings.attribute_delay, "measured": locks.measured_delay(root)}
+def _delays(root: Path, profile: ExecutionProfile, settings: locks.LeaseSettings) -> dict[str, float]:
+    return {
+        "attribute_delay": settings.attribute_delay,
+        "measured": locks.measured_delay(root, profile.lease.stale_after_s),
+    }
+
+
+def _age(resource: Path) -> float | None:
+    """Seconds on the storage clock since the newest mark of the lease over `resource`, None when none is there."""
+    newest = newest_mark(locks.lockfile(resource))
+    return None if newest is None else float(storage_now(resource.parent)) - float(newest)
 
 
 def hold(root: Path, profile: ExecutionProfile, seconds: float) -> None:
     """Take the lease, hold it for `seconds`, then SIGKILL this process while holding it."""
     settings = _settings(root, profile)
     with locks.lease(root / "resource", settings=settings, mode=profile.lease.mode) as lease:
-        _log(root, "A", event="held", **_delays(root, lease.settings))
+        _log(root, "A", event="held", **_delays(root, profile, lease.settings))
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             time.sleep(EVENT_POLL_S)
@@ -100,13 +110,13 @@ def breaker(root: Path, profile: ExecutionProfile, name: str, until: float) -> N
         try:
             with locks.lease(root / "resource", settings=settings, mode=profile.lease.mode, max_wait=0.0) as lease:
                 ages = [b["age"] for b in lease.broke]
-                _log(root, name, event="took", broke=ages, **_delays(root, lease.settings))
+                _log(root, name, event="took", broke=ages, **_delays(root, profile, lease.settings))
                 time.sleep(2 * stale)
                 lost = not lease.prove()
             _log(root, name, event="released", lost=lost)
             return
         except locks.LeaseTimeout:
-            _log(root, name, event="refused", age=locks.age(root / "resource"))
+            _log(root, name, event="refused", age=_age(root / "resource"))
         time.sleep(TAKE_POLL_S)
     _log(root, name, event="gave-up")
 

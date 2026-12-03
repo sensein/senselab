@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from lease_clock_fixture import ManualClock
 from senselab_core.runtime import locks
+from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import JobLease, LeaseBoundError
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.storage import StorageDir
@@ -36,7 +37,7 @@ HOLDER = textwrap.dedent(
 """A holder in its own process: takes the lease, says so, and holds it until killed."""
 
 
-def _one_attempt(path: Path, clock: ManualClock) -> "locks.DirectoryLease | None":
+def _one_attempt(path: Path, clock: Clock) -> "locks.DirectoryLease | None":
     """Return the lease on `path` taken in one attempt on `clock`, None when a holder kept it."""
     try:
         with locks.lease(path, settings=locks.settings(JOB), max_wait=0.0, clock=clock) as held:
@@ -52,13 +53,13 @@ def _pin_marks(lockfile: Path, clock: ManualClock) -> None:
 
 
 @pytest.fixture
-def dead_holder(tmp_path: Path, hang_s: float) -> Iterator[Callable[[Path], None]]:
+def dead_holder(tmp_path: Path, hang_s: float) -> Iterator[Callable[..., None]]:
     """Take the lease on a path in a child process, then kill the child with SIGKILL, leaving its lease behind."""
     children: list[subprocess.Popen[str]] = []
 
-    def kill_after_taking(path: Path) -> None:
+    def kill_after_taking(path: Path, job: JobLease = JOB) -> None:
         child = subprocess.Popen(
-            [sys.executable, "-c", HOLDER, str(path), JOB.model_dump_json(), str(hang_s)],
+            [sys.executable, "-c", HOLDER, str(path), job.model_dump_json(), str(hang_s)],
             stdout=subprocess.PIPE,
             text=True,
         )
@@ -113,7 +114,7 @@ def test_live_holder_is_not_taken_over_within_the_bound(
 
 
 def test_dead_holder_is_taken_over_after_stale_after(
-    tmp_path: Path, lease_clock: Callable[..., ManualClock], dead_holder: Callable[[Path], None]
+    tmp_path: Path, lease_clock: Callable[..., ManualClock], dead_holder: Callable[..., None]
 ) -> None:
     """A holder killed with SIGKILL is taken over once its last mark is older than `stale_after`, and not before."""
     resource = tmp_path / "resource"
@@ -151,30 +152,49 @@ def test_lease_under_a_directory_names_a_resource_in_it(tmp_path: Path) -> None:
             pass
 
 
-def test_age_is_none_without_a_lease_and_the_storage_seconds_since_its_mark_with_one(
-    tmp_path: Path, lease_clock: Callable[..., ManualClock], dead_holder: Callable[[Path], None]
+def test_live_is_pydras_judgement_honouring_the_holders_recorded_stale_after(
+    tmp_path: Path, lease_clock: Callable[..., ManualClock], dead_holder: Callable[..., None]
 ) -> None:
-    """`age` reads a lease as a taker does: None when none is there, else seconds since its newest mark."""
+    """A lease is live while its age is within the larger of the reader's and the holder's `stale_after`."""
     resource = tmp_path / "resource"
     clock = lease_clock(storage_root=tmp_path)
-    assert locks.age(resource, clock=clock) is None
-    dead_holder(resource)
+    settings = locks.settings(JOB)
+    assert not locks.live(resource, settings, clock=clock)
+    longer = JOB.model_copy(update={"stale_after_s": 2 * JOB.stale_after_s, "wait_s": 4 * JOB.stale_after_s})
+    dead_holder(resource, longer)
     _pin_marks(locks.lockfile(resource), clock)
+    clock.advance(1.5 * JOB.stale_after_s)
+    assert locks.live(resource, settings, clock=clock)
     clock.advance(JOB.stale_after_s)
-    assert locks.age(resource, clock=clock) == JOB.stale_after_s
+    assert not locks.live(resource, settings, clock=clock)
+
+
+def test_the_system_clock_leaves_the_lease_on_pydras_storage_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dead_holder: Callable[..., None]
+) -> None:
+    """A lease taken with the system clock judges a holder on pydra's storage clock, not senselab's directory probe."""
+    resource = tmp_path / "resource"
+    dead_holder(resource)
+
+    def refused(self: StorageDir) -> float:
+        raise AssertionError("senselab's storage clock was read")
+
+    monkeypatch.setattr(StorageDir, "dir_now", refused)
+    assert _one_attempt(resource, SystemClock()) is None
 
 
 def test_measured_delay_is_the_nearest_probed_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A path takes the delay pydra's probe measured on the nearest probed root above it; none probed is 0."""
+    """A root takes the delay measured on the nearest probed root at or above it; one with none is probed."""
     probes = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.probe")
     delays = {tmp_path / "a": 0.5, tmp_path / "a" / "b": 0.25}
     have = dict.fromkeys(probes.ProbeResult._PRIMITIVES, True)
     monkeypatch.setattr(probes, "probe", lambda root, **_: probes.ProbeResult(**have, mtime_delay=delays[Path(root)]))
     for root in delays:
         locks.probe(root, limit=JOB.stale_after_s)
-    assert locks.measured_delay(tmp_path / "a" / "b" / "c.json") == 0.25
-    assert locks.measured_delay(tmp_path / "a" / "c.json") == 0.5
-    assert locks.measured_delay(tmp_path / "c.json") == 0.0
+    assert locks.measured_delay(tmp_path / "a" / "b" / "c", JOB.stale_after_s) == 0.25
+    assert locks.measured_delay(tmp_path / "a" / "c", JOB.stale_after_s) == 0.5
+    delays[tmp_path / "d"] = 0.75
+    assert locks.measured_delay(tmp_path / "d", JOB.stale_after_s) == 0.75
 
 
 def test_job_lease_has_no_key_pydra_does_not_take() -> None:

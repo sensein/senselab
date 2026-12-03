@@ -4,8 +4,8 @@ Roles (``--profile`` is the site profile; ``--root`` a directory on the shared f
 script, ``packages/senselab-core/tests/runtime/fake_uv_fixture.py`` of the checkout, which builds no real env and
 takes ``FAKE_UV_DELAY`` seconds per install)::
 
-    build    probe ROOT (`locks.probe`), then `ensure_env` of one isolated env under ROOT/envs, recording the
-             `attribute_delay` of every lease taken, the delay measured on ROOT and the interpreter returned
+    build    `ensure_env` of one isolated env under ROOT/envs, recording the `attribute_delay` of every lease
+             taken, the delay `ensure_env` measured on ROOT/envs and the interpreter returned
     verdict  read each node's build document, the stand-in uv's log and the lease probe's verdict; print one JSON
              verdict and exit 1 unless it passes
 
@@ -35,7 +35,6 @@ def cmd_build(args: argparse.Namespace) -> int:
     """Ensure the env on this node; write what happened."""
     profile = ExecutionProfile.load(args.profile)
     root = args.root.absolute()
-    probed = locks.probe(root, limit=profile.lease.stale_after_s)
     lock = root / f"turns-{host_token()}.txt"
     lock.write_text(LOCK + f"    --hash=sha256:{'0' * 64}\n")
     carried: list[float] = []
@@ -60,7 +59,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         "host": host_token(),
         "python": handle.python,
         "floor": profile.lease.attribute_delay_s,
-        "measured": probed.mtime_delay,
+        "measured": locks.probe(root / "envs", limit=profile.lease.stale_after_s).mtime_delay,
         "carried": carried,
         "load": os.getloadavg(),
     }

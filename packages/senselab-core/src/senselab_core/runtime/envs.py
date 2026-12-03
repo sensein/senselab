@@ -290,7 +290,8 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         root: The directory the profile's `env_roots` gives for `env.kind`; unused for a host env.
         settings: The profile's `envs`: `torch_index` replaces the device's index when set.
         device: The device the env's workers run on (`cuda`, `mps`, `cpu`); it selects the torch build.
-        lease: The profile's `lease`: the build's lease is taken under it at the delay measured on `root`.
+        lease: The profile's `lease`: the build's lease is taken under it at the delay measured on `root`, and a
+            waiter gives up after `stale_after_s + wait_s`.
         requirements: The backend's requirements; required for a host env, which is refused unless `lock` covers each.
         workers: The backend's worker modules, dotted name to source file; each is copied into the env's
             site-packages as that module, beside the worker runtime, when the env is built.
@@ -333,7 +334,11 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     if current is not None and (current.lock_sha, current.torch_index) == wanted:
         return _handle(root, current, parsed.path)
     with locks.lease(
-        root / stem, settings=locks.settings(lease, locks.measured_delay(root)), mode=lease.mode, clock=clock
+        root / stem,
+        settings=locks.settings_on(lease, root),
+        mode=lease.mode,
+        max_wait=lease.stale_after_s + lease.wait_s,
+        clock=clock,
     ) as held:
         current = _read_record(root, stem)
         if current is None or (current.lock_sha, current.torch_index) != wanted:

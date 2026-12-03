@@ -919,9 +919,10 @@ class MeasureRoots:
                             found[name] = loaded.value
         return tuple(found[n] for n in sorted(found))
 
-    def _lease_age(self, unit_dir: StorageDir) -> float | None:
+    def _lease_live(self, unit_dir: StorageDir) -> bool:
+        settings = locks.settings(self._lease)
         try:
-            return locks.age(unit_dir.path / PROBE_LEASE, clock=self._clock)
+            return locks.live(unit_dir.path / PROBE_LEASE, settings, clock=self._clock)
         except PermissionError:
             pass
         except OSError as err:
@@ -932,15 +933,14 @@ class MeasureRoots:
             "lease liveness in %s is judged on the local clock",
             unit_dir.path.parents[3],
         )
-        return locks.age(unit_dir.path / PROBE_LEASE, clock=self._clock, local=True)
+        return locks.live(unit_dir.path / PROBE_LEASE, settings, clock=self._clock, local=True)
 
     def _lease_owner(self, unit_dir: StorageDir) -> int | None:
         name = locks.lockfile(unit_dir.path / PROBE_LEASE).name
         info = unit_dir.lstat(name)
         if info is None or unit_dir.kind(name) != "directory":
             return None
-        age = self._lease_age(unit_dir)
-        return info.st_uid if age is not None and age <= self._lease.stale_after_s else None
+        return info.st_uid if self._lease_live(unit_dir) else None
 
     def peer_holds(self, unit: MeasureUnit) -> bool:
         """Return whether a live probe lease of `unit` is held in any root by an owner the trust filter admits."""
@@ -974,7 +974,7 @@ class MeasureRoots:
                 path = unit_dir.path / PROBE_LEASE
             return locks.lease(
                 path,
-                settings=locks.settings(self._lease, locks.measured_delay(path)),
+                settings=locks.settings_on(self._lease, root),
                 mode=self._dir_mode,
                 max_wait=0.0,
                 clock=self._clock,

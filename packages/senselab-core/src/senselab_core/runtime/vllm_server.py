@@ -426,7 +426,7 @@ class VllmServer:
         try:
             with locks.lease(
                 self.lock_path,
-                settings=locks.settings(self.lease, locks.measured_delay(self.lock_path)),
+                settings=locks.settings_on(self.lease, self.start_lock_dir),
                 mode=self.lease.mode,
                 max_wait=self.vllm.startup_s + self.start_margin_s + self.lease.stale_after_s + self.lease.wait_s,
                 clock=self._clock,

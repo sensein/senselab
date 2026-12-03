@@ -1,7 +1,7 @@
 """Storage time advanced at the `os` boundary, and the beats pydra's heartbeat makes, for tests of renewed leases.
 
 `install(monkeypatch)` wraps `os.lstat` so a stamp made after an advance reads that much later, the storage clock's
-probe included, and wraps `os.mkdir` to count beat directories; the returned clock is the system clock otherwise.
+probe included, and wraps `os.mkdir` to count beat directories; the returned clock reads the system's time.
 `outlast` advances the storage clock past a lease's stale bound in steps, waits for a beat after each, and tries to
 take the lease over each time.
 """
@@ -36,8 +36,11 @@ class _Shifted:
         return getattr(self._st, name)
 
 
-class LeaseTime(SystemClock):
-    """The storage clock a test advances, the beats made so far, and the takeovers `outlast` achieved."""
+class LeaseTime:
+    """The storage clock a test advances, the beats made so far, and the takeovers `outlast` achieved.
+
+    It is a `Clock` reading the system's time, whose storage clock reads a directory's stamps through `os.lstat`.
+    """
 
     def __init__(self) -> None:
         """Start with no advance, no beat and no break."""
@@ -51,6 +54,10 @@ class LeaseTime(SystemClock):
         time.sleep(0.05)
         self.advances.append((time.time(), seconds))
         time.sleep(0.05)
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - a `Clock` method of the system clock
+        """Return the system clock's `name`."""
+        return getattr(SystemClock(), name)
 
     def offset(self, mtime: float) -> float:
         """Return how far the storage clock was advanced before the stamp `mtime`."""

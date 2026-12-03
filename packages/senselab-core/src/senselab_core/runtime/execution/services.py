@@ -81,7 +81,7 @@ class ServiceRegistry:
         """The lease over `resource`, taken in one attempt."""
         return locks.lease(
             resource,
-            settings=locks.settings(self.lease, locks.measured_delay(resource)),
+            settings=locks.settings_on(self.lease, self.root),
             mode=self.lease.mode,
             max_wait=0.0,
             clock=self.clock,
@@ -103,8 +103,7 @@ class ServiceRegistry:
         return lease, stack
 
     def _live(self, resource: Path) -> bool:
-        age = locks.age(resource, clock=self.clock)
-        return age is not None and age <= self.lease.stale_after_s
+        return locks.live(resource, locks.settings(self.lease), clock=self.clock)
 
     def reserve(self, identity: Attestation) -> "ServiceLease":
         """Take the registration lease of `identity`, renewed until the `ServiceLease` closes, and publish nothing yet.
