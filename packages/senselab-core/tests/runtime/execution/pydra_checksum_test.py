@@ -19,6 +19,7 @@ from content_keys_fixture import (
     FAKE_CLOSE,
     NAMED,
     OPENED,
+    OPENED_LOCK,
     REGISTRY,
     STEM,
     UNLOCKED,
@@ -620,6 +621,40 @@ def test_the_recorded_call_and_inputs_digest_back_to_the_record(tmp_path: Path) 
     [execution] = [a for a in ProvStore.read(run_dir_of(placed.hash)).activities(ref.key_digest)]
     assert prov.literal_value(execution.node()[CALL_ATTRIBUTE]) == section[portable.CALL]
     assert prov.literal_value(execution.node()[INPUTS_ATTRIBUTE]) == section[portable.INPUTS]
+
+
+@pytest.mark.contract
+def test_a_reuse_records_the_call_and_inputs_its_record_digests(tmp_path: Path) -> None:
+    """A reuse activity carries the call and the inputs, and they digest back to the record's inputs."""
+    register_identity_digests()
+    placed = _chain()
+    values = {placed.manifest.rows[0].inputs["text"]: "x~1"}
+    ran(placed, values, tmp_path / "first", tmp_path / "store")
+    again, _, events = ran(placed, values, tmp_path / "again", tmp_path / "store")
+    assert terminal(events, "a") == [("cache_hit", "exact")]
+    record = task_record(_stem(placed))
+    [ref] = again.results["a"]
+    provenance = ProvStore()
+    add_plan_entity(provenance, placed.hash)
+    provenance.write(run_dir_of(placed.hash))
+    activities = ProvStore.read(run_dir_of(placed.hash)).activities(ref.key_digest)
+    [reuse] = [a for a in activities if "senselab:Reuse" in a.types()]
+    call = prov.literal_value(reuse.node()[CALL_ATTRIBUTE])
+    text = typing.cast(dict[str, dict[str, str]], prov.literal_value(reuse.node()[INPUTS_ATTRIBUTE]))["text"]
+    assert digest(CallIdentity.model_validate(call)) == record["inputs"]["call"]
+    assert content_digest(text["identity"], text["hasher"]) == record["inputs"]["in_text"]
+
+
+@pytest.mark.contract
+def test_a_keyed_lock_mismatch_fails_only_its_node(tmp_path: Path) -> None:
+    """An env opened at another lock than the compiled one fails its keyed node's jobs typed; other nodes run."""
+    graph = graph_of([*CHAIN, *EMBEDDED], [*CHAIN_EDGES, *EMBEDDED_EDGES], text="list[json]", number="list[json]")
+    placed, values = planned(graph, [{"text": "x~1", "number": "0.25"}], config_of(STEM_KEYED.name))
+    OPENED_LOCK.append("f" * 64)
+    outcome, _, _ = ran(placed, values, tmp_path)
+    [a] = outcome.results["a"]
+    assert a.failure is not None and a.failure.type == "KeyedLockMismatch" and "f" * 64 in a.failure.message
+    assert outcome.blocked["b"] == ((0,),) and all(r.failure is None for r in outcome.results["u"])
 
 
 @pytest.mark.logic

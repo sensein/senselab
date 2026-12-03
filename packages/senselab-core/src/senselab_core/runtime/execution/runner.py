@@ -39,6 +39,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
+from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation, recording_span_ns
 from senselab_core.runtime.execution.events import TERMINAL, UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
@@ -78,8 +79,10 @@ from senselab_core.runtime.execution.portable import (
     IDENTITIES,
     OUTPUTS,
     JobDoc,
+    KeyedLockMismatch,
     NodeJob,
     entry_outputs,
+    keyed_mismatch,
     read_entry,
     read_outputs,
     record_reuse,
@@ -914,6 +917,13 @@ def pool_failure(error: BaseException) -> FaultRecord:
     return FaultRecord.from_exception(error)
 
 
+def keyed_lock_fault(job: JobRef, node: NodeJob, env: EnvHandle) -> FaultRecord | None:
+    """Return the fault of a job keyed by an env lock whose env opened at another lock, or None."""
+    if node.environment is None or env.lock_sha == node.environment:
+        return None
+    return FaultRecord.from_exception(KeyedLockMismatch(keyed_mismatch(job, node.environment, env.lock_sha)))
+
+
 def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     fragment: PlanFragment,
     placed: Plan,
@@ -951,7 +961,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
         picked, unrecorded = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
         gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))
-        failure = unread or gap or stale(job)
+        failure = unread or gap or stale(job) or keyed_lock_fault(given.ref, node, env)
         if failure is not None:
             made.append(failure)
             continue

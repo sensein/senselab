@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from senselab_core.kernel.formats import FormatRetired
 from senselab_core.kernel.graph import task_nodes
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
@@ -127,12 +128,16 @@ def _placement_lines(events: list[Event], resource_class: str | None = None) -> 
     return lines
 
 
+REFUSED = (OSError, ValueError, FormatRetired)
+"""What a run command reports as one error line: an unreadable file, an invalid value or a retired format."""
+
+
 def run_status(args: argparse.Namespace) -> int:
     """Run a parsed ``status``: the jobs of a run by state, its faults and its broken envs, from its events."""
     try:
         run = Run(_run_directory(args.run_ref))
         status = run.status()
-    except (OSError, ValueError) as err:
+    except REFUSED as err:
         print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
         return 1
     state = "cancelled" if status.cancelled else "done" if status.done else "not done"
@@ -205,7 +210,7 @@ def run_explain(args: argparse.Namespace) -> int:
         shown = [e for e in matched if e.node == node] or [e for e in events if e.node == node]
         try:
             placement = _placement(run.run_dir, shown)
-        except (OSError, ValueError) as err:
+        except REFUSED as err:
             print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
             return 1
         print(node_line(node, tasks[node], placement) if node in placement.nodes else f"node {node}")
@@ -251,7 +256,7 @@ def run_plan_request(args: argparse.Namespace) -> int:
         profile = _profile(args.profile)
         placed = _with_placement(run_plan(_run_directory(args.run_ref), profile), args)
         document = placed.placement_request().document()
-    except (OSError, ValueError) as err:
+    except REFUSED as err:
         print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
         return 1
     print(json.dumps(document, indent=2, sort_keys=True))

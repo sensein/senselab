@@ -1,5 +1,6 @@
 """The event log and the status and results derived from it: no runner, no executor."""
 
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -293,6 +294,19 @@ def test_a_torn_line_is_counted_in_the_status_and_reported_once(
     assert Run(tmp_path).status().quarantined == 1 and status_from([]).quarantined == 0
     assert cli_main(["status", str(tmp_path)]) == 0
     assert "quarantined event lines: 1" in capsys.readouterr().out
+
+
+@pytest.mark.logic
+def test_status_of_a_run_of_retired_events_is_a_one_line_refusal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`senselab status` on a run written as `run-event@2` exits 1 with one line naming the format and the fix."""
+    (tmp_path / "events").mkdir()
+    line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
+    (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
+    assert cli_main(["status", str(tmp_path)]) == 1
+    [error] = capsys.readouterr().err.splitlines()
+    assert error.startswith("senselab: error:") and "run-event@2.3" in error and "run it again" in error
 
 
 def _results() -> ResultSet:

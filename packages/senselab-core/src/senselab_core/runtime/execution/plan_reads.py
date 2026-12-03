@@ -143,14 +143,13 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
         jobs, placement = fragment_jobs(fragment, placed, values)
         backend = placement.backend
         env = states.get(backend, placement.device)
-        keys = None if isinstance(env, Unresolved) else _checksums(fragment, placed)
+        keys = [] if isinstance(env, Unresolved) else _checksums(fragment, placed)
         if isinstance(env, Unresolved) or isinstance(keys, LookupError):
             why = env.reason if isinstance(env, Unresolved) else str(keys)
             counts[record.resource_class] = replace(
                 held, undetermined=held.undetermined + len(jobs), why=(*held.why, why)
             )
             continue
-        assert isinstance(keys, list)
         for ask in job_asks(jobs, placement, keys, env, profile=profile, admits=admits, run=run, grid=grid):
             asked.append((record.resource_class, ask))
     with ThreadPoolExecutor(max_workers=profile.pool.admit_threads) as pool:

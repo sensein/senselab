@@ -86,6 +86,8 @@ OPENED: list[str] = []
 """The backend of every env opened, in order."""
 UNLOCKED: set[str] = set()
 """The backends whose env lock cannot be read."""
+OPENED_LOCK: list[str] = []
+"""The lock sha an opened env reports in place of its lock file's, when one is set."""
 
 
 def use_lock(text: str) -> str:
@@ -110,7 +112,7 @@ def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: s
     return EnvHandle(
         python=source_tree_python(),
         python_version=platform.python_version(),
-        lock_sha=lock_file_sha(LOCK[0]),
+        lock_sha=OPENED_LOCK[0] if OPENED_LOCK else lock_file_sha(LOCK[0]),
         wheel_set="2" * 64,
         torch_index=None,
     )
@@ -127,6 +129,7 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     LOCK[:] = [tmp_path / "env.lock"]
     OPENED.clear()
     UNLOCKED.clear()
+    OPENED_LOCK.clear()
     use_lock("lock one\n")
     yield
     unregister_identity_policy(FAKE_CLOSE.name)

@@ -175,7 +175,9 @@ class Vocabulary:
         ontologies = [n for n in graph if isinstance(n, Mapping) and n.get("@type") == "owl:Ontology"]
         found = ontologies[0].get("owl:versionInfo") if len(ontologies) == 1 else None
         if check(SENSELAB_VOCAB_FORMAT, found, RETIRED_SENSELAB_VOCAB_FORMATS) is FormatVerdict.RETIRED:
-            raise VocabularyError(f"{found} is retired; a vocabulary document is {SENSELAB_VOCAB_FORMAT}")
+            raise VocabularyError(
+                f"{found} is retired and this senselab reads {SENSELAB_VOCAB_FORMAT}: write the vocabulary in it"
+            )
         if len(ontologies) != 1 or not _readable_format(ontologies[0]):
             raise VocabularyError(f"a vocabulary document carries one ontology node of {SENSELAB_VOCAB_FORMAT}")
         for node in graph:

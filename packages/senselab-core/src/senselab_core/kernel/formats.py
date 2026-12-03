@@ -252,7 +252,9 @@ class FormatRetired(Exception):  # noqa: N818 - a state of the record, as `Forma
 
     def __init__(self, found: str, written: str) -> None:
         """Name the retired tag and its replacement."""
-        super().__init__(f"{found} is retired; this reader reads {written}")
+        super().__init__(
+            f"{found} is retired and this senselab reads {written}: plan and run it again with this senselab"
+        )
         self.found = found
         self.written = written
 

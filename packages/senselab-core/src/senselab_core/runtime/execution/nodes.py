@@ -184,7 +184,10 @@ def keyed_lock(backend: BackendSpec) -> str:
     try:
         return lock_file_sha(packaged().env_lock(backend))
     except (LookupError, OSError) as err:
-        raise KeyedLockUnreadable(f"backend {backend.name!r} keys its env, whose lock cannot be read: {err}") from err
+        raise KeyedLockUnreadable(
+            f"backend {backend.name!r} keys its env, whose lock cannot be read ({err}): ship the env's lock, "
+            f"or set its identity environment mode to context"
+        ) from err
 
 
 def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:

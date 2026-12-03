@@ -148,6 +148,14 @@ class KeyedLockMismatch(RuntimeError):
     """A job keyed by one env lock is run in an env of another lock."""
 
 
+def keyed_mismatch(job: JobRef, keyed: str, opened: str) -> str:
+    """Return the message of `KeyedLockMismatch` for `job`, keyed by lock `keyed` and opened at lock `opened`."""
+    return (
+        f"job {job} is keyed by env lock {keyed} and its env is at lock {opened}: rebuild the env from the lock the "
+        f"plan was compiled with, or plan the run again"
+    )
+
+
 @dataclass(frozen=True)
 class JobDoc:
     """One job as a pool worker runs it: the job and its resolved inputs, where it runs, its node job and context.
@@ -205,7 +213,7 @@ class JobDoc:
         here = job_context(self.placement, self.env, self.expected, self.profile, self.job, self.code_license)
         keyed = self.node.environment
         if keyed is not None and here.env_lock != keyed:
-            raise KeyedLockMismatch(f"job {self.ref} is keyed by env lock {keyed}, and runs in lock {here.env_lock}")
+            raise KeyedLockMismatch(keyed_mismatch(self.ref, keyed, here.env_lock))
         return here
 
     def section(self) -> dict[str, Any]:
