@@ -425,8 +425,8 @@ are recorded here (R-200).
 - **Model pinning.** A catalogue model at its catalogue revision is the catalogue's pin, read without a lookup, so a
   call on the default model needs no network and the license comes from the reviewed catalogue entry. Any other model
   is `resolve()`d. The planner then rewrites a hub reference to its commit, so the plan names exactly what is loaded.
-- **One worker per model.** A worker process loads one model; host backends share one `ModelCache` per budget, so two
-  tasks on one model and one backend code share the weights. A host cache key names its backend code,
+- **One worker per model.** A worker process loads one model; a host backend's state is one entry of the pool worker's
+  pydra `ResidentSet`, so two tasks on one model and one backend code share the weights. A host state key names its backend code,
   `<name>:<worker module>@<version>`, so backends of different code never share a loaded state, and its identity is
   the model's; a host backend without a model takes the digest of its task, name, version and env as its identity.
   Pooled workers are keyed by task, name, version and module too (Task 15a fix rounds 2 and 3; before them, a
@@ -482,7 +482,7 @@ are recorded here (R-200).
 - **Bounded workers (R-167, R-166).** The worker set keeps at most the profile's workers alive at once (the summed
   `max_workers` of its resource classes); beyond that the least recently used idle worker is closed, and a held worker
   never is. A process has one worker set: the first profile sets its bound, a later profile with a smaller bound
-  tightens it, and a larger one does not loosen it. Host model caches are per process and per budget, shared by
+  tightens it, and a larger one does not loosen it. Host state is held by the process's pydra `ResidentSet`, shared by
   every worker set, so two profiles in one process load a model once. A server start holds a lease of its (env,
   backend, model) only, so a slow start (up to the startup timeout) blocks no other server. Servers are not counted in
   the bound and are not evicted; they stop when the set is closed.
@@ -688,7 +688,7 @@ above stays as the record of what was built and measured; the code they name is 
 | `pool` and `lease` sections | `PoolSettings` (`recheck_fraction` 0) | `warm.settings` |
 | `WorkerSet` checkout and eviction | `ResidentSet` (LRU under a byte budget, busy state never evicted) | none |
 | `WorkerClient` per backend, env and model | process-owning provider `senselab-worker@3` | `providers.SenselabWorker` |
-| host worker over the process `ModelCache` | in-process provider `senselab-host@3` | `providers.SenselabHost` |
+| host worker, its state in the pool worker's `ResidentSet` | in-process provider `senselab-host@3` | `providers.SenselabHost` |
 | a server backend's server, registered per host | `senselab-worker@3` starts it private to the pool worker and registers it; a live registration is consumed | `providers.server_of` |
 | `fit.judge`, `choose`, `larger_class`, `Plan.fit` | `MeasuredFit` over the pool's `DirectoryCalibration`, placed at submit | none |
 | bisection engine in `job.py` | pydra's (one item per pool job until RFC 0005 W10's batched calls are adopted) | none |
@@ -891,3 +891,18 @@ roots (P9, P7). What changed for senselab:
   measured N to give it.
 - **`legacy=` roots do not replace the @1 header upgrade.** They read pydra's flat `<root>/<checksum>` caches, not a
   `PortableStore` written under another identity.
+
+## Amendment 2026-12-03: one resident set for host backends (Phase 4 Task 4d-4)
+
+- A host backend's state is held only by the pool worker's pydra `ResidentSet`. `SenselabHost.load` returns a
+  `HostWorker` holding the state its module's `load` returned; `measure` charges the module's `state_bytes` as a
+  `Footprint` (device bytes on a `cuda` device, host bytes otherwise); `close` releases the state and, with CUDA in use,
+  empties torch's allocator cache. `footprint(spec)` declares nothing, so admission is by the measured figure after the
+  load (pydra G-12). A `state_bytes` that is not a non-negative int fails the load as `MeasureFailed`.
+- The per-process `ModelCache` of host backends, `process_cache`, `release_process_caches` and
+  `hardware.measured_budget` are removed. A worker process's own `ModelCache` (`serve.cached_load`) is unchanged.
+- The budget is the pool class grant less the worker's measured baselines (pydra G-11): `mem` on the host, the card's
+  memory over `workers_per_device` on a `cuda` class, which pydra's `check_hardware` fills from the card the worker
+  sees. `worker_classes` grants a local class without `mem_bytes` the host's memory. `model_cache_budget_bytes` is
+  dropped (`execution-profile@8.0`, ADR-006 amendment 2026-12-03).
+- Server consumers count requests per attested server instance in a `Tally`; each consumer loads its own client state.

@@ -910,3 +910,10 @@ Stored port identities are read without a form version, so any change to the can
 `ResultRef` gains `element_identities`, `element_hashers` and `scalars` (a strict `bool` or an `Absent`); `ElementRef`
 is new. Neither is a persisted format of its own: a `ResultRef` is a run's in-memory record and a compiled node's pydra
 output.
+
+## Amendment 2026-12-03: `execution-profile@8.0` (Phase 4 Task 4d-4)
+
+- `execution-profile@8.0` replaces `@7.0` and drops `model_cache_budget_bytes`: host backends' state is budgeted by
+  the pool worker's resident set, at the class's memory grant and the device memory its worker sees
+  (`execution.md` amendment 2026-12-03). `execution-profile@7` is retired, refused with `ProfileFormatRetired` naming
+  the dropped key and what budgets instead.
