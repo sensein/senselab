@@ -44,7 +44,6 @@ from typing import Any, Optional
 
 from senselab_worker.ownership import UUID_HEX
 
-from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.storage import StorageDir, WrongKindError, owner_remedy, path_component
@@ -79,7 +78,7 @@ class LeaseTimeout(TimeoutError):
     """A wait for a lease reached its bound while a live lease was held."""
 
 
-class LeaseUnavailable(RuntimeError, Refused):
+class LeaseUnavailable(OSError):
     """A lease cannot be taken in its directory, or a stale lease cannot be moved; the message names the remedy.
 
     Attributes:

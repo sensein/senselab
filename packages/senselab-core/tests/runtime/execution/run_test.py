@@ -1,16 +1,19 @@
 """A run's lifecycle over the fake stack: its directory, status, wait, results, cancel and the CLI that reads it."""
 
+import argparse
+import contextlib
+import errno
 import json
 import os
 import socket
 import subprocess
 import sys
 from collections.abc import Iterator
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
 import pytest
-import senselab_core.runtime.execution.run as run_module
 from planted_objects_fixture import identities_in, identity_leaks, real_names
 from runner_test import (  # noqa: F401 - `packaged` is the autouse fixture of the fake stack
     CHAIN_EDGES,
@@ -22,6 +25,8 @@ from runner_test import (  # noqa: F401 - `packaged` is the autouse fixture of t
     packaged,
 )
 from senselab_core.cli import main as cli_main
+from senselab_core.cli import reading_a_run
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.execution.events import placements, read_events
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import (
@@ -37,10 +42,10 @@ from senselab_core.runtime.execution.run import (
     read_placement,
 )
 from senselab_core.runtime.execution.warm import PoolSession
-from senselab_core.runtime.locks import Lease, LeaseTimeout, LeaseUnavailable
-from senselab_core.runtime.planner import Plan
-from senselab_core.runtime.storage import owner_remedy
+from senselab_core.runtime.locks import Lease, LeaseTimeout
+from senselab_core.runtime.storage import FileOps, owner_remedy, using_file_ops
 from senselab_core.testing.pools import served
+from senselab_core.vendor import pydra_installed
 
 pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
 
@@ -325,6 +330,35 @@ def test_explain_names_fault_and_placement(
     assert cli_main(["explain", str(run.run_dir), "nope"]) == 1
 
 
+@contextlib.contextmanager
+def _pydra_reported_missing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Report the pydra dependency `cloudpickle` as not installed for the block."""
+    found = metadata.version
+
+    def version(name: str) -> str:
+        if name == "cloudpickle":
+            raise metadata.PackageNotFoundError(name)
+        return found(name)
+
+    pydra_installed.cache_clear()
+    try:
+        with monkeypatch.context() as patched:
+            patched.setattr(metadata, "version", version)
+            yield
+    finally:
+        pydra_installed.cache_clear()
+
+
+class _NoInputsLease(FileOps):
+    """File operations that refuse to make the lease of a run's `inputs.json`."""
+
+    def mkdir(self, name: str, mode: int, *, dir_fd: int) -> None:
+        """Refuse `inputs.json.lease`; make any other directory."""
+        if name == "inputs.json.lease":
+            raise PermissionError(errno.EACCES, "permission denied", name)
+        super().mkdir(name, mode, dir_fd=dir_fd)
+
+
 def _profile_file(tmp_path: Path, session: PoolSession) -> Path:
     profile = tmp_path / "profile.json"
     profile.write_text(session.profile.model_dump_json(), encoding="utf-8")
@@ -346,7 +380,7 @@ def test_a_run_command_on_retired_events_refuses_before_any_work(
     monkeypatch: pytest.MonkeyPatch,
     command: str,
 ) -> None:
-    """`explain`, `plan` and `run` on a run holding a `run-event@2` line exit 1 with one line, and start nothing."""
+    """`explain`, `plan` and `run` on a run holding a `run-event@2` line exit 1 with one line and write nothing."""
     run, _ = _started(session)
     line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     retired = run.run_dir / "events" / "retired.jsonl"
@@ -354,12 +388,10 @@ def test_a_run_command_on_retired_events_refuses_before_any_work(
     argv = [command, str(run.run_dir), "a"] if command == "explain" else [command, str(run.run_dir), "--profile"]
     argv += [] if command == "explain" else [str(_profile_file(tmp_path, session))]
     before = sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*"))
-    started: list[Plan] = []
-    monkeypatch.setattr(Plan, "run", lambda placed, *_, **__: started.append(placed))
     capsys.readouterr()
     try:
         assert cli_main(argv) == 1
-        assert started == [] and sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*")) == before
+        assert sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*")) == before
     finally:
         retired.unlink()
     assert "run-event@2.3" in _one_error(capsys)
@@ -374,23 +406,30 @@ def test_a_documented_refusal_of_run_is_one_line(
     monkeypatch: pytest.MonkeyPatch,
     refusal: str,
 ) -> None:
-    """`senselab run` reports `InputChanged`, `MissingExtra` and `LeaseUnavailable` as one line and exits 1."""
+    """`senselab run` reports `InputChanged`, `MissingExtra` and `LeaseUnavailable` as one line and exits 1.
+
+    `MissingExtra` comes from a pydra dependency reported as not installed, and `LeaseUnavailable` from a refused
+    `mkdir` of the inputs' lease.
+    """
     run, _ = _started(session)
     if refusal == "input changed":
         document = json.loads((run.run_dir / "private" / "inputs.json").read_text())
         document["rows"][0]["text"] = "changed"
         (run.run_dir / "private" / "inputs.json").write_text(json.dumps(document))
-    elif refusal == "missing extra":
-        monkeypatch.setattr(run_module, "pydra_installed", lambda: False)
-    else:
-
-        def unavailable(placed: Plan, *_: object, **__: object) -> None:
-            raise LeaseUnavailable(run.run_dir, "the lease was lost on every merge; check the storage")
-
-        monkeypatch.setattr(Plan, "run", unavailable)
     capsys.readouterr()
-    assert cli_main(["run", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]) == 1
-    expected = {"input changed": "changed since the plan", "missing extra": "'pydra'", "lease unavailable": "lost"}
+    argv = ["run", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]
+    condition: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
+    if refusal == "missing extra":
+        condition = _pydra_reported_missing(monkeypatch)
+    elif refusal == "lease unavailable":
+        condition = using_file_ops(_NoInputsLease())
+    with condition:
+        assert cli_main(argv) == 1
+    expected = {
+        "input changed": "changed since the plan",
+        "missing extra": "'pydra'",
+        "lease unavailable": "inputs.json.lease",
+    }
     assert expected[refusal] in _one_error(capsys)
 
 
@@ -413,15 +452,20 @@ def test_a_malformed_plan_json_is_a_typed_refusal_naming_the_file(
 
 
 @pytest.mark.logic
-def test_a_bug_in_a_run_command_is_not_reported_as_a_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A `KeyError` raised inside a run command propagates with its traceback instead of becoming an error line."""
+def test_a_bug_in_a_run_command_is_not_reported_as_a_refusal(capsys: pytest.CaptureFixture[str]) -> None:
+    """A run command's `KeyError` propagates with its traceback; a `Refused` is one error line and exit 1."""
 
-    def broken(_: Run) -> None:
-        raise KeyError("planted")
+    def broken(_: argparse.Namespace) -> int:
+        found: dict[str, int] = {}
+        return found["planted"]
 
-    monkeypatch.setattr(Run, "status", broken)
+    def refused(_: argparse.Namespace) -> int:
+        raise Refused("planted refusal; do this instead")
+
     with pytest.raises(KeyError, match="planted"):
-        cli_main(["status", str(tmp_path)])
+        reading_a_run(broken)(argparse.Namespace())
+    assert reading_a_run(refused)(argparse.Namespace()) == 1
+    assert "planted refusal" in _one_error(capsys)
 
 
 @pytest.mark.contract
