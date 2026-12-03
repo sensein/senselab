@@ -1,6 +1,6 @@
 """Rewrite pydra's ``pydra/`` tree so that it runs as ``senselab_core.vendor.pydra``.
 
-`rewrite(tree, version, commit)` takes ``{path: bytes}`` of pydra's ``pydra/`` directory (paths relative to it) and returns
+`rewrite(tree, version, commit, dependencies)` takes ``{path: bytes}`` of pydra's ``pydra/`` directory (paths relative to it) and returns
 the vendored tree. Every occurrence of the word ``pydra`` (`WORD`) in a Python token falls in exactly one class; one in
 none raises `UnclassifiedSelfName` and nothing is returned. Classes:
 
@@ -13,8 +13,9 @@ none raises `UnclassifiedSelfName` and nothing is returned. Classes:
   argument of a log, warning or exception call, of a ``raise``, of a `MESSAGE_KEYWORDS` keyword or `MESSAGE_SITES`.
 
 Edits are made at token positions; no other token changes. Files under ``tests/`` and ``conftest.py`` are left out,
-``utils/_version.py`` is written from `version` and `commit`, and other files are copied unchanged. A vendored tree is a fixed
-point: rewriting it again returns it unchanged.
+``utils/_version.py`` and ``utils/_engine.py`` (pydra's engine-identity declaration) are written from `version`, `commit`
+and `dependencies`, and other files are copied unchanged. A vendored tree is a fixed point: rewriting it again returns it
+unchanged.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ PREFIX = "senselab_core.vendor."
 ROOT_PARTS = tuple(ROOT.split("."))
 BINDING = "from senselab_core.vendor import pydra"
 VERSION_FILE = "utils/_version.py"
+ENGINE_FILE = "utils/_engine.py"
 
 WORD = re.compile(r"(?:(?<![\w.\-/@])|(?<=-m))pydra(?![\w\-@])")
 PATH = re.compile(r"pydra(?:\.[A-Za-z_]\w*)*")
@@ -42,6 +44,7 @@ MESSAGE_CALL_SUFFIXES = ("Error", "Exception", "Warning", "Exit")
 MESSAGE_KEYWORDS = frozenset({"help", "msg", "message", "reason", "description"})
 MESSAGE_SITES = frozenset(
     {
+        ("engine/context.py", "_unknown"),
         ("engine/job.py", "details"),
         ("engine/portable/layout.py", "LegacyLayout"),
         ("engine/submitter.py", "_warn_once"),
@@ -62,60 +65,16 @@ class Structural:
 
 @dataclass(frozen=True)
 class Plain:
-    """A string literal, as written, that names pydra but not as code; left alone in each of `paths`."""
+    """A string literal, as written, that names pydra but not as code; left alone in each of `paths`.
+
+    With `bound`, only a value assigned to that name or passed as that keyword; such an entry is tried first.
+    """
 
     text: str
     reason: str
     paths: tuple[str, ...]
+    bound: str | None = None
 
-
-TEMPORARY_UNTIL_R6 = Structural(
-    "engine/context.py",
-    "    versions = {}\n"
-    "    for module in sorted(set(modules)):\n"
-    "        owners = _owners(module)\n"
-    "        if owners is None:\n"
-    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
-    "            versions[module] = None\n"
-    "            continue\n"
-    "        for name in owners:\n"
-    "            for dep in {name} | _requirements(name):\n"
-    "                dist = distributions[dep]\n"
-    "                if dist.identity is None:\n"
-    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
-    "                versions[dep] = dist.identity\n"
-    "    return dict(sorted(versions.items()))",
-    "    versions = {}\n"
-    "    vendored = False\n"
-    "    for module in sorted(set(modules)):\n"
-    '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
-    "            vendored = True\n"
-    "            continue\n"
-    "        owners = _owners(module)\n"
-    "        if owners is None:\n"
-    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
-    "            versions[module] = None\n"
-    "            continue\n"
-    "        for name in owners:\n"
-    "            for dep in {name} | _requirements(name):\n"
-    "                dist = distributions[dep]\n"
-    "                if dist.identity is None:\n"
-    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
-    "                versions[dep] = dist.identity\n"
-    "    if vendored:\n"
-    "        from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
-    "        installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
-    "        for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
-    "            versions.setdefault(dep, distributions[dep].identity)\n"
-    '        if "pydra" in versions:\n'
-    '            _unknown("pydra", "another pydra is reached beside the vendored engine")\n'
-    '            versions["pydra"] = None\n'
-    "        else:\n"
-    '            versions["pydra"] = __identity__\n'
-    "    return dict(sorted(versions.items()))",
-)
-"""A reviewed pydra behaviour change pending upstream (ADR-009): the vendored engine is recorded as pydra at its
-commit with its recorded dependencies' installed closure, and as unknown beside another pydra."""
 
 STRUCTURAL = (
     Structural(
@@ -123,7 +82,6 @@ STRUCTURAL = (
         'parts[0] == "pydra" and (len(parts) == 1 or parts[1] in ENGINE_PACKAGES)',
         'parts[:3] == ["senselab_core", "vendor", "pydra"] and (len(parts) == 3 or parts[3] in ENGINE_PACKAGES)',
     ),
-    TEMPORARY_UNTIL_R6,
     Structural(
         "compose/base/task.py",
         'if parts[:2] == ["pydra", "compose"]:\n                return parts[2]',
@@ -157,7 +115,8 @@ _ROOT_LOGGER = (
 
 PLAIN = (
     Plain('"pydra"', "a logger name", _ROOT_LOGGER),
-    Plain('"pydra"', "the user cache directory's application name", ("utils/general.py",)),
+    Plain('"pydra"', "the user cache directory's application name", ("utils/general.py",), bound="appname"),
+    Plain('"pydra"', "the name the engine is recorded under", ("engine/context.py",), bound="ENGINE"),
     Plain(
         '"pydra.pool"',
         "a logger name",
@@ -209,6 +168,7 @@ class Site:
     cls: str
     old: str
     new: str
+    reason: str = ""
 
 
 @dataclass
@@ -226,7 +186,7 @@ class _File:
     edits: list[tuple[int, int, str]] = field(default_factory=list)
     sites: list[Site] = field(default_factory=list)
     covered: list[tuple[int, int]] = field(default_factory=list)
-    plain_used: set[str] = field(default_factory=set)
+    plain_used: set[Plain] = field(default_factory=set)
 
     def offset(self, row: int, col: int) -> int:
         return self.starts[row - 1] + col
@@ -238,9 +198,9 @@ class _File:
             lo, hi = (mid, hi) if self.starts[mid] <= offset else (lo, mid - 1)
         return lo + 1
 
-    def record(self, cls: str, start: int, end: int, new: str | None = None) -> None:
+    def record(self, cls: str, start: int, end: int, new: str | None = None, reason: str = "") -> None:
         old = self.source[start:end]
-        self.sites.append(Site(self.path, self.line_of(start), cls, old, old if new is None else new))
+        self.sites.append(Site(self.path, self.line_of(start), cls, old, old if new is None else new, reason))
         if new is not None and new != old:
             self.edits.append((start, end, new))
 
@@ -429,8 +389,8 @@ def _classify_string(f: _File, begin: int, body: str, is_fstring: bool, at: int)
             return
     if _root_context(f, begin, body, offset):
         return
-    if _plain(f, begin, body):
-        f.record("N", offset, offset + len("pydra"))
+    if (entry := _plain(f, begin, body)) is not None:
+        f.record("N", offset, offset + len("pydra"), reason=entry.reason)
         return
     if not is_fstring and at == 0 and _is_path(f, body):
         f.record("P1", offset, offset + len("pydra"), PREFIX + "pydra")
@@ -486,14 +446,19 @@ def _is_path(f: _File, body: str) -> bool:
     return module != "pydra" and module in f.modules | f.packages
 
 
-def _plain(f: _File, begin: int, body: str) -> bool:
-    for entry in PLAIN:
-        if f.path in entry.paths:
+def _plain(f: _File, begin: int, body: str) -> Plain | None:
+    """The `PLAIN` entry the literal at `begin` is, marked used; None if none."""
+    node = next((n for start, end, n in f.literals if start <= begin < end), None)
+    parent = f.parents.get(id(node))
+    names = {t.id for t in parent.targets if isinstance(t, ast.Name)} if isinstance(parent, ast.Assign) else set()
+    names |= {parent.arg} if isinstance(parent, ast.keyword) and parent.arg else set()
+    for entry in sorted(PLAIN, key=lambda e: e.bound is None):
+        if f.path in entry.paths and (entry.bound is None or entry.bound in names):
             quote = len(entry.text) - len(entry.text.lstrip("bBrRuU")) + 1
             if f.source[begin - quote : begin + len(body) + 1] == entry.text:
-                f.plain_used.add(entry.text)
-                return True
-    return False
+                f.plain_used.add(entry)
+                return entry
+    return None
 
 
 def _root_context(f: _File, begin: int, body: str, offset: int) -> bool:
@@ -566,7 +531,7 @@ def _binds_pydra(f: _File) -> bool:
 
 def _check_plain(f: _File) -> None:
     for entry in PLAIN:
-        if f.path in entry.paths and entry.text not in f.plain_used:
+        if f.path in entry.paths and entry not in f.plain_used:
             raise SiteMoved(f.path, entry.text, 0)
 
 
@@ -619,13 +584,16 @@ def _docstring(f: _File, begin: int) -> bool:
     return any(start < begin <= start + 4 for start in f.docstrings)
 
 
-def version_file(version: str, commit: str, dependencies: Sequence[str]) -> bytes:
-    """``utils/_version.py``: pydra's `version`, ``__identity__`` (its installed identity at `commit`) and
-    ``__requires__`` (its recorded `dependencies`)."""
-    return (
-        f'__version__ = version = "{version}"\n__identity__ = "{version}@{commit}"\n'
-        f"__requires__ = {tuple(dependencies)!r}\n"
-    ).encode()
+def version_file(version: str) -> bytes:
+    """``utils/_version.py``: pydra's `version`."""
+    return f'__version__ = version = "{version}"\n'.encode()
+
+
+def engine_file(version: str, commit: str, dependencies: Sequence[str]) -> bytes:
+    """``utils/_engine.py``: the ``__engine_identity__`` pydra records the copy under, its `version`, `commit` and
+    `dependencies`."""
+    identity = {"version": version, "commit": commit, "requires": list(dependencies)}
+    return f"__engine_identity__ = {identity!r}\n".encode()
 
 
 def rewrite(tree: Mapping[str, bytes], version: str, commit: str, dependencies: Sequence[str]) -> dict[str, bytes]:
@@ -636,11 +604,12 @@ def rewrite(tree: Mapping[str, bytes], version: str, commit: str, dependencies: 
     """
     out: dict[str, bytes] = {}
     for path in sorted(tree):
-        if _left_out(path) or path == VERSION_FILE:
+        if _left_out(path) or path in (VERSION_FILE, ENGINE_FILE):
             continue
         if path.endswith(".py"):
             out[path] = rewrite_file(path, tree[path].decode(), tree)[0].encode()
         else:
             out[path] = tree[path]
-    out[VERSION_FILE] = version_file(version, commit, dependencies)
+    out[VERSION_FILE] = version_file(version)
+    out[ENGINE_FILE] = engine_file(version, commit, dependencies)
     return dict(sorted(out.items()))

@@ -65,7 +65,7 @@ jobs:
     - name: Run pre-commit
       run: uv run pre-commit run --all-files
       shell: bash
-    - name: Check the vendored pydra against its integration commit on nipype/pydra
+    - name: Check the vendored pydra against its integration commit on the pydra fork
       run: uv run --no-sync python scripts/check_vendored_pydra.py --upstream
 
   core-only:

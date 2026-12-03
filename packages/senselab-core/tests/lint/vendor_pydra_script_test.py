@@ -128,9 +128,24 @@ def test_script_output_passes_the_tree_check(remote: dict[str, str], senselab: P
     )
     assert record["dependencies"] == ["attrs >=24.2.0"]
     assert 'pydra = [\n  "attrs >=24.2.0"\n]' in (senselab / vp.CORE_PYPROJECT).read_text()
+    engine = (senselab / check.VENDORED / pr.ENGINE_FILE).read_bytes()
+    assert engine == check.engine_file(record)
     run = (senselab / check.VENDORED / "engine" / "run.py").read_text()
     assert "from senselab_core.vendor.pydra.utils import helper" in run
     assert not (senselab / check.VENDORED / "engine" / "tests").exists()
+
+
+def test_an_engine_declaration_other_than_the_record_fails_the_tree_check(
+    remote: dict[str, str], senselab: Path
+) -> None:
+    """An ``utils/_engine.py`` naming another commit, recorded as the vendored tree, fails the tree check."""
+    vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
+    engine = senselab / check.VENDORED / pr.ENGINE_FILE
+    engine.write_bytes(engine.read_bytes().replace(remote["cut"].encode(), b"0" * 40))
+    record = check.read_record(senselab)
+    record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
+    (senselab / check.SOURCE).write_text(json.dumps(record))
+    assert check.check_tree(senselab) == [f"{pr.ENGINE_FILE}: not the engine file of {check.SOURCE}"]
 
 
 def test_vendored_tree_id_mutant_fails_the_tree_check(remote: dict[str, str], senselab: Path) -> None:
@@ -211,8 +226,9 @@ def test_upstream_check_fails_on_forged_record(
         (senselab / check.VENDORED / "utils" / "helper.py").write_text("X = 7\n")
         record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
     if "version" in forge:
-        version_file = senselab / check.VENDORED / pr.VERSION_FILE
-        version_file.write_bytes(pr.version_file(str(forge["version"]), remote["cut"], ["attrs >=24.2.0"]))
+        (senselab / check.VENDORED / pr.VERSION_FILE).write_bytes(pr.version_file(str(forge["version"])))
+        engine = pr.engine_file(str(forge["version"]), remote["cut"], ["attrs >=24.2.0"])
+        (senselab / check.VENDORED / pr.ENGINE_FILE).write_bytes(engine)
         record["vendored_tree"] = check.tree_id(check.files_on_disk(senselab / check.VENDORED))
     record.update({k: remote.get(str(v), v) for k, v in forge.items()})
     (senselab / check.SOURCE).write_text(json.dumps(record))
@@ -307,20 +323,21 @@ def test_renaming_a_plain_hash_tag_fails_every_check(
     _fails_every_check(remote, senselab)
 
 
-@pytest.mark.parametrize("probe", ["appended-code", "forged-identity"])
-def test_a_version_file_the_rewrite_alters_fails_every_check(
-    remote: dict[str, str], senselab: Path, monkeypatch: pytest.MonkeyPatch, probe: str
+@pytest.mark.parametrize("probe", ["appended-code", "forged-version"])
+@pytest.mark.parametrize("generated", ["version_file", "engine_file"])
+def test_a_generated_file_the_rewrite_alters_fails_every_check(
+    remote: dict[str, str], senselab: Path, monkeypatch: pytest.MonkeyPatch, generated: str, probe: str
 ) -> None:
-    """Code appended to ``utils/_version.py``, or a forged ``__identity__``, from the rewrite is refused everywhere."""
+    """Code appended to ``utils/_version.py`` or ``utils/_engine.py``, or another version in one, is refused."""
     vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
     _commit(senselab, "vendor")
-    original = pr.version_file
+    original = getattr(pr, generated)
 
-    def forged(version: str, commit: str, dependencies: list[str]) -> bytes:
-        rendered: bytes = original(version, commit if probe == "appended-code" else "0" * 40, dependencies)
+    def forged(version: str, *rest: object) -> bytes:
+        rendered: bytes = original(version if probe == "appended-code" else "9.9.9", *rest)
         return rendered + (b"import os\n" if probe == "appended-code" else b"")
 
-    monkeypatch.setattr(pr, "version_file", forged)
+    monkeypatch.setattr(pr, generated, forged)
     with pytest.raises(vp.UnpinnedEdit):
         vp.vendor(remote["cut"], root=senselab, repository=remote["url"], lock=False)
     _fails_every_check(remote, senselab)

@@ -29,6 +29,7 @@ import typing as ty
 from senselab_core.vendor.pydra.utils.digest import digest, jcs
 from senselab_core.vendor.pydra.utils.general import add_exc_note
 from senselab_core.vendor.pydra.utils.hash import (
+    CODE_HASH_DEFAULT,
     LIBRARY_PACKAGES,
     USER_PACKAGES_ENV_VAR,
     Cache,
@@ -139,13 +140,8 @@ def field_digests(
         else type_digest(task.Outputs, cache)
     )
     # which fields are provided, and by whom, is part of the task's interface (RFC 0005
-    # section 3.1); an unkeyed provider is recorded as "". Keyed only when a field is
-    # provided, so other records are as they were
-    if provided := {
-        f.name: f.provided if f.provider_keyed else ""
-        for f in fields.values()
-        if getattr(f, "provided", None) is not None
-    }:
+    # section 3.1); keyed only when a field is provided, so other records are as they were
+    if provided := provided_mapping(task):
         digests[PROVIDED_KEY] = f"py@1:{hash_function(provided, cache=cache)}"
     # the batched callable's code (RFC 0005 section 4.4); keyed only when one is declared
     if (batched := getattr(type(task), "_batched", None)) is not None:
@@ -157,6 +153,18 @@ def field_digests(
             k: ",".join(sorted(v)) for k, v in sorted(cache.declared.items())
         }
     return digests
+
+
+def provided_mapping(task: "Task") -> dict[str, str]:
+    """The provided fields of ``task`` by name, each to its provider's name, or to ""
+    for a provider declared unkeyed (RFC 0005 section 3.1)"""
+    return {
+        f.name: f.provided if f.provider_keyed else "" for f in _provided_fields(task)
+    }
+
+
+def _provided_fields(task: "Task") -> list[ty.Any]:
+    return [f for f in get_fields(task) if getattr(f, "provided", None) is not None]
 
 
 def template_spec(field: ty.Any, cache: Cache) -> dict[str, ty.Any]:
@@ -231,8 +239,8 @@ def library_values(task: "Task") -> list[str]:
 
 def task_record(task: "Task") -> Record:
     """The identity record of ``task`` without the fields of the job that runs it. The
-    ``walk`` of a task with a declared version whose walk recorded no reference has no
-    packages."""
+    ``walk`` of a task with a declared version whose walk recorded no reference has the
+    default tier and no packages."""
     if hasattr(task, "__checksum__"):
         return {"scheme": IDENTITY_SCHEME, "supplied": task._supplied_checksum()}
     digests = dict(task._compute_hashes()[1])
@@ -242,7 +250,11 @@ def task_record(task: "Task") -> Record:
         "values": library_values(task),
     }
     if PROVIDED_KEY in digests:
-        code["provided"] = digests.pop(PROVIDED_KEY)
+        provided = digests.pop(PROVIDED_KEY)
+        # in the clear once a provider is declared unkeyed; the digest of keyed ones as
+        # before
+        unkeyed = any(not f.provider_keyed for f in _provided_fields(task))
+        code["provided"] = provided_mapping(task) if unkeyed else provided
     if BATCHED_KEY in digests:
         code["batched"] = digests.pop(BATCHED_KEY)
     if _executor_is_code(task) and task._executor_name in digests:
@@ -259,8 +271,9 @@ def task_record(task: "Task") -> Record:
         code["version"] = task._version
     walk = walk_classification(task._code_hash)
     if task._version is not None and not code["refs"]:
-        # the package overrides shape only what a walk reaches, and this one reached nothing
-        walk.update(user_packages=[], library_packages=[])
+        # no library reference: the overrides decide nothing here, and task.code carries
+        # the tier whenever the code references a global other than a builtin
+        walk.update(code_hash=CODE_HASH_DEFAULT, user_packages=[], library_packages=[])
     return {
         "scheme": IDENTITY_SCHEME,
         "kind": task._task_type(),

@@ -1,10 +1,10 @@
-"""Check that the vendored pydra is an integration commit of nipype/pydra plus the scripted rewrite, and nothing else.
+"""Check that the vendored pydra is an integration commit of `REPOSITORY` plus the scripted rewrite, and nothing else.
 
 Usage::
 
     uv run python scripts/check_vendored_pydra.py --tree      # tree ids against SOURCE.json, no network
     uv run python scripts/check_vendored_pydra.py --staged    # a staged change to the copy changes SOURCE.json
-    uv run python scripts/check_vendored_pydra.py --upstream  # SOURCE.json against nipype/pydra (network)
+    uv run python scripts/check_vendored_pydra.py --upstream  # SOURCE.json against REPOSITORY (network)
 
 The copy is refreshed only by ``scripts/vendor_pydra.py``.
 """
@@ -35,67 +35,18 @@ VENDORED = "packages/senselab-core/src/senselab_core/vendor/pydra"
 SOURCE = f"{VENDORED}/SOURCE.json"
 LICENSE = f"{VENDORED}/LICENSE"
 REWRITE = "scripts/pydra_rewrite.py"
-REPOSITORY = "https://github.com/nipype/pydra"
+REPOSITORY = "https://github.com/satra/pydra"
 BRANCH = re.compile(r"integration/senselab-r[0-9]+")
 FORMAT = "vendored-source@1.0"
 FILE_MODE = "100644"
 UNTRACKED = frozenset({"SOURCE.json", "LICENSE"})
 DESCRIBE = re.compile(r"v?(?P<tag>.+)-(?P<distance>[0-9]+)-g[0-9a-f]+")
-TEMPORARY_UNTIL_R6 = (
-    "engine/context.py",
-    "    versions = {}\n"
-    "    for module in sorted(set(modules)):\n"
-    "        owners = _owners(module)\n"
-    "        if owners is None:\n"
-    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
-    "            versions[module] = None\n"
-    "            continue\n"
-    "        for name in owners:\n"
-    "            for dep in {name} | _requirements(name):\n"
-    "                dist = distributions[dep]\n"
-    "                if dist.identity is None:\n"
-    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
-    "                versions[dep] = dist.identity\n"
-    "    return dict(sorted(versions.items()))",
-    "    versions = {}\n"
-    "    vendored = False\n"
-    "    for module in sorted(set(modules)):\n"
-    '        if module.split(".")[:3] == ["senselab_core", "vendor", "pydra"]:\n'
-    "            vendored = True\n"
-    "            continue\n"
-    "        owners = _owners(module)\n"
-    "        if owners is None:\n"
-    '            _unknown(f"module {module!r}", "no installed distribution provides it")\n'
-    "            versions[module] = None\n"
-    "            continue\n"
-    "        for name in owners:\n"
-    "            for dep in {name} | _requirements(name):\n"
-    "                dist = distributions[dep]\n"
-    "                if dist.identity is None:\n"
-    '                    _unknown(f"distribution {dist.name!r}", dist.reason)\n'
-    "                versions[dep] = dist.identity\n"
-    "    if vendored:\n"
-    "        from senselab_core.vendor.pydra.utils._version import __identity__, __requires__\n\n"
-    "        installed = {_normalise(Requirement(r).name) for r in __requires__} & set(distributions)\n"
-    "        for dep in installed | {d for i in installed for d in _requirements(i)}:\n"
-    "            versions.setdefault(dep, distributions[dep].identity)\n"
-    '        if "pydra" in versions:\n'
-    '            _unknown("pydra", "another pydra is reached beside the vendored engine")\n'
-    '            versions["pydra"] = None\n'
-    "        else:\n"
-    '            versions["pydra"] = __identity__\n'
-    "    return dict(sorted(versions.items()))",
-)
-"""The pin of `pydra_rewrite.TEMPORARY_UNTIL_R6`, a reviewed pydra behaviour change pending upstream."""
-TEMPORARY_CUT = 6
-"""The integration cut from which `TEMPORARY_UNTIL_R6` is refused."""
 PINNED = (
     (
         "utils/hash.py",
         'parts[0] == "pydra" and (len(parts) == 1 or parts[1] in ENGINE_PACKAGES)',
         'parts[:3] == ["senselab_core", "vendor", "pydra"] and (len(parts) == 3 or parts[3] in ENGINE_PACKAGES)',
     ),
-    TEMPORARY_UNTIL_R6,
     (
         "compose/base/task.py",
         'if parts[:2] == ["pydra", "compose"]:\n                return parts[2]',
@@ -120,6 +71,7 @@ ROOT_TUPLES = frozenset({"LIBRARY_PACKAGES"})
 BINDING_LINE = re.compile(r"\n[ \t]*from senselab_core\.vendor import pydra(?=\n)")
 PARTS_LIST = re.compile(r"""(["'])senselab_core\1, \1vendor\1, \1pydra\1""")
 STRING_TYPES = frozenset({tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)})
+GENERATED = frozenset({pydra_rewrite.VERSION_FILE, pydra_rewrite.ENGINE_FILE})
 
 
 class SourceError(Exception):
@@ -200,26 +152,16 @@ def pinned_problems() -> list[str]:
     extra = sorted(table - set(PINNED))
     missing = sorted(set(PINNED) - table)
     return [
-        f"{REWRITE} substitutes {p}: {o!r} -> {n!r}, which is not pinned; pydra changes go through nipype/pydra"
+        f"{REWRITE} substitutes {p}: {o!r} -> {n!r}, which is not pinned; pydra changes go through an integration branch of {REPOSITORY}"
         for p, o, n in extra
     ] + [f"{REWRITE} lacks the pinned substitution in {p}" for p, _, _ in missing]
 
 
-def expired(record: Mapping[str, object]) -> list[str]:
-    """`TEMPORARY_UNTIL_R6` still pinned while the record names an integration branch of r6 or later."""
-    cut = int(str(record.get("branch", "r0")).rpartition("r")[2] or 0)
-    if cut >= TEMPORARY_CUT and TEMPORARY_UNTIL_R6 in PINNED:
-        return [
-            f"TEMPORARY_UNTIL_R6 is still pinned at {record.get('branch')}; remove it, pydra records its engine now"
-        ]
-    return []
-
-
 def check_tree(root: Path = ROOT) -> list[str]:
-    """The ways the copy under `root` differs from its record, and unpinned or expired substitutions; empty when none."""
+    """The ways the copy under `root` differs from its record, and unpinned substitutions; empty when none."""
     record = read_record(root)
     on_disk = files_on_disk(root / VENDORED)
-    problems = pinned_problems() + expired(record) + self_check({p: d for p, (_, d) in on_disk.items()}, record)
+    problems = pinned_problems() + self_check({p: d for p, (_, d) in on_disk.items()}, record)
     problems += [] if record.get("format") == FORMAT else [f"{SOURCE} is not {FORMAT}"]
     if tree_id(on_disk) != record.get("vendored_tree"):
         problems.append(f"{VENDORED} is not the recorded vendored_tree; refresh it with scripts/vendor_pydra.py")
@@ -247,7 +189,9 @@ def check_staged(root: Path = ROOT) -> list[str]:
     if after and any(before.get(k) != after.get(k) for k in ("commit", "rewrite")):
         on_disk = {p: data for p, (_, data) in files_on_disk(root / VENDORED).items()}
         return pinned_problems() + self_check(on_disk, after)
-    return [f"{VENDORED} is written only by scripts/vendor_pydra.py; a pydra change goes through nipype/pydra"]
+    return [
+        f"{VENDORED} is written only by scripts/vendor_pydra.py; a pydra change goes through an integration branch of {REPOSITORY}"
+    ]
 
 
 def fetch(repository: str, into: Path, refspec: str) -> None:
@@ -306,10 +250,29 @@ def tagged_version(clone: Path, commit: str, tag: str | None) -> tuple[str, str]
 
 
 def version_file(record: Mapping[str, object]) -> bytes:
-    """The ``utils/_version.py`` a copy of `record` carries: its three assignments, rendered here, nothing else."""
-    version, commit = str(record["version"]), str(record["commit"])
-    requires = tuple(str(d) for d in record["dependencies"])  # type: ignore[attr-defined]
-    return f'__version__ = version = "{version}"\n__identity__ = "{version}@{commit}"\n__requires__ = {requires!r}\n'.encode()
+    """The ``utils/_version.py`` a copy of `record` carries: its version, rendered here, nothing else."""
+    return f'__version__ = version = "{record["version"]}"\n'.encode()
+
+
+def engine_file(record: Mapping[str, object]) -> bytes:
+    """The ``utils/_engine.py`` a copy of `record` carries: pydra's engine identity of its version, commit and
+    dependencies, rendered here, nothing else."""
+    requires = [str(d) for d in record["dependencies"]]  # type: ignore[attr-defined]
+    identity = {"version": str(record["version"]), "commit": str(record["commit"]), "requires": requires}
+    return f"__engine_identity__ = {identity!r}\n".encode()
+
+
+def generated_problems(vendored: Mapping[str, bytes], record: Mapping[str, object]) -> list[str]:
+    """The generated files of `vendored` that are not the ones `record` gives."""
+    expected = {
+        pydra_rewrite.VERSION_FILE: ("version", version_file),
+        pydra_rewrite.ENGINE_FILE: ("engine", engine_file),
+    }
+    return [
+        f"{path}: not the {name} file of {SOURCE}"
+        for path, (name, render) in expected.items()
+        if vendored.get(path) != render(record)
+    ]
 
 
 def derive(
@@ -480,15 +443,13 @@ def _upstream_form(path: str, text: str) -> str:
 
 def self_check(vendored: Mapping[str, bytes], record: Mapping[str, object]) -> list[str]:
     """Offline: every file of the copy is what upstream's shape requires of the upstream text it implies, and its
-    version file is the one `record` gives.
+    generated files are the ones `record` gives.
 
-    A module path left unrenamed, any other string renamed, or any other version file fails.
+    A module path left unrenamed, any other string renamed, or any other generated file fails.
     """
     names = frozenset().union(*pydra_rewrite._names(vendored))
-    problems = []
-    if vendored.get(pydra_rewrite.VERSION_FILE) != version_file(record):
-        problems.append(f"{pydra_rewrite.VERSION_FILE}: not the version file of {SOURCE}")
-    for path in sorted(p for p in vendored if p.endswith(".py") and p != pydra_rewrite.VERSION_FILE):
+    problems = generated_problems(vendored, record)
+    for path in sorted(p for p in vendored if p.endswith(".py") and p not in GENERATED):
         text = vendored[path].decode()
         implied = _upstream_form(path, text)
         for pinned_path, old, new in PINNED:
@@ -503,13 +464,12 @@ def self_check(vendored: Mapping[str, bytes], record: Mapping[str, object]) -> l
 def verify(upstream: Mapping[str, bytes], vendored: Mapping[str, bytes], record: Mapping[str, object]) -> list[str]:
     """Every difference of `vendored` from what upstream's shape requires: module paths renamed, all else unchanged.
 
-    `record` gives the version file's `version`, `commit` and `dependencies`.
+    `record` gives the generated files' `version`, `commit` and `dependencies`.
     """
-    kept = {p for p in upstream if not pydra_rewrite._left_out(p) and p != pydra_rewrite.VERSION_FILE}
-    problems = [f"{p}: not in the upstream tree" for p in sorted(set(vendored) - kept - {pydra_rewrite.VERSION_FILE})]
+    kept = {p for p in upstream if not pydra_rewrite._left_out(p) and p not in GENERATED}
+    problems = [f"{p}: not in the upstream tree" for p in sorted(set(vendored) - kept - GENERATED)]
     problems += [f"{p}: missing from the copy" for p in sorted(kept - set(vendored))]
-    if vendored.get(pydra_rewrite.VERSION_FILE) != version_file(record):
-        problems.append(f"{pydra_rewrite.VERSION_FILE}: not the version file of the record")
+    problems += generated_problems(vendored, record)
     names = frozenset().union(*pydra_rewrite._names(upstream))
     for path in sorted(kept & set(vendored)):
         if not path.endswith(".py"):
