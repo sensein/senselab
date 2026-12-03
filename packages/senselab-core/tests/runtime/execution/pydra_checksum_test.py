@@ -5,7 +5,7 @@ import dataclasses
 import json
 import os
 import typing
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +43,7 @@ from senselab_core.kernel.identity import (
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.results import Embedding
 from senselab_core.runtime.compare import RunConfigFile
-from senselab_core.runtime.execution import portable, warm
+from senselab_core.runtime.execution import portable
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import Carried, ElementRef, GraphScope, InputRef, PortRef, WorkerSpec
 from senselab_core.runtime.execution.hashing import register_identity_digests
@@ -72,6 +72,7 @@ from senselab_core.testing.contracts import BASE_CONTEXT, BASE_MODEL, base_call
 from senselab_core.vendor.pydra.engine.absent import absence_suffix
 from senselab_core.vendor.pydra.utils.digest import digest
 from senselab_core.vendor.pydra.utils.identity import record_checksum, task_record
+from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
 
 SRC = Path(__file__).parents[3] / "src" / "senselab_core"
 GOLDEN = Path(__file__).parents[2] / "data" / "golden_records.json"
@@ -375,15 +376,15 @@ def test_gather_digest_follows_position_order() -> None:
 
 @pytest.fixture
 def docs(monkeypatch: pytest.MonkeyPatch) -> list[JobDoc]:
-    """Every `JobDoc` a session forms a pool job of, in order."""
+    """The `JobDoc` of every job submitted to a pool, in order."""
     found: list[JobDoc] = []
-    original = warm.PoolSession.job
+    original = WarmPool.submit
 
-    def recorded(session: warm.PoolSession, doc: JobDoc, *args: Any) -> Any:  # noqa: ANN401 - a pool job
-        found.append(doc)
-        return original(session, doc, *args)
+    def recorded(pool: object, jobs: Sequence[Any]) -> object:  # noqa: ANN401 - pydra jobs
+        found.extend(job.task.job for job in jobs)
+        return original(pool, jobs)
 
-    monkeypatch.setattr(warm.PoolSession, "job", recorded)
+    monkeypatch.setattr(WarmPool, "submit", recorded)
     return found
 
 

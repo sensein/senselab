@@ -80,7 +80,7 @@ def test_plans_over_two_profiles_differ_only_in_placement(fake_stack: TaskSpec) 
 
 def _record(log: EventLog, kind: EventKind, element: int, key: str, output: str | None = None) -> None:
     job = JobRef(plan_hash=HASH, node="call", element=(element,))
-    log.record(kind, "call", job=job, key=key * 64, output=output)
+    log.record(kind, "call", job=job, key="python-" + key * 64, output=output)
 
 
 def _output(index: str) -> str:
@@ -502,7 +502,11 @@ def test_start_names_the_failures_of_a_run_that_ended_short_of_its_target(
     )
     for i in range(3):
         log.record(
-            "failed", "call", job=JobRef(plan_hash=HASH, node="call", element=(i,)), key=KEYS[i] * 64, failure=fault
+            "failed",
+            "call",
+            job=JobRef(plan_hash=HASH, node="call", element=(i,)),
+            key="python-" + KEYS[i] * 64,
+            failure=fault,
         )
     with pytest.raises(RuntimeError, match=r"3 x '\$\{GPU_PARTITION\}' is not set"):
         interrupt_resume.start(tmp_path, tmp_path / "out.json", str(CLUSTER), config, _child(True))
@@ -515,8 +519,8 @@ from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import JobRef
 log = EventLog(Path(sys.argv[1]), "a2", 1, epoch=1)
 for i in range(3):
-    log.record("finished", "call", job=JobRef(plan_hash=sys.argv[2], node="call", element=(i,)), key=str(i) * 64,
-               output="output:" + str(i) * 64)
+    job = JobRef(plan_hash=sys.argv[2], node="call", element=(i,))
+    log.record("finished", "call", job=job, key="python-" + str(i) * 64, output="output:" + str(i) * 64)
 signal.pause()
 """
 

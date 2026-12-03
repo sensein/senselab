@@ -164,6 +164,7 @@ PYDRA_MODULES = frozenset(
         "runtime.execution.portable",
         "runtime.execution.calls",
         "runtime.execution.hashing",
+        "runtime.execution.nodes",
         "runtime.execution.providers",
         "testing.pools",
     )
