@@ -1,11 +1,15 @@
 """A run's lifecycle over the fake stack: its directory, status, wait, results, cancel and the CLI that reads it."""
 
+import argparse
+import contextlib
+import errno
 import json
 import os
 import socket
 import subprocess
 import sys
 from collections.abc import Iterator
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +25,8 @@ from runner_test import (  # noqa: F401 - `packaged` is the autouse fixture of t
     packaged,
 )
 from senselab_core.cli import main as cli_main
+from senselab_core.cli import reading_a_run
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.execution.events import placements, read_events
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.run import (
@@ -29,15 +35,18 @@ from senselab_core.runtime.execution.run import (
     Output,
     PlacementFormatRetired,
     Run,
+    RunFileUnreadable,
     RunPrivate,
+    _write_once,
     bind_inputs,
     load_plan,
     read_placement,
 )
 from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.locks import Lease, LeaseTimeout
-from senselab_core.runtime.storage import owner_remedy
+from senselab_core.runtime.storage import FileOps, owner_remedy, using_file_ops
 from senselab_core.testing.pools import served
+from senselab_core.vendor import pydra_installed
 
 pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
 
@@ -320,6 +329,185 @@ def test_explain_names_fault_and_placement(
     assert cli_main(["explain", run.run_dir.name[:10], key[:12]]) == 0
     assert "fault content: ContentFault" in capsys.readouterr().out
     assert cli_main(["explain", str(run.run_dir), "nope"]) == 1
+
+
+@contextlib.contextmanager
+def _pydra_reported_missing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Report the pydra dependency `cloudpickle` as not installed for the block."""
+    found = metadata.version
+
+    def version(name: str) -> str:
+        if name == "cloudpickle":
+            raise metadata.PackageNotFoundError(name)
+        return found(name)
+
+    pydra_installed.cache_clear()
+    try:
+        with monkeypatch.context() as patched:
+            patched.setattr(metadata, "version", version)
+            yield
+    finally:
+        pydra_installed.cache_clear()
+
+
+class _NoInputsLease(FileOps):
+    """File operations that refuse to make the lease of a run's `inputs.json`."""
+
+    def mkdir(self, name: str, mode: int, *, dir_fd: int) -> None:
+        """Refuse `inputs.json.lease`; make any other directory."""
+        if name == "inputs.json.lease":
+            raise PermissionError(errno.EACCES, "permission denied", name)
+        super().mkdir(name, mode, dir_fd=dir_fd)
+
+
+def _profile_file(tmp_path: Path, session: PoolSession) -> Path:
+    profile = tmp_path / "profile.json"
+    profile.write_text(session.profile.model_dump_json(), encoding="utf-8")
+    return profile
+
+
+def _one_error(capsys: pytest.CaptureFixture[str]) -> str:
+    [error] = capsys.readouterr().err.splitlines()
+    assert error.startswith("senselab: error:")
+    return error
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("command", ["explain", "plan", "run"])
+def test_a_run_command_on_retired_events_refuses_before_any_work(
+    tmp_path: Path,
+    session: PoolSession,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+) -> None:
+    """`explain`, `plan` and `run` on a run holding a `run-event@2` line exit 1 with one line and write nothing."""
+    run, _ = _started(session)
+    line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
+    retired = run.run_dir / "events" / "retired.jsonl"
+    retired.write_text(json.dumps(line) + "\n", encoding="utf-8")
+    argv = [command, str(run.run_dir), "a"] if command == "explain" else [command, str(run.run_dir), "--profile"]
+    argv += [] if command == "explain" else [str(_profile_file(tmp_path, session))]
+    before = sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*"))
+    capsys.readouterr()
+    try:
+        assert cli_main(argv) == 1
+        assert sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*")) == before
+    finally:
+        retired.unlink()
+    assert "run-event@2.3" in _one_error(capsys)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("refusal", ["input changed", "missing extra", "lease unavailable"])
+def test_a_documented_refusal_of_run_is_one_line(
+    tmp_path: Path,
+    session: PoolSession,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: str,
+) -> None:
+    """`senselab run` reports `InputChanged`, `MissingExtra` and `LeaseUnavailable` as one line and exits 1.
+
+    `MissingExtra` comes from a pydra dependency reported as not installed, and `LeaseUnavailable` from a refused
+    `mkdir` of the inputs' lease.
+    """
+    run, _ = _started(session)
+    if refusal == "input changed":
+        document = json.loads((run.run_dir / "private" / "inputs.json").read_text())
+        document["rows"][0]["text"] = "changed"
+        (run.run_dir / "private" / "inputs.json").write_text(json.dumps(document))
+    capsys.readouterr()
+    argv = ["run", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]
+    condition: contextlib.AbstractContextManager[None] = contextlib.nullcontext()
+    if refusal == "missing extra":
+        condition = _pydra_reported_missing(monkeypatch)
+    elif refusal == "lease unavailable":
+        condition = using_file_ops(_NoInputsLease())
+    with condition:
+        assert cli_main(argv) == 1
+    expected = {
+        "input changed": "changed since the plan",
+        "missing extra": "'pydra'",
+        "lease unavailable": "inputs.json.lease",
+    }
+    assert expected[refusal] in _one_error(capsys)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("damage", ["malformed provenance", "truncated manifest", "missing inputs"])
+def test_a_damaged_run_directory_is_a_one_line_refusal(
+    tmp_path: Path, session: PoolSession, capsys: pytest.CaptureFixture[str], damage: str
+) -> None:
+    """A malformed `prov/` document, a truncated manifest and a missing `inputs.json` each give one line and exit 1."""
+    run, _ = _started(session)
+    document = next((run.run_dir / "prov").glob("*.jsonld"))
+    written = document.read_bytes()
+    if damage == "malformed provenance":
+        document.write_text("{", encoding="utf-8")
+        argv = ["status", str(run.run_dir), "--check-provenance"]
+    elif damage == "truncated manifest":
+        manifest = run.run_dir / "private" / "manifest.json"
+        manifest.write_text(manifest.read_text(encoding="utf-8")[:10], encoding="utf-8")
+        argv = ["status", str(run.run_dir)]
+    else:
+        (run.run_dir / "private" / "inputs.json").unlink()
+        argv = ["run", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]
+    capsys.readouterr()
+    try:
+        assert cli_main(argv) == 1
+    finally:
+        document.write_bytes(written)
+    expected = {
+        "malformed provenance": "not canonical JSON",
+        "truncated manifest": "manifest.json",
+        "missing inputs": "input sources",
+    }
+    assert expected[damage] in _one_error(capsys)
+
+
+@pytest.mark.contract
+def test_a_malformed_plan_json_is_a_typed_refusal_naming_the_file(
+    tmp_path: Path, session: PoolSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`load_plan` refuses a `plan.json` without its manifest by naming it; `plan` and `explain` print that line."""
+    run, _ = _started(session)
+    document = json.loads((run.run_dir / "plan.json").read_text())
+    del document["manifest"]
+    (run.run_dir / "plan.json").write_text(json.dumps(document))
+    with pytest.raises(RunFileUnreadable, match="plan.json"):
+        load_plan(run.run_dir)
+    capsys.readouterr()
+    assert cli_main(["plan", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]) == 1
+    assert "plan.json" in _one_error(capsys)
+    assert cli_main(["explain", str(run.run_dir), "a"]) == 1
+    assert "plan.json" in _one_error(capsys)
+
+
+@pytest.mark.logic
+def test_a_run_directory_holding_another_plan_is_refused(tmp_path: Path) -> None:
+    """Writing a plan's document over one of another plan is a `Refused` naming both hashes."""
+    path = tmp_path / "abc" / "plan.json"
+    _write_once(path, {"plan_hash": "abc"})
+    with pytest.raises(Refused, match="holds the plan abc, not def"):
+        _write_once(path, {"plan_hash": "def"})
+
+
+@pytest.mark.logic
+def test_a_bug_in_a_run_command_is_not_reported_as_a_refusal(capsys: pytest.CaptureFixture[str]) -> None:
+    """A run command's `KeyError` propagates with its traceback; a `Refused` is one error line and exit 1."""
+
+    def broken(_: argparse.Namespace) -> int:
+        found: dict[str, int] = {}
+        return found["planted"]
+
+    def refused(_: argparse.Namespace) -> int:
+        raise Refused("planted refusal; do this instead")
+
+    with pytest.raises(KeyError, match="planted"):
+        reading_a_run(broken)(argparse.Namespace())
+    assert reading_a_run(refused)(argparse.Namespace()) == 1
+    assert "planted refusal" in _one_error(capsys)
 
 
 @pytest.mark.contract

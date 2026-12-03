@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@1.4"
+            "owl:versionInfo": "senselab-vocab@2.0"
         },
         {
             "@id": "senselab:Run",
@@ -66,7 +66,18 @@
             "rdfs:comment": "The file's per-run label, file-<n>; the label's path is only in the run's private label map."
         },
         {
-            "@id": "senselab:logicalKey",
+            "@id": "senselab:checksum",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "xsd:string"
+            },
+            "rdfs:comment": "The checksum of the job the activity executed or served: pydra's digest of its record."
+        },
+        {
+            "@id": "senselab:call",
             "@type": "rdf:Property",
             "rdfs:domain": {
                 "@id": "prov:Activity"
@@ -74,7 +85,18 @@
             "rdfs:range": {
                 "@id": "rdf:JSON"
             },
-            "rdfs:comment": "The logical key of the call the activity executed."
+            "rdfs:comment": "The call identity of the job: the fields its record's call input digests."
+        },
+        {
+            "@id": "senselab:inputs",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "Each input port's identity and hasher, as the job's record digests them."
         },
         {
             "@id": "senselab:identityPolicy",

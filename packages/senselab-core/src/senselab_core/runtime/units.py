@@ -21,7 +21,7 @@ from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.job import Job, env_fields, job_decoder
 from senselab_core.runtime.execution.workers import PRECISION, service_of
 from senselab_core.runtime.hardware import HardwareInfo, numerics_class
-from senselab_core.runtime.keys import Call, Placement, call_key, fixed_formation, request_components
+from senselab_core.runtime.keys import Call, Placement, call_identity_of, fixed_formation, request_components
 from senselab_core.runtime.launch import launch
 from senselab_core.runtime.measures import MeasureRoots, MeasureSource, MeasureUnit, env_entry
 from senselab_core.runtime.network import network_variables
@@ -30,9 +30,6 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
 from senselab_core.runtime.storage import StorePolicy
 from senselab_core.runtime.vllm_server import ENGINE, server_variables
-
-_NO_INPUT = "content:" + "0" * 64
-"""The identity every input port holds while a key is built only to be read for its unit, which holds no inputs."""
 
 
 @dataclass(frozen=True)
@@ -181,8 +178,7 @@ class UnitResolver:
                 "decoder": decoder,
                 "threads": self._threads(backend, handle, expected is not None, call),
             }
-        blank = dict.fromkeys(call.task.inputs, _NO_INPUT)
-        return MeasureUnit.of(keyed, call_key(replace(call, service=expected, inputs=blank), keyed), fields, hardware)
+        return MeasureUnit.of(keyed, call_identity_of(replace(call, service=expected), keyed), fields, hardware)
 
     def _threads(self, backend: BackendSpec, handle: EnvHandle, served: bool, call: Call) -> dict[str, str]:
         if backend.env.kind == "host":

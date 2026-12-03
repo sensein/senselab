@@ -463,7 +463,7 @@ class Suite:
 
 
 class CallRecord(Frozen):
-    """One call of a row: the task, its logical key digest, the context fingerprint, backend and output."""
+    """One call of a row: the task, its checksum, the context fingerprint, backend and output."""
 
     task: NonEmptyStr
     key: NonEmptyStr
@@ -539,7 +539,7 @@ def _fault_text(error: Mapping[str, Any]) -> str:
 def _record(task: str, result: Result) -> CallRecord:
     return CallRecord(
         task=task,
-        key=result.key.digest(),
+        key=result.checksum,
         context=result.context.fingerprint(),
         backend=result.placement.backend.name,
         output=result.output_identity,

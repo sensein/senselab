@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from senselab_core.kernel import prov as kprov
-from senselab_core.kernel.identity import LogicalKey
 from senselab_core.runtime.execution.events import RESULTS, read_events
+from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE
 from senselab_core.runtime.provenance import PROV_DIR, ProvStore
 
 
@@ -69,15 +69,15 @@ def _reuse_items(data: bytes) -> list[tuple[str, str]]:
     for node in graph:
         if "senselab:Reuse" not in node.get("@type", []):
             continue
-        key = LogicalKey.model_validate(kprov.literal_value(node["senselab:logicalKey"])).digest()
+        key = str(kprov.literal_value(node[CHECKSUM_ATTRIBUTE]))
         roles = [a.get("prov:hadRole", {}) for a in node.get("prov:qualifiedAssociation", [])]
         found.append((key, str(next((r.get("senselab:nodeId") for r in roles if r.get("senselab:nodeId")), ""))))
     return found
 
 
 def activity_key(record: kprov.Record) -> str:
-    """Return the key digest of the activity `record`: the form the events and the outcomes name a key in."""
-    return LogicalKey.model_validate(kprov.literal_value(record.node()["senselab:logicalKey"])).digest()
+    """Return the checksum the activity `record` names: the form the events and the outcomes name a job's key in."""
+    return str(kprov.literal_value(record.node()[CHECKSUM_ATTRIBUTE]))
 
 
 def check_provenance(

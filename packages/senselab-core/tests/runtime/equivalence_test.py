@@ -1,11 +1,9 @@
 """Equivalence classes (`equivalence@4.0`), read by the runtime, and the verify evidence they are regenerated from."""
 
-import json
 from pathlib import Path
 
 import pytest
 import yaml
-from senselab_core.kernel.formats import FieldsOfLaterMinor
 from senselab_core.kernel.identity import ExecutionContext, acceptable, member_key
 from senselab_core.runtime.compare import Difference, Threshold
 from senselab_core.runtime.equivalence import (
@@ -19,7 +17,6 @@ from senselab_core.runtime.equivalence import (
     sampled,
     split,
 )
-from senselab_core.runtime.store import EVIDENCE_DIR, CorruptEntryError, ResultStore
 
 _DIFFERENCE = Difference(
     path="value",
@@ -42,13 +39,6 @@ def test_the_development_table_loads_by_path_and_every_class_pairs_contexts() ->
     """`load_equivalence(path)` reads the development table; each class holds two or more members."""
     table = load_equivalence(TABLE)
     assert table and all(len(members) >= 2 for classes in table.values() for members in classes.values())
-
-
-@pytest.mark.logic
-def test_a_store_admits_no_class_unless_given_a_table(tmp_path: Path) -> None:
-    """`ResultStore(equivalence=)` defaults to no classes; the package carries no table to default to."""
-    assert not any(ResultStore(tmp_path).equivalence.values())
-    assert ResultStore(tmp_path, equivalence=load_equivalence(TABLE)).equivalence == load_equivalence(TABLE)
 
 
 def _doc(backends: str, fmt: str = "equivalence@4.0") -> str:
@@ -145,10 +135,10 @@ def _evidence(  # noqa: PLR0913 - one comparison's sides
 
 
 @pytest.mark.logic
-def test_regenerated_equivalence_matches_evidence(tmp_path: Path) -> None:
+def test_regenerated_equivalence_matches_evidence() -> None:
     """A class is a clique of agreeing pairs, largest first; a disagreeing pair is never in one class."""
     TPU, NPU = {"device_kind": "tpu"}, {"device_kind": "npu"}  # noqa: N806 - numerics classes, as the constants above
-    store = ResultStore(tmp_path)
+    records = {}
     for e in (
         _evidence("clique", CPU, CUDA),
         _evidence("clique", CUDA, MPS, key="2"),
@@ -159,12 +149,11 @@ def test_regenerated_equivalence_matches_evidence(tmp_path: Path) -> None:
         _evidence("chained", CUDA, MPS),
         _evidence("chained", CPU, MPS, agree=False),
         _evidence("chained", TPU, NPU),
+        _evidence("clique", CPU, CUDA),
     ):
-        store.add_evidence(e)
-    store.add_evidence(_evidence("clique", CPU, CUDA))
-    records = store.evidence()
+        records[e.canonical_digest()] = e
     assert len(records) == 9
-    text, derivations = render(records)
+    text, derivations = render(list(records.values()))
     assert text.startswith(HEADER)
     assert parse_equivalence(text) == {
         "clique": {"class-0": frozenset({key(CPU), key(CUDA), key(MPS)})},
@@ -215,45 +204,6 @@ def test_a_class_joins_two_env_locks_only_on_evidence_for_that_pair() -> None:
 
 
 @pytest.mark.logic
-def test_evidence_records_both_env_locks(tmp_path: Path) -> None:
-    """An evidence record names each side's env lock, and a disagreement across locks splits only that pair."""
-    store = ResultStore(tmp_path, equivalence={"b": {"c": frozenset({key(CPU), key(CPU, L2), key(CUDA)})}})
-    store.add_evidence(_evidence("b", CPU, CPU, agree=False, locks=(L1, L2)))
-    [record] = store.evidence()
-    assert (record.stored.env_lock, record.current.env_lock) == (L1, L2)
-    assert store.equivalence == {"b": {}}
-
-
-@pytest.mark.logic
-def test_evidence_of_a_later_minor_is_read_not_corrupt_and_not_rewritten(tmp_path: Path) -> None:
-    """A newer minor's record, whose digest this version cannot recompute, lists as read; adding it back is refused."""
-    store = ResultStore(tmp_path)
-    store.add_evidence(_evidence("b", CPU, CUDA))
-    [path] = (tmp_path / EVIDENCE_DIR).iterdir()
-    path.chmod(0o600)
-    document = json.loads(path.read_text())
-    document.update(format="equivalence-evidence@4.1", added_later=1)
-    document["stored"]["added_later"] = 2
-    path.write_text(json.dumps(document))
-    [record] = store.evidence()
-    assert record.format == "equivalence-evidence@4.1"
-    with pytest.raises(FieldsOfLaterMinor, match="equivalence-evidence@4.1"):
-        store.add_evidence(record)
-
-
-@pytest.mark.logic
-def test_evidence_record_named_by_its_digest(tmp_path: Path) -> None:
-    """A record whose bytes no longer digest to its name is refused, not read."""
-    store = ResultStore(tmp_path)
-    store.add_evidence(_evidence("b", CPU, CUDA))
-    [path] = (tmp_path / EVIDENCE_DIR).iterdir()
-    path.chmod(0o600)
-    path.write_text(path.read_text().replace("slurm-1", "slurm-2"))
-    with pytest.raises(CorruptEntryError):
-        store.evidence()
-
-
-@pytest.mark.logic
 def test_split_takes_both_members_out() -> None:
     """`split` leaves the rest of the class while two or more remain, and other backends untouched."""
     a, b, c, d = "a", "b", "c", "d"
@@ -270,18 +220,3 @@ def test_sampling_is_a_fixed_fraction() -> None:
     assert [sampled(0.1, *h) for h in hits] == [sampled(0.1, *h) for h in hits]
     assert 20 <= sum(sampled(0.1, *h) for h in hits) <= 60
     assert not any(sampled(0.0, *h) for h in hits) and all(sampled(1.0, *h) for h in hits)
-
-
-@pytest.mark.logic
-def test_a_disagreement_split_persists_in_the_store(tmp_path: Path) -> None:
-    """A disagreeing record splits the store's class, and a new store over the same root applies it too."""
-    table = {"b": {"c": frozenset({key(CPU), key(CUDA), key(MPS)})}}
-    store = ResultStore(tmp_path, equivalence=table)
-    store.add_evidence(_evidence("b", CPU, CUDA))
-    assert store.equivalence == table
-    store.add_evidence(_evidence("b", CUDA, MPS, agree=False))
-    assert store.equivalence == {"b": {}}
-    again = ResultStore(tmp_path, equivalence=table)
-    assert again.equivalence == {"b": {}}
-    assert not acceptable(_context(CPU), _context(MPS), "equivalent", backend="b", equivalence=again.equivalence)
-    assert ResultStore(tmp_path / "other", equivalence=table).equivalence == table

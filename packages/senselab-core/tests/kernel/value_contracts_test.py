@@ -27,7 +27,7 @@ from senselab_core.kernel._base import (
     frozen_array,
     value_digest,
 )
-from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, LogicalKey, ModelRef, acceptable
+from senselab_core.kernel.identity import NO_EQUIVALENCE, CallIdentity, ExecutionContext, ModelRef, acceptable
 from senselab_core.kernel.license import License
 from senselab_core.kernel.results import Embedding, Events, Intervals, TranscriptNode
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup, SignalArray, StaleSource
@@ -50,7 +50,7 @@ def test_every_frozen_type_has_samples() -> None:
 def test_frozen_types_are_found() -> None:
     """The type walk reaches the kernel's value types and the runtime's, so the generated suite is not vacuous."""
     names = {t.__qualname__ for t in frozen_types()}
-    assert {"Audio", "RegularGroup", "Intervals", "Embedding", "LogicalKey", "DataManifest"} <= names
+    assert {"Audio", "RegularGroup", "Intervals", "Embedding", "CallIdentity", "DataManifest"} <= names
 
 
 @pytest.mark.contract
@@ -419,7 +419,7 @@ def _refuse_dag(where: str) -> None:
     dag = _dag(60)
     with pytest.raises(ValueError, match="exceeds"):
         if where == "provenance":
-            prov.activity(core_vocabulary(), attributes={"senselab:logicalKey": dag})
+            prov.activity(core_vocabulary(), attributes={"senselab:identityPolicy": dag})
         elif where == "store":
             output_identity({"x": dag})
         else:
@@ -464,8 +464,8 @@ def _wav(path: Path, seed: int = 0, frames: int = RATE) -> Path:
     return path
 
 
-def _key(**params: object) -> LogicalKey:
-    return LogicalKey(
+def _key(**params: object) -> CallIdentity:
+    return CallIdentity(
         task="t",
         task_version="1",
         backend="b",
@@ -473,7 +473,6 @@ def _key(**params: object) -> LogicalKey:
         model=None,
         params=params,
         backend_params={},
-        inputs={},
     )
 
 
@@ -525,11 +524,11 @@ def test_a_frozen_mapping_is_initialised_once() -> None:
     """Re-calling `__init__` on a held mapping raises and leaves the value and its digest as they were."""
     key = _key(a=1)
     before = key.digest()
-    for mapping in (key.params, key.inputs):
+    for mapping in (key.params, key.profile_slices):
         assert isinstance(mapping, FrozenMapping)
         with pytest.raises(TypeError):
             mapping.__init__({"a": 5})  # type: ignore[misc]
-    assert key.params == {"a": 1} and key.digest() == before == LogicalKey.model_validate(key.model_dump()).digest()
+    assert key.params == {"a": 1} and key.digest() == before == CallIdentity.model_validate(key.model_dump()).digest()
 
 
 @pytest.mark.logic

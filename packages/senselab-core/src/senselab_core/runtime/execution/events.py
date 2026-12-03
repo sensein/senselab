@@ -1,6 +1,6 @@
 """A run's event log and the status derived from it: `Event`, `EventLog`, `read_events` and `status_from`.
 
-Every state change of a job, and each class's placement in an epoch, is one `run-event@2` line in
+Every state change of a job, and each class's placement in an epoch, is one `run-event@3` line in
 `<run>/events/<writer>.jsonl`; a writer appends to its own file only, so any number of processes log one run
 without sharing a file. A run's status, its counts and its faults are computed from the job events alone.
 """
@@ -22,10 +22,10 @@ from typing import Annotated, ClassVar, Literal
 from pydantic import Field, StringConstraints, model_validator
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
-from senselab_core.kernel.formats import RUN_EVENT_FORMAT, FormatTag, Formatted
+from senselab_core.kernel.formats import RETIRED_RUN_EVENT_FORMATS, RUN_EVENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import NodeId
 from senselab_core.kernel.identity import OutputIdentity
-from senselab_core.runtime.execution.executor import FaultName, FaultRecord, Hex64, JobRef
+from senselab_core.runtime.execution.executor import Checksum, FaultName, FaultRecord, JobRef
 from senselab_core.runtime.revision import NAMESPACE, cache_root
 from senselab_core.runtime.site_placement import (
     ClassNeeds,
@@ -127,9 +127,9 @@ class PlacementRecord(Frozen):
 
 
 class Event(Formatted):
-    """A `run-event@2` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+    """A `run-event@3` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
-    `job` names the job (None for an event of the node as a whole), `key` its key digest, `attempt` the id of the
+    `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
     attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
     claimed), `epoch` the coordinator epoch the attempt belongs to (0 for none), `writer` the writer whose file holds
     it, `seq` its position in that file, `placement_digest` the digest of the node's placement, `fault` the class of a
@@ -141,9 +141,10 @@ class Event(Formatted):
 
     format: FormatTag = RUN_EVENT_FORMAT
     port_value: ClassVar[bool] = False
+    retired: ClassVar[frozenset[str]] = RETIRED_RUN_EVENT_FORMATS
     kind: EventKind
     node: NodeId | None = None
-    key: Hex64 | None = None
+    key: Checksum | None = None
     job: JobRef | None = None
     attempt: NonEmptyStr
     ordinal: Annotated[int, Field(ge=1)]
@@ -368,7 +369,7 @@ def status_from(
 
 @dataclass(frozen=True)
 class Quarantined:
-    """A line of an event file that is no `run-event@2` document.
+    """A line of an event file that is no `run-event@3` document.
 
     Attributes:
         writer: The writer whose file holds it.
@@ -508,7 +509,11 @@ def runs_root(root: Path | None = None) -> Path:
 
 
 def _lines(path: Path, quarantined: list[Quarantined]) -> Iterator[Event]:
-    """Yield the events of one writer's file in order; each line that is no `run-event@2` is added to `quarantined`."""
+    """Yield the events of one writer's file in order; each line that is no `run-event@3` is added to `quarantined`.
+
+    Raises:
+        FormatRetired: a line declares a retired format.
+    """
     for number, raw in enumerate(path.read_bytes().split(b"\n")):
         if not raw.strip():
             continue
@@ -535,7 +540,7 @@ def scan_events(run_dir: Path) -> EventScan:
     The events are merged by time, each writer's in its file order.
 
     The merge keeps every writer's own order whatever its clock did, so a clock stepping back reorders nothing in a
-    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@2`
+    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@3`
     document, wherever it sits, is quarantined: skipped, and counted by writer and `seq`.
     """
     quarantined: list[Quarantined] = []

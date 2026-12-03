@@ -5,7 +5,7 @@ from typing import Any
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, packaged
 from senselab_core.runtime.execution.executor import Admission, FaultRecord
-from senselab_core.runtime.execution.fragments import fragment_jobs, fragment_logical_keys, node_fragment
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.outputs import anchors_of, decoded, rebound
 from senselab_core.runtime.execution.run import NotRun, Output, start
 from senselab_core.runtime.planner import plan
@@ -77,11 +77,10 @@ def call(
         raise CallFailed(FaultRecord.gap_of("NotRun", f"the call was {given.kind}"))
     assert isinstance(given, Output)
     fragment = node_fragment(placed, Admission(id="call", plan_hash=placed.hash))
-    [key] = fragment_logical_keys(fragment, placed, held)
     placement = fragment_jobs(fragment, placed, held)[1]
-    identity = next(iter(given.identities.values()))
-    found = run.entry(key.digest(), identity)
+    checksum, identity = next(iter(given.keys.values())), next(iter(given.identities.values()))
+    found = run.entry(checksum, identity)
     if found is None:
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
     outputs = rebound(decoded(spec, found[0]), anchors)
-    return Result(outputs, identity, key, found[1], placement, run.reused(key.digest()))
+    return Result(outputs, identity, checksum, found[1], placement, run.reused(checksum))

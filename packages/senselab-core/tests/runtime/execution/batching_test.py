@@ -16,7 +16,6 @@ from pydantic import ValidationError
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import ExecutionContext, OutputIdentity
 from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
@@ -30,14 +29,11 @@ from senselab_core.runtime.execution.batching import (
     job_text_chars,
 )
 from senselab_core.runtime.execution.executor import JobRef
-from senselab_core.runtime.execution.fragments import job_key, plan_keys
 from senselab_core.runtime.execution.job import Job
 from senselab_core.runtime.fake_backend import EchoParams
-from senselab_core.runtime.keys import MIXED, SINGLE, Call, Placement, build_key, request_components
+from senselab_core.runtime.keys import MIXED, SINGLE, Call, Placement, call_identity_of, request_components
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.store import ResultStore
-from senselab_core.testing.contracts import BASE_CONTEXT
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import mit_lock_records
 from senselab_worker.units import NS_PER_S
@@ -122,20 +118,9 @@ def _text_jobs(*texts: str) -> list[Job]:
 SHORT, LONG = GRID.edges_ns[0] // 2, GRID.edges_ns[-1]
 
 
-class _CountingStore(ResultStore):
-    """A result store that counts the stored outputs read through it."""
-
-    reads = 0
-
-    def outputs_of(self, key_digest: str, identity: OutputIdentity) -> dict[str, object] | None:
-        """Count the read, then read."""
-        self.reads += 1
-        return super().outputs_of(key_digest, identity)
-
-
 @pytest.mark.logic
 def test_plan_keys_a_bucketed_node_on_graph_inputs_only(tmp_path: Path) -> None:
-    """Before a run, a bucketed node on graph inputs is keyed by their lengths; one on upstream audio is not."""
+    """Before a run, a bucketed node on graph inputs is keyed by their content alone; one on upstream audio is not."""
     paths = []
     for i, length in enumerate((SHORT, LONG)):
         paths.append(tmp_path / f"r{i}.wav")
@@ -157,29 +142,28 @@ def test_plan_keys_a_bucketed_node_on_graph_inputs_only(tmp_path: Path) -> None:
     rows = [Record(id=f"r{i}", inputs={"audio": ValueInput(value=str(p))}) for i, p in enumerate(paths)]
     profile = ExecutionProfile.load("laptop", {"stack_preferences": {AUDIO_TASK.name: ["bucketed"]}})
     placed = plan(graph, RecordSet(rows), config=RunConfig(), execution=profile)
-    values = {identity: value for identity, value, _ in (bind_input("audio", "Audio", str(p)) for p in paths)}
-    keys = plan_keys(placed, values)
+    plan_keys = pytest.importorskip("senselab_core.runtime.execution.nodes").plan_keys
+    keys = plan_keys(placed)
     assert {n for n, _ in keys} == {"pass", "direct"}
-    calls = {(0,): SHORT, (1,): LONG}
-    for element, length in calls.items():
-        inputs = {"audio": placed.manifest.rows[element[0]].inputs["audio"]}
-        expected = job_key(placed, "direct", inputs, formation=GRID.formation(length)).digest()
-        assert keys[("direct", element)] == expected
+    assert keys[("direct", (0,))] != keys[("direct", (1,))]
+    first, second = placed.manifest.rows
+    held = (first, second.model_copy(update={"inputs": first.inputs}))
+    same = replace(placed, manifest=placed.manifest.model_copy(update={"rows": held}))
+    assert plan_keys(same)[("direct", (0,))] == plan_keys(same)[("direct", (1,))] == keys[("direct", (0,))]
 
 
 @pytest.mark.logic
-def test_bucket_in_key_changes_key() -> None:
-    """Another bucket, or another grid, is another key; a formation the backend is not sent in is refused."""
+def test_bucket_index_is_not_in_the_call_identity() -> None:
+    """Two buckets of a grid are one call identity, another grid or `single` another; an unsent formation is refused."""
     job = _jobs([SHORT])[0]
-    context = ExecutionContext.model_validate(BASE_CONTEXT)
     base = Placement(backend=BUCKETED, backend_params=BUCKETED.params(), device="cpu")
 
     def key(formation: str) -> str:
-        return build_key(job.call, replace(base, **request_components(BUCKETED, formation)), context).digest()
+        return call_identity_of(job.call, replace(base, **request_components(BUCKETED, formation))).digest()
 
     other_grid = GRID.model_copy(update={"id": "other"})
-    keys = {key(GRID.formation(SHORT)), key(GRID.formation(LONG)), key(other_grid.formation(SHORT)), key(SINGLE)}
-    assert len(keys) == 4
+    assert key(GRID.formation(SHORT)) == key(GRID.formation(LONG))
+    assert len({key(GRID.formation(SHORT)), key(other_grid.formation(SHORT)), key(SINGLE)}) == 3
     with pytest.raises(ValueError, match="formation 'mixed'"):
         request_components(BUCKETED, MIXED)
     with pytest.raises(ValueError, match="formation 'bucket:"):

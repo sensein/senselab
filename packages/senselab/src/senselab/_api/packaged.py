@@ -74,7 +74,18 @@ def open_env(backend: BackendSpec, profile: ExecutionProfile, device: str) -> En
 
 
 def env_lock(backend: BackendSpec) -> Path:
-    """Return the lock under `data/env_locks/` the isolated or server env `backend` declares is built from."""
+    """Return the lock `backend`'s env is built or checked from: the senselab lock for a host env, else its own.
+
+    An isolated or server env's lock is under `data/env_locks/`.
+
+    Raises:
+        LookupError: a host env whose install ships no senselab lock.
+    """
+    if backend.env.kind == "host":
+        lock = host_lock()
+        if lock is None:
+            raise LookupError(f"the host env of backend {backend.name!r} has no senselab lock in this install")
+        return lock
     return _built_from(backend)[0]
 
 

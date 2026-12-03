@@ -20,7 +20,7 @@
 - `StorageUnsupported` is a root without a primitive the runtime needs, such as an atomic `mkdir`.
 - `write_atomically` replaces a caller's file so a reader sees the old or the new bytes, never a mix.
 - An `AddressedFormat` is a persisted artifact whose location names its content. `ADDRESSED_FORMATS`
-  lists every one: the store entry, the fetch blob and the fetch dataset marker.
+  lists every one: the fetch blob and the fetch dataset marker.
 """
 
 import contextlib
@@ -121,9 +121,9 @@ class StorePolicy(Frozen):
 
     Attributes:
         world_readable: Committed objects and object directories also grant read (and search) to others.
-        quarantine_retention_s: Seconds a quarantined entry is kept before `ResultStore.collect` removes it.
+        quarantine_retention_s: Seconds a quarantined file is kept before a collection removes it.
         staging_stale_s: Seconds after which a staging directory or download belongs to a crashed writer.
-        collect_interval_s: Least seconds between two collections that `ResultStore.put` starts.
+        collect_interval_s: Least seconds between two collections a writer starts.
         measures_file_bytes_max: Most bytes of one measures file a reader takes; a larger file is malformed.
     """
 
@@ -985,9 +985,9 @@ if TYPE_CHECKING:
 
 def __getattr__(name: str) -> object:
     if name == "ADDRESSED_FORMATS":
-        from senselab_core.runtime import fetch, store  # noqa: PLC0415 - both import this module
+        from senselab_core.runtime import fetch  # noqa: PLC0415 - fetch imports this module
 
-        return (store.STORE_ENTRY, fetch.BLOB, fetch.DATASET_MARKER)
+        return (fetch.BLOB, fetch.DATASET_MARKER)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

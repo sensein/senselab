@@ -19,7 +19,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps
 
@@ -29,6 +29,7 @@ from senselab_core.kernel.graph import Graph, mapped_nodes, order, split
 from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
+from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.signals import StaleSource
 from senselab_core.runtime.call import InputUnreadable, bind_input
 from senselab_core.runtime.clock import Clock, SystemClock
@@ -48,7 +49,7 @@ from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
 from senselab_core.runtime.locks import Lease, LeaseUnavailable
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.revision import cache_root, fresh_attempt_id
@@ -71,9 +72,10 @@ POOL_DIRS = ("prov",)
 _LIST = re.compile(r"^list\[(.+)\]$")
 
 logger = logging.getLogger("senselab")
+T = TypeVar("T")
 
 
-class MissingExtra(ImportError):
+class MissingExtra(ImportError, Refused):
     """An optional package a call needs is not installed; `extra` names it."""
 
     def __init__(self, extra: str) -> None:
@@ -94,7 +96,7 @@ class RunPrivate(PermissionError):
         self.run_dir = Path(run_dir)
 
 
-class InputChanged(StaleSource):
+class InputChanged(StaleSource, Refused):
     """Inputs no longer of the identity the plan was made with, or unreadable; `changed` is (record, port)."""
 
     def __init__(self, changed: Sequence[tuple[str, str]]) -> None:
@@ -105,7 +107,40 @@ class InputChanged(StaleSource):
         super().__init__(f"inputs {ports} of records {records[:5]} changed since the plan was made; plan them again")
 
 
-class ConflictingSources(ValueError):
+class RunFileUnreadable(ValueError, Refused):
+    """A file of a run directory that is not the document it should be; `path` is the file."""
+
+    def __init__(self, path: Path, cause: Exception) -> None:
+        """Name the file and why it was refused."""
+        why = " ".join(str(cause).split()) or type(cause).__name__
+        super().__init__(f"{path} is unreadable ({why}); plan and run it again")
+        self.path = path
+
+
+class OtherPlan(ValueError, Refused):
+    """A run directory that holds the document of another plan than the one written to it."""
+
+    def __init__(self, path: Path, held: object, given: object) -> None:
+        """Name the directory, the plan it holds and the plan given."""
+        super().__init__(f"{path.parent.name} holds the plan {held}, not {given}; run each plan in its own directory")
+
+
+def _parsed(path: Path, parse: Callable[[Any], T]) -> T:
+    """Return `parse` of the JSON document at `path`.
+
+    Raises:
+        RunFileUnreadable: it is not JSON, or `parse` refuses it with a ValueError, KeyError or TypeError that is
+            not a `Refused`.
+    """
+    try:
+        return parse(json.loads(path.read_text(encoding="utf-8")))
+    except Refused:
+        raise
+    except (ValueError, KeyError, TypeError) as err:
+        raise RunFileUnreadable(path, err) from err
+
+
+class ConflictingSources(ValueError, Refused):
     """Two durable sources of one input read different contents; `conflicts` is (record, port), record `*` if shared."""
 
     def __init__(self, conflicts: Sequence[tuple[str, str]]) -> None:
@@ -117,7 +152,7 @@ class ConflictingSources(ValueError):
         )
 
 
-class InputsUnavailable(ValueError):
+class InputsUnavailable(ValueError, Refused):
     """Inputs held in memory by the process that planned the run are not in this one; `missing` is (record, port)."""
 
     def __init__(self, missing: Sequence[tuple[str, str]]) -> None:
@@ -131,7 +166,7 @@ class InputsUnavailable(ValueError):
         )
 
 
-class SourcesUnrecorded(ValueError):
+class SourcesUnrecorded(ValueError, Refused):
     """The plan records no sources of its inputs, as one read from a run directory without its inputs file."""
 
     def __init__(self) -> None:
@@ -267,7 +302,7 @@ def _source(value: object) -> str:
     )
 
 
-class PlacementFormatRetired(ValueError):
+class PlacementFormatRetired(ValueError, Refused):
     """A run directory holds a placement of a format this build does not read: the run was made by an older build."""
 
     def __init__(self, found: str, path: Path) -> None:
@@ -284,8 +319,12 @@ def read_placement(path: Path) -> PlanPlacement:
 
     Raises:
         PlacementFormatRetired: it is of a retired format.
+        RunFileUnreadable: it is not a placement document.
     """
-    document = json.loads(path.read_text(encoding="utf-8"))
+    return _parsed(path, lambda document: _placement_of(document, path))
+
+
+def _placement_of(document: object, path: Path) -> PlanPlacement:
     found = document.get("format") if isinstance(document, dict) else None
     if check(PLACEMENT_FORMAT, found, RETIRED_PLACEMENT_FORMATS) is FormatVerdict.RETIRED:
         raise PlacementFormatRetired(str(found), path)
@@ -317,16 +356,24 @@ def load_plan(run_dir: Path) -> Plan:
     Raises:
         FileNotFoundError: the run has no `plan.json`, or no claimed attempt.
         RunPrivate: the run is another account's, so its placement and inputs are not readable.
+        RunFileUnreadable: `plan.json` or `inputs.json` is not the document it should be.
     """
-    document = json.loads((Path(run_dir) / PLAN_FILE).read_text(encoding="utf-8"))
+    logical, manifest, plan_hash = _parsed(
+        Path(run_dir) / PLAN_FILE,
+        lambda d: (
+            LogicalPlan.model_validate(d["logical"]),
+            InputManifest.model_validate(d["manifest"]),
+            d["plan_hash"],
+        ),
+    )
     inputs = Path(run_dir) / INPUTS_FILE
     try:
         return Plan(
-            logical=LogicalPlan.model_validate(document["logical"]),
-            manifest=InputManifest.model_validate(document["manifest"]),
+            logical=logical,
+            manifest=manifest,
             placement=latest_placement(run_dir),
-            hash=document["plan_hash"],
-            sources=json.loads(inputs.read_text(encoding="utf-8")) if inputs.is_file() else {},
+            hash=plan_hash,
+            sources=_parsed(inputs, lambda document: document) if inputs.is_file() else {},
         )
     except PermissionError as err:
         raise RunPrivate(run_dir) from err
@@ -540,9 +587,10 @@ class Run:
 
         Raises:
             RunPrivate: the run is another account's, so its manifest is not readable.
+            RunFileUnreadable: the manifest is not JSON.
         """
         try:
-            found = json.loads((self.run_dir / MANIFEST_FILE).read_text(encoding="utf-8"))
+            found = _parsed(self.run_dir / MANIFEST_FILE, lambda document: document)
         except FileNotFoundError:
             return {}
         except PermissionError as err:
@@ -765,13 +813,14 @@ def _write_once(path: Path, document: Mapping[str, object]) -> None:
     """Write `document` as JSON to `path` unless a file is there; one that is must name the same `plan_hash`.
 
     Raises:
-        ValueError: `path` holds the document of another plan.
+        OtherPlan: `path` holds the document of another plan.
+        RunFileUnreadable: the file there is not a JSON object.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if not publish(path, json.dumps(document, sort_keys=True, indent=1).encode()):
-        held = json.loads(path.read_text(encoding="utf-8")).get("plan_hash")
+        held = _parsed(path, lambda found: found.get("plan_hash"))
         if held != document["plan_hash"]:
-            raise ValueError(f"{path.parent.name} holds the plan {held}, not {document['plan_hash']}")
+            raise OtherPlan(path, held, document["plan_hash"])
 
 
 def _durable(source: object) -> object:
@@ -873,10 +922,10 @@ def stored_policy(run_dir: Path) -> LicensePolicy | None:
     """Return the license policy the run in `run_dir` was started under, None when it has none or none was written.
 
     Raises:
-        ValueError: `licenses.json` is not a `run-licenses@1` document.
+        RunFileUnreadable: `licenses.json` is not a `run-licenses@1` document.
     """
     try:
-        return policy_of(json.loads((Path(run_dir) / LICENSES_FILE).read_text(encoding="utf-8")))
+        return _parsed(Path(run_dir) / LICENSES_FILE, policy_of)
     except FileNotFoundError:
         return None
 
@@ -978,8 +1027,8 @@ def start(
     (`prepare`); its thread then runs the plan.
 
     Raises:
-        ValueError: the plan was placed under another profile than the session's or the packaged default's;
-            `store` is not the session's store; or the session places a class of the plan otherwise.
+        OtherProfile: the plan was placed under another profile than the session's or the packaged default's.
+        ValueError: `store` is not the session's store, or the session places a class of the plan otherwise.
         PlacementAnswerRefused: an explicit placement value or the site hook's answer is refused.
         InputChanged: an input changed since the plan was made.
         InputsUnavailable: an input held in memory is not held by `placed` (a plan read from disk).
@@ -995,7 +1044,7 @@ def start(
     default = session.profile if session is not None else ExecutionProfile.load()
     profile = placed.execution if placed.execution is not None else default
     if profile.identity_digest() != placed.placement.profile_digest:
-        raise ValueError(f"plan {placed.hash} was placed under another execution profile; give the session to run on")
+        raise OtherProfile(placed.hash, "give the session to run on")
     run_dir = run_dir_of(placed.hash)
     if session is not None:
         if store is not None and Path(store).absolute() != Path(session.store.path):

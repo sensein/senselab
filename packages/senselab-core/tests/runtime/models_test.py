@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from senselab_core.kernel.identity import LogicalKey, ModelRef
+from senselab_core.kernel.identity import CallIdentity, ModelRef
 from senselab_core.runtime.models import (
     WEIGHTS,
     WEIGHTS_FORMAT,
@@ -99,9 +99,9 @@ def test_a_second_plan_reads_a_local_models_identity_without_hashing_it_again(tm
     assert again != first and again == weights_identity([model / "w.bin"], root=model)
 
 
-def _model_key(text: str) -> LogicalKey:
+def _model_key(text: str) -> CallIdentity:
     model = resolve(ModelRef.parse(text)).key_identity()
-    return LogicalKey(
+    return CallIdentity(
         task="t",
         task_version="1",
         backend="b",
@@ -109,7 +109,6 @@ def _model_key(text: str) -> LogicalKey:
         model=model,
         params={},
         backend_params={},
-        inputs={},
     )
 
 

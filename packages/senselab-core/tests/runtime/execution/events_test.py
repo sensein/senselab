@@ -1,5 +1,6 @@
 """The event log and the status and results derived from it: no runner, no executor."""
 
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 import pytest
 from senselab_core.cli import main as cli_main
 from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.formats import FormatRetired
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
@@ -21,6 +23,7 @@ from senselab_core.runtime.execution.executor import FaultRecord, JobRef
 from senselab_core.runtime.execution.run import MissingExtra, NotRun, Output, ResultSet, Run
 
 PLAN = "ab" * 32
+CHECKSUM = "python-" + "ab" * 32
 CONTENT = FaultRecord(fault="content", type="ContentFault", message="bad input", gap=False, charged=True)
 INFRA = FaultRecord(fault="infrastructure", type="WorkerLost", message="gone", gap=False, charged=False)
 
@@ -85,7 +88,8 @@ def test_a_reclaimed_event_round_trips_changes_no_state_and_is_counted() -> None
     status = status_from(events)
     assert status.counts["running"] == 1 and status.reclaimed == 1 and status_from(events[::2]).reclaimed == 0
     older = {k: v for k, v in events[0].model_dump(mode="json").items() if k != "lease"} | {"format": "run-event@2.2"}
-    assert Event.model_validate(older).kind == "queued"
+    with pytest.raises(FormatRetired, match="run-event@3"):
+        Event.model_validate(older)
     with pytest.raises(ValueError, match="reclaimed"):
         _event("reclaimed", (0,))
     with pytest.raises(ValueError, match="reclaimed"):
@@ -208,7 +212,7 @@ def test_a_resume_in_progress_shows_an_earlier_result_done_only_under_its_key() 
 
     The current epoch's own terminal state wins, and a job with no event of the run's current epoch is queued.
     """
-    key, other = "1" * 64, "2" * 64
+    key, other = "python-" + "1" * 64, "python-" + "2" * 64
     first = [_event("queued", key=key, epoch=1), _event("finished", seq=1, key=key, epoch=1)]
     same = _event("queued", attempt="a2", writer="v", key=key, epoch=2)
     moved = _event("queued", attempt="a2", writer="v", key=other, epoch=2)
@@ -234,7 +238,7 @@ def test_two_writers_one_event_log(tmp_path: Path) -> None:
     second.record("queued", "a", job=jobs[1])
     first.record("started", "a", job=jobs[0])
     second.record("started", "a", job=jobs[1])
-    first.record("finished", "a", job=jobs[0], key=PLAN)
+    first.record("finished", "a", job=jobs[0], key=CHECKSUM)
     files = sorted(p.name for p in (tmp_path / "events").iterdir())
     assert files == sorted([f"{first.writer}.jsonl", f"{second.writer}.jsonl"])
     merged = read_events(tmp_path)
@@ -251,7 +255,7 @@ def test_a_clock_stepping_back_or_skewed_across_writers_changes_no_status(tmp_pa
     worker = EventLog(tmp_path, "a1", 1, clock=iter([60, 70]).__next__)
     controller.record("queued", "a", job=job)
     worker.record("started", "a", job=job)
-    worker.record("finished", "a", job=job, key=PLAN, output="output:" + "0" * 64)
+    worker.record("finished", "a", job=job, key=CHECKSUM, output="output:" + "0" * 64)
     controller.record("queued", "a", job=job)
     merged = read_events(tmp_path)
     assert [e.seq for e in merged if e.t_ns in (100, 50)] == [0, 1]
@@ -265,7 +269,7 @@ def test_a_torn_last_line_and_a_corrupt_middle_line_are_quarantined(tmp_path: Pa
     log.record("queued", "a")
     log.record("started", "a")
     with log.path.open("a") as handle:
-        handle.write('{"format":"run-event@2.0","kind":"fini')
+        handle.write('{"format":"run-event@3.0","kind":"fini')
     assert [e.kind for e in read_events(tmp_path)] == ["queued", "started"]
     lines = log.path.read_text().splitlines()
     log.path.write_text("\n".join([lines[0], "not json", lines[1]]) + "\n")
@@ -282,7 +286,7 @@ def test_a_torn_line_is_counted_in_the_status_and_reported_once(
     log.record("queued", "a")
     log.record("started", "a")
     with log.path.open("a") as handle:
-        handle.write('{"format":"run-event@2.3","kind":"fini')
+        handle.write('{"format":"run-event@3.0","kind":"fini')
     with caplog.at_level("WARNING", logger="senselab"):
         read_events(tmp_path)
         read_events(tmp_path)
@@ -290,6 +294,19 @@ def test_a_torn_line_is_counted_in_the_status_and_reported_once(
     assert Run(tmp_path).status().quarantined == 1 and status_from([]).quarantined == 0
     assert cli_main(["status", str(tmp_path)]) == 0
     assert "quarantined event lines: 1" in capsys.readouterr().out
+
+
+@pytest.mark.logic
+def test_status_of_a_run_of_retired_events_is_a_one_line_refusal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`senselab status` on a run written as `run-event@2` exits 1 with one line naming the format and the fix."""
+    (tmp_path / "events").mkdir()
+    line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
+    (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
+    assert cli_main(["status", str(tmp_path)]) == 1
+    [error] = capsys.readouterr().err.splitlines()
+    assert error.startswith("senselab: error:") and "run-event@2.3" in error and "run it again" in error
 
 
 def _results() -> ResultSet:

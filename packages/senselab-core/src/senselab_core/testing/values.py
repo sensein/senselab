@@ -67,7 +67,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import ExecutionContext, LogicalKey, ModelIdentity, ModelRef, ResolvedModel
+from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelIdentity, ModelRef, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.kernel.plan import LogicalPlan, slice_identity
 from senselab_core.kernel.results import (
@@ -164,6 +164,7 @@ PYDRA_MODULES = frozenset(
         "runtime.execution.portable",
         "runtime.execution.calls",
         "runtime.execution.hashing",
+        "runtime.execution.nodes",
         "runtime.execution.providers",
         "testing.pools",
     )
@@ -567,8 +568,8 @@ def _context(host: str = "host", env_license: License | None = None) -> Executio
     )
 
 
-def _key(task: str = "t") -> LogicalKey:
-    return LogicalKey(
+def _key(task: str = "t") -> CallIdentity:
+    return CallIdentity(
         task=task,
         task_version="1",
         backend="b",
@@ -576,7 +577,6 @@ def _key(task: str = "t") -> LogicalKey:
         model=ModelIdentity(id="org/m", identity=_COMMIT),
         params={"n": [1, 2], "s": "x"},
         backend_params={},
-        inputs={"audio": "content:" + _SHA},
     )
 
 
@@ -749,9 +749,9 @@ def _register_kernel_samples() -> None:
         invalid_updates=[{"identity": "main"}],
     )
     register_samples(
-        LogicalKey,
+        CallIdentity,
         lambda: [_key(), _key("u")],
-        invalid_updates=[{"model": "main"}, {"inputs": {"a": "/home/user/x.wav"}}, {"params": {"x": float("nan")}}],
+        invalid_updates=[{"model": "main"}, {"batch_formation": "bucket:g:0"}, {"params": {"x": float("nan")}}],
     )
     register_samples(
         ExecutionContext,

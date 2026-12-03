@@ -1,4 +1,4 @@
-"""Task and backend declarations, the registry that holds them, their JSON Schema, and the logical key of a call.
+"""Task and backend declarations, the registry that holds them, their JSON Schema, and the identity of a call.
 
 Declarations only: no graph, planner or execution (ADR-001).
 """
@@ -32,10 +32,8 @@ from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMa
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
-    EXACT_SLICE,
     Attestation,
-    InputIdentity,
-    LogicalKey,
+    CallIdentity,
     Params,
     ProfileSliceIdentity,
     ResolvedModel,
@@ -373,7 +371,7 @@ class BackendSpec(Frozen):
     this process and is given the running server (`load` takes it in `init["server"]`); `requirements` the
     requirement strings a host backend needs from the senselab lock (`ensure_env` refuses an `Env.host()` backend
     unless that lock covers each). `output_affecting` names the components of `OUTPUT_AFFECTING` that change this
-    backend's outputs and so enter its logical key, held sorted and once each; `chunk_grid` names the grid its worker
+    backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum). `supports`
     maps a task param to the only values this backend takes (every value when the param is absent).
@@ -754,35 +752,30 @@ def _ports_schema(title: str, ports: Mapping[str, str]) -> dict[str, Any]:
     }
 
 
-def key_for(  # noqa: PLR0913 - keyword-only, one argument per key component
+def call_identity(  # noqa: PLR0913 - keyword-only, one argument per identity component
     task: TaskSpec,
     backend: BackendSpec,
     *,
     params: BaseModel,
     backend_params: BaseModel,
-    inputs: Mapping[str, InputIdentity],
     model: ResolvedModel | None = None,
     profile_slices: Mapping[str, ProfileSliceIdentity] | None = None,
-    identity_slice: str = EXACT_SLICE,
     batch_formation: str | None = None,
     chunk_grid: str | None = None,
     service: Attestation | None = None,
-) -> LogicalKey:
-    """Return the logical key of calling `backend` for `task` (ADR-002).
+) -> CallIdentity:
+    """Return the identity of calling `backend` for `task`, apart from its inputs (ADR-002).
 
-    `params` is an instance of the task's params model and `backend_params` of the backend's;
-    `inputs` maps each declared input port, and no other, to its `content:` or
-    `gather:` identity; `model` is the resolved model, which enters the key as its `key_identity()`;
-    `profile_slices` maps each profile slice the call reads to its `profile:` identity; `identity_slice` is the
-    identity policy's slice over the types the inputs were hashed as.
-    `batch_formation` and `chunk_grid` are given exactly when the backend declares them
-    output-affecting. `service` is the attestation of the service answering the call, given exactly when the
-    backend is a server backend. The runtime builds keys with `senselab_core.runtime.keys.build_key`.
+    `params` is an instance of the task's params model and `backend_params` of the backend's; `model` is the resolved
+    model, which enters as its `key_identity()`; `profile_slices` maps each profile slice the call reads to its
+    `profile:` identity. `batch_formation` (a formation class) and `chunk_grid` are given exactly when the backend
+    declares them output-affecting. `service` is the attestation of the service answering the call, given exactly
+    when the backend is a server backend. The runtime builds it with `senselab_core.runtime.keys.call_identity_of`.
 
     Raises:
-        ValueError: if the backend implements another task, params, backend params or inputs do not
-            match the declarations, an output-affecting component is given undeclared or missing, or `service` is
-            given for a backend that is not a server backend or missing for one that is.
+        ValueError: if the backend implements another task, params or backend params do not match the declarations,
+            an output-affecting component is given undeclared or missing, or `service` is given for a backend that is
+            not a server backend or missing for one that is.
         UnpinnedModel: if `model` is not pinned.
         pydantic.ValidationError: if an identity is not of its typed form.
     """
@@ -791,8 +784,6 @@ def key_for(  # noqa: PLR0913 - keyword-only, one argument per key component
     for model_type, value, whose in ((task.params, params, task.name), (backend.params, backend_params, backend.name)):
         if type(value) is not model_type:
             raise ValueError(f"params of {whose!r} are {model_type.__name__}, got {type(value).__name__}")
-    if set(inputs) != set(task.inputs):
-        raise ValueError(f"{task.name!r} takes inputs {sorted(task.inputs)}, got {sorted(inputs)}")
     components = {"batch_formation": batch_formation, "chunk_grid": chunk_grid}
     for name, component in components.items():
         if (name in backend.output_affecting) != (component is not None):
@@ -801,7 +792,7 @@ def key_for(  # noqa: PLR0913 - keyword-only, one argument per key component
     if (backend.server is not None) != (service is not None):
         state = "is" if backend.server is not None else "is not"
         raise ValueError(f"backend {backend.name!r} {state} a server backend, got service {service!r}")
-    return LogicalKey(
+    return CallIdentity(
         task=task.name,
         task_version=task.version,
         backend=backend.name,
@@ -809,9 +800,7 @@ def key_for(  # noqa: PLR0913 - keyword-only, one argument per key component
         model=None if model is None else model.key_identity(),
         params=params.model_dump(mode="json"),
         backend_params=backend_params.model_dump(mode="json"),
-        inputs=inputs,
         profile_slices=profile_slices or {},
-        identity_slice=identity_slice,
         service=service,
         **components,
     )

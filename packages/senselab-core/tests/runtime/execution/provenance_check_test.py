@@ -40,7 +40,7 @@ def _served(tmp_path: Path, name: str = "run", texts: tuple[str, ...] = ("a", "b
 
 def _documents(run: Run) -> list[Path]:
     """Return the documents holding an activity: with one-item claims, one item's each."""
-    return [d for d in sorted((run.run_dir / PROV_DIR).iterdir()) if '"senselab:logicalKey"' in d.read_text()]
+    return [d for d in sorted((run.run_dir / PROV_DIR).iterdir()) if '"senselab:checksum"' in d.read_text()]
 
 
 def test_a_run_whose_items_each_have_an_execution_is_complete(tmp_path: Path) -> None:

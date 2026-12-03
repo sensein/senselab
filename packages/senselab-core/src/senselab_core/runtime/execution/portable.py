@@ -1,11 +1,12 @@
 """senselab's results on a pydra `PortableStore`: the job a store entry is of, its identity, reuse rule and records.
 
-`open_store` opens a fresh store at a root every node sees: entries keyed by the senselab logical key's digest
-(`logical-key@8`), slotted by the execution context's fingerprint (`context@5`), the `pool` and `senselab` sections
-of a context recorded and never fingerprinted. `SenselabReuse` admits stored entries by the run's reuse policy and
-measured equivalence classes, refuses a result whose env license the run's policy refuses, and samples
-cross-context hits for verification. Each executed entry's activity is written to its run's provenance before the
-entry is renamed into place (`record_execution`, the store's `on_commit`), and each reuse when it is served.
+`open_store` opens a fresh store at a root every node sees: entries keyed by the checksum pydra gives the job's
+compiled node (`record_checksum` of its record), slotted by the execution context's fingerprint (`context@5`), the
+`pool` and `senselab` sections of a context recorded and never fingerprinted. `SenselabReuse` admits stored entries
+by the run's reuse policy and measured equivalence classes, refuses a result whose env license the run's policy
+refuses, and samples cross-context hits for verification. Each executed entry's activity is written to its run's
+provenance before the entry is renamed into place (`record_execution`, the store's `on_commit`), and each reuse when
+it is served.
 """
 
 import logging
@@ -22,13 +23,16 @@ from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.identity import (
     NO_EQUIVALENCE,
     Attestation,
+    CallIdentity,
+    EnvLock,
     Equivalence,
     ExecutionContext,
     IdentityPolicy,
     InputIdentity,
-    LogicalKey,
+    ModelIdentity,
     ReusePolicy,
     acceptable,
+    policy_slice,
 )
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import RunConfig
@@ -47,6 +51,9 @@ from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
 from senselab_core.runtime.execution.outputs import ELEMENTS, PORTS, SCALARS, ResultIdentities
 from senselab_core.runtime.execution.records import (
+    CALL_ATTRIBUTE,
+    CHECKSUM_ATTRIBUTE,
+    INPUTS_ATTRIBUTE,
     POLICY_ATTRIBUTE,
     execution_records,
     plan_link,
@@ -57,11 +64,10 @@ from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.servable import Servable, StoredContext, servable
-from senselab_core.runtime.store import agent_record, context_record, key_record, output_identity
+from senselab_core.runtime.store import agent_record, context_record, output_identity
 from senselab_core.runtime.vocabulary import core_vocabulary
-from senselab_core.vendor.pydra.engine.absent import absence_suffix
 from senselab_core.vendor.pydra.engine.lease import LeaseSettings
-from senselab_core.vendor.pydra.engine.portable.identity import ABSENT_KEY, absent_form, absent_triples
+from senselab_core.vendor.pydra.engine.portable.identity import PydraIdentityV2
 from senselab_core.vendor.pydra.engine.portable.layout import (
     HEADER_NAME,
     LayoutHeader,
@@ -90,6 +96,12 @@ ELEMENTS_ATTRIBUTE = "senselab:elementsRead"
 """The attribute of an execution or reuse of a job that read elements of list outputs, listing them."""
 IDENTITY_POLICY = "identity_policy"
 """The key of `JOB`'s section naming the run's identity policy (`policy_record`)."""
+MODEL = "model"
+"""The key of `JOB`'s section naming the job's model identity, null for a call without one."""
+CALL = "call"
+"""The key of `JOB`'s section holding the job's call identity, its fields as the record's `call` digests them."""
+INPUTS = "inputs"
+"""The key of `JOB`'s section holding each port's reference, `{identity, hasher}` or a list of them for a gather."""
 RECORDED_ONLY = frozenset({"pool", JOB})
 """The context sections an entry records and its slot never splits on."""
 EVIDENCE = "equivalence-evidence"
@@ -99,12 +111,58 @@ OUTPUTS = "outputs"
 
 
 @dataclass(frozen=True)
-class JobDoc:
-    """One job as a pool worker runs it: the job and its resolved inputs, where it runs, its key and its context.
+class NodeJob:
+    """The compiled node's job a pool job runs: pydra's checksum of it, its record and its absence triples.
 
-    `context` is the lookup context, built where the job is submitted; the execute context is built where it runs
-    (`execute_context`). `used` names each input entity by port, for the execution's activity; `attempt` is the run
-    attempt that submitted the job.
+    `call` is its call identity and `inputs` each port's reference as a record reads it (`nodes.reference_form`), so
+    the record's digests can be read back; `environment` is the keyed env lock, None under `context`.
+    """
+
+    checksum: str
+    record: Mapping[str, Any]
+    absent: tuple[tuple[str, int, str], ...] = ()
+    call: CallIdentity | None = None
+    inputs: Mapping[str, Any] = field(default_factory=dict)
+    environment: str | None = None
+
+    @classmethod
+    def of(cls, job: "PydraJob") -> "NodeJob":
+        """Return what the pool job of `job` carries of it."""
+        from senselab_core.runtime.execution.nodes import (  # noqa: PLC0415 - nodes imports this
+            ENVIRONMENT,
+            port_references,
+        )
+
+        keyed = getattr(job.task, ENVIRONMENT, None)
+        return cls(
+            job.checksum,
+            job.record,
+            tuple(job.absent),
+            job.task.call,
+            port_references(job.task),
+            keyed.digest if isinstance(keyed, EnvLock) else None,
+        )
+
+
+class KeyedLockMismatch(RuntimeError):
+    """A job keyed by one env lock is run in an env of another lock."""
+
+
+def keyed_mismatch(job: JobRef, keyed: str, opened: str) -> str:
+    """Return the message of `KeyedLockMismatch` for `job`, keyed by lock `keyed` and opened at lock `opened`."""
+    return (
+        f"job {job} is keyed by env lock {keyed} and its env is at lock {opened}: rebuild the env from the lock the "
+        f"plan was compiled with, or plan the run again"
+    )
+
+
+@dataclass(frozen=True)
+class JobDoc:
+    """One job as a pool worker runs it: the job and its resolved inputs, where it runs, its node job and context.
+
+    `node` is the compiled node's job, whose checksum keys the entry. `context` is the lookup context, built where
+    the job is submitted; the execute context is built where it runs (`execute_context`). `used` names each input
+    entity by port, for the execution's activity; `attempt` is the run attempt that submitted the job.
     """
 
     job: Job
@@ -113,7 +171,7 @@ class JobDoc:
     expected: Attestation | None
     profile: ExecutionProfile
     code_license: License | None
-    key: LogicalKey
+    node: NodeJob
     context: ExecutionContext
     run: RunConfig
     used: tuple[tuple[str, InputIdentity], ...]
@@ -126,16 +184,43 @@ class JobDoc:
         return self.job.ref
 
     @property
+    def checksum(self) -> str:
+        """The checksum of the job's compiled node: its entry's key."""
+        return self.node.checksum
+
+    @property
+    def backend(self) -> str:
+        """The name of the backend the job runs on."""
+        return self.placement.backend.name
+
+    @property
+    def model(self) -> ModelIdentity | None:
+        """The identity of the job's model, None for a call without one."""
+        model = self.job.call.model
+        return None if model is None else model.key_identity()
+
+    @property
     def host(self) -> bool:
         """Whether the backend runs in the pool worker's own process."""
         return self.placement.backend.env.kind == "host"
 
     def execute_context(self) -> ExecutionContext:
-        """Return the context of running the job in this process: its env, host, numerics and decoder."""
-        return job_context(self.placement, self.env, self.expected, self.profile, self.job, self.code_license)
+        """Return the context of running the job in this process: its env, host, numerics and decoder.
+
+        Raises:
+            KeyedLockMismatch: the job is keyed by an env lock, and the env here has another.
+        """
+        here = job_context(self.placement, self.env, self.expected, self.profile, self.job, self.code_license)
+        keyed = self.node.environment
+        if keyed is not None and here.env_lock != keyed:
+            raise KeyedLockMismatch(keyed_mismatch(self.ref, keyed, here.env_lock))
+        return here
 
     def section(self) -> dict[str, Any]:
-        """Return the recorded-only `senselab` section: plan, node, element, attempt, what it read, identity policy."""
+        """Return the recorded-only `senselab` section: plan, node, element, attempt, what it read, policy, model.
+
+        It also holds `call`, the call identity, and `inputs`, each port's reference, so the record reads back.
+        """
         ref = self.ref
         return {
             "plan": ref.plan_hash,
@@ -144,7 +229,10 @@ class JobDoc:
             "attempt": self.attempt,
             "used": [[port, identity] for port, identity in self.used],
             ELEMENTS_READ: elements_read_form(self.job),
-            IDENTITY_POLICY: policy_record(self.run.identity_policy),
+            IDENTITY_POLICY: policy_record(self.run.identity_policy, self.backend),
+            MODEL: None if self.model is None else self.model.model_dump(mode="json"),
+            CALL: None if self.node.call is None else self.node.call.model_dump(mode="json"),
+            INPUTS: dict(self.node.inputs),
         }
 
 
@@ -213,15 +301,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def entry_key(key: LogicalKey, absent: Sequence[tuple[str, int, str]]) -> dict[str, Any]:
-    """Return the store key record of `key`: its fields, plus `absent` in pydra's form when it has absence triples."""
-    record = key_record(key)
-    if not isinstance(record, dict):
-        raise TypeError(f"a logical key records as a mapping, got {type(record).__name__}")
-    return {**record, ABSENT_KEY: absent_form(absent)} if absent else record
+def entry_key(node: NodeJob) -> dict[str, Any]:
+    """Return the store key record of a node job: pydra's key of it, its record plus `absent` when it has triples."""
+    return dict(_PYDRA.key(node))
 
 
-IDENTITY = "senselab-identity@4"
+_PYDRA = PydraIdentityV2()
+"""pydra's store identity, whose key and key check senselab's identity takes."""
+
+
+IDENTITY = "senselab-identity@5"
 """The store identity senselab writes and reads; a store of any other is refused (`StoreIdentityMismatch`)."""
 
 
@@ -231,11 +320,10 @@ class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra
 
 @dataclass(frozen=True)
 class SenselabIdentity:
-    """`senselab-identity@4`: the key is the job's `LogicalKey`, the slot its context's `context@5` fingerprint.
+    """`senselab-identity@5`: the key is the compiled node job's record, the slot its context's `context@5` fingerprint.
 
-    A job whose pydra checksum carries an absence suffix (`<digest>-absent-<hex>`) keys its entry by the logical key's
-    fields plus `absent`, its absence triples in pydra's form, and its checksum is the logical key's digest plus the
-    suffix of those triples.
+    The record is the node job's (`JobDoc.node`), plus `absent`, its absence triples in pydra's form, when it has any;
+    its checksum is pydra's `record_checksum` of the record plus the absence suffix of those triples.
     """
 
     recorded_only: frozenset[str] = RECORDED_ONLY
@@ -244,28 +332,16 @@ class SenselabIdentity:
     scheme: ClassVar[int | None] = None
 
     def key(self, job: "PydraJob") -> dict[str, Any]:
-        """Return the record the job's checksum digests: `entry_key` of its logical key and its absence triples."""
-        return entry_key(doc_of(job.task).key, job.absent)
+        """Return the record the job's checksum digests: `entry_key` of its node job."""
+        return entry_key(doc_of(job.task).node)
 
     def supplied_key(self, checksum: str) -> None:
         """Return None: senselab holds no supplied checksum, and `check_key` refuses a key-less publish."""
         return None
 
     def check_key(self, checksum: str, key: Mapping[str, Any]) -> bool:
-        """Whether `key` is a logical key whose digest, plus the absence suffix of its `absent`, is `checksum`."""
-        if not isinstance(key, Mapping):
-            return False
-        fields = {k: v for k, v in key.items() if k != ABSENT_KEY}
-        try:
-            suffix = ""
-            if ABSENT_KEY in key:
-                triples = absent_triples(key[ABSENT_KEY])
-                if not triples or absent_form(triples) != key[ABSENT_KEY]:
-                    return False
-                suffix = absence_suffix(triples)
-            return LogicalKey.model_validate(fields).digest() + suffix == checksum
-        except (TypeError, ValueError):
-            return False
+        """Whether `key` is a `pydra-identity@2` record, never a supplied one, that pydra checks against `checksum`."""
+        return isinstance(key, Mapping) and "supplied" not in key and bool(_PYDRA.check_key(checksum, key))
 
     def context(self, job: "PydraJob", phase: str) -> dict[str, Any]:
         """Return the lookup context the job carries, or the context of running it here, with its `senselab` section.
@@ -375,7 +451,7 @@ def recorded_identities(context: Mapping[str, Any], policy: IdentityPolicy) -> R
     if not isinstance(section, Mapping):
         return None
     record = section.get(IDENTITY_POLICY)
-    if not isinstance(record, Mapping) or record.get("slice") != policy_record(policy)["slice"]:
+    if not isinstance(record, Mapping) or record.get("slice") != policy_slice(policy.types):
         return None
     try:
         return ResultIdentities.of(section)
@@ -438,7 +514,7 @@ class SenselabReuse:
         """Return the admitted entries, the equal fingerprint first, then those the job's policy accepts."""
         doc = doc_of(task)
         table = self.equivalence(doc.equivalence)
-        return ranked(stored, doc.execute_context(), ReusePolicy(doc.run.reuse), doc.key.backend, table)
+        return ranked(stored, doc.execute_context(), ReusePolicy(doc.run.reuse), doc.backend, table)
 
     def verdict(self, candidate: Candidate, current: Mapping[str, Any], task: object) -> Verdict:  # noqa: ARG002
         """Return what the run does with `candidate`.
@@ -452,7 +528,7 @@ class SenselabReuse:
         entry = StoredContext(
             candidate.entry.fingerprint, stored_context(candidate.context), ReusePolicy(candidate.admitted_by)
         )
-        said = servable(doc.run, doc.key.digest(), doc.execute_context(), entry)
+        said = servable(doc.run, doc.checksum, doc.execute_context(), entry)
         return {Servable.SERVE: Verdict.SERVE, Servable.VERIFY: Verdict.VERIFY, Servable.REFUSE: Verdict.REFUSE}[said]
 
     def served(
@@ -481,9 +557,9 @@ class SenselabReuse:
         doc = doc_of(task)
         comparison = compare(stored.outputs[OUTPUTS], fresh[OUTPUTS], doc.run.thresholds)
         evidence = EquivalenceEvidence(
-            task=doc.key.task,
-            backend=doc.key.backend,
-            key=doc.key.digest(),
+            task=doc.job.call.task.name,
+            backend=doc.backend,
+            key=doc.checksum,
             stored=EvidenceSide.of(stored_context(candidate.context)),
             current=EvidenceSide.of(doc.execute_context()),
             mismatched=comparison.differences,
@@ -494,9 +570,9 @@ class SenselabReuse:
             record_evidence(self._store, evidence)
         if not comparison.agree:
             logger.warning(
-                "verify: %s disagrees with its stored result in %s", doc.key.backend, ", ".join(comparison.paths)
+                "verify: %s disagrees with its stored result in %s", doc.backend, ", ".join(comparison.paths)
             )
-        _verified(doc.key.digest(), evidence.canonical_digest())
+        _verified(doc.checksum, evidence.canonical_digest())
 
 
 def _run_dir(plan_hash: str) -> Path:
@@ -514,11 +590,14 @@ def record_execution(
     verified job, the evidence its comparison recorded (noted by `SenselabReuse.compare`, which runs before this).
     """
     section = context[JOB]
-    logical = LogicalKey.model_validate(dict(key))
     here = stored_context(context)
     ref = JobRef(plan_hash=section["plan"], node=section["node"], element=tuple(section["element"]))
     used = [(port, identity) for port, identity in section["used"]]
-    attributes: dict[str, object] = {POLICY_ATTRIBUTE: section[IDENTITY_POLICY]}
+    attributes: dict[str, object] = {
+        POLICY_ATTRIBUTE: section[IDENTITY_POLICY],
+        CALL_ATTRIBUTE: section[CALL],
+        INPUTS_ATTRIBUTE: section[INPUTS],
+    }
     if section[ELEMENTS_READ]:
         attributes[ELEMENTS_ATTRIBUTE] = section[ELEMENTS_READ]
     verifies = _verifies(checksum)
@@ -529,7 +608,18 @@ def record_execution(
     if output is None:
         raise RuntimeError(f"job {ref} published outputs its call never noted (ran)")
     provenance = ProvStore()
-    agent, activity = execution_records(logical, here, section["profile"], used, output, started, attributes, ref)
+    model = section[MODEL]
+    agent, activity = execution_records(
+        checksum,
+        None if model is None else ModelIdentity.model_validate(model),
+        here,
+        section["profile"],
+        used,
+        output,
+        started,
+        attributes,
+        ref,
+    )
     entities = (kprov.entity(i, core_vocabulary()) for i in dict.fromkeys([*(i for _, i in used), output]))
     provenance.add(kprov.plan(ref.plan_hash, core_vocabulary()), *entities, agent, activity)
     provenance.write(_run_dir(ref.plan_hash))
@@ -546,18 +636,19 @@ def record_reuse(
 
     `current` is the context the entry was admitted for: where the job would run (`execute_context`) when None.
     """
-    key = doc.key
     current = current if current is not None else doc.execute_context()
     identity = output_identity(dict(outputs))
-    agent, stored_agent = agent_record(key, current), agent_record(key, stored)
+    agent, stored_agent = agent_record(doc.model, current), agent_record(doc.model, stored)
     own: dict[str, object] = {
         "senselab:storedAgent": stored_agent.id,
         **verify_attributes(doc.run),
-        "senselab:logicalKey": key_record(key),
+        CHECKSUM_ATTRIBUTE: doc.checksum,
+        CALL_ATTRIBUTE: None if doc.node.call is None else doc.node.call.model_dump(mode="json"),
+        INPUTS_ATTRIBUTE: dict(doc.node.inputs),
         "senselab:context": context_record(current),
         "senselab:storedContext": context_record(stored),
         "senselab:reusePolicy": policy.value,
-        POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy),
+        POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy, doc.backend),
     }
     if stored.env_license is None:
         own["senselab:unlicensedReuse"] = True

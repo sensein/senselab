@@ -35,7 +35,10 @@ from senselab_core.kernel.formats import (
     PROV_ACTIVITY_TAG,
     PROV_NODE_TAG,
     PROVENANCE_FORMAT,
+    RETIRED_SENSELAB_VOCAB_FORMATS,
     SENSELAB_VOCAB_FORMAT,
+    FormatVerdict,
+    check,
     readable,
 )
 
@@ -149,10 +152,10 @@ class Vocabulary:
 
     @classmethod
     def from_document(cls, document: object, base: "Vocabulary | None" = None) -> "Vocabulary":
-        """Return `base` (or the PROV classes alone) extended by the terms of a `senselab-vocab@1` document.
+        """Return `base` (or the PROV classes alone) extended by the terms of a `senselab-vocab@2` document.
 
         The document is `{"@context": CONTEXT_URL, "@graph": [...]}`. One node is the ontology,
-        `{"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@1.<minor>"}`;
+        `{"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@2.<minor>"}`;
         each other node defines one `senselab:` term, either a class
         (`"@type": "rdfs:Class"`, `"rdfs:subClassOf": {"@id": <known class>}`) or a property
         (`"@type": "rdf:Property"`, `"rdfs:domain"` a known class, `"rdfs:range"` one of `LITERAL_RANGES` or a
@@ -170,6 +173,11 @@ class Vocabulary:
         classes = dict(base._classes if base else PROV_CLASSES)
         properties = dict(base._properties if base else {})
         ontologies = [n for n in graph if isinstance(n, Mapping) and n.get("@type") == "owl:Ontology"]
+        found = ontologies[0].get("owl:versionInfo") if len(ontologies) == 1 else None
+        if check(SENSELAB_VOCAB_FORMAT, found, RETIRED_SENSELAB_VOCAB_FORMATS) is FormatVerdict.RETIRED:
+            raise VocabularyError(
+                f"{found} is retired and this senselab reads {SENSELAB_VOCAB_FORMAT}: write the vocabulary in it"
+            )
         if len(ontologies) != 1 or not _readable_format(ontologies[0]):
             raise VocabularyError(f"a vocabulary document carries one ontology node of {SENSELAB_VOCAB_FORMAT}")
         for node in graph:
@@ -557,7 +565,7 @@ def activity(  # noqa: PLR0913 - keyword-only, one argument per PROV relation
     `prov:qualifiedAssociation` (whose `prov:hadRole` carries `senselab:nodeId` and `prov:hadPlan` the plan's `@id`,
     when the association names them), and `prov:qualifiedGeneration` of
     the entity, written inside this node through `@reverse`. Relations are sorted, so their order does not change
-    the `@id`. The logical key of an execution is its `senselab:logicalKey` attribute.
+    the `@id`. The checksum of an execution's job is its `senselab:checksum` attribute.
 
     Raises:
         UnknownTerm, ValueOutOfRange, UnrecordableValue: on a type, attribute or time the vocabulary refuses.

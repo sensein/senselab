@@ -310,6 +310,7 @@ ADAPTERS = {
     "senselab_core/runtime/execution/portable.py",
     "senselab_core/runtime/execution/absence.py",
     "senselab_core/runtime/execution/hashing.py",
+    "senselab_core/runtime/execution/nodes.py",
     "senselab_core/runtime/execution/providers.py",
     "senselab_core/testing/pools.py",
 }

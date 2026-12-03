@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, model_validator
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
+from senselab_core.kernel.refused import Refused
 
 PositiveInt = Annotated[int, Field(ge=1)]
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -233,7 +234,7 @@ class CalibrationSettings(Frozen):
         return self.length_strata * self.min_requests
 
 
-class LeaseBoundError(ValueError):
+class LeaseBoundError(ValueError, Refused):
     """pydra's lease settings refuse a lease section at its storage's attribute delay; the message is pydra's."""
 
 

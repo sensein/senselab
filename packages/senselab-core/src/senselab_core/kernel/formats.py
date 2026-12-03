@@ -10,6 +10,7 @@ from typing import Annotated, Any, ClassVar, TypeVar
 from pydantic import StringConstraints, model_validator
 
 from senselab_core.kernel._base import _READING, Frozen, ReadUnder, _Reading
+from senselab_core.kernel.refused import Refused
 
 F = TypeVar("F", bound=Frozen)
 _LOG = logging.getLogger(__name__)
@@ -17,8 +18,10 @@ _REPORTED: set[tuple[str, str]] = set()
 
 FORMAT_PATTERN = r"^[a-z0-9_.-]+@\d+\.\d+$"
 
-SENSELAB_VOCAB_FORMAT = "senselab-vocab@1.4"
+SENSELAB_VOCAB_FORMAT = "senselab-vocab@2.0"
 """The format of a `senselab:` vocabulary document, carried as its ontology node's `owl:versionInfo` (ADR-010)."""
+RETIRED_SENSELAB_VOCAB_FORMATS = frozenset({"senselab-vocab@1"})
+"""Vocabulary formats 2.x no longer reads, as `<name>@<major>`."""
 PROV_ACTIVITY_TAG = "prov-activity@1"
 """The identity tag of a PROV activity: its compact JSON-LD node without `@id`."""
 PROV_NODE_TAG = "prov-node@1"
@@ -57,9 +60,9 @@ edges (ADR-001)."""
 RETIRED_GRAPH_FORMATS = frozenset({"graph@1"})
 """Graph formats 2.x no longer reads, as `<name>@<major>`."""
 
-IDENTITY_POLICY_FORMAT = "identity-policy@1.0"
+IDENTITY_POLICY_FORMAT = "identity-policy@2.0"
 """The format of an identity policy: the registered per-type hashers that give a value its content identity."""
-IDENTITY_POLICIES_FORMAT = "identity-policies@1.0"
+IDENTITY_POLICIES_FORMAT = "identity-policies@2.0"
 """The format of the packaged identity policies, `runtime/data/identity_policies.yaml`."""
 
 ABSENT_CAUSES_FORMAT = "absent-causes@1.0"
@@ -77,10 +80,14 @@ PLACEMENT_FORMAT = "placement@3.0"
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@5.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@6.0"
 """The format of a plan fragment: jobs of one node of a plan, their input identities, the placement and the attempt."""
+RETIRED_PLAN_FRAGMENT_FORMATS = frozenset({"plan-fragment@5"})
+"""Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
-RUN_EVENT_FORMAT = "run-event@2.3"
+RUN_EVENT_FORMAT = "run-event@3.0"
+RETIRED_RUN_EVENT_FORMATS = frozenset({"run-event@2"})
+"""Run-event formats 2.x no longer reads, as `<name>@<major>`."""
 WORKER_READY_FORMAT = "worker-ready@1.0"
 """The format of one run event, a line of `<run>/events/<writer>.jsonl`: a job's state change and its fault."""
 
@@ -208,7 +215,7 @@ def reading(written: str, found: object) -> Iterator[None]:
                 _LOG.info("reading %s as %s: ignoring %s", current.tag, written, sorted(set(current.dropped)))
 
 
-class FieldsOfLaterMinor(ValueError):
+class FieldsOfLaterMinor(ValueError, Refused):
     """A value read under a later minor lost fields: it is not part of an identity, and it is not rewritten."""
 
     def __init__(self, read: ReadUnder) -> None:
@@ -241,18 +248,42 @@ def validated(model: type[F], record: Mapping[str, Any], written: str, found: st
     return value
 
 
+class FormatRetired(Refused):  # noqa: N818 - a state of the record, as `FormatVerdict.RETIRED`
+    """A record declares a retired format; `found` is its tag and `written` the format that replaces it."""
+
+    def __init__(self, found: str, written: str) -> None:
+        """Name the retired tag and its replacement."""
+        super().__init__(
+            f"{found} is retired and this senselab reads {written}: plan and run it again with this senselab"
+        )
+        self.found = found
+        self.written = written
+
+
 class Formatted(Frozen):
     """A model carrying `format: "<name>@<major>.<minor>"`.
 
     A subclass declares the tag it writes as the default, `format: FormatTag = "<name>@<major>.<minor>"`,
     and then reads only tags with that name and major version. Under a later minor, unknown fields are ignored
-    at every nesting level (`reading`); under its own or an earlier minor they are refused.
+    at every nesting level (`reading`); under its own or an earlier minor they are refused. A tag of `retired`
+    raises `FormatRetired`.
     """
 
     format: FormatTag
 
     port_value: ClassVar[bool] = True
     """Whether a task port may name this type; a document that never flows on a port, such as a graph, sets False."""
+    retired: ClassVar[frozenset[str]] = frozenset()
+    """The retired `<name>@<major>` tags of this format, refused with `FormatRetired`."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_retired(cls, data: object) -> object:
+        written = cls.model_fields["format"].default
+        found = data.get("format") if isinstance(data, Mapping) else None
+        if isinstance(written, str) and check(written, found, cls.retired) is FormatVerdict.RETIRED:
+            raise FormatRetired(str(found), written)
+        return data
 
     @classmethod
     def _reading(cls, data: object) -> AbstractContextManager[object]:

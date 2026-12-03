@@ -47,6 +47,7 @@ from senselab_core.kernel.formats import (
     later_minor,
 )
 from senselab_core.kernel.identity import Params
+from senselab_core.kernel.refused import Refused
 
 GRAPH_DIGEST_TAG = "graph@2"
 """The identity tag of a graph's canonical JSON."""
@@ -121,7 +122,7 @@ def split(ref: str) -> tuple[str, str]:
     return node, port
 
 
-class GraphFormatRetired(ValueError):
+class GraphFormatRetired(ValueError, Refused):
     """A graph document of a retired format; `found` is its tag."""
 
     def __init__(self, found: str) -> None:

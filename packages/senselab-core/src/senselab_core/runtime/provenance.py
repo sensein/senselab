@@ -28,6 +28,7 @@ from senselab_core.kernel.formats import (
     FormatVerdict,
     check,
 )
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.locks import LeaseUnavailable
 from senselab_core.runtime.storage import TEMPORARY_NAME, WrongKindError, write_atomically
 from senselab_core.runtime.vocabulary import core_vocabulary
@@ -62,7 +63,7 @@ _ENDPOINT_KEYS = ("prov:used", "prov:generated", "prov:wasAssociatedWith")
 _REBUILD_ERRORS = (ValueError, TypeError, KeyError, AttributeError)
 
 
-class ConflictingNode(ValueError):
+class ConflictingNode(ValueError, Refused):
     """Two different nodes under one `@id`.
 
     Attributes:
@@ -75,7 +76,7 @@ class ConflictingNode(ValueError):
         self.node_id = node_id
 
 
-class DanglingReference(ValueError):
+class DanglingReference(ValueError, Refused):
     """A relation or attribute naming an `@id` no writer's document holds.
 
     Attributes:
@@ -90,7 +91,7 @@ class DanglingReference(ValueError):
         self.target = target
 
 
-class MalformedDocument(ValueError):
+class MalformedDocument(ValueError, Refused):
     """A writer's document, or a node in it, that the record builders would not write.
 
     Attributes:
@@ -103,7 +104,7 @@ class MalformedDocument(ValueError):
         self.writer = writer
 
 
-class ProvenanceFormatRefused(ValueError):
+class ProvenanceFormatRefused(ValueError, Refused):
     """A file in `prov/` that declares a format other than `provenance@3`, such as the retired `provenance@2.0`.
 
     Attributes:
@@ -222,17 +223,15 @@ class ProvStore:
         """Return the content-addressed entities (`content:`, `output:`), in `@id` order."""
         return self._of("content", "output")
 
-    def activities(self, logical_key: object = None) -> list[kprov.Record]:
-        """Return the activities, or those whose `senselab:logicalKey` is `logical_key`, in `@id` order."""
+    def activities(self, checksum: str | None = None) -> list[kprov.Record]:
+        """Return the activities, or those whose `senselab:checksum` is `checksum`, in `@id` order."""
         out = self._of("activity")
-        if logical_key is None:
+        if checksum is None:
             return out
-        wanted = jcs_dumps(logical_key)
         return [
             r
             for r in out
-            if "senselab:logicalKey" in (node := r.node())
-            and jcs_dumps(kprov.literal_value(node["senselab:logicalKey"])) == wanted
+            if "senselab:checksum" in (node := r.node()) and kprov.literal_value(node["senselab:checksum"]) == checksum
         ]
 
     def plans(self) -> list[kprov.Record]:

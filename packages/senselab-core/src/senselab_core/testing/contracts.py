@@ -5,12 +5,12 @@
 Ids are `<task>::<case>` and `<backend>::<case>`; a backend name declared under several tasks is
 written `<task>/<backend>`.
 
-Task cases: `params_round_trip` and `params_reject_unknown`. Backend cases, each building keys
-with `key_builder` (default `build_key`): `key_deterministic`; `key_changes_with_<field>` for every
-`LogicalKey` field, except that a batch formation or chunk grid the backend does not declare output-affecting gets
+Task cases: `params_round_trip` and `params_reject_unknown`. Backend cases, each building call identities
+with `key_builder` (default `call_identity_of`): `key_deterministic`; `key_changes_with_<field>` for every
+`CallIdentity` field, except that a batch formation or chunk grid the backend does not declare output-affecting gets
 `key_ignores_<field>`; `key_ignores_<field>` for every other `Placement` field and every
-`ExecutionContext` field; `key_independent_of_hash_seed`; and `content_fault_isolated`, which runs
-the backend's worker on its load stub.
+`ExecutionContext` field (none is a `CallIdentity` field); `key_independent_of_hash_seed`; and
+`content_fault_isolated`, which runs the backend's worker on its load stub.
 
 `backend_license` derives the backend's code license from `lock_records(backend)` and checks every package record
 and the result against the license table; it is skipped when no `lock_records` is given.
@@ -28,7 +28,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import typing
 import unittest
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
@@ -45,20 +44,20 @@ from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.declare import OUTPUT_AFFECTING, BackendSpec, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.identity import Attestation, ExecutionContext, LogicalKey, ModelRef, ResolvedModel
+from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
-from senselab_core.runtime.keys import SINGLE, Call, Placement, build_key, fixed_formation, request_components
+from senselab_core.runtime.keys import SINGLE, Call, Placement, call_identity_of, fixed_formation, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
-KeyBuilder = Callable[[Call, Placement, ExecutionContext], LogicalKey]
-"""`build_key`'s call shape."""
+KeyBuilder = Callable[[Call, Placement], CallIdentity]
+"""`call_identity_of`'s call shape."""
 
 HASH_SEEDS: tuple[str, str] = ("1", "2")
 """The `PYTHONHASHSEED` values `key_independent_of_hash_seed` builds a key under."""
@@ -220,7 +219,7 @@ BASE_CONTEXT: Mapping[str, Any] = {
 def contract_cases(
     registry: Registry,
     *,
-    key_builder: KeyBuilder = build_key,
+    key_builder: KeyBuilder = call_identity_of,
     hash_seed_timeout_s: float = HASH_SEED_TIMEOUT_S,
     lock_records: LockRecords | None = None,
 ) -> list[tuple[str, Case]]:
@@ -271,7 +270,7 @@ def _backend_cases(
         ("key_deterministic", functools.partial(_key_deterministic, build)),
         ("output_affecting_produced", _output_affecting_produced),
     ]
-    for f in LogicalKey.model_fields:
+    for f in CallIdentity.model_fields:
         if f in OUTPUT_AFFECTING and f not in backend.output_affecting:
             cases.append((f"key_ignores_{f}", functools.partial(_key_ignores_placement, build, f)))
         else:
@@ -354,13 +353,13 @@ def base_call(task: TaskSpec, backend: BackendSpec) -> tuple[Call, Placement]:
 
 
 BASE = ExecutionContext.model_validate(BASE_CONTEXT)
-"""`BASE_CONTEXT` as the context every key case builds under."""
+"""`BASE_CONTEXT` as an execution context."""
 
 
 def _key_deterministic(build: KeyBuilder, task: TaskSpec, backend: BackendSpec) -> None:
     call, placement = base_call(task, backend)
-    key = build(call, placement, BASE)
-    assert build(*base_call(task, backend), BASE).digest() == key.digest(), "the same call gave two keys"
+    key = build(call, placement)
+    assert build(*base_call(task, backend)).digest() == key.digest(), "the same call gave two keys"
     again = build(
         replace(
             call,
@@ -370,16 +369,8 @@ def _key_deterministic(build: KeyBuilder, task: TaskSpec, backend: BackendSpec) 
         replace(
             placement, backend_params=backend.params.model_validate_json(placement.backend_params.model_dump_json())
         ),
-        BASE,
     )
     assert again.digest() == key.digest(), "input order or a params JSON round trip changed the key"
-
-
-def _literal_choices(annotation: object) -> list[object]:
-    """Return the values the `Literal`s in `annotation` admit, through unions; empty for any other type."""
-    if typing.get_origin(annotation) is typing.Literal:
-        return list(typing.get_args(annotation))
-    return [c for arg in typing.get_args(annotation) for c in _literal_choices(arg)]
 
 
 def _perturbed(field: str, value: object) -> object:
@@ -424,17 +415,10 @@ def _varied_call(field: str, call: Call, placement: Placement) -> tuple[Call, Pl
         return replace(call, params=_varied_params(task.params, call.params)), placement
     if field == "backend_params":
         return call, replace(placement, backend_params=_varied_params(backend.params, placement.backend_params))
-    if field == "inputs":
-        if not call.inputs:
-            raise unittest.SkipTest(f"{task.name!r} declares no inputs; nothing to vary")
-        port = sorted(call.inputs)[0]
-        varied = "content:" + identity_digest("contract-probe@1", ["varied"])
-        return replace(call, inputs={**call.inputs, port: varied}), placement
     varied_call: dict[str, Any] = {
         "model": VARIED_MODEL,
         "profile_slices": {"profile": "profile:" + identity_digest("contract-probe@1", ["slice"])},
         "service": VARIED_SERVICE,
-        "identity_slice": identity_digest("contract-probe@1", ["identity-slice"]),
     }
     if field in varied_call:
         if field == "service" and call.service is None:
@@ -442,7 +426,7 @@ def _varied_call(field: str, call: Call, placement: Placement) -> tuple[Call, Pl
         return replace(call, **{field: varied_call[field]}), placement
     if field in OUTPUT_AFFECTING:
         return call, _placed(placement, field, f"{getattr(placement, field)}~")
-    raise AssertionError(f"LogicalKey.{field} has no contract variation: add it to _varied_call or KEY_FORMAT_FIELDS")
+    raise AssertionError(f"CallIdentity.{field} has no contract variation: add it to _varied_call or KEY_FORMAT_FIELDS")
 
 
 def _placed(placement: Placement, field: str, value: object) -> Placement:
@@ -452,38 +436,23 @@ def _placed(placement: Placement, field: str, value: object) -> Placement:
 
 def _key_changes_with(build: KeyBuilder, field: str, task: TaskSpec, backend: BackendSpec) -> None:
     call, placement = base_call(task, backend)
-    key = build(call, placement, BASE)
+    key = build(call, placement)
     if field in KEY_FORMAT_FIELDS:
         dumped = key.model_dump()
-        changed = LogicalKey.model_validate({**dumped, field: _perturbed(field, dumped[field])})
+        changed = CallIdentity.model_validate({**dumped, field: _perturbed(field, dumped[field])})
     else:
-        changed = build(*_varied_call(field, call, placement), BASE)
+        changed = build(*_varied_call(field, call, placement))
     assert changed.digest() != key.digest(), f"varying the {field} of a call left its key unchanged"
 
 
 def _key_ignores_placement(build: KeyBuilder, field: str, task: TaskSpec, backend: BackendSpec) -> None:
     call, placement = base_call(task, backend)
     varied = _placed(placement, field, _perturbed(field, getattr(placement, field)))
-    assert build(call, varied, BASE).digest() == build(call, placement, BASE).digest(), (
-        f"the placement's {field} reached the key"
-    )
+    assert build(call, varied).digest() == build(call, placement).digest(), f"the placement's {field} reached the key"
 
 
-def _key_ignores_context(build: KeyBuilder, field: str, task: TaskSpec, backend: BackendSpec) -> None:
-    assert field not in LogicalKey.model_fields, f"context field {field!r} is also a key field"
-    value = BASE.model_dump()[field]
-    choices = _literal_choices(ExecutionContext.model_fields[field].annotation)
-    optional = type(None) in typing.get_args(ExecutionContext.model_fields[field].annotation)
-    if choices:
-        varied = next(c for c in choices if c != value)
-    else:
-        varied = None if optional and value is not None else _perturbed(field, value)
-    other = ExecutionContext.model_validate({**BASE_CONTEXT, field: varied})
-    assert other != BASE, f"ExecutionContext.{field} did not vary"
-    call, placement = base_call(task, backend)
-    assert build(call, placement, other).digest() == build(call, placement, BASE).digest(), (
-        f"the execution context's {field} reached the key"
-    )
+def _key_ignores_context(build: KeyBuilder, field: str, task: TaskSpec, backend: BackendSpec) -> None:  # noqa: ARG001 - a backend case's signature
+    assert field not in CallIdentity.model_fields, f"context field {field!r} is also a call identity field"
 
 
 _SEED_PROBE = """
@@ -491,10 +460,10 @@ import importlib, json, sys
 spec = json.loads(sys.stdin.read())
 sys.path[:] = spec["path"]
 from senselab_core.kernel.declare import BackendSpec, TaskSpec
-from senselab_core.testing.contracts import BASE, base_call, import_qualified
+from senselab_core.testing.contracts import base_call, import_qualified
 task = TaskSpec(**spec["task"], params=import_qualified(*spec["params"]))
 backend = BackendSpec(**spec["backend"], params=import_qualified(*spec["backend_params"]))
-print(import_qualified(*spec["builder"])(*base_call(task, backend), BASE).digest())
+print(import_qualified(*spec["builder"])(*base_call(task, backend)).digest())
 """
 
 

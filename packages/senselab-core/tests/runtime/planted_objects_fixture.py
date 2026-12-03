@@ -14,7 +14,7 @@ import os
 import re
 import stat
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -62,74 +62,6 @@ def _manifest(paths: list[str]) -> Any:  # noqa: ANN401
 
 def _opener(url: str) -> io.BytesIO:
     return io.BytesIO(PAYLOAD)
-
-
-def store_key(task: str = "asr", **inputs: str) -> Any:  # noqa: ANN401
-    """Return the store tests' key of `task` over `inputs`, port to 64-hex content digest (`audio` by default)."""
-    from senselab_core.kernel.identity import LogicalKey, ModelIdentity
-
-    return LogicalKey(
-        task=task,
-        task_version="1",
-        backend="hf",
-        backend_version="1",
-        model=ModelIdentity(id="org/asr", identity="0" * 40),
-        params={"beam": 1},
-        backend_params={},
-        inputs={port: "content:" + digest for port, digest in (inputs or {"audio": "a" * 64}).items()},
-    )
-
-
-def store_context(platform: str = "linux", host: str = "node1", device: str = "cpu") -> Any:  # noqa: ANN401
-    """Return the store tests' execution context on `platform`, `host` and `device`."""
-    from senselab_core.kernel.identity import ExecutionContext
-
-    return ExecutionContext(
-        env_lock="lock",
-        platform=platform,
-        wheel_set="wheels",
-        numerics={"device": device, "precision": "fp32"},
-        decoder=None,
-        driver={},
-        host=host,
-        protocol="p1",
-        model_source="hf",
-        env_license=None,
-    )
-
-
-def entry_dir(root: Path, k: Any, c: Any) -> Path:  # noqa: ANN401
-    """Return the store entry of key `k` in context `c` under `root`."""
-    from senselab_core.runtime.store import STORE_DIR
-
-    d = str(k.digest())
-    return root / STORE_DIR / d[:2] / d / str(c.fingerprint())
-
-
-def unseal(entry: Path) -> Path:
-    """Make a committed entry writable, as an operator with the owner's rights could."""
-    entry.chmod(0o770)
-    for member in entry.iterdir():
-        member.chmod(0o660)
-    return entry
-
-
-def rewrite_json(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
-    """Apply `change` to a store member's JSON record and write it back canonical."""
-    from senselab_worker.canonical import jcs_dumps
-
-    unseal(path.parent)
-    record = json.loads(path.read_bytes())
-    change(record)
-    path.write_bytes(jcs_dumps(record))
-
-
-def _entry(root: Path, platform: str = "linux") -> Path:
-    from senselab_core.runtime.store import STORE_DIR
-
-    d = store_key().digest()
-    entry: Path = root / STORE_DIR / d[:2] / d / store_context(platform).fingerprint()
-    return entry
 
 
 def _unseal(path: Path) -> None:
@@ -227,145 +159,6 @@ def probe_directory_at_a_blob(scratch: str, sealed: str) -> dict[str, Any]:
     return {"outcomes": outcomes, "blob_is_file": stat.S_ISREG(blob.st_mode), "blob_path": str(cache / "blobs" / SHA)}
 
 
-# -- a file at a store directory wedges put --
-
-
-def probe_file_at_a_store_directory(scratch: str, level: str, sealed: str) -> dict[str, Any]:
-    """Replace the store directory at `level` on the way to an entry with a regular file; put and get."""
-    from senselab_core.kernel.identity import ReusePolicy
-    from senselab_core.runtime.store import ResultStore
-
-    root = Path(scratch) / "root"
-    store, k, c = ResultStore(root), store_key(), store_context()
-    store.put(k, {"y": 1}, c)
-    entry = _entry(root)
-    target = {"store": entry.parents[2], "prefix": entry.parents[1], "digest": entry.parent}[level]
-    _unseal(target)
-    for current, dirs, files in os.walk(target, topdown=False):
-        for name in files:
-            os.unlink(os.path.join(current, name))
-        for name in dirs:
-            os.rmdir(os.path.join(current, name))
-    os.rmdir(target)
-    target.write_bytes(b"not a directory")
-    if sealed == "sealed":
-        os.chmod(target.parent, 0o555)
-    get_error, got = _outcome(lambda: store.get(k, c, ReusePolicy.EXACT))
-    put_error, _ = _outcome(lambda: store.put(k, {"y": 2}, c))
-    message = ""
-    if put_error:
-        try:
-            store.put(k, {"y": 2}, c)
-        except Exception as err:  # noqa: BLE001
-            message = str(err)
-    os.chmod(target.parent, 0o770)
-    again = store.get(k, c, ReusePolicy.EXACT) if not put_error else None
-    return {
-        "get_error": get_error,
-        "got": None if got is None else got.outputs,
-        "put_error": put_error,
-        "message": message,
-        "target": str(target),
-        "after": None if again is None else again.outputs,
-    }
-
-
-# -- result.json is not bound to context.json --
-
-SWAPPABLE = ("result.json", "context.json", "arrays")
-
-
-def _outputs_of(platform: str) -> dict[str, Any]:
-    import numpy
-
-    return {"y": 1 if platform == "linux" else 2, "a": numpy.full(3, 1.0 if platform == "linux" else 2.0, "<f8")}
-
-
-def _plain(outputs: dict[str, Any] | None) -> Any:  # noqa: ANN401
-    if outputs is None:
-        return None
-    return {k: v.tolist() if hasattr(v, "tolist") else v for k, v in outputs.items()}
-
-
-def probe_swapped_entry_members(scratch: str, swapped: str, policy: str) -> dict[str, Any]:
-    """Put one key under two contexts, swap the members named in `swapped` between the entries, and get both."""
-    from senselab_core.runtime.store import ResultStore
-
-    root = Path(scratch) / "root"
-    store, k = ResultStore(root), store_key()
-    for platform in ("linux", "macos"):
-        store.put(k, _outputs_of(platform), store_context(platform))
-    linux, macos = _entry(root, "linux"), _entry(root, "macos")
-    _unseal(linux)
-    _unseal(macos)
-    members = set(swapped.split("+"))
-    names = {"result.json", "context.json"} & members
-    if "arrays" in members:
-        names |= {p.name for p in [*linux.glob("*.npy"), *macos.glob("*.npy")]}
-    for name in sorted(names):
-        a, b = linux / name, macos / name
-        held = (a.read_bytes() if a.exists() else None, b.read_bytes() if b.exists() else None)
-        for path, data in ((a, held[1]), (b, held[0])):
-            if path.exists():
-                path.unlink()
-            if data is not None:
-                path.write_bytes(data)
-    for entry in (linux, macos):
-        for member in entry.iterdir():
-            os.chmod(member, 0o440)
-        os.chmod(entry, 0o550)
-    served = {}
-    for platform in ("linux", "macos"):
-        hit = store.get(k, store_context(platform), policy)
-        served[platform] = None if hit is None else [hit.context.platform, _plain(hit.outputs)]
-    return {"served": served, "expected": {p: _plain(_outputs_of(p)) for p in ("linux", "macos")}}
-
-
-def swap_subsets() -> Iterator[str]:
-    """Every non-empty set of swappable entry members, as `+`-joined names."""
-    for mask in range(1, 1 << len(SWAPPABLE)):
-        yield "+".join(name for i, name in enumerate(SWAPPABLE) if mask >> i & 1)
-
-
-# -- a re-put over an entry whose array is damaged --
-
-ARRAY_CORRUPTIONS = ("npy_bytes", "npy_truncated", "npy_missing", "npy_directory", "npy_symlink")
-
-
-def probe_corrupt_array(scratch: str, corruption: str) -> dict[str, Any]:
-    """Corrupt a committed entry's array, then twice put the same outputs and get at once; report each get."""
-    import numpy
-    from senselab_core.kernel.identity import ReusePolicy
-    from senselab_core.runtime.store import ResultStore
-
-    root = Path(scratch) / "root"
-    store, k, c = ResultStore(root), store_key(), store_context()
-    outputs: dict[str, object] = {"a": numpy.arange(4, dtype="<f8")}
-    identity = store.put(k, outputs, c)
-    entry = _entry(root)
-    _unseal(entry)
-    (npy,) = entry.glob("*.npy")
-    data = npy.read_bytes()
-    npy.unlink()
-    if corruption == "npy_bytes":
-        npy.write_bytes(data[:-8] + b"\1" * 8)
-    elif corruption == "npy_truncated":
-        npy.write_bytes(data[:-8])
-    elif corruption == "npy_directory":
-        npy.mkdir()
-    elif corruption == "npy_symlink":
-        (Path(scratch) / "elsewhere.npy").write_bytes(data)
-        os.symlink(Path(scratch) / "elsewhere.npy", npy)
-    served = []
-    for _ in range(2):
-        again = store.put(k, outputs, c)
-        hit = store.get(k, c, ReusePolicy.EXACT)
-        served.append(None if hit is None else _plain(hit.outputs))
-    return {"same_identity": again == identity, "served": served}
-
-
-# -- run manifests: umask, attempt id, leftover temporaries --
-
 BAD_ATTEMPT_IDS = ("../../escaped", "..", ".", "", "a/b", "a\\b", "a\x00b", "/abs")
 
 
@@ -433,49 +226,19 @@ def probe_run_manifest_modes(scratch: str, umask: str) -> dict[str, Any]:
 
 # -- every directory an operation reaches, planted with a symlink outside or a file --
 
-OPERATIONS = ("put", "get", "collect", "fetch", "record")
+OPERATIONS = ("fetch", "record")
 TYPED = {"", "WrongKindError", "ManifestConflictError"}
 
 
-def _setup(op: str, root: Path) -> None:
+def _setup(op: str, root: Path) -> None:  # noqa: ARG001 - every operation starts from an empty root
     """Bring `root` to the state `op` starts from."""
-    from senselab_core.runtime.store import ResultStore
-
-    if op in ("get", "collect"):
-        ResultStore(root).put(store_key(), _outputs_of("linux"), store_context())
-    if op == "get":
-        ResultStore(root).put(store_key(), _outputs_of("macos"), store_context("macos"))
-        damaged = _entry(root, "macos")
-        _unseal(damaged)
-        (damaged / "context.json").write_bytes(b"{}")
-    if op == "collect":
-        for name in ("quarantine", "tmp"):
-            old = root / name / OLD_UUID
-            old.mkdir(parents=True, exist_ok=True)
-            os.utime(old, (0, 0))
 
 
 def _run(op: str, root: Path) -> bool:
     """Run `op` against `root`; return whether its result is right."""
-    from lease_clock_fixture import ManualClock
-    from senselab_core.kernel.identity import ReusePolicy
     from senselab_core.runtime import revision
     from senselab_core.runtime.fetch import fetch
-    from senselab_core.runtime.store import ResultStore
 
-    if op == "put":
-        store = ResultStore(root)
-        store.put(store_key(), _outputs_of("linux"), store_context())
-        hit = store.get(store_key(), store_context(), ReusePolicy.EXACT)
-        return hit is not None and _plain(hit.outputs) == _plain(_outputs_of("linux"))
-    if op == "get":
-        hit = ResultStore(root).get(store_key(), store_context(), ReusePolicy.EXACT)
-        return hit is None or _plain(hit.outputs) == _plain(_outputs_of("linux"))
-    if op == "collect":
-        # a zero poll and hang bound make any wait fail: the clock is never waited on
-        far = ManualClock(poll_s=0.0, hang_s=0.0, storage_origin=time.time() + 10**9)
-        ResultStore(root, clock=far).collect()
-        return True
     if op == "fetch":
         paths = fetch(_manifest(["a/voice.wav"]), cache_root=root, opener=_opener)
         return paths["a/voice.wav"].read_bytes() == PAYLOAD
@@ -628,7 +391,7 @@ PRIMITIVE = {
 
 # -- every name a writer writes, planted with a symlink, a hard link, a directory or corrupt content --
 
-NAME_OPERATIONS = ("put", "get", "collect", "fetch", "record", "lease")
+NAME_OPERATIONS = ("fetch", "record", "lease")
 PLANTS = ("symlink", "hardlink", "directory", "corrupt")
 NAME_TYPED = {"", "WrongKindError", "ManifestConflictError", "LeaseTimeout", "LeaseUnavailable"}
 OLD = 10**9

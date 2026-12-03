@@ -8,10 +8,8 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 import pytest
-from senselab_core.kernel.identity import ExecutionContext, LogicalKey, ModelIdentity
 from senselab_core.runtime.fetch import DataManifest, ManifestError, fetch
 from senselab_core.runtime.storage import ADDRESSED_FORMATS, AddressedFormat
-from senselab_core.runtime.store import STORE_DIR, CorruptEntryError, ResultStore
 
 LICENSE = {
     "expression": "CC-BY-4.0",
@@ -22,56 +20,6 @@ LICENSE = {
     "source": "https://example.org/license",
     "verified": {"date": "2026-10-01", "how": "manual"},
 }
-
-
-def _key(audio: str) -> LogicalKey:
-    return LogicalKey(
-        task="asr",
-        task_version="1",
-        backend="hf",
-        backend_version="1",
-        model=ModelIdentity(id="org/asr", identity="0" * 40),
-        params={"beam": 1},
-        backend_params={},
-        inputs={"audio": "content:" + audio * 64},
-    )
-
-
-def _ctx(platform: str = "linux") -> ExecutionContext:
-    return ExecutionContext(
-        env_lock="lock",
-        env_license=None,
-        platform=platform,
-        wheel_set="wheels",
-        numerics={"device": "cpu", "precision": "fp32"},
-        decoder=None,
-        driver={},
-        host="node1",
-        protocol="p1",
-        model_source="hf",
-    )
-
-
-def _store_entries(root: Path) -> tuple[Path, Path]:
-    s, c = ResultStore(root), _ctx()
-    paths = []
-    for audio in ("a", "b"):
-        k = _key(audio)
-        s.put(k, {"text": f"transcript of {audio}"}, c)
-        d = k.digest()
-        paths.append(root / STORE_DIR / d[:2] / d / c.fingerprint())
-    return paths[0], paths[1]
-
-
-def _store_contexts(root: Path) -> tuple[Path, Path]:
-    s, k = ResultStore(root), _key("a")
-    paths = []
-    for platform in ("linux", "macos"):
-        c = _ctx(platform)
-        s.put(k, {"text": platform}, c)
-        d = k.digest()
-        paths.append(root / STORE_DIR / d[:2] / d / c.fingerprint())
-    return paths[0], paths[1]
 
 
 def _manifest(name: str, data: bytes) -> DataManifest:
@@ -132,7 +80,6 @@ def _swap(a: Path, b: Path) -> None:
 
 
 HARNESSES: dict[str, list[Callable[[Path], tuple[Path, Path]]]] = {
-    "store-entry": [_store_entries, _store_contexts],
     "fetch-blob": [_blobs],
     "fetch-dataset-marker": [_markers],
 }
@@ -148,7 +95,7 @@ CASES: list[Any] = [
 @pytest.mark.contract
 def test_every_addressed_format_has_a_harness() -> None:
     """Each registered format is an `AddressedFormat` with a harness, so a new format cannot skip the contract."""
-    assert {f.name for f in ADDRESSED_FORMATS} == {"store-entry", "fetch-blob", "fetch-dataset-marker"}
+    assert {f.name for f in ADDRESSED_FORMATS} == {"fetch-blob", "fetch-dataset-marker"}
     for fmt in ADDRESSED_FORMATS:
         assert isinstance(fmt, AddressedFormat)
         assert HARNESSES.get(fmt.name), fmt.name
@@ -174,5 +121,5 @@ def test_artifact_at_wrong_address_never_reads(
     a, b = make(tmp_path)
     _swap(a, b)
     assert fmt.address_of(a) != fmt.address_at(a)
-    with pytest.raises((CorruptEntryError, ManifestError)):
+    with pytest.raises(ManifestError):
         fmt.read(a)

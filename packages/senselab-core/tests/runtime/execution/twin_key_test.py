@@ -65,7 +65,6 @@ def _run(placed: Plan, values: dict[str, object], root: Path) -> tuple[runner.Ru
     return outcome, list(read_events(root / "run"))
 
 
-@pytest.mark.xfail(strict=True, reason="a bucket-keyed twin is looked up under another digest")
 def test_bucket_keyed_twin_is_served_by_the_driver(tmp_path: Path, submitted: list[str]) -> None:
     """Elements `a` and `a` of one split are one job of a bucket-keyed backend: one runs, the driver serves the twin."""
     graph = _graph([("input.spans", "split.spans"), ("split.segments", "hear.clip")], spans="list[json]")
@@ -81,7 +80,6 @@ def test_bucket_keyed_twin_is_served_by_the_driver(tmp_path: Path, submitted: li
     assert len([n for n in submitted if n.startswith("hear-")]) == len(keys)
 
 
-@pytest.mark.xfail(strict=True, reason="a job refused at formation is logged under the graph key")
 def test_job_has_one_key_digest_in_its_events(tmp_path: Path) -> None:
     """A bucket-keyed job refused its license: each of its events carries a key, and every key is the same."""
     path = tmp_path / "clip.wav"

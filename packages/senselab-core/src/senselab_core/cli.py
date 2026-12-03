@@ -1,23 +1,26 @@
 """The ``data`` group and the ``status``, ``plan``, ``explain`` and ``run`` commands."""
 
 import argparse
+import functools
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from senselab_core.kernel.graph import task_nodes
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
-from senselab_core.kernel.plan import LogicalPlan
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.execution.events import UNPLACEABLE, Event, placements, runs_root
-from senselab_core.runtime.execution.executor import FaultRecord, QueueHeld
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.provenance_check import check_provenance
 from senselab_core.runtime.execution.run import (
     PLACEMENTS_DIR,
-    PLAN_FILE,
     Run,
     latest_placement,
     load_plan,
@@ -26,9 +29,9 @@ from senselab_core.runtime.execution.run import (
 )
 from senselab_core.runtime.explain import node_line
 from senselab_core.runtime.fetch import DataManifest, FetchError, ManifestError, default_cache_root, fetch
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.site_placement import PlacementHookFailed, load_overrides
+from senselab_core.runtime.site_placement import load_overrides
 
 
 def mount_data(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -127,14 +130,25 @@ def _placement_lines(events: list[Event], resource_class: str | None = None) -> 
     return lines
 
 
+def reading_a_run(command: Callable[[argparse.Namespace], int]) -> Callable[[argparse.Namespace], int]:
+    """Return `command`, a command reading a run directory, reporting a `Refused` or I/O error as one line, exit 1."""
+
+    @functools.wraps(command)
+    def refusing(args: argparse.Namespace) -> int:
+        try:
+            return command(args)
+        except (Refused, OSError) as err:
+            print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
+            return 1
+
+    return refusing
+
+
+@reading_a_run
 def run_status(args: argparse.Namespace) -> int:
     """Run a parsed ``status``: the jobs of a run by state, its faults and its broken envs, from its events."""
-    try:
-        run = Run(_run_directory(args.run_ref))
-        status = run.status()
-    except (OSError, ValueError) as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    run = Run(_run_directory(args.run_ref))
+    status = run.status()
     state = "cancelled" if status.cancelled else "done" if status.done else "not done"
     print(f"run {run.manifest().get('plan_hash', run.run_dir.name)}: {state}; last event {status.last_event_ns}")
     print("jobs: " + ", ".join(f"{k} {v}" for k, v in status.counts.items()))
@@ -185,16 +199,12 @@ def _failure_text(failure: FaultRecord) -> str:
     return f"{head}fault {failure.fault}: {failure.type}\n{_tail(failure.message)}"
 
 
+@reading_a_run
 def run_explain(args: argparse.Namespace) -> int:
     """Run a parsed ``explain``: why a node or key failed, was skipped, hit the cache or was placed where it was."""
-    try:
-        run = Run(_run_directory(args.run_ref))
-        document = json.loads((run.run_dir / PLAN_FILE).read_text(encoding="utf-8"))
-        logical = LogicalPlan.model_validate(document["logical"])
-        events = run.events()
-    except (OSError, ValueError, KeyError) as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    run = Run(_run_directory(args.run_ref))
+    logical = load_plan(run.run_dir).logical
+    events = run.events()
     tasks = {n.id: n.task for n in task_nodes(logical.graph)}
     matched = [e for e in events if e.node == args.target or (e.key is not None and e.key.startswith(args.target))]
     nodes = sorted({e.node for e in matched if e.node is not None} | ({args.target} if args.target in tasks else set()))
@@ -203,11 +213,7 @@ def run_explain(args: argparse.Namespace) -> int:
         return 1
     for node in nodes:
         shown = [e for e in matched if e.node == node] or [e for e in events if e.node == node]
-        try:
-            placement = _placement(run.run_dir, shown)
-        except (OSError, ValueError) as err:
-            print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-            return 1
+        placement = _placement(run.run_dir, shown)
         print(node_line(node, tasks[node], placement) if node in placement.nodes else f"node {node}")
         if node in placement.nodes:
             for line in _placement_lines(events, placement.nodes[node].resource_class):
@@ -225,11 +231,18 @@ def run_explain(args: argparse.Namespace) -> int:
 
 
 def _profile(argument: str | None) -> ExecutionProfile:
-    """Return the profile `argument` names: a packaged profile, a profile YAML file, or a whole profile (`.json`)."""
+    """Return the profile `argument` names: a packaged profile, a profile YAML file, or a whole profile (`.json`).
+
+    Raises:
+        ConfigError: a whole profile that is not valid; as `ExecutionProfile.load` otherwise.
+    """
     if argument is None:
         return ExecutionProfile.load()
     if argument.endswith(".json") and Path(argument).is_file():
-        return ExecutionProfile.model_validate_json(Path(argument).read_text(encoding="utf-8"))
+        try:
+            return ExecutionProfile.model_validate_json(Path(argument).read_text(encoding="utf-8"))
+        except ValidationError as err:
+            raise ConfigError("execution profile", argument, str(err)) from err
     return ExecutionProfile.load(argument)
 
 
@@ -242,18 +255,15 @@ def _with_placement(placed: Plan, args: argparse.Namespace) -> Plan:
     return replace(placed, overrides=load_overrides(args.placement), hook=args.placement_hook)
 
 
+@reading_a_run
 def run_plan_request(args: argparse.Namespace) -> int:
     """Run a parsed ``plan``: print what each resource class of a run needs, as `placement-request@1.0` JSON.
 
     Nothing is computed, no model downloaded and no worker started.
     """
-    try:
-        profile = _profile(args.profile)
-        placed = _with_placement(run_plan(_run_directory(args.run_ref), profile), args)
-        document = placed.placement_request().document()
-    except (OSError, ValueError) as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    profile = _profile(args.profile)
+    placed = _with_placement(run_plan(_run_directory(args.run_ref), profile), args)
+    document = placed.placement_request().document()
     print(json.dumps(document, indent=2, sort_keys=True))
     return 0
 
@@ -261,32 +271,31 @@ def run_plan_request(args: argparse.Namespace) -> int:
 def run_plan(run_dir: Path, profile: ExecutionProfile) -> Plan:
     """Return the plan of the run in `run_dir` under its latest placement, `profile` and its policies.
 
+    The run's events are read first, so a run this senselab cannot read is refused before anything starts.
+
     Raises:
-        ValueError: the plan was placed under another profile than `profile`.
+        FormatRetired: the run holds events of a retired format.
+        OtherProfile: the plan was placed under another profile than `profile`.
         FileNotFoundError: the run has no plan, or no claimed attempt.
     """
+    Run(run_dir).events()
     stored = load_plan(run_dir)
     if stored.placement.profile_digest != profile.identity_digest():
-        raise ValueError(f"plan {stored.hash} was placed under another execution profile; name the one it was")
+        raise OtherProfile(stored.hash, "name the one it was")
     config = RunConfig(reuse=ReusePolicy(stored.logical.reuse), licenses=stored_policy(run_dir))
     return replace(stored, execution=profile, config=config)
 
 
+@reading_a_run
 def run_run(args: argparse.Namespace) -> int:
     """Run a parsed ``run``: run the plan of a run directory again, as a new attempt on a warm pool, and wait.
 
     The run uses the process's default session for the profile (`default_session`), whose substrate starts its
     workers; it is closed when the command exits.
     """
-    try:
-        profile = _profile(args.profile)
-        run_dir = _run_directory(args.run_ref)
-        placed = _with_placement(run_plan(run_dir, profile), args)
-        run = placed.run()
-        status = run.wait()
-    except (OSError, ValueError, QueueHeld, PlacementHookFailed) as err:
-        print(f"senselab: error: {' '.join(str(err).split())}", file=sys.stderr)
-        return 1
+    profile = _profile(args.profile)
+    placed = _with_placement(run_plan(_run_directory(args.run_ref), profile), args)
+    status = placed.run().wait()
     counts = ", ".join(f"{n} {state}" for state, n in sorted(status.counts.items()))
     print(f"run {placed.hash}: {'done' if status.done else 'not done'}; {counts}")
     return 0 if status.done else 1

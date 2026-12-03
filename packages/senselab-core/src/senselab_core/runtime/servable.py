@@ -1,6 +1,5 @@
 """The servable rule: what a run does with a stored entry its reuse policy admitted."""
 
-from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -30,10 +29,6 @@ class Servable(Enum):
     REFUSE = "refuse"
 
 
-Verdict = Callable[[StoredContext], Servable]
-"""What a run does with an admitted entry."""
-
-
 def license_admits(run: "RunConfig", recorded: License | None) -> bool:
     """Whether a result whose context records env license `recorded` may be served under `run.licenses`.
 
@@ -51,16 +46,3 @@ def servable(run: "RunConfig", key_digest: str, current: ExecutionContext, store
     if stored.policy_used is not ReusePolicy.EXACT and sampled(run.verify, key_digest, stored.context, current):
         return Servable.VERIFY
     return Servable.SERVE
-
-
-def always_serve(_: StoredContext) -> Servable:
-    """The verdict of a read under the reuse policy alone (`ResultStore.get`): every admitted entry is served."""
-    return Servable.SERVE
-
-
-def choose(
-    ranked: Sequence[StoredContext], verdict: Verdict, exclude: Collection[str]
-) -> tuple[StoredContext, Servable] | None:
-    """Return the first of `ranked` not in `exclude` with its `verdict`, or None."""
-    entry = next((e for e in ranked if e.fingerprint not in exclude), None)
-    return None if entry is None else (entry, verdict(entry))

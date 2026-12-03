@@ -14,7 +14,7 @@ from senselab_core.runtime.envs import EnvHandle, ensure_env
 from senselab_core.runtime.execution.providers import Loader, server_of
 from senselab_core.runtime.execution.services import ConsumerLease, service_registry
 from senselab_core.runtime.execution.workers import Server, expected_of, start_vllm
-from senselab_core.runtime.keys import Call, Placement, call_key
+from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import StaleAttestation
@@ -73,7 +73,9 @@ def test_two_plans_share_one_pii_server_and_a_new_config_is_another_service(
                 assert all(r.attestation == expected and r.body["choices"][0]["message"]["content"] for r in replies)
                 attested.append((expected, served[0]))
                 placement = Placement(backend=backend, backend_params=backend.params(), device="cuda")
-                keys.append({call_key(replace(call, service=s.attestation), placement).digest() for s in served})
+                keys.append(
+                    {call_identity_of(replace(call, service=s.attestation), placement).digest() for s in served}
+                )
                 if len(attested) == 2:
                     with pytest.raises(StaleAttestation):
                         attested[0][1].chat(CHAT, sampling=SAMPLING)  # type: ignore[attr-defined]

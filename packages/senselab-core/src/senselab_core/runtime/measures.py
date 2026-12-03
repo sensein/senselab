@@ -41,7 +41,7 @@ from senselab_core.kernel.formats import (
     check,
     reading,
 )
-from senselab_core.kernel.identity import LogicalKey, ModelIdentity, Params, ProfileSliceIdentity
+from senselab_core.kernel.identity import CallIdentity, ModelIdentity, Params, ProfileSlices
 from senselab_core.runtime.calibration import (
     DriftRecord,
     Estimate,
@@ -154,7 +154,7 @@ LABEL_HEX: Final = 12  # invariant: 48 bits of a digest, as the store and fetch 
 
 
 class MeasureUnit(Frozen):
-    """What a measure is of: the logical key without its inputs, plus env, hardware and formation.
+    """What a measure is of: the call identity, plus env, hardware and formation.
 
     The input lengths, the senselab source, the regime and the run are not part of it.
     """
@@ -165,9 +165,7 @@ class MeasureUnit(Frozen):
     backend_version: NonEmptyStr
     params: Params
     backend_params: Params
-    profile_slices: Annotated[
-        Mapping[str, ProfileSliceIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)
-    ] = FrozenMapping({})
+    profile_slices: ProfileSlices = FrozenMapping({})
     formation: Formation
     chunk_grid: NonEmptyStr | None
     model: ModelIdentity | None
@@ -178,7 +176,7 @@ class MeasureUnit(Frozen):
 
     @classmethod
     def of(
-        cls, placement: Placement, key: LogicalKey, env_fields: Mapping[str, Any], hardware: HardwareClass
+        cls, placement: Placement, key: CallIdentity, env_fields: Mapping[str, Any], hardware: HardwareClass
     ) -> "MeasureUnit":
         """Return the unit of the call `key` run as `placement` in the env `env_fields` on `hardware`.
 

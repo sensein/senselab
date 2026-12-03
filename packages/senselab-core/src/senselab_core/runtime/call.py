@@ -32,7 +32,6 @@ from senselab_core.kernel.identity import (
     ExecutionContext,
     IdentityPolicy,
     InputIdentity,
-    LogicalKey,
     ModelRef,
     OutputIdentity,
     Params,
@@ -171,14 +170,14 @@ class RunConfig:
 
 @dataclass(frozen=True)
 class Result:
-    """One call's result: its outputs, their identity, the key, the context that computed them and the placement.
+    """One call's result: its outputs, their identity, its job's checksum, the context that computed them, placement.
 
     `reused` is the policy that admitted a stored result, or None when the call executed.
     """
 
     outputs: dict[str, object]
     output_identity: OutputIdentity
-    key: LogicalKey
+    checksum: str
     context: ExecutionContext
     placement: Placement
     reused: ReusePolicy | None
@@ -226,7 +225,7 @@ class Packaged:
     `lock_records` gives each backend's env-lock package license records, from which `env_license` derives; without
     them no stored result is served unless the run's license policy allows unlicensed hits. `env_built` says whether
     a backend's env is built (by default none is), and `env_read` gives the built env's handle (by default none).
-    `env_lock` names the lock a non-host env is built from (by default none is known).
+    `env_lock` names the lock a backend's env is built or checked from (by default none is known).
     """
 
     catalogue: Catalogue

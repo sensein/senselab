@@ -742,9 +742,52 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   `@6.1` file is still accepted by the format check and fails validation naming the missing keys. The profile's
   identity digest (`ExecutionProfile.identity_digest`) is the `value@2` digest of its dumped document with each
   expanded value in its written form (fix round 2: not validated again).
+- 2026-12-02 (Task 4d-2): `identity-policy@2.0` replaces `@1.0`: it adds `environment`, backend name or `*` to
+  `context` or `keyed`, default `{"*": "context"}`, which the policy's digest (`identity-policy@2`, was `@1`) covers.
+  `identity-policies@2.0` replaces `@1.0`: a policy's body may hold `environment`. The run config's `identity` section
+  adds `environment`. `@1.0` documents are refused as unknown formats.
 - 2026-12-02 (Task 4d-1b): `vendored-source@1.0`, the `SOURCE.json` of a vendored copy: `format`, `repository`,
   `commit` (40 hex), `branch` (an `integration/senselab-r*` branch holding the commit), `upstream_tree` (git's tree id of
   `pydra/` at the commit), `vendored_tree` (the tree id of the rewritten copy, without `SOURCE.json` and `LICENSE`),
   `rewrite` (sha256 of `scripts/pydra_rewrite.py`), `license_blob` (git's blob id of `LICENSE`), `version`,
   `version_tag` (the upstream tag the version counts from, an ancestor of the commit), `dependencies` and
   `requires_python` (pydra's, at the commit). Written only by `scripts/vendor_pydra.py`.
+
+## Amendment 2026-12-02: `senselab-identity@5` and the registered digests (Phase 4 Task 4d-2)
+
+- **Store identity `senselab-identity@5`.** An entry's key is its compiled node job's pydra record, plus `absent`, its
+  absence triples in pydra's form, when it has any; `check_key` accepts `record_checksum(record)` plus pydra's absence
+  suffix of those triples. A results root of any other identity, `senselab-identity@4` included, is refused with
+  `StoreIdentityMismatch` naming both and the fix (a new results root); entries are recomputed once.
+- **Digest tags**, registered in `IDENTITY_TAGS` and with pydra (`register_digest(..., versioned=False)`):
+  `senselab_content@1` (a value read by content: `InputRef`, `PortRef`, `ElementRef`, a kernel value; its identity
+  alone when exact, its identity and hasher digest when quantised), `senselab_call@1` (`CallIdentity`),
+  `senselab_scope@1` (`GraphScope`), `senselab_worker@1` (a `WorkerSpec`'s backend, version and model) and
+  `senselab_env@1` (`EnvLock`, the lock sha itself).
+- **Retired:** `logical-key@8` (no logical key exists), `identity-policy@1` (now `@2`), the PROV attribute
+  `senselab:logicalKey` (now `senselab:checksum`, ADR-010), and every `register_serializer` registration of senselab
+  types.
+- **Golden records.** `packages/senselab-core/tests/data/golden_records.json` holds the whole record and checksum of
+  five fixture jobs (a graph input, a keyed environment, an off-grid quantised port, a records row, a records row on a
+  branch path). A change to any of them is a change of identity.
+- `ResultRef.key_digest`, `UpstreamRef.key_digest`, `ElementRef.key_digest` and `Event.key` hold a job's checksum,
+  `<kind>-<64 hex>` with its absence suffix if any.
+
+### Fix round 2026-12-02 (Task 4d-2)
+
+- **Format majors.** `run-event@3.0` replaces `@2` (an event's `key` is a checksum); `plan-fragment@6.0` replaces `@5`
+  (its references hold checksums); `senselab-vocab@2.0` replaces `@1` (`senselab:logicalKey` removed;
+  `senselab:checksum`, `senselab:call` and `senselab:inputs` added). Each retired major is refused typed:
+  `FormatRetired` for a run event or plan fragment, `VocabularyError` for a vocabulary.
+- **The pydra-owned parts of a record.** Besides the five senselab tags, a node's record holds `scheme`
+  (`pydra-identity@2`), `kind`, `walk` (`code_hash` is always `user`; the package overrides are empty), `task.code`
+  (`code@1` of the node function's dotted path and declared version), `task.refs` and `task.values` (empty),
+  `task.provided` (`py@1` of the provided-field marker, `{"worker": ""}`), `outputs` (`type@1` of the output class)
+  and, for the records node, `json@1` of its row. A change to any of them is a change of identity.
+- **The node functions are identity.** `senselab_core.runtime.execution.nodes.run_node` and `.record_row`, with
+  `NODE_VERSION`, are part of every checksum: moving or renaming either rekeys every entry.
+- **Retired with the result store:** `runtime/store.ResultStore`, its `store@6/` layout, `result@2.0` and its
+  `equivalence-evidence@4/` directory. The portable store's sidecar holds the evidence.
+- **Golden records** pin, besides the five fixtures, a gather of two references, an element, an exact port, a call with
+  a model, a host-provided node (equal to its worker-provided twin), an absence-suffixed key and checksum, and the
+  digests of a fixed `CallIdentity`, an exact and a quantised content value and a `GraphScope`.

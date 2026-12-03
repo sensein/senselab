@@ -27,7 +27,8 @@ pytestmark = pytest.mark.logic
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 INPUT = "content:" + "1" * 64
 OUTPUT = "output:" + "2" * 64
-KEY = {"task": "asr", "version": "1", "inputs": {"audio": INPUT}}
+KEY = "python-" + "0" * 64
+"""A job's checksum."""
 
 
 def _prop(term: str, domain: str, rng: str) -> dict[str, Any]:
@@ -38,7 +39,7 @@ VOCAB = Vocabulary.from_document(
     {
         "@context": CONTEXT_URL,
         "@graph": [
-            {"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@1.0"},
+            {"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@2.0"},
             _prop("senselab:label", "prov:Entity", "xsd:string"),
             _prop("senselab:waveform", "prov:Entity", "senselab:File"),
             _prop("senselab:loudness", "prov:Entity", "xsd:double"),
@@ -55,7 +56,7 @@ def _agent(source: str = "hf") -> prov.Record:
 def _execution(context: dict[str, object], *, started: datetime = T0) -> prov.Record:
     return prov.activity(
         VOCAB,
-        attributes={"senselab:logicalKey": KEY, "senselab:context": context},
+        attributes={"senselab:checksum": KEY, "senselab:context": context},
         used=[Usage(INPUT, port="audio", time=started)],
         generated=[Generation(OUTPUT, port="transcript", time=started + timedelta(seconds=1))],
         associations=[Association(_agent().id, node_id="asr")],
@@ -87,11 +88,11 @@ def _rewrite(path: Path, edit: Any) -> None:  # noqa: ANN401 - a callable over t
 
 
 def test_one_key_two_contexts_two_activities(tmp_path: Path) -> None:
-    """One logical key run in two execution contexts is two activities, each carrying the key as an attribute."""
+    """One checksum run in two execution contexts is two activities, each carrying the checksum as an attribute."""
     cpu, gpu = _execution({"device": "cpu"}), _execution({"device": "cuda"})
     store = ProvStore([cpu, gpu, *_entities(), _agent()])
     assert cpu.id != gpu.id
-    assert all(prov.literal_value(r.node()["senselab:logicalKey"]) == KEY for r in (cpu, gpu))
+    assert all(prov.literal_value(r.node()["senselab:checksum"]) == KEY for r in (cpu, gpu))
     read = ProvStore.read(_run(tmp_path, store), VOCAB)
     assert [r.id for r in read.activities(KEY)] == sorted([cpu.id, gpu.id])
 
@@ -102,7 +103,7 @@ def test_reuse_is_an_activity(tmp_path: Path) -> None:
     reuse = prov.activity(
         VOCAB,
         types=["senselab:Reuse"],
-        attributes={"senselab:logicalKey": KEY},
+        attributes={"senselab:checksum": KEY},
         used=[Usage(OUTPUT, port="transcript", time=T0 + timedelta(hours=1))],
         started=T0 + timedelta(hours=1),
     )

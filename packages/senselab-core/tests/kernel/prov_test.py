@@ -34,7 +34,7 @@ E2 = "output:" + "2" * 64
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def _vocab_doc(*nodes: dict[str, Any], version: str = "senselab-vocab@1.0") -> dict[str, Any]:
+def _vocab_doc(*nodes: dict[str, Any], version: str = "senselab-vocab@2.0") -> dict[str, Any]:
     ontology = {"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": version}
     return {"@context": CONTEXT_URL, "@graph": [ontology, *nodes]}
 
@@ -236,8 +236,8 @@ def test_unrecordable_value_names_attribute(attributes: dict[str, object], path:
 def test_unrecordable_json_names_attribute() -> None:
     """An rdf:JSON value that is not canonical JSON is refused naming its attribute."""
     with pytest.raises(UnrecordableValue) as err:
-        prov.activity(CORE, attributes={"senselab:logicalKey": {"x": math.inf}})
-    assert err.value.path == "senselab:logicalKey"
+        prov.activity(CORE, attributes={"senselab:identityPolicy": {"x": math.inf}})
+    assert err.value.path == "senselab:identityPolicy"
 
 
 @pytest.mark.logic
@@ -265,7 +265,7 @@ def _execution(**changes: object) -> prov.Record:
     software = prov.agent(CORE, types=["senselab:SoftwareAgent"], attributes={"senselab:modelSource": "hf"})
     fields: dict[str, Any] = {
         "types": [],
-        "attributes": {"senselab:logicalKey": {"task": "t", "inputs": {"x": E1}}},
+        "attributes": {"senselab:identityPolicy": {"task": "t", "inputs": {"x": E1}}},
         "used": [Usage(E1, port="x", time=T0)],
         "generated": [Generation(E2, port="y")],
         "associations": [Association(software.id, node_id="node-1")],
@@ -281,7 +281,7 @@ def test_activity_id_is_the_digest_of_its_node_without_id() -> None:
     node = _execution().node()
     rest = {k: v for k, v in node.items() if k != "@id"}
     assert node["@id"] == "activity:" + identity_digest("prov-activity@1", rest)
-    assert node["senselab:logicalKey"] == {"@value": {"inputs": {"x": E1}, "task": "t"}, "@type": "@json"}
+    assert node["senselab:identityPolicy"] == {"@value": {"inputs": {"x": E1}, "task": "t"}, "@type": "@json"}
 
 
 @pytest.mark.logic
@@ -290,9 +290,9 @@ def test_one_key_two_records_two_activities() -> None:
     first = _execution()
     assert _execution(ended=T0 + timedelta(seconds=2)).id != first.id
     key = {"task": "t", "inputs": {"x": E1}}
-    other_type = _execution(attributes={"senselab:logicalKey": key}, types=["senselab:Run"])
+    other_type = _execution(attributes={"senselab:identityPolicy": key}, types=["senselab:Run"])
     assert other_type.id != first.id
-    assert other_type.node()["senselab:logicalKey"] == first.node()["senselab:logicalKey"]
+    assert other_type.node()["senselab:identityPolicy"] == first.node()["senselab:identityPolicy"]
 
 
 @pytest.mark.logic
@@ -434,7 +434,7 @@ def test_document_holds_each_node_once_in_id_order() -> None:
 @pytest.mark.parametrize(
     "doc",
     [
-        _vocab_doc(version="senselab-vocab@2.0"),
+        _vocab_doc(version="senselab-vocab@3.0"),
         {"@context": "https://example.org/other.jsonld", "@graph": []},
         _vocab_doc({"@id": "senselab:Run", "@type": "rdfs:Class", "rdfs:subClassOf": {"@id": "prov:Activity"}}),
         _vocab_doc({"@id": "ex:Thing", "@type": "rdfs:Class", "rdfs:subClassOf": {"@id": "prov:Entity"}}),
@@ -462,9 +462,9 @@ def test_malformed_vocabulary_refused(doc: dict[str, Any]) -> None:
 
 @pytest.mark.logic
 def test_vocabulary_reads_a_later_minor() -> None:
-    """A vocabulary of a later minor of senselab-vocab@1 is read."""
+    """A vocabulary of a later minor of senselab-vocab@2 is read."""
     vocab = Vocabulary.from_document(
-        _vocab_doc(_prop("senselab:x", "prov:Entity", "xsd:string"), version="senselab-vocab@1.7"), base=CORE
+        _vocab_doc(_prop("senselab:x", "prov:Entity", "xsd:string"), version="senselab-vocab@2.7"), base=CORE
     )
     assert vocab.property("senselab:x") == prov.Property(domain="prov:Entity", range="xsd:string")
 
@@ -483,7 +483,7 @@ def test_core_vocabulary_holds_the_core_terms() -> None:
         assert CORE.has_class(term) and CORE.is_a(term, parent)
     for term, domain, rng in [
         ("senselab:modelSource", "prov:Agent", "xsd:string"),
-        ("senselab:logicalKey", "prov:Activity", "rdf:JSON"),
+        ("senselab:checksum", "prov:Activity", "xsd:string"),
         ("senselab:context", "prov:Activity", "rdf:JSON"),
         ("senselab:executionProfile", "prov:Activity", "xsd:string"),
         ("senselab:storedContext", "senselab:Reuse", "rdf:JSON"),

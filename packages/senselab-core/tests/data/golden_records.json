@@ -1,0 +1,280 @@
+{
+    "records": {
+        "graph-input": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:d1b38371a5de4ccba022eb2def0083ba2d3e4261bb9f1d2783b7b2c15a1fb1ce",
+                    "call": "senselab_call@1:b7fe1e7f7585e231e5c4a0a8490b045cc78361ceab34dea905be1f939504764e",
+                    "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc"
+                }
+            },
+            "checksum": "python-2f6630f5e591a51a07047fd8c03c60951e32653f947855a65c6dc984cac5500e"
+        },
+        "keyed-environment": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:d1b38371a5de4ccba022eb2def0083ba2d3e4261bb9f1d2783b7b2c15a1fb1ce",
+                    "call": "senselab_call@1:b7fe1e7f7585e231e5c4a0a8490b045cc78361ceab34dea905be1f939504764e",
+                    "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc",
+                    "environment": "senselab_env@1:9572c82d1057300e259b475bc51f5fe9a838289c072d441a02d02e5a1d4486c2"
+                }
+            },
+            "checksum": "python-c836ef196856567053851c939919b7f79856466f86cde48bbc6a502551390583"
+        },
+        "model-call": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:10ed6ce9f7a0b55fc89c4edfc8180de70363c027b2a4e335293a68741949d5eb",
+                    "call": "senselab_call@1:240c47d65d8c4d46cd99b70df2d382c0a5cfc7f81ea634a46461699d6a9b3e0b",
+                    "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc"
+                }
+            },
+            "checksum": "python-bd821b777298630a7b5bb7b72e83347bd14809af9f44dcc95e2416107673cc44"
+        },
+        "host-provided": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:d1b38371a5de4ccba022eb2def0083ba2d3e4261bb9f1d2783b7b2c15a1fb1ce",
+                    "call": "senselab_call@1:b7fe1e7f7585e231e5c4a0a8490b045cc78361ceab34dea905be1f939504764e",
+                    "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc"
+                }
+            },
+            "checksum": "python-2f6630f5e591a51a07047fd8c03c60951e32653f947855a65c6dc984cac5500e"
+        },
+        "quantised-port": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:e26ac7294b937f039c08726c2ea5534d49f00c3c83e5b7c27a68ec4b5f3d4640",
+                    "call": "senselab_call@1:c59c9724ec7caa7f106260635ba5b4d9e0817bb82f446d67ad67e86bacd242e6",
+                    "in_vector": "senselab_content@1:3c726d178d2b434a5d00a69643769b1ed7d3ef9e8bf1eef8106dcf2190c65e6f"
+                }
+            },
+            "checksum": "python-6dcdf27874df944a802a2f6a94fd451a69f3292c29e18b64c6ac4827d427b574"
+        },
+        "exact-port": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:8b1e815269ad708c3cce486afb8cf1a0a993cc58cc70f7ef90843722695fc26c",
+                    "call": "senselab_call@1:2edb083bc626e0883f9606dcd4233e10ddc36001dc41e7ed3d789ef10239c314",
+                    "in_value": "senselab_content@1:bbc86e5177e081ef1ae75d59d2883b746f6e4ae320a7f5f3329355f49402997e"
+                }
+            },
+            "checksum": "python-187af407fcd8599a69a775b623d37ca894377e91acf9ca6f46cc0410c3c179a2"
+        },
+        "element": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:8b1e815269ad708c3cce486afb8cf1a0a993cc58cc70f7ef90843722695fc26c",
+                    "call": "senselab_call@1:2edb083bc626e0883f9606dcd4233e10ddc36001dc41e7ed3d789ef10239c314",
+                    "in_value": "senselab_content@1:2fe5334926b586c92d3af136f76aa8cac7791453631615987fa272434097821d"
+                }
+            },
+            "checksum": "python-06a3a0b67dd571833d314e4846636d5072832675cb490fb27fafd90ad2383cce"
+        },
+        "gather": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "code": "code@1:5f40951224d7327429ce584e44587390"
+                },
+                "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+                "inputs": {
+                    "worker": "senselab_worker@1:8b1e815269ad708c3cce486afb8cf1a0a993cc58cc70f7ef90843722695fc26c",
+                    "call": "senselab_call@1:2edb083bc626e0883f9606dcd4233e10ddc36001dc41e7ed3d789ef10239c314",
+                    "in_value": "json@1:55ecf97077f7b96e63d9848c246dd79a49b380421af1db4e0f349b42ba3594f2"
+                }
+            },
+            "checksum": "python-3fd3b1e9e535243307e67343a6a64e50e8f851fb20d61cc1bbe47fda65ca13ec"
+        },
+        "records-row": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "code": "code@1:11eca086fb4b841e6e67f74f1eb2d8e0"
+                },
+                "outputs": "type@1:ff816dcafd2385a8b58c411d89b20f6c98a6a6d03bd68ebb56db4fbb84686081",
+                "inputs": {
+                    "scope": "senselab_scope@1:7ed463764abaadb30be1f938fcae7dc37c301b2b33601bc6a031fe613345e845",
+                    "row": "json@1:beb0f10183a66075709d2fd2e839d7027b7d296fc85e695a58770f050b12e5ea"
+                }
+            },
+            "checksum": "python-c48c42e551ea9e01f1c82ac817c5f924e23d07e6f35b4f2bb31c23e79f381373"
+        },
+        "records-branch": {
+            "record": {
+                "scheme": "pydra-identity@2",
+                "kind": "python",
+                "walk": {
+                    "code_hash": "user",
+                    "user_packages": [],
+                    "library_packages": []
+                },
+                "task": {
+                    "refs": [],
+                    "values": [],
+                    "code": "code@1:11eca086fb4b841e6e67f74f1eb2d8e0"
+                },
+                "outputs": "type@1:ff816dcafd2385a8b58c411d89b20f6c98a6a6d03bd68ebb56db4fbb84686081",
+                "inputs": {
+                    "scope": "senselab_scope@1:137dd261da0a15d6ea09f5329652b70c6d1bef2e16e4995db719c216c505f879",
+                    "row": "json@1:844e963450731a04bf4e7fb649e8ea278004aa65db3724f40aa9511a2e243744"
+                }
+            },
+            "checksum": "python-6adabed1f850be5a4f298c038d323a33f840f4963f95d781bf9d33045dab5123"
+        }
+    },
+    "digests": {
+        "call": "senselab_call@1:978511b3bbf02e72530223b336ebc9484dcd82b068f79870f2d0629fcc9ed16b",
+        "content-exact": "senselab_content@1:b6a6a186d8f610ab4c583058db881e9a81e487e0da77421c71b8e30c44d61f51",
+        "content-quantised": "senselab_content@1:8303e8461f84588676b92c64a5d1c27f44bcecb854f305c9e930e663ead9364d",
+        "scope": "senselab_scope@1:137dd261da0a15d6ea09f5329652b70c6d1bef2e16e4995db719c216c505f879"
+    },
+    "absent": {
+        "key": {
+            "scheme": "pydra-identity@2",
+            "kind": "python",
+            "walk": {
+                "code_hash": "user",
+                "user_packages": [],
+                "library_packages": []
+            },
+            "task": {
+                "refs": [],
+                "values": [],
+                "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                "code": "code@1:5f40951224d7327429ce584e44587390"
+            },
+            "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
+            "inputs": {
+                "worker": "senselab_worker@1:d1b38371a5de4ccba022eb2def0083ba2d3e4261bb9f1d2783b7b2c15a1fb1ce",
+                "call": "senselab_call@1:b7fe1e7f7585e231e5c4a0a8490b045cc78361ceab34dea905be1f939504764e",
+                "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc"
+            },
+            "absent": [
+                [
+                    "in_text",
+                    {
+                        "$int": "0"
+                    },
+                    "silent"
+                ]
+            ]
+        },
+        "checksum": "python-2f6630f5e591a51a07047fd8c03c60951e32653f947855a65c6dc984cac5500e-absent-1498ebc4794b19a486dff8248852f01791d3b3ba1b5fed4cbad0b23a461c2f63"
+    }
+}

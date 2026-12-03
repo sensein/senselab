@@ -1,18 +1,16 @@
-"""The one key builder: a call and its placement to the call's logical key (ADR-002, ADR-004)."""
+"""A call and its placement to the call's identity, and the env lock a policy keys (ADR-002, ADR-004)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from senselab_worker.digest import identity_digest
-
-from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, key_for
+from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity
 from senselab_core.kernel.identity import (
-    EXACT_SLICE,
     Attestation,
-    ExecutionContext,
+    CallIdentity,
+    EnvLock,
+    IdentityPolicy,
     InputIdentity,
-    LogicalKey,
     ProfileSliceIdentity,
     ResolvedModel,
 )
@@ -24,7 +22,6 @@ from senselab_core.kernel.plan import slice_identity
 class Call:
     """A task call: the task, its params, input identities, resolved model and profile slices.
 
-    `identity_slice` is the slice over the hashers its inputs were hashed under (`identity_slice`).
     `service` is the attestation of the service answering a server backend's call, None for any other backend.
     """
 
@@ -34,19 +31,6 @@ class Call:
     model: ResolvedModel | None = None
     profile_slices: Mapping[str, ProfileSliceIdentity] = field(default_factory=dict)
     service: Attestation | None = None
-    identity_slice: str = EXACT_SLICE
-
-
-def identity_slice(hashers: Mapping[str, Sequence[str]]) -> str:
-    """Return a job's identity slice: the digest, per input port, of the hasher digests of the values it read.
-
-    `hashers` maps each port read from upstream to the hasher digest (`content_identity`) of its value, or of each
-    gathered value in position order. A port whose every value was hashed exact adds nothing, so a job of exact inputs
-    has `EXACT_SLICE` whatever the policy.
-    """
-    return identity_digest(
-        "identity-slice@1", {p: list(ds) for p, ds in sorted(hashers.items()) if any(d != EXACT_SLICE for d in ds)}
-    )
 
 
 class MissingProfileSlice(LookupError):
@@ -189,39 +173,40 @@ class Placement:
         )
 
 
-def build_key(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    """Return the logical key of running `call` under `placement` (`call_key`); `context` never reaches it.
-
-    Raises:
-        TypeError: if `context` is not an `ExecutionContext`.
-        ValueError, UnpinnedModel, pydantic.ValidationError: as `key_for`.
-    """
-    if not isinstance(context, ExecutionContext):
-        raise TypeError(f"context must be an ExecutionContext, got {type(context).__name__}")
-    return call_key(call, placement)
+def formation_class(formation: str | None) -> str | None:
+    """Return the class of a batch formation: `bucket:<grid id>` for a bucket, the formation itself otherwise."""
+    if formation is None or not formation.startswith(f"{BUCKET}:"):
+        return formation
+    return ":".join(formation.split(":")[:2])
 
 
-def call_key(call: Call, placement: Placement) -> LogicalKey:
-    """Return the logical key of running `call` under `placement`.
+def call_identity_of(call: Call, placement: Placement) -> CallIdentity:
+    """Return the identity of running `call` under `placement`, apart from its inputs.
 
-    The key holds the backend's name and version, its params, and the batch formation and chunk grid
-    the backend declares output-affecting; no other placement field: never the device, env root, reason, resource
+    It holds the backend's name and version, its params, and the batch formation's class and the chunk grid when the
+    backend declares them output-affecting; no other placement field: never the device, env root, reason, resource
     class, batch size or partition.
 
     Raises:
-        ValueError, UnpinnedModel, pydantic.ValidationError: as `key_for`.
+        ValueError, UnpinnedModel, pydantic.ValidationError: as `call_identity`.
     """
     declared = placement.backend.output_affecting
-    return key_for(
+    return call_identity(
         call.task,
         placement.backend,
         params=call.params,
         backend_params=placement.backend_params,
-        inputs=call.inputs,
         model=call.model,
         profile_slices=call.profile_slices,
-        identity_slice=call.identity_slice,
-        batch_formation=placement.batch_formation if "batch_formation" in declared else None,
+        batch_formation=formation_class(placement.batch_formation) if "batch_formation" in declared else None,
         chunk_grid=placement.chunk_grid if "chunk_grid" in declared else None,
         service=call.service,
     )
+
+
+def environment_input(policy: IdentityPolicy, placement: Placement, env_lock: str) -> EnvLock | None:
+    """Return the env lock `env_lock` of the env `placement` runs in as a keyed input, or None.
+
+    It is an input exactly when `policy`'s environment mode for the placement's backend is `keyed`.
+    """
+    return EnvLock(digest=env_lock) if policy.environment_mode(placement.backend.name) == "keyed" else None

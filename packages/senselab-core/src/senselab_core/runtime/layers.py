@@ -18,6 +18,7 @@ from typing import Annotated, Any, Final, Literal
 from pydantic import AfterValidator, JsonValue, PlainSerializer
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import ConfigError, load_yaml
 
 ProfileKind = Literal["run", "dataset", "execution"]
@@ -45,11 +46,11 @@ class ProfileRef:
         """Return the reference `name:version` that `text` writes.
 
         Raises:
-            ValueError: `text` is not two non-empty parts joined by one colon.
+            ConfigError: `text` is not two non-empty parts joined by one colon.
         """
         found = _REF.fullmatch(text)
         if found is None:
-            raise ValueError(f"a profile reference is name:version, got {text!r}")
+            raise ConfigError("profile reference", repr(text), "write it as name:version")
         return cls(found[1], found[2])
 
     def __str__(self) -> str:
@@ -61,11 +62,11 @@ BASE_PROFILE: Final[Mapping[ProfileKind, ProfileRef]] = {"run": ProfileRef("defa
 """Per kind, the packaged profile that lies under every chain."""
 
 
-class ExtendsCycle(ValueError):
+class ExtendsCycle(ValueError, Refused):
     """An `extends:` chain that comes back to a profile it already reads."""
 
 
-class UnsetProfileVariable(ValueError):
+class UnsetProfileVariable(ValueError, Refused):
     """A value names an environment variable that is unset or empty and has no `${VAR:-fallback}`."""
 
     def __init__(self, key: str, variable: str) -> None:

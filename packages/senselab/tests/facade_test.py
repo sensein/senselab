@@ -54,7 +54,7 @@ def test_map_equals_per_record_calls() -> None:
         single = echo({"v": i})
         assert isinstance(output, Output) and record.entities["n"] == str(i)
         assert output.outputs == single.outputs
-        assert output.keys == {"value": single.key.digest()}
+        assert output.keys == {"value": single.checksum}
         assert output.identities == {"value": single.output_identity}
     assert mapped.outputs("value") == [echo({"v": i}).outputs["value"] for i in range(3)]
 

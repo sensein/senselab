@@ -3,7 +3,7 @@
 `compile_plan` turns a plan into a pydra workflow: a `records` node split over the manifest's rows, one node per
 graph node (a `map` edge reads the row, so every mapped node shares the one record axis, and a node with several
 mapped upstreams is split over them zipped), and, for each node a `gather` edge reads, a copy of it combined over the
-rows. Each node's checksum is the job's senselab key digest (`job_checksum`), so pydra hashes no senselab code.
+rows. Each node is a compiled node (`nodes`), so pydra computes every job's checksum from its record.
 The runner drives pydra's `GraphRunner` from outside (RFC 0002 §3.5) on one thread: each round's ready jobs are formed
 (`prepare`); those the store would serve are served by the driver, and the rest become pool jobs submitted to the
 session's `WarmPool` in one `submit`, so a store hit starts no worker. The pool's follower hands each outcome to the
@@ -20,7 +20,7 @@ import queue
 import threading
 import time
 import typing
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -37,15 +37,15 @@ from senselab_core.kernel.graph import (
     split,
     task_nodes,
 )
-from senselab_core.kernel.identity import InputIdentity, ReusePolicy, gather_identity
+from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
-from senselab_core.runtime.execution.absence import to_pydra
+from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation, recording_span_ns
 from senselab_core.runtime.execution.events import TERMINAL, UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     Admission,
-    ElementRef,
     FaultRecord,
+    GraphScope,
     JobRef,
     NoProgress,
     PlanFragment,
@@ -53,21 +53,36 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     RunCancelled,
 )
-from senselab_core.runtime.execution.fragments import (
-    fragment_jobs,
-    item_elements,
-    job_checksum,
-    node_fragment,
-    plan_keys,
-)
-from senselab_core.runtime.execution.hashing import register_kernel_hashes
+from senselab_core.runtime.execution.fragments import fragment_jobs, item_elements, node_fragment
 from senselab_core.runtime.execution.job import EntryReads, Reader, code_license, job_context, resolved, stale, used
+from senselab_core.runtime.execution.nodes import (
+    ELEMENTS,
+    GRAPH_INPUT,
+    PORT,
+    RECORD_FIELD,
+    RECORDS,
+    KeyedLockUnreadable,
+    NodeInputs,
+    NodeOutputs,
+    graph_input,
+    node_class,
+    node_inputs,
+    plan_class,
+    plan_config,
+    plan_keys,
+    port_input,
+    records_class,
+    row_inputs,
+)
 from senselab_core.runtime.execution.outputs import ResultIdentities, decoded, result_identities
 from senselab_core.runtime.execution.portable import (
     IDENTITIES,
     OUTPUTS,
     JobDoc,
+    KeyedLockMismatch,
+    NodeJob,
     entry_outputs,
+    keyed_mismatch,
     read_entry,
     read_outputs,
     record_reuse,
@@ -79,14 +94,14 @@ from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, item_failure
 from senselab_core.runtime.execution.workers import service_of
-from senselab_core.runtime.keys import build_key, request_components
+from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
-from senselab_core.runtime.planner import Plan, check_runnable
+from senselab_core.runtime.planner import OtherProfile, Plan, check_runnable
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir
 from senselab_core.runtime.store import output_identity
-from senselab_core.vendor.pydra.compose import python, workflow
+from senselab_core.vendor.pydra.compose import workflow
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
 from senselab_core.vendor.pydra.engine.result import Result
@@ -97,17 +112,6 @@ from senselab_core.vendor.pydra.utils.resources import ComputeResources
 from senselab_core.vendor.pydra.workers.pool.pool import UnplaceableJob
 
 logger = logging.getLogger("senselab")
-
-RECORDS = "records"
-"""The pydra node split over the manifest's rows; every mapped node reads its row from it."""
-RECORD_FIELD = "row"
-"""The records node's input, a row index; `records.row` is the split every gather combines over."""
-REF = "ref"
-"""The output of every compiled node: the job's `ResultRef` as JSON (the row index, for the records node)."""
-SCALAR = "scalar_"
-"""The prefix of a compiled node's typed `bool` output of each `bool` port, from `ResultRef.scalars`."""
-ELEMENTS = "elements_"
-"""The prefix of a compiled node's output of each list port a `map` reads: its `ElementRef`s in item order."""
 
 
 class IdentitiesMismatch(ValueError):
@@ -239,154 +243,22 @@ def _feeds(placed: Plan, node: str) -> list[_Feed]:
     ]
 
 
-def _ref(value: object) -> ResultRef:
-    return ResultRef.model_validate(value)
-
-
 def _at(ref: ResultRef, node: str, element: tuple[int, ...]) -> ResultRef:
     """Return `ref` as the result of the job of `node` at `element`."""
     return ref.model_copy(update={"job": JobRef(plan_hash=ref.job.plan_hash, node=node, element=element)})
 
 
-def _refs(value: object, source: str) -> list[ResultRef]:
-    """Return a gathered list of `source`'s results, each held at its position, the record it combines."""
-    return [_at(_ref(v), source, (i,)) for i, v in enumerate(typing.cast(Sequence[object], value))]
-
-
-class _NodeKey:
-    """The checksum of a compiled node's job (`job_checksum`), from the identities its inputs resolve to."""
-
-    def __init__(self, placed: Plan, node: str) -> None:
-        """Key jobs of `node` of `placed`."""
-        self.placed = placed
-        self.node = node
-
-    def resolved(self, inputs: Mapping[str, object]) -> tuple[dict[str, InputIdentity], dict[str, tuple[str, ...]]]:
-        """Return the input identity of each port, as `node_fragment` names it, and the hasher digests of upstream ones.
-
-        A graph input is its record's identity; an upstream input the content identity its source's result records
-        for the port (`ResultRef.port_identities`), a gathered one `gather_identity` over its sources in position order,
-        and an element the identity its `ElementRef` names.
-
-        Raises:
-            ValueError: a source's result names no identity for the port.
-        """
-        rows = self.placed.manifest.rows
-        found: dict[str, InputIdentity] = {}
-        hashers: dict[str, tuple[str, ...]] = {}
-        for feed in _feeds(self.placed, self.node):
-            value = inputs[feed.port]
-            if feed.source == "input":
-                row = typing.cast(Mapping[str, int], value)[RECORD_FIELD] if feed.edge.kind == "map" else 0
-                found[feed.port] = rows[row].inputs[feed.source_port]
-                continue
-            if feed.edge.kind == "map":
-                element = ElementRef.model_validate(value)
-                found[feed.port], hashers[feed.port] = element.element_identity, (element.element_hasher,)
-                continue
-            gathered = feed.edge.kind == "gather"
-            refs = _refs(value, feed.source) if gathered else [_ref(value)]
-            if any(feed.source_port not in r.port_identities for r in refs):
-                raise ValueError(f"a result of node {feed.source!r} names no identity for port {feed.source_port!r}")
-            held = [r.port_identities[feed.source_port] for r in refs]
-            found[feed.port] = gather_identity(held) if gathered else held[0]
-            hashers[feed.port] = tuple(r.port_hashers[feed.source_port] for r in refs)
-        return found, hashers
-
-    def checksum(self, inputs: Mapping[str, object]) -> str:
-        """Return the job's `job_checksum`."""
-        return job_checksum(self.placed, self.node, *self.resolved(inputs))
-
-
-def _node_checksum(key: _NodeKey) -> Callable[[object, Mapping[str, object]], str]:
-    def checksum(task: object, inputs: Mapping[str, object]) -> str:  # noqa: ARG001
-        return key.checksum(inputs)
-
-    return checksum
-
-
-def _records_key(plan_hash: str) -> Callable[[object, Mapping[str, object]], str]:
-    def checksum(task: object, inputs: Mapping[str, object]) -> str:  # noqa: ARG001
-        return f"{RECORDS}-{plan_hash}-{inputs[RECORD_FIELD]}"
-
-    return checksum
-
-
-def _never(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the node class's
-    """Stand in for a compiled node's function, which the runner never calls: its executor runs the job."""
-    raise RuntimeError(f"a compiled node is run by its executor, not called; got {sorted(inputs)}")
-
-
-def _record(row: int) -> object:
-    """Stand in for the records node's function, whose result the runner gives itself."""
-    return {RECORD_FIELD: row}
-
-
-@dataclass(frozen=True)
-class _NodeOutputs:
-    """A compiled node's outputs: `REF`, a typed `bool` per `bool` port and the elements of each list port mapped."""
-
-    scalars: tuple[str, ...]
-    mapped: tuple[str, ...]
-
-    def declared(self) -> dict[str, Any]:
-        """Return each output's name and pydra type."""
-        return {
-            REF: Any,
-            **{f"{SCALAR}{p}": bool for p in self.scalars},
-            **{f"{ELEMENTS}{p}": list for p in self.mapped},
-        }
-
-    def of(self, ref: ResultRef) -> dict[str, object]:
-        """Return the outputs of `ref`'s pydra job; an `Absent` scalar is pydra's `Absent`."""
-        found: dict[str, object] = {REF: ref.model_dump(mode="json")}
-        for port in self.scalars:
-            scalar = ref.scalars[port]
-            found[f"{SCALAR}{port}"] = scalar if isinstance(scalar, bool) else to_pydra(scalar)
-        for port in self.mapped:
-            found[f"{ELEMENTS}{port}"] = [
-                ref.element(port, i) for i in range(len(ref.element_identities.get(port, ())))
-            ]
-        return found
-
-
-def _node_outputs(placed: Plan) -> dict[str, _NodeOutputs]:
-    """Return the outputs of each compiled node of `placed`."""
-    graph, registry = placed.logical.graph, packaged().registry
-    mapped: dict[str, set[str]] = {}
-    for e in graph.edges:
-        if e.kind == "map" and split(e.source)[0] != INPUT:
-            mapped.setdefault(split(e.source)[0], set()).add(split(e.source)[1])
-    return {
-        n.id: _NodeOutputs(
-            tuple(sorted(p for p, declared in registry.spec(n.task).outputs.items() if declared == "bool")),
-            tuple(sorted(mapped.get(n.id, ()))),
-        )
-        for n in task_nodes(graph)
-    }
-
-
-def _node_class(placed: Plan, node: str, outputs: _NodeOutputs) -> Any:  # noqa: ANN401 - a pydra task class
-    ports = {f.port: Any for f in _feeds(placed, node)}
-    cls = python.define(
-        _never,
-        inputs=ports,
-        outputs=outputs.declared(),
-        name=f"n_{node}",
-        checksum=_node_checksum(_NodeKey(placed, node)),
-    )
-    cls.senselab_node = node
-    return cls
-
-
 def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
-    """Return `placed` as a pydra workflow task, every node's checksum the senselab key digest of its job.
+    """Return `placed` as a pydra workflow task of compiled nodes (`nodes.node_class`).
 
-    A `map` edge from a graph input reads the `records` node's row; a broadcast graph input is the one identity every
-    row holds; a node with several mapped upstreams (the records included) is split over them zipped; a `map` edge
-    from a node's list port is a split over that node's `elements_<port>` output, nested in its splits; a `gather`
-    edge reads a copy of its source combined over `records.row`. Each node carries its resource class as a routing
-    tag.
+    A node whose keyed env lock cannot be read is compiled unkeyed and its class holds the refusal as
+    `senselab_refusal`: the driver fails its jobs with it, and every other node runs.
+
+    A `map` edge from a graph input reads the `records` node's `input_<port>` output; a broadcast graph input is the
+    one identity every row holds; a node with several mapped upstreams (the records included) is split over them
+    zipped; a `map` edge from a node's list port is a split over that node's `elements_<port>` output, nested in its
+    splits; a `gather` edge reads a copy of its source combined over `records.row`. Each node carries its resource
+    class as a routing tag.
 
     Raises:
         ValueError: the graph has a nested fan-out (`fan_out_issues`).
@@ -397,58 +269,71 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     if refused:
         raise ValueError("; ".join(i.message for i in refused))
     check_runnable(graph)
-    register_kernel_hashes()
-    mapped = mapped_nodes(placed.logical.graph)
-    typed = _node_outputs(placed)
-    classes = {n.id: _node_class(placed, n.id, typed[n.id]) for n in graph.nodes}
-    records = python.define(
-        _record, inputs={RECORD_FIELD: Any}, outputs={REF: Any}, name=RECORDS, checksum=_records_key(placed.hash)
-    )
-    records.senselab_node = None
+    mapped = mapped_nodes(graph)
+    policy = plan_config(placed).identity_policy
+    given: dict[str, NodeInputs] = {}
+    unreadable: dict[str, KeyedLockUnreadable] = {}
+    for n in graph.nodes:
+        try:
+            given[n.id] = node_inputs(placed, n.id, policy)
+        except KeyedLockUnreadable as error:
+            unreadable[n.id] = error
+            given[n.id] = node_inputs(placed, n.id, policy.model_copy(update={"environment": {"*": "context"}}))
+    classes = {n.id: node_class(placed, n.id, given[n.id]) for n in graph.nodes}
+    for node, refusal in unreadable.items():
+        classes[node].senselab_refusal = refusal
+    records = records_class(placed)
+    scope = GraphScope(plan_hash=placed.hash)
     gathered = {split(e.source)[0] for e in graph.edges if e.kind == "gather"}
     ordered = order(graph)
+    registry = packaged().registry
+    first = {n.id: NodeOutputs.of(registry.spec(n.task)).ports[0] for n in task_nodes(graph)}
 
-    def construct(rows: list[int]) -> Any:  # noqa: ANN401 - the lazy outputs pydra reads
+    def construct(scope: GraphScope, rows: list[int]) -> Any:  # noqa: ANN401 - the lazy outputs pydra reads
         added: dict[str, Any] = {}
         if mapped:
-            added[RECORDS] = workflow.add(records().split(row=rows), name=RECORDS)
+            added[RECORDS] = workflow.add(records(scope=scope).split(row=rows), name=RECORDS)
         outputs = []
         for node in ordered:
             resources = ComputeResources(tags=(placed.placement.nodes[node].resource_class,))
+            constant = given[node].given()
             added[f"n_{node}"] = workflow.add(
-                _wired(placed, node, classes, added, mapped), name=f"n_{node}", resources=resources
+                _wired(placed, node, classes, constant, added, mapped), name=f"n_{node}", resources=resources
             )
             if node in gathered:
-                combined = _wired(placed, node, classes, added, mapped).combine(f"{RECORDS}.{RECORD_FIELD}")
+                combined = _wired(placed, node, classes, constant, added, mapped).combine(f"{RECORDS}.{RECORD_FIELD}")
                 added[f"g_{node}"] = workflow.add(combined, name=f"g_{node}", resources=resources)
-            outputs.append(getattr(added[f"n_{node}"], REF))
+            outputs.append(getattr(added[f"n_{node}"], f"{PORT}{first[node]}"))
         return tuple(outputs)
 
-    names = {f"n_{node}": Any for node in ordered}
-    plan_check = f"plan-{placed.hash}"
-    return workflow.define(
-        construct, inputs={"rows": list[int]}, outputs=names, name="plan", checksum=lambda t, i: plan_check
-    )(rows=list(range(len(placed.manifest.rows))))
+    return plan_class(construct, ordered)(scope=scope, rows=list(range(len(placed.manifest.rows))))
 
 
-def _wired(placed: Plan, node: str, classes: Mapping[str, Any], added: Mapping[str, Any], mapped: set[str]) -> Any:  # noqa: ANN401 - a pydra task
-    """Return a task of `node`, each input wired to its lazy source, split over its mapped upstreams zipped."""
-    values: dict[str, Any] = {}
+def _wired(  # noqa: PLR0913 - the node, its classes and constant inputs, and what is added so far
+    placed: Plan,
+    node: str,
+    classes: Mapping[str, Any],
+    given: Mapping[str, object],
+    added: Mapping[str, Any],
+    mapped: set[str],
+) -> Any:  # noqa: ANN401 - a pydra task
+    """Return a task of `node`, each port wired to its lazy source, split over its mapped upstreams zipped."""
+    values: dict[str, Any] = dict(given)
     upstreams: list[str] = []
     items: dict[str, Any] = {}
     rows = placed.manifest.rows
     for feed in _feeds(placed, node):
         if feed.source != "input" and feed.edge.kind == "map":
-            items[feed.port] = getattr(added[f"n_{feed.source}"], f"{ELEMENTS}{feed.source_port}")
+            items[port_input(feed.port)] = getattr(added[f"n_{feed.source}"], f"{ELEMENTS}{feed.source_port}")
         elif feed.source == "input" and feed.edge.kind == "map":
-            values[feed.port] = getattr(added[RECORDS], REF)
+            values[port_input(feed.port)] = getattr(added[RECORDS], f"{GRAPH_INPUT}{feed.source_port}")
             upstreams.append(RECORDS)
         elif feed.source == "input":
-            values[feed.port] = rows[0].inputs[feed.source_port] if rows else None
+            values[port_input(feed.port)] = graph_input(rows[0].inputs[feed.source_port]) if rows else None
         elif feed.edge.kind == "gather":
-            values[feed.port] = getattr(added[f"g_{feed.source}"], REF)
+            values[port_input(feed.port)] = getattr(added[f"g_{feed.source}"], f"{PORT}{feed.source_port}")
         else:
-            values[feed.port] = getattr(added[f"n_{feed.source}"], REF)
+            values[port_input(feed.port)] = getattr(added[f"n_{feed.source}"], f"{PORT}{feed.source_port}")
             if feed.source in mapped:
                 upstreams.append(f"n_{feed.source}")
     task = classes[node](**values)
@@ -488,7 +373,7 @@ Message = tuple[str, object, object]
 
 @dataclass(frozen=True)
 class _Sent:
-    """A pool job in flight: its batch, element, key digest, and the senselab job it runs."""
+    """A pool job in flight: its batch, element, and the senselab job it runs."""
 
     batch: _Batch
     element: tuple[int, ...]
@@ -522,7 +407,8 @@ class _Driver:
         self.placed, self.values, self.session, self.run = placed, values, session, run
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
         self.no_progress_s = no_progress_s
-        self.outputs = _node_outputs(placed)
+        registry = packaged().registry
+        self.outputs = {n.id: NodeOutputs.of(registry.spec(n.task)) for n in task_nodes(placed.logical.graph)}
         self.moved = time.monotonic()
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
@@ -556,7 +442,9 @@ class _Driver:
         for name in sorted({p.resource_class for p in self.placed.placement.nodes.values()}):
             pool.release_hold(name)
         pool.bind(self._report)
-        with Submitter(worker="debug", store=self.store, telemetry=False) as submitter:
+        with Submitter(
+            worker="debug", store=self.store, telemetry=False, providers=list(self.session.providers)
+        ) as submitter:
             graph = GraphRunner(
                 task, self.store, on_error="raise_at_end", lookup_before_dispatch=False, submitter=submitter
             )
@@ -676,6 +564,10 @@ class _Driver:
 
     def _formed(self, graph: GraphRunner, batch: _Batch, reads: Reader) -> list[object]:
         """Return the pool jobs of `batch`, each logged `started`; a job that cannot be formed is settled here."""
+        refusal = next((getattr(type(j.task), "senselab_refusal", None) for j in batch.jobs.values()), None)
+        if refusal is not None:
+            self._unsent(graph, batch, list(batch.jobs), refusal)
+            return []
         try:
             fragment = node_fragment(
                 self.placed,
@@ -685,7 +577,14 @@ class _Driver:
                 elements=list(batch.jobs),
             )
             prepared = prepare(
-                fragment, self.placed, self.values, self.run, self.session, self.events.attempt, reads=reads
+                fragment,
+                self.placed,
+                self.values,
+                self.run,
+                self.session,
+                self.events.attempt,
+                [NodeJob.of(job) for job in batch.jobs.values()],
+                reads=reads,
             )
         except Exception as error:  # noqa: BLE001 - the batch's refusal
             self._unsent(graph, batch, list(batch.jobs), error)
@@ -704,8 +603,8 @@ class _Driver:
             if hit is not None:
                 self._given(graph, batch, hit)
                 continue
-            pool_job = self.session.job(doc, loader, f"{batch.node}-{doc.key.digest()[:12]}")
-            self.log("started", batch.node, element, key=doc.key.digest())
+            pool_job = self.session.job(doc, loader, f"{batch.node}-{doc.checksum[-12:]}")
+            self.log("started", batch.node, element, key=doc.checksum)
             self.sent[pool_job] = _Sent(batch, element, doc)
             formed.append(pool_job)
         return formed
@@ -720,14 +619,14 @@ class _Driver:
         """
         if twin:
             return self._twin(doc)
-        store, key = self.session.store, doc.key.digest()
+        store, key = self.session.store, doc.checksum
         if self.session.here:
             here = doc.execute_context()
         elif ReusePolicy(doc.run.reuse) is ReusePolicy.TOLERANT and doc.run.verify == 0:
             here = doc.context
         else:
             return None
-        candidate = serving(store, key, here, doc.run, doc.key.backend, doc.equivalence)
+        candidate = serving(store, key, here, doc.run, doc.placement.backend.name, doc.equivalence)
         if candidate is None:
             return None
         policy = ReusePolicy(candidate.admitted_by)
@@ -744,7 +643,7 @@ class _Driver:
 
     def _twin(self, doc: JobDoc) -> ResultRef | None:
         """Return the entry the run's first job of `doc`'s key committed, served exact with its identities."""
-        store, key = self.session.store, doc.key.digest()
+        store, key = self.session.store, doc.checksum
         first = self.first.get(key)
         if first is None or first.output_identity is None:
             return None
@@ -756,9 +655,8 @@ class _Driver:
         return served_ref(doc, outputs, ReusePolicy.EXACT.value, identities_of(first))
 
     def _row(self, job: Job) -> Result:
-        """Return the result of a `records` job: its row."""
-        outputs = {REF: {RECORD_FIELD: int(job.task.row)}}
-        return self._result(job, outputs)
+        """Return the result of a `records` job: its row's graph inputs."""
+        return self._result(job, row_inputs(self.placed, int(job.task.row)))
 
     def _result(self, job: Job, outputs: Mapping[str, object]) -> Result:
         result = Result(
@@ -846,7 +744,7 @@ class _Driver:
             graph.complete(job, Failed(ElementFailed(ref.failure)))
             return
         try:
-            result = self._result(job, self.outputs[batch.node].of(ref))
+            result = self._result(job, self.outputs[batch.node].of_result(ref))
         except Exception as error:  # noqa: BLE001 - pydra's error of the job, which the run raises
             graph.complete(job, Failed(error))
             return
@@ -860,7 +758,7 @@ class _Driver:
             raise error
         failure = FaultRecord.from_exception(error)
         self.completed += 1
-        if not isinstance(error, LicenseRefused):
+        if not isinstance(error, (LicenseRefused, KeyedLockUnreadable)):
             self._record(error)
         for element in elements:
             job = batch.jobs[element]
@@ -940,7 +838,7 @@ ADMISSION = Admission(id="run", plan_hash="0" * 64)
 def ref_of(sent: _Sent, outcome: object) -> ResultRef:
     """Return the `ResultRef` of a pool job's outcome: its output identity and lengths, or its failure."""
     doc = sent.doc
-    ref, key = doc.ref, doc.key.digest()
+    ref, key = doc.ref, doc.checksum
     if isinstance(outcome, Failed):
         return ResultRef(job=ref, key_digest=key, failure=pool_failure(outcome.error))
     assert isinstance(outcome, Result)
@@ -979,7 +877,7 @@ def served_ref(
         raise IdentitiesMismatch(f"the identities of {doc.ref} name other list items or bool ports than its outputs")
     return ResultRef(
         job=doc.ref,
-        key_digest=doc.key.digest(),
+        key_digest=doc.checksum,
         output_identity=output_identity(dict(outputs)),
         served=served,
         port_identities={p: k.identity for p, k in held.ports.items()},
@@ -1019,6 +917,13 @@ def pool_failure(error: BaseException) -> FaultRecord:
     return FaultRecord.from_exception(error)
 
 
+def keyed_lock_fault(job: JobRef, node: NodeJob, env: EnvHandle) -> FaultRecord | None:
+    """Return the fault of a job keyed by an env lock whose env opened at another lock, or None."""
+    if node.environment is None or env.lock_sha == node.environment:
+        return None
+    return FaultRecord.from_exception(KeyedLockMismatch(keyed_mismatch(job, node.environment, env.lock_sha)))
+
+
 def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     fragment: PlanFragment,
     placed: Plan,
@@ -1026,14 +931,16 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     run: RunConfig,
     session: PoolSession,
     attempt: str,
+    nodes: Sequence[NodeJob],
     *,
     reads: Reader | None = None,
 ) -> list[tuple[JobDoc, Loader] | FaultRecord]:
     """Return, per job of `fragment`, its `JobDoc` and the loader of its model worker, or the failure that keeps it.
 
+    `nodes` are the compiled node's jobs, in the fragment's order, whose checksum and record each `JobDoc` carries.
     The backend's env is opened and its license checked once; each job's upstream inputs are read from the session's
     store through `reads` (the round's `EntryReads`; the store at each read when None), its stamps checked, its
-    formation picked by its length and its key and lookup context built.
+    formation picked by its length and its lookup context built.
 
     Raises:
         LicenseRefused: the run's policy refuses the backend's env or the model.
@@ -1049,12 +956,12 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     store = session.store
     read = reads if reads is not None else lambda ref: read_outputs(store, ref.key_digest, ref.outputs)
     made: list[tuple[JobDoc, Loader] | FaultRecord] = []
-    for given in jobs:
+    for given, node in zip(jobs, nodes, strict=True):
         job, unread = resolved(replace(given, call=replace(given.call, service=expected)), read, run.identity_policy)
         picked, unrecorded = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
         gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))
-        failure = unread or gap or stale(job)
+        failure = unread or gap or stale(job) or keyed_lock_fault(given.ref, node, env)
         if failure is not None:
             made.append(failure)
             continue
@@ -1066,7 +973,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             expected=expected,
             profile=profile,
             code_license=licensed,
-            key=build_key(job.call, keyed, context),
+            node=node,
             context=context,
             run=run,
             used=used(job),
@@ -1100,7 +1007,7 @@ class PydraRunner:
     ) -> RunOutcome:
         """Run every job of `placed` on `session`'s pool, its graph inputs `values`, and return what became of each.
 
-        Each job is first logged `queued` with its key under this plan (`plan_keys`).
+        Each job is first logged `queued` with its checksum when it is known before any job runs (`plan_keys`).
 
         A failed element fails only its descendants, which are reported `blocked`; every other element runs. A job
         sharing its key with another job of the run is that job's reuse, or its failure. A license refusal fails each
@@ -1109,7 +1016,8 @@ class PydraRunner:
         pool and the run raises `RunCancelled`. While it runs, `attempt_id()` is the attempt of `events`.
 
         Raises:
-            ValueError: as `compile_plan`, or the plan was placed under another profile than the session's.
+            ValueError: as `compile_plan`.
+            OtherProfile: the plan was placed under another profile than the session's.
             RunCancelled: `cancel` was set before every job ran.
             QueueHeld: the pool held jobs of the run; they have no terminal event.
             NoProgress: the pool was not working for the run's open jobs for `pool.no_progress_s`.
@@ -1117,7 +1025,7 @@ class PydraRunner:
             Exception: the first other error forming a node's jobs raised, after the run.
         """
         if placed.placement.profile_digest != session.profile.identity_digest():
-            raise ValueError(f"plan {placed.hash} was placed under another execution profile than the session's")
+            raise OtherProfile(placed.hash, "run it on a session of the profile it was placed under")
         with attempt_scope(events.attempt):
             return self._run_plan(placed, session, values, events, store, cancel)
 
@@ -1135,13 +1043,12 @@ class PydraRunner:
         base = private_dir(self.work_dir if self.work_dir is not None else run_dir_of(placed.hash) / PYDRA_DIR)
         root = private_dir(base / events.attempt)
         store = store if store is not None else SenselabStore(root)
-        config = placed.config if placed.config is not None else RunConfig(reuse=ReusePolicy(placed.logical.reuse))
         cancel = cancel if cancel is not None else threading.Event()
         pool = self.profile.pool
         driver = _Driver(
-            placed, values, session, config, store, events, cancel, pool.cancel_check_s, pool.no_progress_s
+            placed, values, session, plan_config(placed), store, events, cancel, pool.cancel_check_s, pool.no_progress_s
         )
-        keys = plan_keys(placed, values)
+        keys = plan_keys(placed)
         for node, element in driver.expected():
             driver.log("queued", node, element, key=keys.get((node, element)))
         try:

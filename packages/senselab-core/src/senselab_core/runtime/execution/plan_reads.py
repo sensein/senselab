@@ -10,14 +10,15 @@ from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_decoder, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, bucket_edges, keyed_formation
+from senselab_core.runtime.execution.executor import Admission, PlanFragment
 from senselab_core.runtime.execution.fragments import (
     awaiting,
     fragment_jobs,
     job_units,
     node_call,
+    node_fragment,
     node_jobs,
     placement_of_record,
-    plan_nodes,
 )
 from senselab_core.runtime.execution.job import Job, held_decoder, job_context
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
@@ -93,6 +94,20 @@ def servable_jobs(  # noqa: PLR0913 - the fragment's jobs and keys, the env, and
         return list(threads.map(lambda ask: ask(), asks))
 
 
+def _checksums(fragment: PlanFragment, placed: Plan) -> list[str] | LookupError:
+    """Return the checksum pydra gives each job of `fragment`, or why a keyed env lock keeps them unknown."""
+    from senselab_core.runtime.execution.nodes import (  # noqa: PLC0415 - needs pydra
+        KeyedLockUnreadable,
+        fragment_checksums,
+        plan_config,
+    )
+
+    try:
+        return fragment_checksums(fragment, placed, plan_config(placed).identity_policy)
+    except KeyedLockUnreadable as err:
+        return err
+
+
 def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
     placed: Plan,
     values: Mapping[InputIdentity, object],
@@ -114,7 +129,6 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
     """
     states = envs if envs is not None else EnvStates(profile)
     counts: dict[str, ItemCounts] = {}
-    planned = plan_nodes(placed, values)
     waiting = set(awaiting(placed))
     grid = BucketGrid.load_default()
     asked: list[tuple[str, Callable[[], bool]]] = []
@@ -123,18 +137,20 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
         if node in waiting:
             counts[record.resource_class] = replace(held, awaiting=(*held.awaiting, node))
             continue
-        if node not in planned:
+        if not placed.manifest.rows:
             continue
-        known = planned[node]
-        jobs, placement = fragment_jobs(known.fragment, placed, values)
+        fragment = node_fragment(placed, Admission(id="keys", plan_hash=placed.hash), node)
+        jobs, placement = fragment_jobs(fragment, placed, values)
         backend = placement.backend
         env = states.get(backend, placement.device)
-        if isinstance(env, Unresolved):
+        keys = [] if isinstance(env, Unresolved) else _checksums(fragment, placed)
+        if isinstance(env, Unresolved) or isinstance(keys, LookupError):
+            why = env.reason if isinstance(env, Unresolved) else str(keys)
             counts[record.resource_class] = replace(
-                held, undetermined=held.undetermined + len(jobs), why=(*held.why, env.reason)
+                held, undetermined=held.undetermined + len(jobs), why=(*held.why, why)
             )
             continue
-        for ask in job_asks(jobs, placement, known.keys, env, profile=profile, admits=admits, run=run, grid=grid):
+        for ask in job_asks(jobs, placement, keys, env, profile=profile, admits=admits, run=run, grid=grid):
             asked.append((record.resource_class, ask))
     with ThreadPoolExecutor(max_workers=profile.pool.admit_threads) as pool:
         answers = list(pool.map(lambda a: a[1](), asked))
