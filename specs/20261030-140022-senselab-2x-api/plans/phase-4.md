@@ -36,9 +36,9 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
 - **pydra alignment before Task 5** (owner decisions 18-30). After Task 4c merges with its interim refusals, Tasks
   4d-0..4d-11 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
   F-21) in the r5 cut, and 4d-1b brings it in as the vendored `senselab_core.vendor.pydra`, which every
-  later task uses. Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
+  later task uses; 4d-1c refreshes it to the r7 cut of the owner's fork (B-20, G-8, G-9, G-10). Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
   (4d-3 → 4d-4, which 4d-7 and 4d-10 also need), storage and leases (4d-5 → 4d-11, which 4d-10 also needs; 4d-11
-  waits on pydra B-20 in the r6 cut, vendored the same way). 4d-2 fixes the record's final shape, so every key
+  starts from the r7 copy of Task 4d-1c, which carries pydra B-20). 4d-2 fixes the record's final shape, so every key
   changes once. Task 5 depends on 4d-10.
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
   builds a `Graph`), `DatasetProfile`, `Accelerometry`, `Video`. It still does no I/O (ADR-009).
@@ -105,7 +105,7 @@ written into code, data or specs (P-28).
 - **Weights pinned by commit** (P-4, P-16); every new catalogue entry has a 40-hex revision.
 - **pydra is vendored, privately named and never edited here** (owner decisions 27-30; from Task 4d-1b).
   `senselab_core/vendor/pydra/` holds the `pydra/` tree of one commit of an `integration/senselab-r*` branch of
-  nipype/pydra, changed only by the scripted rewrite of its self-imports and import-path strings, and recorded
+  the owner's pydra fork (from Task 4d-1c; nipype/pydra before), changed only by the scripted rewrite of its self-imports and import-path strings, and recorded
   in `SOURCE.json`. senselab imports it only as `senselab_core.vendor.pydra` and never imports the top-level
   name `pydra`, so a user's own pydra coexists. Every pydra change is a PR on a pydra stack, cut into an
   integration branch, and brought in by `scripts/vendor_pydra.py`, the only writer of that tree. Enforced: the
@@ -940,6 +940,31 @@ are outside P-28, P-31 and the linters, by name); `route-b.md` (how a pydra chan
 `STATE.md` (the pin is `SOURCE.json`).
 
 
+### Task 4d-1c: the vendored pydra comes from the owner's fork, at r7
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (CPU, one job; one Slurm pool
+worker). **Implements:** owner decisions 31-32. **Depends on:** 4d-1b, 4d-2. Inserted before 4d-11, which starts
+from this copy.
+
+**Source:** `https://github.com/satra/pydra` `integration/senselab-r7` @`d812feb4`: r5 (`c462d07a`) + B-20 + G-8
+(the r6 cut, `3bd9d30b`) + G-9 + G-10.
+
+- **The fork.** `check_vendored_pydra.REPOSITORY` and `SOURCE.json`'s `repository` name the fork; the copy is
+  refreshed by `scripts/vendor_pydra.py` alone. `--upstream` passes against the fork.
+- **The engine declares its identity (G-8).** `TEMPORARY_UNTIL_R6` and its expiry check are removed. The refresh
+  writes `utils/_engine.py` (`__engine_identity__` = `version`, `commit`, `requires` from `SOURCE.json`); it is
+  committed, ships in the senselab-core wheel, and the checker renders it from the record in all three checks.
+  The context tests (pydra@commit plus the dependency closure; unknown beside another pydra) pass through the hook.
+- **Classification.** New self-name literals get entries in the existing classes (`ENGINE = "pydra"` is a `PLAIN`
+  entry bound to its name; `context._unknown`'s reason is a message site); an unclassifiable one stops the refresh.
+- **Records move (G-9, G-10).** An unkeyed provider is recorded in the clear (`task.provided` = `{"worker": ""}`),
+  so every node record moves: store identity `senselab-identity@6` (ADR-006), golden records regenerated (only
+  `task.provided` and the checksums change), and the 4d-0 probes that flip with G-9 (no `PYDRA_CODE_HASH` rekey of a
+  task that reached nothing) and G-10 (the clear marker) updated.
+- **ORCD:** `--plan` first; tree check on the compute node, the CPU tier, and a pool run, with the canonical site
+  profile.
+
+
 ### Task 4d-2: pydra computes the checksum
 
 **Model:** opus implements (keys); **fable reviews** (ADR-001, ADR-002, store format). **Tier:** logic, contract
@@ -1322,8 +1347,8 @@ that only kept them alive.
 
 **Model:** opus implements; fresh opus reviews (lease protocol: the impl-reviewer). **Tier:** logic, contract,
 limits; ORCD (CPU, two nodes). **Implements:** owner decision 26; audit item 20 (F-15's lease half); `route-b.md`
-row "Lease and storage probe", brought forward from M1. **Depends on:** 4d-1b, 4d-5; pydra B-20 on the integration
-branch (the r6 cut, vendored in Step 1). Runs before 4d-10.
+row "Lease and storage probe", brought forward from M1. **Depends on:** 4d-1b, 4d-1c, 4d-5; pydra B-20, in the r7
+copy Task 4d-1c vendored. Runs before 4d-10.
 
 **What blocks it today:**
 1. `sc/runtime/locks.py:128-627`: `Lease` is a second lease implementation beside
@@ -1381,8 +1406,8 @@ branch (the r6 cut, vendored in Step 1). Runs before 4d-10.
   Failing tests there: `test_named_lease_under_an_open_directory`, `test_lease_never_follows_a_symlink_at_its_name`,
   `test_lease_survives_a_renamed_parent` (the descriptor still names it), `test_lease_directories_have_the_given_mode`,
   `test_path_form_unchanged`.
-- [ ] **Step 1: Refresh** the vendored copy to the integration branch's r6 commit (`scripts/vendor_pydra.py <sha>`;
-  its output is one commit); CI green on the refresh alone, before any senselab change.
+- [x] **Step 1: Refresh:** done by Task 4d-1c; this task starts from the r7 copy (`integration/senselab-r7`
+  @`d812feb4` of the owner's fork), which carries B-20.
 - [ ] **Step 2: Failing tests:** `test_profile_with_unbounded_beats_is_refused` (red today: nothing checks),
   `test_every_runtime_lease_is_built_from_lease_settings` (AST sweep: `DirectoryLease` is constructed only in
   `runtime/locks.py`), `test_no_senselab_lease_class_remains` (import sweep),
@@ -2341,8 +2366,8 @@ body's `until` (Task 23).
 
 ## pydra follow-ups
 
-Each is a draft PR on a nipype/pydra stack, cut into an integration branch from `$PYDRA_EXT` (r5 for Task
-4d-1's five, r6 for B-20), with tests on `debug` and `cf` and on Slurm where the area touches it, reviewed
+Each is a draft PR on a nipype/pydra stack, cut into an integration branch of the owner's fork from `$PYDRA_EXT`
+(r5 for Task 4d-1's five; r7 for B-20, G-8, G-9 and G-10, Task 4d-1c), with tests on `debug` and `cf` and on Slurm where the area touches it, reviewed
 against senselab's principles. senselab takes a cut only through `scripts/vendor_pydra.py` (Task 4d-1b); the
 vendored copy is never edited.
 
@@ -2607,3 +2632,8 @@ Task 30 Step 2): any type whose cross-hardware difference exceeds its `compariso
     closed on a self-name it cannot classify. Records name pydra's classes by the vendored path and are not made
     canonical, so they do not match a plain pydra's checksums; that is accepted. There is no upstream PR for this
     (S-1 is withdrawn); B-20 remains the next pydra PR in the chain (Task 4d-1b).
+31. **pydra's integration branches live in the owner's fork** (`https://github.com/satra/pydra`); only stack PR
+    branches go to nipype/pydra. The vendored copy is refreshed only by the script, from an
+    `integration/senselab-r*` commit of the fork, and records name `senselab_core.vendor.pydra.*` (Task 4d-1c).
+32. **The engine context records pydra at its commit plus its dependency closure**, through pydra's own
+    engine-identity hook (G-8, in r7), and is unknown beside another pydra (Task 4d-1c).

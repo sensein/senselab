@@ -165,6 +165,21 @@ out-of-memory crash.
 - **The residual.** An unresolved unit, or one released on a late hello, has no digest to record under and stays
   unjudged; its load OOM is held as an environment fault, as before. Accepted by the controller on 2026-11-12 per run-without-stalls, confirmed by the owner on 2026-11-14.
 
+## Amendment 2026-12-03: the vendored pydra comes from the owner's fork, at r7 (Phase 4 Task 4d-1c)
+
+- **Source.** pydra work and integration branches live in the owner's fork, `https://github.com/satra/pydra`
+  (`check_vendored_pydra.REPOSITORY`, `SOURCE.json`'s `repository`); only stack PR branches go to nipype/pydra. The
+  copy is refreshed only by `scripts/vendor_pydra.py`, from an `integration/senselab-r*` commit of the fork.
+- **The engine declares its identity.** r7 carries pydra's engine-identity hook: a copy that ships
+  `utils/_engine.py` with `__engine_identity__ = {"version", "commit", "requires"}` is recorded in its job context as
+  `pydra: <version>@<commit>` plus the installed closure of `requires`, and as unknown beside another pydra
+  (ADR-002). The refresh writes that file from `SOURCE.json`'s `version`, `commit` and `dependencies`; the checker
+  renders it from the record and compares it in all three checks; it is committed and ships in the wheel.
+  `TEMPORARY_UNTIL_R6` and its expiry check are removed, so `PINNED` holds no behaviour change.
+- **Plain names bound to a name.** A `PLAIN` entry may carry `bound`, the assignment target or keyword its literal is
+  passed as (`ENGINE = "pydra"` in `engine/context.py`, `appname="pydra"`); each entry is then matched by itself,
+  and an entry no literal matches stops the refresh.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -176,3 +191,4 @@ out-of-memory crash.
 - 2026-11-01: worker placement. A backend of an isolated or server env declares `worker_sources`: each module of its worker, by dotted name, to its source file, the `worker` module among them. `ensure_env` copies each file into the env's site-packages at its dotted path (namespace packages, no `__init__`), beside the `senselab_worker` overlay, and replaces a copy whose bytes differ from the source; the wheel set is unchanged. `WorkerClient` launches `-m senselab_worker.launch <worker>` unchanged. A placed module imports only stdlib, numpy, `senselab_worker`, a library of its env's lock, or another placed module; never `senselab_core`, never any other `senselab` module. A contract test over every backend with `worker_sources` pins this.
 - 2026-11-11: one bisection engine in `execute`, used by `InProcess` and the Pool; a lone job lost `faults.crashes_charged` times on fresh workers is charged to the item as `ItemCrashedWorker`; a load is still not an item (R-288, T24-4).
 - 2026-11-12: placement fits a unit to its class: an unfit or too-small class is skipped, none left is `Unplaceable`, a load OOM records the fact (T24-7).
+- 2026-12-03: the vendored pydra comes from the owner's fork, at r7; pydra's engine-identity hook replaces the temporary substitution (Task 4d-1c).
