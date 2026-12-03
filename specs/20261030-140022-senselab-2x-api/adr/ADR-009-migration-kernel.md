@@ -180,6 +180,13 @@ out-of-memory crash.
   passed as (`ENGINE = "pydra"` in `engine/context.py`, `appname="pydra"`); each entry is then matched by itself,
   and an entry no literal matches stops the refresh.
 
+## Amendment 2026-12-03: the vendored pydra is at r8 (Phase 4 Task 4d-1e)
+
+- The copy is the fork's `integration/senselab-r8` @`379d9e59`: r7 plus G-11 (the submitter's process resident
+  budget; `Worker.in_process`) and G-12 (`ResidentSet` charges a provider's `measure` of the loaded state, called
+  once after the load). The refresh needed no new rewrite entries. Task 4d-4 builds on it.
+- The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -192,3 +199,4 @@ out-of-memory crash.
 - 2026-11-11: one bisection engine in `execute`, used by `InProcess` and the Pool; a lone job lost `faults.crashes_charged` times on fresh workers is charged to the item as `ItemCrashedWorker`; a load is still not an item (R-288, T24-4).
 - 2026-11-12: placement fits a unit to its class: an unfit or too-small class is skipped, none left is `Unplaceable`, a load OOM records the fact (T24-7).
 - 2026-12-03: the vendored pydra comes from the owner's fork, at r7; pydra's engine-identity hook replaces the temporary substitution (Task 4d-1c).
+- 2026-12-03: the vendored pydra is at r8, r7 plus the process resident budget and measured residency (Task 4d-1e).

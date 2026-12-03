@@ -36,7 +36,7 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
 - **pydra alignment before Task 5** (owner decisions 18-30). After Task 4c merges with its interim refusals, Tasks
   4d-0..4d-11 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
   F-21) in the r5 cut, and 4d-1b brings it in as the vendored `senselab_core.vendor.pydra`, which every
-  later task uses; 4d-1c refreshes it to the r7 cut of the owner's fork (B-20, G-8, G-9, G-10). Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
+  later task uses; 4d-1c refreshes it to the r7 cut of the owner's fork (B-20, G-8, G-9, G-10). 4d-1e refreshes it to r8 (G-11, G-12), which 4d-4 needs. Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
   (4d-3 → 4d-4, which 4d-7 and 4d-10 also need), storage and leases (4d-5 → 4d-11, which 4d-10 also needs; 4d-11
   starts from the r7 copy of Task 4d-1c, which carries pydra B-20). 4d-2 fixes the record's final shape, so every key
   changes once. Task 5 depends on 4d-10.
@@ -965,6 +965,21 @@ from this copy.
   profile.
 
 
+### Task 4d-1e: the vendored pydra is at r8
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (CPU, one job). **Depends on:**
+4d-1c. Inserted before 4d-4, which needs it.
+
+**Source:** `https://github.com/satra/pydra` `integration/senselab-r8` @`379d9e59`: r7 (`d812feb4`) + G-11 (process
+resident budget, `Worker.in_process`) + G-12 (`ResidentSet` measures the loaded state).
+
+- **Refresh** by `scripts/vendor_pydra.py` alone; `--tree` and `--upstream` pass; the engine identity matches
+  `SOURCE.json`. New self-names get entries in the existing classes; an unclassifiable one stops the task.
+- **Records.** G-11 and G-12 do not touch the record format: the golden records pass unchanged and the identity
+  stays `senselab-identity@6`. A moved record follows ADR-006 (identity bump, one-record diff).
+- **ORCD:** `--plan` first; tree check on the compute node, the CPU tier, and a pool run, with the canonical site
+  profile.
+
 ### Task 4d-2: pydra computes the checksum
 
 **Model:** opus implements (keys); **fable reviews** (ADR-001, ADR-002, store format). **Tier:** logic, contract
@@ -1102,7 +1117,7 @@ pydra's); register rows for #666's parked N-14..N-16 closed as moot or moved ups
 ### Task 4d-4: One resident cache for host backends
 
 **Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (GPU). **Implements:** audit item 2
-(F-17). **Depends on:** 4d-3 (same file).
+(F-17). **Depends on:** 4d-3 (same file), 4d-1e (r8: the process resident budget and measured residency).
 
 **What blocks it today:** `providers.py:261-286` and `sc/runtime/execution/workers.py:139-160, 233-238`: host state
 lives in `process_cache` under `model_cache_budget_bytes`; `Model.close` (`providers.py:142-145`) releases nothing;
