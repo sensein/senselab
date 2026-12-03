@@ -702,7 +702,8 @@ above stays as the record of what was built and measured; the code they name is 
 own `Loader` as JSON: backend, env, model, device, profile and expected attestation, the backend's params class by
 name; fix round 1: the providers hold no loader, so a payload carries its own and no other, rebuilt by `Loader.of`) and its input the `JobDoc` (the job with its upstream inputs read from the store, its
 keyed placement, env, attestation, profile, code license, key, lookup context, run config and the inputs it uses). Its
-checksum is supplied: the key's digest. It sends one item; an item's error becomes `ItemFailed`, whose record the
+checksum is supplied: the checksum pydra gives the job's compiled node (`JobDoc.node`, Task 4d-2; the carrier and
+its supplied checksum go in Task 4d-7). It sends one item; an item's error becomes `ItemFailed`, whose record the
 classifier and the driver read back.
 
 **The context.** The lookup context is built where the job is submitted, its numerics the device kind and precision alone
@@ -838,9 +839,10 @@ is pydra's default store identity), `Absent` and its checksum suffix (R10a-core,
 find-before-lease and `PortableStore` as pydra's default store (X6, X6b), `PortableStore(lease_settings=)` (P-lease)
 and `workflow.loop` (R11). What changed for senselab:
 
-- **senselab keys nothing on pydra's own checksums.** Every pydra task senselab defines supplies its checksum (the
-  logical key's digest, or a records or plan name), so `pydra-identity@2` changes no senselab key. The run-scoped
-  adapter store keeps its records in memory.
+- **Reversed by Task 4d-2: pydra computes every senselab checksum.** A compiled node, the records node and the plan
+  workflow supply none; their records hold registered digests only (ADR-001 and ADR-002 amendments 2026-12-02), so
+  `pydra-identity@2` is senselab's key format and a change to pydra's record rules is a change of identity, caught
+  by the golden records. The run-scoped adapter store keeps its records in memory.
 - **The store identity is `senselab-identity@2` and accepts suffixed checksums.** A job with a supplied checksum that
   accepted or dropped an `Absent` has `-absent-<sha256 of its triples>` appended to its checksum, and pydra's store
   now checks every published key against its checksum. senselab's identity keys such an entry by the logical key's

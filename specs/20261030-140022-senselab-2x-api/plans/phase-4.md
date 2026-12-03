@@ -1712,6 +1712,9 @@ only through its task's dated amendment (ADR-000).
 - **P4-15** Fan-in is the edge kind `collect`, positions declared; no list-building task.
 - **P4-16** Type-preserving outputs are declared `like=<input port>` on the task, resolved by `validate`; signal tasks
   stay generic and feed modality ports.
+- **P4-17** A job's batch formation enters its identity as its class (`single`, `mixed`, `bucket:<grid id>`), never its
+  bucket's index: the bucket is a function of the inputs the record names, and a job keyed before its length is known
+  keys as it does after (Task 4d-2).
 
 ## Owner decisions (2026-11-28)
 
@@ -1755,3 +1758,20 @@ Recorded as given; each is applied in the tasks named.
 **Remaining for the owner:** none of the planning decisions. Two values the owner reviews when Task 4b-3 lands: the
 hit-rate floor `F` from which the packaged `close` precisions are derived (from measured cross-hardware noise), and
 `identity.max_candidates`.
+
+## Owner decisions (2026-12-02)
+
+18. **pydra computes a job's checksum.** senselab registers per-type hashers and the identity policy's choice of
+    effective hasher; pydra's `record_checksum` combines the per-input digests and matches (Task 4d-2).
+19. **Order:** Task 4c with its interim refusals, then the pydra alignment block, then Task 5.
+20. **No supplied checksum:** the pool runs the node's task, carried as JSON by identity; the worker reads its
+    inputs and results return by reference (Task 4d-7).
+21. **E-1** is opt-in: `register_digest(..., versioned=False)`.
+22. **E-2** is raised upstream: a versioned task's record ignores `PYDRA_USER_PACKAGES`.
+23. **E-3** is a public pydra option, `arg(keyed=False)`, allowed only on Python tasks.
+24. **A provider's name and protocol version never key** (E-4): the record says which fields are provided, not by
+    whom, so one checksum holds whatever the provider is called. senselab keys what changes results.
+25. **The env lock is keyed by policy.** `IdentityPolicy.environment` maps a backend (`*` for the rest) to `context`
+    (default: the lock stays in the entry's slot and the reuse policies and equivalence classes apply) or `keyed`
+    (the lock digest is a keyed input: one checksum per lock, no cross-lock lookup). Users and libraries select or
+    register it as any identity policy (Task 4d-2).

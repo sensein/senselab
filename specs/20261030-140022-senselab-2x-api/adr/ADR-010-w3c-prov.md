@@ -328,3 +328,14 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
   Reuse the resumes counted; the caller supplies the figure.
 - **Where it runs.** The execution tests run it after every test on every run directory the test left; a test that plants
   a run by hand is named, with its reason, in an allowlist next to the check.
+
+## Amendment 2026-12-02: the checksum and the environment mode are recorded (Phase 4 Task 4d-2)
+
+- Every execution and every `senselab:Reuse` records `senselab:checksum`, the job's checksum (pydra's digest of its
+  record), in place of `senselab:logicalKey`, which is retired. The completeness check (`check_provenance`) and
+  `ProvStore.activities(checksum)` read it.
+- `senselab:identityPolicy` records the policy's name, digest, `slice` and `environment`: the policy's environment mode
+  for the job's backend.
+- The agent is as before (`senselab:envLock`, license, model source; the model now read from the job's resolved model).
+  Under `keyed` a reuse is served only an entry of its own lock, so its stored agent and its current agent hold one env
+  lock.

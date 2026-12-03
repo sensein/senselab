@@ -164,6 +164,8 @@ Rulings P2-23, P2-43, P2-60, P2-83, P2-89 (Phase 2 Task 21; R-112, R-155). This 
 
 ## Amendment log
 
+- 2026-12-02: pydra computes the job checksum over registered digests; `CallIdentity` replaces the logical key; the
+  slice is per input; no bucket index is keyed; the env lock is keyed or context by identity policy (Phase 4 Task 4d-2).
 - 2026-11-07: a server backend's key holds the attestation of the service answering the call (`service`,
   `logical-key@7`), implementing I-8's "the key uses the attested value" (Phase 3 Task 17, P3-40).
 - 2026-11-01: model key is the weights digest or hub repo plus commit; source is context (`logical-key@5`,
@@ -340,3 +342,36 @@ the closure a plain pydra install records. It never records senselab-core (owner
 across senselab commits while pydra and those distributions are unchanged; a dependency upgrade gives a new context.
 When another pydra (installed, or a module `pydra` no distribution owns) is reached beside the vendored engine, the
 `pydra` entry is `None` and the result is not reused.
+
+## Amendment 2026-12-02: one identity rule over registered digests; the env lock by policy (Phase 4 Task 4d-2)
+
+Owner decisions 18, 21-25. This restates Decision 1 and supersedes `logical-key@8`, the key's `inputs` and
+`identity_slice`, and the 2026-11-02 statement that the env lock is never keyed.
+
+- **One rule.** A job's identity is pydra's `record_checksum` of its compiled node's record (ADR-001 amendment
+  2026-12-02). The record's inputs are registered digests: `call`, a `CallIdentity` (the Decision 1 fields without the
+  inputs: task and version, backend and version, model identity, params, backend params, profile slices, batch
+  formation class and chunk grid when output-affecting, and a server's attestation); and one digest per input port.
+  `LogicalKey` and `logical-key@8` are retired; there is no other key.
+- **The content rule.** A value read by content (a graph input, an upstream port, an element, a kernel value) digests
+  as `senselab_content@1` of its content identity alone when its hasher is exact, and of its identity and hasher digest
+  when it is quantised. So an exact input has one digest under every identity policy, and a quantised one embeds the
+  hasher it was taken under: the slice is per input and no separate slice field exists. The upstream result's checksum
+  and port name are not in the digest, so an equal recomputed output cuts off downstream (Decision 1).
+- **No bucket index is keyed.** `batch_formation` is the formation class: `single`, `mixed` or `bucket:<grid id>`.
+  The bucket is a function of the inputs the record names (ruling P4-17).
+- **The environment mode.** `IdentityPolicy.environment` maps a backend name, or `*`, to `context` (the default) or
+  `keyed`. Under `context` the env lock stays in the entry's slot (`context@5` holds `env_lock`), and the reuse
+  policies and equivalence classes apply as in the 2026-11-02 amendments. Under `keyed` the node has the input
+  `environment`, an `EnvLock` whose digest is `senselab_env@1:<lock sha>`: each lock has its own checksum, so no reuse
+  policy or equivalence class reaches an entry of another lock. Under `context` the input is unset, so the record has
+  no such input. The lock is an input, not a hasher: the policy slice (`policy_slice`) does not see it, while the
+  policy's digest does. A run config's `identity.environment` is merged over the selected policy's and is in
+  `config_hash`; `register_identity_policy` is the library path. A `BackendSpec` carries no default.
+- **The sharing rule is equal records.** Two policies share an entry exactly when the job's record is equal under
+  both: every input it reads hashed exact, and one environment mode for its backend. The policy's name is never in a
+  record; a policy change for a type the job does not read changes no checksum. Output identities stay per policy
+  (the 4b-2 rule: an entry's recorded identities are read only under the same quantised hashers).
+- **What the worker and placement contribute.** The worker spec digests as its key projection (backend, version,
+  model; never the env root or device, `senselab_worker@1`). The provider's name, its protocol version and the
+  placement fields `device`, `env`, `why`, `resource_class`, `batch_size` and `partition` (`Carried`) never key.

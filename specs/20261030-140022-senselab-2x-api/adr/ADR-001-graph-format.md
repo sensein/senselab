@@ -151,3 +151,25 @@ controller's UX-61 ruling of 2026-11-22.
 - 2026-11-21: `PydraRunner` drives pydra's `GraphRunner` by the RFC 0002 §3.5 loop in place of `ExecutorWorker`; the protocol lists `poll`, `fragment_size`, `bind_epoch` and `submit_many(fragments, stop)` (route-B S1a).
 - 2026-11-21: jobs run on pydra's `WarmPool` through a caller-owned `PoolSession`, results on a fresh `PortableStore` under senselab's identity and reuse rule; senselab's `Executor` protocol, `InProcess` and `Pool` are gone (route-B S1b).
 - 2026-11-22: the store identity is `senselab-identity@2`, accepting pydra's absence-suffixed checksums; an @1 store header is upgraded in place, so an upgrade recomputes nothing (route-B S2).
+
+## Amendment 2026-12-02: pydra computes the job checksum (Phase 4 Task 4d-2, owner decision 18)
+
+This supersedes the Decision's "senselab registers byte representations for its types with pydra, and gives each node
+its ADR-002 logical key", the 2026-11-21 statement that each node's job checksum is supplied and no byte
+representations are registered, and the second amendment's supplied checksums and `senselab-identity@1` key.
+
+- **A compiled node's checksum is pydra's digest of its record.** Each graph node compiles to a pydra task
+  (`run_node`, declared version `NODE_VERSION`) whose keyed inputs are `call` (the `CallIdentity`), one typed reference
+  per input port (`InputRef` for a graph input, `PortRef` for an upstream port, `ElementRef` for an item of a mapped
+  list port, the list of `PortRef` in position order for a gather) and, under a `keyed` environment mode, the env lock
+  (`EnvLock`). The worker's spec is a provided field whose provider name is not keyed (E-4: the record says a field is
+  provided, not by whom), and the placement travels in the unkeyed input `carried` (E-3). Every one of these types has a
+  registered digest (`register_digest(..., versioned=False)`, E-1), so `record_checksum` of the record is the job's
+  checksum and no senselab version or `py@1` digest of a senselab value enters it.
+- **A node's outputs are a function of its task:** `port_<p>` for every output port, `scalar_<p>` for every `bool`
+  port, `elements_<p>` for every `list[T]` port; never of its consumers.
+- **The records node and the plan workflow** take a `GraphScope` (plan hash, branch path) and a declared version.
+  No task supplies `checksum=` but the pool carrier (`HostCall`, `WorkerCall`) until Task 4d-7.
+- **The pool job carries the node job's checksum and record** (`JobDoc.node`); the carrier's checksum is that checksum,
+  and the store keys the entry by that record (`senselab-identity@5`, ADR-006). The graph runner, the pool, the store,
+  `ResultRef.key_digest` and every event name a job by this one checksum.
