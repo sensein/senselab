@@ -19,6 +19,7 @@ from senselab_worker.canonical import jcs_dumps, jcs_loads, require_json_depth
 
 from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.formats import LABELS_FORMAT, RETIRED_LABELS_FORMATS, FormatVerdict, check
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.locks import Lease, LeaseUnavailable
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -58,7 +59,7 @@ class ProfileViolation(ValueError):
         self.violations = violations
 
 
-class LabelMapRetired(ValueError):
+class LabelMapRetired(ValueError, Refused):
     """A label map in a retired format; a run keeps its private paths only in the current one, so re-run it."""
 
     def __init__(self, found: str) -> None:

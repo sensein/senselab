@@ -19,6 +19,7 @@ from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.license import License, require_license
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import load_yaml
 
 SPDX_TABLE_FORMAT = "spdx-licenses@1.0"
@@ -269,7 +270,7 @@ def packaged_lock_records(package: str) -> LockRecords:
     return records
 
 
-class LicenseRefused(ValueError):
+class LicenseRefused(ValueError, Refused):
     """A run's license policy refuses the license of a backend's env or of a model."""
 
 
@@ -306,7 +307,7 @@ LICENSES_FORMAT = "run-licenses@1"
 """The format and identity tag of a run's `licenses.json`."""
 
 
-class LaxerLicensePolicy(ValueError):
+class LaxerLicensePolicy(ValueError, Refused):
     """A run was given a license policy that allows what the policy it was planned under refuses.
 
     Attributes:

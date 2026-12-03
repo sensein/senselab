@@ -28,6 +28,7 @@ from senselab_core.kernel.formats import (
     FormatVerdict,
     check,
 )
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.locks import LeaseUnavailable
 from senselab_core.runtime.storage import TEMPORARY_NAME, WrongKindError, write_atomically
 from senselab_core.runtime.vocabulary import core_vocabulary
@@ -103,7 +104,7 @@ class MalformedDocument(ValueError):
         self.writer = writer
 
 
-class ProvenanceFormatRefused(ValueError):
+class ProvenanceFormatRefused(ValueError, Refused):
     """A file in `prov/` that declares a format other than `provenance@3`, such as the retired `provenance@2.0`.
 
     Attributes:

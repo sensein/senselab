@@ -20,8 +20,9 @@ from pydantic import ConfigDict, Field, ValidationError
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import PLACEMENT_ANSWER_FORMAT, PLACEMENT_REQUEST_FORMAT, FormatTag, Formatted
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.clock import Clock, SystemClock
-from senselab_core.runtime.config import load_yaml
+from senselab_core.runtime.config import ConfigError, load_yaml
 from senselab_core.runtime.execution_settings import PositiveInt, PositiveSeconds, ResourceClass
 from senselab_core.runtime.layers import expand_variables
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -36,7 +37,7 @@ FIELDS = ("partition", "time_s", "max_workers", "exclude")
 """The placement values a class takes, in the order the layers are recorded."""
 
 
-class PlacementAnswerRefused(ValueError):
+class PlacementAnswerRefused(ValueError, Refused):
     """A placement value, an override or a hook's answer, that could not run the work: its class, field and values."""
 
     def __init__(self, resource_class: str, field: str, value: object, limit: object, why: str) -> None:
@@ -45,7 +46,7 @@ class PlacementAnswerRefused(ValueError):
         self.resource_class, self.field, self.value, self.limit = resource_class, field, value, limit
 
 
-class PlacementHookFailed(RuntimeError):
+class PlacementHookFailed(RuntimeError, Refused):
     """The site's hook raised, returned something else than a `PlacementAnswer`, or did not answer in time."""
 
 
@@ -136,9 +137,8 @@ def load_overrides(given: Mapping[str, Any] | Path | str | None) -> dict[str, Pl
     """Return the explicit placement values per class from a mapping or a YAML or JSON file; None gives none.
 
     Raises:
-        ValueError: a class holds a key other than `partition`, `time_s`, `max_workers` and `exclude`, or a value of
-            the wrong type.
-        ConfigError: the file cannot be read.
+        ConfigError: the file cannot be read, or a class holds a key other than `partition`, `time_s`, `max_workers`
+            and `exclude`, or a value of the wrong type.
     """
     if given is None:
         return {}
@@ -146,7 +146,8 @@ def load_overrides(given: Mapping[str, Any] | Path | str | None) -> dict[str, Pl
     try:
         return {name: PlacementValues.model_validate(values) for name, values in raw.items()}
     except (ValidationError, AttributeError, TypeError) as err:
-        raise ValueError(f"placement overrides are refused: {err}") from err
+        label = "<mapping>" if isinstance(given, Mapping) else str(given)
+        raise ConfigError("placement overrides", label, str(err)) from err
 
 
 def check_values(name: str, values: PlacementValues) -> None:

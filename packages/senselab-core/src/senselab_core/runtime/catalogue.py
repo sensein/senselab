@@ -25,6 +25,7 @@ from senselab_core.kernel.formats import (
 )
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.license import License
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.licenses import license_record
 
@@ -35,7 +36,7 @@ class UnknownModel(KeyError):
     """The catalogue has no such entry or default."""
 
 
-class CatalogueFormatRetired(ValueError):
+class CatalogueFormatRetired(ValueError, Refused):
     """A catalogue in a retired format; its entries are rewritten as `catalogue@2.0`."""
 
     def __init__(self, found: str) -> None:

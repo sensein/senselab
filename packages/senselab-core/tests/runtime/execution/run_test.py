@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import senselab_core.runtime.execution.run as run_module
 from planted_objects_fixture import identities_in, identity_leaks, real_names
 from runner_test import (  # noqa: F401 - `packaged` is the autouse fixture of the fake stack
     CHAIN_EDGES,
@@ -29,13 +30,15 @@ from senselab_core.runtime.execution.run import (
     Output,
     PlacementFormatRetired,
     Run,
+    RunFileUnreadable,
     RunPrivate,
     bind_inputs,
     load_plan,
     read_placement,
 )
 from senselab_core.runtime.execution.warm import PoolSession
-from senselab_core.runtime.locks import Lease, LeaseTimeout
+from senselab_core.runtime.locks import Lease, LeaseTimeout, LeaseUnavailable
+from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.storage import owner_remedy
 from senselab_core.testing.pools import served
 
@@ -322,36 +325,103 @@ def test_explain_names_fault_and_placement(
     assert cli_main(["explain", str(run.run_dir), "nope"]) == 1
 
 
+def _profile_file(tmp_path: Path, session: PoolSession) -> Path:
+    profile = tmp_path / "profile.json"
+    profile.write_text(session.profile.model_dump_json(), encoding="utf-8")
+    return profile
+
+
+def _one_error(capsys: pytest.CaptureFixture[str]) -> str:
+    [error] = capsys.readouterr().err.splitlines()
+    assert error.startswith("senselab: error:")
+    return error
+
+
 @pytest.mark.contract
-@pytest.mark.parametrize("command", ["explain", "run"])
-def test_a_run_command_on_retired_events_is_a_one_line_refusal(
+@pytest.mark.parametrize("command", ["explain", "plan", "run"])
+def test_a_run_command_on_retired_events_refuses_before_any_work(
     tmp_path: Path,
     session: PoolSession,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     command: str,
 ) -> None:
-    """`explain` and `run` on a run directory holding a `run-event@2` line exit 1 with one error line.
-
-    `run`'s new attempt runs on the process's default session, whose workers import the test backends from here.
-    """
-    monkeypatch.setenv(
-        "PYTHONPATH", os.pathsep.join([str(Path(__file__).parents[1]), os.environ.get("PYTHONPATH", "")])
-    )
+    """`explain`, `plan` and `run` on a run holding a `run-event@2` line exit 1 with one line, and start nothing."""
     run, _ = _started(session)
     line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     retired = run.run_dir / "events" / "retired.jsonl"
     retired.write_text(json.dumps(line) + "\n", encoding="utf-8")
-    profile = tmp_path / "profile.json"
-    profile.write_text(session.profile.model_dump_json(), encoding="utf-8")
+    argv = [command, str(run.run_dir), "a"] if command == "explain" else [command, str(run.run_dir), "--profile"]
+    argv += [] if command == "explain" else [str(_profile_file(tmp_path, session))]
+    before = sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*"))
+    started: list[Plan] = []
+    monkeypatch.setattr(Plan, "run", lambda placed, *_, **__: started.append(placed))
     capsys.readouterr()
-    argv = [command, str(run.run_dir), *(["a"] if command == "explain" else ["--profile", str(profile)])]
     try:
         assert cli_main(argv) == 1
+        assert started == [] and sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*")) == before
     finally:
         retired.unlink()
-    [error] = capsys.readouterr().err.splitlines()
-    assert error.startswith("senselab: error:") and "run-event@2.3" in error
+    assert "run-event@2.3" in _one_error(capsys)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("refusal", ["input changed", "missing extra", "lease unavailable"])
+def test_a_documented_refusal_of_run_is_one_line(
+    tmp_path: Path,
+    session: PoolSession,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: str,
+) -> None:
+    """`senselab run` reports `InputChanged`, `MissingExtra` and `LeaseUnavailable` as one line and exits 1."""
+    run, _ = _started(session)
+    if refusal == "input changed":
+        document = json.loads((run.run_dir / "private" / "inputs.json").read_text())
+        document["rows"][0]["text"] = "changed"
+        (run.run_dir / "private" / "inputs.json").write_text(json.dumps(document))
+    elif refusal == "missing extra":
+        monkeypatch.setattr(run_module, "pydra_installed", lambda: False)
+    else:
+
+        def unavailable(placed: Plan, *_: object, **__: object) -> None:
+            raise LeaseUnavailable(run.run_dir, "the lease was lost on every merge; check the storage")
+
+        monkeypatch.setattr(Plan, "run", unavailable)
+    capsys.readouterr()
+    assert cli_main(["run", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]) == 1
+    expected = {"input changed": "changed since the plan", "missing extra": "'pydra'", "lease unavailable": "lost"}
+    assert expected[refusal] in _one_error(capsys)
+
+
+@pytest.mark.contract
+def test_a_malformed_plan_json_is_a_typed_refusal_naming_the_file(
+    tmp_path: Path, session: PoolSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`load_plan` refuses a `plan.json` without its manifest by naming it; `plan` and `explain` print that line."""
+    run, _ = _started(session)
+    document = json.loads((run.run_dir / "plan.json").read_text())
+    del document["manifest"]
+    (run.run_dir / "plan.json").write_text(json.dumps(document))
+    with pytest.raises(RunFileUnreadable, match="plan.json"):
+        load_plan(run.run_dir)
+    capsys.readouterr()
+    assert cli_main(["plan", str(run.run_dir), "--profile", str(_profile_file(tmp_path, session))]) == 1
+    assert "plan.json" in _one_error(capsys)
+    assert cli_main(["explain", str(run.run_dir), "a"]) == 1
+    assert "plan.json" in _one_error(capsys)
+
+
+@pytest.mark.logic
+def test_a_bug_in_a_run_command_is_not_reported_as_a_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A `KeyError` raised inside a run command propagates with its traceback instead of becoming an error line."""
+
+    def broken(_: Run) -> None:
+        raise KeyError("planted")
+
+    monkeypatch.setattr(Run, "status", broken)
+    with pytest.raises(KeyError, match="planted"):
+        cli_main(["status", str(tmp_path)])
 
 
 @pytest.mark.contract

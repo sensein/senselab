@@ -12,6 +12,7 @@ from typing import Any
 from senselab_core.kernel._base import Frozen, FrozenMapping
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
+from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.results import Annotation, Embedding, Events, Intervals, Metric, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, PlainText, Recording, RegularGroup, SourceReader
 from senselab_core.kernel.time import TimeMap
@@ -55,7 +56,7 @@ WIRE_MIGRATION_STATEMENT = "specs/20261030-140022-senselab-2x-api/migration-ledg
 """Where the statement on retired wire formats is: they are not read; re-reading the source migrates."""
 
 
-class WireFormatRetired(ValueError):
+class WireFormatRetired(ValueError, Refused):
     """A wire form in a retired format (`RETIRED_WIRE_FORMATS`).
 
     Attributes:

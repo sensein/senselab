@@ -35,6 +35,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import ReuseName
+from senselab_core.kernel.refused import Refused
 
 logger = logging.getLogger("senselab")
 
@@ -461,7 +462,7 @@ class ResultRef(Frozen):
         )
 
 
-class QueueHeld(RuntimeError):
+class QueueHeld(RuntimeError, Refused):
     """The pool held `jobs` of a run's jobs placed on `resource_class`; they have no terminal event.
 
     The pool holds a job when its residency failed past the infrastructure budget, or when its worker class broke

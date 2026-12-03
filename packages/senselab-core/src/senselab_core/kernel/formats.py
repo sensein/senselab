@@ -10,6 +10,7 @@ from typing import Annotated, Any, ClassVar, TypeVar
 from pydantic import StringConstraints, model_validator
 
 from senselab_core.kernel._base import _READING, Frozen, ReadUnder, _Reading
+from senselab_core.kernel.refused import Refused
 
 F = TypeVar("F", bound=Frozen)
 _LOG = logging.getLogger(__name__)
@@ -214,7 +215,7 @@ def reading(written: str, found: object) -> Iterator[None]:
                 _LOG.info("reading %s as %s: ignoring %s", current.tag, written, sorted(set(current.dropped)))
 
 
-class FieldsOfLaterMinor(ValueError):
+class FieldsOfLaterMinor(ValueError, Refused):
     """A value read under a later minor lost fields: it is not part of an identity, and it is not rewritten."""
 
     def __init__(self, read: ReadUnder) -> None:
@@ -247,7 +248,7 @@ def validated(model: type[F], record: Mapping[str, Any], written: str, found: st
     return value
 
 
-class FormatRetired(Exception):  # noqa: N818 - a state of the record, as `FormatVerdict.RETIRED`
+class FormatRetired(Refused):  # noqa: N818 - a state of the record, as `FormatVerdict.RETIRED`
     """A record declares a retired format; `found` is its tag and `written` the format that replaces it."""
 
     def __init__(self, found: str, written: str) -> None:

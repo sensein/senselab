@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import AfterValidator, Field, PlainSerializer, model_validator
+from pydantic import AfterValidator, Field, PlainSerializer, ValidationError, model_validator
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
 from senselab_core.kernel.declare import BackendSpec, Registry, TaskSpec
@@ -29,8 +29,9 @@ from senselab_core.kernel.formats import (
     FormatVerdict,
     check,
 )
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
-from senselab_core.runtime.config import load_yaml
+from senselab_core.runtime.config import ConfigError, load_yaml
 from senselab_core.runtime.execution_settings import (
     CACHE_ROOT_VARIABLE,
     CalibrationSettings,
@@ -61,7 +62,7 @@ ENV_BUILDS_BEFORE_READY: Final = 2  # invariant: the env builds a worker waits o
 _UNFILLED = re.compile(r"^<fill: (.+)>$")
 
 
-class UnknownProfileKey(ValueError):
+class UnknownProfileKey(ValueError, Refused):
     """A profile key that the format does not define."""
 
 
@@ -95,7 +96,7 @@ _DROPPED_KEYS: Final = {
 }
 
 
-class ProfileFormatRetired(ValueError):
+class ProfileFormatRetired(ValueError, Refused):
     """A profile in a retired format; it is rewritten as `execution-profile@7.0`."""
 
     def __init__(self, found: str) -> None:
@@ -108,7 +109,7 @@ class ProfileFormatRetired(ValueError):
         self.found = found
 
 
-class UnfilledProfile(ValueError):
+class UnfilledProfile(ValueError, Refused):
     """A profile that still holds `<fill: ...>` placeholders, which a user's own values replace."""
 
     def __init__(self, name: str, unfilled: Mapping[str, str]) -> None:
@@ -121,7 +122,7 @@ class UnfilledProfile(ValueError):
         self.name, self.unfilled = name, dict(unfilled)
 
 
-class IncompleteProfile(ValueError):
+class IncompleteProfile(ValueError, Refused):
     """A profile file that omits keys: a file passed as a profile is a whole one."""
 
     def __init__(self, source: str, missing: list[str]) -> None:
@@ -134,7 +135,7 @@ class IncompleteProfile(ValueError):
         self.source, self.missing = source, missing
 
 
-class WrittenFormsGiven(ValueError):
+class WrittenFormsGiven(ValueError, Refused):
     """A profile file or override that holds a `written` block, which only `ExecutionProfile.load` records."""
 
     def __init__(self, source: str) -> None:
@@ -272,7 +273,7 @@ class ExecutionProfile(Formatted):
             UnknownProfileKey: a key of `override` that the format does not define, naming the closest one.
             layers.UnsetProfileVariable: a value names a variable that is unset or empty, with no fallback.
             WrittenFormsGiven: the profile or `override` holds a `written` block, which only the loader records.
-            ValueError: the merged mapping is invalid.
+            ConfigError: the merged mapping is invalid.
         """
         extra = override if isinstance(override, Mapping) or override is None else load_yaml(override, "profile")
         loaded = load_profile("execution", source, overrides=extra, require=("name",))
@@ -291,7 +292,10 @@ class ExecutionProfile(Formatted):
         if "written" in merged:
             raise WrittenFormsGiven(os.fspath(source))
         expanded = expand_document(merged, keep=(CACHE_ROOT_VARIABLE,))
-        read = cls.model_validate(expanded).model_dump(mode="json")
+        try:
+            read = cls.model_validate(expanded).model_dump(mode="json")
+        except ValidationError as err:
+            raise ConfigError("execution profile", os.fspath(source), str(err)) from err
         written = {
             json.dumps(p): (json.dumps(old), json.dumps(_at(read, p))) for p, old, _ in _changed(merged, expanded)
         }

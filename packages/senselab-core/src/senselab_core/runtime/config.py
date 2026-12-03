@@ -8,8 +8,10 @@ from typing import Any
 
 import yaml
 
+from senselab_core.kernel.refused import Refused
 
-class ConfigError(ValueError):
+
+class ConfigError(ValueError, Refused):
     """A configuration document that cannot be read; names what it is, where it came from and why it failed."""
 
     def __init__(self, what: str, label: str, message: str) -> None:

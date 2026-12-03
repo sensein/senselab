@@ -34,6 +34,7 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
     ITEM_ID,
@@ -90,6 +91,14 @@ class RecordBinding(ValueError):
         """Hold the graph's input `ports` and name them in the message."""
         super().__init__(f"graph inputs {list(ports)}: {message}")
         self.ports = ports
+
+
+class OtherProfile(ValueError, Refused):
+    """A plan given another execution profile than the one it was placed under."""
+
+    def __init__(self, plan_hash: str, remedy: str) -> None:
+        """Name the plan and what to give instead."""
+        super().__init__(f"plan {plan_hash} was placed under another execution profile; {remedy}")
 
 
 class NotRunYet(ValueError):

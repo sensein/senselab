@@ -96,7 +96,7 @@ from senselab_core.runtime.execution.warm import PoolSession, item_failure
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
-from senselab_core.runtime.planner import Plan, check_runnable
+from senselab_core.runtime.planner import OtherProfile, Plan, check_runnable
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir
@@ -1016,7 +1016,8 @@ class PydraRunner:
         pool and the run raises `RunCancelled`. While it runs, `attempt_id()` is the attempt of `events`.
 
         Raises:
-            ValueError: as `compile_plan`, or the plan was placed under another profile than the session's.
+            ValueError: as `compile_plan`.
+            OtherProfile: the plan was placed under another profile than the session's.
             RunCancelled: `cancel` was set before every job ran.
             QueueHeld: the pool held jobs of the run; they have no terminal event.
             NoProgress: the pool was not working for the run's open jobs for `pool.no_progress_s`.
@@ -1024,7 +1025,7 @@ class PydraRunner:
             Exception: the first other error forming a node's jobs raised, after the run.
         """
         if placed.placement.profile_digest != session.profile.identity_digest():
-            raise ValueError(f"plan {placed.hash} was placed under another execution profile than the session's")
+            raise OtherProfile(placed.hash, "run it on a session of the profile it was placed under")
         with attempt_scope(events.attempt):
             return self._run_plan(placed, session, values, events, store, cancel)
 
