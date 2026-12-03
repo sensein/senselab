@@ -24,10 +24,6 @@ No torch index override: the CUDA index is probed from the host. A site whose pr
 
 Null: the hub organisations of the catalogue entries. A site that mirrors or restricts models lists organisations here.
 
-### laptop.model_cache_budget_bytes
-
-Null: measured where the process runs (`hardware.measured_budget`): the total memory of the smallest GPU the process sees, else the host's physical memory. A host backend's state counts against it by its module's `state_bytes`; one declaring `models` must define it, and one declaring none without it counts 0. Measured rather than a number because the memory the cache can hold is the device's or the host's, which the site, not the profile, decides; an unbounded cache kept every earlier model resident in a long-lived process (the batch invariance probe, Phase 3 Task 20c).
-
 ### laptop.retry
 
 Three tries and a one second first wait, doubling: the 1.x schedule (1 s, 2 s, 4 s) of SENSELAB_HF_MAX_RETRIES. Not measured: no failure-rate data for the Hub or a mirror exists in this repository. A fault that has not cleared after three seconds of waiting surfaces to the caller rather than stalling the run.
@@ -38,7 +34,7 @@ Online: a laptop reaches the Hub and the data mirrors directly.
 
 ### laptop.resource_classes
 
-One class per device the laptop may have, each the host's own CPUs and memory with no time limit and no partition: a laptop runs its workers as local processes. max_workers 1: one worker per class, since a second worker on one host competes for the same memory and device; the plan places a node on the first class of the first listed device the host has and the backend declares. memory_cap_bytes null: no table measures a model yet, and a laptop's free memory is not fixed, so no static cap is checked. No batch size: a placement records batch 1 (T20R-6); `size` sizes the batch where the work runs, from the unit's estimate and the length of each job, filling sizing.memory_headroom of one worker's share of the class's memory beside the resident model, against the device fit on a `cuda` class (its memory_cap_bytes, else the memory of the device seen) and the host fit otherwise, never the other (calibration-probe.md §6.4); batch 1 is the batching that needs no measurement.
+One class per device the laptop may have, each the host's own CPUs and memory with no time limit and no partition: a laptop runs its workers as local processes. max_workers 1: one worker per class, since a second worker on one host competes for the same memory and device; the plan places a node on the first class of the first listed device the host has and the backend declares. memory_cap_bytes null: no table measures a model yet, and a laptop's free memory is not fixed, so no static cap is checked. mem_bytes null: a class of a local substrate that states no memory is granted the host's physical memory (`warm.worker_classes`), as sizing reads it; a pool worker's resident set is budgeted at that grant less the worker's measured baseline, and on a `cuda` class at the memory of the card it sees less its device baseline (pydra G-11), so host backends' state is bounded without a key of its own. No batch size: a placement records batch 1 (T20R-6); `size` sizes the batch where the work runs, from the unit's estimate and the length of each job, filling sizing.memory_headroom of one worker's share of the class's memory beside the resident model, against the device fit on a `cuda` class (its memory_cap_bytes, else the memory of the device seen) and the host fit otherwise, never the other (calibration-probe.md §6.4); batch 1 is the batching that needs no measurement.
 
 ### laptop.substrate
 
@@ -113,10 +109,6 @@ No torch index override: the CUDA index is probed from the host. A site whose pr
 ### slurm.model_sources
 
 Null: the hub organisations of the catalogue entries. A site that mirrors or restricts models lists organisations here.
-
-### slurm.model_cache_budget_bytes
-
-Null: measured, as laptop.model_cache_budget_bytes: on a GPU node the smallest visible GPU's memory, else the node's physical memory.
 
 ### slurm.retry
 
