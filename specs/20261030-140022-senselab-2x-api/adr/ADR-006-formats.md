@@ -772,3 +772,22 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   branch path). A change to any of them is a change of identity.
 - `ResultRef.key_digest`, `UpstreamRef.key_digest`, `ElementRef.key_digest` and `Event.key` hold a job's checksum,
   `<kind>-<64 hex>` with its absence suffix if any.
+
+### Fix round 2026-12-02 (Task 4d-2)
+
+- **Format majors.** `run-event@3.0` replaces `@2` (an event's `key` is a checksum); `plan-fragment@6.0` replaces `@5`
+  (its references hold checksums); `senselab-vocab@2.0` replaces `@1` (`senselab:logicalKey` removed;
+  `senselab:checksum`, `senselab:call` and `senselab:inputs` added). Each retired major is refused typed:
+  `FormatRetired` for a run event or plan fragment, `VocabularyError` for a vocabulary.
+- **The pydra-owned parts of a record.** Besides the five senselab tags, a node's record holds `scheme`
+  (`pydra-identity@2`), `kind`, `walk` (`code_hash` is always `user`; the package overrides are empty), `task.code`
+  (`code@1` of the node function's dotted path and declared version), `task.refs` and `task.values` (empty),
+  `task.provided` (`py@1` of the provided-field marker, `{"worker": ""}`), `outputs` (`type@1` of the output class)
+  and, for the records node, `json@1` of its row. A change to any of them is a change of identity.
+- **The node functions are identity.** `senselab_core.runtime.execution.nodes.run_node` and `.record_row`, with
+  `NODE_VERSION`, are part of every checksum: moving or renaming either rekeys every entry.
+- **Retired with the result store:** `runtime/store.ResultStore`, its `store@6/` layout, `result@2.0` and its
+  `equivalence-evidence@4/` directory. The portable store's sidecar holds the evidence.
+- **Golden records** pin, besides the five fixtures, a gather of two references, an element, an exact port, a call with
+  a model, a host-provided node (equal to its worker-provided twin), an absence-suffixed key and checksum, and the
+  digests of a fixed `CallIdentity`, an exact and a quantised content value and a `GraphScope`.

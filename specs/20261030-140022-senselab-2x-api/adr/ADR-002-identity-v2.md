@@ -375,3 +375,16 @@ Owner decisions 18, 21-25. This restates Decision 1 and supersedes `logical-key@
 - **What the worker and placement contribute.** The worker spec digests as its key projection (backend, version,
   model; never the env root or device, `senselab_worker@1`). The provider's name, its protocol version and the
   placement fields `device`, `env`, `why`, `resource_class`, `batch_size` and `partition` (`Carried`) never key.
+
+### Fix round 2026-12-02 (Task 4d-2)
+
+- **The keyed lock is read from the lock file.** Under `keyed`, a node's `EnvLock` is the `file@1` digest of the lock
+  file its backend's env is built or checked from (`envs.lock_file_sha`, which `ensure_env` also uses): the env's own
+  lock for an isolated or server env, the senselab lock for a host env. Nothing is opened or built to read it. A keyed
+  backend with no readable lock, a host env whose install ships no lock included, fails its node with
+  `KeyedLockUnreadable`.
+- **The worker checks the lock.** A job keyed by a lock carries it (`NodeJob.environment`); building its execute
+  context in an env of another lock raises `KeyedLockMismatch` before the call runs, so an entry under one lock's
+  checksum never holds another lock's result.
+- **The readable call.** An entry's `senselab` section and every execution and reuse record the call identity and each
+  input's identity and hasher (`call`, `inputs`), which digest back to the record's inputs.

@@ -339,3 +339,7 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
 - The agent is as before (`senselab:envLock`, license, model source; the model now read from the job's resolved model).
   Under `keyed` a reuse is served only an entry of its own lock, so its stored agent and its current agent hold one env
   lock.
+
+- Fix round (Task 4d-2): every execution and reuse also records `senselab:call`, the call identity, and
+  `senselab:inputs`, each input port's identity and hasher, so an activity names the params, backend and inputs its
+  checksum digests (`senselab-vocab@2.0`).

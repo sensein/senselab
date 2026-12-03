@@ -165,7 +165,7 @@ representations are registered, and the second amendment's supplied checksums an
   (`EnvLock`). The worker's spec is a provided field whose provider name is not keyed (E-4: the record says a field is
   provided, not by whom), and the placement travels in the unkeyed input `carried` (E-3). Every one of these types has a
   registered digest (`register_digest(..., versioned=False)`, E-1), so `record_checksum` of the record is the job's
-  checksum and no senselab version or `py@1` digest of a senselab value enters it.
+  checksum. No senselab version enters it, and no senselab value is digested as `py@1`: the one `py@1` digest is pydra's marker of which fields are provided (`task.provided`), which names no provider (ADR-006 lists the pydra-owned parts of a record).
 - **A node's outputs are a function of its task:** `port_<p>` for every output port, `scalar_<p>` for every `bool`
   port, `elements_<p>` for every `list[T]` port; never of its consumers.
 - **The records node and the plan workflow** take a `GraphScope` (plan hash, branch path) and a declared version.
@@ -173,3 +173,12 @@ representations are registered, and the second amendment's supplied checksums an
 - **The pool job carries the node job's checksum and record** (`JobDoc.node`); the carrier's checksum is that checksum,
   and the store keys the entry by that record (`senselab-identity@5`, ADR-006). The graph runner, the pool, the store,
   `ResultRef.key_digest` and every event name a job by this one checksum.
+
+### Fix round 2026-12-02 (Task 4d-2)
+
+- A compiled node reads input port `p` as its input `in_<p>`, so no port name meets the node's own inputs (`worker`,
+  `call`, `carried`, `environment`).
+- Every compiled class (node, records node, plan workflow) declares its version and the code-hash tier `user`, so
+  `PYDRA_CODE_HASH` and `PYDRA_USER_PACKAGES` reach no checksum.
+- A node whose keyed env lock cannot be read is compiled unkeyed and fails its own jobs with `KeyedLockUnreadable`;
+  every other node runs. Compiling opens and builds no env.
