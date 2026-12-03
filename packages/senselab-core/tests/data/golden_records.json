@@ -12,7 +12,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -22,7 +24,7 @@
                     "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc"
                 }
             },
-            "checksum": "python-2f6630f5e591a51a07047fd8c03c60951e32653f947855a65c6dc984cac5500e"
+            "checksum": "python-ea4be132d6af26610d19d7e63d7ea5c5db92273d56bea44fdffd8813376e563d"
         },
         "keyed-environment": {
             "record": {
@@ -36,7 +38,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -47,7 +51,7 @@
                     "environment": "senselab_env@1:9572c82d1057300e259b475bc51f5fe9a838289c072d441a02d02e5a1d4486c2"
                 }
             },
-            "checksum": "python-c836ef196856567053851c939919b7f79856466f86cde48bbc6a502551390583"
+            "checksum": "python-45b8a5a12920a77562c1f3553d156998a6aca7ff799dd9e4d4a4753731f61de9"
         },
         "model-call": {
             "record": {
@@ -61,7 +65,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -71,7 +77,7 @@
                     "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc"
                 }
             },
-            "checksum": "python-bd821b777298630a7b5bb7b72e83347bd14809af9f44dcc95e2416107673cc44"
+            "checksum": "python-bb40a7790fb9891bc4a4a932b8acc89bb6f12fd6056c8b05019d074c00e8eb8e"
         },
         "host-provided": {
             "record": {
@@ -85,7 +91,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -95,7 +103,7 @@
                     "in_text": "senselab_content@1:b95214badf0dd3aafd3825f2d125a4d41775b51ded838bb5f58e8b4d186b90cc"
                 }
             },
-            "checksum": "python-2f6630f5e591a51a07047fd8c03c60951e32653f947855a65c6dc984cac5500e"
+            "checksum": "python-ea4be132d6af26610d19d7e63d7ea5c5db92273d56bea44fdffd8813376e563d"
         },
         "quantised-port": {
             "record": {
@@ -109,7 +117,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -119,7 +129,7 @@
                     "in_vector": "senselab_content@1:3c726d178d2b434a5d00a69643769b1ed7d3ef9e8bf1eef8106dcf2190c65e6f"
                 }
             },
-            "checksum": "python-6dcdf27874df944a802a2f6a94fd451a69f3292c29e18b64c6ac4827d427b574"
+            "checksum": "python-b3f054ce93242298571ce34ea7ee331aed073c2c415833d438f6b25e2c8a1b81"
         },
         "exact-port": {
             "record": {
@@ -133,7 +143,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -143,7 +155,7 @@
                     "in_value": "senselab_content@1:bbc86e5177e081ef1ae75d59d2883b746f6e4ae320a7f5f3329355f49402997e"
                 }
             },
-            "checksum": "python-187af407fcd8599a69a775b623d37ca894377e91acf9ca6f46cc0410c3c179a2"
+            "checksum": "python-06ff265a6b7fe6ce5f9c43fcf7ddcdd31d6cb28a20ac89cfee505a0240db3955"
         },
         "element": {
             "record": {
@@ -157,7 +169,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -167,7 +181,7 @@
                     "in_value": "senselab_content@1:2fe5334926b586c92d3af136f76aa8cac7791453631615987fa272434097821d"
                 }
             },
-            "checksum": "python-06a3a0b67dd571833d314e4846636d5072832675cb490fb27fafd90ad2383cce"
+            "checksum": "python-6e94fecbb8fec00243038233a3916d419cd561f0379ff31711eb60c0f1cbd07e"
         },
         "gather": {
             "record": {
@@ -181,7 +195,9 @@
                 "task": {
                     "refs": [],
                     "values": [],
-                    "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                    "provided": {
+                        "worker": ""
+                    },
                     "code": "code@1:5f40951224d7327429ce584e44587390"
                 },
                 "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -191,7 +207,7 @@
                     "in_value": "json@1:55ecf97077f7b96e63d9848c246dd79a49b380421af1db4e0f349b42ba3594f2"
                 }
             },
-            "checksum": "python-3fd3b1e9e535243307e67343a6a64e50e8f851fb20d61cc1bbe47fda65ca13ec"
+            "checksum": "python-868ea9c218152de39df1d11efc091e02db067688d2cc1efb2abbfe06735f262b"
         },
         "records-row": {
             "record": {
@@ -256,7 +272,9 @@
             "task": {
                 "refs": [],
                 "values": [],
-                "provided": "py@1:c7132ca4c31902100e41645c99466029",
+                "provided": {
+                    "worker": ""
+                },
                 "code": "code@1:5f40951224d7327429ce584e44587390"
             },
             "outputs": "type@1:66c8b7b7ab8ea633b6f3e6f98a5abb0f7479b01299c231200485df0722ba9f92",
@@ -275,6 +293,6 @@
                 ]
             ]
         },
-        "checksum": "python-2f6630f5e591a51a07047fd8c03c60951e32653f947855a65c6dc984cac5500e-absent-1498ebc4794b19a486dff8248852f01791d3b3ba1b5fed4cbad0b23a461c2f63"
+        "checksum": "python-ea4be132d6af26610d19d7e63d7ea5c5db92273d56bea44fdffd8813376e563d-absent-1498ebc4794b19a486dff8248852f01791d3b3ba1b5fed4cbad0b23a461c2f63"
     }
 }
