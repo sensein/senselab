@@ -172,15 +172,20 @@ def test_live_is_pydras_judgement_honouring_the_holders_recorded_stale_after(
 def test_the_system_clock_leaves_the_lease_on_pydras_storage_clock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dead_holder: Callable[..., None]
 ) -> None:
-    """A lease taken with the system clock judges a holder on pydra's storage clock, not senselab's directory probe."""
+    """A lease taken with the system clock judges a holder on pydra's own storage clock."""
+    pydra = pytest.importorskip("senselab_core.vendor.pydra.engine.lease")
     resource = tmp_path / "resource"
     dead_holder(resource)
+    read: list[Path] = []
+    real = pydra.storage_now
 
-    def refused(self: StorageDir) -> float:
-        raise AssertionError("senselab's storage clock was read")
+    def recorded(directory: Path) -> float:
+        read.append(Path(directory))
+        return float(real(directory))
 
-    monkeypatch.setattr(StorageDir, "dir_now", refused)
+    monkeypatch.setattr(pydra, "storage_now", recorded)
     assert _one_attempt(resource, SystemClock()) is None
+    assert read and set(read) == {tmp_path}
 
 
 def test_measured_delay_is_the_nearest_probed_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
