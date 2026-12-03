@@ -31,7 +31,6 @@ from senselab_core.runtime.execution.batching import (
 )
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.job import Job
-from senselab_core.runtime.execution.nodes import plan_keys
 from senselab_core.runtime.fake_backend import EchoParams
 from senselab_core.runtime.keys import MIXED, SINGLE, Call, Placement, call_identity_of, request_components
 from senselab_core.runtime.planner import plan
@@ -156,6 +155,7 @@ def test_plan_keys_a_bucketed_node_on_graph_inputs_only(tmp_path: Path) -> None:
     rows = [Record(id=f"r{i}", inputs={"audio": ValueInput(value=str(p))}) for i, p in enumerate(paths)]
     profile = ExecutionProfile.load("laptop", {"stack_preferences": {AUDIO_TASK.name: ["bucketed"]}})
     placed = plan(graph, RecordSet(rows), config=RunConfig(), execution=profile)
+    plan_keys = pytest.importorskip("senselab_core.runtime.execution.nodes").plan_keys
     keys = plan_keys(placed)
     assert {n for n, _ in keys} == {"pass", "direct"}
     assert keys[("direct", (0,))] != keys[("direct", (1,))]

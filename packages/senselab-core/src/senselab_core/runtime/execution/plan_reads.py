@@ -10,7 +10,7 @@ from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_decoder, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, bucket_edges, keyed_formation
-from senselab_core.runtime.execution.executor import Admission
+from senselab_core.runtime.execution.executor import Admission, PlanFragment
 from senselab_core.runtime.execution.fragments import (
     awaiting,
     fragment_jobs,
@@ -21,7 +21,6 @@ from senselab_core.runtime.execution.fragments import (
     placement_of_record,
 )
 from senselab_core.runtime.execution.job import Job, held_decoder, job_context
-from senselab_core.runtime.execution.nodes import fragment_checksums, plan_config
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import Placement, request_components
@@ -99,6 +98,14 @@ def _lock_of(env: EnvHandle, node: str) -> str:  # noqa: ARG001 - an `EnvLocks` 
     return env.lock_sha
 
 
+def _checksums(fragment: PlanFragment, placed: Plan, env: EnvHandle) -> list[str]:
+    """Return the checksum pydra gives each job of `fragment`, whose node's env is `env`."""
+    from senselab_core.runtime.execution.nodes import fragment_checksums, plan_config  # noqa: PLC0415 - needs pydra
+
+    policy = plan_config(placed).identity_policy
+    return fragment_checksums(fragment, placed, policy, functools.partial(_lock_of, env))
+
+
 def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
     placed: Plan,
     values: Mapping[InputIdentity, object],
@@ -121,7 +128,6 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
     states = envs if envs is not None else EnvStates(profile)
     counts: dict[str, ItemCounts] = {}
     waiting = set(awaiting(placed))
-    policy = plan_config(placed).identity_policy
     grid = BucketGrid.load_default()
     asked: list[tuple[str, Callable[[], bool]]] = []
     for node, record in placed.placement.nodes.items():
@@ -140,7 +146,7 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
                 held, undetermined=held.undetermined + len(jobs), why=(*held.why, env.reason)
             )
             continue
-        keys = fragment_checksums(fragment, placed, policy, functools.partial(_lock_of, env))
+        keys = _checksums(fragment, placed, env)
         for ask in job_asks(jobs, placement, keys, env, profile=profile, admits=admits, run=run, grid=grid):
             asked.append((record.resource_class, ask))
     with ThreadPoolExecutor(max_workers=profile.pool.admit_threads) as pool:

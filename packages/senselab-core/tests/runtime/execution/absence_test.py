@@ -1,5 +1,6 @@
 """The runtime side of `Absent`: its cause vocabulary, its pydra form and the reuse rule for absence."""
 
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,8 +17,8 @@ from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_store
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.store import output_identity
 from senselab_core.testing.values import samples_of
-from senselab_core.vendor.pydra.utils.identity import record_checksum
 from senselab_worker import codec
+from senselab_worker.canonical import jcs_dumps
 from senselab_worker.faults import ContentFault
 
 HERE = cast(ExecutionContext, samples_of(ExecutionContext)[0])
@@ -35,7 +36,8 @@ SPEC = TaskSpec(
 )
 RECORD = {"scheme": "pydra-identity@2", "kind": "python", "inputs": {"text": "senselab_content@1:" + "0" * 64}}
 """A node job's record."""
-CHECKSUM = record_checksum(RECORD)
+CHECKSUM = "python-" + hashlib.sha256(jcs_dumps(RECORD)).hexdigest()
+"""pydra's checksum of `RECORD`."""
 
 
 def _absent(cause_class: str, cause: str, source: str | None = None) -> Absent:
