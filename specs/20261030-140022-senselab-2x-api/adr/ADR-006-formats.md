@@ -805,3 +805,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   `stale_after`, `renew_fraction`, `attribute_delay_s` → the floor of `attribute_delay`, `missed_beats`, `wait_s` →
   `timeout`, `poll_s` → `poll_min`. `dir_mode` is the lease's `mode` and `record_attempts` a caller's retake count.
   `lease.remove_attempts` is removed; a profile that sets it is refused (`UnknownProfileKey`).
+
+## Amendment 2026-12-03: references name their entry (Phase 4 Task 4d-6)
+
+- `EntryAddress{checksum, fingerprint}` is pydra's address of a stored entry: the job's checksum and its context's
+  `context@5` fingerprint. It is a document type only; nothing keys on it.
+- `plan-fragment@6.0`: an `UpstreamRef` names `entry` in place of `key_digest`. The format was introduced in this phase
+  and never released, so the tag stays `@6.0`.
+- `ResultRef` gains `entry`, set exactly when it names an output identity, its checksum the result's `key_digest`;
+  `PortRef` names `entry` in place of `key_digest`. A `PortRef`'s registered digest is its content alone, so no
+  checksum changes.
+- The store is unchanged: its identity stays `senselab-identity@6`.

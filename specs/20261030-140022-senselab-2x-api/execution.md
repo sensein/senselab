@@ -706,9 +706,11 @@ checksum is supplied: the checksum pydra gives the job's compiled node (`JobDoc.
 its supplied checksum go in Task 4d-7). It sends one item; an item's error becomes `ItemFailed`, whose record the
 classifier and the driver read back.
 
-**The context.** The lookup context is built where the job is submitted, its numerics the device kind and precision alone
-(a coordinator on a CPU node cannot read a GPU it does not have); the reuse rule ranks stored entries against the context
-of running the job in the process that looks up, so a GPU job's exact hit is judged on the GPU. The execute context adds
+**The context.** The lookup context is built where the job is submitted: the context of running the job when the
+session's workers run on the coordinator's host (`PoolSession.here`), else the declared one, its numerics the device kind
+and precision alone (a coordinator on a CPU node cannot read a GPU it does not have). The reuse rule ranks stored entries
+in the lookup context when the coordinator looks the job up (`JobDoc.lookup`), and otherwise against the context of
+running the job in the process that looks up, so a GPU job's exact hit is judged on the GPU (Task 4d-6). The execute context adds
 the recorded-only `senselab` section (plan, node, element, attempt, the inputs used, when the call ran, its output
 identity, the evidence it verified) and pydra adds `pool`; neither splits a slot.
 
@@ -731,16 +733,27 @@ run's attempts are ordered by their ordinal; the pool's coordinator epoch is the
 pool root; a second waits), and a fenced coordinator's jobs are `NotRun(held=True)`. A held job leaves the run
 interrupted (`QueueHeld` raised after the loop). `Run.wait` stops waiting once the run's pool has no live coordinator.
 
-**Store hits are served by the coordinator** (fix round 1). Before a round's jobs are submitted, the driver asks the
-store which it would serve (`portable.serving`, the rank and verdict the worker's reuse rule applies) and serves those
-itself, writing their `senselab:Reuse`; only misses and sampled hits (VERIFY) reach the pool, so an all-hit resume
-starts no worker and loads no model. A job's context is measured where it runs, so the coordinator looks up in it only
+**Store hits are served by the coordinator** (fix round 1; Task 4d-6). Before a round's jobs are submitted, the driver
+forms each pool job and looks it up with pydra's `PortableStore.find`, the one lookup procedure: the reuse rule ranks
+every root's entries, a skipped or corrupt candidate gives way to the next, a served entry is read through the
+`context.json` bytes that were ranked, and the rule's `served` writes the `senselab:Reuse`. A `Hit` is the job's result;
+a `Verify` or `Replace` marks the pool job, which is submitted with its mark, as is a `Miss`. So an all-hit resume
+starts no worker and loads no model, and a hit in a read-only root is served without one. A job's context is measured where it runs, so the coordinator looks up in it only
 where it knows it: when the session's workers run on its host (`PoolSession.here`, true for a `LocalSubstrate`; fix
 round 2 reads the session's substrate, not the profile's), it builds the execute context itself. On any
 other substrate the declared context (device kind and precision) can differ from the worker's measured numerics, which
 `exact` and `equivalent` split on, so there the filter applies only to a `tolerant` policy with `verify` 0; the other
 jobs are looked up by the worker after its load (a pydra follow-up: look up before loading, RFC 0005 §4.3). A job pydra
 settles as the twin of another of its key is served the entry that job committed, exact, wherever it runs.
+
+**Results are addressed by entry** (Task 4d-6). A `ResultRef`, and the `UpstreamRef` and `PortRef` taken from it, name
+the result's entry by pydra's address, `EntryAddress{checksum, fingerprint}`: the entry its job committed
+(`Committed.entry`) or was served. An upstream read is one `store.read` of that entry in the store's own root, accepted
+when the entry records the output identity the reference names; a round's element jobs read it once (`EntryReads`).
+`ResultRef.output_identity` is the one the entry's `senselab` section records, so the coordinator hashes no outputs;
+an errored result's failure is read with pydra's `result_error`, so an error record of any form keeps the item's fault
+class. A run's results, whose events name a checksum and an output identity, are read from the entry of the store's
+own root that records that identity (`portable.read_recorded`).
 
 **Placement.** A run's explicit placement values and the site's hook are resolved once, when the run starts, for each
 class its plan uses (fix round 1). A pydra pool fixes its worker classes when it opens, so the resolved values (partition,
