@@ -8,14 +8,15 @@ from typing import Any, cast
 import pytest
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, TaskSpec
-from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, LogicalKey, ReusePolicy
+from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, ReusePolicy
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import absence
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, decoded, read_port
 from senselab_core.runtime.licenses import LicensePolicy
-from senselab_core.runtime.store import key_record, output_identity
+from senselab_core.runtime.store import output_identity
 from senselab_core.testing.values import samples_of
+from senselab_core.vendor.pydra.utils.identity import record_checksum
 from senselab_worker import codec
 from senselab_worker.faults import ContentFault
 
@@ -32,16 +33,9 @@ SPEC = TaskSpec(
     outputs={"v": "Metric", "many": "list[Metric]", "j": "json"},
     params=TaskParams,
 )
-KEY = LogicalKey(
-    task="t.score",
-    task_version="1",
-    backend="b",
-    backend_version="1",
-    model=None,
-    params={},
-    backend_params={},
-    inputs={},
-)
+RECORD = {"scheme": "pydra-identity@2", "kind": "python", "inputs": {"text": "senselab_content@1:" + "0" * 64}}
+"""A node job's record."""
+CHECKSUM = record_checksum(RECORD)
 
 
 def _absent(cause_class: str, cause: str, source: str | None = None) -> Absent:
@@ -201,6 +195,10 @@ def _doc() -> Any:  # noqa: ANN401 - a JobDoc
         def execute_context(self) -> ExecutionContext:
             return HERE
 
+        @property
+        def backend(self) -> str:
+            return "b"
+
     profile = SimpleNamespace(identity_digest=lambda: "p")
     return Doc(
         job=None,  # type: ignore[arg-type]
@@ -209,7 +207,7 @@ def _doc() -> Any:  # noqa: ANN401 - a JobDoc
         expected=None,
         profile=profile,  # type: ignore[arg-type]
         code_license=None,
-        key=KEY,
+        node=portable.NodeJob(CHECKSUM, RECORD),
         context=HERE,
         run=UNLICENSED_OK,
         used=(),
@@ -247,7 +245,7 @@ def _store(tmp_path: Path, name: str) -> Any:  # noqa: ANN401 - a pydra Portable
 def _publish(store: Any, classes: list[str], value: object) -> None:  # noqa: ANN401
     from senselab_core.runtime.execution import portable
 
-    store.publish(KEY.digest(), key_record(KEY), _context(classes), {portable.OUTPUTS: {"v": value}}, None, None)
+    store.publish(CHECKSUM, RECORD, _context(classes), {portable.OUTPUTS: {"v": value}}, None, None)
 
 
 @pytest.mark.logic
@@ -261,7 +259,7 @@ def test_environment_absent_never_served_and_content_absent_served(
 
     store = _store(tmp_path, "s")
     _publish(store, classes, _form("environment" if classes == ["environment"] else "content", "unfitted"))
-    found = portable.serving(store, KEY.digest(), HERE, UNLICENSED_OK, "b")
+    found = portable.serving(store, CHECKSUM, HERE, UNLICENSED_OK, "b")
     assert (found is not None) is served
 
 
@@ -284,12 +282,12 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
 
     store = _store(tmp_path, "s")
     _publish(store, ["environment"], _form("environment", "awaiting-review"))
-    job = SimpleNamespace(checksum=KEY.digest(), context=_context([]), task=_task())
+    job = SimpleNamespace(checksum=CHECKSUM, context=_context([]), task=_task())
     found = store.find(job)
     assert isinstance(found, reuse.Replace)
     committed = store.publish(
-        KEY.digest(),
-        key_record(KEY),
+        CHECKSUM,
+        RECORD,
         _context([]),
         {portable.OUTPUTS: {"v": 1}},
         None,
@@ -298,7 +296,7 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
         expected=found.replaces,
     )
     assert committed.stored
-    served = portable.serving(store, KEY.digest(), HERE, UNLICENSED_OK, "b")
+    served = portable.serving(store, CHECKSUM, HERE, UNLICENSED_OK, "b")
     assert served is not None
     assert portable.entry_outputs(store, served.entry) == {"v": 1}
 
@@ -312,6 +310,6 @@ def test_an_environment_absent_entry_is_replaced_by_the_hook_and_misses_in_the_s
     store = _store(tmp_path, "s")
     _publish(store, ["environment"], _form("environment", "awaiting-review"))
     task = _task()
-    [candidate] = portable.ranked(store.stored(KEY.digest()), HERE, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
+    [candidate] = portable.ranked(store.stored(CHECKSUM), HERE, ReusePolicy.EXACT, "b", NO_EQUIVALENCE)
     assert portable.SenselabReuse().verdict(candidate, {}, task) is verdict.REPLACE
-    assert store.lookup(KEY.digest(), _context([]), task) is None
+    assert store.lookup(CHECKSUM, _context([]), task) is None

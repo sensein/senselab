@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 
 import pytest
-from senselab_core.kernel.identity import Attestation, LogicalKey, ModelIdentity
+from senselab_core.kernel.identity import Attestation, CallIdentity, ModelIdentity
 from senselab_core.runtime.calibration import Estimate, HardwareClass, HardwareGrant, Observation
 from senselab_core.runtime.fake_backend import FAKE
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, _cpu_model, probe_hardware, process_cpus
@@ -16,7 +16,7 @@ from senselab_core.testing.calibration_samples import ENV, UNIT
 from senselab_worker.digest import identity_digest
 
 PLACEMENT = Placement(backend=FAKE, backend_params=FAKE.params(), device="cpu", batch_formation="mixed")
-KEY = LogicalKey(
+KEY = CallIdentity(
     task=UNIT.task,
     task_version=UNIT.task_version,
     backend=UNIT.backend,
@@ -24,7 +24,6 @@ KEY = LogicalKey(
     model=UNIT.model,
     params={"word_timestamps": False},
     backend_params={"dtype": "float16"},
-    inputs={},
 )
 ENV_FIELDS = {**ENV.model_dump(), "driver": {"torch_build": "cu128"}}
 OBSERVATION = Observation.model_validate(
@@ -60,7 +59,9 @@ MEASURED = Estimate.model_validate(
 UNMEASURED = Estimate(status="unmeasured", unit_kind="none", reasons=("no_usable_observations",))
 
 
-def _unit(placement: Placement = PLACEMENT, key: LogicalKey = KEY, env: dict[str, object] | None = None) -> MeasureUnit:
+def _unit(
+    placement: Placement = PLACEMENT, key: CallIdentity = KEY, env: dict[str, object] | None = None
+) -> MeasureUnit:
     return MeasureUnit.of(placement, key, env or ENV_FIELDS, UNIT.hardware)
 
 

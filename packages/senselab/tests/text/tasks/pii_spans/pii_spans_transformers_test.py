@@ -12,15 +12,14 @@ from senselab.text.tasks.pii_spans import (
 from senselab.text.tasks.pii_spans import transformers as worker
 from senselab.text.tasks.pii_spans.profile import PiiProfile, packaged_profile
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.identity import ExecutionContext
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
-from senselab_core.runtime.keys import Call, build_key
+from senselab_core.runtime.keys import Call, call_identity_of
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
-from senselab_core.testing.contracts import BASE_CONTEXT, contract_cases
+from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
@@ -187,17 +186,16 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 
 @pytest.mark.logic
 def test_profile_edit_changes_the_key() -> None:
-    """The profile is a param of the call, so a different instruction is a different logical key."""
+    """The profile is a param of the call, so a different instruction is a different call identity."""
     spec = REGISTRY.spec("text.pii_spans")
     backend = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "transformers")
     entry = CATALOGUE.entry(worker.MODEL_ID)
     placed = resolve_execution(spec, entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE)
-    context = ExecutionContext.model_validate(BASE_CONTEXT)
 
     def key(profile: dict[str, Any]) -> Any:  # noqa: ANN401
         params = spec.params.model_validate({"profile": profile})
         inputs = {"text": PlainText(content="x").identity}
-        return build_key(Call(task=spec, params=params, inputs=inputs), placed, context)
+        return call_identity_of(Call(task=spec, params=params, inputs=inputs), placed)
 
     assert backend.name == placed.backend.name
     assert key(PROFILE) == key(dict(PROFILE)) and key(PROFILE) != key({**PROFILE, "instruction": "Mark names."})

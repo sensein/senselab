@@ -1,8 +1,8 @@
 """senselab on pydra's warm pool: its pool tasks, its profile as worker classes and budgets, and `PoolSession`.
 
 A pool job is one senselab job: `HostCall` or `WorkerCall` with the backend's model worker as its provided field and
-the `JobDoc` as its input, its checksum the job's key digest. Its outputs are the job's stored outputs and their
-identities under the run's identity policy (`result_identities`).
+the `JobDoc` as its input, its checksum that of the job's compiled node (`JobDoc.checksum`). Its outputs are the
+job's stored outputs and their identities under the run's identity policy (`result_identities`).
 `PoolSession` owns a `WarmPool` and the `Submitter(worker=pool)` its jobs are made under; whoever made it closes it,
 so its workers and their models stay resident from one run to the next, and several runs may use it at once.
 """
@@ -109,14 +109,14 @@ def _call(worker: Model, job: JobDoc) -> tuple[dict[str, object], dict[str, dict
         identities = result_identities(call.task, outputs, job.run.identity_policy).form()
     except OutputTypeMismatch as exc:
         raise ItemFailed(FaultRecord.from_exception(exc)) from exc
-    ran(job.key.digest(), started, output_identity(outputs), identities, classes_in(outputs))
+    ran(job.checksum, started, output_identity(outputs), identities, classes_in(outputs))
     return outputs, identities
 
 
-def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001 - the key is in the job
+def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001 - the checksum is in the job
     doc = inputs["job"]
     assert isinstance(doc, JobDoc)
-    return doc.key.digest()
+    return doc.checksum
 
 
 def _host_call(worker: Provided[object, HOST], job: object) -> tuple[object, object]:

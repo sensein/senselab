@@ -1,4 +1,4 @@
-"""Identity v2: model references, logical keys, execution context and reuse policy (ADR-002, P-38)."""
+"""Identity v2: model references, call identities, execution context and reuse policy (ADR-002, P-38)."""
 
 import functools
 import math
@@ -82,6 +82,9 @@ def gather_identity(elements: Sequence[str]) -> GatherIdentity:
 
 ProfileSliceIdentity = Annotated[str, StringConstraints(pattern=r"^profile:[0-9a-f]{64}$")]
 """The identity of a profile slice a call reads: `profile:` and a 64-hex digest."""
+
+ProfileSlices = Annotated[Mapping[str, ProfileSliceIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)]
+"""The profile slices a call reads, by name, read-only."""
 
 SliceName = Annotated[str, StringConstraints(pattern=r"^(run|dataset)(\.[A-Za-z_][A-Za-z0-9_-]*)+$")]
 """A profile slice a task reads: `run.<path>` in the run config's settings or `dataset.<path>` in the dataset
@@ -294,16 +297,20 @@ EXACT_SLICE: Final = identity_digest("identity-slice@1", {})
 """The slice of a key whose inputs were all hashed exact (`policy_slice` of no quantised hasher)."""
 
 
-class LogicalKey(Frozen):
-    """The exact, portable identity of a task call (ADR-002).
+def _formation_class(formation: str) -> str:
+    if formation.startswith("bucket:") and formation.count(":") > 1:
+        raise ValueError(f"a call identity holds a formation class, not the bucket {formation!r}")
+    return formation
 
-    `model` is a pinned model's identity; `params` and `backend_params` are canonicalised (NFC strings,
-    JCS numbers) at construction and refused if they are not JSON; `inputs` maps input names to `content:` or
-    `gather:` identities and `profile_slices` slice names to `profile:` identities; `identity_slice` is the slice over
-    the hashers its inputs were hashed under (`keys.identity_slice`); `service` is the attestation of the service a
-    server backend's call is answered by, None for any other backend. The digest is computed at
-    construction, so a key that validates can be digested. No execution context, code or environment is part of the
-    key.
+
+class CallIdentity(Frozen):
+    """What a task call computes, apart from its inputs: the call input of every compiled node (ADR-002).
+
+    `model` is a pinned model's identity; `params` and `backend_params` are canonicalised (NFC strings, JCS numbers)
+    at construction and refused if they are not JSON; `profile_slices` maps slice names to `profile:` identities;
+    `batch_formation` is the formation class (`single`, `mixed` or `bucket:<grid id>`), never a bucket's index;
+    `service` is the attestation of the service a server backend's call is answered by, None for any other backend.
+    No input, execution context, code or environment is part of it.
     """
 
     schema_version: Annotated[int, Strict(), Field(ge=1)] = 1
@@ -314,21 +321,48 @@ class LogicalKey(Frozen):
     model: ModelIdentity | None
     params: Params
     backend_params: Params
-    inputs: Annotated[Mapping[str, InputIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)]
-    profile_slices: Annotated[
-        Mapping[str, ProfileSliceIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)
-    ] = FrozenMapping({})
-    identity_slice: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] = EXACT_SLICE
-    batch_formation: NonEmptyStr | None = None
+    profile_slices: ProfileSlices = FrozenMapping({})
+    batch_formation: Annotated[str, StringConstraints(pattern=r"^\S+$"), AfterValidator(_formation_class)] | None = None
     chunk_grid: NonEmptyStr | None = None
     service: Attestation | None = None
 
     def _derived(self) -> Mapping[str, object]:
-        return {**super()._derived(), "_digest": identity_digest("logical-key@8", self.model_dump())}
+        return {**super()._derived(), "_digest": identity_digest(CALL_TAG, self.model_dump())}
 
     def digest(self) -> str:
-        """Return `identity_digest("logical-key@8", fields)`, computed at construction."""
+        """Return `identity_digest("senselab_call@1", fields)`, computed at construction."""
         return str(self.__pydantic_private__["_digest"])  # type: ignore[index]
+
+
+CALL_TAG: Final = "senselab_call@1"
+"""The registered digest tag of a `CallIdentity`."""
+CONTENT_TAG: Final = "senselab_content@1"
+"""The registered digest tag of a value read by content: an input, an upstream port or element, a kernel value."""
+ENV_TAG: Final = "senselab_env@1"
+"""The registered digest tag of an `EnvLock`."""
+
+
+def content_digest(identity: str, hasher: str) -> str:
+    """Return the registered digest of a value of content identity `identity` taken under hasher digest `hasher`.
+
+    An exact value's digest is its identity's alone, so it is the same under every identity policy; a quantised one's
+    embeds its hasher.
+    """
+    held: object = identity if hasher == EXACT_SLICE else [identity, hasher]
+    return f"{CONTENT_TAG}:{identity_digest(CONTENT_TAG, held)}"
+
+
+class EnvLock(Frozen):
+    """The lock of the env a job runs in, as a keyed input under an identity policy whose environment mode is `keyed`.
+
+    `digest` is the env's lock sha (`EnvHandle.lock_sha`); its registered digest is `senselab_env@1:<digest>`.
+    """
+
+    digest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+    def tagged(self) -> str:
+        """Return the registered digest, `senselab_env@1:<digest>`."""
+        return f"{ENV_TAG}:{self.digest}"
 
 
 class ExecutionContext(Frozen):
@@ -526,16 +560,25 @@ EXACT = TypeHasher()
 """The hasher of a type a policy does not name: every leaf exact."""
 
 
+EnvironmentMode = Literal["context", "keyed"]
+"""Where a backend's env lock goes: in the entry's slot (`context`) or in its checksum, as a keyed input (`keyed`)."""
+ANY_BACKEND: Final = "*"
+"""The key of `IdentityPolicy.environment` naming every backend without an entry of its own."""
+
+
 class IdentityPolicy(Formatted):
     """A named set of per-type hashers (`TypeHasher`), by kernel type `<name>@<major>`.
 
     A type without an entry is hashed exact. A policy holds no comparison and no threshold: two values match when
-    their identities are equal.
+    their identities are equal. `environment` maps a backend name, or `*`, to its `EnvironmentMode`.
     """
 
     format: FormatTag = IDENTITY_POLICY_FORMAT
     name: NonEmptyStr
     types: Annotated[Mapping[str, TypeHasher], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
+    environment: Annotated[Mapping[str, EnvironmentMode], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({ANY_BACKEND: "context"})
+    )
 
     port_value: ClassVar[bool] = False
 
@@ -543,6 +586,10 @@ class IdentityPolicy(Formatted):
         """Return the hasher of the kernel type `type_tag`, `EXACT` when the policy names none."""
         return self.types.get(type_tag, EXACT)
 
+    def environment_mode(self, backend: str) -> EnvironmentMode:
+        """Return where `backend`'s env lock goes: its own entry, else the `*` entry, else `context`."""
+        return self.environment.get(backend, self.environment.get(ANY_BACKEND, "context"))
+
     def digest(self) -> str:
-        """Return the digest of the whole policy, name included."""
-        return identity_digest("identity-policy@1", self.model_dump())
+        """Return the digest of the whole policy, name and environment modes included."""
+        return identity_digest("identity-policy@2", self.model_dump())

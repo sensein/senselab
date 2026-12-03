@@ -57,9 +57,9 @@ edges (ADR-001)."""
 RETIRED_GRAPH_FORMATS = frozenset({"graph@1"})
 """Graph formats 2.x no longer reads, as `<name>@<major>`."""
 
-IDENTITY_POLICY_FORMAT = "identity-policy@1.0"
+IDENTITY_POLICY_FORMAT = "identity-policy@2.0"
 """The format of an identity policy: the registered per-type hashers that give a value its content identity."""
-IDENTITY_POLICIES_FORMAT = "identity-policies@1.0"
+IDENTITY_POLICIES_FORMAT = "identity-policies@2.0"
 """The format of the packaged identity policies, `runtime/data/identity_policies.yaml`."""
 
 ABSENT_CAUSES_FORMAT = "absent-causes@1.0"

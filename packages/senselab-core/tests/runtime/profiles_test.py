@@ -12,7 +12,7 @@ import pytest
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
-from senselab_core.runtime.keys import build_key
+from senselab_core.runtime.keys import call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
     ExecutionProfile,
@@ -27,7 +27,7 @@ from senselab_core.runtime.profiles import (
     packaged_profiles,
     resolve_execution,
 )
-from senselab_core.testing.contracts import BASE, base_call
+from senselab_core.testing.contracts import base_call
 
 CLUSTER = (
     next(p for p in Path(__file__).resolve().parents if p.name == "packages")
@@ -118,7 +118,7 @@ def test_profile_digest_not_in_key() -> None:
     for profile in (plain, other):
         placement = resolve_execution(TASK, _entry(), profile, NO_GPU, registry, CAT)
         call, _ = base_call(TASK, placement.backend)
-        keys.append(build_key(call, placement, BASE).digest())
+        keys.append(call_identity_of(call, placement).digest())
     assert keys[0] == keys[1]
 
 

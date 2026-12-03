@@ -29,6 +29,7 @@ from senselab_core.kernel.graph import NodeId
 from senselab_core.kernel.identity import (
     ContentIdentity,
     InputIdentity,
+    ModelIdentity,
     OutputIdentity,
     gather_identity,
 )
@@ -65,6 +66,8 @@ def stored_message(message: str) -> str:
 
 
 Hex64 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+Checksum = Annotated[str, StringConstraints(pattern=r"^[a-z]+-[0-9a-f]{64}(-absent-[0-9a-f]{64})?$")]
+"""A job's checksum: pydra's digest of its identity record, `<kind>-<64 hex>`, and its absence suffix if any."""
 
 
 def _frozen(v: Mapping[str, InputIdentity]) -> Mapping[str, InputIdentity]:
@@ -211,7 +214,7 @@ class UpstreamRef(Frozen):
     port's value when it is a recording (`ResultRef.lengths_ns`), else None.
     """
 
-    key_digest: Hex64
+    key_digest: Checksum
     outputs: OutputIdentity
     port: NonEmptyStr
     item: Annotated[int, Field(ge=0)] | None = None
@@ -221,16 +224,75 @@ class UpstreamRef(Frozen):
 
 
 class ElementRef(Frozen):
-    """One element of a list output port: the result's key digest, the port, the item index, its identity and hasher.
+    """One element of a list output port: the result's checksum, the port, the item index, its identity and hasher.
 
     `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`.
     """
 
-    key_digest: Hex64
+    key_digest: Checksum
     port: NonEmptyStr
     index: Annotated[int, Field(ge=0)]
     element_identity: ContentIdentity
     element_hasher: Hex64
+
+
+class PortRef(Frozen):
+    """One output port of a result as a compiled node's output: the result's checksum, the port, its identity, hasher.
+
+    `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`.
+    """
+
+    key_digest: Checksum
+    port: NonEmptyStr
+    port_identity: ContentIdentity
+    port_hasher: Hex64
+
+
+class WorkerSpec(Frozen):
+    """The worker a node's job needs: the backend, its model, and the env and device it is loaded in.
+
+    Its registered digest is its key projection (`key_projection`): the env and the device are never keyed.
+    """
+
+    backend: NonEmptyStr
+    backend_version: NonEmptyStr
+    model: ModelIdentity | None
+    env: NonEmptyStr
+    device: NonEmptyStr
+
+    def key_projection(self) -> dict[str, object]:
+        """Return the fields its digest takes: the backend, its version and the model."""
+        return self.model_dump(mode="json", include={"backend", "backend_version", "model"})
+
+
+class Carried(Frozen):
+    """The placement fields a job carries unkeyed (ADR-002): device, env, reason, class, batch, partition."""
+
+    device: NonEmptyStr
+    env: NonEmptyStr
+    why: str
+    resource_class: NonEmptyStr
+    batch_size: int
+    partition: NonEmptyStr | None
+
+    @classmethod
+    def of(cls, placement: NodePlacement) -> "Carried":
+        """Return the fields of `placement` that are never keyed."""
+        return cls.model_validate(placement.model_dump(include=set(cls.model_fields)))
+
+
+class GraphScope(Frozen):
+    """The workflow a records node or plan workflow belongs to: the plan's hash and the branch path within it."""
+
+    plan_hash: Hex64
+    path: str = ""
+
+
+class InputRef(Frozen):
+    """A graph input as a compiled node's input: its content identity and the hasher digest it was taken under."""
+
+    input_identity: ContentIdentity
+    input_hasher: Hex64
 
 
 def _reads(v: Mapping[str, tuple[UpstreamRef, ...]]) -> Mapping[str, tuple[UpstreamRef, ...]]:
@@ -316,7 +378,7 @@ PerElement = Annotated[Mapping[str, tuple[str, ...]], AfterValidator(FrozenMappi
 
 
 class ResultRef(Frozen):
-    """What one job gave: its key's digest and either its output identity or its failure.
+    """What one job gave: its checksum (`key_digest`) and either its output identity or its failure.
 
     `served` is the reuse policy under which a stored result gave it, None when the job executed. `port_identities`
     holds the content identity of each output port under the run's identity policy and `port_hashers` the digest of
@@ -327,7 +389,7 @@ class ResultRef(Frozen):
     """
 
     job: JobRef
-    key_digest: Hex64
+    key_digest: Checksum
     output_identity: OutputIdentity | None = None
     failure: FaultRecord | None = None
     served: ReuseName | None = None
@@ -364,6 +426,21 @@ class ResultRef(Frozen):
         if any(len(n) != len(self.element_identities.get(p, ())) for p, n in self.element_lengths_ns.items()):
             raise ValueError("a result names a length for each element of a port it records lengths of")
         return self
+
+    def port(self, port: str) -> PortRef:
+        """Return output port `port`.
+
+        Raises:
+            ValueError: the result records no identity of that port.
+        """
+        if port not in self.port_identities:
+            raise ValueError(f"result {self.key_digest} records no identity of port {port!r}")
+        return PortRef(
+            key_digest=self.key_digest,
+            port=port,
+            port_identity=self.port_identities[port],
+            port_hasher=self.port_hashers[port],
+        )
 
     def element(self, port: str, index: int) -> ElementRef:
         """Return element `index` of list port `port`.

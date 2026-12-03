@@ -15,10 +15,10 @@ import senselab_core.runtime.fake_backend  # noqa: F401  registers fake.echo and
 from pydantic import BaseModel, ConfigDict
 from senselab_core.kernel import declare
 from senselab_core.kernel.declare import REGISTRY, BackendParams, BackendSpec, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.identity import ExecutionContext, LogicalKey
+from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
 from senselab_core.runtime.fake_backend import FAKE
-from senselab_core.runtime.keys import Call, Placement, build_key
+from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.worker_client import WorkerFatal
 from senselab_core.testing.contracts import PLACEMENT_ONLY, contract_cases
@@ -44,7 +44,7 @@ def test_fake_cases_are_listed_by_name() -> None:
         "fake::content_fault_isolated",
     }
     undeclared = {"batch_formation", "chunk_grid"}
-    expected |= {f"fake::key_changes_with_{f}" for f in set(LogicalKey.model_fields) - undeclared}
+    expected |= {f"fake::key_changes_with_{f}" for f in set(CallIdentity.model_fields) - undeclared}
     expected |= {f"fake::key_ignores_{f}" for f in {*ExecutionContext.model_fields, *PLACEMENT_ONLY, *undeclared}}
     assert expected <= ids
     assert not {f"fake::key_changes_with_{f}" for f in undeclared} & ids
@@ -147,29 +147,24 @@ def test_a_backend_shared_by_name_across_tasks_is_qualified() -> None:
     assert "fake::key_deterministic" not in ids
 
 
-def _drops_params(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    return build_key(replace(call, params=call.task.params()), placement, context)
+def _drops_params(call: Call, placement: Placement) -> CallIdentity:
+    return call_identity_of(replace(call, params=call.task.params()), placement)
 
 
-def _drops_backend_params(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    return build_key(call, replace(placement, backend_params=placement.backend.params()), context)
+def _drops_backend_params(call: Call, placement: Placement) -> CallIdentity:
+    return call_identity_of(call, replace(placement, backend_params=placement.backend.params()))
 
 
-def _drops_backend_version(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    return build_key(call, replace(placement, backend=placement.backend.model_copy(update={"version": "1"})), context)
+def _drops_backend_version(call: Call, placement: Placement) -> CallIdentity:
+    return call_identity_of(call, replace(placement, backend=placement.backend.model_copy(update={"version": "1"})))
 
 
-def _drops_inputs(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    inputs = {port: "content:" + "0" * 64 for port in call.task.inputs}
-    return build_key(replace(call, inputs=inputs), placement, context)
+def _drops_model(call: Call, placement: Placement) -> CallIdentity:
+    return call_identity_of(replace(call, model=None), placement)
 
 
-def _drops_model(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    return build_key(replace(call, model=None), placement, context)
-
-
-def _drops_profile_slices(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    return build_key(replace(call, profile_slices={}), placement, context)
+def _drops_profile_slices(call: Call, placement: Placement) -> CallIdentity:
+    return call_identity_of(replace(call, profile_slices={}), placement)
 
 
 @pytest.mark.logic
@@ -179,13 +174,12 @@ def _drops_profile_slices(call: Call, placement: Placement, context: ExecutionCo
         (_drops_params, "params"),
         (_drops_backend_params, "backend_params"),
         (_drops_backend_version, "backend_version"),
-        (_drops_inputs, "inputs"),
         (_drops_model, "model"),
         (_drops_profile_slices, "profile_slices"),
     ],
     ids=lambda v: getattr(v, "__name__", v),
 )
-def test_a_key_builder_that_drops_a_component_fails_its_case(builder: Callable[..., LogicalKey], field: str) -> None:
+def test_a_key_builder_that_drops_a_component_fails_its_case(builder: Callable[..., CallIdentity], field: str) -> None:
     """The key cases go through the key builder, so one that ignores a call component fails that case only."""
     registry = _registry({})
     with pytest.raises(AssertionError, match=field):
@@ -193,13 +187,13 @@ def test_a_key_builder_that_drops_a_component_fails_its_case(builder: Callable[.
     _case(registry, "fake::key_changes_with_task", key_builder=builder)()
 
 
-def _drops_chunk_grid(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    return build_key(call, replace(placement, chunk_grid="fixed"), context)
+def _drops_chunk_grid(call: Call, placement: Placement) -> CallIdentity:
+    return call_identity_of(call, replace(placement, chunk_grid="fixed"))
 
 
-def _leaks_batch_formation(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    key = build_key(call, placement, context)
-    return LogicalKey.model_validate({**key.model_dump(), "batch_formation": placement.batch_formation})
+def _leaks_batch_formation(call: Call, placement: Placement) -> CallIdentity:
+    key = call_identity_of(call, placement)
+    return CallIdentity.model_validate({**key.model_dump(), "batch_formation": placement.batch_formation})
 
 
 @pytest.mark.logic
@@ -216,24 +210,17 @@ def test_output_affecting_cases_follow_the_declaration() -> None:
         _case(registry, "fake::key_ignores_batch_formation", key_builder=_leaks_batch_formation)()
 
 
-def _keys_the_context(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    key = build_key(call, placement, context)
-    return LogicalKey.model_validate({**key.model_dump(), "chunk_grid": context.host})
-
-
-def _keys_the_device(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    key = build_key(call, placement, context)
-    return LogicalKey.model_validate({**key.model_dump(), "chunk_grid": placement.device})
+def _keys_the_device(call: Call, placement: Placement) -> CallIdentity:
+    key = call_identity_of(call, placement)
+    return CallIdentity.model_validate({**key.model_dump(), "chunk_grid": placement.device})
 
 
 @pytest.mark.logic
-def test_ignore_cases_catch_a_builder_that_keys_context_or_placement() -> None:
-    """`key_ignores_<field>` builds the key under two contexts or placements; a builder that keys one fails it."""
+def test_ignore_cases_catch_a_builder_that_keys_the_placement() -> None:
+    """`key_ignores_<field>` builds the call identity under two placements; a builder that keys one fails it."""
     registry = _registry({})
     _case(registry, "fake::key_ignores_host")()
     _case(registry, "fake::key_ignores_device")()
-    with pytest.raises(AssertionError, match="host reached the key"):
-        _case(registry, "fake::key_ignores_host", key_builder=_keys_the_context)()
     with pytest.raises(AssertionError, match="device reached the key"):
         _case(registry, "fake::key_ignores_device", key_builder=_keys_the_device)()
 
@@ -331,16 +318,16 @@ class _Tagged(TaskParams):
     tags: set[str] = {f"tag-{i}" for i in range(16)}
 
 
-def _seed_dependent(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
-    salted = {port: "content:" + hashlib.sha256(str(hash(port)).encode()).hexdigest() for port in call.inputs}
-    return build_key(replace(call, inputs=salted), placement, context)
+def _seed_dependent(call: Call, placement: Placement) -> CallIdentity:
+    salted = {"p": "profile:" + hashlib.sha256(str(hash("p")).encode()).hexdigest()}
+    return call_identity_of(replace(call, profile_slices=salted), placement)
 
 
-def _seed_dependent_model(call: Call, placement: Placement, context: ExecutionContext) -> LogicalKey:
+def _seed_dependent_model(call: Call, placement: Placement) -> CallIdentity:
     model = call.model
     assert model is not None, "the base call carries a model"
     salted = model.model_copy(update={"identity": hashlib.sha256(str(hash(model.ref.id)).encode()).hexdigest()[:40]})
-    return build_key(replace(call, model=salted), placement, context)
+    return call_identity_of(replace(call, model=salted), placement)
 
 
 @pytest.mark.contract

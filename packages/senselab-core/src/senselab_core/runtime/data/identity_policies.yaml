@@ -1,7 +1,8 @@
-format: identity-policies@1.0
+format: identity-policies@2.0
 # Per policy and kernel type (`<name>@<major>`): `canonical` is `exact` (the default) or `quantised`, whose precision is
 # the type's close fields in comparison.yaml at the run config's thresholds. A type a policy does not list is hashed
-# exact. What a type is not made of (a recording's `identity` and `anchor.*`) is left out under every policy and is
+# exact. A policy's `environment` maps a backend name, or `*`, to `context` (the env lock is in the entry's slot) or
+# `keyed` (it is a keyed input); without one every backend is `context`. What a type is not made of (a recording's `identity` and `anchor.*`) is left out under every policy and is
 # declared by the type, not here.
 policies:
   bytes: {}

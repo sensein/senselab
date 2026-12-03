@@ -31,14 +31,14 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     UnknownTask,
     backend,
+    call_identity,
     check_canonical_params,
     declare_module,
     json_schema,
     kernel_types,
-    key_for,
     task,
 )
-from senselab_core.kernel.identity import LogicalKey, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
+from senselab_core.kernel.identity import CallIdentity, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
 from senselab_core.kernel.results import Annotation, Embedding, Metric, TextSpans
 from senselab_core.kernel.signals import Audio, RegularSeries, Text
 
@@ -385,9 +385,9 @@ def test_task_ports_may_name_lists_of_kernel_types() -> None:
         {"inputs": {"env": Env}},
         {"inputs": {"spec": BackendSpec}},
         {"inputs": {"spec": TaskSpec}},
-        {"inputs": {"key": LogicalKey}},
+        {"inputs": {"key": CallIdentity}},
     ],
-    ids=["name", "plain", "missing", "env", "backend_spec", "task_spec", "logical_key"],
+    ids=["name", "plain", "missing", "env", "backend_spec", "task_spec", "call_identity"],
 )
 def test_task_ports_are_kernel_value_types(ports: dict[str, Any]) -> None:
     """Ports map to kernel value types; a type name, a plain type, a declaration or a key is refused."""
@@ -409,14 +409,13 @@ def test_output_affecting_names_only_key_components() -> None:
 
 
 @pytest.mark.logic
-def test_key_for_builds_the_logical_key() -> None:
-    """The key carries the declared task and backend identities, the params' JSON and the input identities."""
-    key = key_for(
+def test_call_identity_carries_the_declarations() -> None:
+    """The call identity carries the declared task and backend identities and the params' JSON, and no input."""
+    key = call_identity(
         _task(),
         _backend(),
         backend_params=BackendParams(),
         params=_Params(window=5),
-        inputs={"audio": AUDIO},
         profile_slices={"p": SLICE},
     )
     assert (key.task, key.task_version, key.backend, key.backend_version, key.model) == (
@@ -427,7 +426,6 @@ def test_key_for_builds_the_logical_key() -> None:
         None,
     )
     assert dict(key.params) == {"window": 5}
-    assert dict(key.inputs) == {"audio": AUDIO}
     assert dict(key.profile_slices) == {"p": SLICE}
     assert (key.batch_formation, key.chunk_grid) == (None, None)
 
@@ -440,28 +438,26 @@ class _Other(BaseModel):
 @pytest.mark.parametrize(
     "kwargs,match",
     [
-        ({"params": _Other(), "inputs": {"audio": AUDIO}}, "_Params"),
-        ({"params": _Params(), "inputs": {}}, "audio"),
-        ({"params": _Params(), "inputs": {"audio": AUDIO, "video": AUDIO}}, "video"),
+        ({"params": _Other()}, "_Params"),
     ],
-    ids=["params_of_another_model", "missing_input", "undeclared_input"],
+    ids=["params_of_another_model"],
 )
-def test_key_for_refuses_a_call_off_the_declaration(kwargs: dict[str, Any], match: str) -> None:
-    """Params must be the task's model, and inputs exactly its declared ports."""
+def test_call_identity_refuses_a_call_off_the_declaration(kwargs: dict[str, Any], match: str) -> None:
+    """Params must be the task's model."""
     with pytest.raises(ValueError, match=match):
-        key_for(_task(), _backend(), backend_params=BackendParams(), **kwargs)
+        call_identity(_task(), _backend(), backend_params=BackendParams(), **kwargs)
 
 
 @pytest.mark.logic
-def test_key_for_keys_backend_params() -> None:
+def test_call_identity_keys_backend_params() -> None:
     """Backend params enter the key; params of another backend's model are refused."""
     backend = _backend(params=_Beam)
-    call: dict[str, Any] = {"params": _Params(), "inputs": {"audio": AUDIO}}
-    default = key_for(_task(), backend, backend_params=_Beam(), **call)
+    call: dict[str, Any] = {"params": _Params()}
+    default = call_identity(_task(), backend, backend_params=_Beam(), **call)
     assert dict(default.backend_params) == {"beam": 1}
-    assert key_for(_task(), backend, backend_params=_Beam(beam=2), **call).digest() != default.digest()
+    assert call_identity(_task(), backend, backend_params=_Beam(beam=2), **call).digest() != default.digest()
     with pytest.raises(ValueError, match="_Beam"):
-        key_for(_task(), backend, backend_params=BackendParams(), **call)
+        call_identity(_task(), backend, backend_params=BackendParams(), **call)
 
 
 @pytest.mark.logic
@@ -470,56 +466,42 @@ def test_key_for_keys_backend_params() -> None:
     [((), {"chunk_grid": "g"}, "does not declare chunk_grid"), (("chunk_grid",), {}, "declares chunk_grid")],
     ids=["undeclared_given", "declared_missing"],
 )
-def test_key_for_takes_an_output_affecting_component_exactly_when_declared(
+def test_call_identity_takes_an_output_affecting_component_exactly_when_declared(
     declared: tuple[str, ...], given: dict[str, Any], match: str
 ) -> None:
     """A batch formation or chunk grid is keyed only when declared, and must be given when it is."""
     with pytest.raises(ValueError, match=match):
-        key_for(
+        call_identity(
             _task(),
             _backend(output_affecting=declared),
             backend_params=BackendParams(),
             params=_Params(),
-            inputs={"audio": AUDIO},
             **given,
         )
 
 
 @pytest.mark.logic
-def test_key_for_refuses_a_backend_of_another_task() -> None:
+def test_call_identity_refuses_a_backend_of_another_task() -> None:
     """The backend must implement the task."""
     with pytest.raises(ValueError, match="t.other"):
-        key_for(
-            _task(), _backend(task="t.other"), backend_params=BackendParams(), params=_Params(), inputs={"audio": AUDIO}
-        )
+        call_identity(_task(), _backend(task="t.other"), backend_params=BackendParams(), params=_Params())
 
 
 @pytest.mark.logic
-def test_key_for_puts_the_pinned_model_identity_into_the_key() -> None:
-    """`key_for` takes a resolved model and keys its identity; an unpinned one is refused."""
+def test_call_identity_puts_the_pinned_model_identity_into_the_key() -> None:
+    """`call_identity` takes a resolved model and keys its identity; an unpinned one is refused."""
     model = ResolvedModel(ref=ModelRef.parse("org/name@main"), identity=COMMIT)
-    key = key_for(
-        _task(), _backend(), backend_params=BackendParams(), params=_Params(), inputs={"audio": AUDIO}, model=model
-    )
+    key = call_identity(_task(), _backend(), backend_params=BackendParams(), params=_Params(), model=model)
     assert key.model == ModelIdentity(id="org/name", identity=COMMIT)
     unpinned = ResolvedModel(ref=ModelRef.parse("local:/m"), identity="/m", unresolved_reason="not hashed")
     with pytest.raises(UnpinnedModel):
-        key_for(
+        call_identity(
             _task(),
             _backend(),
             backend_params=BackendParams(),
             params=_Params(),
-            inputs={"audio": AUDIO},
             model=unpinned,
         )
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize("bad", ["/home/user/a.wav", "a" * 64, SLICE])
-def test_key_for_refuses_untyped_inputs(bad: str) -> None:
-    """An input that is a path, bare hex or another kind of identity is refused."""
-    with pytest.raises(ValidationError):
-        key_for(_task(), _backend(), backend_params=BackendParams(), params=_Params(), inputs={"audio": bad})
 
 
 class _Colour(str, Enum):

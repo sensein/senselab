@@ -1,8 +1,9 @@
 """Identity policies: the packaged `bytes` and `close`, and the registry of user policies.
 
-`runtime/data/identity_policies.yaml` (`identity-policies@1.0`) lists, per policy and kernel type, whether the type's
-hasher is `exact` or `quantised`; a run config's `identity` section chooses one and may define more
-(`config_policy`). A `quantised` type takes its precision from that type's `close` fields in
+`runtime/data/identity_policies.yaml` (`identity-policies@2.0`) lists, per policy and kernel type, whether the type's
+hasher is `exact` or `quantised`, and under `environment` where each backend's env lock goes (`context` or `keyed`,
+by backend name or `*`); a run config's `identity` section chooses one, may define more and may set `environment`
+over the chosen policy's (`config_policy`). A `quantised` type takes its precision from that type's `close` fields in
 `runtime/data/comparison.yaml` at the run config's thresholds: a field's `atol` is the grid's `step` and its `rtol`
 the grid's `relative`; a field whose `atol` is 0 is kept exact. A policy is built when it is asked for, so one that
 cannot be built blocks no other. `register_identity_policy` adds a user's policy, user types included.
@@ -14,12 +15,15 @@ from importlib import resources
 from typing import Any
 
 from senselab_core.kernel.formats import IDENTITY_POLICIES_FORMAT
-from senselab_core.kernel.identity import Grid, IdentityPolicy, ReusePolicy, TypeHasher
+from senselab_core.kernel.identity import ANY_BACKEND, Grid, IdentityPolicy, ReusePolicy, TypeHasher
 from senselab_core.kernel.wire import TYPE_TAGS
 from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, Thresholds, TypeComparison
 from senselab_core.runtime.config import load_yaml
 
 _ENTRY_KEYS = frozenset({"canonical"})
+ENVIRONMENT = "environment"
+"""The key of a policy body, and of a run config's `identity` section, mapping backends to environment modes."""
+_MODES = frozenset({"context", "keyed"})
 _USER: dict[str, IdentityPolicy] = {}
 
 
@@ -53,12 +57,20 @@ def _hasher(
     return TypeHasher(canonical="quantised", precision=precision) if precision else TypeHasher()
 
 
+def _environment(where: str, modes: object) -> dict[str, str]:
+    if not isinstance(modes, Mapping) or any(m not in _MODES for m in modes.values()):
+        raise IdentityPolicyError(f"{where}: a mapping of backend name or {ANY_BACKEND!r} to {sorted(_MODES)}")
+    return {str(b): str(m) for b, m in modes.items()}
+
+
 def _bodies(policies: Mapping[str, Any]) -> dict[str, dict[str, object]]:
     for name, types in policies.items():
         if not isinstance(types, Mapping):
             raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: a mapping of kernel types")
-        if unknown := sorted(str(t) for t in types if t not in TYPE_TAGS):
+        if unknown := sorted(str(t) for t in types if t not in TYPE_TAGS and t != ENVIRONMENT):
             raise IdentityPolicyError(f"{IDENTITY_POLICIES_FORMAT} policy {name}: unknown kernel types {unknown}")
+        if ENVIRONMENT in types:
+            _environment(f"{IDENTITY_POLICIES_FORMAT} policy {name} {ENVIRONMENT}", types[ENVIRONMENT])
     return {str(n): dict(t) for n, t in policies.items()}
 
 
@@ -79,7 +91,7 @@ def _table(text: str) -> dict[str, dict[str, object]]:
 def parse_policies(
     text: str, comparisons: Mapping[str, TypeComparison], thresholds: Thresholds, names: list[str] | None = None
 ) -> Mapping[str, IdentityPolicy]:
-    """Return the policies `names` (default all) of an `identity-policies@1.0` document, `quantised` types resolved.
+    """Return the policies `names` (default all) of an `identity-policies@2.0` document, `quantised` types resolved.
 
     The whole document's shape is checked; only the policies asked for are built.
 
@@ -100,13 +112,16 @@ def _built(
     comparisons: Mapping[str, TypeComparison],
     thresholds: Thresholds,
 ) -> dict[str, IdentityPolicy]:
-    return {
-        name: IdentityPolicy(
+    found = {}
+    for name in names:
+        body = dict(table[name])
+        modes = body.pop(ENVIRONMENT, None)
+        found[name] = IdentityPolicy(
             name=name,
-            types={tag: _hasher(f"{name}.{tag}", tag, e, comparisons, thresholds) for tag, e in table[name].items()},
+            types={tag: _hasher(f"{name}.{tag}", tag, e, comparisons, thresholds) for tag, e in body.items()},
+            **({} if modes is None else {ENVIRONMENT: modes}),
         )
-        for name in names
-    }
+    return found
 
 
 @functools.cache
@@ -175,19 +190,25 @@ def unregister_identity_policy(name: str) -> None:
 
 
 def config_policy(config: RunConfigFile) -> IdentityPolicy:
-    """Return the policy a run config's `identity` section chooses.
+    """Return the policy a run config's `identity` section chooses, its `environment` merged over the policy's.
 
     The name is one of the section's own `policies`, a packaged policy or a registered one; the section's policies are
     built at the config's thresholds.
 
     Raises:
         IdentityPolicyError: a policy of the section is malformed or has the name of a reuse, packaged or registered
-            policy, or the chosen name is none of them.
+            policy, the chosen name is none of them, or `environment` maps a backend to no environment mode.
     """
     own = _bodies(config.identity.policies)
     if taken := sorted(set(own) & ({p.value for p in ReusePolicy} | set(identity_policy_names()))):
         raise IdentityPolicyError(f"identity policies {taken} are reuse, packaged or registered names; choose others")
     name = config.identity.policy
-    if name not in own:
-        return identity_policy(name, config.thresholds)
-    return _built(own, [name], COMPARISONS, config.thresholds)[name]
+    chosen = (
+        identity_policy(name, config.thresholds)
+        if name not in own
+        else _built(own, [name], COMPARISONS, config.thresholds)[name]
+    )
+    if not config.identity.environment:
+        return chosen
+    modes = _environment(f"identity {ENVIRONMENT}", config.identity.environment)
+    return chosen.model_copy(update={ENVIRONMENT: {**chosen.environment, **modes}})

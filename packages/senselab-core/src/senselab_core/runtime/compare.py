@@ -115,10 +115,12 @@ class IdentitySection(Frozen):
         policy: The name of the policy a run keys inputs under: a packaged one, a registered one or one of `policies`.
         policies: The user's policies by name, each a mapping of kernel type to `{canonical: exact | quantised}`,
             read by `identity_policies.config_policy`.
+        environment: Backend name, or `*`, to `context` or `keyed`, merged over the chosen policy's `environment`.
     """
 
     policy: NonEmptyStr
     policies: JsonDocument = FrozenMapping({})
+    environment: JsonDocument = FrozenMapping({})
 
 
 class RunConfigFile(Formatted):
@@ -150,7 +152,7 @@ class RunConfigFile(Formatted):
         """Return the run config `override` names (a run config mapping or YAML file) over the packaged one.
 
         A threshold of `override` may set `rtol`, `atol` or both; `calibration` may set `trust`; `identity` may set
-        `policy` and `policies`.
+        `policy`, `policies` and `environment`.
 
         Raises:
             UnknownThreshold: a key, threshold, calibration or identity key the packaged run config lacks.

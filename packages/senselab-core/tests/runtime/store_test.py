@@ -35,7 +35,7 @@ from planted_objects_fixture import (
     unseal,
 )
 from senselab_core.kernel import prov
-from senselab_core.kernel.identity import LogicalKey, ReusePolicy, member_key
+from senselab_core.kernel.identity import CallIdentity, ReusePolicy, member_key
 from senselab_core.runtime import store as store_module
 from senselab_core.runtime.equivalence import equivalence_digest
 from senselab_core.runtime.provenance import ProvStore
@@ -458,18 +458,18 @@ def test_store_writes_entity_and_reuse_only(tmp_path: Path, caplog: pytest.LogCa
     with caplog.at_level(logging.WARNING, logger="senselab"):
         assert s.get(other, linux, ReusePolicy.EXACT) is None
     assert [q["outcome"] for q in _quarantines(caplog.records)] == ["quarantined"]
-    reuses = provenance.activities(store_module.key_record(k))
+    reuses = provenance.activities(k.digest())
     assert len(reuses) == 2 and provenance.activities() == reuses
     assert all(r.types() == ("prov:Activity", "senselab:Reuse") for r in reuses)
     assert all(r.node()["prov:used"] == [{"@id": ident}] for r in reuses)
     assert {r.id for r in provenance.entities()} == {ident, output_identity({"y": 2})}
     assert sorted(_reuses(s), key=lambda a: str(a["senselab:reusePolicy"])) == [
         {
-            "senselab:logicalKey": store_module.key_record(k),
+            "senselab:checksum": k.digest(),
             "senselab:context": {"format": "execution-context@4.0", **current.model_dump(mode="json")},
             "senselab:storedContext": {"format": "execution-context@4.0", **linux.model_dump(mode="json")},
             "senselab:reusePolicy": policy,
-            "senselab:storedAgent": store_module.agent_record(k, linux).id,
+            "senselab:storedAgent": store_module.agent_record(k.model, linux).id,
         }
         for current, policy in [(linux, "exact"), (mac, "tolerant")]
     ]
@@ -690,7 +690,7 @@ def test_forged_result_with_recomputed_identity_is_not_served(tmp_path: Path) ->
     assert s.put(a, {"text": "real"}, c) == output_identity({"text": "real"})
 
 
-def _jcs_value(key: LogicalKey) -> object:
+def _jcs_value(key: CallIdentity) -> object:
     return json.loads(jcs_dumps(key.model_dump()))
 
 

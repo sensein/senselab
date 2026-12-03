@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 import pytest
-from senselab_core.kernel.identity import ExecutionContext, LogicalKey, ModelIdentity
+from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelIdentity
 from senselab_core.runtime.fetch import DataManifest, ManifestError, fetch
 from senselab_core.runtime.storage import ADDRESSED_FORMATS, AddressedFormat
 from senselab_core.runtime.store import STORE_DIR, CorruptEntryError, ResultStore
@@ -24,16 +24,15 @@ LICENSE = {
 }
 
 
-def _key(audio: str) -> LogicalKey:
-    return LogicalKey(
+def _key(audio: str) -> CallIdentity:
+    return CallIdentity(
         task="asr",
         task_version="1",
         backend="hf",
         backend_version="1",
         model=ModelIdentity(id="org/asr", identity="0" * 40),
-        params={"beam": 1},
+        params={"beam": 1, "audio": "content:" + audio * 64},
         backend_params={},
-        inputs={"audio": "content:" + audio * 64},
     )
 
 

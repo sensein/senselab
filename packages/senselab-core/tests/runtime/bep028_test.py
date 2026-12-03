@@ -78,7 +78,7 @@ def _store(
     agent = prov.agent(VOCAB, types=["senselab:SoftwareAgent"], attributes={"senselab:modelSource": "hf"})
     execution = prov.activity(
         VOCAB,
-        attributes={"senselab:logicalKey": key},
+        attributes={"senselab:identityPolicy": key},
         used=[Usage(f.id, port="audio") for f in files],
         generated=[Generation(OUTPUT, port="transcript")],
         associations=[Association(agent.id, "n1")],

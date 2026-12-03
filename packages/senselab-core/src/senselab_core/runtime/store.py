@@ -1,8 +1,8 @@
-"""A content-addressed result store keyed by logical key, with a recorded execution context (ADR-002, ADR-003).
+"""A content-addressed result store keyed by call identity, with a recorded execution context (ADR-002, ADR-003).
 
 Layout under `root`:
 
-- `store@6/<d[:2]>/<d>/<f>/`, where `d` is `LogicalKey.digest()` and `f` is
+- `store@6/<d[:2]>/<d>/<f>/`, where `d` is `CallIdentity.digest()` and `f` is
   `ExecutionContext.fingerprint()`, holding:
   - `result.json`: JCS JSON with `format: "result@2.0"`, the key, its digest, the context fingerprint,
     the encoded outputs and their output identity;
@@ -68,9 +68,10 @@ from senselab_core.kernel.formats import FieldsOfLaterMinor, FormatVerdict, chec
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
     NO_EQUIVALENCE,
+    CallIdentity,
     Equivalence,
     ExecutionContext,
-    LogicalKey,
+    ModelIdentity,
     OutputIdentity,
     ReusePolicy,
     acceptable,
@@ -296,7 +297,7 @@ def _decode(value: object, entry: Path, sizes: Mapping[str, int] | None = None) 
     return value
 
 
-def key_record(key: LogicalKey) -> object:
+def key_record(key: CallIdentity) -> object:
     """Return `key`'s fields as the JSON value a store entry and a reuse activity record."""
     return jcs_loads(jcs_dumps(key.model_dump()))
 
@@ -306,8 +307,8 @@ def context_record(context: ExecutionContext) -> dict[str, object]:
     return {"format": CONTEXT_FORMAT, **context.model_dump(mode="json")}
 
 
-def agent_record(key: LogicalKey, context: ExecutionContext) -> kprov.Record:
-    """Return the software agent that computes `key` in `context`.
+def agent_record(model: ModelIdentity | None, context: ExecutionContext) -> kprov.Record:
+    """Return the software agent that computes a call of `model` in `context`.
 
     It carries `senselab:envLock`, so an env at another lock is another agent, `senselab:license`, the env's code
     license when the context records one, and, for a call with a model,
@@ -316,9 +317,9 @@ def agent_record(key: LogicalKey, context: ExecutionContext) -> kprov.Record:
     attributes: dict[str, object] = {"senselab:envLock": context.env_lock}
     if context.env_license is not None:
         attributes["senselab:license"] = context.env_license.model_dump(mode="json")
-    if key.model is not None and context.model_source is not None:
+    if model is not None and context.model_source is not None:
         hub = context.model_source == "hf"
-        attributes["senselab:modelSource"] = f"hf:{key.model.id}@{key.model.identity}" if hub else context.model_source
+        attributes["senselab:modelSource"] = f"hf:{model.id}@{model.identity}" if hub else context.model_source
     return kprov.agent(core_vocabulary(), types=["senselab:SoftwareAgent"], attributes=attributes)
 
 
@@ -378,7 +379,7 @@ def _stored_address(
         record, found = _read_object(entry, "result.json", RESULT_FORMAT)
     except StoreFormatRetired as err:
         raise CorruptEntryError(f"corrupt store entry {entry}: a retired result beside a current context") from err
-    digest = validated(LogicalKey, record["key"], RESULT_FORMAT, found).digest()
+    digest = validated(CallIdentity, record["key"], RESULT_FORMAT, found).digest()
     if record["key_digest"] != digest:
         raise MisfiledEntryError(f"stored key digest {record['key_digest']!r} is not the digest of the stored key")
     fingerprint = context.fingerprint()
@@ -501,7 +502,7 @@ def _committed_identity(entry: Path, *, digest: str, fingerprint: str, arrays: M
 
 
 def _commit(  # noqa: PLR0913 - what the entry holds, where it is staged and placed, and the policy
-    key: LogicalKey,
+    key: CallIdentity,
     context: ExecutionContext,
     parent: StorageDir,
     name: str,
@@ -604,7 +605,7 @@ def _opened(directory: StorageDir, *parts: str) -> StorageDir | None:
 
 
 class ResultStore:
-    """Results addressed by logical key, one entry per execution context, safe for concurrent writers.
+    """Results addressed by call identity, one entry per execution context, safe for concurrent writers.
 
     Each entry is staged in `root/tmp/<uuid>/` and committed by `os.rename`; the first writer to
     rename wins and later writers discard their staging and return the committed identity. A
@@ -929,7 +930,7 @@ class ResultStore:
                         removed += directory.remove_older(cutoff)
             return removed + _collect_below(root, (STORE_DIR,), (_PREFIX, SHA256_HEX), aside)
 
-    def put(self, key: LogicalKey, outputs: dict[str, object], context: ExecutionContext) -> OutputIdentity:
+    def put(self, key: CallIdentity, outputs: dict[str, object], context: ExecutionContext) -> OutputIdentity:
         """Store `outputs` under `key` and `context`, and return the committed output identity.
 
         Outputs are stored as JCS canonicalises them: `1.0` is stored as `1`, strings are
@@ -964,7 +965,7 @@ class ResultStore:
 
     def _put_in(
         self,
-        key: LogicalKey,
+        key: CallIdentity,
         context: ExecutionContext,
         parent: StorageDir,
         staging_root: StorageDir,
@@ -989,7 +990,7 @@ class ResultStore:
 
     def record_reuse(  # noqa: PLR0913 - the served hit, then what its activity records
         self,
-        key: LogicalKey,
+        key: CallIdentity,
         current: ExecutionContext,
         hit: StoredResult,
         started: datetime,
@@ -1002,11 +1003,11 @@ class ResultStore:
         (`senselab:storedAgent`), so a result served across env locks records both. `association` gives the
         association with that agent within a plan (its node and plan); by default it names the agent alone.
         """
-        agent, stored_agent = agent_record(key, current), agent_record(key, hit.context)
+        agent, stored_agent = agent_record(key.model, current), agent_record(key.model, hit.context)
         own: dict[str, object] = {
             "senselab:storedAgent": stored_agent.id,
             **(attributes or {}),
-            "senselab:logicalKey": key_record(key),
+            "senselab:checksum": key.digest(),
             "senselab:context": context_record(current),
             "senselab:storedContext": context_record(hit.context),
             "senselab:reusePolicy": hit.policy_used.value,
@@ -1026,7 +1027,7 @@ class ResultStore:
 
     def get(
         self,
-        key: LogicalKey,
+        key: CallIdentity,
         context: ExecutionContext,
         policy: ReusePolicy | str = DEFAULT_REUSE_POLICY,
         *,
@@ -1054,7 +1055,7 @@ class ResultStore:
         return hit
 
     def fetch(
-        self, key: LogicalKey, context: ExecutionContext, run: "RunConfig"
+        self, key: CallIdentity, context: ExecutionContext, run: "RunConfig"
     ) -> tuple[StoredResult | None, Servable | None]:
         """Return the result `admits` selects for `run` and what `run` does with it; `(None, None)` when none."""
         return self._fetch(key, context, run.reuse, functools.partial(servable, run, key.digest(), context))
@@ -1080,7 +1081,7 @@ class ResultStore:
         return got[0] if got[1] is Servable.SERVE else None
 
     def _fetch(
-        self, key: LogicalKey, context: ExecutionContext, policy: ReusePolicy, verdict: Verdict
+        self, key: CallIdentity, context: ExecutionContext, policy: ReusePolicy, verdict: Verdict
     ) -> tuple[StoredResult | None, Servable | None]:
         d = key.digest()
         retired: list[StoreFormatRetired] = []

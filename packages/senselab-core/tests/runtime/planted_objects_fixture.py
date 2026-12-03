@@ -65,18 +65,18 @@ def _opener(url: str) -> io.BytesIO:
 
 
 def store_key(task: str = "asr", **inputs: str) -> Any:  # noqa: ANN401
-    """Return the store tests' key of `task` over `inputs`, port to 64-hex content digest (`audio` by default)."""
-    from senselab_core.kernel.identity import LogicalKey, ModelIdentity
+    """Return the store tests' call identity of `task`, its params naming `inputs`, port to 64-hex content digest."""
+    from senselab_core.kernel.identity import CallIdentity, ModelIdentity
 
-    return LogicalKey(
+    held = {port: "content:" + digest for port, digest in (inputs or {"audio": "a" * 64}).items()}
+    return CallIdentity(
         task=task,
         task_version="1",
         backend="hf",
         backend_version="1",
         model=ModelIdentity(id="org/asr", identity="0" * 40),
-        params={"beam": 1},
+        params={"beam": 1, "inputs": held},
         backend_params={},
-        inputs={port: "content:" + digest for port, digest in (inputs or {"audio": "a" * 64}).items()},
     )
 
 

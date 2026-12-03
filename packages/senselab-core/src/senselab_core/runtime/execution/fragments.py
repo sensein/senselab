@@ -1,36 +1,26 @@
-"""Job formation over a placed plan: a node's jobs as a fragment, their keys and checksums, inputs and units.
+"""Job formation over a placed plan: a node's jobs as a fragment, their inputs and units.
 
 `node_fragment` names the jobs of one node with their input identities; `fragment_jobs` gives each its graph-input
-values and upstream inputs; `job_key` and `job_checksum` give the key each job runs under once its inputs are known.
+values and upstream inputs. A job's checksum is pydra's, of its compiled node (`nodes`).
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from senselab_worker.units import NS_PER_S
 
-from senselab_core.kernel.declare import BackendSpec, Registry, TaskSpec
+from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import INPUT, Edge, TaskNode, node_splits, order, task_nodes
-from senselab_core.kernel.identity import InputIdentity, LogicalKey, gather_identity
+from senselab_core.kernel.identity import InputIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.calibration import UnitKind
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.execution import batching
-from senselab_core.runtime.execution.batching import BucketGrid, job_length_ns, job_text_chars
+from senselab_core.runtime.execution.batching import job_length_ns, job_text_chars
 from senselab_core.runtime.execution.executor import Admission, JobRef, PlanFragment, ResultRef, UpstreamRef
 from senselab_core.runtime.execution.job import Job, Upstream
 from senselab_core.runtime.execution.outputs import anchors_of
-from senselab_core.runtime.execution.workers import service_of
-from senselab_core.runtime.keys import (
-    Call,
-    FormationUnknown,
-    Placement,
-    call_key,
-    fixed_formation,
-    identity_slice,
-    request_components,
-    request_size,
-)
+from senselab_core.runtime.keys import Call, Placement, request_size
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
 
@@ -178,11 +168,6 @@ def _item_length(ref: ResultRef, port: str, item: int) -> int | None:
     return None if lengths is None else lengths[item]
 
 
-def read_hashers(reads: Mapping[str, Sequence[UpstreamRef]]) -> dict[str, tuple[str, ...]]:
-    """Return the hasher digest of each value a job reads, by port, in position order (`keys.identity_slice`)."""
-    return {port: tuple(ref.port_hasher for ref in refs) for port, refs in reads.items()}
-
-
 def _results(node: str, source: str, upstream: Mapping[str, Sequence[ResultRef]]) -> dict[tuple[int, ...], ResultRef]:
     """Return the results of upstream node `source` by element, refusing a missing node or a failed element."""
     if source not in upstream:
@@ -238,88 +223,6 @@ def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
     return Call(spec, params, {}, placed.logical.models[node_id], placed.logical.profile_slices[node_id])
 
 
-def job_key(  # noqa: PLR0913 - the plan, node and inputs, then keyword-only key parts
-    placed: Plan,
-    node: str,
-    inputs: Mapping[str, InputIdentity],
-    placement: NodePlacement | None = None,
-    *,
-    formation: str | None = None,
-    hashers: Mapping[str, Sequence[str]] | None = None,
-) -> LogicalKey:
-    """Return the logical key `execute` gives the job of `node` of `placed` that reads `inputs`, sent on `placement`.
-
-    `placement` is the node's placement in the plan when None. `formation` is the job's batch formation
-    (`batching.formation`), needed only when its length picks it. `hashers` gives the hasher digests of the values it
-    reads from upstream (`read_hashers`), from which its identity slice is built; none for a job of graph inputs.
-
-    Raises:
-        FormationUnknown: the job's length picks its formation and none is given.
-        ValueError: as `placement_of_record` or `request_components`, or the plan has no such node.
-    """
-    registry = packaged().registry
-    call = replace(node_call(placed, node, registry), inputs=dict(inputs), identity_slice=identity_slice(hashers or {}))
-    record = placed.placement.nodes[node] if placement is None else placement
-    placed_on = placement_of_record(record, call.task, registry)
-    if formation is None and fixed_formation(placed_on.backend) is None:
-        raise FormationUnknown(f"node {node!r}: the batch formation of backend {placed_on.backend.name!r} is its job's")
-    call = replace(call, service=service_of(placed_on.backend, call.model))
-    return call_key(call, replace(placed_on, **request_components(placed_on.backend, formation)))
-
-
-def fragment_keys(fragment: PlanFragment, placed: Plan, values: Mapping[InputIdentity, object]) -> list[str]:
-    """Return the key digest `execute` gives each job of `fragment`.
-
-    Raises:
-        ValueError: as `fragment_logical_keys`.
-    """
-    return [k.digest() for k in fragment_logical_keys(fragment, placed, values)]
-
-
-def fragment_logical_keys(
-    fragment: PlanFragment, placed: Plan, values: Mapping[InputIdentity, object]
-) -> list[LogicalKey]:
-    """Return the logical key `execute` gives each job of `fragment`.
-
-    A job whose length picks its formation is measured from its graph-input `values` and its upstream refs' recorded
-    lengths; no stored value is read.
-
-    Raises:
-        ValueError: as `job_key` or `fragment_jobs`.
-    """
-    record, backend = fragment.placement, _backend(placed, fragment)
-    hashers = [read_hashers(fragment.job_reads(index)) for index in range(len(fragment.jobs))]
-    if fixed_formation(backend) is not None:
-        return [
-            job_key(placed, fragment.node, i, record, hashers=h) for i, h in zip(fragment.inputs, hashers, strict=True)
-        ]
-    jobs, _ = fragment_jobs(fragment, placed, values)
-    grid = BucketGrid.load_default()
-    return [
-        job_key(placed, fragment.node, i, record, formation=batching.keyed_formation(j, backend, grid)[0], hashers=h)
-        for i, j, h in zip(fragment.inputs, jobs, hashers, strict=True)
-    ]
-
-
-def _backend(placed: Plan, fragment: PlanFragment) -> BackendSpec:
-    registry = packaged().registry
-    return placement_of_record(fragment.placement, node_call(placed, fragment.node, registry).task, registry).backend
-
-
-def job_checksum(
-    placed: Plan, node: str, inputs: Mapping[str, InputIdentity], hashers: Mapping[str, Sequence[str]]
-) -> str:
-    """Return the digest of the job's key (`job_key`), its bucket left out when its length picks its formation.
-
-    The bucket is a function of the inputs the key names, so the digest still names one job.
-    """
-    try:
-        return job_key(placed, node, inputs, hashers=hashers).digest()
-    except FormationUnknown:
-        unindexed = BucketGrid.load_default().unindexed
-        return job_key(placed, node, inputs, formation=unindexed, hashers=hashers).digest()
-
-
 def node_request_size(placed: Plan, node: str, placement: NodePlacement | None = None) -> int:
     """Return the most jobs per request `execute` sends node `node` of `placed` on `placement` (the plan's when None).
 
@@ -332,47 +235,9 @@ def node_request_size(placed: Plan, node: str, placement: NodePlacement | None =
     return request_size(placed_on.backend, placed_on.batch_size)
 
 
-@dataclass(frozen=True)
-class PlannedNode:
-    """A node's jobs and the key digest each has before anything runs, in the fragment's order."""
-
-    fragment: PlanFragment
-    keys: tuple[str, ...]
-
-
-def plan_nodes(placed: Plan, values: Mapping[InputIdentity, object]) -> dict[str, PlannedNode]:
-    """Return each node of `placed` whose job keys are known before any job runs, with them (`fragment_keys`).
-
-    Those are the nodes fed by graph inputs alone (`awaiting` names the others: an upstream input is keyed by the
-    content of its value, known once its result is). A job whose length picks its formation is measured from its
-    graph-input `values`. A node over a manifest of no record has no job and no key.
-
-    Raises:
-        ValueError: as `node_fragment`, for a node fed by graph inputs alone.
-    """
-    admission = Admission(id="keys", plan_hash=placed.hash)
-    waiting = set(awaiting(placed))
-    nodes: dict[str, PlannedNode] = {}
-    for node in order(placed.logical.graph):
-        if node in waiting or not placed.manifest.rows:
-            continue
-        fragment = node_fragment(placed, admission, node)
-        nodes[node] = PlannedNode(fragment, tuple(fragment_keys(fragment, placed, values)))
-    return nodes
-
-
 def awaiting(placed: Plan) -> list[str]:
-    """Return the nodes of `placed` that read an upstream node: their keys await its results, in graph order."""
+    """Return the nodes of `placed` that read an upstream node: their checksums await its results, in graph order."""
     return [n for n in order(placed.logical.graph) if any(s != "input" for s, _ in _feeds(placed, n).values())]
-
-
-def plan_keys(placed: Plan, values: Mapping[InputIdentity, object]) -> dict[tuple[str, tuple[int, ...]], str]:
-    """Return the key digest of every job `plan_nodes` knows, by (node, element)."""
-    return {
-        (node, job.element): key
-        for node, known in plan_nodes(placed, values).items()
-        for job, key in zip(known.fragment.jobs, known.keys, strict=True)
-    }
 
 
 def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:
@@ -430,7 +295,7 @@ def fragment_jobs(
                 held[port] = values[identity]
             else:
                 raise ValueError(f"no value is admitted for input {port!r} of {ref}")
-        call = replace(base, inputs=dict(identities), identity_slice=identity_slice(read_hashers(reads)))
+        call = replace(base, inputs=dict(identities))
         jobs.append(Job(ref, call, held, anchors_of(held.values()), upstream))
     return jobs, placement_of_record(fragment.placement, base.task, registry)
 

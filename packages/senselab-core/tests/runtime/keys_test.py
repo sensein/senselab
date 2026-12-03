@@ -1,28 +1,25 @@
-"""`build_key`: the one key builder over a call, its placement and the execution context."""
+"""`call_identity_of`, a call and its placement to its `CallIdentity`, and `environment_input`."""
 
 from dataclasses import replace
 from typing import Any
 
-import numpy
 import pytest
-from senselab_core.kernel.content import content_identity
+from pydantic import ValidationError
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, TaskParams, TaskSpec
-from senselab_core.kernel.identity import EXACT, EXACT_SLICE, ExecutionContext, Grid, IdentityPolicy, TypeHasher
+from senselab_core.kernel.identity import CallIdentity, EnvLock, IdentityPolicy, policy_slice
 from senselab_core.kernel.plan import slice_identity
-from senselab_core.kernel.results import Embedding
 from senselab_core.runtime.keys import (
     Call,
     MissingProfileSlice,
     Placement,
-    build_key,
-    identity_slice,
+    call_identity_of,
+    environment_input,
     profile_slices,
 )
-from senselab_core.testing.contracts import BASE_CONTEXT
 
 TASK = TaskSpec(name="t", version="1", kind="transform", inputs={"audio": "Audio"}, outputs={}, params=TaskParams)
 CALL = Call(task=TASK, params=TaskParams(), inputs={"audio": "content:" + "a" * 64})
-CONTEXT = ExecutionContext.model_validate(BASE_CONTEXT)
+LOCK = "1" * 64
 
 
 class _Beam(BackendParams):
@@ -48,41 +45,47 @@ def _placement(**backend: object) -> Placement:
 
 @pytest.mark.logic
 def test_output_affecting_enters_key_only_when_declared() -> None:
-    """A placement's batch formation and chunk grid reach the key only when the backend declares them."""
+    """A placement's batch formation and chunk grid reach the call identity only when the backend declares them."""
     undeclared = _placement()
-    key = build_key(CALL, undeclared, CONTEXT)
+    key = call_identity_of(CALL, undeclared)
     assert (key.batch_formation, key.chunk_grid) == (None, None)
     other = replace(undeclared, batch_formation="sorted:16", chunk_grid="10s")
-    assert build_key(CALL, other, CONTEXT).digest() == key.digest()
+    assert call_identity_of(CALL, other).digest() == key.digest()
     declared = _placement(output_affecting=("batch_formation", "chunk_grid"))
-    key = build_key(CALL, declared, CONTEXT)
+    key = call_identity_of(CALL, declared)
     assert (key.batch_formation, key.chunk_grid) == ("sorted:8", "30s")
-    assert build_key(CALL, replace(declared, batch_formation="other"), CONTEXT).digest() != key.digest()
-    assert build_key(CALL, replace(declared, chunk_grid="other"), CONTEXT).digest() != key.digest()
+    assert call_identity_of(CALL, replace(declared, batch_formation="other")).digest() != key.digest()
+    assert call_identity_of(CALL, replace(declared, chunk_grid="other")).digest() != key.digest()
+
+
+@pytest.mark.logic
+def test_bucket_index_is_not_in_the_key() -> None:
+    """Two buckets of one grid give one call identity; another grid another; an indexed bucket is refused."""
+    declared = _placement(output_affecting=("batch_formation",))
+    one, two = (call_identity_of(CALL, replace(declared, batch_formation=f"bucket:g1:{i}")) for i in (0, 7))
+    assert one == two and one.batch_formation == "bucket:g1"
+    assert call_identity_of(CALL, replace(declared, batch_formation="bucket:g2:0")) != one
+    with pytest.raises(ValidationError, match="formation class"):
+        CallIdentity.model_validate({**one.model_dump(), "batch_formation": "bucket:g1:0"})
 
 
 @pytest.mark.logic
 def test_backend_version_enters_key() -> None:
-    """The backend's name, version and params reach the key."""
+    """The backend's name, version and params reach the call identity."""
     placement = _placement()
-    key = build_key(CALL, placement, CONTEXT)
+    key = call_identity_of(CALL, placement)
     assert (key.backend, key.backend_version, dict(key.backend_params)) == ("b", "1", {"beam": 1})
     bumped = replace(placement, backend=placement.backend.model_copy(update={"version": "2"}))
-    assert build_key(CALL, bumped, CONTEXT).digest() != key.digest()
+    assert call_identity_of(CALL, bumped).digest() != key.digest()
     tuned = replace(placement, backend_params=_Beam(beam=4))
-    assert build_key(CALL, tuned, CONTEXT).digest() != key.digest()
+    assert call_identity_of(CALL, tuned).digest() != key.digest()
 
 
 @pytest.mark.logic
-def test_key_ignores_context_through_builder() -> None:
-    """Two execution contexts and two devices give one key; a context of another type is refused."""
-    placement = _placement()
-    key = build_key(CALL, placement, CONTEXT)
-    other = ExecutionContext.model_validate({**BASE_CONTEXT, "platform": "macos-arm64", "host": "elsewhere"})
-    assert build_key(CALL, placement, other).digest() == key.digest()
-    assert build_key(CALL, replace(placement, device="cuda"), other).digest() == key.digest()
-    with pytest.raises(TypeError, match="ExecutionContext"):
-        build_key(CALL, placement, BASE_CONTEXT)  # type: ignore[arg-type]
+def test_inputs_are_not_in_the_call_identity() -> None:
+    """A call's inputs are its node's other inputs, never its call identity's."""
+    other = replace(CALL, inputs={"audio": "content:" + "b" * 64})
+    assert call_identity_of(other, _placement()) == call_identity_of(CALL, _placement())
 
 
 @pytest.mark.logic
@@ -92,7 +95,7 @@ def test_declared_slices_reach_the_key_by_identity() -> None:
     cut = profile_slices(reads, {"agg": {"name": "mean"}, "x": 1}, {"lexicon": ["a"], "y": 2})
     assert cut == {"run.agg.name": slice_identity("mean"), "dataset.lexicon": slice_identity(["a"])}
     assert profile_slices(reads, {"agg": {"name": "mean"}}, {"lexicon": ["a"]}) == cut
-    key = build_key(replace(CALL, profile_slices=cut), _placement(), CONTEXT)
+    key = call_identity_of(replace(CALL, profile_slices=cut), _placement())
     assert dict(key.profile_slices) == cut
     with pytest.raises(MissingProfileSlice, match="no dataset profile"):
         profile_slices(reads, {"agg": {"name": "mean"}})
@@ -112,63 +115,26 @@ def test_declared_slices_reach_the_key_by_identity() -> None:
     ],
 )
 def test_nonkey_placement_fields_never_in_key(field: str, value: Any) -> None:  # noqa: ANN401 - a field value
-    """Varying a placement field `build_key` does not read leaves the key, with and without output-affecting ones."""
+    """Varying a placement field the call identity does not read leaves it, with and without output-affecting ones."""
     for declared in ((), ("batch_formation", "chunk_grid")):
         base = _placement(output_affecting=declared)
         varied = replace(base, **{field: value})
-        assert build_key(CALL, varied, CONTEXT) == build_key(CALL, base, CONTEXT)
-
-
-READS = TaskSpec(
-    name="t",
-    version="1",
-    kind="transform",
-    inputs={"vector": "Embedding", "vectors": "list[Embedding]", "audio": "Audio"},
-    outputs={},
-    params=TaskParams,
-)
-COARSE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1.0, relative=0.0)})
-FINE = TypeHasher(canonical="quantised", precision={"*": Grid(step=1e-3, relative=0.0)})
-EMB = Embedding(vector=numpy.array([0.25]), space="s")
-
-
-def _sliced(policy: IdentityPolicy, ports: tuple[str, ...]) -> str:
-    """Return the key digest of a call of `READS` whose `ports` read an embedding from upstream, under `policy`."""
-    inputs = dict.fromkeys(READS.inputs, "content:" + "a" * 64)
-    hasher = content_identity(EMB, policy).hasher
-    sliced = identity_slice({p: (hasher,) for p in ports})
-    call = Call(task=READS, params=TaskParams(), inputs=inputs, identity_slice=sliced)
-    spec = _placement().backend.model_copy(update={"output_affecting": ()})
-    return build_key(call, replace(_placement(), backend=spec), CONTEXT).digest()
+        assert call_identity_of(CALL, varied) == call_identity_of(CALL, base)
 
 
 @pytest.mark.logic
-def test_policy_name_is_not_in_the_key() -> None:
-    """Two policies of one set of hashers give one key; their own digests, which name them, differ."""
-    one = IdentityPolicy(name="one", types={"embedding@1": COARSE})
-    two = IdentityPolicy(name="two", types={"embedding@1": COARSE})
-    assert one.digest() != two.digest()
-    assert _sliced(one, ("vector",)) == _sliced(two, ("vector",))
+def test_environment_mode_is_per_backend() -> None:
+    """A backend's own entry wins over `*`; a backend of neither is `context`, and only `keyed` gives an input."""
+    policy = IdentityPolicy(name="p", environment={"b": "keyed", "*": "context"})
+    assert environment_input(policy, _placement(), LOCK) == EnvLock(digest=LOCK)
+    other = _placement().backend.model_copy(update={"name": "c"})
+    assert environment_input(policy, replace(_placement(), backend=other), LOCK) is None
+    assert IdentityPolicy(name="q", environment={}).environment_mode("b") == "context"
+    assert environment_input(IdentityPolicy(name="d"), _placement(), LOCK) is None
 
 
 @pytest.mark.logic
-def test_policy_change_for_unread_type_does_not_rekey() -> None:
-    """A hasher of a type no input was hashed as leaves the key; one of the type read changes it."""
-    exact = IdentityPolicy(name="exact", types={})
-    audio = IdentityPolicy(name="audio", types={"audio@3": COARSE})
-    embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
-    finer = IdentityPolicy(name="finer", types={"embedding@1": FINE})
-    assert audio.hasher("embedding@1") == EXACT
-    for ports in (("vector",), ("vectors",)):
-        assert _sliced(exact, ports) == _sliced(audio, ports)
-        assert len({_sliced(exact, ports), _sliced(embedding, ports), _sliced(finer, ports)}) == 3
-    assert _sliced(exact, ()) == _sliced(embedding, ()) == _sliced(audio, ())
-    assert identity_slice({"vector": (EXACT_SLICE,), "vectors": (EXACT_SLICE, EXACT_SLICE)}) == EXACT_SLICE
-
-
-@pytest.mark.logic
-def test_the_slice_is_per_port() -> None:
-    """Two ports hashed alike each reach the slice: which ports carry the hasher changes the key."""
-    embedding = IdentityPolicy(name="embedding", types={"embedding@1": COARSE})
-    one, other, both = (_sliced(embedding, p) for p in (("vector",), ("vectors",), ("vector", "vectors")))
-    assert len({one, other, both}) == 3
+def test_keyed_lock_is_not_in_the_policy_slice() -> None:
+    """A `keyed` environment mode changes the policy's digest, never its slice over hashers."""
+    context, keyed = IdentityPolicy(name="p"), IdentityPolicy(name="p", environment={"*": "keyed"})
+    assert policy_slice(context.types) == policy_slice(keyed.types) and context.digest() != keyed.digest()

@@ -18,7 +18,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import FileInput, Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import EXACT_SLICE, LogicalKey
+from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.call import RunConfig, bind_input
@@ -27,10 +27,10 @@ from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
 from senselab_core.runtime.execution.executor import Admission, ElementRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
-from senselab_core.runtime.execution.hashing import register_kernel_hashes
+from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.job import resolved
 from senselab_core.runtime.execution.portable import read_outputs
-from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
@@ -172,17 +172,18 @@ def test_absent_gate_reaches_pydra_as_absent(tmp_path: Path) -> None:
 
 @pytest.mark.logic
 def test_pydra_hashes_elements_and_kernel_values_by_content() -> None:
-    """Once registered, pydra hashes an `ElementRef` by its identity and a kernel value by its content."""
-    pydra_hash = pytest.importorskip("senselab_core.vendor.pydra.utils.hash")
-    register_kernel_hashes()
+    """Once registered, pydra digests an `ElementRef` by its identity and a kernel value by its content."""
+    digest = pytest.importorskip("senselab_core.vendor.pydra.utils.digest").digest
+    register_identity_digests()
     identity = bind_input("x", "Audio", segment("a", 0))[0]
     one, other = (
-        ElementRef(key_digest=k * 64, port="p", index=i, element_identity=identity, element_hasher=EXACT_SLICE)
+        ElementRef(
+            key_digest=f"python-{k * 64}", port="p", index=i, element_identity=identity, element_hasher=EXACT_SLICE
+        )
         for k, i in (("1", 0), ("2", 3))
     )
-    assert pydra_hash.hash_object(one) == pydra_hash.hash_object(other)
-    assert pydra_hash.hash_object(segment("a", 0)) == pydra_hash.hash_object(segment("a", 1))
-    assert pydra_hash.hash_object(segment("a", 0)) != pydra_hash.hash_object(segment("b", 0))
+    assert digest(one) == digest(other) == digest(segment("a", 0))
+    assert digest(segment("a", 0)) == digest(segment("a", 1)) != digest(segment("b", 0))
 
 
 def _graph(nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str, str]], **inputs: str) -> Graph:
@@ -349,8 +350,7 @@ def _reuses(placed: Plan, key: str) -> int:
     add_plan_entity(provenance, placed.hash)
     provenance.write(run_dir_of(placed.hash))
     return sum(
-        "senselab:Reuse" in a.types()
-        and LogicalKey.model_validate(prov.literal_value(a.node()["senselab:logicalKey"])).digest() == key
+        "senselab:Reuse" in a.types() and prov.literal_value(a.node()[CHECKSUM_ATTRIBUTE]) == key
         for a in ProvStore.read(run_dir_of(placed.hash)).activities()
     )
 

@@ -222,17 +222,15 @@ class ProvStore:
         """Return the content-addressed entities (`content:`, `output:`), in `@id` order."""
         return self._of("content", "output")
 
-    def activities(self, logical_key: object = None) -> list[kprov.Record]:
-        """Return the activities, or those whose `senselab:logicalKey` is `logical_key`, in `@id` order."""
+    def activities(self, checksum: str | None = None) -> list[kprov.Record]:
+        """Return the activities, or those whose `senselab:checksum` is `checksum`, in `@id` order."""
         out = self._of("activity")
-        if logical_key is None:
+        if checksum is None:
             return out
-        wanted = jcs_dumps(logical_key)
         return [
             r
             for r in out
-            if "senselab:logicalKey" in (node := r.node())
-            and jcs_dumps(kprov.literal_value(node["senselab:logicalKey"])) == wanted
+            if "senselab:checksum" in (node := r.node()) and kprov.literal_value(node["senselab:checksum"]) == checksum
         ]
 
     def plans(self) -> list[kprov.Record]:

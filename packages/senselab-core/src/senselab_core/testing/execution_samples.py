@@ -4,18 +4,23 @@ from collections.abc import Callable
 
 from senselab_worker.faults import ContentFault
 
-from senselab_core.kernel.identity import Attestation, gather_identity
+from senselab_core.kernel.identity import Attestation, EnvLock, ModelIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.events import BrokenEnv, Event, LeaseBreak, PlacementRecord
 from senselab_core.runtime.execution.executor import (
     Admission,
+    Carried,
     ElementRef,
     FaultRecord,
+    GraphScope,
+    InputRef,
     JobRef,
     PlanFragment,
+    PortRef,
     ResultRef,
     UpstreamRef,
+    WorkerSpec,
 )
 from senselab_core.runtime.execution.services import ServiceEntry
 from senselab_core.runtime.site_placement import CurrentValues
@@ -23,12 +28,14 @@ from senselab_core.runtime.site_placement import CurrentValues
 Register = Callable[..., None]
 
 _PLAN = "ab" * 32
+_CHECKSUM = "python-" + "ab" * 32
+_OTHER_CHECKSUM = "python-" + "cd" * 32
 _INPUT = "content:" + "cd" * 32
 _OUTPUT = "output:" + "ef" * 32
 _PORT = "content:" + "34" * 32
 _HASHER = "56" * 32
 _STORED = UpstreamRef(
-    key_digest=_PLAN, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
+    key_digest=_CHECKSUM, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
 )
 _GATHER = gather_identity([_PORT])
 
@@ -109,6 +116,7 @@ def register_execution_samples(register: Register) -> None:
         ],
     )
     register_ref_samples(register, jobs, faults)
+    register_node_input_samples(register)
     register(
         Admission,
         lambda: [Admission(id="admission-0", plan_hash=_PLAN), Admission(id="admission-1", plan_hash="cd" * 32)],
@@ -122,11 +130,11 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
     register(
         ResultRef,
         lambda: [
-            ResultRef(job=jobs[0], key_digest=_PLAN, output_identity=_OUTPUT),
-            ResultRef(job=jobs[1], key_digest=_PLAN, failure=faults[0]),
+            ResultRef(job=jobs[0], key_digest=_CHECKSUM, output_identity=_OUTPUT),
+            ResultRef(job=jobs[1], key_digest=_CHECKSUM, failure=faults[0]),
             ResultRef(
                 job=jobs[0],
-                key_digest=_PLAN,
+                key_digest=_CHECKSUM,
                 output_identity=_OUTPUT,
                 served="exact",
                 port_identities={"audio": _PORT},
@@ -135,7 +143,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             ),
             ResultRef(
                 job=jobs[0],
-                key_digest=_PLAN,
+                key_digest=_CHECKSUM,
                 output_identity=_OUTPUT,
                 port_identities={"segments": _PORT, "ok": _INPUT},
                 port_hashers={"segments": _HASHER, "ok": _HASHER},
@@ -162,7 +170,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             _STORED,
             _STORED.model_copy(update={"item": 1}),
             UpstreamRef(
-                key_digest="cd" * 32,
+                key_digest=_OTHER_CHECKSUM,
                 outputs=_OUTPUT,
                 port="audio",
                 port_identity=_INPUT,
@@ -183,8 +191,10 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
     register(
         ElementRef,
         lambda: [
-            ElementRef(key_digest=_PLAN, port="segments", index=0, element_identity=_INPUT, element_hasher=_HASHER),
-            ElementRef(key_digest="cd" * 32, port="segments", index=2, element_identity=_PORT, element_hasher=_HASHER),
+            ElementRef(key_digest=_CHECKSUM, port="segments", index=0, element_identity=_INPUT, element_hasher=_HASHER),
+            ElementRef(
+                key_digest=_OTHER_CHECKSUM, port="segments", index=2, element_identity=_PORT, element_hasher=_HASHER
+            ),
         ],
         invalid_updates=[
             {"key_digest": "k"},
@@ -193,6 +203,58 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"element_identity": _OUTPUT},
             {"element_hasher": "h"},
         ],
+    )
+
+
+def register_node_input_samples(register: Register) -> None:
+    """Register the samples of a compiled node's inputs: the references, the worker, the carried fields, the scope."""
+    register(
+        PortRef,
+        lambda: [
+            PortRef(key_digest=_CHECKSUM, port="value", port_identity=_PORT, port_hasher=_HASHER),
+            PortRef(key_digest=_OTHER_CHECKSUM, port="audio", port_identity=_INPUT, port_hasher=_HASHER),
+        ],
+        invalid_updates=[{"key_digest": "k"}, {"port": ""}, {"port_identity": _OUTPUT}, {"port_hasher": "h"}],
+    )
+    register(
+        InputRef,
+        lambda: [
+            InputRef(input_identity=_INPUT, input_hasher=_HASHER),
+            InputRef(input_identity=_PORT, input_hasher=_HASHER),
+        ],
+        invalid_updates=[{"input_identity": _OUTPUT}, {"input_hasher": "h"}],
+    )
+    register(
+        WorkerSpec,
+        lambda: [
+            WorkerSpec(backend="b", backend_version="1", model=None, env="host", device="cpu"),
+            WorkerSpec(
+                backend="b",
+                backend_version="2",
+                model=ModelIdentity(id="org/m", identity="0" * 40),
+                env="isolated:x",
+                device="cuda:0",
+            ),
+        ],
+        invalid_updates=[{"backend": ""}, {"model": "main"}, {"device": ""}],
+    )
+    register(
+        Carried,
+        lambda: [
+            Carried(device="cpu", env="host", why="", resource_class="cpu", batch_size=1, partition=None),
+            Carried(device="cuda:0", env="isolated:x", why="fits", resource_class="gpu", batch_size=8, partition="p"),
+        ],
+        invalid_updates=[{"device": ""}, {"batch_size": "many"}],
+    )
+    register(
+        GraphScope,
+        lambda: [GraphScope(plan_hash=_PLAN), GraphScope(plan_hash=_PLAN, path="loop/0")],
+        invalid_updates=[{"plan_hash": "p"}],
+    )
+    register(
+        EnvLock,
+        lambda: [EnvLock(digest="1" * 64), EnvLock(digest="2" * 64)],
+        invalid_updates=[{"digest": "lock"}],
     )
 
 
@@ -207,7 +269,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
                 kind="finished",
                 node="n",
                 job=jobs[1],
-                key=_PLAN,
+                key=_CHECKSUM,
                 attempt="a-2",
                 ordinal=2,
                 writer="w",

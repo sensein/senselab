@@ -10,16 +10,18 @@ from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_decoder, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, bucket_edges, keyed_formation
+from senselab_core.runtime.execution.executor import Admission
 from senselab_core.runtime.execution.fragments import (
     awaiting,
     fragment_jobs,
     job_units,
     node_call,
+    node_fragment,
     node_jobs,
     placement_of_record,
-    plan_nodes,
 )
 from senselab_core.runtime.execution.job import Job, held_decoder, job_context
+from senselab_core.runtime.execution.nodes import fragment_checksums, plan_config
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import Placement, request_components
@@ -93,6 +95,10 @@ def servable_jobs(  # noqa: PLR0913 - the fragment's jobs and keys, the env, and
         return list(threads.map(lambda ask: ask(), asks))
 
 
+def _lock_of(env: EnvHandle, node: str) -> str:  # noqa: ARG001 - an `EnvLocks` of one node's env
+    return env.lock_sha
+
+
 def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
     placed: Plan,
     values: Mapping[InputIdentity, object],
@@ -114,8 +120,8 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
     """
     states = envs if envs is not None else EnvStates(profile)
     counts: dict[str, ItemCounts] = {}
-    planned = plan_nodes(placed, values)
     waiting = set(awaiting(placed))
+    policy = plan_config(placed).identity_policy
     grid = BucketGrid.load_default()
     asked: list[tuple[str, Callable[[], bool]]] = []
     for node, record in placed.placement.nodes.items():
@@ -123,10 +129,10 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
         if node in waiting:
             counts[record.resource_class] = replace(held, awaiting=(*held.awaiting, node))
             continue
-        if node not in planned:
+        if not placed.manifest.rows:
             continue
-        known = planned[node]
-        jobs, placement = fragment_jobs(known.fragment, placed, values)
+        fragment = node_fragment(placed, Admission(id="keys", plan_hash=placed.hash), node)
+        jobs, placement = fragment_jobs(fragment, placed, values)
         backend = placement.backend
         env = states.get(backend, placement.device)
         if isinstance(env, Unresolved):
@@ -134,7 +140,8 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
                 held, undetermined=held.undetermined + len(jobs), why=(*held.why, env.reason)
             )
             continue
-        for ask in job_asks(jobs, placement, known.keys, env, profile=profile, admits=admits, run=run, grid=grid):
+        keys = fragment_checksums(fragment, placed, policy, functools.partial(_lock_of, env))
+        for ask in job_asks(jobs, placement, keys, env, profile=profile, admits=admits, run=run, grid=grid):
             asked.append((record.resource_class, ask))
     with ThreadPoolExecutor(max_workers=profile.pool.admit_threads) as pool:
         answers = list(pool.map(lambda a: a[1](), asked))

@@ -557,7 +557,7 @@ def activity(  # noqa: PLR0913 - keyword-only, one argument per PROV relation
     `prov:qualifiedAssociation` (whose `prov:hadRole` carries `senselab:nodeId` and `prov:hadPlan` the plan's `@id`,
     when the association names them), and `prov:qualifiedGeneration` of
     the entity, written inside this node through `@reverse`. Relations are sorted, so their order does not change
-    the `@id`. The logical key of an execution is its `senselab:logicalKey` attribute.
+    the `@id`. The checksum of an execution's job is its `senselab:checksum` attribute.
 
     Raises:
         UnknownTerm, ValueOutOfRange, UnrecordableValue: on a type, attribute or time the vocabulary refuses.

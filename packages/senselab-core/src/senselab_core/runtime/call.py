@@ -32,7 +32,6 @@ from senselab_core.kernel.identity import (
     ExecutionContext,
     IdentityPolicy,
     InputIdentity,
-    LogicalKey,
     ModelRef,
     OutputIdentity,
     Params,
@@ -171,14 +170,14 @@ class RunConfig:
 
 @dataclass(frozen=True)
 class Result:
-    """One call's result: its outputs, their identity, the key, the context that computed them and the placement.
+    """One call's result: its outputs, their identity, its job's checksum, the context that computed them, placement.
 
     `reused` is the policy that admitted a stored result, or None when the call executed.
     """
 
     outputs: dict[str, object]
     output_identity: OutputIdentity
-    key: LogicalKey
+    checksum: str
     context: ExecutionContext
     placement: Placement
     reused: ReusePolicy | None

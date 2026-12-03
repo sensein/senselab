@@ -18,14 +18,13 @@ from senselab_core.kernel.identity import (
     BLOCK,
     DEFAULT_REUSE_POLICY,
     EXACT,
-    EXACT_SLICE,
     NAN_BUCKET,
     NEGATIVE_INFINITY_BUCKET,
     POSITIVE_INFINITY_BUCKET,
+    CallIdentity,
     ExecutionContext,
     Grid,
     IdentityPolicy,
-    LogicalKey,
     ModelIdentity,
     ModelRef,
     ResolvedModel,
@@ -56,12 +55,11 @@ BASE: dict[str, object] = {
     "model": None,
     "params": {"x": 1},
     "backend_params": {},
-    "inputs": {},
 }
 
 
-def _key(**overrides: object) -> LogicalKey:
-    return LogicalKey.model_validate({**BASE, **overrides})
+def _key(**overrides: object) -> CallIdentity:
+    return CallIdentity.model_validate({**BASE, **overrides})
 
 
 def _ctx(**overrides: object) -> ExecutionContext:
@@ -81,7 +79,7 @@ def _ctx(**overrides: object) -> ExecutionContext:
     return ExecutionContext.model_validate(fields)
 
 
-# Logical key
+# Call identity
 
 
 @pytest.mark.contract
@@ -102,7 +100,6 @@ def test_key_ignores_param_order_and_unicode_form() -> None:
         ("backend_version", "2"),
         ("model", MODEL),
         ("params", {"x": 2}),
-        ("inputs", {"a": CONTENT}),
         ("profile_slices", {"p": PROFILE}),
         ("batch_formation", "bucket-1s"),
         ("chunk_grid", "30s"),
@@ -116,8 +113,8 @@ def test_key_changes_with_each_identity_field(field: str, value: object) -> None
 
 @pytest.mark.contract
 def test_context_is_not_in_key() -> None:
-    """The key holds the ADR-002 logical fields and nothing from the execution context."""
-    assert set(LogicalKey.model_fields) == {
+    """The call identity holds the ADR-002 fields but the inputs, and nothing from the execution context."""
+    assert set(CallIdentity.model_fields) == {
         "schema_version",
         "task",
         "task_version",
@@ -126,20 +123,18 @@ def test_context_is_not_in_key() -> None:
         "model",
         "params",
         "backend_params",
-        "inputs",
         "profile_slices",
-        "identity_slice",
         "batch_formation",
         "chunk_grid",
         "service",
     }
-    assert not set(LogicalKey.model_fields) & set(ExecutionContext.model_fields)
+    assert not set(CallIdentity.model_fields) & set(ExecutionContext.model_fields)
 
 
 @pytest.mark.contract
 def test_digest_is_the_tagged_digest_of_the_fields() -> None:
     """The digest is reproducible from the fields alone, by any implementation of JCS and sha256."""
-    k = _key(model=MODEL, params={"beam": 5, "lang": "en", "t": [0.5, None]}, inputs={"audio": CONTENT})
+    k = _key(model=MODEL, params={"beam": 5, "lang": "en", "t": [0.5, None]})
     expected = {
         "schema_version": 1,
         "task": "t",
@@ -149,15 +144,13 @@ def test_digest_is_the_tagged_digest_of_the_fields() -> None:
         "model": {"id": "org/name", "identity": COMMIT},
         "params": {"beam": 5, "lang": "en", "t": [0.5, None]},
         "backend_params": {},
-        "inputs": {"audio": CONTENT},
         "profile_slices": {},
-        "identity_slice": EXACT_SLICE,
         "batch_formation": None,
         "chunk_grid": None,
         "service": None,
     }
     assert k.model_dump() == expected
-    assert k.digest() == identity_digest("logical-key@8", expected)
+    assert k.digest() == identity_digest("senselab_call@1", expected)
     assert len(k.digest()) == 64
 
 
@@ -184,17 +177,17 @@ def test_key_refuses_params_that_are_not_canonical_json(params: dict[str, object
 @pytest.mark.logic
 def test_key_is_deeply_immutable_and_pickles() -> None:
     """Fields, nested params and mappings cannot change; the key pickles with the same digest."""
-    k = _key(params={"opts": {"n": [1, 2]}}, inputs={"a": CONTENT})
+    k = _key(params={"opts": {"n": [1, 2]}}, profile_slices={"p": PROFILE})
     with pytest.raises(ValidationError):
         k.task = "u"  # type: ignore[misc]
     with pytest.raises(TypeError):
         k.params["opts"]["n"] = 3
     with pytest.raises(TypeError):
-        k.inputs["b"] = CONTENT  # type: ignore[index]
+        k.profile_slices["q"] = PROFILE  # type: ignore[index]
     assert isinstance(k.params["opts"]["n"], tuple)
     back = pickle.loads(pickle.dumps(k))
     assert back == k and back.digest() == k.digest()
-    assert LogicalKey.model_validate_json(k.model_dump_json()).digest() == k.digest()
+    assert CallIdentity.model_validate_json(k.model_dump_json()).digest() == k.digest()
     assert copy.deepcopy(k).digest() == k.digest() and copy.copy(k).digest() == k.digest()
 
 
@@ -216,28 +209,21 @@ def test_model_copy_revalidates_and_redigests() -> None:
         {"model": {"id": "org/name", "identity": "main"}},
         {"model": {"id": None, "identity": COMMIT}},
         {"model": {"source": "hf", "id": "org/name", "identity": COMMIT}},
-        {"inputs": {"a": "/home/user/a.wav"}},
-        {"inputs": {"a": "f" * 64}},
-        {"inputs": {"a": "content:" + "F" * 64}},
-        {"inputs": {"a": "content:" + "f" * 63}},
-        {"inputs": {"a": PROFILE}},
         {"profile_slices": {"p": "f" * 64}},
         {"profile_slices": {"p": CONTENT}},
     ],
 )
 def test_key_refuses_untyped_identities(bad: dict[str, object]) -> None:
-    """A ref as the model, and a path or bare hex as an input, are refused; every identity field is typed."""
+    """A ref as the model, and bare hex or a content identity as a slice, are refused; every identity is typed."""
     with pytest.raises(ValidationError):
-        LogicalKey(**{**BASE, **bad})
+        CallIdentity(**{**BASE, **bad})
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("identity_", [CONTENT, "gather:" + SHA256])
-def test_key_accepts_content_and_gather_inputs(identity_: str) -> None:
-    """An input is named by the content identity of its value or a gather of such; an output identity is refused."""
-    assert _key(inputs={"a": identity_}).inputs["a"] == identity_
+def test_key_refuses_inputs() -> None:
+    """A call identity names no input: an `inputs` field is refused."""
     with pytest.raises(ValidationError):
-        _key(inputs={"a": OUTPUT})
+        _key(inputs={"a": CONTENT})
 
 
 @pytest.mark.logic
@@ -293,7 +279,7 @@ def test_constructible_key_is_digestible(params: dict[str, object]) -> None:
     except ValidationError:
         return
     assert len(key.digest()) == 64
-    assert LogicalKey.model_validate_json(key.model_dump_json()).digest() == key.digest()
+    assert CallIdentity.model_validate_json(key.model_dump_json()).digest() == key.digest()
 
 
 @pytest.mark.logic
@@ -582,9 +568,9 @@ def test_resolved_model_carries_license_and_pickles() -> None:
 
 @pytest.mark.logic
 def test_a_key_without_backend_params_is_refused() -> None:
-    """A `logical-key@5` record, which has no `backend_params`, does not parse."""
+    """A call identity record without `backend_params` does not parse."""
     with pytest.raises(ValidationError, match="backend_params"):
-        LogicalKey.model_validate({k: v for k, v in BASE.items() if k != "backend_params"})
+        CallIdentity.model_validate({k: v for k, v in BASE.items() if k != "backend_params"})
 
 
 # Buckets, hashers and the policy slice

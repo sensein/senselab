@@ -23,7 +23,7 @@ from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import ElementRef
-from senselab_core.runtime.execution.hashing import register_kernel_hashes
+from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.runner import compile_plan
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE
@@ -106,13 +106,16 @@ def _provided(worker: object, x: int) -> int:  # noqa: ARG001 - the record, not 
     return x
 
 
-@pytest.mark.xfail(strict=True, reason="upstream E-1: an unversioned registered type adds no dist value")
 def test_record_of_senselab_typed_input_names_no_distribution(monkeypatch: pytest.MonkeyPatch) -> None:
     """A senselab-typed input names no distribution in the record when senselab-core is library code (a wheel)."""
-    register_kernel_hashes()
+    register_identity_digests()
     monkeypatch.setenv("PYDRA_USER_PACKAGES", "-senselab_core")
     element = ElementRef(
-        key_digest="0" * 64, port="p", index=0, element_identity="content:" + "0" * 64, element_hasher=EXACT_SLICE
+        key_digest="python-" + "0" * 64,
+        port="p",
+        index=0,
+        element_identity="content:" + "0" * 64,
+        element_hasher=EXACT_SLICE,
     )
     if hashing.owner_of(type(element).__module__) is None:
         pytest.skip("pydra resolves no distribution owning the imported senselab_core (sources outside its install)")
@@ -140,7 +143,6 @@ def elements_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
 
 
 @pytest.mark.usefixtures("elements_registry")
-@pytest.mark.xfail(strict=True, reason="a compiled node declares elements_<port> only where a consumer maps the port")
 def test_node_outputs_independent_of_consumers() -> None:
     """The compiled `split` node declares the same outputs whether or not a `map` consumer reads its list port."""
 
@@ -198,12 +200,15 @@ def test_unkeyed_input_is_absent_from_the_record() -> None:
     assert "carried" not in _record(task_class(x=1, carried="placement"))["inputs"]
 
 
-@pytest.mark.xfail(strict=True, raises=(TypeError, AssertionError), reason="upstream E-4: ProvidedBy(keyed=False)")
 def test_provider_name_is_absent_from_the_record() -> None:
-    """A provided field declared unkeyed leaves the provider's name out of the record."""
-    marker = resident.ProvidedBy(PROVIDER, keyed=False)
-    task_class = _declared(_provided, name="Unkeyed", inputs={"worker": typing.Annotated[object, marker], "x": int})
-    assert "provided" not in _record(task_class(worker="spec", x=1))["task"]
+    """A provided field declared unkeyed gives one checksum whatever its provider is called."""
+
+    def checksum(provider: str) -> str:
+        marker = resident.ProvidedBy(provider, keyed=False)
+        task_class = _declared(_provided, name="Unkeyed", inputs={"worker": typing.Annotated[object, marker], "x": int})
+        return typing.cast(str, identity.record_checksum(_record(task_class(worker="spec", x=1))))
+
+    assert checksum(PROVIDER) == checksum(f"{PROVIDER}-renamed")
 
 
 @pytest.fixture

@@ -21,6 +21,7 @@ from senselab_core.runtime.execution.executor import FaultRecord, JobRef
 from senselab_core.runtime.execution.run import MissingExtra, NotRun, Output, ResultSet, Run
 
 PLAN = "ab" * 32
+CHECKSUM = "python-" + "ab" * 32
 CONTENT = FaultRecord(fault="content", type="ContentFault", message="bad input", gap=False, charged=True)
 INFRA = FaultRecord(fault="infrastructure", type="WorkerLost", message="gone", gap=False, charged=False)
 
@@ -208,7 +209,7 @@ def test_a_resume_in_progress_shows_an_earlier_result_done_only_under_its_key() 
 
     The current epoch's own terminal state wins, and a job with no event of the run's current epoch is queued.
     """
-    key, other = "1" * 64, "2" * 64
+    key, other = "python-" + "1" * 64, "python-" + "2" * 64
     first = [_event("queued", key=key, epoch=1), _event("finished", seq=1, key=key, epoch=1)]
     same = _event("queued", attempt="a2", writer="v", key=key, epoch=2)
     moved = _event("queued", attempt="a2", writer="v", key=other, epoch=2)
@@ -234,7 +235,7 @@ def test_two_writers_one_event_log(tmp_path: Path) -> None:
     second.record("queued", "a", job=jobs[1])
     first.record("started", "a", job=jobs[0])
     second.record("started", "a", job=jobs[1])
-    first.record("finished", "a", job=jobs[0], key=PLAN)
+    first.record("finished", "a", job=jobs[0], key=CHECKSUM)
     files = sorted(p.name for p in (tmp_path / "events").iterdir())
     assert files == sorted([f"{first.writer}.jsonl", f"{second.writer}.jsonl"])
     merged = read_events(tmp_path)
@@ -251,7 +252,7 @@ def test_a_clock_stepping_back_or_skewed_across_writers_changes_no_status(tmp_pa
     worker = EventLog(tmp_path, "a1", 1, clock=iter([60, 70]).__next__)
     controller.record("queued", "a", job=job)
     worker.record("started", "a", job=job)
-    worker.record("finished", "a", job=job, key=PLAN, output="output:" + "0" * 64)
+    worker.record("finished", "a", job=job, key=CHECKSUM, output="output:" + "0" * 64)
     controller.record("queued", "a", job=job)
     merged = read_events(tmp_path)
     assert [e.seq for e in merged if e.t_ns in (100, 50)] == [0, 1]

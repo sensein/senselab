@@ -1,173 +1,67 @@
 """Content keys on every edge: a job reads each input by the content identity of its value under the identity policy."""
 
 import dataclasses
-import hashlib
-import platform
 import random
 import threading
-from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy
 import pytest
 import soundfile
+from content_keys_fixture import (
+    CHAIN,
+    CHAIN_EDGES,
+    EMBED,
+    EMBEDDED,
+    EMBEDDED_EDGES,
+    FAKE_CLOSE,
+    HEAR,
+    JOIN,
+    LIKE,
+    READ,
+    SPAN,
+    STEM,
+    TAGGED,
+    TWIN,
+    USE,
+    packaged,  # noqa: F401 - the autouse fixture of every test here
+)
+from content_keys_fixture import config_of as _config
+from content_keys_fixture import graph_of as _graph
+from content_keys_fixture import keys_of as _keys
+from content_keys_fixture import planned as _plan
+from content_keys_fixture import ran as _run
+from content_keys_fixture import terminal as _terminal
 from senselab_core.kernel import prov
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.dataset import Record, ValueInput
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import EXACT, EXACT_SLICE, Grid, IdentityPolicy, LogicalKey, TypeHasher
+from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.identity import EXACT, EXACT_SLICE, Grid, IdentityPolicy, TypeHasher, content_digest
 from senselab_core.kernel.results import Embedding, Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.audio_io import open_audio
-from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
-from senselab_core.runtime.catalogue import Catalogue
-from senselab_core.runtime.compare import RunConfigFile
+from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import fragments, runner
-from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
+from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import Admission, JobRef, ResultRef
-from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, plan_keys, plan_nodes
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.nodes import plan_keys, plan_nodes
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire, decoded, port_identities
 from senselab_core.runtime.execution.plan_reads import ItemCounts
 from senselab_core.runtime.execution.portable import JOB, read_outputs
-from senselab_core.runtime.execution.records import add_plan_entity, policy_record
+from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity, policy_record
 from senselab_core.runtime.explain import item_lines
 from senselab_core.runtime.identity_policies import (
     identity_policy,
     register_identity_policy,
     unregister_identity_policy,
 )
-from senselab_core.runtime.keys import identity_slice
-from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
-from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
-from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.pools import POOL_PROFILE, served
-
-
-def _spec(name: str, inputs: Mapping[str, str], outputs: Mapping[str, str], **extra: Any) -> TaskSpec:  # noqa: ANN401
-    return TaskSpec(
-        name=f"content_keys_test.{name}",
-        version="1",
-        kind="transform",
-        inputs=inputs,
-        outputs=outputs,
-        params=TaskParams,
-        **extra,
-    )
-
-
-STEM = _spec("stem", {"text": "json"}, {"value": "json"})
-READ = _spec("read", {"value": "json"}, {"value": "json"})
-EMBED = _spec("embed", {"number": "json"}, {"vector": "Embedding"})
-USE = _spec("use", {"vector": "Embedding"}, {"value": "json"})
-HEAR = _spec("hear", {"audio": "Audio"}, {"value": "json"})
-LIKE = _spec("like", {"audio": "Audio"}, {"audio": "Audio"}, like={"audio": "audio"})
-SPAN = _spec("span", {"audio": "Audio"}, {"spans": "Intervals"})
-TWIN = _spec("twin", {"both": "json"}, {"x": "json", "y": "json"})
-JOIN = _spec("join", {"left": "json", "right": "json"}, {"value": "json"})
-TAGGED = _spec("tagged", {"vector": "Embedding", "tag": "json"}, {"value": "json"})
-
-REGISTRY = Registry()
-for _task in (STEM, READ, EMBED, USE, HEAR, TWIN, JOIN, TAGGED):
-    REGISTRY.add_task(_task)
-    REGISTRY.add_backend(
-        BackendSpec(
-            task=_task.name,
-            name=_task.name.split(".")[1],
-            version="1",
-            stack="dsp",
-            env=Env.host(),
-            devices=("cpu",),
-            batch_invariant=True,
-            worker="backends.content_keys_backend_fixture",
-            load_stub={},
-        )
-    )
-CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
-FAKE_CLOSE = IdentityPolicy(
-    name="content-keys-close",
-    types={"embedding@1": TypeHasher(canonical="quantised", precision={"vector": Grid(step=1.0, relative=0.0)})},
-)
-CHAIN = [("a", STEM), ("b", READ)]
-CHAIN_EDGES = [("input.text", "a.text", "map"), ("a.value", "b.value", "plain")]
-EMBEDDED = [("e", EMBED), ("u", USE)]
-EMBEDDED_EDGES = [("input.number", "e.number", "map"), ("e.vector", "u.vector", "plain")]
-
-
-def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
-    return EnvHandle(
-        python=source_tree_python(),
-        python_version=platform.python_version(),
-        lock_sha="1" * 64,
-        wheel_set="2" * 64,
-        torch_index=None,
-    )
-
-
-@pytest.fixture(autouse=True)
-def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The runner reads this module's registry and opens every env as this interpreter, MIT-locked; cache here."""
-    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    verified = {"date": "2026-11-02", "how": "pep639"}
-    records = {"pkg": license_record("MIT", source="lock", verified=verified, gated=False)}
-    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, REGISTRY, lambda _: records))
-    register_identity_policy(FAKE_CLOSE)
-    yield
-    unregister_identity_policy(FAKE_CLOSE.name)
-    use_packaged(previous)
-
-
-def _config(policy: str) -> RunConfig:
-    return RunConfig(config=RunConfigFile.load({"identity": {"policy": policy}}))
-
-
-def _graph(nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str, str]], **inputs: str) -> Graph:
-    return Graph(
-        inputs=inputs,
-        nodes=tuple(TaskNode(id=n, task=t.name, task_version="1") for n, t in nodes),
-        edges=tuple(Edge(source=s, target=t, kind=k) for s, t, k in edges),
-    )
-
-
-def _plan(
-    graph: Graph, rows: Sequence[Mapping[str, str]], config: RunConfig | None = None
-) -> tuple[Plan, dict[str, object]]:
-    """Return `graph` planned over records of `rows`, and the value of each input identity."""
-    records = [Record(id=f"r{i}", inputs={k: ValueInput(value=v) for k, v in r.items()}) for i, r in enumerate(rows)]
-    placed = plan(graph, RecordSet(records), config=config or RunConfig(), execution=POOL_PROFILE)
-    return placed, {bind_input("x", "json", v)[0]: v for r in rows for v in r.values()}
-
-
-def _run(
-    placed: Plan,
-    values: Mapping[str, object],
-    root: Path,
-    results: Path | None = None,
-    **kw: Any,  # noqa: ANN401
-) -> tuple[Any, Any, list[Any]]:
-    """Run `placed` on a pool served here, results in the store at `results`; return its outcome, store and events."""
-    with served(root / "pool", store=results) as (session, _):
-        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
-            placed, session, values=values, events=EventLog(root / "run", "a1", 1), **kw
-        )
-        held = session.store
-    return outcome, held, read_events(root / "run")
-
-
-def _terminal(events: Sequence[Any], node: str) -> list[tuple[str, str | None]]:
-    """Return the kind and reuse of the terminal events of `node`'s jobs in element order."""
-    ended = sorted((e for e in events if e.node == node and e.job and e.kind in TERMINAL), key=lambda e: e.job.element)
-    return [(e.kind, e.reuse) for e in ended]
-
-
-def _keys(outcome: Any, node: str) -> list[str]:  # noqa: ANN401 - a RunOutcome
-    return [r.key_digest for r in outcome.results[node]]
+from senselab_core.testing.pools import POOL_PROFILE
 
 
 @pytest.mark.contract
@@ -216,24 +110,6 @@ def test_twin_is_equal_checksum(tmp_path: Path) -> None:
 
 
 @pytest.mark.contract
-def test_pydra_hash_change_does_not_rekey(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every job, and pydra's checksum of it, keys as before when pydra's own object hash changes."""
-    pydra_hash = pytest.importorskip("senselab_core.vendor.pydra.utils.hash")
-    placed, values = _plan(_graph(CHAIN, CHAIN_EDGES, text="list[json]"), [{"text": t} for t in ("x~1", "y~1")])
-    records = [runner.SenselabStore(tmp_path / name) for name in ("before-records", "after-records")]
-    before, _, _ = _run(placed, values, tmp_path / "before", store=records[0])
-    original = pydra_hash.hash_object
-    monkeypatch.setattr(
-        pydra_hash, "hash_object", lambda obj, **kw: hashlib.sha256(b"changed" + original(obj, **kw)).digest()
-    )
-    after, _, _ = _run(placed, values, tmp_path / "after", store=records[1])
-    keys = {k for n in ("a", "b") for k in _keys(before, n)}
-    assert before.done and after.done and len(keys) == 4
-    assert {n: _keys(before, n) for n in ("a", "b")} == {n: _keys(after, n) for n in ("a", "b")}
-    assert keys <= set(records[0].checksums()) and records[0].checksums() == records[1].checksums()
-
-
-@pytest.mark.contract
 def test_bytes_policy_never_served_close_result(tmp_path: Path) -> None:
     """Under a close policy a near input is served; under `bytes` the same input reruns what reads the close output."""
     graph = _graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]")
@@ -262,8 +138,8 @@ def test_policy_recorded_in_provenance(tmp_path: Path) -> None:
     activities = ProvStore.read(run_dir_of(placed.hash)).activities()
     recorded = [prov.literal_value(a.node()["senselab:identityPolicy"]) for a in activities]
     assert len(activities) == 4 and sum("senselab:Reuse" in a.types() for a in activities) == 1
-    assert recorded == [policy_record(FAKE_CLOSE)] * 4
-    assert policy_record(FAKE_CLOSE)["name"] == FAKE_CLOSE.name
+    assert recorded == [policy_record(FAKE_CLOSE, "stem")] * 4
+    assert policy_record(FAKE_CLOSE, "stem")["name"] == FAKE_CLOSE.name
 
 
 def _wav(path: Path, frequency: float) -> str:
@@ -284,11 +160,9 @@ def test_source_only_job_has_one_key_under_every_policy(tmp_path: Path) -> None:
         number="list[json]",
     )
     exact, _ = _plan(graph, rows)
-    bound = [bind_input("audio", "Audio", r["audio"]) for r in rows]
-    values = {identity: value for identity, value, _ in bound} | {bind_input("x", "json", "1")[0]: "1"}
     quantised = dataclasses.replace(exact, config=_config("close"))
-    keys = plan_keys(exact, values)
-    assert {n for n, _ in keys} == {"h", "e"} and keys == plan_keys(quantised, values)
+    keys = plan_keys(exact)
+    assert {n for n, _ in keys} == {"h", "e"} and keys == plan_keys(quantised)
 
 
 ANCHOR_SEED = 4  # invariant: any seed; the anchors only have to differ from each other and the identity clock
@@ -329,8 +203,8 @@ def _used(placed: Plan, ref: Any) -> set[str]:  # noqa: ANN401 - a ResultRef
     provenance.write(run_dir_of(placed.hash))
     for activity in ProvStore.read(run_dir_of(placed.hash)).activities():
         node = activity.node()
-        key = LogicalKey.model_validate(prov.literal_value(node["senselab:logicalKey"]))
-        if "senselab:Reuse" not in activity.types() and key.digest() == ref.key_digest:
+        key = prov.literal_value(node[CHECKSUM_ATTRIBUTE])
+        if "senselab:Reuse" not in activity.types() and key == ref.key_digest:
             used = node["prov:used"]
             return {u["@id"] for u in (used if isinstance(used, list) else [used])}  # type: ignore[index]
     raise AssertionError(f"no execution of {ref.key_digest}")
@@ -390,7 +264,7 @@ def test_an_exact_input_entry_is_shared_across_policies(order: tuple[str, str], 
 
 @pytest.mark.logic
 def test_source_through_upstream_port_has_exact_slice(tmp_path: Path) -> None:
-    """A file-backed value passed through a port is hashed exact under `close`, so it adds nothing to the slice."""
+    """A file-backed value passed through a port is hashed exact under `close`, so its digest embeds no hasher."""
     close = identity_policy("close")
     source = open_audio(_wav(tmp_path / "s.wav", 0.1))
     held = Audio.from_array(numpy.sin(numpy.arange(400) / 7).astype(numpy.float32), 8000)
@@ -399,16 +273,16 @@ def test_source_through_upstream_port_has_exact_slice(tmp_path: Path) -> None:
         _, stored = as_stored(LIKE, as_wire({"audio": value}), anchors_of([value]))
         hashers[name] = port_identities(decoded(LIKE, stored), close)["audio"].hasher
     assert hashers["source"] == EXACT_SLICE != hashers["held"]
-    assert (
-        identity_slice({"audio": (hashers["source"],)}) == EXACT_SLICE != identity_slice({"audio": (hashers["held"],)})
-    )
+    identity = "content:" + "0" * 64
+    assert content_digest(identity, hashers["source"]) == content_digest(identity, EXACT_SLICE)
+    assert content_digest(identity, hashers["held"]) != content_digest(identity, EXACT_SLICE)
 
 
 @pytest.mark.logic
 def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised() -> None:
     """A node reading an upstream node awaits its results; an error forming a graph-input node is not swallowed."""
     placed, values = _plan(_graph(CHAIN, CHAIN_EDGES, text="list[json]"), [{"text": "x~1"}])
-    assert set(plan_nodes(placed, values)) == {"a"} and fragments.awaiting(placed) == ["b"]
+    assert set(plan_nodes(placed)) == {"a"} and fragments.awaiting(placed) == ["b"]
     graph = _graph([("a", STEM), ("c", READ)], [("input.text", "a.text", "map"), ("input.both", "c.value", "plain")])
     graph = graph.model_copy(update={"inputs": {"text": "list[json]", "both": "json"}})
     records = [Record(id=f"r{i}", inputs={"text": ValueInput(value=t)}) for i, t in enumerate(("x~1", "y~1"))]
@@ -418,7 +292,7 @@ def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised() -
     rows[1] = rows[1].model_copy(update={"inputs": {**rows[1].inputs, "both": other}})
     malformed = dataclasses.replace(broadcast, manifest=broadcast.manifest.model_copy(update={"rows": tuple(rows)}))
     with pytest.raises(ValueError, match="an unmapped node reads one value of each input"):
-        plan_nodes(malformed, {})
+        plan_nodes(malformed)
 
 
 @pytest.mark.logic
@@ -440,7 +314,7 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
     refs = [
         ResultRef(
             job=JobRef(plan_hash=placed.hash, node="e", element=(i,)),
-            key_digest=str(i) * 64,
+            key_digest=f"python-{str(i) * 64}",
             output_identity="output:" + str(i) * 64,
             port_identities={"vector": same.identity},
             port_hashers={"vector": same.hasher},
@@ -449,7 +323,7 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
     ]
     fragment = node_fragment(placed, Admission(id="x", plan_hash=placed.hash), "g", upstream={"e": refs})
     jobs, _ = fragment_jobs(fragment, placed, values)
-    assert [[r.key_digest for r in j.upstream["vector"].refs] for j in jobs] == [["0" * 64], ["1" * 64]]
+    assert [[r.key_digest for r in j.upstream["vector"].refs] for j in jobs] == [[r.key_digest] for r in refs]
 
 
 class _Counted(IdentityPolicy):

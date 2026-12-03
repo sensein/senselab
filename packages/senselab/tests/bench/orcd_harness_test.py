@@ -23,7 +23,7 @@ import numpy
 import pytest
 from exit_fake_stack_fixture import fake_stack  # noqa: F401 - a fixture of every test here
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.kernel.identity import ExecutionContext, LogicalKey, ModelIdentity
+from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelIdentity
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.call import TaskCall
@@ -407,7 +407,7 @@ def test_prov_fails_when_a_committed_key_has_neither_an_execution_nor_a_reuse(
 ) -> None:
     """Remove every document with an activity: the runtime's check names the keys and the verdict fails on it."""
     for document in (fake_run.run_dir / "prov").iterdir():
-        if '"senselab:logicalKey"' in document.read_text(encoding="utf-8"):
+        if '"senselab:checksum"' in document.read_text(encoding="utf-8"):
             document.unlink()
     out = tmp_path / "verdict.json"
     args = [
@@ -528,9 +528,9 @@ def _series(scale: float) -> dict[str, object]:
     return {"series": {**group, "data": numpy.asarray(group["data"]) * scale}}
 
 
-KEY = LogicalKey(
+KEY = CallIdentity(
     task="resample", task_version="1", backend="b", backend_version="1", params={}, backend_params={},
-    model=ModelIdentity(id="o/m", identity="0" * 40), inputs={"series": "content:" + "a" * 64},
+    model=ModelIdentity(id="o/m", identity="0" * 40),
 )  # fmt: skip
 CONTEXT = ExecutionContext(
     env_lock="lock", platform="linux", wheel_set="w", numerics={}, decoder=None, driver={}, host="h", protocol="p",

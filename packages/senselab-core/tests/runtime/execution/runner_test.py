@@ -22,7 +22,9 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import portable, runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of, status_from
 from senselab_core.runtime.execution.executor import JobRef, ResultRef, RunCancelled
+from senselab_core.runtime.execution.nodes import NodeOutputs, row_inputs
 from senselab_core.runtime.execution.portable import read_outputs, stored_evidence
+from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.licenses import LicensePolicy, license_record
 from senselab_core.runtime.planner import Plan, plan
@@ -200,16 +202,15 @@ def test_gather_waits_for_every_element_and_an_empty_map_gathers_to_the_empty_li
     ],
     ids=["plain", "gather", "zip_and_broadcast"],
 )
-def test_pydra_checksum_equals_logical_key(
+def test_pool_jobs_are_keyed_by_pydras_checksum(
     graph: Graph, rows: list[dict[str, str]], broadcast: dict[str, str], jobs: int, tmp_path: Path
 ) -> None:
-    """Every leaf job pydra recorded, plain, gathered, zipped or broadcast, is keyed as its pool job is keyed."""
+    """Every job, plain, gathered, zipped or broadcast, is stored under the checksum pydra recorded for it."""
     placed, values = _plan(graph, rows, broadcast)
     records = runner.SenselabStore(tmp_path / "records")
     status, store, _ = _run(placed, values, tmp_path, store=records)
     keys = {r.key_digest for refs in status.results.values() for r in refs}
-    leaves = {c for c in records.checksums() if not c.startswith(("records-", "plan-"))}
-    assert status.done and len(keys) == jobs and leaves == keys
+    assert status.done and len(keys) == jobs and keys <= set(records.checksums())
     assert all(store.stored(k) for k in keys)
 
 
@@ -391,7 +392,8 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
     submitter_type = pytest.importorskip("senselab_core.vendor.pydra.engine.submitter").Submitter
     store = runner.SenselabStore(tmp_path / "pydra")
     seen: list[tuple[str, str, object]] = []
-    with submitter_type(worker="debug", store=store, telemetry=False) as submitter:
+    providers = [SenselabHost(), SenselabWorker()]
+    with submitter_type(worker="debug", store=store, telemetry=False, providers=providers) as submitter:
         graph = graph_runner(
             runner.compile_plan(placed),
             store,
@@ -406,19 +408,21 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
             pending += dispatched
             job = pending.pop(0)
             node, element = runner._senselab(job)
-            value = (
-                {runner.RECORD_FIELD: int(job.task.row)}
+            outputs = (
+                row_inputs(placed, int(job.task.row))
                 if node is None
-                else ResultRef(
-                    job=JobRef(plan_hash=placed.hash, node=node, element=element),
-                    key_digest=job.checksum,
-                    output_identity="output:" + "0" * 64,
-                    port_identities={"value": "content:" + "0" * 64},
-                    port_hashers={"value": EXACT_SLICE},
-                ).model_dump(mode="json")
+                else NodeOutputs.of(SCORE).of_result(
+                    ResultRef(
+                        job=JobRef(plan_hash=placed.hash, node=node, element=element),
+                        key_digest=job.checksum,
+                        output_identity="output:" + "0" * 64,
+                        port_identities={"value": "content:" + "0" * 64},
+                        port_hashers={"value": EXACT_SLICE},
+                    )
+                )
             )
             done = result_type(
-                outputs=job.task.Outputs(**{runner.REF: value}),
+                outputs=job.task.Outputs(**outputs),
                 runtime=None,
                 errored=False,
                 cache_dir=store.cache_dir(job.checksum, job.context),

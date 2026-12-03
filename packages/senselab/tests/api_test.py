@@ -290,7 +290,11 @@ def test_function_equals_configured_call(fake_stack: None) -> None:  # noqa: ARG
     result = echo({"x": 1}, salt="s")
     assert isinstance(result, Result)
     for again in (configured({"x": 1}), call(configured.call({"x": 1}))):
-        assert (again.outputs, again.output_identity, again.key) == (result.outputs, result.output_identity, result.key)
+        assert (again.outputs, again.output_identity, again.checksum) == (
+            result.outputs,
+            result.output_identity,
+            result.checksum,
+        )
     assert result.output_identity != echo({"x": 1}, salt="t").output_identity
     assert configured.call({"x": 1}).params.salt == "s"
 

@@ -27,7 +27,11 @@ __all__ = [
 
 IDENTITY_TAGS: frozenset[str] = frozenset(
     {
-        "logical-key@8",
+        "senselab_call@1",
+        "senselab_content@1",
+        "senselab_scope@1",
+        "senselab_env@1",
+        "senselab_worker@1",
         "output@3",
         "context@5",
         "content-root@2",
@@ -54,7 +58,7 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "logical-plan@1",
         "port-gather@1",
         "identity-slice@1",
-        "identity-policy@1",
+        "identity-policy@2",
         "profile-slice@1",
         "plan-fragment@5",
         "run-licenses@1",

@@ -236,8 +236,8 @@ def test_unrecordable_value_names_attribute(attributes: dict[str, object], path:
 def test_unrecordable_json_names_attribute() -> None:
     """An rdf:JSON value that is not canonical JSON is refused naming its attribute."""
     with pytest.raises(UnrecordableValue) as err:
-        prov.activity(CORE, attributes={"senselab:logicalKey": {"x": math.inf}})
-    assert err.value.path == "senselab:logicalKey"
+        prov.activity(CORE, attributes={"senselab:identityPolicy": {"x": math.inf}})
+    assert err.value.path == "senselab:identityPolicy"
 
 
 @pytest.mark.logic
@@ -265,7 +265,7 @@ def _execution(**changes: object) -> prov.Record:
     software = prov.agent(CORE, types=["senselab:SoftwareAgent"], attributes={"senselab:modelSource": "hf"})
     fields: dict[str, Any] = {
         "types": [],
-        "attributes": {"senselab:logicalKey": {"task": "t", "inputs": {"x": E1}}},
+        "attributes": {"senselab:identityPolicy": {"task": "t", "inputs": {"x": E1}}},
         "used": [Usage(E1, port="x", time=T0)],
         "generated": [Generation(E2, port="y")],
         "associations": [Association(software.id, node_id="node-1")],
@@ -281,7 +281,7 @@ def test_activity_id_is_the_digest_of_its_node_without_id() -> None:
     node = _execution().node()
     rest = {k: v for k, v in node.items() if k != "@id"}
     assert node["@id"] == "activity:" + identity_digest("prov-activity@1", rest)
-    assert node["senselab:logicalKey"] == {"@value": {"inputs": {"x": E1}, "task": "t"}, "@type": "@json"}
+    assert node["senselab:identityPolicy"] == {"@value": {"inputs": {"x": E1}, "task": "t"}, "@type": "@json"}
 
 
 @pytest.mark.logic
@@ -290,9 +290,9 @@ def test_one_key_two_records_two_activities() -> None:
     first = _execution()
     assert _execution(ended=T0 + timedelta(seconds=2)).id != first.id
     key = {"task": "t", "inputs": {"x": E1}}
-    other_type = _execution(attributes={"senselab:logicalKey": key}, types=["senselab:Run"])
+    other_type = _execution(attributes={"senselab:identityPolicy": key}, types=["senselab:Run"])
     assert other_type.id != first.id
-    assert other_type.node()["senselab:logicalKey"] == first.node()["senselab:logicalKey"]
+    assert other_type.node()["senselab:identityPolicy"] == first.node()["senselab:identityPolicy"]
 
 
 @pytest.mark.logic
@@ -483,7 +483,7 @@ def test_core_vocabulary_holds_the_core_terms() -> None:
         assert CORE.has_class(term) and CORE.is_a(term, parent)
     for term, domain, rng in [
         ("senselab:modelSource", "prov:Agent", "xsd:string"),
-        ("senselab:logicalKey", "prov:Activity", "rdf:JSON"),
+        ("senselab:checksum", "prov:Activity", "xsd:string"),
         ("senselab:context", "prov:Activity", "rdf:JSON"),
         ("senselab:executionProfile", "prov:Activity", "xsd:string"),
         ("senselab:storedContext", "senselab:Reuse", "rdf:JSON"),

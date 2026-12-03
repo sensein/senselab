@@ -9,7 +9,7 @@ from senselab_core.kernel.identity import (
     ExecutionContext,
     IdentityPolicy,
     InputIdentity,
-    LogicalKey,
+    ModelIdentity,
     OutputIdentity,
     policy_slice,
 )
@@ -17,11 +17,7 @@ from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.equivalence import SAMPLING
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.provenance import ProvStore
-from senselab_core.runtime.store import (
-    agent_record,
-    context_record,
-    key_record,
-)
+from senselab_core.runtime.store import agent_record, context_record
 from senselab_core.runtime.vocabulary import core_vocabulary
 
 logger = logging.getLogger("senselab")
@@ -39,14 +35,22 @@ def plan_link(agent: kprov.Record, job: JobRef) -> kprov.Association:
 
 POLICY_ATTRIBUTE = "senselab:identityPolicy"
 """The attribute of every execution and reuse naming the identity policy in force (`policy_record`)."""
+CHECKSUM_ATTRIBUTE = "senselab:checksum"
+"""The attribute of every execution and reuse naming the checksum of the job's record, its entry's key."""
 
 
-def policy_record(policy: IdentityPolicy) -> dict[str, str]:
-    """Return how a record names `policy`: its name, its digest and `slice`, the digest of its quantised hashers alone.
+def policy_record(policy: IdentityPolicy, backend: str) -> dict[str, str]:
+    """Return how a record of a job of `backend` names `policy`: name, digest, `slice` and `environment` mode.
 
-    Two policies of one `slice` give every value one identity.
+    `slice` is the digest of its quantised hashers alone: two policies of one `slice` give every value one identity.
+    `environment` is the policy's environment mode for `backend`.
     """
-    return {"name": policy.name, "digest": policy.digest(), "slice": policy_slice(policy.types)}
+    return {
+        "name": policy.name,
+        "digest": policy.digest(),
+        "slice": policy_slice(policy.types),
+        "environment": policy.environment_mode(backend),
+    }
 
 
 def verify_attributes(run: RunConfig) -> dict[str, object]:
@@ -59,7 +63,8 @@ def verify_attributes(run: RunConfig) -> dict[str, object]:
 
 
 def execution_records(  # noqa: PLR0913 - one execution's records
-    key: LogicalKey,
+    checksum: str,
+    model: ModelIdentity | None,
     context: ExecutionContext,
     profile_digest: str,
     used: Sequence[tuple[str, InputIdentity]],
@@ -70,15 +75,16 @@ def execution_records(  # noqa: PLR0913 - one execution's records
 ) -> tuple[kprov.Record, kprov.Record]:
     """Return the execution's agent and its activity, which used each `(port, entity)` and generated the output.
 
-    `attributes` are recorded on the activity beside the key, the context and the execution profile's digest. The
-    activity's association names `job`'s node and its plan (`plan_link`).
+    `attributes` are recorded on the activity beside the job's `checksum`, the context and the execution profile's
+    digest; `model` is the job's model identity, which its agent records. The activity's association names `job`'s
+    node and its plan (`plan_link`).
     """
-    agent = agent_record(key, context)
+    agent = agent_record(model, context)
     activity = kprov.activity(
         core_vocabulary(),
         attributes={
             **attributes,
-            "senselab:logicalKey": key_record(key),
+            CHECKSUM_ATTRIBUTE: checksum,
             "senselab:context": context_record(context),
             "senselab:executionProfile": profile_digest,
         },

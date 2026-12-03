@@ -25,7 +25,7 @@ from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import RUN_EVENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import NodeId
 from senselab_core.kernel.identity import OutputIdentity
-from senselab_core.runtime.execution.executor import FaultName, FaultRecord, Hex64, JobRef
+from senselab_core.runtime.execution.executor import Checksum, FaultName, FaultRecord, JobRef
 from senselab_core.runtime.revision import NAMESPACE, cache_root
 from senselab_core.runtime.site_placement import (
     ClassNeeds,
@@ -129,7 +129,7 @@ class PlacementRecord(Frozen):
 class Event(Formatted):
     """A `run-event@2` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
-    `job` names the job (None for an event of the node as a whole), `key` its key digest, `attempt` the id of the
+    `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
     attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
     claimed), `epoch` the coordinator epoch the attempt belongs to (0 for none), `writer` the writer whose file holds
     it, `seq` its position in that file, `placement_digest` the digest of the node's placement, `fault` the class of a
@@ -143,7 +143,7 @@ class Event(Formatted):
     port_value: ClassVar[bool] = False
     kind: EventKind
     node: NodeId | None = None
-    key: Hex64 | None = None
+    key: Checksum | None = None
     job: JobRef | None = None
     attempt: NonEmptyStr
     ordinal: Annotated[int, Field(ge=1)]

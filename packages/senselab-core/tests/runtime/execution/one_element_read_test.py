@@ -52,7 +52,7 @@ def _split_result(placed: Plan) -> ResultRef:
     identities = tuple(bind_input("x", "Audio", segment(letter, i))[0] for i, letter in enumerate(LETTERS))
     return ResultRef(
         job=JobRef(plan_hash=placed.hash, node="split", element=(0,)),
-        key_digest="1" * 64,
+        key_digest="python-" + "1" * 64,
         output_identity="output:" + "2" * 64,
         port_identities={"segments": "content:" + "3" * 64},
         port_hashers={"segments": EXACT_SLICE},
@@ -81,7 +81,7 @@ def test_worker_reads_one_element_without_decoding_the_list() -> None:
 
     job, failure = resolved(jobs[1], read, POLICY)
     assert [j.ref.element for j in jobs] == [(0, 0), (0, 1), (0, 2)]
-    assert failure is None and reads == [("1" * 64, "output:" + "2" * 64)]
+    assert failure is None and reads == [("python-" + "1" * 64, "output:" + "2" * 64)]
     assert bind_input("x", "Audio", job.values["audio"])[0] == fragment.inputs[1]["audio"]
 
 
@@ -119,10 +119,10 @@ def test_an_entry_is_read_once_for_all_its_elements() -> None:
 
     entries = EntryReads(backing)
     assert all(resolved(job, entries, POLICY)[1] is None for job in jobs)
-    assert reads == ["1" * 64]
+    assert reads == ["python-" + "1" * 64]
     entries(jobs[0].upstream["audio"].refs[0].model_copy(update={"item": None}))
     assert resolved(jobs[0], EntryReads(backing), POLICY)[1] is None
-    assert reads == ["1" * 64] * 3
+    assert reads == ["python-" + "1" * 64] * 3
 
 
 @pytest.mark.logic

@@ -24,6 +24,7 @@ collect_ignore = (
         "portable_test.py",
         "process_provider_test.py",
         "provenance_check_test.py",
+        "pydra_checksum_test.py",
         "pydra_record_probe_test.py",
         "resume_test.py",
         "run_test.py",

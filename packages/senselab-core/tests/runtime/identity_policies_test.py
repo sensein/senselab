@@ -143,9 +143,17 @@ def test_a_zero_atol_keeps_the_field_exact_and_blocks_no_policy() -> None:
     assert identity_policy("bytes", zero).hasher("audio@3") == EXACT
 
 
+def test_a_policy_table_sets_environment_modes() -> None:
+    """A policy's `environment` maps backends, or `*`, to their mode; a policy without one is `context` throughout."""
+    text = _table("  keyed:\n    environment: {'*': keyed, b: context}\n  bytes: {}\n")
+    built = parse_policies(text, COMPARISONS, THRESHOLDS)
+    assert (built["keyed"].environment_mode("a"), built["keyed"].environment_mode("b")) == ("keyed", "context")
+    assert built["keyed"].types == {} and built["bytes"].environment_mode("a") == "context"
+
+
 def test_a_policy_that_cannot_be_built_blocks_no_other() -> None:
     """Only the policy asked for is built: a broken `close` leaves `bytes` available."""
-    text = "format: identity-policies@1.0\npolicies:\n  bytes: {}\n  close:\n    text@1: {canonical: quantised}\n"
+    text = "format: identity-policies@2.0\npolicies:\n  bytes: {}\n  close:\n    text@1: {canonical: quantised}\n"
     assert parse_policies(text, COMPARISONS, THRESHOLDS, ["bytes"])["bytes"].types == {}
     with pytest.raises(IdentityPolicyError, match="text@1"):
         parse_policies(text, COMPARISONS, THRESHOLDS, ["close"])
@@ -202,13 +210,14 @@ def test_a_registered_policy_can_be_removed_and_a_packaged_one_cannot(user_polic
 
 
 def _table(body: str) -> str:
-    return f"format: identity-policies@1.0\npolicies:\n{body}"
+    return f"format: identity-policies@2.0\npolicies:\n{body}"
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "format: identity-policies@2.0\npolicies: {}\n",
+        "format: identity-policies@3.0\npolicies: {}\n",
+        "format: identity-policies@1.0\npolicies: {}\n",
         _table("  close:\n    text@1: {canonical: quantised}\n"),
         _table("  close:\n    audio@3: {canonical: fuzzy}\n"),
         _table("  close:\n    audio@3: {canonical: close}\n"),
@@ -217,6 +226,8 @@ def _table(body: str) -> str:
         _table("  close:\n    audio@33: {canonical: quantised}\n"),
         _table("  close: [audio@3]\n"),
         _table("  bytes:\n    audio@33: {}\n"),
+        _table("  bytes:\n    environment: {'*': sometimes}\n"),
+        _table("  bytes:\n    environment: [keyed]\n"),
     ],
 )
 def test_a_malformed_table_is_refused(text: str) -> None:
@@ -229,7 +240,7 @@ def test_the_packaged_table_is_the_one_loaded() -> None:
     """`packaged_policies` is `parse_policies` over the packaged file."""
     path = Path(identity_policies.__file__).parent / "data" / "identity_policies.yaml"
     assert parse_policies(path.read_text("utf-8"), COMPARISONS, THRESHOLDS) == packaged_policies(THRESHOLDS)
-    assert load_yaml(path, "identity policies")["format"] == "identity-policies@1.0"
+    assert load_yaml(path, "identity policies")["format"] == "identity-policies@2.0"
 
 
 GOLDEN_VALUES: dict[str, Callable[[], object]] = {

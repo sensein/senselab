@@ -66,15 +66,15 @@
             "rdfs:comment": "The file's per-run label, file-<n>; the label's path is only in the run's private label map."
         },
         {
-            "@id": "senselab:logicalKey",
+            "@id": "senselab:checksum",
             "@type": "rdf:Property",
             "rdfs:domain": {
                 "@id": "prov:Activity"
             },
             "rdfs:range": {
-                "@id": "rdf:JSON"
+                "@id": "xsd:string"
             },
-            "rdfs:comment": "The logical key of the call the activity executed."
+            "rdfs:comment": "The checksum of the job the activity executed or served: pydra's digest of its record."
         },
         {
             "@id": "senselab:identityPolicy",
