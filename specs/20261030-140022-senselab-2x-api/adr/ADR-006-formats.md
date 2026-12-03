@@ -753,6 +753,12 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
   `version_tag` (the upstream tag the version counts from, an ancestor of the commit), `dependencies` and
   `requires_python` (pydra's, at the commit). Written only by `scripts/vendor_pydra.py`.
 
+## Amendment 2026-12-03: `senselab-identity@6` (Phase 4 Task 4d-1c)
+
+pydra r7 records an unkeyed provider in the clear (`task.provided` is `{"worker": ""}`, not a `py@1` digest), which
+moves every node record and checksum. The store identity is `senselab-identity@6`; a results root of `@5` is refused
+with `StoreIdentityMismatch`. The golden records are regenerated: only `task.provided` and the checksums changed.
+
 ## Amendment 2026-12-02: `senselab-identity@5` and the registered digests (Phase 4 Task 4d-2)
 
 - **Store identity `senselab-identity@5`.** An entry's key is its compiled node job's pydra record, plus `absent`, its
@@ -782,7 +788,7 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3.2, §8.
 - **The pydra-owned parts of a record.** Besides the five senselab tags, a node's record holds `scheme`
   (`pydra-identity@2`), `kind`, `walk` (`code_hash` is always `user`; the package overrides are empty), `task.code`
   (`code@1` of the node function's dotted path and declared version), `task.refs` and `task.values` (empty),
-  `task.provided` (`py@1` of the provided-field marker, `{"worker": ""}`), `outputs` (`type@1` of the output class)
+  `task.provided` (the provided-field marker in the clear, `{"worker": ""}`), `outputs` (`type@1` of the output class)
   and, for the records node, `json@1` of its row. A change to any of them is a change of identity.
 - **The node functions are identity.** `senselab_core.runtime.execution.nodes.run_node` and `.record_row`, with
   `NODE_VERSION`, are part of every checksum: moving or renaming either rekeys every entry.

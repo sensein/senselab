@@ -5,6 +5,7 @@ import configparser
 import importlib.util
 import re
 import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -103,12 +104,21 @@ def test_a_table_edit_that_changes_behaviour_fails_verify_and_the_offline_check(
 
 
 @pytest.mark.logic
-def test_the_temporary_substitution_expires_at_r6() -> None:
-    """`TEMPORARY_UNTIL_R6` is refused once the record names integration/senselab-r6 or later."""
-    assert check.expired(RECORD) == []
-    for cut in (check.TEMPORARY_CUT, 2 * check.TEMPORARY_CUT):
-        assert check.expired({**RECORD, "branch": f"integration/senselab-r{cut}"}) != []
-    assert pr.TEMPORARY_UNTIL_R6 in pr.STRUCTURAL and check.TEMPORARY_UNTIL_R6 in check.PINNED
+def test_the_copy_comes_from_the_owners_fork_and_changes_no_engine_behaviour() -> None:
+    """The record names the fork's integration branch, and no pinned substitution touches the engine context."""
+    assert RECORD["repository"] == check.REPOSITORY == "https://github.com/satra/pydra"
+    assert check.BRANCH.fullmatch(str(RECORD["branch"]))
+    assert not [p for p, _, _ in check.PINNED if p == "engine/context.py"]
+    assert (VENDORED / pr.ENGINE_FILE).read_bytes() == check.engine_file(RECORD)
+
+
+@pytest.mark.logic
+def test_the_generated_files_are_committed_and_built() -> None:
+    """``utils/_version.py`` and ``utils/_engine.py`` are tracked and not git-ignored, so the wheel carries them."""
+    for name in (pr.VERSION_FILE, pr.ENGINE_FILE):
+        path = f"{check.VENDORED}/{name}"
+        assert check.git(REPO, "ls-files", path).strip() == path
+        assert subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", path], check=False).returncode == 1
 
 
 @pytest.mark.logic

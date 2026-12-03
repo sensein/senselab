@@ -129,7 +129,7 @@ UX-50) governs; this amendment brings the decision in line.
 ## Amendment 2026-12-02: the pydra supply path (Phase 4 Task 4d-1b)
 
 senselab runs one pydra: the copy under `senselab_core/vendor/pydra/`. It comes from one repository
-(`https://github.com/nipype/pydra`), from integration branches only, at a recorded commit; `SOURCE.json` records the
+(the owner's fork, `https://github.com/satra/pydra`, since Task 4d-1c), from integration branches only, at a recorded commit; `SOURCE.json` records the
 upstream and vendored tree ids and the rewrite's digest. CI's `--upstream` check refetches the commit, confirms it is on
 the recorded branch and rebuilds the copy; a hand edit or a forged record fails it. No install, CI job or ORCD run
 fetches pydra from git.

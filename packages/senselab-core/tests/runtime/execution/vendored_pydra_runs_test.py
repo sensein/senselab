@@ -153,6 +153,18 @@ def test_record_names_no_senselab_distribution() -> None:
     assert "senselab" not in record
 
 
+def test_the_engine_declares_its_identity_from_the_record() -> None:
+    """The engine-identity hook reads the copy's version, commit and requirements as SOURCE.json records them."""
+    context = pytest.importorskip(f"{ROOT}.engine.context")
+    record = json.loads((Path(general.__file__).parents[1] / "SOURCE.json").read_text())
+    context.clear_caches()
+    assert context.engine_identity() == {
+        "version": record["version"],
+        "commit": record["commit"],
+        "requires": record["dependencies"],
+    }
+
+
 def test_context_names_the_engine_as_pydra_at_its_recorded_commit() -> None:
     """The context records the engine as pydra at its commit, its recorded dependencies' closure, no senselab entry."""
     context = pytest.importorskip(f"{ROOT}.engine.context")

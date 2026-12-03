@@ -172,10 +172,10 @@ def test_no_task_but_the_pool_carrier_supplies_a_checksum() -> None:
 
 @pytest.mark.logic
 def test_record_holds_no_py_digest_no_provider_and_no_dist_value() -> None:
-    """A node's record holds no `py@1:` digest but the provided-field marker, which names no provider; no `dist:`."""
+    """A node's record holds no `py@1:` digest; its provided-field marker is in the clear and names no provider."""
     record = task_record(_stem(_chain()))
-    loose = [(p, s) for p, s in _strings(record) if s.startswith("py@1:") and p != ("task", "provided")]
-    assert loose == [] and record["task"]["values"] == []
+    assert [s for _, s in _strings(record) if s.startswith("py@1:")] == [] and record["task"]["values"] == []
+    assert record["task"]["provided"] == {"worker": ""}
     assert not any(s.startswith("dist:") for _, s in _strings(record))
     assert set(record["inputs"]) == {"worker", "call", "in_text"}
 
@@ -448,11 +448,11 @@ def test_absence_suffix_is_pydras() -> None:
 
 
 @pytest.mark.logic
-def test_store_of_identity_4_is_refused(tmp_path: Path) -> None:
-    """A results root written as `senselab-identity@4` is refused, naming both identities."""
+def test_store_of_identity_5_is_refused(tmp_path: Path) -> None:
+    """A results root written as `senselab-identity@5` is refused, naming both identities."""
     portable.open_store(tmp_path / "store", tmp_path / "work")
-    relabel_store(tmp_path / "store", "senselab-identity@4")
-    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@4.*senselab-identity@5"):
+    relabel_store(tmp_path / "store", "senselab-identity@5")
+    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@5.*senselab-identity@6"):
         portable.open_store(tmp_path / "store", tmp_path / "work")
 
 

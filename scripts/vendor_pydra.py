@@ -1,4 +1,4 @@
-"""Refresh the vendored pydra from a commit of an ``integration/senselab-r*`` branch of nipype/pydra.
+"""Refresh the vendored pydra from a commit of an ``integration/senselab-r*`` branch of the pydra fork.
 
 Usage::
 

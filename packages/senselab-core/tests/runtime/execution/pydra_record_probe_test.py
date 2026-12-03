@@ -153,12 +153,19 @@ def test_node_outputs_independent_of_consumers() -> None:
     assert outputs(consumed=True) == outputs(consumed=False)
 
 
-def test_user_packages_setting_does_not_rekey(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A versioned task whose walk reached nothing keeps its checksum whatever `PYDRA_USER_PACKAGES` says (E-2)."""
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [("PYDRA_USER_PACKAGES", "probe_package")] + [("PYDRA_CODE_HASH", t) for t in hashing.CODE_HASH_TIERS],
+)
+def test_pydra_settings_do_not_rekey_a_task_that_reached_nothing(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    """A versioned task that reached nothing keeps its checksum under any `PYDRA_USER_PACKAGES` or `PYDRA_CODE_HASH`."""
     task_class = _declared(_optional, name="Rekeyed")
     monkeypatch.delenv("PYDRA_USER_PACKAGES", raising=False)
+    monkeypatch.delenv("PYDRA_CODE_HASH", raising=False)
     unset = identity.record_checksum(_record(task_class(x=1)))
-    monkeypatch.setenv("PYDRA_USER_PACKAGES", "probe_package")
+    monkeypatch.setenv(variable, value)
     assert identity.record_checksum(_record(task_class(x=1))) == unset
 
 
@@ -201,14 +208,15 @@ def test_unkeyed_input_is_absent_from_the_record() -> None:
 
 
 def test_provider_name_is_absent_from_the_record() -> None:
-    """A provided field declared unkeyed gives one checksum whatever its provider is called."""
+    """An unkeyed provided field is recorded in the clear as ``""``: one checksum whatever its provider is called."""
 
-    def checksum(provider: str) -> str:
+    def record(provider: str) -> dict[str, Any]:
         marker = resident.ProvidedBy(provider, keyed=False)
         task_class = _declared(_provided, name="Unkeyed", inputs={"worker": typing.Annotated[object, marker], "x": int})
-        return typing.cast(str, identity.record_checksum(_record(task_class(worker="spec", x=1))))
+        return _record(task_class(worker="spec", x=1))
 
-    assert checksum(PROVIDER) == checksum(f"{PROVIDER}-renamed")
+    assert record(PROVIDER)["task"]["provided"] == {"worker": ""}
+    assert identity.record_checksum(record(PROVIDER)) == identity.record_checksum(record(f"{PROVIDER}-renamed"))
 
 
 @pytest.fixture

@@ -186,11 +186,44 @@ def test_tests_are_left_out() -> None:
 
 
 def test_version_file_is_written_from_the_record() -> None:
-    """``utils/_version.py`` holds the recorded version and its identity at the commit, whatever the input held."""
+    """``utils/_version.py`` holds the recorded version alone, whatever the input held."""
     out = pr.rewrite(_tree({"utils/_version.py": '__version__ = "0"\n'}), "1.2.3", COMMIT, DEPS)
-    assert out["utils/_version.py"] == (
-        f'__version__ = version = "1.2.3"\n__identity__ = "1.2.3@{COMMIT}"\n__requires__ = {DEPS!r}\n'.encode()
-    )
+    assert out["utils/_version.py"] == b'__version__ = version = "1.2.3"\n'
+
+
+def test_engine_file_declares_the_engine_identity_from_the_record() -> None:
+    """``utils/_engine.py`` declares pydra's version, commit and requirements, whatever the input held."""
+    out = pr.rewrite(_tree({"utils/_engine.py": "__engine_identity__ = None\n"}), "1.2.3", COMMIT, DEPS)
+    declared: dict[str, object] = {}
+    exec(out["utils/_engine.py"], declared)
+    assert set(declared) - {"__builtins__"} == {"__engine_identity__"}
+    assert declared["__engine_identity__"] == {"version": "1.2.3", "commit": COMMIT, "requires": list(DEPS)}
+
+
+def test_an_unknown_version_reason_in_the_context_is_a_message() -> None:
+    """The reason the context passes to ``_unknown`` (a warning) is message text; elsewhere it stops the rewrite."""
+    source = 'import logging\nlogger = logging.getLogger("pydra")\nENGINE = "pydra"\n_unknown("x", "a pydra is here")\n'
+    sites = pr.rewrite_file("engine/context.py", source, _tree({}))[1]
+    assert [s.cls for s in sites if s.line == 4] == ["D"]
+    with pytest.raises(pr.UnclassifiedSelfName):
+        _one("engine/job.py", '_unknown("x", "a pydra is here")\n')
+
+
+@pytest.mark.parametrize(
+    ("path", "binding", "reason"),
+    [
+        ("engine/context.py", 'ENGINE = "pydra"', "the name the engine is recorded under"),
+        ("utils/general.py", 'd = user_cache_dir(appname="pydra")', "the user cache directory's application name"),
+    ],
+)
+def test_a_bound_plain_name_is_its_own_entry(path: str, binding: str, reason: str) -> None:
+    """A plain ``"pydra"`` bound to a name or keyword is classified by its own `PLAIN` entry, not as a logger name."""
+    source = f'import logging\nlogger = logging.getLogger("pydra")\n{binding}\n'
+    sites = {s.line: s for s in pr.rewrite_file(path, source, _tree({}))[1] if s.cls == "N"}
+    assert set(sites) == {2, 3}
+    assert (sites[2].reason, sites[3].reason) == ("a logger name", reason)
+    with pytest.raises(pr.SiteMoved):
+        pr.rewrite_file(path, source.replace(binding, binding.replace('"pydra"', '"x"')), _tree({}))
 
 
 def test_rewrite_is_deterministic() -> None:

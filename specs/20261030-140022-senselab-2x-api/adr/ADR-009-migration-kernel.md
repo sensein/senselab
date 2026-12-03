@@ -179,23 +179,16 @@ out-of-memory crash.
   commit touching the copy or the rewrite without a new `commit` or `rewrite`; `--upstream` (CI) derives every
   `SOURCE.json` field from the recorded commit (dependencies and Python floor from it; the version counted from the
   recorded `version_tag`, which must be an upstream tag that is an ancestor of the commit, so a later upstream tag
-  changes nothing) and checks `utils/_version.py` against its own rendering of the record (exactly `__version__`,
-  `__identity__` and `__requires__`), then compares the copy, token by token, with what upstream's shape alone requires: an import of a pydra
+  changes nothing) and checks the generated `utils/_version.py` and `utils/_engine.py` against its own rendering of
+  the record (exactly `__version__`; exactly `__engine_identity__`), then compares the copy, token by token, with what upstream's shape alone requires: an import of a pydra
   module, a string that is a module path of the tree (optionally `:attr`), a module path in `from`/`import`/`-m` code
   text, an f-string package head, the bare root in an import call and a module-parts list compared with an open
   slice carry the vendored root; every other token, bytes and docstrings included, is upstream's byte for byte; the
   only other edits are the checker's `PINNED` substitutions, exact old and new text. A rename missing, an extra
   rename or a table edit that keeps a module path fails it, whatever the rewrite's tables say. `--tree` and
-  `--staged` (offline) apply the same rule to the copy against the upstream text it implies, check its version file, and refuse a rewrite
+  `--staged` (offline) apply the same rule to the copy against the upstream text it implies, check its generated files, and refuse a rewrite
   table that differs from `PINNED`. `PINNED` repeats `STRUCTURAL` in the same repository: a second key in the same
   review, not a check against a senselab-side change made in both places.
-- **A temporary pydra behaviour change.** `TEMPORARY_UNTIL_R6` (in `STRUCTURAL` and `PINNED`) is the one pinned
-  substitution that changes pydra's behaviour: `engine/context.py` records the vendored engine as pydra at its
-  recorded commit, with its recorded dependencies' installed closure (ADR-002), and as unknown (`None`, no reuse)
-  when another pydra, installed or unowned, is reached beside it. It was reviewed and is pending
-  upstream: a nipype/pydra stack PR lets a vendoring package declare the engine identity it records, in the r6 cut
-  with B-20, and the entry is removed at Task 4d-11's refresh to r6. `--tree` refuses it once `SOURCE.json` names
-  `integration/senselab-r6` or later.
 - **The rewrite** works on token positions and fails closed: each token holding the word `pydra` is an import (`I1`,
   `I2`), a module path in a string (`P1`), an f-string package head (`P2`), the bare root in an import call (`P3`), a
   module-parts list (`P4`), code text in a string (`P5`, also `-mpydra.x`), a pinned substitution (`S`), a plain
@@ -206,6 +199,22 @@ out-of-memory crash.
   namespace packages, so "only the pool adapters import the copy" and "the copy imports nothing of senselab" are AST
   tests (`tests/lint/vendored_pydra_test.py`). Whether the `pydra` extra is installed is read from the copy's recorded
   dependencies (`senselab_core.vendor.pydra_installed`), never from `find_spec("pydra")`.
+
+## Amendment 2026-12-03: the copy comes from the owner's fork, at r7 (Phase 4 Task 4d-1c)
+
+- **Source.** pydra work and integration branches live in the owner's fork, `https://github.com/satra/pydra`
+  (`check_vendored_pydra.REPOSITORY`, `SOURCE.json`'s `repository`); only stack PR branches go to nipype/pydra. The
+  copy is refreshed only by `scripts/vendor_pydra.py`, from an `integration/senselab-r*` commit of the fork. Where
+  the 2026-12-02 amendment says nipype/pydra for the supply path, read the fork.
+- **The engine declares its identity.** r7 carries pydra's engine-identity hook: a copy that ships
+  `utils/_engine.py` with `__engine_identity__ = {"version", "commit", "requires"}` is recorded in its job context as
+  `pydra: <version>@<commit>` plus the installed closure of `requires`, and as unknown beside another pydra
+  (ADR-002). The refresh writes that file from `SOURCE.json`'s `version`, `commit` and `dependencies`; the checker
+  renders it from the record and compares it in all three checks; it is committed and ships in the wheel.
+  `TEMPORARY_UNTIL_R6` and its expiry check are removed, so `PINNED` holds no behaviour change.
+- **Plain names bound to a name.** A `PLAIN` entry may carry `bound`, the assignment target or keyword its literal is
+  passed as (`ENGINE = "pydra"` in `engine/context.py`, `appname="pydra"`); each entry is then matched by itself,
+  and an entry no literal matches stops the refresh.
 
 ## Amendment log
 
@@ -219,3 +228,4 @@ out-of-memory crash.
 - 2026-11-11: one bisection engine in `execute`, used by `InProcess` and the Pool; a lone job lost `faults.crashes_charged` times on fresh workers is charged to the item as `ItemCrashedWorker`; a load is still not an item (R-288, T24-4).
 - 2026-11-12: placement fits a unit to its class: an unfit or too-small class is skipped, none left is `Unplaceable`, a load OOM records the fact (T24-7).
 - 2026-12-02: pydra is vendored as `senselab_core.vendor.pydra`, written only by `scripts/vendor_pydra.py` and checked against nipype/pydra (Task 4d-1b).
+- 2026-12-03: the copy comes from the owner's fork and is at r7; pydra's engine-identity hook replaces the temporary substitution (Task 4d-1c).

@@ -386,7 +386,7 @@ Shrinking an entry is the goal; adding one needs a ruling.
 
 ## Vendored pydra (Task 4d-1b)
 
-Refresh: land the change on a nipype/pydra stack, cut it into `integration/senselab-rN`, then run
+Refresh: land the change on a pydra stack, cut it into `integration/senselab-rN` of the owner's fork, then run
 `uv run python scripts/vendor_pydra.py <40-hex commit>` and commit its output alone (`build(pydra): vendor
 integration/senselab-rN @<sha12>`). A refresh the rewrite cannot classify stops with the file, line and token; correct
 `STRUCTURAL` or `PLAIN` in `scripts/pydra_rewrite.py` with its test, in its own commit, then refresh. The vendored tree is
