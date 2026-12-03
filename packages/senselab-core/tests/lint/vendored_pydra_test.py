@@ -46,6 +46,23 @@ def test_every_pydra_token_of_the_vendored_tree_is_classified() -> None:
     assert pr.rewrite(tree, *ARGS) == tree
 
 
+@pytest.mark.contract
+def test_the_offline_tree_check_passes() -> None:
+    """The copy passes ``--tree``: its ids, its record and the upstream shape it implies."""
+    assert check.check_tree(REPO) == []
+
+
+@pytest.mark.logic
+def test_each_token_is_the_source_text_at_its_span() -> None:
+    """Every token of every module of the copy, f-string parts included, is the text its span covers."""
+    for path, data in _vendored_tree().items():
+        text = data.decode() if path.endswith(".py") else ""
+        starts = [0, *(i + 1 for i, c in enumerate(text) if c == "\n"), len(text)]
+        for t in pr.tokens(text):
+            begin, end = (starts[row - 1] + col for row, col in (t.start, t.end))
+            assert text[begin:end] == t.string, (path, t)
+
+
 ATTACK = pr.Structural("engine/job.py", '_api_version: str = "0.0.1"', '_api_version: str = "6.6.6"')
 """A substitution that changes pydra's behaviour, not its name."""
 

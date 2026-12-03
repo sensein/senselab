@@ -5,7 +5,7 @@
     "branch": "integration/senselab-r7",
     "upstream_tree": "28780b8fe6c94ed460dac7e11032dcf873c90758",
     "vendored_tree": "55e88d737e635eadbc744d72f087b4f62f78332c",
-    "rewrite": "461a77a4d16f8839bea4b68f03af6673269ff8bcac6f7a2d4542c83351c51d57",
+    "rewrite": "a7880c75be03f6a2123c41c4d6f2524422303871a4662a2e2cad4a624389d20d",
     "license_blob": "ed4d8faa5e5b59d758d116119dc7df43bdda45ae",
     "version": "1.0a14.dev349+gd812feb49",
     "version_tag": "v1.0a13",

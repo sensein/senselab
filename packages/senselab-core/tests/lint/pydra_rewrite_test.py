@@ -87,10 +87,83 @@ def test_module_attr_reference_is_prefixed() -> None:
     assert _one("a.py", 'E = "pydra.engine.run:run"\n') == 'E = "senselab_core.vendor.pydra.engine.run:run"\n'
 
 
-def test_fstring_package_head_is_prefixed() -> None:
-    """The static head of an f-string naming a package of the tree is prefixed."""
-    source = 'm = import_module(f"pydra.compose.{kind}")\n'
-    assert _one("a.py", source) == 'm = import_module(f"senselab_core.vendor.pydra.compose.{kind}")\n'
+@pytest.mark.parametrize(
+    "literal",
+    [
+        'f"pydra.compose.{kind}"',
+        'f"pydra.compose.{kind!r:>{width}}"',
+        'f"pydra.compose.{kind:\'>4}"',
+        "f'pydra.compose.{d[\"a}\"]}'",
+        "f\"pydra.compose.{f'{kind}'}\"",
+        'f"""pydra.compose.{\nkind\n}"""',
+        'rf"pydra.compose.{kind}"',
+    ],
+)
+def test_fstring_package_head_is_prefixed(literal: str) -> None:
+    """The static head of an f-string naming a package of the tree is prefixed, whatever its fields hold."""
+    source = f"m = import_module({literal})\n"
+    vendored = literal.replace("pydra.", "senselab_core.vendor.pydra.", 1)
+    assert _one("a.py", source) == f"m = import_module({vendored})\n"
+
+
+def test_fstring_fields_are_code() -> None:
+    """A name in an f-string's field is code: bound, it is a use; unbound, it stops the rewrite."""
+    sites = pr.rewrite_file("a.py", 'import pydra.engine\nx = f"{pydra.engine!r} {{x}}"\n', _tree({}))[1]
+    assert [(s.line, s.cls) for s in sites if s.line == 2] == [(2, "use")]
+    with pytest.raises(pr.UnclassifiedSelfName):
+        _one("a.py", 'x = f"{pydra.engine}"\n')
+
+
+@pytest.mark.parametrize(
+    ("source", "cls", "vendored"),
+    [
+        ("x = f\"{'pydra.compose'}\"\n", "P1", "x = f\"{'senselab_core.vendor.pydra.compose'}\"\n"),
+        ("x = f\"{__import__('pydra')}\"\n", "P3", "x = f\"{__import__('senselab_core.vendor.pydra')}\"\n"),
+    ],
+)
+def test_a_string_in_an_fstring_field_is_classified(source: str, cls: str, vendored: str) -> None:
+    """A string literal inside an f-string's field is classified and rewritten like any other."""
+    assert [s.cls for s in pr.rewrite_file("a.py", source, _tree({}))[1]] == [cls]
+    assert _one("a.py", source) == vendored
+
+
+@pytest.mark.parametrize("source", ["x = f\"{'pydra'}\"\n", 'x = f"{v:pydra}"\n', 'x = f"{v:pydra.compose}"\n'])
+def test_an_unclassified_name_in_a_field_or_format_spec_stops_the_rewrite(source: str) -> None:
+    """The word in a string inside a field, or in a format spec, falls in a class or stops the rewrite."""
+    with pytest.raises(pr.UnclassifiedSelfName):
+        _one("a.py", source)
+
+
+def test_fstring_tokens_are_the_same_on_every_python() -> None:
+    """An f-string is its literal parts, fields and format specs, alike on every supported Python."""
+    kinds = [(t.type, t.string) for t in pr.tokens('f"a{{b}}{c!r:>{w}}d"\n')]
+    assert kinds == [
+        ("FSTRING_START", 'f"'),
+        ("FSTRING_MIDDLE", "a{{b}}"),
+        ("OP", "{"),
+        ("NAME", "c"),
+        ("OP", "!"),
+        ("NAME", "r"),
+        ("OP", ":"),
+        ("FSTRING_MIDDLE", ">"),
+        ("OP", "{"),
+        ("NAME", "w"),
+        ("OP", "}"),
+        ("OP", "}"),
+        ("FSTRING_MIDDLE", "d"),
+        ("FSTRING_END", '"'),
+        ("NEWLINE", "\n"),
+        ("ENDMARKER", ""),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "middles"),
+    [('f"\\N{BULLET} {x}"\n', ["\\N{BULLET} "]), ('f"\\\\N{x}"\n', ["\\\\N"]), ('rf"\\N{x}"\n', ["\\N"])],
+)
+def test_fstring_escapes_are_literal_text(source: str, middles: list[str]) -> None:
+    """A named escape's braces are literal text; an escaped backslash or a raw f-string's backslash is not one."""
+    assert [t.string for t in pr.tokens(source) if t.type == "FSTRING_MIDDLE"] == middles
 
 
 def test_bare_root_in_an_import_call_is_replaced() -> None:

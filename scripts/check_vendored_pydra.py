@@ -21,7 +21,6 @@ import sys
 import ast
 import tarfile
 import tempfile
-import tokenize
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -55,22 +54,22 @@ PINNED = (
 )
 """The substitutions the copy may carry beyond self-name edits, `(path, old, new)`: the checker's own pin of
 `pydra_rewrite.STRUCTURAL`, changed only with an amendment of ADR-009."""
-SKIPPED = frozenset({tokenize.NL, tokenize.COMMENT})
-BINDING = tuple((tokenize.NAME, t) for t in ("from", "senselab_core")) + (
-    (tokenize.OP, "."),
-    (tokenize.NAME, "vendor"),
-    (tokenize.NAME, "import"),
-    (tokenize.NAME, "pydra"),
-    (tokenize.NEWLINE, "\n"),
+SKIPPED = frozenset({"NL", "COMMENT"})
+BINDING = tuple(("NAME", t) for t in ("from", "senselab_core")) + (
+    ("OP", "."),
+    ("NAME", "vendor"),
+    ("NAME", "import"),
+    ("NAME", "pydra"),
+    ("NEWLINE", "\n"),
 )
-ROOT_NAME = ((tokenize.NAME, "senselab_core"), (tokenize.OP, "."), (tokenize.NAME, "vendor"), (tokenize.OP, "."))
+ROOT_NAME = (("NAME", "senselab_core"), ("OP", "."), ("NAME", "vendor"), ("OP", "."))
 PREFIX = "senselab_core.vendor."
 CODE = re.compile(r"(?:(?:(?<![\w.])from|(?<![\w.])import)\s+|(?<![\w-])-m\s*)(pydra(?:\.[A-Za-z_]\w*)*)(?!\w)")
 IMPORT_CALLS = frozenset({"files", "import_module", "__import__", "find_spec"})
 ROOT_TUPLES = frozenset({"LIBRARY_PACKAGES"})
 BINDING_LINE = re.compile(r"\n[ \t]*from senselab_core\.vendor import pydra(?=\n)")
 PARTS_LIST = re.compile(r"""(["'])senselab_core\1, \1vendor\1, \1pydra\1""")
-STRING_TYPES = frozenset({tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)})
+STRING_TYPES = frozenset({"STRING", "FSTRING_MIDDLE"})
 GENERATED = frozenset({pydra_rewrite.VERSION_FILE, pydra_rewrite.ENGINE_FILE})
 
 
@@ -303,8 +302,8 @@ def derive(
     return record, upstream, license_text
 
 
-def _tokens(text: str) -> list[tuple[int, str]]:
-    return [(t.type, t.string) for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type not in SKIPPED]
+def _tokens(text: str) -> list[tuple[str, str]]:
+    return [(t.type, t.string) for t in pydra_rewrite.tokens(text) if t.type not in SKIPPED]
 
 
 @dataclass
@@ -392,25 +391,25 @@ def _code(text: str, shape: _Shape) -> str:
     return CODE.sub(prefixed, text)
 
 
-def _expected(text: str, names: frozenset[str]) -> list[tuple[int, str]]:
+def _expected(text: str, names: frozenset[str]) -> list[tuple[str, str]]:
     """The tokens of the copy of upstream `text`, decided from upstream's shape alone."""
     shape = _shape(text, names)
-    out: list[tuple[int, str]] = []
+    out: list[tuple[str, str]] = []
     fstring_head = False
-    for t in tokenize.generate_tokens(io.StringIO(text).readline):
+    for t in pydra_rewrite.tokens(text):
         if t.type in SKIPPED:
             continue
-        if t.type == tokenize.NAME and t.start in shape.prefixed:
+        if t.type == "NAME" and t.start in shape.prefixed:
             out += ROOT_NAME
         out += _expected_token(t, shape, fstring_head)
-        fstring_head = t.type == getattr(tokenize, "FSTRING_START", -1)
-        if t.type == tokenize.NEWLINE and (t.start[0], 0) in shape.bound:
+        fstring_head = t.type == "FSTRING_START"
+        if t.type == "NEWLINE" and (t.start[0], 0) in shape.bound:
             out += BINDING
     return out
 
 
-def _expected_token(t: tokenize.TokenInfo, shape: _Shape, fstring_head: bool) -> list[tuple[int, str]]:
-    if t.type == tokenize.STRING:
+def _expected_token(t: pydra_rewrite.Token, shape: _Shape, fstring_head: bool) -> list[tuple[str, str]]:
+    if t.type == "STRING":
         return _expected_string(t, shape)
     if t.type in STRING_TYPES:
         head = re.fullmatch(r"pydra(\.[A-Za-z_]\w*)*\.", t.string)
@@ -419,15 +418,15 @@ def _expected_token(t: tokenize.TokenInfo, shape: _Shape, fstring_head: bool) ->
     return [(t.type, t.string)]
 
 
-def _expected_string(t: tokenize.TokenInfo, shape: _Shape) -> list[tuple[int, str]]:
+def _expected_string(t: pydra_rewrite.Token, shape: _Shape) -> list[tuple[str, str]]:
     if t.start in shape.docs:
         return [(t.type, t.string)]
     if t.start in shape.root:
         return [(t.type, t.string.replace("pydra", pydra_rewrite.ROOT))]
     if t.start in shape.parts:
         quote = t.string[0]
-        listed = [(tokenize.STRING, f"{quote}{part}{quote}") for part in pydra_rewrite.ROOT_PARTS]
-        return [x for item in listed for x in (item, (tokenize.OP, ","))][:-1]
+        listed = [("STRING", f"{quote}{part}{quote}") for part in pydra_rewrite.ROOT_PARTS]
+        return [x for item in listed for x in (item, ("OP", ","))][:-1]
     return [(t.type, _string(t.string, shape))]
 
 
