@@ -342,14 +342,23 @@ def test_profile1_refused(tmp_path: Path) -> None:
     """An `execution-profile@1.0` to `@5.0` override or file is refused as retired, naming both tags."""
     for old in ("1", "2", "3", "4", "5"):
         retired = f"execution-profile@{old}.0"
-        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@7\.0"):
+        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@8\.0"):
             ExecutionProfile.load("laptop", {"format": retired})
     path = tmp_path / "site.yaml"
     path.write_text("format: execution-profile@1.0\nnetwork: offline\n")
     with pytest.raises(ProfileFormatRetired, match="retired format execution-profile@1.0"):
         ExecutionProfile.load(CLUSTER, path)
-    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@7.0"}
-    assert _packaged("slurm").format == "execution-profile@7.0"
+    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@8.0"}
+    assert _packaged("slurm").format == "execution-profile@8.0"
+
+
+@pytest.mark.logic
+def test_a_profile7_file_is_refused_naming_the_dropped_cache_budget(tmp_path: Path) -> None:
+    """A site file at `execution-profile@7.0` is refused, naming `model_cache_budget_bytes` and what budgets instead."""
+    path = tmp_path / "site.yaml"
+    path.write_text("format: execution-profile@7.0\nmodel_cache_budget_bytes:\n")
+    with pytest.raises(ProfileFormatRetired, match=r"drop model_cache_budget_bytes.*mem_bytes"):
+        ExecutionProfile.load(CLUSTER, path)
 
 
 @pytest.mark.logic
@@ -439,7 +448,7 @@ def test_senselab_ships_only_generic_profiles() -> None:
 def test_a_partial_file_passed_as_a_profile_says_to_use_an_override(tmp_path: Path) -> None:
     """One clear error, not a list of missing fields, and `load(name, file)` is the layering that works."""
     partial = tmp_path / "partial.yaml"
-    partial.write_text("format: execution-profile@7.0\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
+    partial.write_text("format: execution-profile@8.0\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
     with pytest.raises(IncompleteProfile, match=r"lacks name.*extends: laptop:1.*override"):
         ExecutionProfile.load(partial)
     assert ExecutionProfile.load("laptop", partial).retry.attempts == 6

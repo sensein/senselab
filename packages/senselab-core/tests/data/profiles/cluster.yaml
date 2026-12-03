@@ -1,7 +1,7 @@
 # A synthetic cluster profile for the execution tests: Slurm classes, group-trusted measures, env roots under a scratch link.
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, section test_slack (a fixture, not a packaged profile).
 # The profile's format.
-format: execution-profile@7.0
+format: execution-profile@8.0
 # The profile's name.
 name: cluster
 # Per task, its stacks best first; empty lets each task's declared backend order decide.
@@ -18,8 +18,6 @@ envs:
   torch_index:
 # Allowed hub organisations; null allows those of the catalogue entries.
 model_sources:
-# Cap on the in-process model cache; null measures it: the smallest visible GPU's memory, else the host's.
-model_cache_budget_bytes:
 # How a transient fault is retried: attempts and the first, doubling, wait.
 retry:
   attempts: 3

@@ -94,7 +94,7 @@ BASE = {
     "lease": POOL_PROFILE.lease.model_dump(mode="json"),
 }
 PROFILE = ExecutionProfile.load("laptop", BASE)
-SAME_BACKEND = ExecutionProfile.load("laptop", {**BASE, "model_cache_budget_bytes": 2**30})
+SAME_BACKEND = ExecutionProfile.load("laptop", {**BASE, "retry": {"attempts": 5, "first_backoff_s": 1.0}})
 OFFLINE = ExecutionProfile.load("laptop", {**BASE, "network": "offline"})
 OTHER_BACKEND = ExecutionProfile.load("laptop", {**BASE, "stack_preferences": {SCORE.name: ["alt"]}})
 

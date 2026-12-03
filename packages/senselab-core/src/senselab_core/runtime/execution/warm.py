@@ -25,6 +25,7 @@ from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.runtime import locks
+from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, as_wire, result_identities
@@ -215,12 +216,16 @@ def worker_classes(
     A class in `placements` takes its placed partition, time, worker cap and excluded nodes (`ClassPlacement.grant`);
     any other its profile's values and the profile's excluded nodes. A class names its partition and excluded nodes
     as substrate arguments; nothing names a QOS. Each is tagged with its device, so a job is placed on classes of its
-    own device alone.
+    own device alone. A class's memory bounds its workers' resident set; a class of a local substrate that states
+    none has the host's (`host_hardware`).
     """
     found = []
     placed = placements or {}
     for name, given in profile.resource_classes.items():
         resource = placed[name].grant(given) if name in placed else given
+        mem = resource.mem_bytes
+        if mem is None and profile.substrate.kind == "local":
+            mem = host_hardware(profile.sizing.device_query_s).memory_bytes
         exclude = placed[name].exclude if name in placed else profile.substrate.exclude_nodes
         gpus, gpu_type = _gpus(resource)
         args = {"partition": resource.partition} if resource.partition else {}
@@ -233,7 +238,7 @@ def worker_classes(
                 gpus=gpus,
                 gpu_type=gpu_type,
                 cpus=resource.cpus,
-                mem=resource.mem_bytes,
+                mem=mem,
                 time=None if resource.time_s is None else int(resource.time_s),
                 max_workers=resource.max_workers,
                 substrate_args=args,
