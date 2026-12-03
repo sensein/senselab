@@ -13,7 +13,14 @@ from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution.executor import Admission, JobRef, PlanFragment, ResultRef, UpstreamRef
+from senselab_core.runtime.execution.executor import (
+    Admission,
+    EntryAddress,
+    JobRef,
+    PlanFragment,
+    ResultRef,
+    UpstreamRef,
+)
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.job import EntryReads, resolved
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port
@@ -21,6 +28,9 @@ from senselab_core.runtime.planner import Plan, plan
 
 POLICY = RunConfig().identity_policy
 LETTERS = "abc"
+CHECKSUM = "python-" + "1" * 64
+ENTRY = EntryAddress(checksum=CHECKSUM, fingerprint="4" * 64)
+"""Where the split's result is stored: its checksum and its context's fingerprint."""
 UNDECODABLE = {"format": "undecodable@1.0"}
 """A stored element no reader can decode: reading it fails the job."""
 
@@ -52,7 +62,8 @@ def _split_result(placed: Plan) -> ResultRef:
     identities = tuple(bind_input("x", "Audio", segment(letter, i))[0] for i, letter in enumerate(LETTERS))
     return ResultRef(
         job=JobRef(plan_hash=placed.hash, node="split", element=(0,)),
-        key_digest="python-" + "1" * 64,
+        key_digest=CHECKSUM,
+        entry=ENTRY,
         output_identity="output:" + "2" * 64,
         port_identities={"segments": "content:" + "3" * 64},
         port_hashers={"segments": EXACT_SLICE},
@@ -73,15 +84,15 @@ def test_worker_reads_one_element_without_decoding_the_list() -> None:
     fragment = _fragment(placed)
     jobs, _ = fragment_jobs(fragment, placed, {})
     stored = {"segments": [UNDECODABLE, wire_form(segment(LETTERS[1], 1)), UNDECODABLE]}
-    reads: list[tuple[str, str]] = []
+    reads: list[tuple[EntryAddress, str]] = []
 
     def read(ref: UpstreamRef) -> Mapping[str, object]:
-        reads.append((ref.key_digest, ref.outputs))
+        reads.append((ref.entry, ref.outputs))
         return stored
 
     job, failure = resolved(jobs[1], read, POLICY)
     assert [j.ref.element for j in jobs] == [(0, 0), (0, 1), (0, 2)]
-    assert failure is None and reads == [("python-" + "1" * 64, "output:" + "2" * 64)]
+    assert failure is None and reads == [(ENTRY, "output:" + "2" * 64)]
     assert bind_input("x", "Audio", job.values["audio"])[0] == fragment.inputs[1]["audio"]
 
 
@@ -108,21 +119,21 @@ def test_fragment_refuses_element_with_other_identity() -> None:
 
 @pytest.mark.contract
 def test_an_entry_is_read_once_for_all_its_elements() -> None:
-    """One round's reads read an entry once for all its element jobs; a whole-port read, or the next round, reads it."""
+    """One round reads an entry once, by its address, for all its element jobs; a port read or a new round reads it."""
     placed = _placed()
     jobs, _ = fragment_jobs(_fragment(placed), placed, {})
-    reads: list[str] = []
+    reads: list[EntryAddress] = []
 
-    def backing(key: str, outputs: str) -> Mapping[str, object]:
-        reads.append(key)
+    def backing(entry: EntryAddress, outputs: str) -> Mapping[str, object]:  # noqa: ARG001 - an EntryReader
+        reads.append(entry)
         return _stored(jobs[0].upstream["audio"].refs[0])
 
     entries = EntryReads(backing)
     assert all(resolved(job, entries, POLICY)[1] is None for job in jobs)
-    assert reads == ["python-" + "1" * 64]
+    assert reads == [ENTRY]
     entries(jobs[0].upstream["audio"].refs[0].model_copy(update={"item": None}))
     assert resolved(jobs[0], EntryReads(backing), POLICY)[1] is None
-    assert reads == ["python-" + "1" * 64] * 3
+    assert reads == [ENTRY] * 3
 
 
 @pytest.mark.logic

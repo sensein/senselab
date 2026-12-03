@@ -3,6 +3,7 @@
 import dataclasses
 import hashlib
 import json
+import types
 import typing
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -14,9 +15,13 @@ from senselab_core.kernel import prov
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import runner
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT
 from senselab_core.runtime.execution.events import EventLog, read_events, run_dir_of
-from senselab_core.runtime.execution.portable import open_store
+from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
+from senselab_core.runtime.execution.outputs import ResultIdentities
+from senselab_core.runtime.execution.portable import open_store, read_outputs
 from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.warm import ItemFailed
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served
@@ -26,6 +31,9 @@ pytestmark = pytest.mark.contract
 WarmPool = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool").WarmPool
 PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
 Root = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.trust").Root
+Result = pytest.importorskip("senselab_core.vendor.pydra.engine.result").Result
+portable_store = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store")
+EntryRef = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.entry").EntryRef
 
 TASK = scoring("driver_serve_test.score")
 TOLERANT = RunConfig(ReusePolicy.TOLERANT, 0.0)
@@ -41,10 +49,11 @@ def stack(tmp_path: Path) -> Iterator[None]:
 
 @dataclasses.dataclass(frozen=True)
 class Submitted:
-    """A job the driver submitted to the pool: its name and whether it was marked to replace its address."""
+    """A job the driver submitted to the pool: its name, whether it was marked to replace its address, the job."""
 
     name: str
     replace: bool
+    job: Any = dataclasses.field(compare=False, default=None)
 
 
 @pytest.fixture
@@ -54,16 +63,21 @@ def submitted(monkeypatch: pytest.MonkeyPatch) -> list[Submitted]:
     original = WarmPool.submit
 
     def recorded(pool: object, jobs: Sequence[Any]) -> object:  # noqa: ANN401 - pydra jobs
-        found.extend(Submitted(job.name, bool(job.replace)) for job in jobs)
+        found.extend(Submitted(job.name, bool(job.replace), job) for job in jobs)
         return original(pool, jobs)
 
     monkeypatch.setattr(WarmPool, "submit", recorded)
     return found
 
 
-def _run(placed: Plan, values: dict[str, object], root: Path, store: Path) -> tuple[runner.RunOutcome, list[Any]]:
-    """Run `placed` on a pool served here over the store at `store`; return its outcome and events."""
-    with served(root / "pool", store=store) as (session, _):
+def _run(
+    placed: Plan, values: dict[str, object], root: Path, store: Path, *, here: bool = True
+) -> tuple[runner.RunOutcome, list[Any]]:
+    """Run `placed` on a pool over the store at `store`; return its outcome and events.
+
+    `here` false makes the session one whose workers its coordinator treats as on other hosts.
+    """
+    with served(root / "pool", store=store, here=here) as (session, _):
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
             placed, session, values=values, events=EventLog(root / "run", "a1", 1)
         )
@@ -102,7 +116,6 @@ def _with(document: dict[str, Any], **fields: object) -> dict[str, Any]:
     return {**document, "context": {**document["context"], **fields}}
 
 
-@pytest.mark.xfail(strict=True, reason="the driver considers only the first candidate")
 def test_driver_takes_next_candidate_after_a_skip(tmp_path: Path, submitted: list[Submitted]) -> None:
     """The entry of this context is corrupt; the driver takes the next candidate, which the run's policy admits."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"], TOLERANT)
@@ -134,7 +147,6 @@ def _reuses(placed: Plan) -> list[dict[str, Any]]:
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="the entry is read unbound to the context that was ranked")
 def test_reuse_record_names_the_context_whose_bytes_were_served(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -168,7 +180,6 @@ def test_reuse_record_names_the_context_whose_bytes_were_served(
     assert replaced and [c["host"] for c in _reuses(placed)] == [other_host]
 
 
-@pytest.mark.xfail(strict=True, reason="the driver reads only its store's own root")
 def test_hit_in_read_only_root_is_served_without_a_worker(tmp_path: Path, submitted: list[Submitted]) -> None:
     """The job's entry is in a read-only root of the session's store: the driver serves it and submits nothing."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"])
@@ -184,7 +195,6 @@ def test_hit_in_read_only_root_is_served_without_a_worker(tmp_path: Path, submit
     assert result.served == ReusePolicy.EXACT.value and submitted == []
 
 
-@pytest.mark.xfail(strict=True, reason="a refused candidate is not marked replace")
 def test_refused_candidate_marks_the_job_replace(tmp_path: Path, submitted: list[Submitted]) -> None:
     """The entry at the job's address holds an environment absence: the job is submitted marked to replace it."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"])
@@ -197,3 +207,203 @@ def test_refused_candidate_marks_the_job_replace(tmp_path: Path, submitted: list
     submitted.clear()
     outcome, _ = _run(placed, values, tmp_path / "again", store)
     assert outcome.done and [s.replace for s in submitted] == [True]
+
+
+def _elsewhere(store: Path, work: Path) -> tuple[Any, str]:
+    """Publish the one entry of `store` again in another context; return the store and the new entry's fingerprint."""
+    record, document = _stored(_entry(store))
+    opened = open_store(store, work)
+    committed = opened.publish(
+        record["checksum"], record["key"], _with(document, wheel_set="5" * 64)["context"], record["outputs"], None, None
+    )
+    return opened, committed.entry.fingerprint
+
+
+def test_a_result_event_names_its_entry(tmp_path: Path) -> None:
+    """A `finished` and a `cache_hit` event name the entry the result is stored at, which the run's results read."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    store = tmp_path / "store"
+    first, events = _run(placed, values, tmp_path / "first", store)
+    again, hits = _run(placed, values, tmp_path / "again", store)
+    [ref] = first.results["a"]
+    named = [e.entry for e in [*events, *hits] if e.kind in {"finished", "cache_hit"}]
+    assert named == [ref.entry, ref.entry] and [r.entry for r in again.results["a"]] == [ref.entry]
+
+
+def test_upstream_read_is_one_store_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A result's entry is read by its address: one `store.read` of that entry, its checksum's entries never listed."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    store = tmp_path / "store"
+    outcome, _ = _run(placed, values, tmp_path / "first", store)
+    [ref] = outcome.results["a"]
+    own = _entry(store).name
+    opened, _ = _elsewhere(store, tmp_path / "work")
+    reads: list[tuple[str, str]] = []
+    listed: list[str] = []
+    read, stored = PortableStore.read, PortableStore.stored
+
+    def reading(held: Any, entry: Any, task: object) -> object:  # noqa: ANN401 - a pydra store and EntryRef
+        reads.append((entry.cdir, entry.fingerprint))
+        return read(held, entry, task)
+
+    def listing(held: Any, checksum: str) -> object:  # noqa: ANN401 - a pydra store
+        listed.append(checksum)
+        return stored(held, checksum)
+
+    monkeypatch.setattr(PortableStore, "read", reading)
+    monkeypatch.setattr(PortableStore, "stored", listing)
+    assert ref.entry == EntryAddress(checksum=ref.key_digest, fingerprint=own)
+    assert ref.output_identity is not None and read_outputs(opened, ref.entry, ref.output_identity) is not None
+    assert reads == [(ref.key_digest, own)] and listed == []
+
+
+def test_output_identity_is_not_rehashed_in_the_coordinator(tmp_path: Path) -> None:
+    """A served result's output identity is the one its entry records, not a digest the coordinator takes again."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    entry = _entry(store)
+    _, document = _stored(entry)
+    planted = "output:" + "9" * 64
+    _rewrite(entry, context=_with(document, senselab={**document["context"]["senselab"], "output": planted}))
+    outcome, events = _run(placed, values, tmp_path / "again", store)
+    [result] = outcome.results["a"]
+    assert result.served == ReusePolicy.EXACT.value and result.output_identity == planted
+    assert [e.output for e in events if e.kind == "cache_hit"] == [planted]
+
+
+def test_served_ref_reads_the_entry_the_hit_names(tmp_path: Path, submitted: list[Submitted]) -> None:
+    """The entry of this context is corrupt and another context's is served: the result names that entry."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"], TOLERANT)
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    entry = _entry(store)
+    record, _ = _stored(entry)
+    _, fingerprint = _elsewhere(store, tmp_path / "work")
+    _rewrite(entry, outputs={**record["outputs"], "outputs": {"value": "not what was committed"}})
+    submitted.clear()
+    outcome, _ = _run(placed, values, tmp_path / "again", store)
+    [result] = outcome.results["a"]
+    assert submitted == [] and result.entry == EntryAddress(checksum=result.key_digest, fingerprint=fingerprint)
+
+
+FAILURE = FaultRecord.of({"type": "DeviceOutOfMemory", "message": "the item did not fit", "fault": "resource"})
+"""A failure whose class is not the content class an unrecognised error record gets."""
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        f"Traceback (most recent call last):\nItemFailed: {ItemFailed(FAILURE)}\n",
+        [f"ItemFailed: {ItemFailed(FAILURE)}"],
+    ],
+    ids=["string", "list"],
+)
+def test_string_error_record_keeps_its_fault_class(tmp_path: Path, recorded: object) -> None:
+    """An errored result's record, a string or a list of lines, gives the item's own failure with its fault class."""
+    (tmp_path / "_error.json").write_text(json.dumps({"error message": recorded}), encoding="utf-8")
+    job = types.SimpleNamespace(name="a", cache_dir=tmp_path)
+    assert runner.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True)) == FAILURE
+
+
+def test_an_entry_recording_no_output_identity_is_not_served(tmp_path: Path, submitted: list[Submitted]) -> None:
+    """The entry records no output identity: the driver does not serve it and records no reuse of it."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    entry = _entry(store)
+    _, document = _stored(entry)
+    section = {k: v for k, v in document["context"]["senselab"].items() if k != "output"}
+    _rewrite(entry, context=_with(document, senselab=section))
+    submitted.clear()
+    _run(placed, values, tmp_path / "again", store)
+    assert len(submitted) == 1 and _reuses(placed) == []
+
+
+def test_an_entry_whose_outputs_cannot_be_read_is_not_served(tmp_path: Path, submitted: list[Submitted]) -> None:
+    """The only admitted entry holds outputs no reader decodes: it is not served, and no reuse of it is recorded."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"], TOLERANT)
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    entry = _entry(store)
+    record, document = _stored(entry)
+    undecodable = {**record["outputs"], "outputs": {"value": {"format": ABSENT_FORMAT}}}
+    opened = open_store(store, tmp_path / "work")
+    elsewhere = _with(document, wheel_set="5" * 64)["context"]
+    opened.publish(record["checksum"], record["key"], elsewhere, undecodable, None, None)
+    _rewrite(entry, outputs={**record["outputs"], "outputs": {"value": "not what was committed"}})
+    submitted.clear()
+    _run(placed, values, tmp_path / "again", store)
+    assert len(submitted) == 1 and _reuses(placed) == []
+
+
+def test_a_lookup_that_fails_sends_the_job_to_the_pool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, submitted: list[Submitted]
+) -> None:
+    """The driver's lookup cannot read the store: the job is submitted, and the worker serves it."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    find, failed = PortableStore.find, list[str]()
+
+    def failing_once(held: Any, job: Any, **kw: Any) -> object:  # noqa: ANN401 - a pydra store and job
+        if not failed:
+            failed.append(job.checksum)
+            raise OSError("the store cannot be read")
+        return find(held, job, **kw)
+
+    monkeypatch.setattr(PortableStore, "find", failing_once)
+    submitted.clear()
+    outcome, _ = _run(placed, values, tmp_path / "again", store)
+    [result] = outcome.results["a"]
+    assert failed and len(submitted) == 1 and result.served == ReusePolicy.EXACT.value
+
+
+def test_a_remote_tolerant_job_is_looked_up_in_its_declared_context(tmp_path: Path, submitted: list[Submitted]) -> None:
+    """Workers on other hosts, a `tolerant` run with no verify sampling: the driver serves the entry from elsewhere."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"], TOLERANT)
+    store = tmp_path / "store"
+    _run(placed, values, tmp_path / "first", store)
+    submitted.clear()
+    outcome, _ = _run(placed, values, tmp_path / "again", store, here=False)
+    [result] = outcome.results["a"]
+    assert submitted == [] and result.served is not None
+
+
+def _committed(fingerprint: str, *, stored: bool) -> Any:  # noqa: ANN401 - a pydra Committed
+    """Return a publish's `Committed` naming the entry of `fingerprint`; `stored` false keeps the outputs aside."""
+    entry = EntryRef("root", "cdir", fingerprint)
+    return portable_store.Committed(entry, False, "d" * 64, "e" * 64, stored, None if stored else "kept")
+
+
+@pytest.mark.parametrize(
+    ("section", "stored", "gap"),
+    [({}, True, "EntryUnrecorded"), ({"output": "output:" + "9" * 64}, False, "OutputsNotStored")],
+    ids=["no-output-identity", "occupied-address"],
+)
+def test_a_result_not_at_its_entry_is_a_typed_gap(
+    tmp_path: Path, submitted: list[Submitted], section: dict[str, str], stored: bool, gap: str
+) -> None:
+    """A result that records no output identity, or whose outputs lost the address to another entry, is a gap."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    _run(placed, values, tmp_path / "first", tmp_path / "store")
+    [sent] = submitted
+    outcome = Result(
+        cache_dir=tmp_path, errored=False, context={"senselab": section}, committed=_committed("f" * 64, stored=stored)
+    )
+    ref = runner.ref_of(sent.job, sent.job.task.job, outcome)
+    assert ref.entry is None and ref.failure is not None and (ref.failure.type, ref.failure.gap) == (gap, True)
+
+
+def test_an_executed_jobs_identities_that_do_not_fit_its_outputs_are_refused(
+    tmp_path: Path, submitted: list[Submitted]
+) -> None:
+    """Identities the worker took that name list items its outputs lack are refused, never recomputed here."""
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    outcome, _ = _run(placed, values, tmp_path / "first", tmp_path / "store")
+    [ref] = outcome.results["a"]
+    [sent] = submitted
+    wrong = ResultIdentities(ports={}, elements={"value": ()}, scalars={})
+    assert ref.entry is not None and ref.output_identity is not None
+    with pytest.raises(runner.IdentitiesMismatch):
+        runner.served_ref(sent.job.task.job, {"value": "x"}, None, ref.entry, ref.output_identity, wrong)

@@ -54,6 +54,7 @@ from senselab_core.runtime.execution.events import Event, read_events, run_dir_o
 from senselab_core.runtime.execution.executor import (
     Carried,
     ElementRef,
+    EntryAddress,
     GraphScope,
     InputRef,
     PlanFragment,
@@ -158,7 +159,10 @@ def test_node_checksum_is_pydra_record_checksum(tmp_path: Path) -> None:
 
 @pytest.mark.logic
 def test_no_task_but_the_pool_carrier_supplies_a_checksum() -> None:
-    """No `define` call under `senselab_core` passes `checksum=`, but the pool carrier's in `warm.py`."""
+    """No call under `senselab_core` passes `checksum=`, but the pool carrier's `define` in `warm.py`.
+
+    An entry's address (`EntryAddress`) names its checksum and supplies none.
+    """
     found = []
     for path in sorted(SRC.rglob("*.py")):
         if "vendor" in path.parts:
@@ -166,7 +170,8 @@ def test_no_task_but_the_pool_carrier_supplies_a_checksum() -> None:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and any(k.arg == "checksum" for k in node.keywords):
                 name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-                found.append((path.relative_to(SRC).as_posix(), name, node.lineno))
+                if name != "EntryAddress":
+                    found.append((path.relative_to(SRC).as_posix(), name, node.lineno))
     assert [(p, n) for p, n, _ in found] == [("runtime/execution/warm.py", "define")] * 2, found
 
 
@@ -298,9 +303,7 @@ def test_environment_mode_is_per_backend() -> None:
     placed = _chain(policy=STEM_KEYED.name)
     stem = task_record(_stem(placed))
     given = _given(placed, "b")
-    upstream = PortRef(
-        key_digest="python-" + "0" * 64, port="value", port_identity="content:" + "0" * 64, port_hasher=EXACT_SLICE
-    )
+    upstream = PortRef(entry=_entry("0"), port="value", port_identity="content:" + "0" * 64, port_hasher=EXACT_SLICE)
     read = task_record(node_class(placed, "b", given)(**given.given(), in_value=upstream))
     assert "environment" in stem["inputs"] and "environment" not in read["inputs"]
 
@@ -360,7 +363,7 @@ def test_exact_input_digest_equal_under_every_policy() -> None:
     value = Embedding(vector=numpy.array([0.37]), space="s")
     found = {content_identity(value, identity_policy(name)) for name in ("bytes", RENAMED.name)}
     [keyed] = found
-    ref = PortRef(key_digest="python-" + "0" * 64, port="p", port_identity=keyed.identity, port_hasher=keyed.hasher)
+    ref = PortRef(entry=_entry("0"), port="p", port_identity=keyed.identity, port_hasher=keyed.hasher)
     element = ElementRef(
         key_digest="python-" + "1" * 64, port="q", index=3, element_identity=keyed.identity, element_hasher=keyed.hasher
     )
@@ -388,15 +391,19 @@ def test_policy_change_for_unread_type_does_not_rekey() -> None:
         unregister_identity_policy(audio.name)
 
 
+def _entry(c: str) -> EntryAddress:
+    """Return the entry of checksum `python-<c x 64>` in the context of fingerprint `<c x 64>`."""
+    return EntryAddress(checksum=f"python-{c * 64}", fingerprint=c * 64)
+
+
 @pytest.mark.logic
 def test_gather_digest_follows_position_order() -> None:
     """A gathered input digests its references in position order, by content alone."""
     register_identity_digests()
     a, b = (
-        PortRef(key_digest=f"python-{c * 64}", port="p", port_identity=f"content:{c * 64}", port_hasher=EXACT_SLICE)
-        for c in "ab"
+        PortRef(entry=_entry(c), port="p", port_identity=f"content:{c * 64}", port_hasher=EXACT_SLICE) for c in "ab"
     )
-    relabelled = a.model_copy(update={"key_digest": "python-" + "f" * 64, "port": "other"})
+    relabelled = a.model_copy(update={"entry": _entry("f").model_dump(), "port": "other"})
     assert digest([a, b]) == digest([relabelled, b]) and digest([a, b]) != digest([b, a])
 
 
@@ -457,7 +464,7 @@ def test_store_of_identity_5_is_refused(tmp_path: Path) -> None:
 
 
 def _ref(identity: str, hasher: str = EXACT_SLICE, port: str = "value") -> PortRef:
-    return PortRef(key_digest="python-" + "0" * 64, port=port, port_identity=identity, port_hasher=hasher)
+    return PortRef(entry=_entry("0"), port=port, port_identity=identity, port_hasher=hasher)
 
 
 def _golden_jobs() -> dict[str, Any]:
@@ -696,9 +703,11 @@ def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, docs:
     ("model", "record"),
     [
         (Event, {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
+        (Event, {"format": "run-event@3.0", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
         (PlanFragment, {"format": "plan-fragment@5.0"}),
+        (PlanFragment, {"format": "plan-fragment@6.0", "reads": [{"x": [{"key_digest": "python-" + "0" * 64}]}]}),
     ],
-    ids=["run-event", "plan-fragment"],
+    ids=["run-event-2", "run-event-3", "plan-fragment-5", "plan-fragment-6"],
 )
 def test_a_retired_format_is_refused_typed(model: Any, record: dict[str, object]) -> None:  # noqa: ANN401 - a model
     """A record of a retired major is refused with `FormatRetired`, naming its replacement."""
@@ -712,7 +721,7 @@ def test_a_run_directory_of_retired_events_is_refused(tmp_path: Path) -> None:
     (tmp_path / "events").mkdir()
     line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
-    with pytest.raises(FormatRetired, match="run-event@3"):
+    with pytest.raises(FormatRetired, match="run-event@4"):
         read_events(tmp_path)
 
 

@@ -60,7 +60,7 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "identity-slice@1",
         "identity-policy@2",
         "profile-slice@1",
-        "plan-fragment@5",
+        "plan-fragment@7",
         "run-licenses@1",
         "label@1",
         "measure-unit@1",

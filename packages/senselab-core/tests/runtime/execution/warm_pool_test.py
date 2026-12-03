@@ -407,7 +407,7 @@ def test_a_load_out_of_memory_moves_the_job_to_the_larger_class(tmp_path: Path, 
         run = start(placed, session, values=values)
         assert run.wait(timeout=180).done
         [(_, given)] = list(run.results())
-        stored = session.store.stored(next(iter(given.keys.values())))  # type: ignore[union-attr]
+        stored = session.store.stored(next(iter(given.entries.values())).checksum)  # type: ignore[union-attr]
     assert given.outputs["value"] == "a"  # type: ignore[union-attr]
     assert [context["pool"]["class"] for _, context, _ in stored] == ["cpu:big"]
     assert _loads(tmp_path) == 2
@@ -431,7 +431,7 @@ def test_a_later_session_reads_an_earlier_ones_unfit_record_and_starts_on_the_la
             run = start(placed, session, values=values)
             assert run.wait(timeout=180).done
             [(_, given)] = list(run.results())
-            stored = session.store.stored(next(iter(given.keys.values())))  # type: ignore[union-attr]
+            stored = session.store.stored(next(iter(given.entries.values())).checksum)  # type: ignore[union-attr]
     assert [context["pool"]["class"] for _, context, _ in stored] == ["cpu:big"]
     assert _loads(tmp_path) == 3
 
@@ -455,7 +455,7 @@ def test_under_own_trust_another_users_unfit_record_does_not_steer_placement(tmp
             run = start(placed, session, values=values)
             assert run.wait(timeout=100).done
             [(_, given)] = list(run.results())
-            stored = session.store.stored(next(iter(given.keys.values())))  # type: ignore[union-attr]
+            stored = session.store.stored(next(iter(given.entries.values())).checksum)  # type: ignore[union-attr]
     assert [context["pool"]["class"] for _, context, _ in stored] == ["cpu"]
 
 
@@ -533,7 +533,7 @@ def test_the_store_entry_records_the_pool_facts_beside_a_context_it_never_splits
         run = start(placed, session, values=values)
         run.wait(timeout=120)
         [(_, given)] = list(run.results())
-        [(entry, context, _)] = session.store.stored(next(iter(given.keys.values())))  # type: ignore[union-attr]
+        [(entry, context, _)] = session.store.stored(next(iter(given.entries.values())).checksum)  # type: ignore[union-attr]
         fingerprint = session.store.identity.fingerprint(context)
     assert context["pool"]["class"] == "cpu" and context["senselab"]["node"] == "a"
     assert entry.fingerprint == fingerprint

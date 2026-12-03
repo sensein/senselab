@@ -46,6 +46,7 @@ from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 from senselab_core.runtime.compare import RunConfigFile, Thresholds
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.hardware import HardwareInfo, probe_hardware
 from senselab_core.runtime.identity_policies import config_policy
 from senselab_core.runtime.keys import Placement, request_components
@@ -170,7 +171,7 @@ class RunConfig:
 
 @dataclass(frozen=True)
 class Result:
-    """One call's result: its outputs, their identity, its job's checksum, the context that computed them, placement.
+    """One call's result: its outputs and their identity, its job's checksum and entry, its context and placement.
 
     `reused` is the policy that admitted a stored result, or None when the call executed.
     """
@@ -178,6 +179,7 @@ class Result:
     outputs: dict[str, object]
     output_identity: OutputIdentity
     checksum: str
+    entry: EntryAddress
     context: ExecutionContext
     placement: Placement
     reused: ReusePolicy | None
