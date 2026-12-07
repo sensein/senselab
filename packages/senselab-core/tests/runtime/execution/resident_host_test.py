@@ -14,11 +14,19 @@ from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime import host_worker
 from senselab_core.runtime.call import TaskCall, host_hardware
 from senselab_core.runtime.execution import warm
-from senselab_core.runtime.execution.providers import Loader, SenselabHost
+from senselab_core.runtime.execution.providers import (
+    MEM_FROM_ALLOCATION,
+    ClassMemoryUnstated,
+    Loader,
+    SenselabHost,
+    SenselabWorker,
+)
+from senselab_core.runtime.execution.warm import ALLOC_CONF
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import pools
 from senselab_core.testing.pools import served
+from senselab_core.vendor.pydra.engine import resident
 from senselab_core.vendor.pydra.engine.resident import Footprint, MeasureFailed, ResidentKey, ResidentSet
 from senselab_core.vendor.pydra.utils.digest import digest
 from senselab_core.vendor.pydra.workers.pool import fit
@@ -359,11 +367,62 @@ CLUSTER = next(p for p in Path(__file__).resolve().parents if p.name == "package
 )
 
 
-def test_a_non_local_class_without_memory_is_refused() -> None:
-    """A Slurm class that states no memory has no host budget a worker could read, so its pool is refused."""
+def test_a_slurm_class_without_memory_reads_its_allocation_share() -> None:
+    """A Slurm class that states no memory leaves it to its worker: its allocation over the workers sharing it."""
     unstated = ExecutionProfile.load(CLUSTER, {"resource_classes": {"cpu": {"mem_bytes": None}}})
-    with pytest.raises(warm.ClassMemoryUnstated, match=r"resource_classes\.cpu\.mem_bytes"):
-        warm.worker_classes(unstated)
+    cpu = {c.name: c for c in warm.worker_classes(unstated)}["cpu"]
+    assert (cpu.mem, cpu.env.get(MEM_FROM_ALLOCATION)) == (None, "cpu")
+    seen = check_hardware(cpu, HardwareClass("cpu", (), 4, 64 * 2**30), share=2)
+    assert seen.mem == 32 * 2**30
+    stated = {c.name: c for c in warm.worker_classes(ExecutionProfile.load(CLUSTER))}["cpu"]
+    assert MEM_FROM_ALLOCATION not in stated.env
+
+
+@pytest.mark.parametrize("provider", [SenselabHost(), SenselabWorker()])
+def test_a_worker_whose_allocation_sets_no_memory_refuses_to_load(
+    monkeypatch: pytest.MonkeyPatch, provider: SenselabHost | SenselabWorker
+) -> None:
+    """A worker of a class reading its memory from its allocation loads nothing when no host budget was read."""
+    monkeypatch.setenv(MEM_FROM_ALLOCATION, "cpu")
+    monkeypatch.setattr(resident, "_PROCESS_BUDGET", Footprint())
+    with pytest.raises(ClassMemoryUnstated, match=r"resource_classes\.cpu\.mem_bytes"):
+        provider.load(_spec("a"), None)
+    assert sized.LOADED == []
+
+
+def test_a_worker_with_a_host_budget_loads() -> None:
+    """A host budget read from the allocation, or no allocation reading asked, lets the load through."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv(MEM_FROM_ALLOCATION, "cpu")
+        patch.setattr(resident, "_PROCESS_BUDGET", Footprint(host=2**30))
+        assert SenselabHost().load(_spec("a"), None).worker is not None
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv(MEM_FROM_ALLOCATION, raising=False)
+        patch.setattr(resident, "_PROCESS_BUDGET", Footprint())
+        assert SenselabHost().load(_spec("b"), None).worker is not None
+
+
+@pytest.mark.parametrize(
+    ("given", "env"),
+    [
+        (None, {ALLOC_CONF: "expandable_segments:True"}),
+        ("", {ALLOC_CONF: "expandable_segments:True"}),
+        ("max_split_size_mb:128", {ALLOC_CONF: "max_split_size_mb:128,expandable_segments:True"}),
+        ("expandable_segments:False", {}),
+        ("garbage_collection_threshold:0.6, expandable_segments:True", {}),
+    ],
+)
+def test_a_cuda_class_runs_its_workers_with_expandable_segments(
+    monkeypatch: pytest.MonkeyPatch, given: str | None, env: dict[str, str]
+) -> None:
+    """A cuda class's workers get expandable segments added to the user's allocator settings, unless those set them."""
+    if given is None:
+        monkeypatch.delenv(ALLOC_CONF, raising=False)
+    else:
+        monkeypatch.setenv(ALLOC_CONF, given)
+    classes = {c.name: c for c in warm.worker_classes(ExecutionProfile.load(CLUSTER))}
+    assert {k: v for k, v in classes["gpu:h100"].env.items() if k == ALLOC_CONF} == env
+    assert ALLOC_CONF not in classes["cpu"].env
 
 
 @pytest.mark.parametrize("per_device", [1, 2])

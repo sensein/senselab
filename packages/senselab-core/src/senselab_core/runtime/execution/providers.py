@@ -50,7 +50,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import AttestationMismatch
 from senselab_core.runtime.worker_client import LAUNCHER, ShutdownGraces, WorkerClient, WorkerLost, WorkerOOMKilled
-from senselab_core.vendor.pydra.engine import procgroup
+from senselab_core.vendor.pydra.engine import procgroup, resident
 from senselab_core.vendor.pydra.engine.procgroup import (
     ProcessGroup,
     ProcessHandle,
@@ -66,6 +66,26 @@ WORKER = "senselab-worker@3"
 """The process-owning provider: an isolated backend's worker process, or a server backend's server."""
 HOST = "senselab-host@3"
 """The in-process provider: a host backend in the pydra worker's own process."""
+MEM_FROM_ALLOCATION = "SENSELAB_MEM_FROM_ALLOCATION"
+"""A worker's environment variable naming its class when the class states no memory and reads it from its allocation."""
+
+
+class ClassMemoryUnstated(ValueError):
+    """A worker's class states no `mem_bytes` and its allocation no memory limit, so its host budget is unbounded."""
+
+
+def check_host_budget() -> None:
+    """Refuse a load in a worker whose class reads its memory from its allocation (`MEM_FROM_ALLOCATION`) and read none.
+
+    Raises:
+        ClassMemoryUnstated: the process's resident budget has no host bound.
+    """
+    name = os.environ.get(MEM_FROM_ALLOCATION)
+    if name is not None and resident.process_budget().host is None:
+        raise ClassMemoryUnstated(
+            f"resource_classes.{name}.mem_bytes is unset and this worker's allocation sets no memory limit; set it to "
+            "the memory one worker is granted"
+        )
 
 
 @dataclass(frozen=True)
@@ -372,7 +392,9 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
         Raises:
             WorkerLoadFailed: the worker or server failed to start or load, as its cause.
             ValueError: the spec carries no loader.
+            ClassMemoryUnstated: as `check_host_budget`.
         """
+        check_host_budget()
         found = Loader.of(spec)
         init = worker_init(found.device, found.model)
         if found.backend.env.kind == "server":
@@ -493,7 +515,9 @@ class SenselabHost(_Provider):
         Raises:
             WorkerLoadFailed: the backend failed to load, as its cause.
             ValueError: the spec names no host state.
+            ClassMemoryUnstated: as `check_host_budget`.
         """
+        check_host_budget()
         found = HostState.of(spec)
         return Model(
             loaded(
