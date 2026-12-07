@@ -231,11 +231,21 @@ def test_a_state_kept_past_its_eviction_fails_the_verdict(tmp_path: Path, monkey
     assert not verdict["allocated does not grow with the rounds"]
 
 
+SEGMENT = pools.LARGE_SEGMENT
+
+
 @pytest.mark.parametrize(
-    ("reserved", "grows"), [([9, 9, 9, 9], False), ([9, 12, 10, 11], False), ([9, 9, 9, 10], True), ([9], True)]
+    ("reserved", "grows"),
+    [
+        ([9 * SEGMENT] * 4, False),
+        ([9 * SEGMENT, 12 * SEGMENT, 10 * SEGMENT, 11 * SEGMENT], False),
+        ([9 * SEGMENT] * 3 + [10 * SEGMENT - 1], False),
+        ([9 * SEGMENT] * 3 + [10 * SEGMENT + 1], True),
+        ([9 * SEGMENT], True),
+    ],
 )
-def test_reserved_bytes_grow_when_the_later_rounds_reserve_more(reserved: list[int], grows: bool) -> None:
-    """The later half of the rounds reserving more than the earlier half's most is growth; one round cannot tell."""
+def test_reserved_bytes_grow_when_the_later_rounds_reserve_a_segment_more(reserved: list[int], grows: bool) -> None:
+    """Later rounds reserving over a large segment above the earlier half's most grow; one round cannot tell."""
     rounds = [
         {"first_resident": 1, "resident": 1, "previous_dead": True, "allocated": 7, "reserved": r} for r in reserved
     ]
@@ -383,8 +393,11 @@ def test_allocated_bytes_are_model_1_within_half_a_model_and_do_not_grow(
 ) -> None:
     """Allocated bytes within half the smaller model of model 1 alone pass; growth over the rounds fails on its own."""
     rounds = [
-        {"first_resident": 1, "resident": 1, "previous_dead": True, "allocated": a, "reserved": 9} for a in allocated
+        {"first_resident": 1, "resident": 1, "previous_dead": True, "allocated": a * SEGMENT, "reserved": 9}
+        for a in allocated
     ]
-    verdict = pools.resident_verdict({"solo": {"allocated": 7}, "cycles": rounds, "workers": 1}, [10, 12])
+    verdict = pools.resident_verdict(
+        {"solo": {"allocated": 7 * SEGMENT}, "cycles": rounds, "workers": 1}, [10 * SEGMENT, 12 * SEGMENT]
+    )
     assert verdict["allocated after each eviction is model 1 alone's, within half a model"] is close
     assert verdict["allocated does not grow with the rounds"] is not grows

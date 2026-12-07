@@ -83,9 +83,10 @@ class HostWorker:
             backend = importlib.import_module(module)
             self._handle = backend.handle
             read = resident_bytes or (lambda: None)
+            began = time.perf_counter()
             if (cuda := cuda_in_use()) is not None:
                 cuda.empty_cache()
-            rss, reserved, began = read(), _reserved(), time.perf_counter()
+            rss, reserved = read(), _reserved()
             self._state: object = backend.load(dict(init))
             self._tally.loaded(time.perf_counter() - began)
             grown = read()

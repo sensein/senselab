@@ -347,12 +347,16 @@ def resident_cycles(
     return {"solo": read[0], "cycles": rounds, "workers": len(pool.workers)}
 
 
+LARGE_SEGMENT = 20 * 2**20  # invariant: torch's kLargeBuffer, the CUDA caching allocator's large-segment size
+"""The packing slack of a no-growth check: one large segment of torch's CUDA caching allocator."""
+
+
 def resident_verdict(record: Mapping[str, Any], charges: Sequence[int]) -> dict[str, bool]:
     """Return each check of a `resident_cycles` record of models charged `charges`.
 
     The checks: one worker, each load evicting the other, no state kept. Allocated bytes after each eviction are model
     1 alone's within half the smaller charge (a kept state is at least one model). A figure does not grow when the
-    later half of the rounds reaches at most the earlier half's most.
+    later half of the rounds reaches at most the earlier half's most plus one `LARGE_SEGMENT`.
     """
     rounds = record["cycles"]
     solo = record["solo"]["allocated"]
@@ -362,7 +366,7 @@ def resident_verdict(record: Mapping[str, Any], charges: Sequence[int]) -> dict[
 
     def steady(figures: list[int | None]) -> bool:
         known = [f for f in figures if f is not None]
-        return len(rounds) > 1 and len(known) == len(figures) and max(known[half:]) <= max(known[:half])
+        return len(rounds) > 1 and len(known) == len(figures) and max(known[half:]) <= max(known[:half]) + LARGE_SEGMENT
 
     return {
         "torch's CUDA is in use": solo is not None,
