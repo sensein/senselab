@@ -14,6 +14,7 @@
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 orcd_setup resident "" local
+export SENSELAB_CACHE="$WORK/cache"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | tee "$OUT/gpu.txt"
 uv run --no-sync python benchmarks/exit/resident_host_probe.py --profile "$PROFILE" --work "$WORK/probe" \
   --out "$OUT/resident.json" | tail -n 1 > "$WORK/verdict.json"
