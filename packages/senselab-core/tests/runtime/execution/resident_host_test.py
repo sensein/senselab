@@ -268,20 +268,22 @@ def test_a_backend_whose_state_is_none_answers_until_closed() -> None:
 
 
 def test_close_returns_the_device_memory_torch_caches(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With CUDA in use, `close` empties torch's allocator cache once, after the state is released."""
-    emptied: list[bool] = []
+    """With CUDA in use, a load empties torch's allocator cache before its backend loads, and `close` once after."""
+    emptied: list[list[bool]] = []
     cuda = types.SimpleNamespace(
         is_available=lambda: True,
         is_initialized=lambda: True,
-        empty_cache=lambda: emptied.append(_live() == [False]),
+        empty_cache=lambda: emptied.append(_live()),
         memory_reserved=lambda: 0,
     )
     monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
     provider = SenselabHost()
-    model = provider.load(_spec("a"), None)
-    provider.close(model)
-    provider.close(model)
-    assert emptied == [True]
+    first = provider.load(_spec("a"), None)
+    second = provider.load(_spec("b"), None)
+    provider.close(first)
+    provider.close(first)
+    assert emptied == [[], [True], [False, True]]
+    provider.close(second)
 
 
 def test_evicting_a_host_model_releases_its_state() -> None:

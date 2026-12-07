@@ -52,10 +52,10 @@ class HostWorker:
     """`Env.host`: the backend module's `handle` called in this process on the state its `load` returned.
 
     `run` returns what `WorkerClient.run` returns for the same module, `init`, items and params, except that values
-    are passed as they are rather than through their wire form. The state is loaded at construction and released by
-    `close`; requests are counted in `tally` (a new one when None). What the load added is kept: this process's
-    resident bytes by `resident_bytes` (`load_host_bytes`, None where it or the reader is None) and torch's reserved
-    device bytes (`load_device_bytes`).
+    are passed as they are rather than through their wire form. The state is loaded at construction, after torch's
+    allocator cache is emptied with CUDA in use, and released by `close`; requests are counted in `tally` (a new one
+    when None). What the load added is kept: this process's resident bytes by `resident_bytes` (`load_host_bytes`,
+    None where it or the reader is None) and torch's reserved device bytes (`load_device_bytes`).
     """
 
     def __init__(
@@ -83,6 +83,8 @@ class HostWorker:
             backend = importlib.import_module(module)
             self._handle = backend.handle
             read = resident_bytes or (lambda: None)
+            if (cuda := cuda_in_use()) is not None:
+                cuda.empty_cache()
             rss, reserved, began = read(), _reserved(), time.perf_counter()
             self._state: object = backend.load(dict(init))
             self._tally.loaded(time.perf_counter() - began)
