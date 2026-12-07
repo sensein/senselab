@@ -12,8 +12,7 @@ from senselab_worker import WIRE_VERSION, runtime_identity
 from senselab_worker.canonical import MAX_DEPTH
 from senselab_worker.codec import ARRAY_REF_HEIGHT, ENVELOPE, MAX_LINE_BYTES, to_wire, validate_message
 from senselab_worker.faults import ContentFault, ProtocolError
-from senselab_worker.model_cache import ModelCache
-from senselab_worker.serve import EXIT_FATAL, cached_load, serve
+from senselab_worker.serve import EXIT_FATAL, checked_load, serve
 
 Handle = Callable[[object, list[dict[str, Any]], dict[str, Any]], list[dict[str, Any]]]
 
@@ -88,23 +87,21 @@ def test_session_hello_ready_response_stop(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
-def test_worker_loads_through_model_cache(tmp_path: Path) -> None:
-    """An init naming a model, device and dtype loads once per process cache under that key; others load directly."""
+def test_a_model_init_is_checked_then_loaded(tmp_path: Path) -> None:
+    """An init naming a model, device and dtype loads once per process, without the launcher's keys; a ref is fatal."""
     loads: list[dict[str, Any]] = []
 
     def load(init: dict[str, Any]) -> object:
         loads.append(init)
         return "weights"
 
-    cache, model = ModelCache(1), {"source": "hf", "id": "org/m", "identity": "a" * 40}
-    through = cached_load(load, "pkg.backend", cache)
-    for _ in range(2):
-        code, out = _session(
-            tmp_path, [_init(tmp_path, model=model, device="cpu", dtype="default"), _request("a")], load=through
-        )
-        assert code == 0 and _replies(out)[0]["outputs"]["state"] == "weights"
-    assert len(loads) == 1 and cache.keys() == [("pkg.backend", "a" * 40, "cpu", "default")]
-    assert "dtype" not in loads[0] and loads[0]["model"] == model
+    model = {"source": "hf", "id": "org/m", "identity": "a" * 40}
+    through = checked_load(load, "pkg.backend")
+    code, out = _session(
+        tmp_path, [_init(tmp_path, model=model, device="cpu", dtype="default"), _request("a")], load=through
+    )
+    assert code == 0 and _replies(out)[0]["outputs"]["state"] == "weights"
+    assert len(loads) == 1 and "dtype" not in loads[0] and loads[0]["model"] == model
     _session(tmp_path, [_init(tmp_path, device="cpu", dtype="default")], load=through)
     assert len(loads) == 2 and loads[1].keys() == {"array_dir", "device"}
     code, out = _session(
@@ -121,7 +118,7 @@ def test_worker_loads_through_model_cache(tmp_path: Path) -> None:
 def test_a_partial_or_malformed_model_init_is_refused_at_load(tmp_path: Path, named: dict[str, Any]) -> None:
     """An init naming a model without a string identity, device and dtype is a fatal `ProtocolError`, never loaded."""
     loads: list[dict[str, Any]] = []
-    through = cached_load(loads.append, "pkg.backend", ModelCache(1))
+    through = checked_load(loads.append, "pkg.backend")
     code, out = _session(tmp_path, [_init(tmp_path, **named)], load=through)
     assert code == EXIT_FATAL and out[-1]["error"]["type"] == "ProtocolError" and loads == []
 

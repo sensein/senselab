@@ -20,7 +20,7 @@ from senselab_core.kernel.declare import BackendSpec, Env, ServerConfig
 from senselab_core.kernel.identity import Attestation, ModelRef, ResolvedModel
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.providers import Loader, Model, SenselabHost, SenselabWorker
+from senselab_core.runtime.execution.providers import Loader, Model, SenselabHost, SenselabWorker, own_resident_bytes
 from senselab_core.runtime.execution.services import ServiceEntry, ServiceRegistry, service_registry
 from senselab_core.runtime.hardware import host_token
 from senselab_core.runtime.locks import LeaseTimeout
@@ -482,4 +482,4 @@ def test_a_spec_carries_its_own_loader_and_a_provider_holds_none() -> None:
     assert specs[0]["id"] != specs[1]["id"]
     held = vars(SenselabWorker(_start))
     assert held["start"] is _start and set(held) == {"start", "term_timeout", "kill_timeout", "gpu_settle_timeout"}
-    assert vars(SenselabHost()) == {}
+    assert vars(SenselabHost()) == {"resident_bytes": own_resident_bytes}

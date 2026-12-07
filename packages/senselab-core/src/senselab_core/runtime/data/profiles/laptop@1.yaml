@@ -1,6 +1,6 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, by profile and key.
 # The profile's format.
-format: execution-profile@7.0
+format: execution-profile@8.0
 # The packaged profile's name.
 name: laptop
 # Per task, its stacks best first; empty lets each task's declared backend order decide.
@@ -17,8 +17,6 @@ envs:
   torch_index:
 # Allowed hub organisations; null allows those of the catalogue entries.
 model_sources:
-# Cap on the in-process model cache; null measures it: the smallest visible GPU's memory, else the host's.
-model_cache_budget_bytes:
 # How a transient fault is retried: attempts and the first, doubling, wait.
 retry:
   attempts: 3

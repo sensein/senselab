@@ -1,23 +1,33 @@
 """Pydra pool helpers for tests and benchmarks.
 
 A pool served on threads (`served`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over measured values
-(`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), and a
-pydra cache migration (`migrate_pickle_cache`).
+(`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), a
+pydra cache migration (`migrate_pickle_cache`), and two host models through a pool class capped for one
+(`resident_cycles`, `resident_verdict`).
 """
 
 import contextlib
+import gc
 import json
 import statistics
 import tempfile
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+import weakref
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from senselab_worker.device_peak import cuda_in_use
+
+from senselab_core.runtime.call import TaskCall
+from senselab_core.runtime.execution.calls import call
+from senselab_core.runtime.execution.providers import model_of
 from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
-from senselab_core.runtime.execution.workers import release_process_caches
+from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.vendor.pydra.compose import python
+from senselab_core.vendor.pydra.engine import resident
 from senselab_core.vendor.pydra.engine.portable.migrate import migrate
 from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 from senselab_core.vendor.pydra.engine.procgroup import gpu_memory_by_pid
@@ -26,6 +36,7 @@ from senselab_core.vendor.pydra.engine.submitter import Submitter
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
 from senselab_core.vendor.pydra.workers.pool.calibration import (
     DirectoryCalibration,
+    HardwareClass,
     MemoryFit,
     Sample,
     TimeRecord,
@@ -34,6 +45,7 @@ from senselab_core.vendor.pydra.workers.pool.calibration import (
 from senselab_core.vendor.pydra.workers.pool.classes import WorkerClass
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit, probe_batch
 from senselab_core.vendor.pydra.workers.pool.placement import FitRequest
+from senselab_core.vendor.pydra.workers.pool.samples import host_memory, read_hardware
 from senselab_core.vendor.pydra.workers.pool.substrate import ExternalSubstrate
 from senselab_core.vendor.pydra.workers.pool.worker import Worker
 
@@ -56,9 +68,15 @@ class Served:
     class is live, a watcher thread starts another.
     """
 
-    def __init__(self, session: PoolSession) -> None:
-        """Serve `session`'s pool."""
+    def __init__(
+        self,
+        session: PoolSession,
+        hardware: Callable[[], HardwareClass] = read_hardware,
+        memory: Callable[[], tuple[int | None, int | None]] = host_memory,
+    ) -> None:
+        """Serve `session`'s pool; its workers read their hardware and host bytes with `hardware` and `memory`."""
         self.session = session
+        self.hardware, self.memory = hardware, memory
         self.threads: list[threading.Thread] = []
         self.workers: list[Worker] = []
         self.codes: list[int] = []
@@ -85,6 +103,8 @@ class Served:
             cls,
             classify=classify,
             settings=self.session.pool.settings,
+            hardware=self.hardware,
+            memory=self.memory,
             device_memory=lambda: None,
         )
         thread = threading.Thread(target=lambda: self.codes.append(worker.run()), name=f"pool-worker-{cls.name}")
@@ -127,24 +147,27 @@ class Served:
 
 
 @contextlib.contextmanager
-def served(
+def served(  # noqa: PLR0913 - the root, profile, workers and store, then keyword-only worker readers
     tmp_path: Path,
     profile: ExecutionProfile = POOL_PROFILE,
     workers: int = 1,
     store: Path | None = None,
     *,
     here: bool = True,
+    hardware: Callable[[], HardwareClass] = read_hardware,
+    memory: Callable[[], tuple[int | None, int | None]] = host_memory,
 ) -> Iterator[tuple[PoolSession, Served]]:
     """Open a session over `tmp_path` whose pool workers run here, `workers` of the first class, closed after.
 
     Its results are in the store at `store` (`<tmp_path>/store` when None). `here` false makes the session one whose
-    workers its coordinator treats as on other hosts, as a Slurm pool's are. The process model caches are emptied
-    before and after, so a test's loads are its own.
+    workers its coordinator treats as on other hosts, as a Slurm pool's are. Workers read their hardware and host
+    bytes with `hardware` and `memory` (`Served`). The process's resident set is closed before and after, so a test's
+    loads are its own.
     """
-    release_process_caches()
+    resident.close_process_set()
     root = store if store is not None else tmp_path / "store"
     session = PoolSession(profile, tmp_path / "session", root, substrate=ExternalSubstrate(), here=here)
-    pool = Served(session)
+    pool = Served(session, hardware, memory)
     for _ in range(workers):
         pool.serve()
     try:
@@ -153,7 +176,7 @@ def served(
         pool.stop_watching()
         session.close()
         pool.close()
-        release_process_caches()
+        resident.close_process_set()
 
 
 def probe_size(per_unit_s: Mapping[int, Sequence[float]], bound: int, samples: int, gain: float) -> int:
@@ -283,3 +306,76 @@ def worker_peaks(roots: Sequence[Path], since: float, until: float) -> dict[str,
 def device_bytes(pid: int) -> int:
     """Return the device bytes process `pid` holds, by pydra's `gpu_memory_by_pid`; 0 for none or without a GPU."""
     return int((gpu_memory_by_pid([pid]) or {}).get(pid, 0))
+
+
+def resident_cycles(
+    session: PoolSession, pool: Served, step_call: Callable[[int, int], TaskCall], cycles: int
+) -> dict[str, Any]:
+    """Call host model 1 alone, then `cycles` rounds of model 0 and model 1, one call at a time on `session`.
+
+    `step_call(model, step)` is step `step`'s call of model 0 or 1; each step's inputs are its own, so no result is
+    reused and every call runs on `pool`'s worker, through its class's resident budget (`worker_classes`, pydra's
+    `check_hardware`). After each call this process's resident set is read: the residencies held, torch's allocated
+    and reserved bytes, and whether the state the previous call used is dead. Returns model 1 alone's reading
+    (`solo`), each round's (`cycles`: model 1's reading, with `first_resident` the residencies after model 0's call),
+    and the pool workers `pool` started (`workers`).
+
+    Raises:
+        CallFailed: as `call`.
+    """
+    order = [1] + [model for _ in range(cycles) for model in (0, 1)]
+    read: list[dict[str, Any]] = []
+    previous: weakref.ref[object] | None = None
+    for step, model in enumerate(order):
+        call(step_call(model, step), profile=session.profile, session=session)
+        gc.collect()
+        held = resident.process_set().items()
+        newest = model_of(held[-1][1]).worker
+        assert isinstance(newest, HostWorker)
+        cuda = cuda_in_use()
+        read.append(
+            {
+                "resident": len(held),
+                "previous_dead": None if previous is None else previous() is None,
+                "allocated": None if cuda is None else int(cuda.memory_allocated()),
+                "reserved": None if cuda is None else int(cuda.memory_reserved()),
+            }
+        )
+        previous = weakref.ref(newest.state)
+        del held, newest
+    rounds = [{**read[2 + 2 * c], "first_resident": read[1 + 2 * c]["resident"]} for c in range(cycles)]
+    return {"solo": read[0], "cycles": rounds, "workers": len(pool.workers)}
+
+
+LARGE_SEGMENT = 20 * 2**20  # invariant: torch's kLargeBuffer, the CUDA caching allocator's large-segment size
+"""The packing slack of a no-growth check: one large segment of torch's CUDA caching allocator."""
+
+
+def resident_verdict(record: Mapping[str, Any], charges: Sequence[int]) -> dict[str, bool]:
+    """Return each check of a `resident_cycles` record of models charged `charges`.
+
+    The checks: one worker, each load evicting the other, no state kept. Allocated bytes after each eviction are model
+    1 alone's within half the smaller charge (a kept state is at least one model). A figure does not grow when the
+    later half of the rounds reaches at most the earlier half's most plus one `LARGE_SEGMENT`.
+    """
+    rounds = record["cycles"]
+    solo = record["solo"]["allocated"]
+    allocated = [r["allocated"] for r in rounds]
+    reserved = [r["reserved"] for r in rounds]
+    half = (len(rounds) + 1) // 2
+
+    def steady(figures: list[int | None]) -> bool:
+        known = [f for f in figures if f is not None]
+        return len(rounds) > 1 and len(known) == len(figures) and max(known[half:]) <= max(known[:half]) + LARGE_SEGMENT
+
+    return {
+        "torch's CUDA is in use": solo is not None,
+        "one pool worker ran every step": record["workers"] == 1,
+        "each load evicts the other model": all(r["first_resident"] == 1 and r["resident"] == 1 for r in rounds),
+        "model 0's state is dead after each eviction": all(r["previous_dead"] for r in rounds),
+        "allocated after each eviction is model 1 alone's, within half a model": solo is not None
+        and None not in allocated
+        and all(abs(a - solo) < min(charges) / 2 for a in allocated),
+        "allocated does not grow with the rounds": steady(allocated),
+        "reserved does not grow with the rounds": steady(reserved),
+    }

@@ -25,6 +25,7 @@ from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.runtime import locks
+from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, as_wire, result_identities
@@ -186,6 +187,10 @@ def _of(fault: FaultClass, gap: bool, name: str, message: str, phase: str) -> Po
     return PoolFault("infrastructure", name, message, phase, gap=gap)
 
 
+class ClassMemoryUnstated(ValueError):
+    """A resource class of a non-local substrate states no `mem_bytes`, so its workers' host memory is unbounded."""
+
+
 def _gpus(resource: ResourceClass) -> tuple[int, str | None]:
     """Return a class's GPUs and GPU type: from its `gres` when it names one, its `gpu_type` otherwise; an `mps` one.
 
@@ -215,14 +220,28 @@ def worker_classes(
     A class in `placements` takes its placed partition, time, worker cap and excluded nodes (`ClassPlacement.grant`);
     any other its profile's values and the profile's excluded nodes. A class names its partition and excluded nodes
     as substrate arguments; nothing names a QOS. Each is tagged with its device, so a job is placed on classes of its
-    own device alone.
+    own device alone. A class's memory bounds its workers' resident set; a class of a local substrate that states
+    none has the host's (`host_hardware`). A GPU class's `memory_cap_bytes` is each worker's device grant, so its
+    device memory is the cap times `workers_per_device`; without a cap, the worker reads its card's.
+
+    Raises:
+        ClassMemoryUnstated: a class of a non-local substrate states no `mem_bytes`.
     """
     found = []
     placed = placements or {}
     for name, given in profile.resource_classes.items():
         resource = placed[name].grant(given) if name in placed else given
+        mem = resource.mem_bytes
+        if mem is None and profile.substrate.kind != "local":
+            raise ClassMemoryUnstated(
+                f"resource_classes.{name}.mem_bytes is unset; a {profile.substrate.kind} worker's host memory is "
+                "budgeted from it, so set it to the memory one worker is granted"
+            )
+        if mem is None:
+            mem = host_hardware(profile.sizing.device_query_s).memory_bytes
         exclude = placed[name].exclude if name in placed else profile.substrate.exclude_nodes
         gpus, gpu_type = _gpus(resource)
+        cap = resource.memory_cap_bytes
         args = {"partition": resource.partition} if resource.partition else {}
         if exclude:
             args["exclude"] = ",".join(exclude)
@@ -232,8 +251,10 @@ def worker_classes(
                 device=resource.device,
                 gpus=gpus,
                 gpu_type=gpu_type,
+                gpu_mem=None if cap is None or not gpus else cap * resource.workers_per_device,
+                workers_per_device=resource.workers_per_device,
                 cpus=resource.cpus,
-                mem=resource.mem_bytes,
+                mem=mem,
                 time=None if resource.time_s is None else int(resource.time_s),
                 max_workers=resource.max_workers,
                 substrate_args=args,
