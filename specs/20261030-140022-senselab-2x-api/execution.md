@@ -919,13 +919,15 @@ roots (P9, P7). What changed for senselab:
   `workers_per_device`); without a cap the worker reads its card's. Amended 2026-12-07 (Task 4d-1f, pydra r11): a Slurm
   class without `mem_bytes` reaches pydra as `mem=None`, which the worker's `check_hardware` fills with its cgroup
   memory limit over the workers sharing its job (G-14); the class names itself in `SENSELAB_MEM_FROM_ALLOCATION`, and
-  a worker whose host budget stayed unbounded (no cgroup limit) refuses every load (`ClassMemoryUnstated`). The
+  a worker whose host budget stayed unbounded (no cgroup limit) refuses every load (`ClassMemoryUnstated`, an
+  infrastructure fault; pydra G-17 will make such a worker exit at start instead). The
   coordinator's memory is never used for a remote node's. A declared `gpu_mem` larger than the card is clamped to the
   card for the resident budget only, with a warning (G-15). The device budget covers resident state only: a request's activations and the workspace torch keeps
   cached after it sit outside it, which holds while `workers_per_device` is 1, since one worker owns the card's
   remainder; above 1, sizing must reserve that headroom per worker (plan follow-up S-1).
 - Server consumers count requests per attested server instance in a `Tally`; each consumer loads its own client state.
 - Closed by pydra G-13 (Task 4d-1f): `worker_classes` gives every cuda class but a service class
-  `PYTORCH_CUDA_ALLOC_CONF` through `WorkerClass.env`, with `expandable_segments:True` appended to the user's value, or
-  alone when it is unset; a user value that already sets `expandable_segments` is inherited unchanged (`cuda_env`).
+  `expandable_segments:True` through `WorkerClass.env`, appended to the first of `PYTORCH_ALLOC_CONF` and
+  `PYTORCH_CUDA_ALLOC_CONF` the user set (the order torch reads them), or in both when neither is set; a user value
+  that already sets `expandable_segments` is inherited unchanged (`cuda_env`).
   The gap it closes, as found: with the default CUDA caching allocator, a host model loaded while another is resident shares allocator segments with it, so evicting the older one leaves 20 to 58 MiB per eviction reserved that the resident budget never charges (Task 4d-4 ORCD diagnostic, H100; torch's allocated bytes return to one model and every close returns to the baseline). `expandable_segments:True` frees those pages. Fix round 2 (ORCD 32097874, diagnostic 32100123, H100, whisper-large-v3-turbo and distil-large-v3): with requests between loads the effect compounds, since a new load placed its tensors in blocks the previous state's requests left cached; reserved bytes after each eviction grew about 90 MB per eviction while allocated stayed one model. `HostWorker` therefore empties torch's cache before `backend.load` as well as on close, which kept reserved flat over six rounds (4.71 GB) and makes the reserved growth across the load the state's own; `expandable_segments:True` alone also kept it flat (4.52 GB). The resident probe (`testing.pools.resident_cycles`) checks model 0's liveness, allocated bytes within half the smaller model of model 1 alone's (packing moves them by far less than a kept state), and that allocated and reserved bytes do not grow with the rounds.

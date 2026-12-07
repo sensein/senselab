@@ -197,12 +197,14 @@ out-of-memory crash.
   rewrite entries; the dependencies and `uv.lock` are unchanged.
 - **G-13.** `WorkerClass.env` is set over the environment a substrate's worker inherits (on Slurm, an `env` prefix on
   the worker command), so senselab merges a user's value itself: a cuda class other than a service class gets
-  `PYTORCH_CUDA_ALLOC_CONF` with `expandable_segments:True` added, unless the user's value sets `expandable_segments`.
+  `expandable_segments:True` added to the first of `PYTORCH_ALLOC_CONF` and `PYTORCH_CUDA_ALLOC_CONF` the user set
+  (torch reads the first first), unless that value sets `expandable_segments`; with neither set, both carry it.
 - **G-14.** `check_hardware` fills an unset `mem` with the worker's cgroup memory limit over the workers sharing its
   job (`--share`, which only the Slurm substrate passes); without a limit or a share it stays None. A Slurm class
   without `mem_bytes` reaches pydra as `mem=None` and names itself in `SENSELAB_MEM_FROM_ALLOCATION`; a worker of it
-  whose host budget stayed unbounded refuses every load (`ClassMemoryUnstated`). A local class without `mem_bytes`
-  keeps the host's memory.
+  whose host budget stayed unbounded refuses every load (`ClassMemoryUnstated`, an infrastructure fault). A local
+  class without `mem_bytes` keeps the host's memory. Follow-up G-17 replaces the marker with a pydra `mem_required`
+  class flag on which the worker exits at start.
 - **G-15.** A declared `gpu_mem` above the granted card's memory is clamped to the card for the resident budget only,
   with a warning; placement and calibration keep the declared class.
 - **G-16.** `EntryFormat.read` and `PortableStore.read` take `outputs=`, a verified read of the named outputs'
