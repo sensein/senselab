@@ -31,6 +31,7 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmServer, config_digest, server_args
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.gpus import hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass
@@ -104,6 +105,12 @@ def _knob(root: Path, **knobs: str) -> None:
 
 def _starts(root: Path) -> int:
     return len(list((root / "fake").glob("*.json")))
+
+
+@pytest.fixture(autouse=True)
+def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`)."""
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin")
 
 
 @pytest.fixture
