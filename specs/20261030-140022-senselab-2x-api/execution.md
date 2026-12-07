@@ -898,10 +898,13 @@ roots (P9, P7). What changed for senselab:
 
 - A host backend's state is held only by the pool worker's pydra `ResidentSet`. `SenselabHost.load` returns a
   `HostWorker` holding the state its module's `load` returned; `close` releases the state and, with CUDA in use,
-  empties torch's allocator cache. Amended 2026-12-07 (fix round 1): `measure` charges what the load added, never under
-  the module's `state_bytes`: on a `cuda` device torch's reserved bytes across `backend.load` as device bytes and
-  `state_bytes` as host bytes; otherwise the process's resident bytes across the load. The figure was `state_bytes`
-  alone, 7.8 % under the device growth of one whisper on H100 (ORCD 32088512). A host job's provided spec is the
+  empties torch's allocator cache. Amended 2026-12-07 (fix round 1): `measure` charges what the load added: host bytes are
+  the process's resident-bytes growth across `backend.load` on every device, and on a `cuda` device the device bytes
+  are torch's reserved-bytes growth. The module's `state_bytes` floors the device charge on `cuda` and the host charge
+  otherwise, and a state holding a model whose module defines no `state_bytes` fails its load (a backend allocating
+  outside torch's allocator shows no reserved growth, and a cpu reload may reuse freed heap without growing RSS). The
+  figure was `state_bytes` alone, 7.8 % under the device growth of one whisper on H100 (ORCD 32088512), and charging
+  `state_bytes` as host bytes on `cuda` counted device weights against the host budget (fix round 2). A host job's provided spec is the
   state's identity (`HostState`), not the job's loader, so a residency is shared across tasks and profiles. `footprint(spec)` declares nothing, so admission is by the measured figure after the
   load (pydra G-12). A `state_bytes` that is not a non-negative int fails the load as `MeasureFailed`.
 - The per-process `ModelCache` of host backends, `process_cache`, `release_process_caches` and
@@ -918,4 +921,4 @@ roots (P9, P7). What changed for senselab:
   and the coordinator's memory is not a remote node's. A declared `gpu_mem` larger than the card is not clamped
   (pydra G-15).
 - Server consumers count requests per attested server instance in a `Tally`; each consumer loads its own client state.
-- Gap (pydra G-13): with the default CUDA caching allocator, a host model loaded while another is resident shares allocator segments with it, so evicting the older one leaves 20 to 58 MiB per eviction reserved that the resident budget never charges (Task 4d-4 ORCD diagnostic, H100; torch's allocated bytes return to one model and every close returns to the baseline). `expandable_segments:True` frees those pages; senselab sets it for host pool workers once pydra's worker classes carry an environment, a user's own `PYTORCH_CUDA_ALLOC_CONF` winning. Until then nothing sets it; the resident probe (`testing.pools.resident_cycles`) checks torch's allocated bytes and model 0's liveness, which do not depend on the allocator, and that reserved bytes do not grow with the rounds.
+- Gap (pydra G-13): with the default CUDA caching allocator, a host model loaded while another is resident shares allocator segments with it, so evicting the older one leaves 20 to 58 MiB per eviction reserved that the resident budget never charges (Task 4d-4 ORCD diagnostic, H100; torch's allocated bytes return to one model and every close returns to the baseline). `expandable_segments:True` frees those pages; senselab sets it for host pool workers once pydra's worker classes carry an environment, a user's own `PYTORCH_CUDA_ALLOC_CONF` winning. Until then nothing sets it; the resident probe (`testing.pools.resident_cycles`) checks model 0's liveness, allocated bytes within half the smaller model of model 1 alone's (packing moves them by far less than a kept state), and that allocated and reserved bytes do not grow with the rounds.
