@@ -8,15 +8,16 @@ from pathlib import Path
 
 import pytest
 from backends import sized_backend_fixture as sized
-from pool_stack_fixture import host_env, registry, scoring
+from pool_stack_fixture import host_env, packaged, registry, scoring
+from senselab_core.kernel.declare import TaskParams, TaskSpec
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime import host_worker
-from senselab_core.runtime.call import host_hardware
+from senselab_core.runtime.call import TaskCall, host_hardware
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import pools
-from senselab_core.testing.pools import evict_one_of_two
+from senselab_core.testing.pools import served
 from senselab_core.vendor.pydra.engine.resident import Footprint, MeasureFailed, ResidentKey, ResidentSet
 from senselab_core.vendor.pydra.utils.digest import digest
 from senselab_core.vendor.pydra.workers.pool import fit
@@ -145,43 +146,91 @@ def test_a_spec_naming_no_host_state_is_refused(spec: dict[str, object]) -> None
     assert sized.LOADED == []
 
 
-def test_two_models_over_a_budget_that_fits_one_evict_each_other() -> None:
-    """`evict_one_of_two` warms each load path, then the second load evicts the first, and its reload the second."""
-    found = evict_one_of_two(SenselabHost(), [_spec("a", "cuda:0"), _spec("b", "cuda:0")], 1.5)
-    assert (found["charged_device_bytes"], found["budget_device_bytes"]) == (7, 10)
-    assert (found["resident_after_second"], found["resident_after_reload"]) == (["1"], ["0"])
-    assert _live() == [False] * 5
+STATE = 2**20  # invariant: one model's bytes; the pool's job requests round memory to KiB, so a state spans many
+CAPPED = ExecutionProfile.load(
+    "laptop",
+    {
+        "devices": ["cpu"],
+        "resource_classes": {"cpu": {"device": "cpu", "mem_bytes": 3 * STATE // 2, "max_workers": 1}},
+        "pool": {"poll_s": 0.05, "quantum_items": 8, "quantum_s": 60, "idle_polls": 40},
+        "lease": {"stale_after_s": 4.0, "renew_fraction": 0.2, "attribute_delay_s": 0, "wait_s": 10.0},
+    },
+)
+"""The laptop profile with fast polls, its one class granted one and a half models: one fits, two do not."""
+TASKS = (
+    scoring("resident_host_test.zero"),
+    TaskSpec(
+        name="resident_host_test.one",
+        version="1",
+        kind="transform",
+        inputs={"note": "json"},
+        outputs={"value": "sha256"},
+        params=TaskParams,
+    ),
+)
 
 
-def test_evict_one_of_two_reads_torchs_allocated_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With CUDA in use, the record carries torch's allocated bytes with one model resident and after the eviction."""
+def _cycles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cycles: int) -> dict[str, object]:
+    """Run `resident_cycles` of two host models, one per task, on the capped class; torch and the RSS read faked."""
+    sized.SIZE[:] = [STATE]
+    counted = lambda: STATE * sum(_live())  # noqa: E731 - the bytes torch holds: one model per live state
     cuda = types.SimpleNamespace(
         is_available=lambda: True,
         is_initialized=lambda: True,
         empty_cache=lambda: None,
-        memory_allocated=lambda: 7 * sum(_live()),
-        memory_reserved=lambda: 0,
+        memory_allocated=counted,
+        memory_reserved=counted,
+        reset_peak_memory_stats=lambda: None,
+        max_memory_reserved=counted,
+        max_memory_allocated=counted,
     )
     monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
-    found = evict_one_of_two(SenselabHost(), [_spec("a", "cuda:0"), _spec("b", "cuda:0")], 1.5)
-    assert (found["one_model_allocated"], found["after_eviction_allocated"]) == (7, 7)
+    monkeypatch.setattr(host_worker, "process_rss", lambda pid: None)  # noqa: ARG005
+
+    def step_call(model: int, step: int) -> TaskCall:
+        port = next(iter(TASKS[model].inputs))
+        return TaskCall.model_validate({"task": TASKS[model].name, "inputs": {port: f"step {step}"}})
+
+    found = registry(*TASKS, worker=SIZED, name="a")
+    with packaged(found, tmp_path / "cache"), served(tmp_path, CAPPED, memory=lambda: (0, 0)) as (session, pool):
+        return pools.resident_cycles(session, pool, step_call, cycles)
+
+
+def test_two_models_on_a_pool_class_granted_one_evict_each_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the pool's class each load evicts the other model, whose state dies; nothing accumulates."""
+    record = _cycles(tmp_path, monkeypatch, 3)
+    verdict = pools.resident_verdict(record)
+    assert verdict == dict.fromkeys(verdict, True)
+    assert record["solo"] == {"resident": 1, "previous_dead": None, "allocated": STATE, "reserved": STATE}
+
+
+def test_a_state_kept_past_its_eviction_fails_the_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A backend that keeps each state it loads leaves model 0 alive and allocated bytes growing: the verdict fails."""
+    kept: list[object] = []
+    load = sized.load
+
+    def keeping(init: dict[str, object]) -> object:
+        kept.append(load(init))
+        return kept[-1]
+
+    monkeypatch.setattr(sized, "load", keeping)
+    verdict = pools.resident_verdict(_cycles(tmp_path, monkeypatch, 3))
+    assert not verdict["model 0's state is dead after each eviction"]
+    assert not verdict["allocated after each eviction equals model 1 alone"]
 
 
 @pytest.mark.parametrize(
-    ("given", "expected"),
-    [
-        (None, "expandable_segments:True"),
-        ("max_split_size_mb:128", "max_split_size_mb:128,expandable_segments:True"),
-        ("expandable_segments:False", "expandable_segments:False"),
-        ("max_split_size_mb:64, expandable_segments:False", "max_split_size_mb:64, expandable_segments:False"),
-    ],
+    ("reserved", "grows"), [([9, 9, 9, 9], False), ([9, 12, 10, 11], False), ([9, 9, 9, 10], True), ([9], True)]
 )
-def test_expandable_segments_is_added_unless_the_user_sets_it(given: str | None, expected: str) -> None:
-    """The allocator option is appended to a user's `PYTORCH_CUDA_ALLOC_CONF`; their own `expandable_segments` wins."""
-    conf = pools.ALLOCATOR_CONF
-    environ = {} if given is None else {conf: given}
-    pools.with_expandable_segments(environ)
-    assert environ == {conf: expected}
+def test_reserved_bytes_grow_when_the_later_rounds_reserve_more(reserved: list[int], grows: bool) -> None:
+    """The later half of the rounds reserving more than the earlier half's most is growth; one round cannot tell."""
+    rounds = [
+        {"first_resident": 1, "resident": 1, "previous_dead": True, "allocated": 7, "reserved": r} for r in reserved
+    ]
+    verdict = pools.resident_verdict({"solo": {"allocated": 7}, "cycles": rounds, "workers": 1})
+    assert verdict["reserved does not grow with the rounds"] is not grows
 
 
 def test_close_releases_what_load_started() -> None:

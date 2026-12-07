@@ -1,68 +1,106 @@
-"""Two host models over a resident budget that fits one, on one GPU: the second load evicts the first and frees it.
+"""Two host models through a pool class capped for one, on one GPU: each load evicts the other and keeps nothing.
 
-Usage: `resident_host_probe.py --profile PROFILE --out OUT.json`. The catalogue default of `audio.speech_to_text` loads
-twice through `SenselabHost`, as two residencies (`cuda` and `cuda:0`), in this process's pydra `ResidentSet`
-(`testing.pools.evict_one_of_two`), after one load and close of each, so the baseline holds what the load paths leave
-in the process and no model state. The first loads unbudgeted; the budget is then set, as a pool worker sets it, to one
-and a half times the first's charged device bytes, so one fits and two do not. The verdict passes when the second load
-evicts the first, this process's device bytes after the eviction are at or below those with the first alone resident
-(baseline plus one model), torch's allocated bytes after the eviction equal those with the first alone resident (no
-state is kept), and the first loads again, evicting the second. Torch's allocator runs with `expandable_segments`
-(`testing.pools.with_expandable_segments`, a user's own setting wins), so freed pages of a segment the second model
-shares are returned.
+Usage: `resident_host_probe.py --profile PROFILE --work DIR --out OUT.json [--cycles K]`. Model 0 is the catalogue
+default of `audio.speech_to_text`; model 1 a whisper near its size, added to this process's catalogue with its license
+(`SECOND`). Each loads once through `SenselabHost` to measure its charge; the class its calls are placed on
+(`placement_of`) is capped at `FITS_ONE` times the larger, so one fits and two do not. A pool of that class served on
+this process's threads (`testing.pools.served`) calls model 1 alone, then K rounds of model 0 and model 1
+(`resident_cycles`), each on a wav of its own. The verdict is `resident_verdict`.
 """
 
 import argparse
+import dataclasses
 import json
-import os
+import math
+import wave
 from pathlib import Path
 
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
-from senselab_core.runtime.call import packaged
+from senselab_core.runtime.call import TaskCall, packaged, placement_of, use_packaged
+from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.pools import evict_one_of_two, with_expandable_segments
+from senselab_core.testing.pools import resident_cycles, resident_verdict, served
 
 TASK, BACKEND = "audio.speech_to_text", "transformers"
-FITS_ONE = 1.5  # invariant: a budget strictly between one model's bytes and two models'
+FITS_ONE = 1.5  # invariant: a cap strictly between one model's bytes and two models'
+RATE, SECONDS = 16_000, 2  # invariant: whisper's input rate; two seconds clear the backend's minimum input
+SECOND = {
+    "id": "distil-whisper/distil-large-v3",
+    "revision": "8d451f7dd78e428d06b6b2f4ee2b2b43f24932f5",
+    "tasks": [TASK],
+    "backends": [BACKEND],
+    "stacks": [BACKEND],
+    "default_for": [],
+    "license": {
+        "expression": "MIT",
+        "source": "distil-whisper/distil-large-v3 README.md at 8d451f7dd78e428d06b6b2f4ee2b2b43f24932f5",
+        "verified": {"date": "2026-12-07", "how": "hf-card"},
+        "gated": False,
+    },
+}
+"""Model 1: 756,405,760 parameters to model 0's 808,878,080 (hub safetensors totals), so the two charges are near."""
+
+
+def tone(path: Path, step: int) -> Path:
+    """Write a mono 16-bit wav at `RATE` of a tone whose pitch is the step's, so each step's input is its own."""
+    pitch = 220 + 5 * step
+    frames = b"".join(
+        int(8000 * math.sin(2 * math.pi * pitch * i / RATE)).to_bytes(2, "little", signed=True)
+        for i in range(RATE * SECONDS)
+    )
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(RATE)
+        out.writeframes(frames)
+    return path
 
 
 def main() -> int:
     """Run the probe and write its record; return 0 when it passes."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", type=Path, required=True)
+    parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--cycles", type=int, default=8)
     args = parser.parse_args()
-    with_expandable_segments(os.environ)
-    import torch  # noqa: PLC0415 - the baseline includes this process's CUDA context
-
-    torch.zeros(1, device="cuda")
+    real = packaged()
+    entries = [e.model_dump(mode="json") for e in real.catalogue.entries]
+    use_packaged(dataclasses.replace(real, catalogue=Catalogue.model_validate({"entries": [*entries, SECOND]})))
     profile = ExecutionProfile.load(args.profile)
-    backend = next(b for b in packaged().registry.backends(TASK) if b.name == BACKEND)
-    entry = packaged().catalogue.backend_entry(backend)
-    assert entry is not None
-    model = ResolvedModel(
-        ref=ModelRef.parse(f"{entry.id}@{entry.revision}"), identity=entry.revision, license=entry.license
+    refs = [real.catalogue.default(TASK).ref, ModelRef.parse(f"{SECOND['id']}@{SECOND['revision']}")]
+    named = [f"{r.id}@{r.ref}" for r in refs]
+    backend = next(b for b in real.registry.backends(TASK) if b.name == BACKEND)
+    placed = placement_of(TASK, refs[0], profile)
+    charges = []
+    for ref in refs:
+        model = ResolvedModel(ref=ref, identity=ref.ref)
+        env = real.open_env(backend, profile, placed.device)
+        provider = SenselabHost()
+        loaded = provider.load(Loader(backend, env, model, placed.device, profile).spec, None)
+        charges.append(provider.measure(loaded).device)
+        provider.close(loaded)
+    cap = int(FITS_ONE * max(charges))
+    capped = ExecutionProfile.load(
+        args.profile, {"resource_classes": {placed.resource_class: {"memory_cap_bytes": cap}}}
     )
-    specs = [
-        Loader(backend, packaged().open_env(backend, profile, device), model, device, profile).spec
-        for device in ("cuda", "cuda:0")
-    ]
-    record = {"model": f"{entry.id}@{entry.revision}", **evict_one_of_two(SenselabHost(), specs, FITS_ONE)}
-    checks = {
-        "the first is charged device bytes": bool(record["charged_device_bytes"]),
-        "second evicts the first": record["resident_after_second"] == ["1"],
-        "device bytes after eviction <= baseline plus one model": record["after_eviction_bytes"]
-        <= record["one_model_bytes"],
-        "allocated bytes after eviction equal one model's": record["after_eviction_allocated"]
-        == record["one_model_allocated"],
-        "the first loads again, evicting the second": record["resident_after_reload"] == ["0"],
-    }
-    record["checks"] = checks
-    record["pass"] = all(checks.values())
+    args.work.mkdir(parents=True, exist_ok=True)
+
+    def step_call(model: int, step: int) -> TaskCall:
+        audio = tone(args.work / f"step-{step}.wav", step)
+        return TaskCall.model_validate({"task": TASK, "inputs": {"audio": str(audio)}, "model": named[model]})
+
+    with served(args.work / "pool", capped, workers=0) as (session, pool):
+        pool.serve(placed.resource_class)
+        record = resident_cycles(session, pool, step_call, args.cycles)
+    record.update(models=named, charges=charges, cap=cap, resource_class=placed.resource_class, cycles_run=args.cycles)
+    checks = {"the cap fits one model and not two": max(charges) <= cap < sum(charges), **resident_verdict(record)}
+    record["checks"], record["pass"] = checks, all(checks.values())
     args.out.write_text(json.dumps(record, indent=2))
-    failed = [k for k, v in checks.items() if not v]
-    print(json.dumps({"pass": record["pass"], "failed": failed, "checks": len(checks)}))
+    print(
+        json.dumps({"pass": record["pass"], "failed": [k for k, v in checks.items() if not v], "checks": len(checks)})
+    )
     return 0 if record["pass"] else 1
 
 
