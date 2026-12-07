@@ -11,10 +11,12 @@ import os
 import statistics
 import tempfile
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from senselab_worker.device_peak import cuda_in_use
 
 from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -294,7 +296,8 @@ def evict_one_of_two(provider: Any, specs: Sequence[Mapping[str, Any]], fits_one
     leave in the process (kernels loaded, library workspaces) and no model state. Each then loads through `provider`
     into this process's pydra `ResidentSet` as pydra's `bound` does, keyed by its position. Returns the first's charged
     bytes, the budget, this process's device bytes at the baseline, with the first resident and after the second's
-    load, and the keys resident after the second load and after the first's reload.
+    load, torch's allocated bytes at those two points (None without CUDA in use), and the keys resident after the
+    second load and after the first's reload.
     """
     for spec in specs:
         provider.close(provider.load(spec, None))
@@ -310,15 +313,35 @@ def evict_one_of_two(provider: Any, specs: Sequence[Mapping[str, Any]], fits_one
     record: dict[str, Any] = {"baseline_bytes": device_bytes(pid)}
     charged = rs.footprint(take(0))
     record["charged_device_bytes"] = None if charged is None else charged.device
-    record["one_model_bytes"] = device_bytes(pid)
+    record["one_model_bytes"], record["one_model_allocated"] = device_bytes(pid), _allocated()
     record["budget_device_bytes"] = int((record["charged_device_bytes"] or 0) * fits_one)
     resident.set_process_budget(resident.Footprint(device=record["budget_device_bytes"]))
     take(1)
     record["resident_after_second"] = [k.spec for k in rs.keys()]
-    record["after_eviction_bytes"] = device_bytes(pid)
+    record["after_eviction_bytes"], record["after_eviction_allocated"] = device_bytes(pid), _allocated()
     take(0)
     record["resident_after_reload"] = [k.spec for k in rs.keys()]
     resident.close_process_set()
     resident.set_process_budget(None)
     resident.set_process_device(None)
     return record
+
+
+def _allocated() -> int | None:
+    cuda = cuda_in_use()
+    return None if cuda is None else int(cuda.memory_allocated())
+
+
+ALLOCATOR_CONF = "PYTORCH_CUDA_ALLOC_CONF"
+"""The variable torch's CUDA caching allocator reads its options from, as comma-separated `key:value`."""
+
+
+def with_expandable_segments(environ: MutableMapping[str, str]) -> None:
+    """Append `expandable_segments:True` to `environ[ALLOCATOR_CONF]`, unless it sets `expandable_segments` itself.
+
+    Call before CUDA is first used; with it, the allocator returns freed pages inside a segment another model shares.
+    """
+    given = environ.get(ALLOCATOR_CONF, "")
+    keys = {option.split(":", 1)[0].strip() for option in given.split(",") if option.strip()}
+    if "expandable_segments" not in keys:
+        environ[ALLOCATOR_CONF] = ",".join(filter(None, [given, "expandable_segments:True"]))

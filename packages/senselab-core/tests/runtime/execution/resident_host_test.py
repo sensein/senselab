@@ -14,6 +14,7 @@ from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing import pools
 from senselab_core.testing.pools import evict_one_of_two
 from senselab_core.vendor.pydra.engine.resident import Footprint, MeasureFailed, ResidentKey, ResidentSet
 from senselab_core.vendor.pydra.workers.pool.calibration import Gpu, HardwareClass
@@ -68,6 +69,36 @@ def test_two_models_over_a_budget_that_fits_one_evict_each_other() -> None:
     assert (found["charged_device_bytes"], found["budget_device_bytes"]) == (7, 10)
     assert (found["resident_after_second"], found["resident_after_reload"]) == (["1"], ["0"])
     assert _live() == [False] * 5
+
+
+def test_evict_one_of_two_reads_torchs_allocated_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With CUDA in use, the record carries torch's allocated bytes with one model resident and after the eviction."""
+    cuda = types.SimpleNamespace(
+        is_available=lambda: True,
+        is_initialized=lambda: True,
+        empty_cache=lambda: None,
+        memory_allocated=lambda: 7 * sum(_live()),
+    )
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
+    found = evict_one_of_two(SenselabHost(), [_spec("a", "cuda:0"), _spec("b", "cuda:0")], 1.5)
+    assert (found["one_model_allocated"], found["after_eviction_allocated"]) == (7, 7)
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        (None, "expandable_segments:True"),
+        ("max_split_size_mb:128", "max_split_size_mb:128,expandable_segments:True"),
+        ("expandable_segments:False", "expandable_segments:False"),
+        ("max_split_size_mb:64, expandable_segments:False", "max_split_size_mb:64, expandable_segments:False"),
+    ],
+)
+def test_expandable_segments_is_added_unless_the_user_sets_it(given: str | None, expected: str) -> None:
+    """The allocator option is appended to a user's `PYTORCH_CUDA_ALLOC_CONF`; their own `expandable_segments` wins."""
+    conf = pools.ALLOCATOR_CONF
+    environ = {} if given is None else {conf: given}
+    pools.with_expandable_segments(environ)
+    assert environ == {conf: expected}
 
 
 def test_close_releases_what_load_started() -> None:

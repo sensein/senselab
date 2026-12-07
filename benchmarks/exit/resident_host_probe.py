@@ -6,18 +6,22 @@ twice through `SenselabHost`, as two residencies (`cuda` and `cuda:0`), in this 
 in the process and no model state. The first loads unbudgeted; the budget is then set, as a pool worker sets it, to one
 and a half times the first's charged device bytes, so one fits and two do not. The verdict passes when the second load
 evicts the first, this process's device bytes after the eviction are at or below those with the first alone resident
-(baseline plus one model), and the first loads again, evicting the second.
+(baseline plus one model), torch's allocated bytes after the eviction equal those with the first alone resident (no
+state is kept), and the first loads again, evicting the second. Torch's allocator runs with `expandable_segments`
+(`testing.pools.with_expandable_segments`, a user's own setting wins), so freed pages of a segment the second model
+shares are returned.
 """
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.pools import evict_one_of_two
+from senselab_core.testing.pools import evict_one_of_two, with_expandable_segments
 
 TASK, BACKEND = "audio.speech_to_text", "transformers"
 FITS_ONE = 1.5  # invariant: a budget strictly between one model's bytes and two models'
@@ -29,6 +33,7 @@ def main() -> int:
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    with_expandable_segments(os.environ)
     import torch  # noqa: PLC0415 - the baseline includes this process's CUDA context
 
     torch.zeros(1, device="cuda")
@@ -49,6 +54,8 @@ def main() -> int:
         "second evicts the first": record["resident_after_second"] == ["1"],
         "device bytes after eviction <= baseline plus one model": record["after_eviction_bytes"]
         <= record["one_model_bytes"],
+        "allocated bytes after eviction equal one model's": record["after_eviction_allocated"]
+        == record["one_model_allocated"],
         "the first loads again, evicting the second": record["resident_after_reload"] == ["0"],
     }
     record["checks"] = checks
