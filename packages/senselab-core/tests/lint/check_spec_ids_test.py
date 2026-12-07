@@ -70,3 +70,11 @@ def test_findings_name_file_line_and_kind_and_skip_other_trees(tmp_path: Path) -
     found = ids.findings(["packages/a/m.py", "specs/n.md"], tmp_path)
     assert len(found) == 1 and found[0].startswith("packages/a/m.py:2: ruling id")
     assert ids.main(["packages/a/m.py"], tmp_path) == 1
+
+
+def test_the_vendored_pydra_is_not_read(tmp_path: Path) -> None:
+    """The vendored pydra is upstream's text, written only by its script, so an id-like word in it is not senselab's."""
+    vendored = tmp_path / "packages/senselab-core/src/senselab_core/vendor/pydra/SOURCE.json"
+    vendored.parent.mkdir(parents=True)
+    vendored.write_text('{"branch": "integration/senselab-' + "r" + '11"}\n')
+    assert ids.findings(["packages/senselab-core/src/senselab_core/vendor/pydra/SOURCE.json"], tmp_path) == []
