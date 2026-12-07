@@ -41,7 +41,7 @@ from senselab_core.runtime.execution.providers import (
     model_of,
 )
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
-from senselab_core.runtime.execution_settings import ResourceClass
+from senselab_core.runtime.execution_settings import ResourceClass, is_service_class
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -235,14 +235,14 @@ def worker_classes(
     none has the host's (`host_hardware`), and a Slurm one leaves it to its workers, which read their allocation's
     share and refuse to load without one (`check_host_budget`). A GPU class's `memory_cap_bytes` is each worker's
     device grant, so its device memory is the cap times `workers_per_device`; without a cap, the worker reads its
-    card's. A cuda class's workers run with `cuda_env`.
+    card's. A cuda class's workers, a service class's aside, run with `cuda_env`.
     """
     found = []
     placed = placements or {}
     for name, given in profile.resource_classes.items():
         resource = placed[name].grant(given) if name in placed else given
         mem = resource.mem_bytes
-        env = cuda_env() if resource.device == "cuda" else {}
+        env = cuda_env() if resource.device == "cuda" and not is_service_class(name) else {}
         if mem is None and profile.substrate.kind == "local":
             mem = host_hardware(profile.sizing.device_query_s).memory_bytes
         elif mem is None:

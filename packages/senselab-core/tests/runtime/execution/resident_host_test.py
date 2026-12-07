@@ -415,14 +415,14 @@ def test_a_worker_with_a_host_budget_loads() -> None:
 def test_a_cuda_class_runs_its_workers_with_expandable_segments(
     monkeypatch: pytest.MonkeyPatch, given: str | None, env: dict[str, str]
 ) -> None:
-    """A cuda class's workers get expandable segments added to the user's allocator settings, unless those set them."""
+    """A host cuda class adds expandable segments to the user's allocator settings unless they set them."""
     if given is None:
         monkeypatch.delenv(ALLOC_CONF, raising=False)
     else:
         monkeypatch.setenv(ALLOC_CONF, given)
     classes = {c.name: c for c in warm.worker_classes(ExecutionProfile.load(CLUSTER))}
     assert {k: v for k, v in classes["gpu:h100"].env.items() if k == ALLOC_CONF} == env
-    assert ALLOC_CONF not in classes["cpu"].env
+    assert ALLOC_CONF not in classes["cpu"].env and ALLOC_CONF not in classes["svc:h100"].env
 
 
 @pytest.mark.parametrize("per_device", [1, 2])
