@@ -188,19 +188,7 @@ def loaded(start: Callable[[], Started]) -> Started:
         raise failed from exc
 
 
-def size_of_state(module: str, holds_model: bool) -> Callable[[object], int]:
-    """Return how a host backend's state counts against the resident budget: by its module's `state_bytes`.
-
-    A module without `state_bytes` whose state holds no model counts 0.
-
-    Raises:
-        ValueError: the state holds a model and the module defines no `state_bytes`.
-    """
+def size_of_state(module: str) -> Callable[[object], int]:
+    """Return the floor of a host state's charge: its module's `state_bytes`, else 0 (the load's growth charges it)."""
     size_of: Callable[[object], int] | None = getattr(importlib.import_module(module), "state_bytes", None)
-    if size_of is not None:
-        return size_of
-    if holds_model:
-        raise ValueError(
-            f"module {module!r} loads a model and defines no state_bytes, so the resident budget cannot hold it"
-        )
-    return lambda _: 0
+    return size_of if size_of is not None else lambda _: 0

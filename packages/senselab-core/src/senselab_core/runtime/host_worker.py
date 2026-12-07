@@ -3,7 +3,6 @@
 import contextlib
 import gc
 import importlib
-import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -17,7 +16,6 @@ from senselab_worker.serve import call_handle
 
 from senselab_core.runtime import request_reports
 from senselab_core.runtime.worker_client import WorkerFatal, item_error
-from senselab_core.vendor.pydra.workers.pool.samples import process_rss
 
 
 class HostWorkerClosed(RuntimeError):
@@ -55,7 +53,9 @@ class HostWorker:
 
     `run` returns what `WorkerClient.run` returns for the same module, `init`, items and params, except that values
     are passed as they are rather than through their wire form. The state is loaded at construction and released by
-    `close`; requests are counted in `tally` (a new one when None).
+    `close`; requests are counted in `tally` (a new one when None). What the load added is kept: this process's
+    resident bytes by `resident_bytes` (`load_host_bytes`, None where it or the reader is None) and torch's reserved
+    device bytes (`load_device_bytes`).
     """
 
     def __init__(
@@ -65,6 +65,7 @@ class HostWorker:
         init: dict[str, Any],
         size_of: Callable[[object], int],
         tally: Tally | None = None,
+        resident_bytes: Callable[[], int | None] | None = None,
     ) -> None:
         """Check `init["device"]` (`require_device`), import `module` and load `init`; `size_of` gives its bytes.
 
@@ -81,10 +82,11 @@ class HostWorker:
             require_device(init.get("device"))
             backend = importlib.import_module(module)
             self._handle = backend.handle
-            rss, reserved, began = process_rss(os.getpid()), _reserved(), time.perf_counter()
+            read = resident_bytes or (lambda: None)
+            rss, reserved, began = read(), _reserved(), time.perf_counter()
             self._state: object = backend.load(dict(init))
             self._tally.loaded(time.perf_counter() - began)
-            grown = process_rss(os.getpid())
+            grown = read()
             self.load_host_bytes = None if rss is None or grown is None else max(0, grown - rss)
             self.load_device_bytes = max(0, _reserved() - reserved)
         self.closed = False

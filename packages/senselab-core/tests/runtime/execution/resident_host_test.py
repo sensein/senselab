@@ -52,10 +52,10 @@ def _spec(
     return Loader(backend, host_env(backend, profile, device), model, device, profile).spec
 
 
-def _rss(monkeypatch: pytest.MonkeyPatch, readings: list[int | None]) -> None:
-    """Make each read of this process's resident bytes return the next of `readings`."""
+def _reading(readings: list[int | None]) -> SenselabHost:
+    """Return a host provider whose reads of this process's resident bytes return `readings` in turn."""
     given = iter(readings)
-    monkeypatch.setattr(host_worker, "process_rss", lambda pid: next(given))  # noqa: ARG005
+    return SenselabHost(resident_bytes=lambda: next(given))
 
 
 def _torch(monkeypatch: pytest.MonkeyPatch, reserved: list[int]) -> None:
@@ -89,14 +89,10 @@ def _live() -> list[bool]:
 
 def test_a_cpu_footprint_is_the_resident_bytes_the_load_added() -> None:
     """On cpu the host bytes are what the load added to this process's resident bytes, never under `state_bytes`."""
-    provider = SenselabHost()
-    with pytest.MonkeyPatch.context() as patch:
-        _rss(patch, [100, 150])
-        assert provider.measure(provider.load(_spec("a"), None)) == Footprint(host=50)
-        _rss(patch, [100, 101])
-        assert provider.measure(provider.load(_spec("a"), None)) == Footprint(host=7)
-        _rss(patch, [None, None])
-        assert provider.measure(provider.load(_spec("a"), None)) == Footprint(host=7)
+    cases: list[tuple[list[int | None], int]] = [([100, 150], 50), ([100, 101], 7), ([None, None], 7)]
+    for readings, expected in cases:
+        provider = _reading(readings)
+        assert provider.measure(provider.load(_spec("a"), None)) == Footprint(host=expected)
 
 
 def test_a_cuda_footprint_is_the_device_memory_the_load_reserved(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -146,7 +142,7 @@ def test_a_spec_naming_no_host_state_is_refused(spec: dict[str, object]) -> None
     assert sized.LOADED == []
 
 
-STATE = 2**20  # invariant: one model's bytes; the pool's job requests round memory to KiB, so a state spans many
+STATE = 2**30  # invariant: one model's bytes, far above what loading the fixture's state adds to resident bytes
 CAPPED = ExecutionProfile.load(
     "laptop",
     {
@@ -171,7 +167,7 @@ TASKS = (
 
 
 def _cycles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cycles: int) -> dict[str, object]:
-    """Run `resident_cycles` of two host models, one per task, on the capped class; torch and the RSS read faked."""
+    """Run `resident_cycles` of two host models, one per task, on the capped class, torch faked."""
     sized.SIZE[:] = [STATE]
     counted = lambda: STATE * sum(_live())  # noqa: E731 - the bytes torch holds: one model per live state
     cuda = types.SimpleNamespace(
@@ -185,7 +181,6 @@ def _cycles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cycles: int) -> dic
         max_memory_allocated=counted,
     )
     monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
-    monkeypatch.setattr(host_worker, "process_rss", lambda pid: None)  # noqa: ARG005
 
     def step_call(model: int, step: int) -> TaskCall:
         port = next(iter(TASKS[model].inputs))

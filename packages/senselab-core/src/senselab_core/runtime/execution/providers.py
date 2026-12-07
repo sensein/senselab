@@ -12,6 +12,7 @@ and attestation. A provider holds no loader; it rebuilds the one a spec carries 
 import functools
 import importlib
 import logging
+import os
 import subprocess
 import threading
 from collections.abc import Callable, Mapping
@@ -57,6 +58,7 @@ from senselab_core.vendor.pydra.engine.procgroup import (
     wait_device_memory_free,
 )
 from senselab_core.vendor.pydra.engine.resident import Footprint
+from senselab_core.vendor.pydra.workers.pool.samples import process_rss
 
 logger = logging.getLogger(__name__)
 
@@ -470,10 +472,20 @@ def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable
     return server, (server.stop, service.close)
 
 
+def own_resident_bytes() -> int | None:
+    """Return this process's resident bytes (pydra's `process_rss`); None where unread."""
+    rss: int | None = process_rss(os.getpid())
+    return rss
+
+
 class SenselabHost(_Provider):
     """`senselab-host@3`: a host backend in this process; `close` releases its state, `measure` counts its bytes."""
 
     name: ClassVar[str] = HOST
+
+    def __init__(self, resident_bytes: Callable[[], int | None] = own_resident_bytes) -> None:
+        """Read this process's resident bytes around each load with `resident_bytes` (a module-level function)."""
+        self.resident_bytes = resident_bytes
 
     def load(self, spec: Mapping[str, Any], device: object) -> Model:  # noqa: ARG002 - the spec names the device
         """Load the host state `spec` names in this process.
@@ -483,11 +495,13 @@ class SenselabHost(_Provider):
             ValueError: the spec names no host state.
         """
         found = HostState.of(spec)
-        held = found.model is not None
         return Model(
             loaded(
                 lambda: HostWorker(
-                    found.module, init=backend_init(found.init), size_of=size_of_state(found.module, holds_model=held)
+                    found.module,
+                    init=backend_init(found.init),
+                    size_of=size_of_state(found.module),
+                    resident_bytes=self.resident_bytes,
                 )
             )
         )
