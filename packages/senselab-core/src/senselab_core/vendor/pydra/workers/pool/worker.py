@@ -102,6 +102,7 @@ __all__ = [
     "Worker",
     "WrongHardware",
     "check_hardware",
+    "clamp_gpu_mem",
     "class_from_record",
     "class_record",
     "main",
@@ -140,6 +141,7 @@ def class_record(cls: WorkerClass) -> dict:
     record["mounts"] = [str(m) for m in cls.mounts]
     record["tags"] = sorted(cls.tags)
     record["substrate_args"] = dict(cls.substrate_args)
+    record["env"] = dict(cls.env)
     return record
 
 
@@ -161,8 +163,12 @@ def _gpu_type_matches(gpu_type: str, product: str) -> bool:
     return bool(want) and all(token in have for token in want)
 
 
-def check_hardware(cls: WorkerClass, hardware: HardwareClass) -> WorkerClass:
-    """The class with ``gpu_mem`` filled from ``hardware`` when it is None.
+def check_hardware(
+    cls: WorkerClass, hardware: HardwareClass, share: int | None = None
+) -> WorkerClass:
+    """The class with ``gpu_mem`` filled from ``hardware`` when it is None, and ``mem`` filled
+    when it is None with the allocation's memory over ``share``, the workers its substrate says
+    share the allocation (None: not filled).
 
     Raises
     ------
@@ -170,6 +176,8 @@ def check_hardware(cls: WorkerClass, hardware: HardwareClass) -> WorkerClass:
         Fewer devices than ``gpus`` (or none on a CUDA class), or a device whose product is not the
         class's ``gpu_type``.
     """
+    if cls.mem is None and share is not None and hardware.mem is not None:
+        cls = attrs.evolve(cls, mem=hardware.mem // share)
     wanted = cls.gpus or (1 if cls.device == "cuda" else 0)
     if not wanted:
         return cls
@@ -188,11 +196,28 @@ def check_hardware(cls: WorkerClass, hardware: HardwareClass) -> WorkerClass:
                 f"class {cls.name!r} is gpu_type {cls.gpu_type!r}; this worker was granted "
                 f"{', '.join(other)}"
             )
-    if cls.gpu_mem is None:
-        known = [g.memory for g in granted if g.memory is not None]
-        if known and len(known) == len(granted):
-            cls = attrs.evolve(cls, gpu_mem=min(known))
+    card = _card_memory(cls, hardware)
+    if cls.gpu_mem is None and card is not None:
+        cls = attrs.evolve(cls, gpu_mem=card)
     return cls
+
+
+def _card_memory(cls: WorkerClass, hardware: HardwareClass) -> int | None:
+    """The smallest memory of the cards ``hardware`` grants a worker of ``cls``; None when one is
+    unknown or none is granted."""
+    granted = hardware.gpus[: cls.gpus or (1 if cls.device == "cuda" else 0)]
+    known = [g.memory for g in granted if g.memory is not None]
+    return min(known) if known and len(known) == len(granted) else None
+
+
+def clamp_gpu_mem(cls: WorkerClass, hardware: HardwareClass) -> WorkerClass:
+    """The class with a ``gpu_mem`` above the smallest granted card's memory set to that memory:
+    what a worker's resident budget is taken from. Placement, re-judgement and calibration keep
+    the declared class."""
+    card = _card_memory(cls, hardware)
+    if cls.gpu_mem is None or card is None or cls.gpu_mem <= card:
+        return cls
+    return attrs.evolve(cls, gpu_mem=card)
 
 
 def _host_token() -> str | None:
@@ -468,6 +493,9 @@ class Worker:
     token : str, optional
         The worker's token (32 hex digits), named by the substrate that started it so that its
         coordinator finds its ready mark; default a fresh one.
+    share : int, optional
+        The workers sharing this worker's allocation, as its substrate states; an unset ``mem``
+        is filled with the allocation's memory over it (`check_hardware`), and left None without.
     clock : callable
         Seconds on a monotonic clock, which times the ``orphan_after_s`` wait.
     """
@@ -488,8 +516,12 @@ class Worker:
         meter: CallMeter | None = None,
         codec: JobCodec | None = None,
         token: str | None = None,
+        share: int | None = None,
         clock: ty.Callable[[], float] = time.monotonic,
     ):
+        if share is not None and share < 1:
+            raise ValueError(f"share must be positive, not {share!r}")
+        self.share = share
         self.root = Path(root)
         self._token_arg = token
         self._cls_arg = cls
@@ -548,6 +580,7 @@ class Worker:
         self._uses = 0
         self._seq = 0
         self._filled_gpu_mem = False
+        self._budget_cls: WorkerClass | None = None
         self._baseline_bytes: int | None = None
         self._device_baseline: int | None = None
         self._device_read = False
@@ -729,11 +762,20 @@ class Worker:
             hardware = self.hardware()
             self._hardware = hardware
             try:
-                self.cls = check_hardware(cls, hardware)
+                self.cls = check_hardware(cls, hardware, self.share)
             except WrongHardware as err:
                 logger.error("refusing to start: %s", err)
                 return EXIT_HARDWARE
             self._filled_gpu_mem = cls.gpu_mem is None and self.cls.gpu_mem is not None
+            self._budget_cls = clamp_gpu_mem(self.cls, hardware)
+            if self._budget_cls.gpu_mem != self.cls.gpu_mem:
+                logger.warning(
+                    "class %r declares gpu_mem %d bytes; the card has %d: the resident budget "
+                    "uses the card's",
+                    cls.name,
+                    self.cls.gpu_mem,
+                    self._budget_cls.gpu_mem,
+                )
             from senselab_core.vendor.pydra.engine import resident
 
             resident.set_process_device(self._device())
@@ -744,6 +786,7 @@ class Worker:
                 {
                     "class": self.cls.name,
                     "gpu_mem": self.cls.gpu_mem,
+                    "mem": self.cls.mem,
                     "hardware": hardware.to_json(),
                     "host": _host_token(),
                     "started": time.time(),
@@ -833,11 +876,12 @@ class Worker:
         return Device()
 
     def _resident_budget(self):
-        """The resident set's budget: the class's grant (`fit._grants`) less the worker's
-        baseline host and device bytes, each where it has been read."""
+        """The resident set's budget: the grant (`fit._grants`) of the class with its ``gpu_mem``
+        clamped to the card (`clamp_gpu_mem`), less the worker's baseline host and device bytes,
+        each where it has been read."""
         from senselab_core.vendor.pydra.engine.resident import Footprint
 
-        grant = Footprint(**_grants(self.cls))
+        grant = Footprint(**_grants(self._budget_cls or self.cls))
         return Footprint(
             host=_less(grant.host, self._baseline_bytes),
             device=_less(grant.device, self._device_baseline),
@@ -2938,6 +2982,11 @@ def main(argv: ty.Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--codec", help="the payload codec as module:qualname; default PrivatePickle"
     )
+    parser.add_argument(
+        "--share",
+        type=int,
+        help="the workers sharing this worker's allocation, named by its substrate",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s"
@@ -2953,6 +3002,7 @@ def main(argv: ty.Sequence[str] | None = None) -> int:
         substrate=args.substrate,
         token=args.token,
         codec=load_codec(args.codec),
+        share=args.share,
     )
 
 
