@@ -426,7 +426,9 @@ are recorded here (R-200).
   call on the default model needs no network and the license comes from the reviewed catalogue entry. Any other model
   is `resolve()`d. The planner then rewrites a hub reference to its commit, so the plan names exactly what is loaded.
 - **One worker per model.** A worker process loads one model; a host backend's state is one entry of the pool worker's
-  pydra `ResidentSet`, so two tasks on one model and one backend code share the weights. A host state key names its backend code,
+  pydra `ResidentSet`, keyed by the host job's provided spec, which is the state's identity alone (`HostState`: the
+  backend module, the host state key and the model), so jobs of two tasks or two profiles on one backend code, model and
+  device share the weights. A host state key names its backend code,
   `<name>:<worker module>@<version>`, so backends of different code never share a loaded state, and its identity is
   the model's; a host backend without a model takes the digest of its task, name, version and env as its identity.
   Pooled workers are keyed by task, name, version and module too (Task 15a fix rounds 2 and 3; before them, a
@@ -483,7 +485,7 @@ are recorded here (R-200).
   `max_workers` of its resource classes); beyond that the least recently used idle worker is closed, and a held worker
   never is. A process has one worker set: the first profile sets its bound, a later profile with a smaller bound
   tightens it, and a larger one does not loosen it. Host state is held by the process's pydra `ResidentSet`, shared by
-  every worker set, so two profiles in one process load a model once. A server start holds a lease of its (env,
+  every worker set and keyed by the state's identity (`HostState`), so two profiles in one process load a model once. A server start holds a lease of its (env,
   backend, model) only, so a slow start (up to the startup timeout) blocks no other server. Servers are not counted in
   the bound and are not evicted; they stop when the set is closed.
 - **Model cache (R-160).** A key loaded before, whose size is known, evicts what it needs before its loader runs, so
@@ -895,15 +897,25 @@ roots (P9, P7). What changed for senselab:
 ## Amendment 2026-12-03: one resident set for host backends (Phase 4 Task 4d-4)
 
 - A host backend's state is held only by the pool worker's pydra `ResidentSet`. `SenselabHost.load` returns a
-  `HostWorker` holding the state its module's `load` returned; `measure` charges the module's `state_bytes` as a
-  `Footprint` (device bytes on a `cuda` device, host bytes otherwise); `close` releases the state and, with CUDA in use,
-  empties torch's allocator cache. `footprint(spec)` declares nothing, so admission is by the measured figure after the
+  `HostWorker` holding the state its module's `load` returned; `close` releases the state and, with CUDA in use,
+  empties torch's allocator cache. Amended 2026-12-07 (fix round 1): `measure` charges what the load added, never under
+  the module's `state_bytes`: on a `cuda` device torch's reserved bytes across `backend.load` as device bytes and
+  `state_bytes` as host bytes; otherwise the process's resident bytes across the load. The figure was `state_bytes`
+  alone, 7.8 % under the device growth of one whisper on H100 (ORCD 32088512). A host job's provided spec is the
+  state's identity (`HostState`), not the job's loader, so a residency is shared across tasks and profiles. `footprint(spec)` declares nothing, so admission is by the measured figure after the
   load (pydra G-12). A `state_bytes` that is not a non-negative int fails the load as `MeasureFailed`.
 - The per-process `ModelCache` of host backends, `process_cache`, `release_process_caches` and
-  `hardware.measured_budget` are removed. A worker process's own `ModelCache` (`serve.cached_load`) is unchanged.
+  `hardware.measured_budget` are removed. Amended 2026-12-07: a worker process's `ModelCache`, `Loan`,
+  `ModelExceedsBudget` and `UNBOUNDED_BYTES` are removed too, since a worker loads its one state once; `checked_load`
+  validates the model key and loads, and `ModelKey` lives in `senselab_worker.model_key`.
 - The budget is the pool class grant less the worker's measured baselines (pydra G-11): `mem` on the host, the card's
   memory over `workers_per_device` on a `cuda` class, which pydra's `check_hardware` fills from the card the worker
   sees. `worker_classes` grants a local class without `mem_bytes` the host's memory. `model_cache_budget_bytes` is
-  dropped (`execution-profile@8.0`, ADR-006 amendment 2026-12-03).
+  dropped (`execution-profile@8.0`, ADR-006 amendment 2026-12-03). Amended 2026-12-07: a class's `memory_cap_bytes` is
+  each worker's device grant, so `worker_classes` gives pydra `gpu_mem` = cap × `workers_per_device` (and the class's
+  `workers_per_device`); without a cap the worker reads its card's. A class of a non-local substrate without
+  `mem_bytes` is refused (`ClassMemoryUnstated`): pydra's `check_hardware` fills `gpu_mem` but not `mem` (pydra G-14),
+  and the coordinator's memory is not a remote node's. A declared `gpu_mem` larger than the card is not clamped
+  (pydra G-15).
 - Server consumers count requests per attested server instance in a `Tally`; each consumer loads its own client state.
-- Gap (pydra G-13): with the default CUDA caching allocator, a host model loaded while another is resident shares allocator segments with it, so evicting the older one leaves 20 to 58 MiB per eviction reserved that the resident budget never charges (Task 4d-4 ORCD diagnostic, H100; torch's allocated bytes return to one model and every close returns to the baseline). `expandable_segments:True` frees those pages; senselab sets it for host pool workers once pydra's worker classes carry an environment, a user's own `PYTORCH_CUDA_ALLOC_CONF` winning. Until then only the resident probe sets it.
+- Gap (pydra G-13): with the default CUDA caching allocator, a host model loaded while another is resident shares allocator segments with it, so evicting the older one leaves 20 to 58 MiB per eviction reserved that the resident budget never charges (Task 4d-4 ORCD diagnostic, H100; torch's allocated bytes return to one model and every close returns to the baseline). `expandable_segments:True` frees those pages; senselab sets it for host pool workers once pydra's worker classes carry an environment, a user's own `PYTORCH_CUDA_ALLOC_CONF` winning. Until then nothing sets it; the resident probe (`testing.pools.resident_cycles`) checks torch's allocated bytes and model 0's liveness, which do not depend on the allocator, and that reserved bytes do not grow with the rounds.

@@ -917,3 +917,6 @@ output.
   the pool worker's resident set, at the class's memory grant and the device memory its worker sees
   (`execution.md` amendment 2026-12-03). `execution-profile@7` is retired, refused with `ProfileFormatRetired` naming
   the dropped key and what budgets instead.
+- Amended 2026-12-07 (Task 4d-4 fix round 1), within `@8.0` since no key changes: a class's `memory_cap_bytes` is also
+  each pool worker's device grant (pydra `gpu_mem` = cap × `workers_per_device`), and a class of a non-local substrate
+  must state `mem_bytes`; a pool over one that does not is refused with `ClassMemoryUnstated` naming the key.
