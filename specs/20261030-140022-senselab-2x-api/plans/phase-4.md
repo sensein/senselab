@@ -2421,6 +2421,12 @@ vendored copy is never edited.
 | G-15 | new | G | `pydra/workers/pool/worker.py` (`check_hardware`) | `check_hardware` clamps a declared `gpu_mem` to the memory of the card the worker sees. Why: `worker_classes` maps `memory_cap_bytes` to `gpu_mem`, and a cap above the card (80 GiB against about 79.6 GiB on H100) budgets memory the card does not have | none; the mapping stays | nothing |
 
 
+### senselab follow-ups
+
+| Id | What senselab needs | Raised by | Blocks |
+|---|---|---|---|
+| S-1 | With `workers_per_device` above 1, sizing reserves each worker's request headroom (activations and the workspace torch keeps cached after a request) beside the resident budget, which counts resident state only (`execution.md`, amendment 2026-12-03) | 4d-4b review, N-1 | any class with `workers_per_device` above 1 |
+
 ## Consolidation groups (initial, for Task 1b)
 
 Amended 2026-11-29 (Task 1b review): task modules live under `<namespace>/tasks/` (`signal/tasks/`,
