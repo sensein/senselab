@@ -4,7 +4,7 @@ import os
 import platform
 import time
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Final
+from typing import Any, BinaryIO, Callable
 
 import numpy
 
@@ -28,14 +28,12 @@ from senselab_worker.faults import (
     ValueTooLarge,
     error_record,
 )
-from senselab_worker.model_cache import ModelCache, ModelKey
+from senselab_worker.model_key import ModelKey, check_model_key
 
 Load = Callable[[dict[str, Any]], object]
 Handle = Callable[[object, list[dict[str, Any]], dict[str, Any]], list[dict[str, Any]]]
 
 EXIT_FATAL = 1
-UNBOUNDED_BYTES: Final = 2**63 - 1  # invariant: the largest signed 64-bit size, read as no bound
-"""The budget of a worker process's model cache: unbounded."""
 
 
 HOST_KEYS = ("dtype",)
@@ -48,7 +46,7 @@ def backend_init(init: dict[str, Any]) -> dict[str, Any]:
 
 
 def model_key(backend: str, init: dict[str, Any]) -> ModelKey | None:
-    """Return the `ModelCache` key `init` names for `backend`: its model's identity, device and dtype; None without.
+    """Return the `ModelKey` `init` names for `backend`: its model's identity, device and dtype; None without.
 
     Raises:
         ProtocolError: `init` names a model without a string `identity`, `device` and `dtype`.
@@ -65,8 +63,8 @@ def model_key(backend: str, init: dict[str, Any]) -> ModelKey | None:
     return (backend, identity, device, dtype)
 
 
-def cached_load(load: Load, backend: str, cache: ModelCache) -> Load:
-    """Return `load` given `backend_init(init)`, routed through `cache` under `model_key(backend, init)`.
+def checked_load(load: Load, backend: str) -> Load:
+    """Return `load` given `backend_init(init)`, once the model key `init` names (`model_key`) is checked.
 
     An init naming no model loads directly. The returned load raises `ProtocolError` for a partial or malformed
     model, device or dtype, and `ValueError` when the model identity is not a commit or weights digest.
@@ -74,10 +72,9 @@ def cached_load(load: Load, backend: str, cache: ModelCache) -> Load:
 
     def through(init: dict[str, Any]) -> object:
         key = model_key(backend, init)
-        given = backend_init(init)
-        if key is None:
-            return load(given)
-        return cache.get_or_load(key, lambda: load(given), lambda _: 0).state
+        if key is not None:
+            check_model_key(key)
+        return load(backend_init(init))
 
     return through
 

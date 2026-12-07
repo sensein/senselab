@@ -12,11 +12,9 @@ from senselab_core.runtime.execution.workers import host_model_key, server_worke
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_worker.model_cache import ModelKey
 
 COUNTING = "backends.counting_backend_fixture"
 FAKE = "senselab_worker.fake"
-FIRST: ModelKey = ("fake", "c" * 40, "cpu", "float32")
 ONE = [{"id": "a", "inputs": {}}]
 
 
@@ -35,29 +33,29 @@ def _asks(worker: HostWorker, times: int = 1) -> list[tuple[int | None, bool]]:
 @pytest.mark.logic
 def test_a_reloaded_model_reports_a_load() -> None:
     """A model loaded again after its state was released reports a load on its first request."""
-    first = HostWorker(COUNTING, init={}, key=FIRST, size_of=_size)
+    first = HostWorker(COUNTING, init={}, size_of=_size)
     assert _asks(first, 3) == [(0, True), (1, False), (2, False)]
     first.close()
-    assert _asks(HostWorker(COUNTING, init={}, key=FIRST, size_of=_size)) == [(0, True)]
+    assert _asks(HostWorker(COUNTING, init={}, size_of=_size)) == [(0, True)]
 
 
 @pytest.mark.logic
 def test_a_second_backend_on_one_queue_reports_its_load() -> None:
     """Two backends in one process each count their own requests, so the second reports its own first one."""
-    first = HostWorker(COUNTING, init={}, key=FIRST, size_of=_size)
+    first = HostWorker(COUNTING, init={}, size_of=_size)
     assert _asks(first, 2) == [(0, True), (1, False)]
-    other = HostWorker(COUNTING, init={}, key=("other", "c" * 40, "cpu", "float32"), size_of=_size)
+    other = HostWorker(COUNTING, init={}, size_of=_size)
     assert _asks(other) == [(0, True)] and _asks(first) == [(2, False)]
 
 
 @pytest.mark.logic
 def test_a_second_model_less_unit_on_cpu_reports_a_load() -> None:
-    """Two model-less units on cpu have keys of their own, so the second one's first request reports a load."""
+    """Two model-less units on cpu have keys of their own, and the second one's first request reports a load."""
     task, profile = scoring("host_reports_test.score"), ExecutionProfile.load("laptop")
     specs = [registry(task, name=name).backends(task.name)[0] for name in ("dsp", "other")]
     keys = [host_model_key(spec, host_env(spec, profile, "cpu"), None, "cpu") for spec in specs]
     assert keys[0] != keys[1]
-    workers = [HostWorker(COUNTING, init={}, key=k, size_of=_size) for k in keys]
+    workers = [HostWorker(COUNTING, init={}, size_of=_size) for _ in keys]
     assert [_asks(w, 2) for w in workers] == [[(0, True), (1, False)]] * 2
 
 

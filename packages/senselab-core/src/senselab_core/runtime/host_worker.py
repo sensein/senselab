@@ -3,6 +3,7 @@
 import contextlib
 import gc
 import importlib
+import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -12,11 +13,11 @@ from senselab_worker.codec import validate_message
 from senselab_worker.device_check import require_device
 from senselab_worker.device_peak import cuda_in_use, torch_meter
 from senselab_worker.faults import PASS_THROUGH, FaultClass, ProtocolError, error_record
-from senselab_worker.model_cache import ModelKey, check_model_key
 from senselab_worker.serve import call_handle
 
 from senselab_core.runtime import request_reports
 from senselab_core.runtime.worker_client import WorkerFatal, item_error
+from senselab_core.vendor.pydra.workers.pool.samples import process_rss
 
 
 class HostWorkerClosed(RuntimeError):
@@ -62,21 +63,17 @@ class HostWorker:
         module: str,
         *,
         init: dict[str, Any],
-        key: ModelKey,
         size_of: Callable[[object], int],
         tally: Tally | None = None,
     ) -> None:
-        """Check `key` and `init["device"]` (`require_device`), import `module` and load `init`.
-
-        `key` names the state (its identity is a commit or weights digest); `size_of` gives the state's bytes.
+        """Check `init["device"]` (`require_device`), import `module` and load `init`; `size_of` gives its bytes.
 
         Raises:
-            ValueError: if `init` uses the reserved key `array_dir`, or `key` is not a `ModelKey`.
+            ValueError: if `init` uses the reserved key `array_dir`.
             WorkerFatal: if importing `module` or loading fails, as a worker reports it.
         """
         if "array_dir" in init:
             raise ValueError("init key 'array_dir' is reserved")
-        check_model_key(key)
         self.device: str = init.get("device") or "cpu"
         self._size_of = size_of
         self._tally = tally if tally is not None else Tally()
@@ -84,10 +81,18 @@ class HostWorker:
             require_device(init.get("device"))
             backend = importlib.import_module(module)
             self._handle = backend.handle
-            began = time.perf_counter()
+            rss, reserved, began = process_rss(os.getpid()), _reserved(), time.perf_counter()
             self._state: object = backend.load(dict(init))
             self._tally.loaded(time.perf_counter() - began)
+            grown = process_rss(os.getpid())
+            self.load_host_bytes = None if rss is None or grown is None else max(0, grown - rss)
+            self.load_device_bytes = max(0, _reserved() - reserved)
         self.closed = False
+
+    @property
+    def state(self) -> object:
+        """The loaded state; None once closed."""
+        return self._state
 
     def state_bytes(self) -> int:
         """Return the bytes the held state counts (`size_of`); 0 once closed.
@@ -133,6 +138,12 @@ class HostWorker:
         gc.collect()
         if (cuda := cuda_in_use()) is not None:
             cuda.empty_cache()
+
+
+def _reserved() -> int:
+    """Return the device bytes torch's caching allocator reserves; 0 without CUDA in use."""
+    cuda = cuda_in_use()
+    return 0 if cuda is None else int(cuda.memory_reserved())
 
 
 @contextlib.contextmanager

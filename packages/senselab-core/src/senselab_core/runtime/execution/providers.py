@@ -4,9 +4,9 @@
 backend's locked env, in a pydra process group, or, for a server backend, a server private to the pydra worker (a live
 registered service attesting the same is consumed instead). `senselab-host@3` loads a host backend in the pydra
 worker's own process, its state held by the pydra worker's `ResidentSet` alone. A provided field's spec
-(`Loader.spec`) is the job's own loader as JSON: its backend, env, model, device, profile and attestation. A provider
-holds no loader; it rebuilds the one a spec carries (`Loader.of`), so a job's payload carries its own loader and no
-other.
+(`Loader.spec`) is, for a host backend, its state's identity (`HostState`), so one state serves every job of one
+backend code, model and device; for any other, the job's own loader as JSON: its backend, env, model, device, profile
+and attestation. A provider holds no loader; it rebuilds the one a spec carries (`Loader.of`, `HostState.of`).
 """
 
 import functools
@@ -22,6 +22,7 @@ from typing import Any, ClassVar
 import senselab_worker
 from senselab_worker import WIRE_VERSION
 from senselab_worker.digest import file_digest, identity_digest
+from senselab_worker.model_key import ModelKey, check_model_key
 from senselab_worker.serve import backend_init
 
 from senselab_core.kernel._base import value_digest
@@ -86,7 +87,9 @@ class Loader:
 
     @property
     def spec(self) -> dict[str, Any]:
-        """The provided field's JSON spec: the loader as JSON (`of` rebuilds it), and its digest as `id`."""
+        """The provided field's JSON spec: a host backend's `HostState`, else the loader as JSON (`of` rebuilds it)."""
+        if self.provider == HOST:
+            return HostState.of_loader(self).spec
         env = self.env
         loader = {
             "backend": {
@@ -130,6 +133,49 @@ class Loader:
             )
         except (KeyError, TypeError, ImportError, AttributeError) as err:
             raise ValueError(f"a provided field's spec carries no loader: {err}") from None
+
+
+@dataclass(frozen=True)
+class HostState:
+    """What a host backend's loaded state is: its backend module, its key (`host_model_key`) and its model's init."""
+
+    module: str
+    key: ModelKey
+    model: dict[str, str] | None
+
+    @classmethod
+    def of_loader(cls, loader: Loader) -> "HostState":
+        """Return the state `loader` loads."""
+        init = worker_init(loader.device, loader.model)
+        key = host_model_key(loader.backend, loader.env, loader.model, loader.device)
+        return cls(module=loader.backend.worker, key=key, model=init.get("model"))
+
+    @property
+    def spec(self) -> dict[str, Any]:
+        """The provided field's JSON spec (`of` rebuilds it)."""
+        return {"host": {"module": self.module, "key": list(self.key), "model": self.model}}
+
+    @classmethod
+    def of(cls, spec: Mapping[str, Any]) -> "HostState":
+        """Return the state a provided field's spec names.
+
+        Raises:
+            ValueError: the spec names no host state, or its key is not a `ModelKey`.
+        """
+        try:
+            given = spec["host"]
+            key, model = tuple(given["key"]), given["model"]
+            found = cls(module=str(given["module"]), key=key, model=None if model is None else dict(model))
+        except (KeyError, TypeError) as err:
+            raise ValueError(f"a provided field's spec names no host state: {err}") from None
+        check_model_key(found.key)
+        return found
+
+    @property
+    def init(self) -> dict[str, Any]:
+        """The backend's init: the key's device and dtype, and the model when there is one."""
+        init: dict[str, Any] = {"device": self.key[2], "dtype": self.key[3]}
+        return init if self.model is None else {**init, "model": self.model}
 
 
 @functools.cache
@@ -430,28 +476,31 @@ class SenselabHost(_Provider):
     name: ClassVar[str] = HOST
 
     def load(self, spec: Mapping[str, Any], device: object) -> Model:  # noqa: ARG002 - the spec names the device
-        """Load the host backend `spec` names in this process.
+        """Load the host state `spec` names in this process.
 
         Raises:
             WorkerLoadFailed: the backend failed to load, as its cause.
-            ValueError: the spec carries no loader.
+            ValueError: the spec names no host state.
         """
-        found = Loader.of(spec)
-        init = worker_init(found.device, found.model)
+        found = HostState.of(spec)
+        held = found.model is not None
         return Model(
             loaded(
                 lambda: HostWorker(
-                    found.backend.worker,
-                    init=backend_init(init),
-                    key=host_model_key(found.backend, found.env, found.model, found.device),
-                    size_of=size_of_state(found.backend),
+                    found.module, init=backend_init(found.init), size_of=size_of_state(found.module, holds_model=held)
                 )
             )
         )
 
     def measure(self, obj: object) -> Footprint:
-        """Return the state's bytes (its module's `state_bytes`): device bytes on a `cuda` device, else host bytes."""
+        """Return the state's bytes: what its load added, never under its module's `state_bytes`.
+
+        On a `cuda` device that is torch's reserved device bytes, with `state_bytes` as host bytes; otherwise this
+        process's resident bytes.
+        """
         worker = model_of(obj).worker
         assert isinstance(worker, HostWorker)
         held = worker.state_bytes()
-        return Footprint(device=held) if worker.device.partition(":")[0] == "cuda" else Footprint(host=held)
+        if worker.device.partition(":")[0] == "cuda":
+            return Footprint(host=held, device=max(held, worker.load_device_bytes))
+        return Footprint(host=max(held, worker.load_host_bytes or 0))

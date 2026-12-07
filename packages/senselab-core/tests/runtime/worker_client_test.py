@@ -24,7 +24,7 @@ from lease_clock_fixture import ManualClock
 from lifecycle_probes_fixture import gate, interpreter, listing
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime import worker_client
-from senselab_core.runtime.execution.providers import open_worker
+from senselab_core.runtime.execution.providers import SenselabHost, open_worker
 from senselab_core.runtime.fake_backend import FAKE as FAKE_SPEC
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -882,7 +882,6 @@ def test_oversize_is_value_too_large_per_item_where_attributable(
 
 
 COUNTING = "backends.counting_backend_fixture"
-FAKE_KEY = ("fake", "c" * 40, "cpu", "float32")
 
 
 def _one_byte(_: object) -> int:
@@ -898,7 +897,7 @@ def test_host_and_isolated_share_handle(array_parent: Path) -> None:
     isolated = FAKE_SPEC.model_copy(update={"env": Env.isolated("fake")})
     items = [{"id": i, "inputs": {"payload": i, "signal": numpy.arange(4.0)}} for i in "abc"]
     params = {"salt": "s", FAULT_KEY: {"fail_items": ["b"], "oom_items": ["c"]}}
-    host = HostWorker(FAKE_SPEC.worker, init=dict(FAKE_SPEC.load_stub), key=FAKE_KEY, size_of=_one_byte)
+    host = HostWorker(FAKE_SPEC.worker, init=dict(FAKE_SPEC.load_stub), size_of=_one_byte)
     with open_worker(PYTHON, isolated.worker, init=dict(isolated.load_stub), array_parent=array_parent) as w:
         remote = w.run(items, params)
     local = host.run(items, params)
@@ -919,7 +918,7 @@ def test_host_worker_model_loaded_once_across_calls() -> None:
     from backends import counting_backend_fixture as counting  # noqa: PLC0415 - the module records loads
 
     counting.LOADS.clear()
-    worker = HostWorker(COUNTING, init={}, key=FAKE_KEY, size_of=_one_byte)
+    worker = HostWorker(COUNTING, init={}, size_of=_one_byte)
     worker.run([{"id": "a", "inputs": {}}], {})
     worker.run([{"id": "b", "inputs": {}}], {})
     assert counting.LOADS == [{}]
@@ -930,26 +929,27 @@ def test_host_worker_model_loaded_once_across_calls() -> None:
 def test_host_worker_load_failure_is_worker_fatal(module: str, init: dict[str, Any]) -> None:
     """An import or load failure is `WorkerFatal`, as a worker reports it."""
     with pytest.raises(WorkerFatal):
-        HostWorker(module, init=init, key=FAKE_KEY, size_of=_one_byte)
+        HostWorker(module, init=init, size_of=_one_byte)
 
 
 @pytest.mark.logic
 def test_host_worker_refuses_a_ref_and_reserved_init() -> None:
-    """A ref as the model identity, or `array_dir` in `init`, is refused before anything loads."""
+    """A ref as the model identity of a host spec, or `array_dir` in `init`, is refused before anything loads."""
     from backends import counting_backend_fixture as counting  # noqa: PLC0415 - the module records loads
 
     counting.LOADS.clear()
     with pytest.raises(ValueError, match="never a ref"):
-        HostWorker(COUNTING, init={}, key=("fake", "main", "cpu", "float32"), size_of=_one_byte)
+        spec = {"host": {"module": COUNTING, "key": ["fake", "main", "cpu", "float32"], "model": None}}
+        SenselabHost().load(spec, None)
     with pytest.raises(ValueError, match="reserved"):
-        HostWorker(COUNTING, init={"array_dir": "/x"}, key=FAKE_KEY, size_of=_one_byte)
+        HostWorker(COUNTING, init={"array_dir": "/x"}, size_of=_one_byte)
     assert counting.LOADS == []
 
 
 @pytest.mark.logic
 def test_host_worker_malformed_request_is_value_error() -> None:
     """A malformed request is a `ValueError`, as from `WorkerClient.run`."""
-    worker = HostWorker(FAKE, init={}, key=FAKE_KEY, size_of=_one_byte)
+    worker = HostWorker(FAKE, init={}, size_of=_one_byte)
     with pytest.raises(ValueError, match="malformed request"):
         worker.run([{"inputs": {}}], {})
 

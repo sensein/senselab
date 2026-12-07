@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Protocol, TypeVar
 
 from senselab_worker.faults import FaultClass, at_load, classification
-from senselab_worker.model_cache import ModelKey
+from senselab_worker.model_key import ModelKey
 from senselab_worker.serve import backend_init
 
 from senselab_core.kernel._base import value_digest
@@ -125,10 +125,7 @@ def service_of(backend: BackendSpec, model: ResolvedModel | None) -> Attestation
 
 
 def worker_init(device: str, model: ResolvedModel | None) -> dict[str, Any]:
-    """Return a worker's init: the device, the dtype (`PRECISION`) and, with a model, its source, id and identity.
-
-    A worker process loads a model through its `ModelCache` under that identity, device and dtype.
-    """
+    """Return a worker's init: the device, the dtype (`PRECISION`) and, with a model, its source, id and identity."""
     init: dict[str, Any] = {"device": device, "dtype": PRECISION}
     if model is not None:
         init["model"] = {"source": model.ref.source, "id": model.ref.id, "identity": model.identity}
@@ -154,20 +151,13 @@ def server_worker(backend: BackendSpec, init: dict[str, Any], server: Server) ->
     instance = value_digest("server", {"url": server.url, "attestation": _attested(server)})
     with _SERVERS_LOCK:
         tally = _SERVERS.setdefault(instance, Tally())
-    return HostWorker(
-        backend.worker,
-        init={**backend_init(init), "server": server},
-        key=(backend.name, instance, init["device"], PRECISION),
-        size_of=lambda _: 0,
-        tally=tally,
-    )
+    return HostWorker(backend.worker, init={**backend_init(init), "server": server}, size_of=lambda _: 0, tally=tally)
 
 
 def host_model_key(backend: BackendSpec, env: EnvHandle, model: ResolvedModel | None, device: str) -> ModelKey:
     """Return the key naming a host backend's state, as (backend code, identity, device, dtype).
 
-    The backend code is `<name>:<worker module>@<version>`, so backends of different code never share a loaded state.
-    The identity is the model's, so two tasks on one backend code and one model share it; without a model it is the
+    The backend code is `<name>:<worker module>@<version>`. The identity is the model's; without a model it is the
     digest of the backend's task, name, version and env.
     """
     identity = (
@@ -198,20 +188,19 @@ def loaded(start: Callable[[], Started]) -> Started:
         raise failed from exc
 
 
-def size_of_state(backend: BackendSpec) -> Callable[[object], int]:
-    """Return how a backend's state counts against the resident budget: by its module's `state_bytes`.
+def size_of_state(module: str, holds_model: bool) -> Callable[[object], int]:
+    """Return how a host backend's state counts against the resident budget: by its module's `state_bytes`.
 
-    A backend that declares no `models` and no `state_bytes` holds none, and counts 0.
+    A module without `state_bytes` whose state holds no model counts 0.
 
     Raises:
-        ValueError: the backend declares `models` and its module no `state_bytes`.
+        ValueError: the state holds a model and the module defines no `state_bytes`.
     """
-    size_of: Callable[[object], int] | None = getattr(importlib.import_module(backend.worker), "state_bytes", None)
+    size_of: Callable[[object], int] | None = getattr(importlib.import_module(module), "state_bytes", None)
     if size_of is not None:
         return size_of
-    if backend.models:
+    if holds_model:
         raise ValueError(
-            f"backend {backend.name!r} serves models and its module {backend.worker!r} defines no state_bytes, "
-            "so the resident budget cannot hold it"
+            f"module {module!r} loads a model and defines no state_bytes, so the resident budget cannot hold it"
         )
     return lambda _: 0

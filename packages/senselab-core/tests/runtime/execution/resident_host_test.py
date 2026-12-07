@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from backends import sized_backend_fixture as sized
 from pool_stack_fixture import host_env, registry, scoring
+from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime import host_worker
 from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution import warm
@@ -17,6 +18,8 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import pools
 from senselab_core.testing.pools import evict_one_of_two
 from senselab_core.vendor.pydra.engine.resident import Footprint, MeasureFailed, ResidentKey, ResidentSet
+from senselab_core.vendor.pydra.utils.digest import digest
+from senselab_core.vendor.pydra.workers.pool import fit
 from senselab_core.vendor.pydra.workers.pool.calibration import Gpu, HardwareClass
 from senselab_core.vendor.pydra.workers.pool.worker import check_hardware
 
@@ -24,6 +27,8 @@ pytestmark = pytest.mark.logic
 
 SIZED = "backends.sized_backend_fixture"
 PROFILE = ExecutionProfile.load()
+RETRIED = ExecutionProfile.load("laptop", {"retry": {"attempts": 5, "first_backoff_s": 1.0}})
+MODEL = ResolvedModel(ref=ModelRef.parse(f"org/m@{'a' * 40}"), identity="a" * 40)
 SRC = Path(__file__).resolve().parents[3] / "src" / "senselab_core"
 
 
@@ -33,10 +38,35 @@ def _sized() -> None:
     sized.LOADED.clear()
 
 
-def _spec(name: str, device: str = "cpu") -> dict[str, object]:
-    task = scoring(f"resident_host_test.{name}")
-    backend = registry(task, worker=SIZED, name=name).backends(task.name)[0]
-    return Loader(backend, host_env(backend, PROFILE, device), None, device, PROFILE).spec
+def _spec(
+    name: str,
+    device: str = "cpu",
+    *,
+    task: str | None = None,
+    model: ResolvedModel | None = None,
+    profile: ExecutionProfile = PROFILE,
+) -> dict[str, object]:
+    served = scoring(f"resident_host_test.{task or name}")
+    backend = registry(served, worker=SIZED, name=name).backends(served.name)[0]
+    return Loader(backend, host_env(backend, profile, device), model, device, profile).spec
+
+
+def _rss(monkeypatch: pytest.MonkeyPatch, readings: list[int | None]) -> None:
+    """Make each read of this process's resident bytes return the next of `readings`."""
+    given = iter(readings)
+    monkeypatch.setattr(host_worker, "process_rss", lambda pid: next(given))  # noqa: ARG005
+
+
+def _torch(monkeypatch: pytest.MonkeyPatch, reserved: list[int]) -> None:
+    """Install a torch whose CUDA is in use, each `memory_reserved` read the next of `reserved`."""
+    given = iter(reserved)
+    cuda = types.SimpleNamespace(
+        is_available=lambda: True,
+        is_initialized=lambda: True,
+        empty_cache=lambda: None,
+        memory_reserved=lambda: next(given),
+    )
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
 
 
 def _get(rs: ResidentSet, provider: SenselabHost, name: str) -> None:
@@ -56,11 +86,63 @@ def _live() -> list[bool]:
     return [ref() is not None for ref in sized.LOADED]
 
 
-@pytest.mark.parametrize(("device", "expected"), [("cpu", Footprint(host=7)), ("cuda:0", Footprint(device=7))])
-def test_footprint_is_the_state_bytes(device: str, expected: Footprint) -> None:
-    """The measure is the module's `state_bytes`, on the device the state loaded on."""
-    provider, spec = SenselabHost(), _spec("a", device)
-    assert provider.measure(provider.load(spec, None)) == expected
+def test_a_cpu_footprint_is_the_resident_bytes_the_load_added() -> None:
+    """On cpu the host bytes are what the load added to this process's resident bytes, never under `state_bytes`."""
+    provider = SenselabHost()
+    with pytest.MonkeyPatch.context() as patch:
+        _rss(patch, [100, 150])
+        assert provider.measure(provider.load(_spec("a"), None)) == Footprint(host=50)
+        _rss(patch, [100, 101])
+        assert provider.measure(provider.load(_spec("a"), None)) == Footprint(host=7)
+        _rss(patch, [None, None])
+        assert provider.measure(provider.load(_spec("a"), None)) == Footprint(host=7)
+
+
+def test_a_cuda_footprint_is_the_device_memory_the_load_reserved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On cuda the device bytes are what the load added to torch's reserved bytes; the host bytes are `state_bytes`."""
+    _torch(monkeypatch, [1000, 1900])
+    provider = SenselabHost()
+    assert provider.measure(provider.load(_spec("a", "cuda:0"), None)) == Footprint(host=7, device=900)
+
+
+def test_one_state_serves_every_task_and_profile_on_one_backend_code_model_and_device() -> None:
+    """Jobs of two tasks under two profiles on one backend code and model share one residency; a device splits it."""
+    specs = [
+        _spec("a", "cuda:0", task=task, model=MODEL, profile=profile)
+        for task in ("one", "two")
+        for profile in (PROFILE, RETRIED)
+    ]
+    assert len({digest(spec) for spec in specs}) == 1
+    assert digest(_spec("a", "cuda:1", model=MODEL)) != digest(specs[0])
+    provider, rs = SenselabHost(), ResidentSet()
+    for spec in specs:
+        key = ResidentKey("provider", provider.name, digest(spec))
+        rs.get(key, lambda spec=spec: provider.load(spec, None), close=provider.close, measure=provider.measure)
+        rs.release(key)
+    assert len(rs.keys()) == 1 and _live() == [True]
+
+
+def test_a_host_spec_carries_only_the_states_identity() -> None:
+    """A host job's provided spec names the backend module, the key and the model; no profile, env or task."""
+    spec = _spec("a", "cuda:0", model=MODEL)
+    assert spec == {
+        "host": {
+            "module": SIZED,
+            "key": ["a:backends.sized_backend_fixture@1", "a" * 40, "cuda:0", "default"],
+            "model": {"source": "hf", "id": "org/m", "identity": "a" * 40},
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [{}, {"loader": {}}, {"host": {"module": SIZED}}, {"host": {"module": SIZED, "key": 7, "model": None}}],
+)
+def test_a_spec_naming_no_host_state_is_refused(spec: dict[str, object]) -> None:
+    """A spec without a host module, key and model is refused before anything loads."""
+    with pytest.raises(ValueError, match="no host state"):
+        SenselabHost().load(spec, None)
+    assert sized.LOADED == []
 
 
 def test_two_models_over_a_budget_that_fits_one_evict_each_other() -> None:
@@ -78,6 +160,7 @@ def test_evict_one_of_two_reads_torchs_allocated_bytes(monkeypatch: pytest.Monke
         is_initialized=lambda: True,
         empty_cache=lambda: None,
         memory_allocated=lambda: 7 * sum(_live()),
+        memory_reserved=lambda: 0,
     )
     monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
     found = evict_one_of_two(SenselabHost(), [_spec("a", "cuda:0"), _spec("b", "cuda:0")], 1.5)
@@ -116,7 +199,6 @@ def test_a_backend_whose_state_is_none_answers_until_closed() -> None:
     worker = host_worker.HostWorker(
         "backends.stateless_backend_fixture",
         init={},
-        key=("stateless", "c" * 40, "cpu", "default"),
         size_of=lambda _: 0,
     )
     assert worker.run([{"id": "x", "inputs": {}}], {})[0]["outputs"] == {"value": "x"}
@@ -133,6 +215,7 @@ def test_close_returns_the_device_memory_torch_caches(monkeypatch: pytest.Monkey
         is_available=lambda: True,
         is_initialized=lambda: True,
         empty_cache=lambda: emptied.append(_live() == [False]),
+        memory_reserved=lambda: 0,
     )
     monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(cuda=cuda))
     provider = SenselabHost()
@@ -198,3 +281,28 @@ def test_a_gpu_class_budgets_the_device_memory_its_worker_sees() -> None:
     gpu = {c.name: c for c in warm.worker_classes(PROFILE)}["gpu"]
     seen = check_hardware(gpu, HardwareClass("cuda", (Gpu("NVIDIA H100 80GB HBM3", 80 * 2**30),), 8))
     assert (gpu.gpu_mem, seen.gpu_mem) == (None, 80 * 2**30)
+
+
+CLUSTER = next(p for p in Path(__file__).resolve().parents if p.name == "packages") / (
+    "senselab-core/tests/data/profiles/cluster.yaml"
+)
+
+
+def test_a_non_local_class_without_memory_is_refused() -> None:
+    """A Slurm class that states no memory has no host budget a worker could read, so its pool is refused."""
+    unstated = ExecutionProfile.load(CLUSTER, {"resource_classes": {"cpu": {"mem_bytes": None}}})
+    with pytest.raises(warm.ClassMemoryUnstated, match=r"resource_classes\.cpu\.mem_bytes"):
+        warm.worker_classes(unstated)
+
+
+@pytest.mark.parametrize("per_device", [1, 2])
+def test_a_capped_gpu_class_budgets_each_worker_at_its_cap(per_device: int) -> None:
+    """A cap is each worker's device grant: the class's device memory is the cap times the workers sharing a card."""
+    capped = "gpu:h100"
+    profile = ExecutionProfile.load(CLUSTER, {"resource_classes": {capped: {"workers_per_device": per_device}}})
+    cap = profile.resource_classes[capped].memory_cap_bytes
+    assert cap is not None
+    classes = {c.name: c for c in warm.worker_classes(profile)}
+    assert (classes[capped].gpu_mem, classes[capped].workers_per_device) == (cap * per_device, per_device)
+    assert fit._grants(classes[capped])["device"] == cap
+    assert classes["cpu"].gpu_mem is None
