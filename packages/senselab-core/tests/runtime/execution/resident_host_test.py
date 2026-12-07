@@ -63,11 +63,11 @@ def test_footprint_is_the_state_bytes(device: str, expected: Footprint) -> None:
 
 
 def test_two_models_over_a_budget_that_fits_one_evict_each_other() -> None:
-    """`evict_one_of_two`: the second load evicts the first, and the first's reload evicts the second."""
+    """`evict_one_of_two` warms each load path, then the second load evicts the first, and its reload the second."""
     found = evict_one_of_two(SenselabHost(), [_spec("a", "cuda:0"), _spec("b", "cuda:0")], 1.5)
     assert (found["charged_device_bytes"], found["budget_device_bytes"]) == (7, 10)
     assert (found["resident_after_second"], found["resident_after_reload"]) == (["1"], ["0"])
-    assert _live() == [False, False, False]
+    assert _live() == [False] * 5
 
 
 def test_close_releases_what_load_started() -> None:

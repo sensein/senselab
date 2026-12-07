@@ -2,7 +2,8 @@
 
 Usage: `resident_host_probe.py --profile PROFILE --out OUT.json`. The catalogue default of `audio.speech_to_text` loads
 twice through `SenselabHost`, as two residencies (`cuda` and `cuda:0`), in this process's pydra `ResidentSet`
-(`testing.pools.evict_one_of_two`). The first loads unbudgeted; the budget is then set, as a pool worker sets it, to one
+(`testing.pools.evict_one_of_two`), after one load and close of each, so the baseline holds what the load paths leave
+in the process and no model state. The first loads unbudgeted; the budget is then set, as a pool worker sets it, to one
 and a half times the first's charged device bytes, so one fits and two do not. The verdict passes when the second load
 evicts the first, this process's device bytes after the eviction are at or below those with the first alone resident
 (baseline plus one model), and the first loads again, evicting the second.

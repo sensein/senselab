@@ -290,10 +290,14 @@ def device_bytes(pid: int) -> int:
 def evict_one_of_two(provider: Any, specs: Sequence[Mapping[str, Any]], fits_one: float) -> dict[str, Any]:  # noqa: ANN401 - a pydra provider
     """Load `specs[0]` on cuda, budget the process set at `fits_one` times its device bytes, load `specs[1]`, then 0.
 
-    Each spec loads through `provider` into this process's pydra `ResidentSet` as pydra's `bound` does, keyed by its
-    position. Returns the first's charged bytes, the budget, this process's device bytes at the start, with the first
-    resident and after the second's load, and the keys resident after the second load and after the first's reload.
+    Each spec is first loaded and closed once outside the set, so the baseline holds the device memory the load paths
+    leave in the process (kernels loaded, library workspaces) and no model state. Each then loads through `provider`
+    into this process's pydra `ResidentSet` as pydra's `bound` does, keyed by its position. Returns the first's charged
+    bytes, the budget, this process's device bytes at the baseline, with the first resident and after the second's
+    load, and the keys resident after the second load and after the first's reload.
     """
+    for spec in specs:
+        provider.close(provider.load(spec, None))
     resident.set_process_device(resident.Device("cuda", 0))
     rs, pid = resident.process_set(), os.getpid()
 
