@@ -76,8 +76,8 @@ CALIBRATION_DIR = "pydra-directory-calibration@1"
 POOLS_DIR = "2x/pools"
 """Under the cache root, the directory each process's default sessions are opened in (`default_session`)."""
 _GRES = re.compile(r"^gpu:(?:(?P<type>[\w.-]+):)?(?P<count>[0-9]+)$")
-ALLOC_CONF = "PYTORCH_CUDA_ALLOC_CONF"
-"""torch's CUDA allocator settings variable, which a cuda class's workers get expandable segments in (`cuda_env`)."""
+ALLOC_CONFS = ("PYTORCH_ALLOC_CONF", "PYTORCH_CUDA_ALLOC_CONF")
+"""torch's allocator settings variables, in the order it reads them; a cuda worker gets them (`cuda_env`)."""
 EXPANDABLE_SEGMENTS = "expandable_segments:True"
 """The allocator setting `cuda_env` adds: torch maps freed device segments back for reuse instead of keeping them."""
 
@@ -214,13 +214,16 @@ def _gpus(resource: ResourceClass) -> tuple[int, str | None]:
 
 
 def cuda_env() -> dict[str, str]:
-    """Return the `ALLOC_CONF` a cuda worker runs with: the user's plus expandable segments, unless it sets them."""
-    given = os.environ.get(ALLOC_CONF, "").strip()
-    if not given:
-        return {ALLOC_CONF: EXPANDABLE_SEGMENTS}
+    """Return the `ALLOC_CONFS` a cuda worker runs with: expandable segments added to the first the user set.
+
+    A user value that sets `expandable_segments` is left to be inherited; with neither set, both carry the setting.
+    """
+    name, given = next(((n, v) for n in ALLOC_CONFS if (v := os.environ.get(n, "").strip())), (None, ""))
+    if name is None:
+        return dict.fromkeys(ALLOC_CONFS, EXPANDABLE_SEGMENTS)
     if any(item.partition(":")[0].strip() == "expandable_segments" for item in given.split(",")):
         return {}
-    return {ALLOC_CONF: f"{given},{EXPANDABLE_SEGMENTS}"}
+    return {name: f"{given},{EXPANDABLE_SEGMENTS}"}
 
 
 def worker_classes(

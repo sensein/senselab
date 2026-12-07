@@ -23,6 +23,7 @@ from typing import Any, ClassVar
 import senselab_worker
 from senselab_worker import WIRE_VERSION
 from senselab_worker.digest import file_digest, identity_digest
+from senselab_worker.faults import InfrastructureFault
 from senselab_worker.model_key import ModelKey, check_model_key
 from senselab_worker.serve import backend_init
 
@@ -70,7 +71,7 @@ MEM_FROM_ALLOCATION = "SENSELAB_MEM_FROM_ALLOCATION"
 """A worker's environment variable naming its class when the class states no memory and reads it from its allocation."""
 
 
-class ClassMemoryUnstated(ValueError):
+class ClassMemoryUnstated(InfrastructureFault):
     """A worker's class states no `mem_bytes` and its allocation no memory limit, so its host budget is unbounded."""
 
 

@@ -21,7 +21,7 @@ from senselab_core.runtime.execution.providers import (
     SenselabHost,
     SenselabWorker,
 )
-from senselab_core.runtime.execution.warm import ALLOC_CONF
+from senselab_core.runtime.execution.warm import ALLOC_CONFS
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import pools
@@ -31,6 +31,7 @@ from senselab_core.vendor.pydra.engine.resident import Footprint, MeasureFailed,
 from senselab_core.vendor.pydra.utils.digest import digest
 from senselab_core.vendor.pydra.workers.pool import fit
 from senselab_core.vendor.pydra.workers.pool.calibration import Gpu, HardwareClass
+from senselab_core.vendor.pydra.workers.pool.faults import fault_of
 from senselab_core.vendor.pydra.workers.pool.worker import check_hardware
 
 pytestmark = pytest.mark.logic
@@ -402,27 +403,40 @@ def test_a_worker_with_a_host_budget_loads() -> None:
         assert SenselabHost().load(_spec("b"), None).worker is not None
 
 
+NEW, OLD = ALLOC_CONFS
+ON = "expandable_segments:True"
+
+
 @pytest.mark.parametrize(
     ("given", "env"),
     [
-        (None, {ALLOC_CONF: "expandable_segments:True"}),
-        ("", {ALLOC_CONF: "expandable_segments:True"}),
-        ("max_split_size_mb:128", {ALLOC_CONF: "max_split_size_mb:128,expandable_segments:True"}),
-        ("expandable_segments:False", {}),
-        ("garbage_collection_threshold:0.6, expandable_segments:True", {}),
+        ({}, {NEW: ON, OLD: ON}),
+        ({NEW: "", OLD: ""}, {NEW: ON, OLD: ON}),
+        ({OLD: "max_split_size_mb:128"}, {OLD: "max_split_size_mb:128," + ON}),
+        ({OLD: "expandable_segments:False"}, {}),
+        ({OLD: "garbage_collection_threshold:0.6, expandable_segments:True"}, {}),
+        ({NEW: "max_split_size_mb:512"}, {NEW: "max_split_size_mb:512," + ON}),
+        ({NEW: "expandable_segments:False"}, {}),
+        ({NEW: "max_split_size_mb:512", OLD: "expandable_segments:False"}, {NEW: "max_split_size_mb:512," + ON}),
     ],
 )
 def test_a_cuda_class_runs_its_workers_with_expandable_segments(
-    monkeypatch: pytest.MonkeyPatch, given: str | None, env: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch, given: dict[str, str], env: dict[str, str]
 ) -> None:
-    """A host cuda class adds expandable segments to the user's allocator settings unless they set them."""
-    if given is None:
-        monkeypatch.delenv(ALLOC_CONF, raising=False)
-    else:
-        monkeypatch.setenv(ALLOC_CONF, given)
+    """A host cuda class adds expandable segments to the allocator settings torch reads first, unless they set them."""
+    for name in ALLOC_CONFS:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
     classes = {c.name: c for c in warm.worker_classes(ExecutionProfile.load(CLUSTER))}
-    assert {k: v for k, v in classes["gpu:h100"].env.items() if k == ALLOC_CONF} == env
-    assert ALLOC_CONF not in classes["cpu"].env and ALLOC_CONF not in classes["svc:h100"].env
+    assert {k: v for k, v in classes["gpu:h100"].env.items() if k in ALLOC_CONFS} == env
+    assert not set(ALLOC_CONFS) & (set(classes["cpu"].env) | set(classes["svc:h100"].env))
+
+
+def test_a_refused_load_is_a_typed_infrastructure_fault() -> None:
+    """A worker whose allocation sets no memory fails its load as an infrastructure fault the classifier knows."""
+    fault = fault_of(ClassMemoryUnstated("resource_classes.cpu.mem_bytes is unset"), "load", warm.classify)
+    assert (fault.kind, fault.gap, fault.phase) == ("infrastructure", False, "load")
 
 
 @pytest.mark.parametrize("per_device", [1, 2])
