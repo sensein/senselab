@@ -906,3 +906,4 @@ roots (P9, P7). What changed for senselab:
   sees. `worker_classes` grants a local class without `mem_bytes` the host's memory. `model_cache_budget_bytes` is
   dropped (`execution-profile@8.0`, ADR-006 amendment 2026-12-03).
 - Server consumers count requests per attested server instance in a `Tally`; each consumer loads its own client state.
+- Gap (pydra G-13): with the default CUDA caching allocator, a host model loaded while another is resident shares allocator segments with it, so evicting the older one leaves 20 to 58 MiB per eviction reserved that the resident budget never charges (Task 4d-4 ORCD diagnostic, H100; torch's allocated bytes return to one model and every close returns to the baseline). `expandable_segments:True` frees those pages; senselab sets it for host pool workers once pydra's worker classes carry an environment, a user's own `PYTORCH_CUDA_ALLOC_CONF` winning. Until then only the resident probe sets it.
