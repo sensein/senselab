@@ -26,15 +26,12 @@ from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.planner import one_node_graph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.pools import entry_contexts
 
 
-def _facts(run: Any, keys: Sequence[str]) -> list[dict[str, Any]]:  # noqa: ANN401 - a Run
-    """Return the pool facts of the store entry of each key digest the run gave."""
-    store = run.store()
-    found = []
-    for key in keys:
-        found += [context["pool"] for _, context, _ in store.stored(key) if "pool" in context]
-    return found
+def _facts(run: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - a Run
+    """Return the pool facts of each store entry the run's results name (`entry_contexts`)."""
+    return [context["pool"] for context in entry_contexts(run) if "pool" in context]
 
 
 def check(facts: Sequence[dict[str, Any]], items: int) -> dict[str, Any]:
@@ -85,8 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     placed = plan(graph, from_records(rows), execution=profile)
     run = placed.run()
     status = run.wait()
-    keys = sorted({k for _, given in run.results() for k in getattr(given, "keys", {}).values()})
-    verdict = {"hash": placed.hash, "done": status.done, **check(_facts(run, keys), args.items)}
+    verdict = {"hash": placed.hash, "done": status.done, **check(_facts(run), args.items)}
     verdict.update(jobs=dict(status.counts), faults=dict(status.faults), unplaceable=list(status.unplaceable))
     verdict["pass"] = bool(verdict["pass"] and status.done)
     text = json.dumps(verdict, sort_keys=True)
