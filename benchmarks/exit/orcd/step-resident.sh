@@ -10,7 +10,8 @@
 # each round's torch allocated and reserved bytes, residencies and model 0's liveness), verdict.json.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: the cap fits one model and not two, one pool worker
 # ran every call, each load evicts the other model, model 0's state is dead after each eviction, allocated bytes after
-# each eviction equal model 1 alone's, and reserved bytes do not grow with the rounds.
+# each eviction are model 1 alone's within half the smaller charge, and allocated and reserved bytes do not grow with
+# the rounds.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 orcd_setup resident "" local

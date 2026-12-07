@@ -95,7 +95,10 @@ def main() -> int:
         pool.serve(placed.resource_class)
         record = resident_cycles(session, pool, step_call, args.cycles)
     record.update(models=named, charges=charges, cap=cap, resource_class=placed.resource_class, cycles_run=args.cycles)
-    checks = {"the cap fits one model and not two": max(charges) <= cap < sum(charges), **resident_verdict(record)}
+    checks = {
+        "the cap fits one model and not two": max(charges) <= cap < sum(charges),
+        **resident_verdict(record, charges),
+    }
     record["checks"], record["pass"] = checks, all(checks.values())
     args.out.write_text(json.dumps(record, indent=2))
     print(

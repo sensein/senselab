@@ -347,23 +347,31 @@ def resident_cycles(
     return {"solo": read[0], "cycles": rounds, "workers": len(pool.workers)}
 
 
-def resident_verdict(record: Mapping[str, Any]) -> dict[str, bool]:
-    """Return each check of a `resident_cycles` record: one worker, each load evicting the other, no state kept.
+def resident_verdict(record: Mapping[str, Any], charges: Sequence[int]) -> dict[str, bool]:
+    """Return each check of a `resident_cycles` record of models charged `charges`.
 
-    The reserved bytes do not grow when the second half of the rounds reserves at most the first half's most.
+    The checks: one worker, each load evicting the other, no state kept. Allocated bytes after each eviction are model
+    1 alone's within half the smaller charge (a kept state is at least one model). A figure does not grow when the
+    later half of the rounds reaches at most the earlier half's most.
     """
     rounds = record["cycles"]
+    solo = record["solo"]["allocated"]
+    allocated = [r["allocated"] for r in rounds]
     reserved = [r["reserved"] for r in rounds]
     half = (len(rounds) + 1) // 2
+
+    def steady(figures: list[int | None]) -> bool:
+        known = [f for f in figures if f is not None]
+        return len(rounds) > 1 and len(known) == len(figures) and max(known[half:]) <= max(known[:half])
+
     return {
-        "torch's CUDA is in use": record["solo"]["allocated"] is not None,
+        "torch's CUDA is in use": solo is not None,
         "one pool worker ran every step": record["workers"] == 1,
         "each load evicts the other model": all(r["first_resident"] == 1 and r["resident"] == 1 for r in rounds),
         "model 0's state is dead after each eviction": all(r["previous_dead"] for r in rounds),
-        "allocated after each eviction equals model 1 alone": all(
-            r["allocated"] == record["solo"]["allocated"] for r in rounds
-        ),
-        "reserved does not grow with the rounds": len(rounds) > 1
-        and None not in reserved
-        and max(reserved[half:]) <= max(reserved[:half]),
+        "allocated after each eviction is model 1 alone's, within half a model": solo is not None
+        and None not in allocated
+        and all(abs(a - solo) < min(charges) / 2 for a in allocated),
+        "allocated does not grow with the rounds": steady(allocated),
+        "reserved does not grow with the rounds": steady(reserved),
     }

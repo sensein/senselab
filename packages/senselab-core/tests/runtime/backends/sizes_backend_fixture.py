@@ -29,3 +29,8 @@ def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -
         else:
             entries.append({"outputs": {"value": str(getattr(value, "identity", value))}})
     return entries
+
+
+def state_bytes(state: object) -> int:  # noqa: ARG001 - the state is its init, which holds no weights
+    """Return 0."""
+    return 0

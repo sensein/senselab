@@ -15,6 +15,7 @@ from senselab_core.runtime import host_worker
 from senselab_core.runtime.call import TaskCall, host_hardware
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
+from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import pools
 from senselab_core.testing.pools import served
@@ -27,6 +28,7 @@ from senselab_core.vendor.pydra.workers.pool.worker import check_hardware
 pytestmark = pytest.mark.logic
 
 SIZED = "backends.sized_backend_fixture"
+STATELESS = "backends.stateless_backend_fixture"
 PROFILE = ExecutionProfile.load()
 RETRIED = ExecutionProfile.load("laptop", {"retry": {"attempts": 5, "first_backoff_s": 1.0}})
 MODEL = ResolvedModel(ref=ModelRef.parse(f"org/m@{'a' * 40}"), identity="a" * 40)
@@ -96,10 +98,22 @@ def test_a_cpu_footprint_is_the_resident_bytes_the_load_added() -> None:
 
 
 def test_a_cuda_footprint_is_the_device_memory_the_load_reserved(monkeypatch: pytest.MonkeyPatch) -> None:
-    """On cuda the device bytes are what the load added to torch's reserved bytes; the host bytes are `state_bytes`."""
-    _torch(monkeypatch, [1000, 1900])
+    """On cuda the device bytes are the load's reserved growth, at least `state_bytes`; the host its RSS growth."""
+    _torch(monkeypatch, [1000, 1900, 1000, 1003])
+    provider = _reading([100, 130, 100, 100])
+    assert provider.measure(provider.load(_spec("a", "cuda:0"), None)) == Footprint(host=30, device=900)
+    assert provider.measure(provider.load(_spec("a", "cuda:0"), None)) == Footprint(host=0, device=7)
+
+
+def test_a_state_holding_a_model_needs_its_modules_state_bytes() -> None:
+    """A model-holding state whose module defines no `state_bytes` fails its load; without a model it counts 0."""
+    key = ["stateless", "a" * 40, "cpu", "default"]
+    model = {"source": "hf", "id": "org/m", "identity": "a" * 40}
+    with pytest.raises(WorkerLoadFailed, match="state_bytes"):
+        SenselabHost().load({"host": {"module": STATELESS, "key": key, "model": model}}, None)
     provider = SenselabHost()
-    assert provider.measure(provider.load(_spec("a", "cuda:0"), None)) == Footprint(host=7, device=900)
+    worker = provider.load({"host": {"module": STATELESS, "key": key, "model": None}}, None).worker
+    assert isinstance(worker, host_worker.HostWorker) and worker.state_bytes() == 0
 
 
 def test_one_state_serves_every_task_and_profile_on_one_backend_code_model_and_device() -> None:
@@ -196,7 +210,7 @@ def test_two_models_on_a_pool_class_granted_one_evict_each_other(
 ) -> None:
     """Through the pool's class each load evicts the other model, whose state dies; nothing accumulates."""
     record = _cycles(tmp_path, monkeypatch, 3)
-    verdict = pools.resident_verdict(record)
+    verdict = pools.resident_verdict(record, [STATE, STATE])
     assert verdict == dict.fromkeys(verdict, True)
     assert record["solo"] == {"resident": 1, "previous_dead": None, "allocated": STATE, "reserved": STATE}
 
@@ -211,9 +225,10 @@ def test_a_state_kept_past_its_eviction_fails_the_verdict(tmp_path: Path, monkey
         return kept[-1]
 
     monkeypatch.setattr(sized, "load", keeping)
-    verdict = pools.resident_verdict(_cycles(tmp_path, monkeypatch, 3))
+    verdict = pools.resident_verdict(_cycles(tmp_path, monkeypatch, 3), [STATE, STATE])
     assert not verdict["model 0's state is dead after each eviction"]
-    assert not verdict["allocated after each eviction equals model 1 alone"]
+    assert not verdict["allocated after each eviction is model 1 alone's, within half a model"]
+    assert not verdict["allocated does not grow with the rounds"]
 
 
 @pytest.mark.parametrize(
@@ -224,7 +239,7 @@ def test_reserved_bytes_grow_when_the_later_rounds_reserve_more(reserved: list[i
     rounds = [
         {"first_resident": 1, "resident": 1, "previous_dead": True, "allocated": 7, "reserved": r} for r in reserved
     ]
-    verdict = pools.resident_verdict({"solo": {"allocated": 7}, "cycles": rounds, "workers": 1})
+    verdict = pools.resident_verdict({"solo": {"allocated": 7}, "cycles": rounds, "workers": 1}, [10, 10])
     assert verdict["reserved does not grow with the rounds"] is not grows
 
 
@@ -350,3 +365,24 @@ def test_a_capped_gpu_class_budgets_each_worker_at_its_cap(per_device: int) -> N
     assert (classes[capped].gpu_mem, classes[capped].workers_per_device) == (cap * per_device, per_device)
     assert fit._grants(classes[capped])["device"] == cap
     assert classes["cpu"].gpu_mem is None
+
+
+@pytest.mark.parametrize(
+    ("allocated", "close", "grows"),
+    [
+        ([7, 7, 7, 7], True, False),
+        ([7, 9, 8, 6], True, False),
+        ([7, 7, 7, 13], False, True),
+        ([7, 7, 11, 11], True, True),
+    ],
+)
+def test_allocated_bytes_are_model_1_within_half_a_model_and_do_not_grow(
+    allocated: list[int], close: bool, grows: bool
+) -> None:
+    """Allocated bytes within half the smaller model of model 1 alone pass; growth over the rounds fails on its own."""
+    rounds = [
+        {"first_resident": 1, "resident": 1, "previous_dead": True, "allocated": a, "reserved": 9} for a in allocated
+    ]
+    verdict = pools.resident_verdict({"solo": {"allocated": 7}, "cycles": rounds, "workers": 1}, [10, 12])
+    assert verdict["allocated after each eviction is model 1 alone's, within half a model"] is close
+    assert verdict["allocated does not grow with the rounds"] is not grows

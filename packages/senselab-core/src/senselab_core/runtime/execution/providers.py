@@ -500,21 +500,21 @@ class SenselabHost(_Provider):
                 lambda: HostWorker(
                     found.module,
                     init=backend_init(found.init),
-                    size_of=size_of_state(found.module),
+                    size_of=size_of_state(found.module, holds_model=found.model is not None),
                     resident_bytes=self.resident_bytes,
                 )
             )
         )
 
     def measure(self, obj: object) -> Footprint:
-        """Return the state's bytes: what its load added, never under its module's `state_bytes`.
+        """Return the state's bytes: what its load added to this process's resident bytes, as host bytes.
 
-        On a `cuda` device that is torch's reserved device bytes, with `state_bytes` as host bytes; otherwise this
-        process's resident bytes.
+        On a `cuda` device the device bytes are what the load added to torch's reserved bytes; there, and on the host
+        of any other device, never under the module's `state_bytes`.
         """
         worker = model_of(obj).worker
         assert isinstance(worker, HostWorker)
         held = worker.state_bytes()
         if worker.device.partition(":")[0] == "cuda":
-            return Footprint(host=held, device=max(held, worker.load_device_bytes))
+            return Footprint(host=worker.load_host_bytes or 0, device=max(held, worker.load_device_bytes))
         return Footprint(host=max(held, worker.load_host_bytes or 0))
