@@ -525,6 +525,34 @@ measured.
 
 stale_after_s 0.4 and renew_fraction 0.25: the serve lease goes stale in 0.4 s and is beaten every 0.1 s, as the queue tests' lease; peer_lifetime_s 60: a stand-in peer process sleeps for a minute and is killed by its test, so it outlives any test of this file. Not measured.
 
+## benchmarks/datapath/datapath.yaml
+
+### records
+
+50 records per length, so each run has 100 jobs (two nodes) and a per-job figure averages over 100; at 100 s a record
+is 3.2 MB of 16 kHz PCM, so the longest run writes 160 MB of tones, well inside a CPU job's scratch. Not measured.
+
+### lengths_s
+
+1, 10 and 100 s: three decades of recording length, so a cost that grows with the recording grows by two orders of
+magnitude across the runs and a constant one does not move. 1 s is the warm-pool step's tone; 100 s is longer than any
+utterance of the speech manifests the exit checks use.
+
+### first_rate, second_rate
+
+8000 and 16000 Hz: the first node halves the 16 kHz tones and the second reads the first's output and doubles it, so
+the second node's input is an upstream port whose stored bytes follow the length, and both nodes resample every tone.
+
+### amplitude
+
+0.1, the warm-pool step's amplitude: well inside full scale, so no tone clips at 16-bit PCM.
+
+### constant_tolerance
+
+0.05: per-job payload and read bytes at 100 s may differ from those at 1 s by at most 5 %. What a by-reference job
+carries and what the coordinator reads differ across lengths only in identities, paths and timestamps, a few bytes of
+kilobytes; a value read or carried grows a hundredfold across the lengths, far past 5 %. Not measured.
+
 ## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml
 
 ### content
