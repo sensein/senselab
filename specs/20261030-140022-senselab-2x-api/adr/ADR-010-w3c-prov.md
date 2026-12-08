@@ -343,3 +343,5 @@ An execution or `senselab:Reuse` of a job that read items of upstream list outpu
 `element_hasher`). `prov:used` still names the upstream entry's output identity, so the lineage to the activity that
 generated it is unchanged; the attribute says which item was read. An execution reads it from its entry's recorded
 `senselab` section (`elements_read`).
+
+Amended 2026-12-08 (Phase 4 Task 4d-7): an execution's upstream reads are made, and checked against their references, by the worker that runs it; the coordinator records the activity from the entry's section and reads no output to do so. A reuse is recorded without reading the served entry's outputs.

@@ -493,3 +493,5 @@ W→H {"id": "6d1f0c3a-5b7e-4c2d-9a10-3e8f2b7c4d55", "item": "b", "error": {"typ
 W→H {"id": "6d1f0c3a-5b7e-4c2d-9a10-3e8f2b7c4d55", "done": 2}
 H→W {"stop": true}
 ```
+
+Amended 2026-12-08 (Phase 4 Task 4d-7): a pool job carries references to its inputs, not their values; its worker reads them (execution.md amendment 2026-12-08). The item a pool worker sends its model worker is unchanged.

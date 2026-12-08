@@ -924,3 +924,14 @@ output.
   no longer exists. A Slurm class without `mem_bytes` reads its allocation's share at worker start; a worker whose
   allocation sets no memory exits there with pydra's `WrongHardware` (exit 4), claims nothing, and its class breaks
   after `start_failures` such starts.
+
+## Amendment 2026-12-08: the entry of a compiled node (Phase 4 Task 4d-7)
+
+- A node's entry holds its outputs as `port_<p>` (each port's stored form), `scalar_<p>` and `elements_<p>` (each
+  element's `{identity, hasher}`); the `senselab` section of its context holds the output identity, `ports` (each
+  port's `{identity, hasher}`), `lengths_ns` and `element_lengths_ns`, and no longer `scalars` or `elements`. The
+  store identity stays `senselab-identity@6`; an entry of the old layout is not read by the new code (no back-compat).
+- `ElementRef.entry` (an `EntryAddress`) replaces `key_digest`; its registered digest is unchanged, so no checksum
+  moves. The `senselab:elementsRead` attribute and the section's `elements_read` list it so.
+- `JobDoc` is retired: a pool job carries a `portable.JobCarry` in its unkeyed `carried` field, on the private-pickle
+  payload path. `senselab-job@1` (a JSON job) is not introduced: see execution.md amendment 2026-12-08.

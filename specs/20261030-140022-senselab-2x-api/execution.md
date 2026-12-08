@@ -932,3 +932,50 @@ roots (P9, P7). What changed for senselab:
   `PYTORCH_CUDA_ALLOC_CONF` the user set (the order torch reads them), or in both when neither is set; a user value
   that already sets `expandable_segments` is inherited unchanged (`cuda_env`).
   The gap it closes, as found: with the default CUDA caching allocator, a host model loaded while another is resident shares allocator segments with it, so evicting the older one leaves 20 to 58 MiB per eviction reserved that the resident budget never charges (Task 4d-4 ORCD diagnostic, H100; torch's allocated bytes return to one model and every close returns to the baseline). `expandable_segments:True` frees those pages. Fix round 2 (ORCD 32097874, diagnostic 32100123, H100, whisper-large-v3-turbo and distil-large-v3): with requests between loads the effect compounds, since a new load placed its tensors in blocks the previous state's requests left cached; reserved bytes after each eviction grew about 90 MB per eviction while allocated stayed one model. `HostWorker` therefore empties torch's cache before `backend.load` as well as on close, which kept reserved flat over six rounds (4.71 GB) and makes the reserved growth across the load the state's own; `expandable_segments:True` alone also kept it flat (4.52 GB). The resident probe (`testing.pools.resident_cycles`) checks model 0's liveness, allocated bytes within half the smaller model of model 1 alone's (packing moves them by far less than a kept state), and that allocated and reserved bytes do not grow with the rounds.
+
+
+## Amendment 2026-12-08: one job, carried by reference (Phase 4 Task 4d-7)
+
+Supersedes the "A pool job" paragraph of the S1b amendment and the coordinator's upstream reads of Task 4d-6.
+
+- **A pool job is the graph runner's job of its compiled node.** `PoolSession.job` takes the handed-out job under the
+  pool's submitter (`Job.on`): its record, checksum and absence triples are carried, and its unkeyed `carried` field
+  becomes the job's `JobCarry`. Its `worker` field is then set to the loader's spec (`Loader.spec`), the provider's
+  resident key. `worker` is keyed by its `WorkerSpec`'s backend, version and model, which the spec also holds, and
+  pydra's resident key is the same digest as the record's, so a `WorkerSpec` cannot be both: the job keeps the record
+  it carries. No `checksum=` remains under `senselab_core`. `HostCall`, `WorkerCall` and `JobDoc` are retired.
+- **`JobCarry` holds no input value.** It holds the senselab job with its upstream inputs as references
+  (`UpstreamRef`), the keyed placement, the env handle, the attestation, the profile, the run config, the code
+  license, the lookup context and whether it is used, the decoder, what the job uses, the attempt, the store and work
+  roots, and a locator per graph-input port. A graph input is written once per identity under the attempt root:
+  `<attempt>/inputs/<identity>/value.json` (its `:` as `-`) (mode `0600`, its directory `0700`), a `Frozen` value as
+  its class and fields and anything else as JSON, each array an `.npy` file beside it (`senselab_worker.codec.to_wire`).
+- **The worker reads.** `run_node` calls `warm.call_node`, which reads each input (`job.read_inputs`):
+  - a graph input from its file;
+  - an upstream port by one store read that opens that port's members alone (`portable.stored_port`), and an element
+    by the same read and `read_element` of its item;
+  - each value read from the store must have its reference's identity under the run's policy. A value of another
+    identity (its entry replaced since) is the infrastructure gap `IdentitiesMismatch`; an entry missing or unreadable
+    is `UpstreamMissing`. Both are re-placed, never charged to the job.
+- **The entry.** A node's entry holds `port_<p>` (the port's stored form), `scalar_<p>` (the `bool` value, or pydra's
+  `Absent`) and `elements_<p>` (each element's `{identity, hasher}`). The `senselab` section records the output
+  identity, each port's `{identity, hasher}` (`ports`) and the recording lengths (`lengths_ns`,
+  `element_lengths_ns`); `scalars` and `elements` leave it, so each has one home.
+- **The coordinator reads no port and decodes no value.** The pool reports by reference (`by_reference=True`,
+  `providers=` given to `WarmPool`). `ref_of` reads a `Committed` with `read_committed(job, committed,
+  outputs=<scalar_ and elements_>)`; the driver's lookup is `find(job, outputs=...)` of the same outputs. A twin is
+  served from the first job's `ResultRef`, its entry read for its context alone, for the reuse record. A pool
+  `Committed` is never given to `GraphRunner.complete`, which would read every port. A content fault's errored result
+  is still read by the pool, and it holds no port member.
+- **Reuse.** An entry recorded under another slice of the run's identity policy is `REPLACE` at the job's own address
+  (rank 0, this store's root) and `SKIP` anywhere else: pydra ends a lookup at a `REPLACE`. `served` reads no output:
+  an entry whose context records no port identities is not served, and a port that cannot be read surfaces as the
+  reading job's gap. This reverses Task 4d-6's I-5 on the driver path.
+- **Not done here.**
+  - The JSON job codec (`senselab-job@1`): `WarmPool` refuses any codec but `PrivatePickle` over a store it cannot
+    describe (pydra `workers/pool/pool.py:489-494`), and a description's value types are a closed table
+    (`workers/pool/store_description.py:79-89`). senselab's store has its own identity, reuse hook, commit hook and
+    work-directory function. Jobs stay on the checked private-pickle path; their payload holds references only, so its
+    size does not grow with the input.
+  - R-342 (the worker opens its own env): a pool worker process opens envs through its own packaged registry, which
+    refuses a backend the coordinator's registry opens (`EnvLockError`). The coordinator's env handle is carried.

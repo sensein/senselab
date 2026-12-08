@@ -125,3 +125,5 @@ UX-50) governs; this amendment brings the decision in line.
   refused (`LaxerLicensePolicy`) naming the field and the ids. To loosen it, plan the run in a fresh run directory.
 - Local trust: run state is the owner's to edit. The digest attributes a policy to each attempt and detects damage; it
   does not resist an edit in place, to `plan.json` or to `licenses.json`.
+
+- 2026-12-08 (Phase 4 Task 4d-7): a pool job's payload holds no input value. A graph input is written once per identity under the run's attempt root (`inputs/<identity>/value.json`, mode `0600` in a `0700` directory, arrays as `.npy` beside it) and read by the worker; the payload itself stays on the checked private-pickle path until pydra can carry a job of a store it cannot describe (execution.md amendment 2026-12-08).
