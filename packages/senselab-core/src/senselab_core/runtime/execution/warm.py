@@ -32,7 +32,6 @@ from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_store
 from senselab_core.runtime.execution.portable import IDENTITIES, OUTPUTS, JobDoc, open_store, ran
 from senselab_core.runtime.execution.providers import (
     HOST,
-    MEM_FROM_ALLOCATION,
     WORKER,
     Loader,
     Model,
@@ -236,8 +235,9 @@ def worker_classes(
     as substrate arguments; nothing names a QOS. Each is tagged with its device, so a job is placed on classes of its
     own device alone. A class's memory bounds its workers' resident set; a class of a local substrate that states
     none has the host's (`host_hardware`), and a Slurm one leaves it to its workers, which read their allocation's
-    share and refuse to load without one (`check_host_budget`). A GPU class's `memory_cap_bytes` is each worker's
-    device grant, so its device memory is the cap times `workers_per_device`; without a cap, the worker reads its
+    share; every class requires its memory (`mem_required`), so a worker that reads none exits at start. A GPU
+    class's `memory_cap_bytes` is each worker's device grant, so its device memory is the cap times
+    `workers_per_device`; without a cap, the worker reads its
     card's. A cuda class's workers, a service class's aside, run with `cuda_env`.
     """
     found = []
@@ -248,8 +248,6 @@ def worker_classes(
         env = cuda_env() if resource.device == "cuda" and not is_service_class(name) else {}
         if mem is None and profile.substrate.kind == "local":
             mem = host_hardware(profile.sizing.device_query_s).memory_bytes
-        elif mem is None:
-            env[MEM_FROM_ALLOCATION] = name
         exclude = placed[name].exclude if name in placed else profile.substrate.exclude_nodes
         gpus, gpu_type = _gpus(resource)
         cap = resource.memory_cap_bytes
@@ -266,6 +264,7 @@ def worker_classes(
                 workers_per_device=resource.workers_per_device,
                 cpus=resource.cpus,
                 mem=mem,
+                mem_required=True,
                 time=None if resource.time_s is None else int(resource.time_s),
                 max_workers=resource.max_workers,
                 substrate_args=args,

@@ -312,7 +312,9 @@ class Task(ty.Generic[OutputsType]):
         splitter : str or list[str] or tuple[str] or None
             the fields which to split over. If splitting over multiple fields, lists of
             fields are interpreted as outer-products and tuples inner-products. If None,
-            then the fields to split are taken from the keyword-arg names.
+            then the fields to split are taken from the keyword-arg names. A tuple of
+            upstream states (``"_<node>"``) and one field pairs each element of the field
+            with the upstream elements of the same state key.
         overwrite : bool, optional
             whether to overwrite an existing split on the node, by default False
         container_ndim : dict, optional
@@ -554,12 +556,17 @@ class Task(ty.Generic[OutputsType]):
         """
         value = getattr(self, name)
         if name == self._executor_name:
-            if isinstance(value, types.FunctionType):
-                return TaskFunction(value, version=self._version)
-            if self._version is not None and self._task_type() != "shell":
-                return (
-                    f"version:{value.__module__}.{value.__qualname__}=={self._version}"
-                )
+            return self._as_code(value)
+        return value
+
+    def _as_code(self, value: ty.Any) -> ty.Any:
+        """A callable of the task (its executor, a ``batched`` callable) as it enters the
+        hash: a function as its `TaskFunction`, any other callable of a versioned task as
+        its module, name and version."""
+        if isinstance(value, types.FunctionType):
+            return TaskFunction(value, version=self._version)
+        if self._version is not None and self._task_type() != "shell":
+            return f"version:{value.__module__}.{value.__qualname__}=={self._version}"
         return value
 
     def _hash_changes(self):

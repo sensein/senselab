@@ -14,25 +14,18 @@ from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime import host_worker
 from senselab_core.runtime.call import TaskCall, host_hardware
 from senselab_core.runtime.execution import warm
-from senselab_core.runtime.execution.providers import (
-    MEM_FROM_ALLOCATION,
-    ClassMemoryUnstated,
-    Loader,
-    SenselabHost,
-    SenselabWorker,
-)
+from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.execution.warm import ALLOC_CONFS
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import pools
-from senselab_core.testing.pools import served
-from senselab_core.vendor.pydra.engine import resident
+from senselab_core.testing.pools import Served, served
 from senselab_core.vendor.pydra.engine.resident import Footprint, MeasureFailed, ResidentKey, ResidentSet
 from senselab_core.vendor.pydra.utils.digest import digest
 from senselab_core.vendor.pydra.workers.pool import fit
 from senselab_core.vendor.pydra.workers.pool.calibration import Gpu, HardwareClass
-from senselab_core.vendor.pydra.workers.pool.faults import fault_of
-from senselab_core.vendor.pydra.workers.pool.worker import check_hardware
+from senselab_core.vendor.pydra.workers.pool.substrate import ExternalSubstrate
+from senselab_core.vendor.pydra.workers.pool.worker import EXIT_HARDWARE, WrongHardware, check_hardware
 
 pytestmark = pytest.mark.logic
 
@@ -368,39 +361,47 @@ CLUSTER = next(p for p in Path(__file__).resolve().parents if p.name == "package
 )
 
 
-def test_a_slurm_class_without_memory_reads_its_allocation_share() -> None:
-    """A Slurm class that states no memory leaves it to its worker: its allocation over the workers sharing it."""
+def test_non_local_class_requires_mem() -> None:
+    """Every class requires its memory; a Slurm class that states none reads its allocation's share or is refused."""
     unstated = ExecutionProfile.load(CLUSTER, {"resource_classes": {"cpu": {"mem_bytes": None}}})
     cpu = {c.name: c for c in warm.worker_classes(unstated)}["cpu"]
-    assert (cpu.mem, cpu.env.get(MEM_FROM_ALLOCATION)) == (None, "cpu")
-    seen = check_hardware(cpu, HardwareClass("cpu", (), 4, 64 * 2**30), share=2)
-    assert seen.mem == 32 * 2**30
-    stated = {c.name: c for c in warm.worker_classes(ExecutionProfile.load(CLUSTER))}["cpu"]
-    assert MEM_FROM_ALLOCATION not in stated.env
+    assert (cpu.mem, cpu.mem_required) == (None, True)
+    assert check_hardware(cpu, HardwareClass("cpu", (), 4, 64 * 2**30), share=2).mem == 32 * 2**30
+    with pytest.raises(WrongHardware, match="requires mem"):
+        check_hardware(cpu, HardwareClass("cpu", (), 4, None), share=2)
+    assert all(c.mem_required and c.mem is not None for c in warm.worker_classes(PROFILE))
+    assert all(c.mem_required for c in warm.worker_classes(ExecutionProfile.load(CLUSTER)))
 
 
-@pytest.mark.parametrize("provider", [SenselabHost(), SenselabWorker()])
-def test_a_worker_whose_allocation_sets_no_memory_refuses_to_load(
-    monkeypatch: pytest.MonkeyPatch, provider: SenselabHost | SenselabWorker
-) -> None:
-    """A worker of a class reading its memory from its allocation loads nothing when no host budget was read."""
-    monkeypatch.setenv(MEM_FROM_ALLOCATION, "cpu")
-    monkeypatch.setattr(resident, "_PROCESS_BUDGET", Footprint())
-    with pytest.raises(ClassMemoryUnstated, match=r"resource_classes\.cpu\.mem_bytes"):
-        provider.load(_spec("a"), None)
+def test_a_worker_whose_allocation_sets_no_memory_exits_at_start(tmp_path: Path) -> None:
+    """A worker of a class with no memory and an allocation stating none exits before it claims or loads anything."""
+    unstated = ExecutionProfile.load(CLUSTER, {"resource_classes": {"cpu": {"mem_bytes": None}}})
+    session = warm.PoolSession(unstated, tmp_path / "session", tmp_path / "store", substrate=ExternalSubstrate())
+    pool = Served(session, hardware=lambda: HardwareClass("cpu", (), 4, None), memory=lambda: (None, None))
+    try:
+        pool.serve("cpu")
+        pool.stop_watching()
+        pool.threads[0].join(unstated.lease.wait_s)
+    finally:
+        session.close()
+        pool.close()
+    assert pool.codes == [EXIT_HARDWARE]
     assert sized.LOADED == []
 
 
-def test_a_worker_with_a_host_budget_loads() -> None:
-    """A host budget read from the allocation, or no allocation reading asked, lets the load through."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv(MEM_FROM_ALLOCATION, "cpu")
-        patch.setattr(resident, "_PROCESS_BUDGET", Footprint(host=2**30))
-        assert SenselabHost().load(_spec("a"), None).worker is not None
-    with pytest.MonkeyPatch.context() as patch:
-        patch.delenv(MEM_FROM_ALLOCATION, raising=False)
-        patch.setattr(resident, "_PROCESS_BUDGET", Footprint())
-        assert SenselabHost().load(_spec("b"), None).worker is not None
+def test_no_host_budget_check_remains() -> None:
+    """The worker-side memory refusal is pydra's alone: senselab defines no marker, check or fault for it."""
+    gone = {"MEM_FROM_ALLOCATION", "check_host_budget", "ClassMemoryUnstated"}
+    found = sorted(
+        f"{path.relative_to(SRC)}:{node.lineno}"
+        for path in SRC.rglob("*.py")
+        if "vendor" not in path.relative_to(SRC).parts
+        for node in ast.walk(ast.parse(path.read_text()))
+        if (isinstance(node, ast.Name) and node.id in gone)
+        or (isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in gone)
+        or (isinstance(node, ast.alias) and node.name in gone)
+    )
+    assert found == []
 
 
 NEW, OLD = ALLOC_CONFS
@@ -431,12 +432,6 @@ def test_a_cuda_class_runs_its_workers_with_expandable_segments(
     classes = {c.name: c for c in warm.worker_classes(ExecutionProfile.load(CLUSTER))}
     assert {k: v for k, v in classes["gpu:h100"].env.items() if k in ALLOC_CONFS} == env
     assert not set(ALLOC_CONFS) & (set(classes["cpu"].env) | set(classes["svc:h100"].env))
-
-
-def test_a_refused_load_is_a_typed_infrastructure_fault() -> None:
-    """A worker whose allocation sets no memory fails its load as an infrastructure fault the classifier knows."""
-    fault = fault_of(ClassMemoryUnstated("resource_classes.cpu.mem_bytes is unset"), "load", warm.classify)
-    assert (fault.kind, fault.gap, fault.phase) == ("infrastructure", False, "load")
 
 
 @pytest.mark.parametrize("per_device", [1, 2])

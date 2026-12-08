@@ -111,7 +111,6 @@ def test_filled_job_checksum_carries_the_absence_suffix(driven: Driven, tmp_path
     assert filled.startswith(bare) and len(filled) > len(bare)
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-21: no way to carry a job to another submitter")
 def test_job_rebuilt_from_its_task_keeps_the_checksum(driven: Driven) -> None:
     """A handed-out filled job carried to another submitter over the same store keeps the runner's checksum."""
     filled = _filled(driven)
@@ -119,7 +118,6 @@ def test_job_rebuilt_from_its_task_keeps_the_checksum(driven: Driven) -> None:
         assert filled.on(submitter).checksum == filled.checksum
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-21: no public job carriage without pickle")
 def test_filled_job_travels_as_json_with_its_checksum(driven: Driven, tmp_path: Path) -> None:
     """A filled job carried as JSON fields, and moved to another submitter, keeps the runner's checksum."""
     filled = _filled(driven)

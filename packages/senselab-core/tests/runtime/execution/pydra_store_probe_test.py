@@ -380,7 +380,6 @@ def test_worker_serves_own_context_entry_in_a_batched_call(
     assert _values(outcomes, store, tasks.BatchedPlus) == {x: x + 1 for x in VALUES}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-20: a batched call's cross-context serve fails")
 @pytest.mark.parametrize("by_reference", [False, True])
 def test_worker_serves_cross_context_entry_in_a_batched_call(
     tasks: ModuleType, control: Path, root: Path, hang_s: float, *, by_reference: bool
@@ -395,7 +394,6 @@ def test_worker_serves_cross_context_entry_in_a_batched_call(
     assert _values(outcomes, store, tasks.BatchedPlus) == {x: x + 1 for x in VALUES}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-20: a taker's cross-context serve after a loss fails")
 def test_takeover_serves_cross_context_entry_of_a_lost_lone_job(
     tasks: ModuleType, control: Path, root: Path, hang_s: float
 ) -> None:
@@ -416,7 +414,6 @@ def test_takeover_serves_cross_context_entry_of_a_lost_lone_job(
     assert _values(outcomes, store, tasks.Plus) == {tasks.SERVED: tasks.SERVED + 1}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-20: an expired lone job's cross-context serve fails")
 def test_expired_lone_job_serves_cross_context_entry(
     tasks: ModuleType, control: Path, root: Path, hang_s: float
 ) -> None:
@@ -438,7 +435,6 @@ def test_expired_lone_job_serves_cross_context_entry(
     assert _values(outcomes, store, tasks.Plus) == {tasks.SERVED: tasks.SERVED + 1}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-20: an expired call's cross-context serves fail")
 def test_expired_batched_call_serves_cross_context_entries(
     tasks: ModuleType, control: Path, root: Path, hang_s: float
 ) -> None:
@@ -475,7 +471,6 @@ def _reads(monkeypatch: pytest.MonkeyPatch, store: PortableStore) -> list[frozen
     return seen
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="G-18: find reads every member; no outputs=")
 def test_find_reads_named_outputs_only(tasks: ModuleType, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`find(job, outputs=())` serves a hit while opening no output member of the entry."""
     store = _store(root)
@@ -487,7 +482,6 @@ def test_find_reads_named_outputs_only(tasks: ModuleType, root: Path, monkeypatc
     assert reads and set(reads) == {frozenset()}
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="G-19: read_committed reads whole; no outputs=")
 def test_read_committed_reads_named_outputs_only(
     tasks: ModuleType, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -505,7 +499,6 @@ def _tree(root: Path) -> dict[str, int]:
     return {str(p.relative_to(root)): p.stat().st_mtime_ns for p in sorted(root.rglob("*"))}
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="D-1: the store has no dry verdict")
 def test_store_gives_a_dry_verdict(tasks: ModuleType, root: Path) -> None:
     """`verdict(job)` answers `SERVE` with the stored candidate and writes nothing under the root."""
     store = _store(root)
@@ -517,16 +510,12 @@ def test_store_gives_a_dry_verdict(tasks: ModuleType, root: Path) -> None:
     assert _tree(root) == before
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="E-5: a batched callable is recorded as py@1, not as code"
-)
 def test_batched_record_names_the_callable(tasks: ModuleType) -> None:
     """A versioned task's batched callable is recorded as code: the hash of its `TaskFunction` under that version."""
     batched = task_record(tasks.BatchedPlus(x=tasks.SERVED))["task"]["batched"]
     assert batched == f"code@1:{hash_function(TaskFunction(tasks._plus_each, version='1'))}"
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="G-17: a worker class cannot require its memory")
 def test_worker_class_can_require_memory() -> None:
     """A worker class can require its memory to be known at start."""
     assert attrs.evolve(_cpu(), mem_required=True).mem_required

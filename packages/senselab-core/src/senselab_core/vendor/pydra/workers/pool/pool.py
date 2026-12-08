@@ -54,6 +54,7 @@ from senselab_core.vendor.pydra.workers.pool.codec import (
     encode_payload,
     store_payload,
 )
+from senselab_core.vendor.pydra.workers.pool.store_description import StoreDescription, StoreNotDescribable
 from senselab_core.vendor.pydra.workers.pool import faults as _faults
 from senselab_core.vendor.pydra.workers.pool.faults import Classifier, FaultBudgets
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
@@ -163,6 +164,11 @@ class PoolJobFailed(RuntimeError):
 
     def __reduce__(self):
         return (type(self), (self.args[0], self.fault))
+
+
+class CommitRecordMissing(RuntimeError):
+    """A job a ``by_reference`` pool's worker settled ``done`` has no commit record, so there is no
+    `Committed` to report; it is not read whole instead."""
 
 
 class UnplaceableJob(RuntimeError):
@@ -417,8 +423,9 @@ class WarmPool:
     by_reference : bool
         Report a job that settled done as the `Committed` naming its entry, read from its
         commit record without reading the entry; a caller reads the result through the store
-        (`Job.result`, ``store.read_committed``). A done job with no commit record (one a worker
-        found already stored) is still reported as its `Result`. Needs a store that records
+        (`Job.result`, ``store.read_committed``). A done job with no commit record is reported
+        `Failed` (`CommitRecordMissing`). Written into ``settings.by_reference`` for the workers,
+        which then serve a stored result reading its context alone. Needs a store that records
         commits (`PortableStore`).
 
     Raises
@@ -427,6 +434,9 @@ class WarmPool:
         Another coordinator stayed live for ``settings.coordinator_wait`` seconds.
     PoolFactsWouldSplitSlots
         The store's identity would key the ``pool`` section of the execute context.
+    StoreNotDescribable
+        ``codec`` is not `PrivatePickle`, whose jobs carry their store, and the store has no
+        plain-JSON description (`~pydra.workers.pool.store_description.describe_store`).
 
     Notes
     -----
@@ -467,8 +477,21 @@ class WarmPool:
                 f"by_reference=True needs a store that records commits (a PortableStore), "
                 f"not {type(store).__name__}"
             )
+        if settings.by_reference and not by_reference:
+            raise ValueError(
+                "settings.by_reference is written by the pool: pass by_reference=True to WarmPool"
+            )
+        if settings.store is not None:
+            raise ValueError("settings.store is written by the pool")
+        settings = attrs.evolve(settings, by_reference=by_reference)
         self.by_reference = by_reference
         pool_facts_recorded(store)  # before the pool is touched
+        try:
+            described = encode_payload(StoreDescription(), store)
+        except StoreNotDescribable:
+            if not isinstance(codec, PrivatePickle):
+                raise
+            described = None
         self.batches = True
         classify_ref = (
             None if classify is _faults.classify else _classifier_reference(classify)
@@ -577,6 +600,10 @@ class WarmPool:
                 self.pool.put_class(cls.name, class_record(cls))
             private = self.root / "private"
             private.mkdir(mode=0o700, exist_ok=True)
+            if described is not None:
+                payload = store_payload(StoreDescription(), *described, private)
+                settings = attrs.evolve(settings, store=payload)
+            self.settings = settings
             self.settings_path = private / f"settings-{uuid.uuid4().hex}.json"
             fd = os.open(
                 self.settings_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
@@ -1726,17 +1753,15 @@ class WarmPool:
             why = outcome.get("reason") or (outcome.get("fault") or {}).get("message")
             return ("held", NotRun(f"held: {why}", held=True))
         if kind == "done":
-            if self.by_reference and (
-                committed := self._committed(
-                    j.job, attempt, settled=not outcome.get("served")
+            if not self.by_reference:
+                return ("report", self._result(j.job, attempt, settled=True))
+            committed = self._committed(j.job, attempt, settled=True)
+            if committed is None:
+                missing = CommitRecordMissing(
+                    f"{j.job.name} settled done under attempt {attempt} with no commit record"
                 )
-            ):
-                return ("report", committed)
-            # a result a taker found already committed is not in this attempt's work directory
-            result = self._result(j.job, attempt, settled=not outcome.get("served"))
-            if result is None:
-                result = self._result(j.job, attempt, settled=True)
-            return ("report", result)
+                return ("report", Failed(missing))
+            return ("report", committed)
         if kind == "failed":
             fault = outcome.get("fault") or {}
             found = None
@@ -1744,6 +1769,8 @@ class WarmPool:
                 found = self._result(j.job, attempt, settled=False)
                 if found is None or isinstance(found, Failed) or not found.errored:
                     found = None
+                else:
+                    found.fault = _faults.FaultRecord.from_json(fault)
             return (
                 "report",
                 found

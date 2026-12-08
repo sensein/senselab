@@ -98,14 +98,12 @@ def test_nested_leaf_failure_fails_only_its_element(tmp_path: Path) -> None:
     assert [(u.node, u.index) for u in driven.unrunnable] == [("after", 1)]
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-22: no entries of every frame")
 def test_nested_leaf_failure_has_an_entry(tmp_path: Path) -> None:
     """The failure of a leaf inside a nested workflow is among every frame's entries, under the leaf's name."""
     driven = _failing(tmp_path)
     assert [(e.job_name, e.phase) for e in driven.graph.all_entries if e.job_name == "n"] == [("n", "run")]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-22: phase run also marks entries the runner made")
 def test_run_entries_are_the_drivers_reports(tmp_path: Path) -> None:
     """Every `run` entry names a job the driver reported failed, so a foreign error is any other entry."""
     driven = _failing(tmp_path)
@@ -114,7 +112,6 @@ def test_run_entries_are_the_drivers_reports(tmp_path: Path) -> None:
     assert {(e.job_name, e.state_index) for e in driven.graph.entries if e.phase == "run"} <= reported
 
 
-@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-22: records name frames by joined strings")
 def test_records_carry_a_structured_element_path(tmp_path: Path) -> None:
     """The failing leaf's entry, its job and the blocked reader name the enclosing element as `(("m", 1),)`."""
     driven = _failing(tmp_path)

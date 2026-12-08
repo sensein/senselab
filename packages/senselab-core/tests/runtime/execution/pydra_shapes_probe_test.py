@@ -123,7 +123,6 @@ def _side_reads(driven: Driven) -> dict[Any, list[tuple[str, Any]]]:
     return {k[1]: r["s"] for k, r in driven.reads.items() if k[0] == "z"}
 
 
-@pytest.mark.xfail(strict=True, raises=PydraStateError, reason="G-23: no splitter pairs a per-record node by key")
 def test_element_split_with_record_bound_side_input(tmp_path: Path) -> None:
     """An element split paired with a per-record node reads that node's value for its own record."""
     driven = _run(tmp_path, lambda items, side, **_: Add(s=side.out).split(("_side", "v"), v=items.out))
@@ -131,7 +130,6 @@ def test_element_split_with_record_bound_side_input(tmp_path: Path) -> None:
     assert _side_reads(driven) == {(r, i): [("side", r)] for r, i in _expected()}
 
 
-@pytest.mark.xfail(strict=True, raises=PydraStateError, reason="G-23: no splitter pairs the records node by key")
 def test_element_split_reads_its_record(tmp_path: Path) -> None:
     """An element split paired with the records node it descends from reads its own record."""
     driven = _run(tmp_path, lambda rec, items, **_: Add(s=rec.out).split(("_rec", "v"), v=items.out))
@@ -139,7 +137,6 @@ def test_element_split_reads_its_record(tmp_path: Path) -> None:
     assert _side_reads(driven) == {(r, i): [("rec", r)] for r, i in _expected()}
 
 
-@pytest.mark.xfail(strict=True, raises=PydraStateError, reason="G-24: no splitter pairs a per-element input by key")
 def test_plain_input_from_per_element_node_into_element_split(tmp_path: Path) -> None:
     """An element split zipped with a per-element node's state pairs element `(row, item)` with its same element."""
     driven = _run(tmp_path, lambda items, e, **_: Add(s=e.out).split(("_e", "v"), v=items.out))
@@ -147,7 +144,6 @@ def test_plain_input_from_per_element_node_into_element_split(tmp_path: Path) ->
     assert _side_reads(driven) == {k: [("e", k)] for k in _expected()}
 
 
-@pytest.mark.xfail(strict=True, raises=PydraStateError, reason="G-24: the zip of two element nodes is refused")
 def test_sibling_element_nodes_zip_by_element(tmp_path: Path) -> None:
     """A node zipping two element nodes of one split has one element per item, each pairing the same item."""
     driven = drive(
@@ -174,7 +170,6 @@ def _with_record_node(reader: Callable[..., Any]) -> Any:  # noqa: ANN401 - a py
     return workflow.define(construct, version="1", outputs=["out"], name="WithRecordNode")
 
 
-@pytest.mark.xfail(strict=True, raises=PydraStateError, reason="G-24: an element node and a record node do not zip")
 def test_element_node_reads_its_record_node(tmp_path: Path) -> None:
     """An element node's state zipped with a per-record node pairs each element with its own record's value."""
     reader = _with_record_node(lambda e, side, **_: Add(v=e.out, s=side.out).split(("_e", "_side")))
@@ -183,7 +178,6 @@ def test_element_node_reads_its_record_node(tmp_path: Path) -> None:
     assert _side_reads(driven) == {(r, i): [("side", r)] for r, i in _expected()}
 
 
-@pytest.mark.xfail(strict=True, raises=PydraStateError, reason="G-24: a gather and a record node do not zip")
 def test_gather_and_record_node_pair_per_record(tmp_path: Path) -> None:
     """A per-record gather zipped with a per-record node pairs each record's group with that record's value."""
     reader = _with_record_node(lambda g, side, **_: Shifted(xs=g.out, s=side.out).split(("_g", "_side")))

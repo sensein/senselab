@@ -257,6 +257,35 @@ out-of-memory crash.
   read-only roots, leaving a corrupt one in place. senselab's callers read whole entries and are unchanged.
 - The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
 
+## Amendment 2026-12-08: the copy is at r13 (Phase 4 Task 4d-1g)
+
+- The copy is the fork's `integration/senselab-r13` @`44b597e0`: r11 plus G-18, G-19, D-1, G-20, G-21, G-22, E-5,
+  G-17, F-18, G-24 and G-23, and the ragged inner-split fix (nipype/pydra#1139, #1140). The refresh added one module
+  (`workers/pool/store_description.py`) and no rewrite entries; the dependencies and `uv.lock` are unchanged.
+- **G-17.** Every senselab worker class sets `WorkerClass.mem_required`. A worker whose class states no `mem` and
+  whose allocation share states none exits at start (`WrongHardware`, exit 4) before it claims or loads anything.
+  This replaces r11's `SENSELAB_MEM_FROM_ALLOCATION`, `check_host_budget` and `ClassMemoryUnstated`, which are
+  removed.
+- **G-18, G-19.** `find` and `read_committed` take `outputs=`, a verified read of the named outputs alone.
+- **D-1.** `PortableStore.verdict(job)` is the store's verdict without side effects; `plan()`'s expected hits count
+  only what `ready()` settles under the runner's `lookup_before_dispatch`.
+- **G-20.** Every served settle of a pool worker writes a commit record; a failed record write is an infrastructure
+  fault (requeued, uncharged), never a timeout or a crash.
+- **G-21.** `job_fields` and `worker_job` carry a job, its environment and its resolved reference, without pickle,
+  onto the pool's store. A pool whose codec is not `PrivatePickle` needs a store with a plain-JSON description
+  (`describe_store`) and otherwise raises `StoreNotDescribable`. senselab's pool store (`open_store`) has none: its
+  `identity` (`SenselabIdentity`), `reuse` (`SenselabReuse`), `on_commit` and `work_dir` are not plain data, and
+  `SenselabStore` is not a store class it describes. The pool keeps `PrivatePickle` until Task 4d-7.
+- **G-22.** Error entries name their element by a structured path; a nested workflow job whose own nodes errored
+  has phase `nodes`, not `run`.
+- **E-5.** A versioned task's batched callable is recorded as `code@1` of its `TaskFunction` under that version.
+  senselab has no batched class, so no record moves.
+- **F-18.** The errored `Result` carries the classified fault.
+- **G-23, G-24.** A splitter pairs an element split with a per-record or per-element node by key, and two element
+  nodes of one split zip by element.
+- The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
+  The 21 strict-xfail probes these items close are guards.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -273,3 +302,4 @@ out-of-memory crash.
 - 2026-12-03: the kernel and the worker import no pydra; core depends on pydra's dependencies; one `core` CI job (Task 4d-11).
 - 2026-12-03: the copy is at r8, r7 plus the process resident budget and measured residency (Task 4d-1e).
 - 2026-12-07: the copy is at r11, r8 plus worker class env, allocation memory, the card clamp and partial reads (Task 4d-1f).
+- 2026-12-08: the copy is at r13, r11 plus partial finds, the dry verdict, served records, JSON job carriage, element paths, batched-callable records, required class memory and keyed element pairing (Task 4d-1g).
