@@ -13,7 +13,9 @@ from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, Reus
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import absence
+from senselab_core.runtime.execution.nodes import PORT
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, decoded, read_port
+from senselab_core.runtime.execution.records import policy_record
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.store import output_identity
 from senselab_core.testing.values import samples_of
@@ -168,7 +170,8 @@ def test_a_pydra_cause_outside_the_vocabulary_is_refused(cause: str) -> None:
 def _context(classes: object) -> dict[str, Any]:
     from senselab_core.runtime.execution import portable
 
-    return {**HERE.model_dump(mode="json"), portable.JOB: {portable.ABSENT_SECTION: classes}}
+    policy = policy_record(UNLICENSED_OK.identity_policy, "b")
+    return {**HERE.model_dump(mode="json"), portable.JOB: {portable.ABSENT_SECTION: classes, "identity_policy": policy}}
 
 
 @pytest.mark.logic
@@ -186,49 +189,38 @@ def test_a_context_refuses_what_holds_an_environment_absence(classes: object, re
     assert portable.refuses({**HERE.model_dump(mode="json"), portable.JOB: "x"}) is True
 
 
-def _doc() -> Any:  # noqa: ANN401 - a JobDoc
-    """A real `JobDoc` whose only live parts are its key, run, section and execute context."""
+def _carry() -> Any:  # noqa: ANN401 - a JobCarry
+    """A real `JobCarry`, looked up in `HERE`, whose only live parts are its key, run, backend and context."""
     from senselab_core.runtime.execution import portable
 
-    class Doc(portable.JobDoc):
-        def section(self) -> dict[str, Any]:
-            return {}
-
-        def execute_context(self) -> ExecutionContext:
-            return HERE
-
-        @property
-        def backend(self) -> str:
-            return "b"
-
-    profile = SimpleNamespace(identity_digest=lambda: "p")
-    return Doc(
+    return portable.JobCarry(
         job=None,  # type: ignore[arg-type]
-        placement=None,  # type: ignore[arg-type]
+        key_digest=CHECKSUM,
+        placement=SimpleNamespace(backend=SimpleNamespace(name="b")),  # type: ignore[arg-type]
         env=None,  # type: ignore[arg-type]
         expected=None,
-        profile=profile,  # type: ignore[arg-type]
+        profile=SimpleNamespace(identity_digest=lambda: "p"),  # type: ignore[arg-type]
         code_license=None,
-        node=portable.NodeJob(CHECKSUM, RECORD),
         context=HERE,
         run=UNLICENSED_OK,
         used=(),
         attempt="a",
+        decoder=None,
+        store=Path(),
+        work=Path(),
+        lookup=True,
     )
 
 
 @pytest.mark.logic
 def test_a_job_records_the_absence_classes_its_call_noted() -> None:
-    """The context a job commits holds the classes its call noted, once: the next job of the key notes none."""
+    """The section a job commits holds the classes its call noted, once: the next job of the key notes none."""
     pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
     from senselab_core.runtime.execution import portable
 
-    job = SimpleNamespace(task=SimpleNamespace(job=_doc()), checksum="k" * 64)
-    portable.ran("k" * 64, datetime.now(timezone.utc), "output:x", {}, ("environment",))
-    recorded = portable.SenselabIdentity().context(job, "execute")
-    assert recorded[portable.JOB][portable.ABSENT_SECTION] == ["environment"]
-    again = portable.SenselabIdentity().context(job, "execute")
-    assert again[portable.JOB][portable.ABSENT_SECTION] == []
+    portable.ran("k" * 64, datetime.now(timezone.utc), "output:x", {}, {}, ("environment",))
+    assert portable.noted("k" * 64)[portable.ABSENT_SECTION] == ["environment"]
+    assert portable.noted("k" * 64)[portable.ABSENT_SECTION] == []
 
 
 def _store(tmp_path: Path, name: str) -> Any:  # noqa: ANN401 - a pydra PortableStore
@@ -245,9 +237,8 @@ def _store(tmp_path: Path, name: str) -> Any:  # noqa: ANN401 - a pydra Portable
 
 
 def _publish(store: Any, classes: list[str], value: object) -> None:  # noqa: ANN401
-    from senselab_core.runtime.execution import portable
 
-    store.publish(CHECKSUM, RECORD, _context(classes), {portable.OUTPUTS: {"v": value}}, None, None)
+    store.publish(CHECKSUM, RECORD, _context(classes), {f"{PORT}v": value}, None, None)
 
 
 @pytest.mark.logic
@@ -266,13 +257,12 @@ def test_environment_absent_never_served_and_content_absent_served(
 
 def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its job and its declared outputs
     python = pytest.importorskip("senselab_core.vendor.pydra.compose.python")
-    from senselab_core.runtime.execution import portable
 
     def nothing() -> dict[str, Any]:
         return {}
 
-    declared = python.define(nothing, outputs={portable.OUTPUTS: dict}, name="Declared")
-    return SimpleNamespace(job=_doc(), Outputs=declared.Outputs)
+    declared = python.define(nothing, outputs={f"{PORT}v": Any}, name="Declared")
+    return SimpleNamespace(carried=_carry(), Outputs=declared.Outputs)
 
 
 @pytest.mark.logic
@@ -290,7 +280,7 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
         CHECKSUM,
         RECORD,
         _context([]),
-        {portable.OUTPUTS: {"v": 1}},
+        {f"{PORT}v": 1},
         None,
         None,
         replace=True,

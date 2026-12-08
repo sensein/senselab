@@ -1,7 +1,8 @@
 """The one-element read: an element job reads its item of a stored list output, and only that item is decoded."""
 
 import copy
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from backends.elements_backend_fixture import segment
@@ -16,13 +17,13 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import (
     Admission,
     EntryAddress,
+    FaultRecord,
     JobRef,
     PlanFragment,
     ResultRef,
-    UpstreamRef,
 )
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
-from senselab_core.runtime.execution.job import EntryReads, resolved
+from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port
 from senselab_core.runtime.planner import Plan, plan
 
@@ -77,27 +78,31 @@ def _fragment(placed: Plan) -> PlanFragment:
     return node_fragment(placed, admission, "hear", upstream={"split": [_split_result(placed)]})
 
 
+def _held(locator: Path) -> object:
+    raise AssertionError(f"no graph input is read here, got {locator}")
+
+
 @pytest.mark.contract
 def test_worker_reads_one_element_without_decoding_the_list() -> None:
-    """The job of item 1 reads its entry once and decodes item 1 alone; the other items are never decoded."""
+    """The job of item 1 reads its entry's port once and decodes item 1 alone; the other items are never decoded."""
     placed = _placed()
     fragment = _fragment(placed)
     jobs, _ = fragment_jobs(fragment, placed, {})
-    stored = {"segments": [UNDECODABLE, wire_form(segment(LETTERS[1], 1)), UNDECODABLE]}
+    stored = [UNDECODABLE, wire_form(segment(LETTERS[1], 1)), UNDECODABLE]
     reads: list[tuple[EntryAddress, str]] = []
 
-    def read(ref: UpstreamRef) -> Mapping[str, object]:
-        reads.append((ref.entry, ref.outputs))
+    def read(entry: EntryAddress, port: str) -> object:
+        reads.append((entry, port))
         return stored
 
-    job, failure = resolved(jobs[1], read, POLICY)
+    job = read_inputs(jobs[1], {}, read, _held, POLICY)
     assert [j.ref.element for j in jobs] == [(0, 0), (0, 1), (0, 2)]
-    assert failure is None and reads == [(ENTRY, "output:" + "2" * 64)]
+    assert not isinstance(job, FaultRecord) and reads == [(ENTRY, "segments")]
     assert bind_input("x", "Audio", job.values["audio"])[0] == fragment.inputs[1]["audio"]
 
 
-def _stored(ref: UpstreamRef) -> Mapping[str, object]:  # noqa: ARG001 - a Reader
-    return {"segments": [wire_form(segment(letter, i)) for i, letter in enumerate(LETTERS)]}
+def _stored(entry: EntryAddress, port: str) -> object:  # noqa: ARG001 - a PortReader
+    return [wire_form(segment(letter, i)) for i, letter in enumerate(LETTERS)]
 
 
 @pytest.mark.contract
@@ -112,28 +117,10 @@ def test_fragment_refuses_element_with_other_identity() -> None:
         PlanFragment.model_validate(other)
     form["reads"][1]["audio"][0]["item"] = 2
     jobs, _ = fragment_jobs(PlanFragment.model_validate(form), placed, {})
-    _, failure = resolved(jobs[1], _stored, POLICY)
-    assert failure is not None and (failure.type, failure.fault) == ("ElementIdentityMismatch", "content")
-    assert resolved(jobs[0], _stored, POLICY)[1] is None
-
-
-@pytest.mark.contract
-def test_an_entry_is_read_once_for_all_its_elements() -> None:
-    """One round reads an entry once, by its address, for all its element jobs; a port read or a new round reads it."""
-    placed = _placed()
-    jobs, _ = fragment_jobs(_fragment(placed), placed, {})
-    reads: list[EntryAddress] = []
-
-    def backing(entry: EntryAddress, outputs: str) -> Mapping[str, object]:  # noqa: ARG001 - an EntryReader
-        reads.append(entry)
-        return _stored(jobs[0].upstream["audio"].refs[0])
-
-    entries = EntryReads(backing)
-    assert all(resolved(job, entries, POLICY)[1] is None for job in jobs)
-    assert reads == [ENTRY]
-    entries(jobs[0].upstream["audio"].refs[0].model_copy(update={"item": None}))
-    assert resolved(jobs[0], EntryReads(backing), POLICY)[1] is None
-    assert reads == [ENTRY] * 3
+    failure = read_inputs(jobs[1], {}, _stored, _held, POLICY)
+    assert isinstance(failure, FaultRecord)
+    assert (failure.type, failure.fault, failure.gap) == ("IdentitiesMismatch", "infrastructure", True)
+    assert not isinstance(read_inputs(jobs[0], {}, _stored, _held, POLICY), FaultRecord)
 
 
 @pytest.mark.logic

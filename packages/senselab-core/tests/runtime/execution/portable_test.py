@@ -2,6 +2,7 @@
 
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pool_stack_fixture import relabel_store
@@ -47,8 +48,9 @@ def test_a_checksum_with_an_absence_suffix_is_the_record_checksum_plus_the_suffi
 @pytest.mark.logic
 def test_a_job_with_absent_values_keys_its_entry_by_its_record_and_their_triples() -> None:
     """The entry's key is the node job's record, plus `absent` only when pydra recorded absence triples."""
-    assert portable.entry_key(portable.NodeJob("", RECORD)) == RECORD
-    keyed = portable.entry_key(portable.NodeJob("", RECORD, tuple(TRIPLES)))
+    identity = portable.SenselabIdentity()
+    assert identity.key(SimpleNamespace(record=RECORD, absent=())) == RECORD
+    keyed = identity.key(SimpleNamespace(record=RECORD, absent=tuple(TRIPLES)))
     assert keyed == {**RECORD, "absent": FORM}
     assert portable.SenselabIdentity().check_key(record_checksum(RECORD) + SUFFIX, keyed)
 

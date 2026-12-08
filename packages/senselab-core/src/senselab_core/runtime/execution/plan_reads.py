@@ -20,7 +20,7 @@ from senselab_core.runtime.execution.fragments import (
     node_jobs,
     placement_of_record,
 )
-from senselab_core.runtime.execution.job import Job, held_decoder, job_context
+from senselab_core.runtime.execution.job import Job, held_decoder, job_context, job_decoder
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import Placement, request_components
@@ -67,7 +67,7 @@ def job_asks(  # noqa: PLR0913 - the jobs and their keys, the env, and what the 
     for job, key in zip(jobs, keys, strict=True):
         picked, _ = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
-        context = job_context(keyed, env, expected, profile, job, code)
+        context = job_context(keyed, env, expected, profile, job.call.model, job_decoder(job), code)
         asks.append(functools.partial(admits, key, context, run, backend.name))
     return asks
 

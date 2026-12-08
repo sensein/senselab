@@ -5,33 +5,37 @@ graph node (a `map` edge reads the row, so every mapped node shares the one reco
 mapped upstreams is split over them zipped), and, for each node a `gather` edge reads, a copy of it combined over the
 rows. Each node is a compiled node (`nodes`), so pydra computes every job's checksum from its record.
 The runner drives pydra's `GraphRunner` from outside (RFC 0002 §3.5) on one thread: each round's ready jobs are formed
-(`prepare`) and made pool jobs; the driver looks each up in the session's store (`PortableStore.find`) when it knows
-the context the job would run in, serves a hit, and submits the rest to the session's `WarmPool` in one `submit`, so a
-store hit starts no worker. The pool's follower hands each outcome to the
-driver thread through a queue, and the driver alone calls the `GraphRunner`. A job pydra settles as the twin of another
-job of its key is served the entry that job committed, as an exact reuse. The `GraphRunner`'s store is
+(`prepare`) and each becomes its pool job, the graph runner's job of the same checksum (`PoolSession.job`), carrying
+references to its inputs and no value; the driver looks each up in the session's store (`PortableStore.find`) when it
+knows the context the job would run in, serves a hit, and submits the rest to the session's `WarmPool` in one `submit`,
+so a store hit starts no worker. The pool's follower hands each outcome, a job's `Committed` entry, to the driver
+thread through a queue, and the driver alone calls the `GraphRunner`. The coordinator reads an entry's context and its
+`scalar_<p>` and `elements_<p>` outputs alone (`ref_of`), never a port's value. A job pydra settles as the twin of
+another job of its key is served the entry that job committed, as an exact reuse. The `GraphRunner`'s store is
 `SenselabStore`, the run's completion records in memory; results live in the session's store. Each attempt has a
-pydra root of its own, `<work dir>/<attempt>`.
+pydra root of its own, `<work dir>/<attempt>`, which also holds each graph input once (`HeldInputs`).
 """
 
 import contextlib
-import functools
+import json
 import logging
 import queue
+import re
+import sys
 import threading
 import time
-import typing
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from senselab_core.kernel.content import Keyed
+import attrs
+from senselab_worker.codec import to_wire
+
 from senselab_core.kernel.graph import (
     INPUT,
     Edge,
     fan_out_issues,
-    list_item,
     mapped_nodes,
     node_splits,
     order,
@@ -41,7 +45,8 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation, recording_span_ns
+from senselab_core.runtime.execution.absence import from_pydra
+from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.events import TERMINAL, UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     Admission,
@@ -56,13 +61,15 @@ from senselab_core.runtime.execution.executor import (
     RunCancelled,
 )
 from senselab_core.runtime.execution.fragments import fragment_jobs, item_elements, node_fragment
-from senselab_core.runtime.execution.job import EntryReads, Reader, code_license, job_context, resolved, stale, used
+from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale, used
 from senselab_core.runtime.execution.nodes import (
     ELEMENTS,
+    ENVIRONMENT,
     GRAPH_INPUT,
     PORT,
     RECORD_FIELD,
     RECORDS,
+    SCALAR,
     KeyedLockUnreadable,
     NodeInputs,
     NodeOutputs,
@@ -76,33 +83,34 @@ from senselab_core.runtime.execution.nodes import (
     records_class,
     row_inputs,
 )
-from senselab_core.runtime.execution.outputs import ResultIdentities, decoded, identities_fit
+from senselab_core.runtime.execution.outputs import HELD_VALUE, PORTS, held_form
 from senselab_core.runtime.execution.portable import (
-    IDENTITIES,
-    JobDoc,
+    ELEMENT_LENGTHS,
+    LENGTHS,
+    CarriedJob,
+    JobCarry,
     KeyedLockMismatch,
-    NodeJob,
-    held_outputs,
     keyed_mismatch,
-    read_entry,
-    read_outputs,
+    read_context,
     record_reuse,
     recorded_output,
-    served_identities,
+    recorded_ports,
+    stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.run import PYDRA_DIR
-from senselab_core.runtime.execution.warm import PoolSession, item_failure
+from senselab_core.runtime.execution.warm import PoolSession, item_failure, read_held
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.planner import OtherProfile, Plan, check_runnable
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
-from senselab_core.runtime.storage import PRIVATE_DIR, private_dir
+from senselab_core.runtime.storage import PRIVATE_DIR, StorageDir, private_dir
 from senselab_core.vendor.pydra.compose import workflow
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
+from senselab_core.vendor.pydra.engine.portable.store import Committed, PortableStore
 from senselab_core.vendor.pydra.engine.result import Result
 from senselab_core.vendor.pydra.engine.runner import (
     Failed,
@@ -119,10 +127,6 @@ from senselab_core.vendor.pydra.utils.resources import ComputeResources
 from senselab_core.vendor.pydra.workers.pool.pool import UnplaceableJob
 
 logger = logging.getLogger("senselab")
-
-
-class IdentitiesMismatch(ValueError):
-    """The identities computed from a result's outputs name other list items or `bool` ports than they hold."""
 
 
 class ElementFailed(RuntimeError):
@@ -380,11 +384,47 @@ Message = tuple[str, object, object]
 
 @dataclass(frozen=True)
 class _Sent:
-    """A pool job in flight: its batch, element, and the senselab job it runs."""
+    """A pool job in flight: its batch, element, and what it carries."""
 
     batch: _Batch
     element: tuple[int, ...]
-    doc: JobDoc
+    carry: JobCarry
+
+
+HELD_NAME = re.compile(re.escape(HELD_VALUE))
+"""The one name a held input's directory publishes."""
+
+
+class HeldInputs:
+    """Each graph input of a run written once per identity under `root`, in a directory only this user reads.
+
+    A value is the directory `<root>/<identity>`, the identity's colon a hyphen: `value.json`, its `held_form` as wire
+    data, beside the `.npy` file of each array it holds (`senselab_worker.codec.to_wire`); `warm.read_held` reads it.
+    An existing file is kept only when it holds the value of its identity (`job.read_held_input`), else replaced.
+    """
+
+    def __init__(self, root: Path) -> None:
+        """Hold inputs under `root`, made `0o700` when absent."""
+        self.root = root
+        self._held: dict[str, Path] = {}
+
+    def __call__(self, identity: str, value: object) -> Path:
+        """Return the file holding the graph input of `identity`, writing `value` there the first time."""
+        found = self._held.get(identity)
+        if found is not None:
+            return found
+        held = self.root / identity.replace(":", "-")
+        held.mkdir(mode=0o700, parents=True, exist_ok=True)
+        found = held / HELD_VALUE
+        try:
+            read_held_input(read_held, found, identity)
+        except (OSError, ValueError):
+            # a file, not a wire line: no line bound applies
+            data = json.dumps(to_wire(held_form(value), array_dir=held, at="inputs", limit=sys.maxsize))
+            with StorageDir.open_root(held) as directory:
+                directory.write_atomically(HELD_VALUE, data.encode(), grammar=HELD_NAME)
+        self._held[identity] = found
+        return found
 
 
 class _Driver:
@@ -413,6 +453,7 @@ class _Driver:
         """Run `placed` on `session`'s pool under `run`, its graph inputs `values`, logging to `events`."""
         self.placed, self.values, self.session, self.run = placed, values, session, run
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
+        self.inputs = HeldInputs(store.cache_root / "inputs")
         self.no_progress_s = no_progress_s
         registry = packaged().registry
         self.outputs = {n.id: NodeOutputs.of(registry.spec(n.task)) for n in task_nodes(placed.logical.graph)}
@@ -510,7 +551,7 @@ class _Driver:
 
     def _waiting(self) -> tuple[str, ...]:
         """The resource classes the run's open pool jobs were placed on."""
-        return tuple(sorted({s.doc.placement.resource_class for s in self.sent.values()}))
+        return tuple(sorted({s.carry.placement.resource_class for s in self.sent.values()}))
 
     def _check_cancel(self) -> None:
         """Once `cancel` is set, record the run's cancellation and withdraw its jobs still open in the pool."""
@@ -561,15 +602,14 @@ class _Driver:
         sends = [_Batch(n, js) for n, js in grouped.items()]
         sends += [] if self._stopped() else [_Batch(n, js, served=True) for n, js in twins.items()]
         pool_jobs: list[object] = []
-        reads = EntryReads(functools.partial(read_outputs, self.session.store))
         for batch in sends:
-            pool_jobs += self._formed(graph, batch, reads)
+            pool_jobs += self._formed(graph, batch)
         if pool_jobs:
             self.handles.append(self.session.pool.submit(pool_jobs))
             self.moved = time.monotonic()
         return settled or self.completed != before
 
-    def _formed(self, graph: GraphRunner, batch: _Batch, reads: Reader) -> list[object]:
+    def _formed(self, graph: GraphRunner, batch: _Batch) -> list[object]:
         """Return the pool jobs of `batch`, each logged `started`; a job that cannot be formed is settled here."""
         refusal = next((getattr(type(j.task), "senselab_refusal", None) for j in batch.jobs.values()), None)
         if refusal is not None:
@@ -590,8 +630,8 @@ class _Driver:
                 self.run,
                 self.session,
                 self.events.attempt,
-                [NodeJob.of(job) for job in batch.jobs.values()],
-                reads=reads,
+                list(batch.jobs.values()),
+                self.inputs,
             )
         except Exception as error:  # noqa: BLE001 - the batch's refusal
             self._unsent(graph, batch, list(batch.jobs), error)
@@ -605,45 +645,53 @@ class _Driver:
                     ResultRef(job=self._job_ref(batch.node, element), key_digest=job.checksum, failure=made),
                 )
                 continue
-            doc, loader = made
-            hit = self._twin(doc) if batch.served else None
+            carry, loader = made
+            hit = self._twin(job, carry) if batch.served else None
             if hit is not None:
                 self._given(graph, batch, hit)
                 continue
-            pool_job = self.session.job(doc, loader, f"{batch.node}-{doc.checksum[-12:]}")
-            hit = None if batch.served else self._found(pool_job, doc)
+            pool_job = self.session.job(job, carry, loader, f"{batch.node}-{carry.key_digest[-12:]}")
+            hit = None if batch.served else self._found(pool_job, carry)
             if hit is not None:
                 self._given(graph, batch, hit)
                 continue
-            self.log("started", batch.node, element, key=doc.checksum)
-            self.sent[pool_job] = _Sent(batch, element, doc)
+            self.log("started", batch.node, element, key=carry.key_digest)
+            self.sent[pool_job] = _Sent(batch, element, carry)
             formed.append(pool_job)
         return formed
 
-    def _found(self, pool_job: Job, doc: JobDoc) -> ResultRef | None:
-        """Return the result the store serves `doc`'s job (`PortableStore.find`), or None to send it to the pool.
+    def _found(self, pool_job: Job, carry: JobCarry) -> ResultRef | None:
+        """Return the result the store serves `carry`'s job (`PortableStore.find`), or None to send it to the pool.
 
-        The job is looked up only when the coordinator knows the context it would run in (`JobDoc.lookup`); the verify
-        or replace mark the lookup sets travels with the pool job. A store that cannot be read sends it unmarked.
+        The job is looked up only when the coordinator knows the context it would run in (`JobCarry.lookup`), reading
+        a hit's context and summary outputs alone (`NodeOutputs.summary`); the verify or replace mark the lookup sets
+        travels with the pool job. A store that cannot be read sends it unmarked.
         """
-        if not doc.lookup:
+        if not carry.lookup:
             return None
-        found, complete = find_before_dispatch(self.session.store, pool_job, lookup=True)
+        summary = self.outputs[carry.job.ref.node].summary()
+        found, complete = find_before_dispatch(self.session.store, pool_job, lookup=True, outputs=summary)
         result = pool_job.accept_found(found, complete=complete)
-        return None if result is None else ref_of(pool_job, doc, result)
+        return None if result is None else ref_of(pool_job, carry, result, self.session.store)
 
-    def _twin(self, doc: JobDoc) -> ResultRef | None:
-        """Return the entry the run's first job of `doc`'s key committed, served exact with its identities."""
-        first = self.first.get(doc.checksum)
+    def _twin(self, job: Job, carry: JobCarry) -> ResultRef | None:
+        """Return the result of the run's first job of `carry`'s key as this job's, served exact.
+
+        The first job's entry is read for its context alone, for the reuse record; None when it no longer records the
+        first job's output identity.
+        """
+        first = self.first.get(carry.key_digest)
         if first is None or first.entry is None or first.output_identity is None:
             return None
-        found = read_entry(self.session.store, first.entry, first.output_identity)
-        if found is None:
+        try:
+            context = read_context(self.session.store, first.entry)
+        except (OSError, ValueError, LookupError):
             return None
-        outputs, stored = found
-        record_reuse(doc, stored, first.output_identity, ReusePolicy.EXACT, current=stored)
-        exact = ReusePolicy.EXACT.value
-        return served_ref(doc, outputs, exact, first.entry, first.output_identity, identities_of(first))
+        if recorded_output(context) != first.output_identity:
+            return None
+        stored = stored_context(context)
+        record_reuse(CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, current=stored)
+        return first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
 
     def _row(self, job: Job) -> Result:
         """Return the result of a `records` job: its row's graph inputs."""
@@ -709,12 +757,12 @@ class _Driver:
         if isinstance(outcome, NotRun):
             self._not_run(graph, sent, outcome)
             return
-        self._given(graph, sent.batch, ref_of(pool_job, sent.doc, outcome))
+        self._given(graph, sent.batch, ref_of(pool_job, sent.carry, outcome, self.session.store))
 
     def _not_run(self, graph: GraphRunner, sent: _Sent, outcome: NotRun) -> None:
         """Give a job the pool did not run its outcome: a hold (raised after the run) or a cancellation."""
         if outcome.held:
-            self.held.append((sent.doc.placement.resource_class, str(outcome.reason)))
+            self.held.append((sent.carry.placement.resource_class, str(outcome.reason)))
         job = sent.batch.jobs[sent.element]
         if not sent.batch.served:
             graph.complete(job, NotRun(str(outcome.reason), held=outcome.held))
@@ -829,33 +877,69 @@ ADMISSION = Admission(id="run", plan_hash="0" * 64)
 """The admission a run's fragments name: the run holds its graph-input values itself."""
 
 
-def ref_of(pool_job: Job, doc: JobDoc, outcome: object) -> ResultRef:
-    """Return the `ResultRef` of a pool job's outcome: its entry, output identity and lengths, or its failure.
+def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore) -> ResultRef:  # noqa: PLR0911
+    """Return the `ResultRef` of a pool job's outcome: its entry, output identity, identities and lengths, or failure.
 
-    The output identity is the one the entry records. A served entry's identities are those its record holds
-    (`served_identities`); an executed job's are the pool job's own. A result whose outputs are not the entry's (kept
-    aside after losing the address) or that records no entry or output identity is a gap.
+    A `Committed` (the pool's report) is read with `read_committed` of the entry's context and the node's summary
+    outputs alone (`NodeOutputs.summary`); a store hit's `Result` holds them already. The output identity, port
+    identities and lengths are the ones the entry's context records, the `bool` values and element identities its
+    summary outputs. An entry that cannot be read, a result whose outputs are not the entry's (kept aside after losing
+    the address) or that records no entry, output identity or port identities is a gap.
     """
-    ref, key = doc.ref, doc.checksum
+    ref, key = carry.job.ref, carry.key_digest
     if isinstance(outcome, Failed):
         return ResultRef(job=ref, key_digest=key, failure=pool_failure(outcome.error))
-    assert isinstance(outcome, Result)
-    if outcome.errored:
-        return ResultRef(job=ref, key_digest=key, failure=result_failure(pool_job, outcome))
-    committed, output = outcome.committed, recorded_output(outcome.context)
-    if committed is None or output is None:
+    result: Result | None
+    if isinstance(outcome, Committed):
+        committed: Committed | None = outcome
+        try:
+            result = store.read_committed(pool_job, outcome, outputs=summary_of(pool_job.task))
+        except (OSError, ValueError, LookupError) as err:
+            return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnreadable", str(err)))
+    else:
+        assert isinstance(outcome, Result)
+        result, committed = outcome, outcome.committed
+    if result is not None and result.errored:
+        return ResultRef(job=ref, key_digest=key, failure=result_failure(pool_job, result))
+    output = None if result is None else recorded_output(result.context)
+    if committed is None or result is None or output is None:
         unnamed = FaultRecord.gap_of("EntryUnrecorded", f"the result of {ref} names no entry and output identity")
         return ResultRef(job=ref, key_digest=key, failure=unnamed)
     if not committed.stored:
         kept = FaultRecord.gap_of("OutputsNotStored", f"the outputs of {ref} lost its address to another entry")
         return ResultRef(job=ref, key_digest=key, failure=kept)
     entry = EntryAddress(checksum=key, fingerprint=committed.entry.fingerprint)
-    outputs = held_outputs(outcome)
-    if committed.served:
-        served = doc.run.reuse.value if outcome.cross_context else ReusePolicy.EXACT.value
-        return served_ref(doc, outputs, served, entry, output, served_identities(doc, outputs, outcome.context))
-    identities = ResultIdentities.of(getattr(outcome.outputs, IDENTITIES))
-    return served_ref(doc, outputs, None, entry, output, identities)
+    served = (carry.run.reuse.value if result.cross_context else ReusePolicy.EXACT.value) if committed.served else None
+    try:
+        recorded = recorded_ports(result.context)
+    except ValueError as err:
+        return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
+    summary = dict(result.outputs)
+    elements = {n.removeprefix(ELEMENTS): v for n, v in summary.items() if n.startswith(ELEMENTS)}
+    return ResultRef(
+        job=ref,
+        key_digest=key,
+        entry=entry,
+        output_identity=output,
+        served=served,
+        port_identities={p: k["identity"] for p, k in recorded[PORTS].items()},
+        port_hashers={p: k["hasher"] for p, k in recorded[PORTS].items()},
+        element_identities={p: tuple(k["identity"] for k in items) for p, items in elements.items()},
+        element_hashers={p: tuple(k["hasher"] for k in items) for p, items in elements.items()},
+        scalars={
+            n.removeprefix(SCALAR): v if isinstance(v, bool) else from_pydra(v)
+            for n, v in summary.items()
+            if n.startswith(SCALAR)
+        },
+        lengths_ns=recorded[LENGTHS],
+        element_lengths_ns=recorded[ELEMENT_LENGTHS],
+    )
+
+
+def summary_of(task: object) -> tuple[str, ...]:
+    """Return the summary outputs of a compiled node's task (`NodeOutputs.summary`): its `scalar_` and `elements_`."""
+    outputs = cast(Any, type(task)).Outputs
+    return tuple(sorted(f.name for f in attrs.fields(outputs) if f.name.startswith((SCALAR, ELEMENTS))))
 
 
 def result_failure(job: Job, result: Result) -> FaultRecord:
@@ -870,60 +954,6 @@ def result_failure(job: Job, result: Result) -> FaultRecord:
     return FaultRecord.from_pool({"kind": "content", "message": result.failure or str(error)}, "TaskError")
 
 
-def served_ref(  # noqa: PLR0913 - the job, its outputs and how they were given
-    doc: JobDoc,
-    outputs: Mapping[str, object],
-    served: str | None,
-    entry: EntryAddress,
-    output: str,
-    held: ResultIdentities,
-) -> ResultRef:
-    """Return the `ResultRef` of `doc`'s job given `outputs`, stored at `entry` as output identity `output`.
-
-    `served` is the reuse policy that gave them, None when the job executed. `held` are their identities under the
-    run's identity policy (the pool job's own, a twin's first job's, or a served entry's, `served_identities`); the
-    reference holds them and the outputs' lengths.
-
-    Raises:
-        IdentitiesMismatch: `held` name other list items or `bool` ports than `outputs` hold.
-    """
-    task = doc.job.call.task
-    read = decoded(task, outputs)
-    if not identities_fit(task, read, held):
-        raise IdentitiesMismatch(f"the identities of {doc.ref} name other list items or bool ports than its outputs")
-    lists = {p: v for p, v in read.items() if isinstance(v, list) and list_item(task.outputs.get(p, "")) is not None}
-    return ResultRef(
-        job=doc.ref,
-        key_digest=doc.checksum,
-        entry=entry,
-        output_identity=output,
-        served=served,
-        port_identities={p: k.identity for p, k in held.ports.items()},
-        port_hashers={p: k.hasher for p, k in held.ports.items()},
-        element_identities={p: tuple(k.identity for k in ks) for p, ks in held.elements.items()},
-        element_hashers={p: tuple(k.hasher for k in ks) for p, ks in held.elements.items()},
-        scalars=held.scalars,
-        lengths_ns={p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
-        element_lengths_ns={
-            p: tuple(typing.cast(int, recording_span_ns(v)) for v in items)
-            for p, items in lists.items()
-            if all(recording_span_ns(v) is not None for v in items)
-        },
-    )
-
-
-def identities_of(ref: ResultRef) -> ResultIdentities:
-    """Return the identities `ref` holds, as `served_ref` takes them."""
-    return ResultIdentities(
-        ports={p: Keyed(i, ref.port_hashers[p]) for p, i in ref.port_identities.items()},
-        elements={
-            p: tuple(Keyed(i, h) for i, h in zip(ids, ref.element_hashers[p], strict=True))
-            for p, ids in ref.element_identities.items()
-        },
-        scalars=dict(ref.scalars),
-    )
-
-
 def pool_failure(error: BaseException) -> FaultRecord:
     """Return the senselab fault record of a job the pool failed: from the pool's own record when it carries one."""
     fault = getattr(error, "fault", None)
@@ -935,11 +965,12 @@ def pool_failure(error: BaseException) -> FaultRecord:
     return FaultRecord.from_exception(error)
 
 
-def keyed_lock_fault(job: JobRef, node: NodeJob, env: EnvHandle) -> FaultRecord | None:
-    """Return the fault of a job keyed by an env lock whose env opened at another lock, or None."""
-    if node.environment is None or env.lock_sha == node.environment:
+def keyed_lock_fault(job: JobRef, task: object, env: EnvHandle) -> FaultRecord | None:
+    """Return the fault of a job of a compiled node's `task` keyed by an env lock its env did not open at, or None."""
+    keyed = getattr(task, ENVIRONMENT, None)
+    if keyed is None or env.lock_sha == keyed.digest:
         return None
-    return FaultRecord.from_exception(KeyedLockMismatch(keyed_mismatch(job, node.environment, env.lock_sha)))
+    return FaultRecord.from_exception(KeyedLockMismatch(keyed_mismatch(job, keyed.digest, env.lock_sha)))
 
 
 def prepare(  # noqa: PLR0913 - the fragment and the run it is of
@@ -949,18 +980,18 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     run: RunConfig,
     session: PoolSession,
     attempt: str,
-    nodes: Sequence[NodeJob],
-    *,
-    reads: Reader | None = None,
-) -> list[tuple[JobDoc, Loader] | FaultRecord]:
-    """Return, per job of `fragment`, its `JobDoc` and the loader of its model worker, or the failure that keeps it.
+    nodes: Sequence[Job],
+    inputs: HeldInputs,
+) -> list[tuple[JobCarry, Loader] | FaultRecord]:
+    """Return, per job of `fragment`, what its pool job carries and the loader of its model worker, or its failure.
 
-    `nodes` are the compiled node's jobs, in the fragment's order, whose checksum and record each `JobDoc` carries.
-    The backend's env is opened and its license checked once; each job's upstream inputs are read from the session's
-    store through `reads` (the round's `EntryReads`; the store at each read when None), its stamps checked, its
-    formation picked by its length and its lookup context built: the context of running it when the session's workers
-    run on this host (`PoolSession.here`), else the declared one. The coordinator looks a job up (`JobDoc.lookup`)
-    in the first case, or under a `tolerant` policy with no verify sampling, the one rule no measured numerics decide.
+    `nodes` are the graph runner's jobs of the compiled node, in the fragment's order, whose checksum each `JobCarry`
+    names. No input is read: each job's graph inputs are held once per identity by `inputs` and located by port, and
+    its upstream inputs are references. The backend's env is opened and its license checked once; each job's stamps
+    are checked, its formation picked by its length and its lookup context built: the context of running it when the
+    session's workers run on this host (`PoolSession.here`), else the declared one. The coordinator looks a job up
+    (`JobCarry.lookup`) in the first case, or under a `tolerant` policy with no verify sampling, the one rule no
+    measured numerics decide.
 
     Raises:
         LicenseRefused: the run's policy refuses the backend's env or the model.
@@ -973,35 +1004,39 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     env = packaged().open_env(backend, profile, placement.device)
     expected = service_of(backend, call.model)
     grid = BucketGrid.load_default()
-    store = session.store
-    read = reads if reads is not None else lambda ref: read_outputs(store, ref.entry, ref.outputs)
     lookup = session.here or (ReusePolicy(run.reuse) is ReusePolicy.TOLERANT and run.verify == 0)
-    made: list[tuple[JobDoc, Loader] | FaultRecord] = []
+    made: list[tuple[JobCarry, Loader] | FaultRecord] = []
     for given, node in zip(jobs, nodes, strict=True):
-        job, unread = resolved(replace(given, call=replace(given.call, service=expected)), read, run.identity_policy)
+        job = replace(given, call=replace(given.call, service=expected))
         picked, unrecorded = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
         gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))
-        failure = unread or gap or stale(job) or keyed_lock_fault(given.ref, node, env)
+        failure = gap or stale(job) or keyed_lock_fault(given.ref, node.task, env)
         if failure is not None:
             made.append(failure)
             continue
-        context = job_context(keyed, env, expected, profile, job, licensed, declared=not session.here)
-        doc = JobDoc(
-            job=job,
+        decoder = job_decoder(job)
+        model = job.call.model
+        context = job_context(keyed, env, expected, profile, model, decoder, licensed, declared=not session.here)
+        carry = JobCarry(
+            job=replace(job, values={}),
+            key_digest=node.checksum,
             placement=keyed,
             env=env,
             expected=expected,
             profile=profile,
             code_license=licensed,
-            node=node,
             context=context,
             run=run,
             used=used(job),
             attempt=attempt,
+            decoder=decoder,
+            store=Path(session.store.path),
+            work=session.work,
+            inputs={port: inputs(job.call.inputs[port], value) for port, value in job.values.items()},
             lookup=lookup,
         )
-        made.append((doc, Loader(backend, env, call.model, keyed.device, profile, expected)))
+        made.append((carry, Loader(backend, env, call.model, keyed.device, profile, expected)))
     return made
 
 

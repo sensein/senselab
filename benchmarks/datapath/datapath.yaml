@@ -1,0 +1,14 @@
+# The coordinator data-path benchmark (coordinator_cost.py). Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, section benchmarks/datapath/datapath.yaml.
+# The format.
+format: datapath-bench@1.0
+# Records per run; each runs one job of each node.
+records: 50
+# The recording lengths in seconds, one run each.
+lengths_s: [1, 10, 100]
+# The first node's resample rate, and the second's, which reads the first's output.
+first_rate: 8000
+second_rate: 16000
+# The tones' amplitude.
+amplitude: 0.1
+# The largest relative change of per-job payload and read bytes, longest over shortest, that counts as constant.
+constant_tolerance: 0.05

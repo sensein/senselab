@@ -1,10 +1,9 @@
 """Element splits and result scalars: a `map` over a list output keys each element by its content, under pydra."""
 
-import collections
 import dataclasses
 import functools
-import hashlib
 import json
+import os
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -25,12 +24,13 @@ from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
-from senselab_core.runtime.execution.executor import Admission, ElementRef, ResultRef
+from senselab_core.runtime.execution.executor import Admission, ElementRef, EntryAddress, FaultRecord, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.hashing import register_identity_digests
-from senselab_core.runtime.execution.job import resolved
-from senselab_core.runtime.execution.portable import read_outputs
+from senselab_core.runtime.execution.job import read_inputs
+from senselab_core.runtime.execution.portable import stored_port
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
+from senselab_core.runtime.execution.warm import read_held
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
@@ -41,6 +41,8 @@ pydra_general = pytest.importorskip("senselab_core.vendor.pydra.utils.general")
 PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
 Root = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.trust").Root
 canonical = functools.partial(json.dumps, sort_keys=True)
+STAMP_NS = 10**9
+"""A recording file's times, within the I-JSON integer range its stored stamp is canonicalised under."""
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +87,6 @@ def _run(
 
 
 @pytest.mark.contract
-@pytest.mark.xfail(strict=True, reason="pydra reads no entry outside the store's own root by its address")
 def test_a_downstream_read_of_a_read_only_root_hit(tmp_path: Path) -> None:
     """The split is served from a read-only root of the session's store; its elements are read for the hear jobs."""
     placed, values = _segments(["a,b"])
@@ -193,7 +194,11 @@ def test_pydra_hashes_elements_and_kernel_values_by_content() -> None:
     identity = bind_input("x", "Audio", segment("a", 0))[0]
     one, other = (
         ElementRef(
-            key_digest=f"python-{k * 64}", port="p", index=i, element_identity=identity, element_hasher=EXACT_SLICE
+            entry=EntryAddress(checksum=f"python-{k * 64}", fingerprint=k * 64),
+            port="p",
+            index=i,
+            element_identity=identity,
+            element_hasher=EXACT_SLICE,
         )
         for k, i in (("1", 0), ("2", 3))
     )
@@ -212,11 +217,13 @@ def _graph(nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str
 @pytest.mark.contract
 def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path) -> None:
     """A list output's items are stored on the identity clock, so a twin record never reads another record's clock."""
-    held = segment("a", 0)
-    on_x = Audio(groups=held.groups, anchor=TimeAnchor(clock_id="reader-x", absolute_start_ns=0))
     paths = [tmp_path / f"r{i}.wav" for i in range(2)]
     for path in paths:
         soundfile.write(path, samples("a"), RATE, subtype="FLOAT")
+        os.utime(path, ns=(STAMP_NS, STAMP_NS))
+    read = bind_input("recording", "Audio", str(paths[0]))[1]
+    assert isinstance(read, Audio)
+    on_x = read.model_copy(update={"anchor": TimeAnchor(clock_id="reader-x", absolute_start_ns=0)})
     graph = _graph(
         [("cut", CUT), ("hear", HEAR)],
         [("input.recording", "cut.recording", "map"), ("cut.segments", "hear.audio", "map")],
@@ -235,8 +242,8 @@ def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path)
         for ref in outcome.results["cut"]:
             fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", upstream={"cut": [ref]})
             for job in fragment_jobs(fragment, placed, values)[0]:
-                read, failure = resolved(job, lambda r: read_outputs(session.store, r.entry, r.outputs), policy)
-                assert failure is None
+                read = read_inputs(job, {}, functools.partial(stored_port, session.store), read_held, policy)
+                assert not isinstance(read, FaultRecord)
                 item = read.values["audio"]
                 assert isinstance(item, Audio)
                 clocks.add((ref.job.element, item.anchor.clock_id))
@@ -330,35 +337,6 @@ def test_a_refused_second_consumer_fails_only_its_elements(tmp_path: Path) -> No
     assert [r.failure.type for r in outcome.results["bucketed"] if r.failure] == ["LicenseRefused"] * 3
 
 
-@pytest.mark.contract
-def test_an_inconsistent_stored_record_is_recomputed(tmp_path: Path) -> None:
-    """A stored record whose elements disagree with its outputs is not trusted: the pool's identities are used.
-
-    The job's reuse is recorded once, by the pool's serving, and never for the refused record.
-    """
-    placed, values = _segments(["a,b"])
-    [first] = _run(placed, values, tmp_path / "one")[0].results["split"]
-    store = tmp_path / "one" / "pool" / "store"
-    tampered = 0
-    for path in store.rglob("context.json"):
-        context = json.loads(path.read_text())
-        items = context["context"].get("senselab", {}).get("elements", {}).get("segments")
-        if items:
-            items.pop()
-            entry = json.loads((path.parent / "entry.json").read_text())
-            body = json.dumps(context).encode()
-            entry["members"]["context.json"] = {"sha256": hashlib.sha256(body).hexdigest(), "size": len(body)}
-            for name, data in (("context.json", body), ("entry.json", json.dumps(entry).encode())):
-                (path.parent / name).chmod(0o644)
-                (path.parent / name).write_bytes(data)
-            tampered += 1
-    again, _ = _run(placed, values, tmp_path / "two", results=store)
-    [split] = again.results["split"]
-    assert tampered == 1 and again.done and len(again.results["hear"]) == len("ab")
-    assert len(split.element_identities["segments"]) == len("ab")
-    assert _reuses(placed, first.key_digest) == 1
-
-
 def _reuses(placed: Plan, key: str) -> int:
     """Return how many `senselab:Reuse` activities of the job of key digest `key` the run's provenance holds."""
     provenance = ProvStore()
@@ -368,24 +346,3 @@ def _reuses(placed: Plan, key: str) -> int:
         "senselab:Reuse" in a.types() and prov.literal_value(a.node()[CHECKSUM_ATTRIBUTE]) == key
         for a in ProvStore.read(run_dir_of(placed.hash)).activities()
     )
-
-
-@pytest.mark.contract
-def test_a_parsed_entry_lives_for_one_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each round's element jobs read their parent's entry afresh: the twin record's elements, a round later, read it.
-
-    The split's entry is read once to serve the twin record's split, and once in each round that forms element jobs.
-    The twin's elements are formed in a later round than the first record's, which a held entry would not read again.
-    """
-    reads: collections.Counter[str] = collections.Counter()
-    original = PortableStore.read
-
-    def counted(store: object, entry: Any, task: object) -> object:  # noqa: ANN401 - a pydra EntryRef
-        reads[Path(entry.cdir).name] += 1
-        return original(store, entry, task)
-
-    monkeypatch.setattr(PortableStore, "read", counted)
-    outcome, _ = _run(*_segments(["a,b", "a,b"]), tmp_path)
-    [key] = {r.key_digest for r in outcome.results["split"]}
-    assert outcome.done and len(outcome.results["hear"]) == 2 * len("ab")
-    assert reads[key] >= 1 + 2

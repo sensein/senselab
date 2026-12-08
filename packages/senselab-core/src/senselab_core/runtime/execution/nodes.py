@@ -3,15 +3,18 @@
 A node's inputs are `call` (its `CallIdentity`), one typed reference per input port as `in_<port>` (`InputRef` for a
 graph input, `PortRef` for an upstream port, `ElementRef` for an item of a mapped list port, a list of `PortRef` in
 position order for a gather) and, when the identity policy keys its backend's env, `environment` (an `EnvLock`).
-`worker` is provided by a provider whose name is not keyed, and `carried` is not keyed. Each input has a registered
+`worker` is provided by a provider whose name is not keyed, and `carried` is not keyed: the node's `Carried` in the
+graph, the pool job's `portable.JobCarry` once the driver submits it. Each input has a registered
 digest (`hashing.register_identity_digests`), so pydra's `record_checksum` of the job's record is its checksum. Every
 class declares its version and code-hash tier. A node's outputs are a function of its task: `port_<p>` for every
-output port, `scalar_<p>` for every `bool` port and `elements_<p>` for every `list[T]` port.
+output port, `scalar_<p>` for every `bool` port and `elements_<p>` for every `list[T]` port. In the graph runner they
+are the job's references (`NodeOutputs.of_result`); in its store entry, the port's stored form, the `bool` value and
+each element's `{identity, hasher}` (`NodeOutputs.of_call`).
 """
 
 import typing
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
@@ -44,6 +47,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.fragments import awaiting, node_call, node_fragment, placement_of_record
 from senselab_core.runtime.execution.hashing import register_identity_digests
+from senselab_core.runtime.execution.outputs import ResultIdentities
 from senselab_core.runtime.execution.providers import HOST, WORKER
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import call_identity_of, environment_input, fixed_formation, request_components
@@ -86,8 +90,10 @@ def port_input(port: str) -> str:
 
 
 def run_node(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the node class's
-    """Stand in for the job of a compiled node, which its pool job runs; the graph runner never calls it."""
-    raise RuntimeError(f"a compiled node is run by the pool, not called; got {sorted(inputs)}")
+    """Run a compiled node's job in its pool worker (`warm.call_node`); the graph runner never calls it."""
+    from senselab_core.runtime.execution.warm import call_node  # noqa: PLC0415 - warm imports this module
+
+    return call_node(inputs["worker"], inputs["carried"])
 
 
 def record_row(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the records class's
@@ -138,6 +144,23 @@ class NodeOutputs:
             **{f"{SCALAR}{p}": bool for p in self.scalars},
             **{f"{ELEMENTS}{p}": list for p in self.lists},
         }
+
+    def summary(self) -> tuple[str, ...]:
+        """Return the outputs a result's reference is read from, beside its context: `scalar_<p>` and `elements_<p>`."""
+        return (*(f"{SCALAR}{p}" for p in self.scalars), *(f"{ELEMENTS}{p}" for p in self.lists))
+
+    def of_call(self, outputs: Mapping[str, object], identities: ResultIdentities) -> tuple[object, ...]:
+        """Return the node's outputs as its entry stores them, in `declared` order, of stored `outputs`.
+
+        `identities` are theirs under the run's identity policy; an `Absent` scalar is pydra's `Absent`.
+        """
+        scalars = [identities.scalars[p] for p in self.scalars]
+        elements = [identities.elements.get(p, ()) for p in self.lists]
+        return (
+            *(outputs[p] for p in self.ports),
+            *(s if isinstance(s, bool) else to_pydra(s) for s in scalars),
+            *([{"identity": k.identity, "hasher": k.hasher} for k in keyed] for keyed in elements),
+        )
 
     def of_result(self, ref: ResultRef) -> dict[str, object]:
         """Return the outputs of the job that gave `ref`; an `Absent` scalar is pydra's `Absent`."""
@@ -229,9 +252,9 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
     register_identity_digests()
     spec = packaged().registry.spec({n.id: n for n in task_nodes(placed.logical.graph)}[node].task)
     inputs: dict[str, Any] = {
-        "worker": Annotated[WorkerSpec, ProvidedBy(given.provider, keyed=False)],
+        "worker": Annotated[WorkerSpec | dict, ProvidedBy(given.provider, keyed=False)],
         "call": CallIdentity,
-        "carried": python.arg(type=Carried, keyed=False),
+        "carried": python.arg(type=Any, keyed=False),
         **{port_input(split(e.target)[1]): Any for e in placed.logical.graph.edges if split(e.target)[0] == node},
     }
     if given.environment is not None:

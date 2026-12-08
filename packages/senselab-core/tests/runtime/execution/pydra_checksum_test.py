@@ -7,8 +7,10 @@ import os
 import typing
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import attrs
 import numpy
 import pytest
 from content_keys_fixture import (
@@ -39,6 +41,7 @@ from senselab_core.kernel.formats import FormatRetired
 from senselab_core.kernel.identity import (
     EXACT_SLICE,
     CallIdentity,
+    EnvLock,
     ExecutionContext,
     IdentityPolicy,
     ModelIdentity,
@@ -72,7 +75,7 @@ from senselab_core.runtime.execution.nodes import (
     plan_keys,
     records_class,
 )
-from senselab_core.runtime.execution.portable import JobDoc, KeyedLockMismatch, NodeJob
+from senselab_core.runtime.execution.portable import KeyedLockMismatch
 from senselab_core.runtime.execution.providers import HOST
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
@@ -158,8 +161,8 @@ def test_node_checksum_is_pydra_record_checksum(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
-def test_no_task_but_the_pool_carrier_supplies_a_checksum() -> None:
-    """No call under `senselab_core` passes `checksum=`, but the pool carrier's `define` in `warm.py`.
+def test_no_checksum_is_supplied_anywhere() -> None:
+    """No call under `senselab_core` passes `checksum=`: every job's checksum is pydra's of its record.
 
     An entry's address (`EntryAddress`) names its checksum and supplies none.
     """
@@ -172,7 +175,7 @@ def test_no_task_but_the_pool_carrier_supplies_a_checksum() -> None:
                 name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
                 if name != "EntryAddress":
                     found.append((path.relative_to(SRC).as_posix(), name, node.lineno))
-    assert [(p, n) for p, n, _ in found] == [("runtime/execution/warm.py", "define")] * 2, found
+    assert found == []
 
 
 @pytest.mark.logic
@@ -365,7 +368,7 @@ def test_exact_input_digest_equal_under_every_policy() -> None:
     [keyed] = found
     ref = PortRef(entry=_entry("0"), port="p", port_identity=keyed.identity, port_hasher=keyed.hasher)
     element = ElementRef(
-        key_digest="python-" + "1" * 64, port="q", index=3, element_identity=keyed.identity, element_hasher=keyed.hasher
+        entry=_entry("1"), port="q", index=3, element_identity=keyed.identity, element_hasher=keyed.hasher
     )
     assert keyed.hasher == EXACT_SLICE
     assert digest(ref) == digest(element) == digest(InputRef(input_identity=keyed.identity, input_hasher=EXACT_SLICE))
@@ -408,13 +411,13 @@ def test_gather_digest_follows_position_order() -> None:
 
 
 @pytest.fixture
-def docs(monkeypatch: pytest.MonkeyPatch) -> list[JobDoc]:
-    """The `JobDoc` of every job submitted to a pool, in order."""
-    found: list[JobDoc] = []
+def submitted(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Every pydra job submitted to a pool, in order."""
+    found: list[Any] = []
     original = WarmPool.submit
 
     def recorded(pool: object, jobs: Sequence[Any]) -> object:  # noqa: ANN401 - pydra jobs
-        found.extend(job.task.job for job in jobs)
+        found.extend(jobs)
         return original(pool, jobs)
 
     monkeypatch.setattr(WarmPool, "submit", recorded)
@@ -422,26 +425,28 @@ def docs(monkeypatch: pytest.MonkeyPatch) -> list[JobDoc]:
 
 
 @pytest.mark.contract
-def test_pool_job_carries_the_node_checksum_and_record(tmp_path: Path, docs: list[JobDoc]) -> None:
-    """Each pool job carries its node job's record and checksum, the key its store identity gives its entry."""
+def test_pool_job_is_the_node_task_with_equal_checksum(tmp_path: Path, submitted: list[Any]) -> None:
+    """Each pool job is its compiled node's job: its record, and the checksum of its result; its worker a loader."""
     placed = _chain()
     outcome, _, _ = ran(placed, {placed.manifest.rows[0].inputs["text"]: "x~1"}, tmp_path)
-    assert outcome.done and [d.checksum for d in docs] == [r.key_digest for n in "ab" for r in outcome.results[n]]
-    assert all(record_checksum(d.node.record) == d.checksum for d in docs)
-    assert docs[0].node.record == task_record(_stem(placed))
+    assert outcome.done and [j.checksum for j in submitted] == [r.key_digest for n in "ab" for r in outcome.results[n]]
+    assert all(record_checksum(j.record) == j.checksum and isinstance(j.task.worker, dict) for j in submitted)
+    assert submitted[0].record == task_record(_stem(placed))
+    assert {type(j.task).__name__ for j in submitted} == {"node"}
+    assert all(isinstance(j.task.carried, portable.JobCarry) for j in submitted)
 
 
 @pytest.mark.contract
-def test_store_key_record_digests_to_the_checksum(tmp_path: Path, docs: list[JobDoc]) -> None:
+def test_store_key_record_digests_to_the_checksum(tmp_path: Path, submitted: list[Any]) -> None:
     """The store key of a pool job is its node job's record; it checks against the checksum, and nothing else."""
     placed = _chain()
     ran(placed, {placed.manifest.rows[0].inputs["text"]: "x~1"}, tmp_path)
     identity = portable.SenselabIdentity()
-    for doc in docs:
-        key = portable.entry_key(doc.node)
-        assert identity.check_key(doc.checksum, key)
-        assert not identity.check_key(doc.checksum, {**key, "inputs": {}})
-        assert not identity.check_key(doc.checksum, {"scheme": "pydra-identity@2", "supplied": doc.checksum})
+    for job in submitted:
+        key = identity.key(job)
+        assert identity.check_key(job.checksum, key)
+        assert not identity.check_key(job.checksum, {**key, "inputs": {}})
+        assert not identity.check_key(job.checksum, {"scheme": "pydra-identity@2", "supplied": job.checksum})
 
 
 @pytest.mark.logic
@@ -449,7 +454,7 @@ def test_absence_suffix_is_pydras() -> None:
     """A record with absence triples checks against its checksum plus pydra's own suffix of them."""
     record = task_record(_stem(_chain()))
     triples = [("text", 0, "silent")]
-    key = portable.entry_key(NodeJob("", record, tuple(triples)))
+    key = portable.SenselabIdentity().key(SimpleNamespace(record=record, absent=tuple(triples)))
     assert portable.SenselabIdentity().check_key(record_checksum(record) + absence_suffix(triples), key)
     assert not portable.SenselabIdentity().check_key(record_checksum(record), key)
 
@@ -481,7 +486,7 @@ def _golden_jobs() -> dict[str, Any]:
         stem, call=stem.call.model_copy(update={"model": model}), worker=stem.worker.model_copy(update={"model": model})
     )
     element = ElementRef(
-        key_digest="python-" + "1" * 64,
+        entry=_entry("1"),
         port="segments",
         index=2,
         element_identity="content:" + "2" * 64,
@@ -543,7 +548,7 @@ def test_golden_records() -> None:
     triples = (("in_text", 0, "silent"),)
     suffixed = found["records"]["graph-input"]
     found["absent"] = {
-        "key": portable.entry_key(NodeJob("", suffixed["record"], triples)),
+        "key": portable.SenselabIdentity().key(SimpleNamespace(record=suffixed["record"], absent=triples)),
         "checksum": suffixed["checksum"] + absence_suffix(triples),
     }
     if os.environ.get("SENSELAB_GOLDEN_WRITE") == "1":
@@ -686,16 +691,16 @@ def test_an_unreadable_keyed_lock_fails_only_its_node(tmp_path: Path) -> None:
 
 
 @pytest.mark.contract
-def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, docs: list[JobDoc]) -> None:
-    """Under `keyed`, building the execute context in an env of another lock raises `KeyedLockMismatch`."""
+def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, submitted: list[Any]) -> None:
+    """Under `keyed`, building the execute context in an env of another lock than the keyed one raises."""
     placed = _chain(policy=KEYED.name)
     outcome, _, _ = ran(placed, {placed.manifest.rows[0].inputs["text"]: "x~1"}, tmp_path)
-    doc = docs[0]
-    assert outcome.done and doc.node.environment == use_lock(LOCKS[0])
-    assert doc.execute_context().env_lock == doc.node.environment
-    elsewhere = dataclasses.replace(doc, env=dataclasses.replace(doc.env, lock_sha="f" * 64))
+    doc = portable.doc_of(submitted[0].task)
+    assert outcome.done and doc.environment == use_lock(LOCKS[0])
+    assert doc.execute_context().env_lock == doc.environment
+    keyed_elsewhere = attrs.evolve(doc.task, environment=EnvLock(digest="f" * 64))
     with pytest.raises(KeyedLockMismatch, match="f" * 64):
-        elsewhere.execute_context()
+        dataclasses.replace(doc, task=keyed_elsewhere).execute_context()
 
 
 @pytest.mark.logic

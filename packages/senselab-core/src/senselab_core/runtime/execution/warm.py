@@ -1,40 +1,58 @@
-"""senselab on pydra's warm pool: its pool tasks, its profile as worker classes and budgets, and `PoolSession`.
+"""senselab on pydra's warm pool: its node jobs' call, its profile as worker classes and budgets, and `PoolSession`.
 
-A pool job is one senselab job: `HostCall` or `WorkerCall` with the backend's model worker as its provided field and
-the `JobDoc` as its input, its checksum that of the job's compiled node (`JobDoc.checksum`). Its outputs are the
-job's stored outputs and their identities under the run's identity policy (`result_identities`).
-`PoolSession` owns a `WarmPool` and the `Submitter(worker=pool)` its jobs are made under; whoever made it closes it,
-so its workers and their models stay resident from one run to the next, and several runs may use it at once.
+A pool job is the job of a compiled node (`nodes`), the graph runner's own, its provided field the backend's model
+worker and its `carried` field the `JobCarry` (`PoolSession.job`): pydra's checksum of it is the node's. Its worker
+reads its inputs and calls the model (`call_node`); its outputs are each port's stored form, each `bool` port's value
+and each list port's element identities. `PoolSession` owns a `WarmPool`, which reports each job by its entry
+(`by_reference`), and the `Submitter(worker=pool)` its jobs are made under; whoever made it closes it, so its workers
+and their models stay resident from one run to the next, and several runs may use it at once.
 """
 
 import atexit
 import contextlib
 import errno
+import functools
 import json
 import logging
 import os
 import re
 import secrets
 import threading
+import typing
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
+import attrs
+from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.runtime import locks
 from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution.absence import classes_in
+from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, as_wire, result_identities
-from senselab_core.runtime.execution.portable import IDENTITIES, OUTPUTS, JobDoc, open_store, ran
+from senselab_core.runtime.execution.job import read_inputs
+from senselab_core.runtime.execution.nodes import NodeOutputs
+from senselab_core.runtime.execution.outputs import (
+    PORTS,
+    OutputTypeMismatch,
+    as_stored,
+    as_wire,
+    held_value,
+    result_identities,
+)
+from senselab_core.runtime.execution.portable import (
+    ELEMENT_LENGTHS,
+    LENGTHS,
+    JobCarry,
+    open_store,
+    ran,
+    stored_port,
+)
 from senselab_core.runtime.execution.providers import (
-    HOST,
-    WORKER,
     Loader,
-    Model,
     SenselabHost,
     SenselabWorker,
     model_of,
@@ -49,10 +67,9 @@ from senselab_core.runtime.site_placement import ClassPlacement
 from senselab_core.runtime.storage import StorageUnsupported
 from senselab_core.runtime.store import output_identity
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
-from senselab_core.vendor.pydra.compose import python
 from senselab_core.vendor.pydra.engine.job import Job as PydraJob
 from senselab_core.vendor.pydra.engine.lease import LeaseSettings, newest_mark
-from senselab_core.vendor.pydra.engine.resident import Provided
+from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 from senselab_core.vendor.pydra.engine.submitter import Submitter
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
 from senselab_core.vendor.pydra.workers.pool import probe as pool_probe
@@ -94,55 +111,74 @@ class ItemFailed(RuntimeError):
         return (type(self), (self.failure,))
 
 
-def _call(worker: Model, job: JobDoc) -> tuple[dict[str, object], dict[str, dict[str, Any]]]:
-    """Send `job`'s one item to its model worker; return its outputs as the store holds them and their identities.
+class InputGap(ItemFailed):
+    """The job's inputs cannot be read as its references name them: its terminal failure, uncharged, never retried."""
+
+
+_STORES: dict[tuple[Path, Path], PortableStore] = {}
+_STORES_LOCK = threading.Lock()
+
+
+def worker_store(root: Path, work: Path) -> PortableStore:
+    """Return the store at `root` (work under `work`) this process reads upstream entries from, opened once."""
+    with _STORES_LOCK:
+        found = _STORES.get((root, work))
+        if found is None:
+            found = _STORES[(root, work)] = open_store(root, work)
+    return found
+
+
+def read_held(locator: Path) -> object:
+    """Return the graph input the file `locator` holds, its arrays read from beside it (`runner.HeldInputs`)."""
+    held = Path(locator)
+    return held_value(from_wire(json.loads(held.read_bytes()), array_dir=held.parent))
+
+
+def call_node(worker: object, carry: object) -> object:
+    """Run a compiled node's job in its pool worker: read its inputs, call its model, return the node's outputs.
+
+    The inputs are read here (`job.read_inputs`) from the store and graph-input files its `JobCarry` names. The outputs
+    are those `NodeOutputs.of_call` gives, one value for a node of one output; the job's output identity, port
+    identities and recording lengths are noted for its entry's context (`ran`).
 
     Raises:
-        ItemFailed: the backend failed the item, or its outputs break the task's output contract.
+        InputGap: an input cannot be read as its reference names it.
+        ItemFailed: an input breaks the task's contract, the backend failed the item, or its outputs break the contract.
     """
+    assert isinstance(carry, JobCarry)
+    store = worker_store(carry.store, carry.work)
+    policy = carry.run.identity_policy
+    job = read_inputs(carry.job, carry.inputs, functools.partial(stored_port, store), read_held, policy)
+    if isinstance(job, FaultRecord):
+        raise (InputGap if job.gap else ItemFailed)(job)
     started = datetime.now(timezone.utc)
-    call = job.job.call
+    call = job.call
     params = {
         **call.params.model_dump(mode="json"),
-        "backend_params": job.placement.backend_params.model_dump(mode="json"),
+        "backend_params": carry.placement.backend_params.model_dump(mode="json"),
     }
-    values = job.job.values
-    [result] = worker.run([{"id": "0", "inputs": dict(values) if job.host else as_wire(values)}], params)
+    host = carry.placement.backend.env.kind == "host"
+    values = job.values
+    [result] = model_of(worker).run([{"id": "0", "inputs": dict(values) if host else as_wire(values)}], params)
     if "error" in result:
         raise ItemFailed(FaultRecord.of(result["error"]))
     try:
-        _, outputs = as_stored(call.task, as_wire(result["outputs"]), job.job.anchors)
-        identities = result_identities(call.task, outputs, job.run.identity_policy).form()
+        read, outputs = as_stored(call.task, as_wire(result["outputs"]), job.anchors)
+        identities = result_identities(call.task, outputs, policy)
     except OutputTypeMismatch as exc:
         raise ItemFailed(FaultRecord.from_exception(exc)) from exc
-    ran(job.checksum, started, output_identity(outputs), identities, classes_in(outputs))
-    return outputs, identities
-
-
-def _key_digest(task: object, inputs: Mapping[str, Any]) -> str:  # noqa: ARG001 - the checksum is in the job
-    doc = inputs["job"]
-    assert isinstance(doc, JobDoc)
-    return doc.checksum
-
-
-def _host_call(worker: Provided[object, HOST], job: object) -> tuple[object, object]:
-    assert isinstance(job, JobDoc)
-    return _call(model_of(worker), job)
-
-
-def _worker_call(worker: Provided[object, WORKER], job: object) -> tuple[object, object]:
-    assert isinstance(job, JobDoc)
-    return _call(model_of(worker), job)
-
-
-HostCall = python.define(
-    _host_call, outputs={OUTPUTS: object, IDENTITIES: object}, name="HostCall", checksum=_key_digest
-)
-"""A senselab job of a host backend, its model loaded in the pool worker's process (`senselab-host@3`)."""
-WorkerCall = python.define(
-    _worker_call, outputs={OUTPUTS: object, IDENTITIES: object}, name="WorkerCall", checksum=_key_digest
-)
-"""A senselab job of an isolated or server backend, over its worker process or server (`senselab-worker@3`)."""
+    lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
+    lengths: dict[str, Mapping[str, object]] = {
+        LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
+        ELEMENT_LENGTHS: {
+            p: [recording_span_ns(v) for v in typing.cast(list[object], read[p])]
+            for p in lists
+            if all(recording_span_ns(v) is not None for v in typing.cast(list[object], read[p]))
+        },
+    }
+    ran(carry.key_digest, started, output_identity(outputs), identities.form()[PORTS], lengths, classes_in(outputs))
+    found = NodeOutputs.of(call.task).of_call(outputs, identities)
+    return found[0] if len(found) == 1 else found
 
 
 def classify(exc: BaseException, phase: str) -> PoolFault:
@@ -150,10 +186,13 @@ def classify(exc: BaseException, phase: str) -> PoolFault:
 
     A worker whose env cannot use its device (`DeviceUnusable`, carried in a load's chain) is a resource fault of no
     memory, so the job moves up its ladder or fails `Unplaceable` and no unfit load is recorded. Every exception the
-    table does not classify is an infrastructure fault (a gap), never the job's own.
+    table does not classify is an infrastructure fault (a gap), never the job's own. An `InputGap` is a `policy` fault,
+    which the pool fails at once, uncharged, its message the whole record (`item_failure`).
     """
     name = type(exc).__name__
     message = str(exc)[:2000]
+    if isinstance(exc, InputGap):
+        return PoolFault("policy", name, str(exc), phase)
     if isinstance(exc, ItemFailed):
         return _of(exc.failure.fault_class, exc.failure.gap, name, exc.failure.message, phase)
     if isinstance(exc, LicenseRefused):
@@ -459,7 +498,7 @@ class PoolSession:
         self.profile = profile
         self.classes = worker_classes(profile, placements)
         self.root = Path(root).absolute()
-        work = self.root / "private" / "work"
+        self.work = work = self.root / "private" / "work"
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.root / "private").chmod(0o700)
         open_store(Path(store), work)  # laid out before its root is probed
@@ -475,10 +514,12 @@ class PoolSession:
             store=self.store,
             fit=MeasuredFit(calibration, headroom=profile.sizing.memory_headroom),
             calibration=calibration,
+            providers=self.providers,
             faults=budgets(profile),
             classify=classify,
             settings=settings(profile, delay),
             probe=False,
+            by_reference=True,
         )
         self.submitter = Submitter(worker=self.pool, providers=list(self.providers), telemetry=False)
         self._beats: dict[Path, float] = {}
@@ -512,11 +553,17 @@ class PoolSession:
         self._beats = current
         return moved
 
-    def job(self, doc: JobDoc, loader: Loader, name: str) -> PydraJob:
-        """Return the pool job of `doc`, its model worker loaded by `loader`, asking for its plan class's resources."""
-        task = (WorkerCall if loader.provider == WORKER else HostCall)(worker=loader.spec, job=doc)
-        resources = request(self.profile, doc.placement.resource_class)
-        return PydraJob(task, submitter=self.submitter, name=name, resources=resources)
+    def job(self, job: PydraJob, carry: JobCarry, loader: Loader, name: str) -> PydraJob:
+        """Return the graph runner's `job` as this pool's, `carry` carried and its model worker the one `loader` loads.
+
+        `carried` is unkeyed (`Job.on`). `worker` is keyed by its `WorkerSpec`'s backend, version and model, which the
+        loader's spec holds too; the spec is the provider's resident key, so it is set after `Job.on`, and the job keeps
+        the record and checksum it carries. It asks for its plan class's resources.
+        """
+        resources = request(self.profile, carry.placement.resource_class)
+        found = job.on(self.submitter, task=attrs.evolve(job.task, carried=carry), name=name, resources=resources)
+        found.task = attrs.evolve(found.task, worker=loader.spec)
+        return found
 
     def close(self) -> None:
         """Close the pool, stopping the workers it started."""

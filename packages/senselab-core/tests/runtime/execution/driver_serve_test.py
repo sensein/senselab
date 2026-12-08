@@ -15,10 +15,8 @@ from senselab_core.kernel import prov
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.absence import ABSENT_FORMAT
 from senselab_core.runtime.execution.events import EventLog, read_events, run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
-from senselab_core.runtime.execution.outputs import ResultIdentities
 from senselab_core.runtime.execution.portable import open_store, read_outputs
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.execution.warm import ItemFailed
@@ -320,18 +318,15 @@ def test_an_entry_recording_no_output_identity_is_not_served(tmp_path: Path, sub
     assert len(submitted) == 1 and _reuses(placed) == []
 
 
-def test_an_entry_whose_outputs_cannot_be_read_is_not_served(tmp_path: Path, submitted: list[Submitted]) -> None:
-    """The only admitted entry holds outputs no reader decodes: it is not served, and no reuse of it is recorded."""
+def test_an_entry_recording_no_port_identities_is_not_served(tmp_path: Path, submitted: list[Submitted]) -> None:
+    """The only admitted entry's context records no port identities: it is not served, and no reuse is recorded."""
     placed, values = planned(TASK, POOL_PROFILE, ["a"], TOLERANT)
     store = tmp_path / "store"
     _run(placed, values, tmp_path / "first", store)
     entry = _entry(store)
-    record, document = _stored(entry)
-    undecodable = {**record["outputs"], "outputs": {"value": {"format": ABSENT_FORMAT}}}
-    opened = open_store(store, tmp_path / "work")
-    elsewhere = _with(document, wheel_set="5" * 64)["context"]
-    opened.publish(record["checksum"], record["key"], elsewhere, undecodable, None, None)
-    _rewrite(entry, outputs={**record["outputs"], "outputs": {"value": "not what was committed"}})
+    _, document = _stored(entry)
+    section = {k: v for k, v in document["context"]["senselab"].items() if k != "ports"}
+    _rewrite(entry, context={**document, "context": {**document["context"], "senselab": section}})
     submitted.clear()
     _run(placed, values, tmp_path / "again", store)
     assert len(submitted) == 1 and _reuses(placed) == []
@@ -391,19 +386,5 @@ def test_a_result_not_at_its_entry_is_a_typed_gap(
     outcome = Result(
         cache_dir=tmp_path, errored=False, context={"senselab": section}, committed=_committed("f" * 64, stored=stored)
     )
-    ref = runner.ref_of(sent.job, sent.job.task.job, outcome)
+    ref = runner.ref_of(sent.job, sent.job.task.carried, outcome, open_store(tmp_path / "store", tmp_path / "work"))
     assert ref.entry is None and ref.failure is not None and (ref.failure.type, ref.failure.gap) == (gap, True)
-
-
-def test_an_executed_jobs_identities_that_do_not_fit_its_outputs_are_refused(
-    tmp_path: Path, submitted: list[Submitted]
-) -> None:
-    """Identities the worker took that name list items its outputs lack are refused, never recomputed here."""
-    placed, values = planned(TASK, POOL_PROFILE, ["a"])
-    outcome, _ = _run(placed, values, tmp_path / "first", tmp_path / "store")
-    [ref] = outcome.results["a"]
-    [sent] = submitted
-    wrong = ResultIdentities(ports={}, elements={"value": ()}, scalars={})
-    assert ref.entry is not None and ref.output_identity is not None
-    with pytest.raises(runner.IdentitiesMismatch):
-        runner.served_ref(sent.job.task.job, {"value": "x"}, None, ref.entry, ref.output_identity, wrong)

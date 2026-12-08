@@ -229,12 +229,12 @@ class UpstreamRef(Frozen):
 
 
 class ElementRef(Frozen):
-    """One element of a list output port: the result's checksum, the port, the item index, its identity and hasher.
+    """One element of a list output port: the result's entry, the port, the item index, its identity and hasher.
 
     `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`.
     """
 
-    key_digest: Checksum
+    entry: EntryAddress
     port: NonEmptyStr
     index: Annotated[int, Field(ge=0)]
     element_identity: ContentIdentity
@@ -461,10 +461,10 @@ class ResultRef(Frozen):
             ValueError: the result records no such element.
         """
         items = self.element_identities.get(port, ())
-        if not 0 <= index < len(items):
+        if not 0 <= index < len(items) or self.entry is None:
             raise ValueError(f"result {self.key_digest} records {len(items)} elements of port {port!r}, not {index}")
         return ElementRef(
-            key_digest=self.key_digest,
+            entry=self.entry,
             port=port,
             index=index,
             element_identity=items[index],
