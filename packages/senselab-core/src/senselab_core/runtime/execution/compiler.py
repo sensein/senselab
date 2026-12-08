@@ -181,19 +181,4 @@ def _combined_over(placed: Plan, node: str, axes: Mapping[str, tuple[str, ...]])
     """Return the field `node`'s gather copy is combined over: the element field it is split over, or `records.row`."""
     if not any(map(element_axis, axes[node])):
         return f"{RECORDS}.{RECORD_FIELD}"
-    owner, field = _element_field(placed, node, axes)
-    return field if owner == node else f"{node_name(owner)}.{field}"
-
-
-def _element_field(placed: Plan, node: str, axes: Mapping[str, tuple[str, ...]]) -> tuple[str, str]:
-    """Return the element split `node`'s element axis comes from, and its element field.
-
-    A node not split over a list itself takes it from its first per-element upstream in splitter order, the one
-    pydra pairs the others with.
-    """
-    fed = feeds(placed, node)
-    for feed in fed:
-        if feed.edge.kind == "map" and feed.source != "input":
-            return node, port_input(feed.port)
-    carrier = min(f.source for f in fed if f.edge.kind == "plain" and any(map(element_axis, axes.get(f.source, ()))))
-    return _element_field(placed, carrier, axes)
+    return next(port_input(f.port) for f in feeds(placed, node) if f.edge.kind == "map" and f.source != "input")

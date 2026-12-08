@@ -26,7 +26,7 @@ from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.nodes import port_input
 from senselab_core.runtime.execution.portable import read_outputs
-from senselab_core.runtime.planner import Plan, plan
+from senselab_core.runtime.planner import NotRunYet, Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.lazy import LazyOutField
 from senselab_core.vendor.pydra.engine.workflow import Workflow
@@ -201,14 +201,44 @@ def test_sibling_element_nodes_zip_not_product(tmp_path: Path) -> None:
     assert values["both"] == {e: f"{hear[e]}&{frag[e]}" for e in ITEMS}
 
 
+EMPTY = [("b,c", "x"), ("", "y")]
+"""Two records, the second's list empty."""
+
+
 @pytest.mark.contract
-def test_gather_over_a_paired_element_node_is_per_record(tmp_path: Path) -> None:
-    """A gather of a node pairing two element nodes reads each record's pairs in item order."""
-    outcome, values = _run(*_plan([*SIBLINGS, ("both.value", "join.values", "gather")]), tmp_path)
-    both = values["both"]
-    assert outcome.done and values["join"] == {
-        (r,): "+".join(both[(r2, i)] for r2, i in ITEMS if r2 == r) for r in range(len(ROWS))
-    }
+@pytest.mark.parametrize(
+    ("edges", "node", "empty"),
+    [(GATHERED, "join", ""), (GATHER_AND_RECORD, "listed", "t:y:")],
+    ids=["gathered", "gather-and-record"],
+)
+def test_gather_of_an_empty_list_is_an_empty_group(
+    edges: list[tuple[str, str, str]], node: str, empty: str, tmp_path: Path
+) -> None:
+    """A record whose list is empty gathers the empty list; the run finishes."""
+    outcome, values = _run(*_plan(edges, EMPTY), tmp_path)
+    assert outcome.done and values[node][(1,)] == empty
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [*SIBLINGS, ("both.value", "join.values", "gather")],
+        [*ELEMENT_AND_RECORD, ("both.value", "join.values", "gather")],
+        [
+            *HEARD,
+            ("hear.value", "both.left", "plain"),
+            ("hear.value", "both.right", "plain"),
+            ("both.value", "join.values", "gather"),
+        ],
+    ],
+    ids=["siblings", "element-and-record", "chained"],
+)
+def test_gather_over_a_per_element_node_not_split_itself_is_refused(edges: list[tuple[str, str, str]]) -> None:
+    """Its gather copy has no group for a record with no items, so the plan is refused before it runs."""
+    with pytest.raises(NotRunYet, match="not itself split") as raised:
+        _plan(edges, EMPTY)
+    assert raised.value.node == "join"
 
 
 @pytest.mark.contract
