@@ -61,7 +61,7 @@ from senselab_core.runtime.execution.executor import (
     RunCancelled,
 )
 from senselab_core.runtime.execution.fragments import fragment_jobs, item_elements, node_fragment
-from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, stale, used
+from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale, used
 from senselab_core.runtime.execution.nodes import (
     ELEMENTS,
     ENVIRONMENT,
@@ -99,7 +99,7 @@ from senselab_core.runtime.execution.portable import (
 )
 from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.run import PYDRA_DIR
-from senselab_core.runtime.execution.warm import PoolSession, item_failure
+from senselab_core.runtime.execution.warm import PoolSession, item_failure, read_held
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
@@ -400,6 +400,7 @@ class HeldInputs:
 
     A value is the directory `<root>/<identity>`, the identity's colon a hyphen: `value.json`, its `held_form` as wire
     data, beside the `.npy` file of each array it holds (`senselab_worker.codec.to_wire`); `warm.read_held` reads it.
+    An existing file is kept only when it holds the value of its identity (`job.read_held_input`), else replaced.
     """
 
     def __init__(self, root: Path) -> None:
@@ -415,11 +416,13 @@ class HeldInputs:
         held = self.root / identity.replace(":", "-")
         held.mkdir(mode=0o700, parents=True, exist_ok=True)
         found = held / HELD_VALUE
-        if not found.is_file():
+        try:
+            read_held_input(read_held, found, identity)
+        except (OSError, ValueError):
             # a file, not a wire line: no line bound applies
             data = json.dumps(to_wire(held_form(value), array_dir=held, at="inputs", limit=sys.maxsize))
             with StorageDir.open_root(held) as directory:
-                directory.publish(HELD_VALUE, data.encode(), grammar=HELD_NAME)
+                directory.write_atomically(HELD_VALUE, data.encode(), grammar=HELD_NAME)
         self._held[identity] = found
         return found
 

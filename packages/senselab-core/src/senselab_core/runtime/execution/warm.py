@@ -111,6 +111,10 @@ class ItemFailed(RuntimeError):
         return (type(self), (self.failure,))
 
 
+class InputGap(ItemFailed):
+    """The job's inputs cannot be read as its references name them: its terminal failure, uncharged, never retried."""
+
+
 _STORES: dict[tuple[Path, Path], PortableStore] = {}
 _STORES_LOCK = threading.Lock()
 
@@ -138,14 +142,15 @@ def call_node(worker: object, carry: object) -> object:
     identities and recording lengths are noted for its entry's context (`ran`).
 
     Raises:
-        ItemFailed: an input cannot be read, the backend failed the item, or its outputs break the task's contract.
+        InputGap: an input cannot be read as its reference names it.
+        ItemFailed: an input breaks the task's contract, the backend failed the item, or its outputs break the contract.
     """
     assert isinstance(carry, JobCarry)
     store = worker_store(carry.store, carry.work)
     policy = carry.run.identity_policy
     job = read_inputs(carry.job, carry.inputs, functools.partial(stored_port, store), read_held, policy)
     if isinstance(job, FaultRecord):
-        raise ItemFailed(job)
+        raise (InputGap if job.gap else ItemFailed)(job)
     started = datetime.now(timezone.utc)
     call = job.call
     params = {
@@ -181,10 +186,13 @@ def classify(exc: BaseException, phase: str) -> PoolFault:
 
     A worker whose env cannot use its device (`DeviceUnusable`, carried in a load's chain) is a resource fault of no
     memory, so the job moves up its ladder or fails `Unplaceable` and no unfit load is recorded. Every exception the
-    table does not classify is an infrastructure fault (a gap), never the job's own.
+    table does not classify is an infrastructure fault (a gap), never the job's own. An `InputGap` is a `policy` fault,
+    which the pool fails at once, uncharged, its message the whole record (`item_failure`).
     """
     name = type(exc).__name__
     message = str(exc)[:2000]
+    if isinstance(exc, InputGap):
+        return PoolFault("policy", name, str(exc), phase)
     if isinstance(exc, ItemFailed):
         return _of(exc.failure.fault_class, exc.failure.gap, name, exc.failure.message, phase)
     if isinstance(exc, LicenseRefused):

@@ -21,6 +21,7 @@ from pool_stack_fixture import packaged as packaged_stack
 from pool_stack_fixture import planned as planned_task
 from pool_stack_fixture import registry, scoring
 from senselab_core.kernel import wire
+from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import portable, runner
@@ -210,11 +211,12 @@ def test_payload_holds_no_value_and_its_size_is_independent_of_input_size(tmp_pa
 
 def test_in_memory_graph_input_written_once_per_identity(tmp_path: Path) -> None:
     """A graph input is held once per identity, in a directory only this user reads; another identity has its own."""
+    one, two = ({"value": n} for n in (1, 2))
     held = runner.HeldInputs(tmp_path / "inputs")
-    first = held("content:" + "1" * 64, {"value": 1})
+    first = held(input_identity(one), one)
     stamp = os.stat(first)
-    again = runner.HeldInputs(tmp_path / "inputs")("content:" + "1" * 64, {"value": 2})
-    other = held("content:" + "2" * 64, {"value": 1})
+    again = runner.HeldInputs(tmp_path / "inputs")(input_identity(one), one)
+    other = held(input_identity(two), two)
     assert again == first and os.stat(first).st_mtime_ns == stamp.st_mtime_ns and other != first
     assert stat.S_IMODE(os.stat(first.parent).st_mode) == 0o700
     assert json.loads(first.read_text()) == {"json": {"value": 1}}

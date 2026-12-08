@@ -12,14 +12,14 @@ from typing import Any
 
 from senselab_worker import WIRE_VERSION
 
-from senselab_core.kernel.content import content_identity
+from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.declare import InconsistentInputs
 from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.kernel.signals import Recording, StaleSource
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io
-from senselab_core.runtime.call import RunConfig, env_license, host_hardware
+from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import one_node
 from senselab_core.runtime.execution.executor import ElementRef, EntryAddress, FaultRecord, JobRef, UpstreamRef
@@ -129,19 +129,49 @@ def stale(job: Job) -> FaultRecord | None:
     return None
 
 
+def read_held_input(held: InputReader, locator: Path, identity: str) -> object:
+    """Return the graph input of `identity` that `held` reads from `locator`.
+
+    Raises:
+        OSError: the file cannot be read.
+        IdentitiesMismatch: the file holds a value of another identity.
+        ValueError: the file cannot be decoded.
+    """
+    value = held(locator)
+    if input_identity(value) != identity:
+        raise IdentitiesMismatch(f"the held value is no longer {identity}")
+    return value
+
+
+def _held_values(job: Job, inputs: Mapping[str, Path], held: InputReader) -> dict[str, object] | FaultRecord:
+    """Return each graph input of `job` read from its locator in `inputs`, or the gap of the first that cannot be."""
+    values: dict[str, object] = {}
+    for port, locator in inputs.items():
+        try:
+            values[port] = read_held_input(held, locator, job.call.inputs[port])
+        except IdentitiesMismatch as exc:
+            return FaultRecord.gap_of(IdentitiesMismatch.__name__, f"input {port!r}: {exc}")
+        except (OSError, ValueError) as exc:
+            return FaultRecord.gap_of(InputUnreadable.__name__, f"input {port!r} cannot be read: {exc}")
+    return values
+
+
 def read_inputs(
     job: Job, inputs: Mapping[str, Path], read: PortReader, held: InputReader, policy: IdentityPolicy
 ) -> Job | FaultRecord:
     """Return `job` with every input read, in the worker that runs it, or the job's failure.
 
-    A graph input is read from its locator in `inputs` through `held`. An upstream input is one `read` of its ref's
-    entry and port; a ref with an item then reads that item of the list alone (`read_element`). Each value read from
-    the store must have the identity under `policy` its ref names. An upstream entry missing from the store, one that
-    cannot be read, one stored in a retired wire format, or a value of another identity (`IdentitiesMismatch`, its
-    entry replaced since) is an infrastructure gap; an entry that lacks its port or item, holds a value not of its
-    declared type, or gives inputs that break the task's constraints is a content fault of this job.
+    A graph input is read from its locator in `inputs` through `held` (`read_held_input`). An upstream input is one
+    `read` of its ref's entry and port; a ref with an item then reads that item of the list alone (`read_element`).
+    Each value read from the store must have the identity under `policy` its ref names. A held file that cannot be
+    read (`InputUnreadable`), an upstream entry missing from the store or that cannot be read, one stored in a retired
+    wire format, or a value of another identity (`IdentitiesMismatch`, its file or entry replaced since) is an
+    infrastructure gap; an entry that lacks its port or item, holds a value not of its declared type, or gives inputs
+    that break the task's constraints is a content fault of this job.
     """
-    values = {port: held(locator) for port, locator in inputs.items()}
+    values = _held_values(job, inputs, held)
+    if isinstance(values, FaultRecord):
+        return values
     try:
         for port, up in job.upstream.items():
             found = []

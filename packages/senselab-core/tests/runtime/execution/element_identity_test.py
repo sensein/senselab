@@ -3,6 +3,7 @@
 import dataclasses
 import functools
 import json
+import os
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,8 @@ pydra_general = pytest.importorskip("senselab_core.vendor.pydra.utils.general")
 PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
 Root = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.trust").Root
 canonical = functools.partial(json.dumps, sort_keys=True)
+STAMP_NS = 10**9
+"""A recording file's times, within the I-JSON integer range its stored stamp is canonicalised under."""
 
 
 @pytest.fixture(autouse=True)
@@ -214,11 +217,13 @@ def _graph(nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str
 @pytest.mark.contract
 def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path) -> None:
     """A list output's items are stored on the identity clock, so a twin record never reads another record's clock."""
-    held = segment("a", 0)
-    on_x = Audio(groups=held.groups, anchor=TimeAnchor(clock_id="reader-x", absolute_start_ns=0))
     paths = [tmp_path / f"r{i}.wav" for i in range(2)]
     for path in paths:
         soundfile.write(path, samples("a"), RATE, subtype="FLOAT")
+        os.utime(path, ns=(STAMP_NS, STAMP_NS))
+    read = bind_input("recording", "Audio", str(paths[0]))[1]
+    assert isinstance(read, Audio)
+    on_x = read.model_copy(update={"anchor": TimeAnchor(clock_id="reader-x", absolute_start_ns=0)})
     graph = _graph(
         [("cut", CUT), ("hear", HEAR)],
         [("input.recording", "cut.recording", "map"), ("cut.segments", "hear.audio", "map")],
