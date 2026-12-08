@@ -34,10 +34,12 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   result it reads is stored or has run, so `plan()` and `explain` report the others `awaiting` (pydra's `deferred` is
   an unknown element count).
 - **pydra alignment before Task 5** (owner decisions 18-30). After Task 4c merges with its interim refusals, Tasks
-  4d-0..4d-11 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
-  F-21) in the r5 cut, and 4d-1b brings it in as the vendored `senselab_core.vendor.pydra`, which every
-  later task uses; 4d-1c refreshes it to the r7 cut of the owner's fork (B-20, G-8, G-9, G-10). 4d-1e refreshes it to r8 (G-11, G-12), which 4d-4 needs. Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
-  (4d-3 → 4d-4, which 4d-7 and 4d-10 also need), storage and leases (4d-5 → 4d-11, which 4d-10 also needs; 4d-11
+  4d-0..4d-13 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
+  F-21) in the r5 cut, and 4d-1b brings it in as the vendored `senselab_core.vendor.pydra`, which every later task uses;
+  4d-1c refreshes it to the r7 cut of the owner's fork (B-20, G-8, G-9, G-10). 4d-1e refreshes it to r8 (G-11, G-12),
+  which 4d-4 needs; 4d-1f to r11 (G-13..G-16); 4d-1g to r12 (G-17..G-22, D-1, E-5, F-15, F-18, and what 4d-13's probes
+  find). Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-13 → 4d-1g → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
+  (4d-3 → 4d-4 → 4d-12; 4d-4 also feeds 4d-7 and 4d-10), storage and leases (4d-5 → 4d-11, which 4d-10 also needs; 4d-11
   starts from the r7 copy of Task 4d-1c, which carries pydra B-20). 4d-2 fixes the record's final shape, so every key
   changes once. Task 5 depends on 4d-10.
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
@@ -687,7 +689,7 @@ source item); the gate values routes and loops read (L7). **Depends on:** Task 4
 - [ ] **Step 3:** review, compact, commit `feat(core): element splits, result scalars and one-element reads`; push; CI
   green. Spec: ADR-010 amendment; R-208 closed; R-305 updated.
 
-## The pydra alignment block (Tasks 4d-0 .. 4d-11, with 4d-1b; owner decisions 18-29)
+## The pydra alignment block (Tasks 4d-0 .. 4d-13, with 4d-1b..4d-1g; owner decisions 18-29)
 
 One pydra job per senselab job, keyed by pydra. Each compiled node is the task the pool runs; its inputs are typed
 references (`PortRef`, `ElementRef`, `InputRef`) and one `call: CallIdentity`, each with a registered digest
@@ -698,7 +700,8 @@ lookup context travel in an unkeyed input; the provider's name is unkeyed. The i
 whether the worker's env lock is a keyed input (`environment: keyed`) or stays in the entry's slot (`context`, the
 default). The job is carried as JSON, the worker
 reads its inputs, and the coordinator reads no port value. The store identity is bumped once, in 4d-2
-(`senselab-identity@5`), with golden records. Audit: `briefs/pydra-duplication-audit.md` (items 1-23).
+(`senselab-identity@5`), with golden records. Audit: `briefs/pydra-duplication-audit.md` (items 1-23); the pydra
+API gaps for the r12 cut: `briefs/pydra-gap-audit-r12.md` (G-18..G-22, plan changes P-1..P-8).
 
 ### Task 4d-0: Reproduce the unverified audit items and the record probes
 
@@ -1215,11 +1218,60 @@ executor.py` (`ResultRef.entry`, `UpstreamRef.entry`), `sc/runtime/execution/job
 **Spec amendments:** ADR-003 or `execution.md` (one lookup procedure); ADR-006 (`plan-fragment@6.0`: `entry` on
 reads); ADR-010 (a reuse names the entry served).
 
+### Task 4d-13: pydra-level probes before the r12 cut
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (CI `core-pydra`, not local).
+**Implements:** r12 audit P-1. **Depends on:** 4d-1f (the r11 copy). Runs before the r12 cut; 4d-1g follows it.
+
+**What blocks it today:** the r12 audit is static; 4d-8, Task 5, 6a, 6c and 0b rest on engine behaviour it read and
+did not run (its rows marked *(static)*).
+
+**Files:** tests only, against `senselab_core.vendor.pydra` with fake tasks and no senselab compile:
+`st/runtime/execution/pydra_probes_test.py`.
+
+**Interfaces:** one probe per behaviour, driving the graph runner, `PortableStore` and the pool directly:
+- the three shapes 4d-8 lifts: a gather over an element split (combined per record, in item order), an element split
+  also fed per record, a plain input from a per-element node into an element split;
+- a nested workflow over an in-memory store, reused across two uses, and mapped (Task 5);
+- loop requirements L1-L5 with a content-keyed carry and `index=None` (Task 6c);
+- field absence `accept`, `drop` and `fill` under an external driver (Task 6a);
+- R-257 and R-258 on a batched class (F5, F6; Task 0b).
+
+- [ ] **Step 1: Write the probes:** `test_probe_gather_over_element_split_per_record`,
+  `test_probe_element_split_with_record_bound_input`, `test_probe_plain_input_from_per_element_node`,
+  `test_probe_nested_workflow_reused_across_uses`, `test_probe_mapped_nested_workflow`, `test_probe_loop_l1` ..
+  `test_probe_loop_l5`, `test_probe_absent_accept_drop_fill_under_external_driver`,
+  `test_probe_resource_fault_at_load_not_bisected` (R-257), `test_probe_mixed_request_resends_resource_items` (R-258).
+- [ ] **Step 2: Run** the file on CI `core-pydra`. A passing probe stays as a regression test. A failing one is
+  `xfail(strict=True)` naming its gap and joins the r12 stack as a pydra follow-up (§ pydra follow-ups), the probe its
+  reproduction.
+- [ ] **Step 3:** review, commit `test(core): pydra probes before the r12 cut`; push; CI green.
+
+### Task 4d-1g: the vendored pydra is at r12; G-17's senselab deletion
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (CPU, one job). **Depends on:**
+4d-13 and the r12 cut. Runs before 4d-7.
+
+**Source:** `https://github.com/satra/pydra` `integration/senselab-r12`: r11 (`096672a7`) + the r12 stack on
+`stack/g16-partial-read-r3`, one squashed commit each, in order: G-18, G-19, D-1, G-20, G-21, G-22, E-5, G-17, F-15,
+F-18, then any 4d-13 failure (§ pydra follow-ups).
+
+- **Refresh** by `scripts/vendor_pydra.py` alone; `--tree` and `--upstream` pass; the engine identity matches
+  `SOURCE.json`. New self-names get entries in the existing classes; an unclassifiable one stops the task.
+- **Records.** G-21 moves no record: the golden records pass unchanged. E-5 moves only records of batched classes,
+  and none exists yet. A moved record follows ADR-006 (identity bump, one-record diff).
+- **G-17's deletion:** `warm.worker_classes` sets `WorkerClass.mem_required`; `SENSELAB_MEM_FROM_ALLOCATION`,
+  `ClassMemoryUnstated`, `providers.check_host_budget` and its two calls are deleted. Failing tests first:
+  `test_non_local_class_requires_mem`, `test_no_host_budget_check_remains` (import sweep).
+- **4d-13's probes** whose gap r12 closes lose their `xfail`.
+- **ORCD:** `--plan` first; tree check on the compute node, the CPU tier, and a pool run, with the canonical site
+  profile.
+
 ### Task 4d-7: One job, carried by reference
 
 **Model:** opus implements (wire); **fable reviews** (ADR-001, the wire and store formats). **Tier:** logic,
 contract (`core-pydra`); ORCD (CPU and H100). **Implements:** owner decision 20; audit item 21 (F-25); F-5 and
-F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6.
+F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6, 4d-1g (r12: G-18..G-21).
 
 **What blocks it today:**
 1. `warm.py:120-127`: `HostCall`/`WorkerCall` are a second task per job with `checksum=`.
@@ -1227,6 +1279,8 @@ F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6.
    payload (`JobDoc`, `PrivatePickle`).
 3. `pydra/workers/pool/pool.py:1736-1742` loads each result in the follower; `runner.py:973-997` then decodes and
    hashes it.
+4. In r11 a lookup hit and a committed read open every member, a worker-served settle writes no commit record, and a
+   job is carried only by pickle: G-18..G-21 (r12 audit), taken by 4d-1g.
 
 **Files:** `sc/runtime/execution/warm.py` (`HostCall`, `WorkerCall`, `_key_digest`, `ItemFailed` wiring removed;
 `run_node`), `sc/runtime/execution/codec.py` (new: `SenselabJobCodec`), `sc/runtime/execution/job.py` (`JobDoc`,
@@ -1243,16 +1297,26 @@ F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6.
 - The driver submits to the pool a job of the node's task with the inputs pydra resolved; the pool's checksum is
   pydra's and equals the graph runner's. No `checksum=` remains in `sc/`.
 - `SenselabJobCodec` (`name = "senselab-job@1"`, `application/json`): `call`, each port's `PortRef`/`ElementRef`/
-  `InputRef` (with `entry`), `carried`, the record and checksum as carried by pydra. No value, no pickle; `decode`
-  refuses a payload whose record does not digest to its checksum.
+  `InputRef` (with `entry`), `carried`, the record and checksum as carried by pydra. No value, no pickle. It is
+  built on pydra's `job_fields`/`worker_job` (G-21), which refuse a payload whose record does not digest to its
+  checksum (`PayloadMismatch`); `PoolSession.job` is `Job.on(submitter)` of the handed-out job.
+- `PoolSession` builds `WarmPool(by_reference=True, providers=..., codec=SenselabJobCodec)`; the providers no
+  longer travel in the pickled submitter (`warm.py:472-484`). Every worker-served job has a commit record (G-20).
 - `run_node` reads each input in the worker: one `store.read` of the `PortRef`'s entry and port, one element
   through `outputs.read_element`, a graph input from its `InputRef.locator` (the manifest's source, or the file
   written once under the run root for an in-memory value). It refuses a value whose identity is not the ref's
-  (`IdentitiesMismatch`).
+  (`IdentitiesMismatch`). A read of a `PortRef` whose entry was replaced fails that check and is classed an
+  infrastructure gap (the upstream is re-run), not a content fault of the reader.
 - `ref_of` builds the `ResultRef` from the `Committed` entry's `context.json` and its `scalar_<p>`/`elements_<p>`
-  members; no port value is read or hashed in the coordinator.
+  members, one `read_committed(pool_job, committed, outputs=(scalar_*, elements_*))` (G-19); `_Driver._found` looks
+  up with `find(job, outputs=...)` of the same members (G-18). No port value is read or hashed in the coordinator.
+- `decide` answers `REPLACE` for an entry recorded under another policy slice only for the rank-0 own-address
+  candidate and `SKIP` for any other: pydra ends the lookup on a `REPLACE` that is not the own address
+  (`store.py:3009-3010`).
+- `_twin` (`runner.py:635-646`) serves from the first job's `ResultRef` and reads the context alone
+  (`read(entry, None, outputs=())`) for its reuse record.
 - **Invariant (test):** during a run the coordinator process reads no `port_<p>` member and decodes no kernel
-  value (recorded store reads and decodes).
+  value (recorded store reads and decodes), for driver-, worker-served and batched jobs.
 
 - [ ] **Step 0 (ORCD, before):** at 4d-6's merge SHA, `step-datapath.sh` on `$CPU_PARTITION` (idle node): N jobs at
   three recording lengths (config, `config-derivations.md`). Must show a table: per job, coordinator CPU seconds
@@ -1264,7 +1328,9 @@ F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6.
   `test_in_memory_graph_input_written_once_per_identity`, `test_coordinator_reads_no_port_member`,
   `test_coordinator_decodes_no_kernel_value`, `test_ref_of_reads_context_and_scalars_only`,
   `test_scalars_and_elements_have_one_home`, `test_elements_recomputed_under_another_policy_slice`,
-  `test_item_failure_keeps_its_fault_class` (until F-18, through the existing mark), 4c's
+  `test_other_slice_replace_only_at_rank_0_own_address`, `test_worker_served_job_has_a_commit_record`,
+  `test_replaced_entry_mismatch_is_infrastructure`, `test_twin_reads_context_alone`,
+  `test_item_failure_keeps_its_fault_class` (from F-18's fault on the errored `Result`), 4c's
   `test_worker_reads_one_element_without_decoding_the_list` (kept).
 - [ ] **Step 2: Implement; run** the three test files, serial, `-m "logic or contract"`.
 - [ ] **Step 3:** fable review; compact; commit `feat(core)!: one pydra job per senselab job, carried by reference`;
@@ -1313,7 +1379,7 @@ per-element node into an element split.
 ### Task 4d-9: Terminal states, foreign errors and status from pydra's records
 
 **Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** audit
-items 5, 8, 12 (F-6, F-7, F-10's `started`). **Depends on:** 4d-8.
+items 5, 8, 12 (F-6, F-7, F-10's `started`). **Depends on:** 4d-8, 4d-1g (G-22).
 
 **What blocks it today:** `runner.py:566-570, 583-589, 846, 872` join errors by label string;
 `runner.py:630-636, 893-907, 1178-1185` classify by complement; `runner.py:709` logs `started` at formation;
@@ -1323,13 +1389,17 @@ items 5, 8, 12 (F-6, F-7, F-10's `started`). **Depends on:** 4d-8.
 `sc/runtime/execution/events.py`, `sc/runtime/status.py` or the `status` command's reader; tests
 `st/runtime/execution/terminal_states_test.py`, `st/runtime/execution/events_test.py`.
 
-**Interfaces:** a foreign error is `JobErrorEntry.phase != "run"`. `blocked` is logged from `Round.unrunnable`
-with its `upstream`, an unexpanded block included (`index=Block`). A job in flight or unreleased when the run
+**Interfaces:** a foreign error is an entry of `GraphRunner.all_entries` the driver did not report (`reported`
+false, phase not `"nodes"`); `phase` alone misreads a nested failure the runner made (G-22). The `Failed(error)` for
+a result that cannot be built (`runner.py:739-741`) is `_record`ed, not left to surface as a foreign entry. A nested
+job's node and element come from `Job.workflow_elements`. `blocked` is logged from `Round.unrunnable` with its
+`upstream` and `path`, an unexpanded block included (`index=Block`). A job in flight or unreleased when the run
 aborts gets no terminal event; `RunStatus.done` is false. Submission logs `queued`; `started` only on evidence
 (upstream F-15); `status` adds `pool_status(root)`; `BrokenEnv` is the pool's hold (`NotRun(held=True)`).
 
 - [ ] **Step 1: Failing tests:** 4d-0's three item 5 tests (xfail removed),
-  `test_foreign_error_is_found_by_phase`, `test_same_label_in_two_frames_does_not_mask_a_foreign_error`,
+  `test_foreign_error_is_an_unreported_entry`, `test_nested_runner_failure_is_foreign`,
+  `test_unbuilt_result_failure_is_recorded`, `test_same_label_in_two_frames_does_not_mask_a_foreign_error`,
   `test_blocked_names_its_upstream`, `test_submitted_job_reads_queued_until_evidence`,
   `test_status_reports_the_pools_holds`, `test_no_label_join` (lint: `self.reported` absent).
 - [ ] **Step 2: Implement; run** the two test files.
@@ -1347,11 +1417,15 @@ F-22, F-23); P-32. **Depends on:** 4d-4, 4d-9, 4d-11.
 four record functions stay), `sc/runtime/execution/batching.py` (`form_batches`, `Batch`, `one_node`),
 `sc/runtime/execution/executor.py` (`ItemCrashedWorker`, `CorruptItem`, `WrongKey`, `MissingItem`, `Admission`,
 `PlanFragment.attempt`), `sc/runtime/execution/events.py` (`claimed`, `yielded`, `verify`, `reclaimed`,
-`LeaseBreak`, `RunStatus.reclaimed`), `sc/runtime/execution/supervisor.py` (the adoption half), and every test
-that only kept them alive.
+`LeaseBreak`, `RunStatus.reclaimed`), `sc/runtime/execution/supervisor.py` (the adoption half),
+`sc/runtime/execution/portable.py` (`admits`; its caller asks `PortableStore.verdict`, D-1),
+`sc/runtime/execution/warm.py` (`FAULT_MARK`, `item_failure`; F-18), and every test that only kept them alive.
+Copies that stay, each until its follow-up: `PoolSession.working`, `claim_leases`, `NoProgress` (F-16);
+`warm.coordinator_live` (F-17); `SenselabStore`, `_EpochLease` (A-19).
 
 - [ ] **Step 1: Failing test:** `test_no_dead_runtime_names` (import sweep over the names above, and over
-  `Lease`, `LeaseState`, `BrokenLease`, `LEASE_SUFFIX` and `JobLease.check_bound`, which Task 4d-11 removed).
+  `Lease`, `LeaseState`, `BrokenLease`, `LEASE_SUFFIX` and `JobLease.check_bound`, which Task 4d-11 removed, and
+  `MEM_FROM_ALLOCATION`, `check_host_budget` and `ClassMemoryUnstated`, which Task 4d-1g removed).
 - [ ] **Step 2: Delete; run** the touched test files; `core-limits` and `source-digests` on CI.
 - [ ] **Step 3:** review, commit `refactor(core): remove the deleted queue's remnants`; push; CI green.
 
@@ -1458,6 +1532,28 @@ the profile asks for no names); ADR-009 (the kernel imports no pydra; `senselab-
 (the CI job list); `pydra-extension-points.md` (the descriptor-relative lease); `review-register.md` (a row for
 senselab's `StorageDir` beside `pydra.utils.storagedir.StorageDir`, the duplicate this task leaves).
 
+### Task 4d-12: A caller-owned session supplies its store to `plan` and its root to `run_dir_of`
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** the
+split-store finding of the 4d-4b review. **Depends on:** 4d-4. senselab only; no pydra API (r12 audit).
+
+**What blocks it today:** with a caller-owned session, `Plan._reading` (`sc/runtime/planner.py:600-601`) opens
+`results_root()`, `start` (`sc/runtime/execution/run.py:1044-1049`) falls back to it, and the run directory is
+`run_dir_of(plan_hash)` under the default cache (`planner.py:898`, `portable.py:621`, `runner.py:1064-1065`), so a
+session over another store splits one run across two roots.
+
+**Files:** `sc/runtime/planner.py`, `sc/runtime/execution/run.py`, `sc/runtime/execution/portable.py`,
+`sc/runtime/execution/runner.py`; tests `st/runtime/execution/session_roots_test.py`.
+
+**Interfaces:** a caller-owned session supplies its store to `plan` and its root to `run_dir_of(plan_hash, root=)`
+(`events.py:84`); no reader on that path calls `results_root()` or `run_dir_of` without the session's root.
+
+- [ ] **Step 1: Failing test:** `test_caller_owned_session_writes_nothing_under_the_default_cache` (a session over a
+  temporary store and root; the default cache an empty directory that stays empty).
+- [ ] **Step 2: Implement; run** the test file.
+- [ ] **Step 3:** review, commit `fix(core): a caller-owned session's store and root reach plan and the run
+  directory`; push; CI green.
+
 ### Task 5: Compile nesting, element splits and groups; one reuse walker
 
 **Model:** opus implements; fresh opus reviews (keys). **Tier:** logic, contract (`core-pydra`). **Implements:** design
@@ -1466,7 +1562,8 @@ senselab's `StorageDir` beside `pydra.utils.storagedir.StorageDir`, the duplicat
 **From Task 4b-2 (R8, R12).** Between Task 4b-2 and this task a fully warm rerun explains every downstream node as
 `awaiting`. The chase reads a stored port identity only where the record's `identity_policy.slice` equals the
 reader's, as `portable.recorded_ports` does; a per-port hasher digest names no types, so it is not compared alone. The section carries `{identity, hasher}` per port and the entry's `scalar_<p>` and `elements_<p>` members hold the scalars and element references (Task 4d-7); it also records the recording lengths `ResultRef.lengths_ns` needs, so a
-served entry and the plan-time chase read `context.json` only.
+served entry and the plan-time chase read the context and the `scalar_<p>`/`elements_<p>` members by partial read,
+and no `port_<p>` member.
 
 **Files:** modify `runtime/execution/runner.py` (`compile_plan`, `_wired`, `SenselabStore`), `runtime/planner.py`,
 `kernel/plan.py`, `runtime/explain.py`, `runtime/execution/plan_reads.py`; tests
@@ -1478,11 +1575,12 @@ served entry and the plan-time chase read `context.json` only.
 - `over=k` compiles to a split over the plan's group index (`Plan.groups[k]: tuple[tuple[int, ...], ...]`, record rows
   per group value, sorted), each group's record-bound inputs gathered.
 - A `collect` port is one pydra input holding the sources' references in position order; its identity is Task 3's.
-- **One reuse walker:** `SenselabStore.expected_hits(checksums)` asks the run's `PortableStore` through the reuse rule (`PortableStore.verdict`, pydra D-1, when pinned; `portable.admits` otherwise);
+- **One reuse walker:** `SenselabStore.expected_hits(checksums)` asks the run's `PortableStore` through the reuse rule (`PortableStore.verdict`, pydra D-1, in r12);
   `Plan.explain()` takes node states (`deferred`, `looping`, `gated`, `absent`) and counts from pydra `plan()` over
   that store, and the counting in `plan_reads.py` and `explain.item_lines` that this replaces is deleted. Under content
   keys (Task 4b-2) `explain` chases through stored results by reading each entry's recorded `senselab` section
-  (`port_identities`, `element_identities`, `scalars`; `context.json` only, no output documents) when `serving()` can
+  (`port_identities`, `element_identities` from the context; the `scalar_<p>`/`elements_<p>` members of the
+  candidate `verdict` names, by partial read; no `port_<p>` member) when `serving()` can
   name the entry (workers on this host, or `reuse: tolerant, verify: 0`), and reports `deferred` otherwise. Routes, loops and element splits not yet run
   are `deferred`.
 
@@ -1491,7 +1589,7 @@ served entry and the plan-time chase read `context.json` only.
   diarize → fake crop → map → fake ASR, 3 records), `test_partial_split_fails_only_its_element`,
   `test_over_participant_gathers_each_group_in_record_order`, `test_unknown_grouping_key_refused_at_plan`,
   `test_explain_counts_from_store_through_plan`, `test_downstream_of_split_is_deferred`,
-  `test_keys_below_unrun_node_deferred`, `test_explain_chases_stored_results_from_context_only` (recorded reads),
+  `test_keys_below_unrun_node_deferred`, `test_explain_chases_stored_results_without_port_members` (recorded reads),
   `test_explain_defers_when_serving_context_unknown`,
   `test_collect_runs_once_all_sources_done`, `test_equal_inputs_in_one_item_execute_once` (R-305 for records: pydra
   settles the twin; if not, the test records the count and R-305 stays open with owner).
@@ -1537,8 +1635,9 @@ reaches pydra as `Absent`); outputs merge through `select(n)` (`n` = cases plus 
 (loops), owner decision 12 (§ Loop requirements). **Depends on:** Task 6b.
 
 **Interfaces:** a `loop` node compiles to `workflow.loop(body, until=, carry=, max_rounds=)`; `until` is the body's
-typed `bool` output (Task 4c); a round body's supplied checksum is `digest(plan hash, loop node path, input
-identities)` with no round index (carried inputs keyed by content, Task 4b-2), so a repeated round repeats its checksum;
+typed `bool` output (Task 4c); the round body is a versioned nested workflow whose record holds content-keyed
+references (Task 4b-2) and no round index (`index=None`), so pydra's checksum repeats for a repeated round and its cycle
+stop fires; no checksum is supplied (decision 20, `test_no_checksum_is_supplied_anywhere`);
 `r<k>` appears only in event and provenance ids (`<loop>/r<k>/<node>`). `stopped` is pydra's reason. senselab adds no convergence logic; `until` is a declared task's result. The driver reads `Settled(how="gated"|"absent")`, `Round.loops` and `Round.absent_nodes` on the path Task 4d-9 builds for `Round.unrunnable`; the absence suffix is pydra's, on pydra's checksum.
 
 - [ ] **Step 1: Failing tests:** one per loop requirement: `test_loop_stops_on_until` (L1),
@@ -1597,20 +1696,22 @@ owner decision 15. **Depends on:** Task 0. The run config's `identity` section g
 `runtime/execution/{warm_batch,warm_pool}_test.py`.
 
 **Interfaces:**
-- `WorkerCall` is defined with pydra's `batched=` and no constant `batch`, so `MeasuredFit` probes N per residency,
-  hardware and class. A backend whose formation is `keyed` (I-3), or whose batch-invariance run is missing or failed
-  (`catalogue.batch_invariance: {<backend>: <evidence sha and job>}`), is submitted through the unbatched class, one job
-  per request; the class is chosen at submit.
+- The compiled node's class declares pydra's `batched=` and no constant `batch` (4d-7 deletes `WorkerCall`), so
+  `MeasuredFit` probes N per residency, hardware and class. The batched callable notes each job's run facts
+  (`portable.ran`, `portable.py:284-296`) per job, not once per batch. A backend whose formation is `keyed` (I-3), or
+  whose batch-invariance run is missing or failed (`catalogue.batch_invariance: {<backend>: <evidence sha and job>}`),
+  is submitted through the unbatched class, one job per request; the class is chosen at submit.
 - `workers_per_device` from `execution-profile@7.0` reaches pydra's `WorkerClass.workers_per_device`.
 - The contract-test generator emits `test_batch_invariant_<backend>` for every backend: outputs at size 1 and at each
   probed size equal under run-config thresholds, run on the backend's env (tier `env`, ORCD H100).
-- `batched=` is declared on the compiled node's class (Task 4d-2), the one task the pool runs. pydra records a batched callable as `py@1` (`pydra/utils/identity.py:149-150`), which Task 4d-2's invariant refuses: pydra follow-up E-5 records a versioned task's batched callable by name and version. The bucket index is in no key; the grid id is in `call`.
+- `batched=` is declared on the compiled node's class (Task 4d-2), the one task the pool runs. pydra records a batched callable as `py@1` (`pydra/utils/identity.py:149-150`), which Task 4d-2's invariant refuses: pydra follow-up E-5 (in r12, 4d-1g) records a versioned task's batched callable by name and version. The bucket index is in no key; the grid id is in `call`.
 
 - [ ] **Step 1: Failing tests (local, fake stack):** `test_invariant_backend_submits_batched_class`,
   `test_keyed_backend_one_job_per_request`, `test_backend_without_invariance_evidence_unbatched`,
   `test_batched_outputs_equal_single_outputs` (64 items), `test_resource_fault_at_load_not_bisected` (R-257),
   `test_mixed_content_and_oom_request_resends_resource_items` (R-258), `test_workers_per_device_reaches_worker_class`,
-  `test_generator_emits_batch_invariance_per_backend`, `test_batched_node_record_holds_no_py_digest`, `test_golden_records` re-cut for batched classes.
+  `test_generator_emits_batch_invariance_per_backend`, `test_batched_node_record_holds_no_py_digest`,
+  `test_batched_call_notes_run_facts_per_job`, `test_golden_records` re-cut for batched classes.
 - [ ] **Step 2:** if pydra's bisection fails R-257 or R-258, that test is `xfail(strict=True)` naming F5 or F6 and the
   rule is written in `execution.md` (amendment "Phase 4 batching"); senselab adds no bisection of its own.
 - [ ] **Step 3: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/execution/warm_batch_test.py -m "logic or contract"`.
@@ -2371,7 +2472,7 @@ Loops are pydra's `workflow.loop`. senselab requires of them, each pinned by a T
 | L1 | a loop stops when the body's `until` output is true or `Absent` | pydra |
 | L2 | `max_rounds`, when given, stops it and sets `stopped` | pydra |
 | L3 | a round whose carried inputs equal an earlier round's under the identity policy stops it (pydra's repeated-checksum stop, `stopped="cycle"`) | pydra, given content keys on every edge (Task 4b) and no round index in a round body's checksum (Task 6c). Not a pydra follow-up |
-| L4 | rounds with different carried inputs have distinct checksums | senselab's supplied checksums (Task 6c) |
+| L4 | rounds with different carried inputs have distinct checksums | pydra's checksum over a round body whose record holds content-keyed references and no round index (Task 6c) |
 | L5 | a resume replays committed rounds from the store and runs only the rest | pydra's loop state over senselab's store |
 | L6 | round `k`'s nodes have distinct ids in events and provenance, never in checksums | senselab (Task 6c, ADR-010 amendment) |
 | L7 | `until` and route gates are read as `bool` or `Absent` in the coordinator | senselab: typed `bool` outputs filled from the stored result's `scalars` (Task 4c) |
@@ -2381,10 +2482,11 @@ body's `until` (Task 23).
 
 ## pydra follow-ups
 
-Each is a draft PR on a nipype/pydra stack, cut into an integration branch of the owner's fork from `$PYDRA_EXT`
-(r5 for Task 4d-1's five; r7 for B-20, G-8, G-9 and G-10, Task 4d-1c), with tests on `debug` and `cf` and on Slurm where the area touches it, reviewed
-against senselab's principles. senselab takes a cut only through `scripts/vendor_pydra.py` (Task 4d-1b); the
-vendored copy is never edited.
+Each is a draft PR on a nipype/pydra stack, cut into an integration branch of the owner's fork from `$PYDRA_EXT` (r5 for
+Task 4d-1's five; r7 for B-20, G-8, G-9 and G-10, Task 4d-1c; r8 for G-11 and G-12, Task 4d-1e; r11 for G-13..G-16, Task
+4d-1f; r12 for the rows marked "in r12", Task 4d-1g), with tests on `debug` and `cf` and on Slurm where the area touches
+it, reviewed against senselab's principles. senselab takes a cut only through `scripts/vendor_pydra.py` (Task 4d-1b);
+the vendored copy is never edited.
 
 | Id | What senselab needs | Raised by | Blocks |
 |---|---|---|---|
@@ -2407,19 +2509,27 @@ vendored copy is never edited.
 | E-2 | new | E | `pydra/utils/identity.py` (`walk_classification`, `task_record`) | a versioned task whose walk recorded no reference has empty package overrides in `walk` | none | nothing: unchanged record when the variable is unset, so no bump whenever it lands; in 4d-1's repin |
 | E-3 | new | E | `pydra/compose/base/field.py`, `task.py` (`_checksum_inputs`) | `arg(keyed=False)`: carried, not in the record | `JobDoc` | **4d-2** |
 | E-4 | new | E | `pydra/engine/resident.py` (`ProvidedBy`), `pydra/utils/identity.py:138-146` | `Annotated[T, ProvidedBy(name, keyed=False)]`: the field is left out of `task.provided`; opt-in, no existing record moves | none; a wire-protocol bump no longer rekeys | **4d-2** |
-| D-1 | 14 | D | `pydra/engine/portable/store.py` | `PortableStore.verdict(job)`: first candidate and `Verdict`, `context.json` only, no `served`; `expected_hits` asks the reuse hook | `portable.admits` (`portable.py:358-360`) | nothing; Task 5 uses it if pinned, `admits` otherwise |
-| F-15 | 15 | F | `pydra/workers/pool/pool.py` (`bind`) | `bind(report, on_event=None)`: `claimed`, `reclaimed`, `held`, `expired` per job | the `queued`-for-`started` mapping of 4d-9 | nothing |
+| D-1 | 14 | D | `pydra/engine/portable/store.py` | `PortableStore.verdict(job)`: first candidate and `Verdict`, `context.json` only, no `served`; `expected_hits` asks the reuse hook | `portable.admits` (`portable.py:436-443`) | 4d-10, Task 5; in r12 |
+| F-15 | 15 | F | `pydra/workers/pool/pool.py` (`bind`) | `bind(report, on_event=None)`: `claimed`, `reclaimed`, `held`, `expired` per job | the `queued`-for-`started` mapping of 4d-9 | nothing; in r12 |
 | F-16 | 16 | F | `pydra/workers/pool/pool.py` (`_listing_failed`, `PoolSettings`) | no progress on a successful listing breaks the class | `NoProgress`, `PoolSession.working`, `claim_leases` (`warm.py:314-329, 394-415`; `runner.py:609-615`) | nothing |
 | F-17 | 17 | F | `pydra/workers/pool/pool.py` | public `coordinator_live(root)` | `warm.coordinator_live` (`warm.py:554-575`) | nothing |
-| F-18 | 18 | F | `pydra/workers/pool/pool.py:1717-1734` | the classified fault on the errored `Result` | `FAULT_MARK`, `item_failure`, `ItemFailed`'s JSON message (`warm.py:55, 66-76, 542-551`) | nothing |
-| E-5 | new | E | `pydra/utils/identity.py:149-150` | a versioned task's `batched` callable is recorded as name and version, not `py@1` | none | Task 0b |
+| F-18 | 18 | F | `pydra/workers/pool/pool.py:1717-1734` | the classified fault on the errored `Result` | `FAULT_MARK`, `item_failure`, `ItemFailed`'s JSON message (`warm.py:55, 66-76, 542-551`) | nothing; in r12 |
+| E-5 | new | E | `pydra/utils/identity.py:149-150` | a versioned task's `batched` callable is recorded as name and version, not `py@1` | none | Task 0b; in r12 |
 | A-19 | 19 | A | `pydra/engine/store.py` | an in-memory `ResultStore` | `SenselabStore`, `_EpochLease` (`runner.py:142-224`) | nothing |
 | B-20 | 20 | B area; the next PR of the chain on top of stack F (#1122-#1126), so #1127 or later | `pydra/engine/lease.py` (`DirectoryLease`, `DirectoryLease.at`, `_Heartbeat`), `pydra/utils/storagedir.py` | a descriptor-relative lease: `DirectoryLease.at(lockfile, settings, *, directory: StorageDir \| None = None, mode: int \| None = None)`; with `directory`, every operation is relative to it and follows no symlink; lease and token directories are made with `mode`; the path form is unchanged | `sc/runtime/locks.py`'s `Lease` and its errors (about 590 lines), `JobLease.check_bound` | **4d-11** (through the r6 cut, vendored by `scripts/vendor_pydra.py`) |
 | F-21 | 21 | F | `pydra/workers/pool/pool.py:1736-1742` | a pool report carrying `Committed` without loading outputs | `served_ref`'s decode (`runner.py:973-997`) | **4d-7** (dropped if 4d-0's probe is green) |
-| G-13 | new | G | `pydra/workers/pool/classes.py` (`WorkerClass`), `pydra/workers/pool/substrate.py` (both substrates) | `WorkerClass.env: Mapping[str, str]`, applied by both substrates to the workers they start. Why: under the default CUDA allocator, overlapping loads (G-12's evict-after-load) leave segments the resident budget never charges (4d-4 ORCD diagnostic, 20-58 MiB per eviction on H100); `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` frees them | `warm.worker_classes` sets `expandable_segments:True` for host workers, a user's own `PYTORCH_CUDA_ALLOC_CONF` winning | nothing |
-| G-14 | new | G | `pydra/workers/pool/worker.py` (`check_hardware`), `pydra/workers/pool/samples.py` (`read_hardware`) | `check_hardware` fills a class's `mem` from the worker's own host memory (or its allocation's) when it is None, as it fills `gpu_mem`. Why: a Slurm class without `mem` reaches the worker unbounded, so its resident set never evicts host state (4d-4 review I-3) | `warm.worker_classes`' `ClassMemoryUnstated` refusal of a non-local class without `mem_bytes` is lifted | nothing |
-| G-15 | new | G | `pydra/workers/pool/worker.py` (`check_hardware`) | `check_hardware` clamps a declared `gpu_mem` to the memory of the card the worker sees. Why: `worker_classes` maps `memory_cap_bytes` to `gpu_mem`, and a cap above the card (80 GiB against about 79.6 GiB on H100) budgets memory the card does not have | none; the mapping stays | nothing |
-| G-17 | new | G | `pydra/workers/pool/classes.py` (`WorkerClass`), `pydra/workers/pool/worker.py` (`check_hardware`, `Worker.run`) | `WorkerClass.mem_required: bool`; a worker whose `check_hardware` leaves `mem` None exits at start, as on `WrongHardware`. Why: a Slurm class without `mem_bytes` at a site with no cgroup memory limit holds its allocation while every load it claims is refused, budget-many times each (4d-1f review I-1) | `SENSELAB_MEM_FROM_ALLOCATION`, `providers.check_host_budget` and its calls in both providers' `load` (`worker_classes` sets `mem_required` instead) | nothing |
+| G-11 | new | G | `pydra/workers/pool/worker.py` (`Worker.in_process`), `pydra/engine/resident.py` | a process resident budget: the class grant less the worker's measured baselines | `process_cache`, `model_cache_budget_bytes` (4d-4) | 4d-4; landed in r8 (nipype #1133) |
+| G-12 | new | G | `pydra/engine/resident.py` (`ResidentSet`) | `ResidentSet` measures the loaded state; evict after load | none | 4d-4; landed in r8 (nipype #1134) |
+| G-13 | new | G | `pydra/workers/pool/classes.py` (`WorkerClass`), `pydra/workers/pool/substrate.py` (both substrates) | `WorkerClass.env: Mapping[str, str]`, applied by both substrates to the workers they start. Why: under the default CUDA allocator, overlapping loads (G-12's evict-after-load) leave segments the resident budget never charges (4d-4 ORCD diagnostic, 20-58 MiB per eviction on H100); `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` frees them | `warm.worker_classes` sets `expandable_segments:True` for host workers, a user's own `PYTORCH_CUDA_ALLOC_CONF` winning | nothing; landed in r11 (nipype #1135) |
+| G-14 | new | G | `pydra/workers/pool/worker.py` (`check_hardware`), `pydra/workers/pool/samples.py` (`read_hardware`) | `check_hardware` fills a class's `mem` from the worker's own host memory (or its allocation's) when it is None, as it fills `gpu_mem`. Why: a Slurm class without `mem` reaches the worker unbounded, so its resident set never evicts host state (4d-4 review I-3) | `warm.worker_classes`' `ClassMemoryUnstated` refusal of a non-local class without `mem_bytes` is lifted | nothing; landed in r11 (nipype #1136) |
+| G-15 | new | G | `pydra/workers/pool/worker.py` (`check_hardware`) | `check_hardware` clamps a declared `gpu_mem` to the memory of the card the worker sees. Why: `worker_classes` maps `memory_cap_bytes` to `gpu_mem`, and a cap above the card (80 GiB against about 79.6 GiB on H100) budgets memory the card does not have | none; the mapping stays | nothing; landed in r11 (nipype #1137) |
+| G-17 | new | G | `pydra/workers/pool/classes.py` (`WorkerClass`), `pydra/workers/pool/worker.py` (`check_hardware`, `Worker.run`) | `WorkerClass.mem_required: bool`; a worker whose `check_hardware` leaves `mem` None exits at start, as on `WrongHardware`. Why: a Slurm class without `mem_bytes` at a site with no cgroup memory limit holds its allocation while every load it claims is refused, budget-many times each (4d-1f review I-1) | `SENSELAB_MEM_FROM_ALLOCATION`, `providers.check_host_budget` and its calls in both providers' `load` (`worker_classes` sets `mem_required` instead) | nothing; in r12 (4d-1g does the deletion) |
+| G-16 | new | G | `pydra/engine/portable/store.py`, `pydra/engine/portable/entry.py` | `PortableStore.read(entry, task, *, outputs=None)`: verify `entry.json` and `context.json`, then the named outputs' members only; `outputs=()` is the context alone; read-only roots | none; enables 4d-7 | 4d-7; landed in r11 (nipype #1138) |
+| G-18 | new | G | `pydra/engine/portable/store.py` (`find`, `_serve`, `_digest_of`), `pydra/engine/runner.py` (`find_before_dispatch`) | `find(job, *, probe=False, outputs=None)` threaded to `_read_entry(outputs=)`; a `Hit` holds those outputs alone; `_digest_of` reads with `outputs=()`; `find_before_dispatch(..., outputs=None)` | the coordinator's whole-entry read on a hit (`_Driver._found`, `SenselabReuse.served`) | **4d-7**; in r12 |
+| G-19 | new | G | `pydra/engine/portable/store.py` (`read_committed`) | `read_committed(job, committed, *, outputs=None)`, still bound to `committed.committed_digest` | `ref_of`'s whole read | **4d-7**; in r12 |
+| G-20 | new | G | `pydra/workers/pool/worker.py`, `pool.py`, `pydra/engine/job.py` (`_reusable`) | every worker-served settle looks up with `outputs=()`, accepts and writes its commit record; under `by_reference=True` a `done` with no record is `Failed(CommitRecordMissing)`; `PoolSettings.by_reference` reaches the workers | the follower's `job.result()` fallback | **4d-7**, Task 0b; in r12 |
+| G-21 | new | G | `pydra/workers/pool/codec.py`, `pydra/engine/job.py` | `job_fields(job)` and `worker_job(task, fields, store)` (raises `PayloadMismatch`); `Job.on(submitter, *, task=None, name=None, resources=None)` | `JobDoc`, the pickled pool job, `PoolSession.job`'s second `Job` | **4d-7**, Task 6a; in r12 |
+| G-22 | new | G | `pydra/engine/runner.py`, `pydra/engine/plan.py`, `pydra/engine/job.py` | `ElementPath`; `Job.workflow_elements`; `path` on `JobErrorEntry`, `Unrunnable`, `AbsentNode`, `LoopClosed`, `PlanNode`; `JobErrorEntry.reported`; `GraphRunner.all_entries` (phase `"nodes"` for a nested workflow whose nodes errored) | `self.reported`, the label join and string parse of frame paths | **4d-9**, Task 5, 6a-6c; in r12 |
 
 
 ### senselab follow-ups
