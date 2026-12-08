@@ -4,16 +4,20 @@ import os
 import shlex
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import pytest
+from typing import Protocol
 
 BUSY_GPU = "0, GPU-00000000-0000-0000-0000-000000000000, 1024, 81920"
 """The `nvidia-smi --query-gpu` row of a card another job fills: index, uuid, free and total MiB."""
 
 
-def hide_host_gpus(monkeypatch: "pytest.MonkeyPatch", bin_dir: Path) -> None:
+class EnvSetter(Protocol):
+    """What sets a test's environment variables, as pytest's `monkeypatch` does."""
+
+    def setenv(self, name: str, value: str) -> None:
+        """Set `name` to `value` for the test."""
+
+
+def hide_host_gpus(monkeypatch: EnvSetter, bin_dir: Path) -> None:
     """Give this process and its children no GPU, and an `nvidia-smi` under `bin_dir` that lists only a busy card.
 
     ``CUDA_VISIBLE_DEVICES`` is set empty; the `nvidia-smi` on ``PATH`` answers a ``--query-gpu`` with `BUSY_GPU` and
