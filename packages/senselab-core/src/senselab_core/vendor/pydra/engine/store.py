@@ -411,9 +411,16 @@ class ResultStore(ty.Protocol):
     finds: ty.ClassVar[bool] = False
     """Whether the store answers `find`; otherwise a job's result is read by `lookup`"""
 
-    def find(self, job: "Job", *, probe: bool = False) -> ty.Any:
+    def find(
+        self,
+        job: "Job",
+        *,
+        probe: bool = False,
+        outputs: ty.Collection[str] | None = None,
+    ) -> ty.Any:
         """What ``job`` may reuse (a `Hit`, `Verify`, `Replace` or `Miss`), under a store with
-        `finds`; with ``probe``, a `Miss` at once when the job's own address holds no entry. The
+        `finds`; with ``probe``, a `Miss` at once when the job's own address holds no entry;
+        with ``outputs``, a `Hit` holding those outputs alone, as a ``dict``. The
         runner settles a `Hit` as stored, hands a `Verify` out with ``job.verify`` set to its
         candidate, a `Replace` with ``job.replace`` set, and hands a `Miss` out; the store check
         of a workflow job under its lease asks it too."""
@@ -479,9 +486,15 @@ class ResultStore(ty.Protocol):
         """Note that ``result``, found in the store, was served to ``job``, for readers in
         other processes; by default nothing is noted"""
 
-    def read_committed(self, job: "Job", committed: ty.Any) -> Result | None:
-        """The result ``job``'s run committed as ``committed``; None by default: the result
-        the run returned is the one to read"""
+    def read_committed(
+        self,
+        job: "Job",
+        committed: ty.Any,
+        *,
+        outputs: ty.Collection[str] | None = None,
+    ) -> Result | None:
+        """The result ``job``'s run committed as ``committed`` (only ``outputs``, if named); None
+        by default: the result the run returned is the one to read"""
         return None
 
     def recorded(

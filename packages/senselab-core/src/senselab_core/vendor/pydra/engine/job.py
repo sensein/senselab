@@ -71,6 +71,11 @@ if ty.TYPE_CHECKING:
 TaskType = ty.TypeVar("TaskType", bound=Task)
 
 
+ElementPath = tuple[tuple[str, "int | tuple | None"], ...]
+"""The workflow jobs that hold a job or node, outermost first, each as ``(name, element)``: its
+``state_key`` on a partial node, else its ``state_index`` (None without a split)."""
+
+
 class Job(ty.Generic[TaskType]):
     """
     A base structure for the nodes in the processing graph.
@@ -112,6 +117,8 @@ class Job(ty.Generic[TaskType]):
     # The names of the nested workflows that hold the job, outermost first, with the
     # element's index where one is split; set by the graph runner
     workflow_path: tuple[str, ...] = ()
+    # The same workflow jobs as ``(name, state index or key)``, None for an unsplit one
+    workflow_elements: "ElementPath" = ()
     # The id of this attempt at the job (see the attribute's docstring below)
     attempt: str | None = None
     # Whether the audit of a workflow job was started by the runner, so that it is
@@ -246,6 +253,9 @@ class Job(ty.Generic[TaskType]):
         self.replace = False
         self.replaces = None
         self.replace_attempt = None
+        # The outputs `_reusable` reads of an entry it serves (None: all); a pool worker that
+        # reports by reference sets ``()``
+        self.served_outputs = None
         self._work_dir_memo = None
 
         # Save the submitter attributes needed to run the job later
@@ -332,11 +342,94 @@ class Job(ty.Generic[TaskType]):
         self.__dict__.setdefault("replace", False)
         self.__dict__.setdefault("replaces", None)
         self.__dict__.setdefault("replace_attempt", None)
+        self.__dict__.setdefault("served_outputs", None)
         self.__dict__.setdefault("_work_dir_memo", None)
         self.__dict__.setdefault("_unsuffixed_checksum", None)
         self.__dict__.setdefault("_accepted_absent", [])
         self.__dict__.setdefault("_propagated_absent", None)
         self.__dict__.setdefault("_gated", False)
+
+    def on(
+        self,
+        submitter: "Submitter",
+        *,
+        task: TaskType | None = None,
+        name: str | None = None,
+        resources: ComputeResources | None = None,
+    ) -> "Job":
+        """This job under ``submitter`` and its store: the same record, checksum, absence
+        triples, element and workflow path (`workflow_path`, `workflow_elements`), carried
+        and not rebuilt; its context is the new store's. ``task`` (default this job's) may
+        differ from this job's in unkeyed fields only.
+
+        Raises
+        ------
+        ValueError
+            ``task`` gives another record.
+        """
+        job = self.carried(
+            self.task if task is None else task,
+            submitter,
+            self.name if name is None else name,
+            record=self.record,
+            checksum=self.checksum,
+            absent=self.absent,
+            environment=self.environment,
+            state_index=self.state_index,
+            state_key=self.state_key,
+            workflow_path=self.workflow_path,
+            workflow_elements=self.workflow_elements,
+            resources=self.resources if resources is None else resources,
+            rerun=self.rerun,
+        )
+        if (
+            task is not None
+            and task is not self.task
+            and job_record(job) != self.record
+        ):
+            raise ValueError(
+                f"the task given for {self.name!r} differs from its own in a keyed field"
+            )
+        job._resolved = self._resolved
+        return job
+
+    @classmethod
+    def carried(
+        cls,
+        task: TaskType,
+        submitter: "Submitter",
+        name: str,
+        *,
+        record: dict[str, ty.Any],
+        checksum: str,
+        absent: ty.Sequence[tuple[str, int, str]],
+        environment: "Environment | None" = None,
+        state_index: int | None = None,
+        state_key: tuple | None = None,
+        workflow_path: tuple[str, ...] = (),
+        workflow_elements: ElementPath = (),
+        resources: ComputeResources | None = None,
+        rerun: bool = False,
+    ) -> "Job":
+        """A job of ``task`` whose record, checksum and absence triples are those given, never
+        rebuilt from the task (`Job.on`, `pydra.workers.pool.codec.worker_job`)."""
+        job = cls(
+            task,
+            submitter,
+            name,
+            environment=environment,
+            state_index=state_index,
+            resources=resources,
+            state_key=state_key,
+        )
+        job._accepted_absent = [tuple(t) for t in absent]
+        job._record = record
+        job._unsuffixed_checksum = record_checksum(record)
+        job._checksum = checksum
+        job.workflow_path = tuple(workflow_path)
+        job.workflow_elements = workflow_elements
+        job.rerun = rerun
+        return job
 
     @classmethod
     def check_etelemetry(cls) -> None:
@@ -697,7 +790,9 @@ class Job(ty.Generic[TaskType]):
         if self.store.finds:
             if looked_up and not lease.exclusive:
                 return None
-            result = self.accept_found(self.store.find(self), errored=True)
+            result = self.accept_found(
+                self.store.find(self, outputs=self.served_outputs), errored=True
+            )
             if result is not None:  # a reader in another process finds what was served
                 self.store.record_served(self, result)
             return result

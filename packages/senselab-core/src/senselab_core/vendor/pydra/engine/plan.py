@@ -10,7 +10,7 @@ import attrs
 from senselab_core.vendor.pydra.utils.general import is_workflow
 
 if ty.TYPE_CHECKING:
-    from senselab_core.vendor.pydra.engine.job import Job
+    from senselab_core.vendor.pydra.engine.job import ElementPath, Job
     from senselab_core.vendor.pydra.engine.runner import GraphRunner, NodeExecution, _Frame
     from senselab_core.vendor.pydra.utils.resources import ComputeResources
 
@@ -58,6 +58,9 @@ class PlanNode:
         For a ``looping`` entry, the rounds of the loop that are done
     max_rounds : int, optional
         For a ``looping`` entry, the loop's ``max_rounds``, None if it has none
+    element_path : ElementPath
+        The workflow jobs that hold the node, outermost first; for a ``looping``,
+        ``waiting`` or ``deferred`` workflow job's own entry, that job last
     """
 
     path: str
@@ -73,6 +76,7 @@ class PlanNode:
     known_elements: int | None = None
     rounds: int | None = None
     max_rounds: int | None = None
+    element_path: "ElementPath" = ()
 
 
 @attrs.frozen
@@ -116,7 +120,7 @@ def _view(node: "NodeExecution", graph) -> "NodeExecution | None":
 
     twin = copy.copy(node.node)
     twin._state = copy.deepcopy(node.node._state)
-    view = NodeExecution(twin, node.submitter, node.workflow, node.path)
+    view = NodeExecution(twin, node.submitter, node.workflow, node.path, node.elements)
     view.graph = node.graph
     if view._inherit_absent():  # absent as a whole, as the runner would make it
         return view
@@ -173,7 +177,8 @@ def _elements(view: "NodeExecution", live: "NodeExecution") -> "tuple[list[Job],
 def _hits(runner: "GraphRunner", jobs: "list[Job]", listed: dict) -> int:
     """How many of the jobs ``ready`` would settle from the store: those with a success
     record and, under ``lookup_before_dispatch``, those ``lookup`` returns a result for.
-    A store's own ``expected_hits(jobs)`` answers for all of them, unless it has the finer
+    A store's own ``expected_hits(jobs)`` answers for all of them (without
+    ``lookup_before_dispatch``, for those whose own address is `present`), unless it has the finer
     ``recorded`` (``PickleStore``), which names the recorded jobs so the rest can be looked
     up."""
     if runner._inner_rerun or not jobs:  # ``ready`` skips the store on a rerun
@@ -185,6 +190,8 @@ def _hits(runner: "GraphRunner", jobs: "list[Job]", listed: dict) -> int:
             [j for j in jobs if j not in have] if runner.lookup_before_dispatch else []
         )
         return len(have) + sum(runner._lookup(j) is not None for j in rest)
+    if not runner.lookup_before_dispatch:
+        jobs = [job for job in jobs if store.present(job)]
     hits = store.expected_hits(jobs)
     if hits is not None:
         return hits
@@ -230,6 +237,7 @@ def _looping(frame: "_Frame") -> PlanNode:
         state="looping",
         rounds=loop.rounds - (0 if loop.last.done else 1),
         max_rounds=loop.spec.max_rounds,
+        element_path=frame.elements,
     )
 
 
@@ -243,6 +251,7 @@ def _leasing(frame: "_Frame") -> PlanNode:
         expected_hits=0,
         state="waiting" if frame.retry_at is not None else "deferred",
         provisional=True,
+        element_path=frame.elements,
     )
 
 
@@ -265,6 +274,7 @@ def _node(
             expected_hits=0,
             state="absent",
             known_elements=0,
+            element_path=node.elements,
         )
     jobs, unformed = _elements(view, node) if view is not None else ([], 0)
     # elements completing absent or gated off are counted, and never routed, placed or
@@ -320,4 +330,5 @@ def _node(
         placement=placement,
         provisional=provisional,
         known_elements=known,
+        element_path=node.elements,
     )
