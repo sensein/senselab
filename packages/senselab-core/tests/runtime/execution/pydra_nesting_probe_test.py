@@ -98,11 +98,11 @@ def test_nested_leaf_failure_fails_only_its_element(tmp_path: Path) -> None:
     assert [(u.node, u.index) for u in driven.unrunnable] == [("after", 1)]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-22: entries hold the root frame's alone")
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-22: no entries of every frame")
 def test_nested_leaf_failure_has_an_entry(tmp_path: Path) -> None:
-    """The failure of a leaf inside a nested workflow is among the runner's entries, under the leaf's name."""
+    """The failure of a leaf inside a nested workflow is among every frame's entries, under the leaf's name."""
     driven = _failing(tmp_path)
-    assert [(e.job_name, e.phase) for e in driven.graph.entries if e.job_name == "n"] == [("n", "run")]
+    assert [(e.job_name, e.phase) for e in driven.graph.all_entries if e.job_name == "n"] == [("n", "run")]
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-22: phase run also marks entries the runner made")

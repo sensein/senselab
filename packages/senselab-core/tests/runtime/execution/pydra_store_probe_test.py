@@ -27,6 +27,8 @@ from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.portable.identity import PydraIdentityV2
 from senselab_core.vendor.pydra.engine.portable.reuse import Hit, Verdict
 from senselab_core.vendor.pydra.engine.portable.store import Committed, PortableStore
+from senselab_core.vendor.pydra.engine.result import Result
+from senselab_core.vendor.pydra.engine.runner import Failed
 from senselab_core.vendor.pydra.engine.submitter import Submitter
 from senselab_core.vendor.pydra.utils.identity import task_record
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
@@ -292,7 +294,14 @@ def _submit(  # noqa: PLR0913 - the pool, store, jobs and bound, then the in-fli
 
 
 def _value(outcome: object, store: PortableStore, task: Any) -> int | None:  # noqa: ANN401 - a pydra task
-    """The `out` an outcome stands for: a `Committed` read through the store, a `Result` as given; None if errored."""
+    """The `out` an outcome stands for: a `Committed` read through the store, a `Result` as given; None if errored.
+
+    Raises:
+        RuntimeError: the outcome is neither (a `Failed` from a lost commit or deadline race), so it says nothing of
+            how a served job is reported.
+    """
+    if not isinstance(outcome, Committed | Result):
+        raise RuntimeError(f"lost race: the pool reported {outcome!r}, not a result")
     if isinstance(outcome, Committed):
         with Submitter(worker="debug", store=store, telemetry=False) as submitter:
             result = store.read_committed(_job(task, submitter), outcome)
@@ -555,3 +564,9 @@ def test_mixed_content_and_oom_request_resends_resource_items(
     assert (oom.error.fault["kind"], oom.error.fault["type"]) == ("resource", "ResourceExhausted")
     assert getattr(outcomes[-1], "errored", False) is True
     assert {x: int(outcomes[x].outputs.out) for x in (2, 4)} == {2: 3, 4: 5}
+
+
+def test_a_failed_outcome_is_an_error_not_a_missing_value(tasks: ModuleType, root: Path) -> None:
+    """A `Failed` outcome (a lost race, a crash) raises instead of reading as an unserved job."""
+    with pytest.raises(RuntimeError, match="lost race"):
+        _value(Failed(PoolJobFailed("the call passed its deadline", {})), _store(root), tasks.Plus(x=tasks.SERVED))

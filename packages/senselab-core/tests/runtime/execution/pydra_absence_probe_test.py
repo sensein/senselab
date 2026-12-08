@@ -111,12 +111,12 @@ def test_filled_job_checksum_carries_the_absence_suffix(driven: Driven, tmp_path
     assert filled.startswith(bare) and len(filled) > len(bare)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-21: a job rebuilt on its task drops the suffix")
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-21: no way to carry a job to another submitter")
 def test_job_rebuilt_from_its_task_keeps_the_checksum(driven: Driven) -> None:
-    """A job built again from a handed-out filled job's task, under the same store, has the runner's checksum."""
+    """A handed-out filled job carried to another submitter over the same store keeps the runner's checksum."""
     filled = _filled(driven)
     with Submitter(worker="debug", store=filled.store, telemetry=False) as submitter:
-        assert Job(task=filled.task, submitter=submitter, name=filled.name).checksum == filled.checksum
+        assert filled.on(submitter).checksum == filled.checksum
 
 
 @pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-21: no public job carriage without pickle")
