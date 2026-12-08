@@ -30,6 +30,7 @@ from senselab_core.vendor.pydra.engine.portable.store import Committed, Portable
 from senselab_core.vendor.pydra.engine.result import Result
 from senselab_core.vendor.pydra.engine.runner import Failed
 from senselab_core.vendor.pydra.engine.submitter import Submitter
+from senselab_core.vendor.pydra.utils.hash import TaskFunction, hash_function
 from senselab_core.vendor.pydra.utils.identity import task_record
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
 from senselab_core.vendor.pydra.workers.pool.classes import WorkerClass
@@ -516,12 +517,13 @@ def test_store_gives_a_dry_verdict(tasks: ModuleType, root: Path) -> None:
     assert _tree(root) == before
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="E-5: a batched callable is recorded as a py@1 digest")
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="E-5: a batched callable is recorded as py@1, not as code"
+)
 def test_batched_record_names_the_callable(tasks: ModuleType) -> None:
-    """A versioned task's batched callable enters its record by name and the task's declared version."""
+    """A versioned task's batched callable is recorded as code: the hash of its `TaskFunction` under that version."""
     batched = task_record(tasks.BatchedPlus(x=tasks.SERVED))["task"]["batched"]
-    assert isinstance(batched, dict)
-    assert batched == {"name": f"{MODULE}:_plus_each", "version": "1"}
+    assert batched == f"code@1:{hash_function(TaskFunction(tasks._plus_each, version='1'))}"
 
 
 @pytest.mark.xfail(strict=True, raises=TypeError, reason="G-17: a worker class cannot require its memory")
