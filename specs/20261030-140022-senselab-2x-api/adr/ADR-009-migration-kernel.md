@@ -236,6 +236,27 @@ out-of-memory crash.
   `MeasureFailed` and fails the load.
 - The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
 
+## Amendment 2026-12-07: the copy is at r11 (Phase 4 Task 4d-1f)
+
+- The copy is the fork's `integration/senselab-r11` @`096672a7`: r8 plus G-13 to G-16. The refresh needed no new
+  rewrite entries; the dependencies and `uv.lock` are unchanged.
+- **G-13.** `WorkerClass.env` is set over the environment a substrate's worker inherits (on Slurm, an `env` prefix on
+  the worker command), so senselab merges a user's value itself: a cuda class other than a service class gets
+  `expandable_segments:True` added to the first of `PYTORCH_ALLOC_CONF` and `PYTORCH_CUDA_ALLOC_CONF` the user set
+  (torch reads the first first), unless that value sets `expandable_segments`; with neither set, both carry it.
+- **G-14.** `check_hardware` fills an unset `mem` with the worker's cgroup memory limit over the workers sharing its
+  job (`--share`, which only the Slurm substrate passes); without a limit or a share it stays None. A Slurm class
+  without `mem_bytes` reaches pydra as `mem=None` and names itself in `SENSELAB_MEM_FROM_ALLOCATION`; a worker of it
+  whose host budget stayed unbounded refuses every load (`ClassMemoryUnstated`, an infrastructure fault). A local
+  class without `mem_bytes` keeps the host's memory. Follow-up G-17 replaces the marker with a pydra `mem_required`
+  class flag on which the worker exits at start.
+- **G-15.** A declared `gpu_mem` above the granted card's memory is clamped to the card for the resident budget only,
+  with a warning; placement and calibration keep the declared class.
+- **G-16.** `EntryFormat.read` and `PortableStore.read` take `outputs=`, a verified read of the named outputs'
+  members alone (`UnknownOutput` for a name the entry or task lacks), and `PortableStore.read` reads entries of
+  read-only roots, leaving a corrupt one in place. senselab's callers read whole entries and are unchanged.
+- The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -251,3 +272,4 @@ out-of-memory crash.
 - 2026-12-03: the copy comes from the owner's fork and is at r7; pydra's engine-identity hook replaces the temporary substitution (Task 4d-1c).
 - 2026-12-03: the kernel and the worker import no pydra; core depends on pydra's dependencies; one `core` CI job (Task 4d-11).
 - 2026-12-03: the copy is at r8, r7 plus the process resident budget and measured residency (Task 4d-1e).
+- 2026-12-07: the copy is at r11, r8 plus worker class env, allocation memory, the card clamp and partial reads (Task 4d-1f).

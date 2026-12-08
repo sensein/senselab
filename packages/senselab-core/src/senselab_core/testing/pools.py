@@ -22,12 +22,16 @@ from senselab_worker.device_peak import cuda_in_use
 
 from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.execution.calls import call
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.providers import model_of
+from senselab_core.runtime.execution.run import NotRun, Output
 from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.vendor.pydra.compose import python
 from senselab_core.vendor.pydra.engine import resident
+from senselab_core.vendor.pydra.engine.portable.entry import EntryRef
+from senselab_core.vendor.pydra.engine.portable.layout import cdir_for
 from senselab_core.vendor.pydra.engine.portable.migrate import migrate
 from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 from senselab_core.vendor.pydra.engine.procgroup import gpu_memory_by_pid
@@ -283,6 +287,32 @@ def migrate_pickle_cache(cache: Path, store: PortableStore) -> list[tuple[str, s
     with Submitter(worker="debug", store=PickleStore(cache), telemetry=False) as submitter:
         submitter(python.define(_double)(x=3))
     return [(s.checksum, s.status) for s in migrate(cache, store, trust_source=True).slots]
+
+
+def entry_contexts(run: Any) -> list[Mapping[str, Any]]:  # noqa: ANN401 - a Run
+    """Return the recorded context of each distinct entry the results of `run` name (`Output.entries`), in record order.
+
+    Each context is read alone from the run's store (`outputs=()`), its recorded-only sections kept; a fault or a
+    not-run record names no entry.
+
+    Raises:
+        TypeError: a result is neither an `Output`, a `FaultRecord` nor a `NotRun`.
+    """
+    store = run.store()
+    seen: set[tuple[str, str]] = set()
+    found = []
+    for _, given in run.results():
+        if isinstance(given, FaultRecord | NotRun):
+            continue
+        if not isinstance(given, Output):
+            raise TypeError(f"a run result is an Output, a FaultRecord or a NotRun, not {type(given).__name__}")
+        for entry in given.entries.values():
+            if (entry.checksum, entry.fingerprint) in seen:
+                continue
+            seen.add((entry.checksum, entry.fingerprint))
+            ref = EntryRef(store.path, cdir_for(entry.checksum), entry.fingerprint)
+            found.append(store.read(ref, None, outputs=()).context)
+    return found
 
 
 def worker_peaks(roots: Sequence[Path], since: float, until: float) -> dict[str, int]:

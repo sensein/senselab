@@ -506,14 +506,14 @@ envs:
         how: pep639
       version: 2.46.3
     pydra:
-      commit: 379d9e59068da60168657275653e275f2dbea47f
+      commit: 096672a7c7ffbb1566e7c876ffdeb5388849ceeb
       expression: Apache-2.0
       license_blob: ed4d8faa5e5b59d758d116119dc7df43bdda45ae
-      source: vendored from https://github.com/satra/pydra at 379d9e59068da60168657275653e275f2dbea47f
+      source: vendored from https://github.com/satra/pydra at 096672a7c7ffbb1566e7c876ffdeb5388849ceeb
       verified:
-        date: '2026-12-03'
+        date: '2026-12-07'
         how: manual
-      version: 1.0a14.dev355+g379d9e590
+      version: 1.0a14.dev359+g096672a7c
     pyyaml:
       expression: MIT
       source: pyyaml 6.0.3 license-field

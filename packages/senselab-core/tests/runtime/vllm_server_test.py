@@ -20,6 +20,7 @@ from senselab_core.runtime import vllm_server as vs
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import DeviceMemory
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.gpus import hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_worker.digest import identity_digest
 from senselab_worker.faults import ResourceFault
@@ -64,6 +65,12 @@ with VllmServer(env, model, __import__("json").loads(settings), **kwargs):
     print("up", flush=True)
     threading.Event().wait()
 """
+
+
+@pytest.fixture(autouse=True)
+def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`)."""
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin")
 
 
 @pytest.fixture

@@ -30,7 +30,7 @@ from senselab_core.runtime.execution.warm import POOLS_DIR, claim_leases
 from senselab_core.runtime.planner import one_node_graph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
-from senselab_core.testing.pools import device_bytes
+from senselab_core.testing.pools import device_bytes, entry_contexts
 from senselab_core.testing.processes import alive
 from senselab_core.testing.waits import until
 
@@ -123,8 +123,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0915 - one scrip
     held_after = device_bytes(first)
     waiter.join(args.hang_s)
     done = bool(status) and status[0].done
-    keys = sorted({k for _, given in run.results() for k in getattr(given, "keys", {}).values()}) if done else []
-    entries = [context for key in keys for _, context, _ in run.store().stored(key)]
+    entries = entry_contexts(run) if done else []
     ended = [datetime.fromisoformat(context["senselab"]["ended"]).timestamp() for context in entries]
     started = [datetime.fromisoformat(context["senselab"]["started"]).timestamp() for context in entries]
     committed_at = max(ended, default=None)

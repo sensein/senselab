@@ -25,7 +25,7 @@ from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest, PlacementValues, load_overrides
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
-from senselab_core.testing.pools import served
+from senselab_core.testing.pools import entry_contexts, served
 from senselab_core.testing.waits import until
 
 pytestmark = pytest.mark.contract
@@ -538,6 +538,17 @@ def test_the_store_entry_records_the_pool_facts_beside_a_context_it_never_splits
     assert context["pool"]["class"] == "cpu" and context["senselab"]["node"] == "a"
     assert entry.fingerprint == fingerprint
     assert json.loads(json.dumps(context["senselab"]))["plan"] == placed.hash
+
+
+def test_a_runs_entry_contexts_carry_its_pool_facts(tmp_path: Path, planted: Path) -> None:
+    """`entry_contexts` reads, from the run's own store, the context of the entry each result names, pool facts kept."""
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path) as (session, _):
+        placed, values = planned(TASK, PROFILE, ["a", "b"])
+        run = start(placed, session, values=values)
+        assert run.wait(timeout=120).done
+        contexts = entry_contexts(run)
+    assert [c["pool"]["class"] for c in contexts] == ["cpu", "cpu"]
+    assert sorted(c["senselab"]["node"] for c in contexts) == ["a", "a"]
 
 
 def test_a_run_whose_pool_starts_no_worker_fails_within_its_no_progress_bound(tmp_path: Path, planted: Path) -> None:

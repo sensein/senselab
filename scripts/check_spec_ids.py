@@ -6,7 +6,7 @@ Those ids name rows in ``specs/``; the code says what it does and the spec says 
 - register and finding ids: ``R-12``, ``F-12``, ``A-12``, ``XA-12`` (a letter after ``X``);
 - round names: ``r12``, ``H9c`` (a hardening task, one digit), ``full-review``, ``reattack``, ``rereview``.
 
-Output names the file, line and kind, never more. Principle and ADR references (``P-23``, ``ADR-002``) are
+The vendored pydra (upstream's text) is not read. Output names the file, line and kind, never more. Principle and ADR references (``P-23``, ``ADR-002``) are
 allowed: they point at the design, they do not record a review.
 
 Usage::
@@ -24,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKED = "packages/"
+VENDORED = "packages/senselab-core/src/senselab_core/vendor/pydra/"
 SUFFIXES = (".py", ".pyi", ".md", ".rst", ".yaml", ".yml", ".toml", ".txt", ".cfg", ".ini", ".json")
 
 PATTERNS: dict[str, re.Pattern[str]] = {
@@ -45,11 +46,11 @@ def kinds(line: str) -> list[str]:
 
 
 def findings(paths: list[str], root: Path = ROOT) -> list[str]:
-    """One ``path:line: kind`` finding per kind per line, over the files in `paths` under ``packages/``."""
+    """One ``path:line: kind`` finding per kind per line, over the files in `paths` under ``packages/``, less `VENDORED`."""
     found = []
     for rel in paths:
         path = root / rel
-        if not rel.startswith(CHECKED) or not rel.endswith(SUFFIXES) or not path.is_file():
+        if not rel.startswith(CHECKED) or rel.startswith(VENDORED) or not rel.endswith(SUFFIXES) or not path.is_file():
             continue
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), start=1):
             found += [f"{rel}:{number}: {kind}; the spec holds it, say what the code does" for kind in kinds(line)]

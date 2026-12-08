@@ -32,6 +32,7 @@ from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_store
 from senselab_core.runtime.execution.portable import IDENTITIES, OUTPUTS, JobDoc, open_store, ran
 from senselab_core.runtime.execution.providers import (
     HOST,
+    MEM_FROM_ALLOCATION,
     WORKER,
     Loader,
     Model,
@@ -40,7 +41,7 @@ from senselab_core.runtime.execution.providers import (
     model_of,
 )
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
-from senselab_core.runtime.execution_settings import ResourceClass
+from senselab_core.runtime.execution_settings import ResourceClass, is_service_class
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -75,6 +76,10 @@ CALIBRATION_DIR = "pydra-directory-calibration@1"
 POOLS_DIR = "2x/pools"
 """Under the cache root, the directory each process's default sessions are opened in (`default_session`)."""
 _GRES = re.compile(r"^gpu:(?:(?P<type>[\w.-]+):)?(?P<count>[0-9]+)$")
+ALLOC_CONFS = ("PYTORCH_ALLOC_CONF", "PYTORCH_CUDA_ALLOC_CONF")
+"""torch's allocator settings variables, in the order it reads them; a cuda worker gets them (`cuda_env`)."""
+EXPANDABLE_SEGMENTS = "expandable_segments:True"
+"""The allocator setting `cuda_env` adds: torch maps freed device segments back for reuse instead of keeping them."""
 
 
 class ItemFailed(RuntimeError):
@@ -187,10 +192,6 @@ def _of(fault: FaultClass, gap: bool, name: str, message: str, phase: str) -> Po
     return PoolFault("infrastructure", name, message, phase, gap=gap)
 
 
-class ClassMemoryUnstated(ValueError):
-    """A resource class of a non-local substrate states no `mem_bytes`, so its workers' host memory is unbounded."""
-
-
 def _gpus(resource: ResourceClass) -> tuple[int, str | None]:
     """Return a class's GPUs and GPU type: from its `gres` when it names one, its `gpu_type` otherwise; an `mps` one.
 
@@ -212,6 +213,19 @@ def _gpus(resource: ResourceClass) -> tuple[int, str | None]:
     return int(found["count"]), kind
 
 
+def cuda_env() -> dict[str, str]:
+    """Return the `ALLOC_CONFS` a cuda worker runs with: expandable segments added to the first the user set.
+
+    A user value that sets `expandable_segments` is left to be inherited; with neither set, both carry the setting.
+    """
+    name, given = next(((n, v) for n in ALLOC_CONFS if (v := os.environ.get(n, "").strip())), (None, ""))
+    if name is None:
+        return dict.fromkeys(ALLOC_CONFS, EXPANDABLE_SEGMENTS)
+    if any(item.partition(":")[0].strip() == "expandable_segments" for item in given.split(",")):
+        return {}
+    return {name: f"{given},{EXPANDABLE_SEGMENTS}"}
+
+
 def worker_classes(
     profile: ExecutionProfile, placements: Mapping[str, ClassPlacement] | None = None
 ) -> list[WorkerClass]:
@@ -221,24 +235,21 @@ def worker_classes(
     any other its profile's values and the profile's excluded nodes. A class names its partition and excluded nodes
     as substrate arguments; nothing names a QOS. Each is tagged with its device, so a job is placed on classes of its
     own device alone. A class's memory bounds its workers' resident set; a class of a local substrate that states
-    none has the host's (`host_hardware`). A GPU class's `memory_cap_bytes` is each worker's device grant, so its
-    device memory is the cap times `workers_per_device`; without a cap, the worker reads its card's.
-
-    Raises:
-        ClassMemoryUnstated: a class of a non-local substrate states no `mem_bytes`.
+    none has the host's (`host_hardware`), and a Slurm one leaves it to its workers, which read their allocation's
+    share and refuse to load without one (`check_host_budget`). A GPU class's `memory_cap_bytes` is each worker's
+    device grant, so its device memory is the cap times `workers_per_device`; without a cap, the worker reads its
+    card's. A cuda class's workers, a service class's aside, run with `cuda_env`.
     """
     found = []
     placed = placements or {}
     for name, given in profile.resource_classes.items():
         resource = placed[name].grant(given) if name in placed else given
         mem = resource.mem_bytes
-        if mem is None and profile.substrate.kind != "local":
-            raise ClassMemoryUnstated(
-                f"resource_classes.{name}.mem_bytes is unset; a {profile.substrate.kind} worker's host memory is "
-                "budgeted from it, so set it to the memory one worker is granted"
-            )
-        if mem is None:
+        env = cuda_env() if resource.device == "cuda" and not is_service_class(name) else {}
+        if mem is None and profile.substrate.kind == "local":
             mem = host_hardware(profile.sizing.device_query_s).memory_bytes
+        elif mem is None:
+            env[MEM_FROM_ALLOCATION] = name
         exclude = placed[name].exclude if name in placed else profile.substrate.exclude_nodes
         gpus, gpu_type = _gpus(resource)
         cap = resource.memory_cap_bytes
@@ -258,6 +269,7 @@ def worker_classes(
                 time=None if resource.time_s is None else int(resource.time_s),
                 max_workers=resource.max_workers,
                 substrate_args=args,
+                env=env,
                 tags=frozenset({resource.device}),
                 quantum_jobs=profile.pool.quantum_items,
                 quantum_s=profile.pool.quantum_s,
