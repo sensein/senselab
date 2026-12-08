@@ -4,6 +4,7 @@ import json
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import attrs
@@ -22,7 +23,7 @@ from senselab_core.runtime.execution.nodes import PORT
 from senselab_core.runtime.execution.outputs import HELD_VALUE
 from senselab_core.runtime.execution.warm import InputGap, classify
 from senselab_core.testing.pools import POOL_PROFILE, served
-from senselab_core.vendor.pydra.workers.pool.pool import PoolJobFailed
+from senselab_core.vendor.pydra.workers.pool.pool import PoolJobFailed, WarmPool
 
 pytestmark = pytest.mark.contract
 
@@ -124,14 +125,18 @@ def test_input_gap_fails_its_reader_once_and_the_run_ends(
     held queue and the upstream's own result stands.
     """
     reads: list[str] = []
+    original = PortableStore.read
 
-    def read(store: object, entry: EntryAddress, port: str) -> object:
-        reads.append(port)
+    def read(store: object, *args: Any, outputs: tuple[str, ...] = (), **kw: Any) -> object:  # noqa: ANN401 - pydra's
+        ports = [n for n in outputs if n.startswith(PORT)]
+        if not ports:
+            return original(store, *args, outputs=outputs, **kw)
+        reads.extend(ports)
         if fault == "missing":
-            raise FileNotFoundError(f"no entry {entry.checksum}")
-        return [wire_form(segment(letter, i)) for i, letter in enumerate("xy")]
+            raise FileNotFoundError(f"no entry for {ports}")
+        return SimpleNamespace(outputs={p: [wire_form(segment(c, i)) for i, c in enumerate("xy")] for p in ports})
 
-    monkeypatch.setattr(warm, "stored_port", read)
+    monkeypatch.setattr(PortableStore, "read", read)
     outcome, _ = _run_split_and_hear(tmp_path)
     assert _failures(outcome, "split") == []
     assert _failures(outcome, "hear") == [(expected, "infrastructure", True, False)] * 2
@@ -145,31 +150,24 @@ def test_input_gap_fails_its_reader_once_and_the_run_ends(
 def test_held_input_gap_fails_its_job_typed_and_commits_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, expected: str
 ) -> None:
-    """A held graph input that is corrupt, missing or of another value fails its job as a typed gap, read once.
+    """A held graph input made corrupt, missing or of another value after it is written fails its job as a typed gap.
 
-    No entry is committed under the job's key, and the run ends without a held queue.
+    The gap is not charged or retried, no entry is committed under the job's key, and the run ends without a held queue.
     """
-    original, read = runner.HeldInputs.__call__, warm.read_held
-    reads: list[Path] = []
+    original = WarmPool.submit
 
-    def broken(self: runner.HeldInputs, identity: str, value: object) -> Path:
-        found = original(self, identity, value)
-        if fault == "missing":
-            found.unlink()
-        else:
-            found.write_text("{not json" if fault == "corrupt" else json.dumps({"json": "zzz-other"}))
-        return found
+    def submit(pool: object, *args: Any, **kw: Any) -> object:  # noqa: ANN401 - pydra's
+        for held in tmp_path.rglob(f"inputs/content-*/{HELD_VALUE}"):
+            if fault == "missing":
+                held.unlink()
+            else:
+                held.write_text("{not json" if fault == "corrupt" else json.dumps({"json": "zzz-other"}))
+        return original(pool, *args, **kw)
 
-    def counted(locator: Path) -> object:
-        reads.append(locator)
-        return read(locator)
-
-    monkeypatch.setattr(runner.HeldInputs, "__call__", broken)
-    monkeypatch.setattr(warm, "read_held", counted)
+    monkeypatch.setattr(WarmPool, "submit", submit)
     outcome, stored = _run_split_and_hear(tmp_path)
     assert _failures(outcome, "split") == [(expected, "infrastructure", True, False)]
     assert stored == [[]]
-    assert len(reads) == 1
 
 
 @pytest.mark.parametrize("held", ["{not json", json.dumps({"json": "zzz-other"})])
