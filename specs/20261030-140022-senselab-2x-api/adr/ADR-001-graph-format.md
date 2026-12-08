@@ -239,7 +239,8 @@ and where mapped upstreams meet", and adds to the 2026-11-28 amendment's element
   names. No senselab function maps an element tuple to an upstream element.
 - The runner runs a gather over an element split, an element split also fed per record, a plain input from a
   per-element node into an element split, and a node reading per-element inputs from several nodes over one list. An
-  element split of two `map` edges, or over a per-element node's list, stays `NotRunYet`.
+  element split of two `map` edges, or over a per-element node's list, stays `NotRunYet`, and so does a gather over
+  a per-element node not itself split over a list, until an empty upstream group is an empty group in pydra (G-27).
 
 Authority: Phase 4 Task 4d-8; G-23/G-24 design (R-5..R-7).
 

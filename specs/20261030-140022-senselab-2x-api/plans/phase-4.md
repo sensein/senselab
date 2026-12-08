@@ -1385,7 +1385,10 @@ per-record `g_` copy of an element gather) in one scalar splitter beside the ele
 an element split of two `map` edges or over a per-element node's list stays `NotRunYet`, and two lists of one record
 stay `nested_fan_out`. The driver knows a node's elements from the jobs pydra forms, settles or marks unrunnable, not
 from its upstream results. `compile_plan` moved to `sc/runtime/execution/compiler.py` (the runner's size budget).
-`provenance.py` needed no change: its reads are the job's `UpstreamRef`s.
+`provenance.py` needed no change: its reads are the job's `UpstreamRef`s. Fix round 1: a gather over a per-element node not itself split over a list is
+`NotRunYet` (its copy, combined over an upstream's element field, forms no group for a record whose list is
+empty, so the reader stayed blocked); lifted with G-27. A gather directly over an element split gives the empty
+list for such a record.
 
 ### Task 4d-9: Terminal states, foreign errors and status from pydra's records
 
@@ -1412,7 +1415,10 @@ aborts gets no terminal event; `RunStatus.done` is false. Submission logs `queue
   `test_foreign_error_is_an_unreported_entry`, `test_nested_runner_failure_is_foreign`,
   `test_unbuilt_result_failure_is_recorded`, `test_same_label_in_two_frames_does_not_mask_a_foreign_error`,
   `test_blocked_names_its_upstream`, `test_submitted_job_reads_queued_until_evidence`,
-  `test_status_reports_the_pools_holds`, `test_no_label_join` (lint: `self.reported` absent).
+  `test_status_reports_the_pools_holds`, `test_no_label_join` (lint: `self.reported` absent),
+  `test_every_element_whose_list_was_produced_gets_a_terminal_event` (`cancel_events_test.py`, a strict xfail
+  since 4d-8: a run cancelled once a record's list is produced gives every element of it a terminal event in each
+  node reading it, including a per-element node not split itself, which pydra reports as one unexpanded block).
 - [ ] **Step 2: Implement; run** the two test files.
 - [ ] **Step 3:** review, commit `refactor(core): job states from pydra's records`; push; CI green.
 
@@ -2544,6 +2550,7 @@ the vendored copy is never edited.
 | G-24 | new | G | `pydra/engine/partial.py` (`classify`, `operand_axes`, `_aligned_key`) | a scalar splitter over upstream-state terms pairs them by state key (keyed zip): the carrier's elements, each aligned upstream read at its projection; tied axes are one compound axis | the positional element derivation (`item_elements`, `node_elements`, the picks in `node_fragment`) | **4d-8**; in r13 |
 | G-23 | new | G | `pydra/engine/state.py` (`_connect_splitters`), `pydra/engine/partial.py` | `("_U", ..., field)` pairs upstream states with one inner field (`State.aligned`); never a barrier, a node error when it cannot pair | `check_runnable`'s three element refusals and `_check_one_per_element_parent` | **4d-8**; in r13 |
 | G-25 | new | G | `pydra/engine/partial.py` (rule 6, the combiner) | a combiner naming an aligned operand's field resolves to the carrier's path on the same axis; today it falls back to a barrier, refused on ragged data | `compiler._element_field`'s carrier choice: senselab combines over the first per-element operand's field, the one pydra takes as carrier | nothing |
+| G-27 | new | G | `pydra/engine/partial.py` (the combined partial node's groups) | an empty upstream group of a combined partial node is an empty group, as it is for the inner field | `check_runnable`'s refusal of a gather over a per-element node not itself split | nothing |
 | U-1 | issue | upstream | `pydra/engine/state.py` | two upstream issues, each with its three-line reproduction (G-23/G-24 design § 0.1): sibling states of one ancestor multiply while an ancestor read directly joins; the `.` in `[("_side", "_items"), "v"]` is dropped silently | none: senselab never leaves pairing to the default | nothing |
 
 
