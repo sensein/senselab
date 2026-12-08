@@ -1,4 +1,4 @@
-"""The loop requirements L1-L5 on the vendored pydra's `workflow.loop`, run through `GraphRunner` by an external driver.
+"""The loop requirements on the vendored pydra's `workflow.loop`, run through `GraphRunner` by an external driver.
 
 A round's carried input is a plain value, so its checksum is the content's. A probe pydra satisfies passes; one it
 lacks is a strict xfail naming its gap.
@@ -60,7 +60,7 @@ def _records(tmp_path: Path) -> SenselabStore:
 
 
 def test_loop_stops_on_until(tmp_path: Path) -> None:
-    """L1: the loop stops at the first round whose `until` is true."""
+    """The loop stops at the first round whose `until` is true."""
     driven = drive(_looped(Step)(x0=0, cap=10), _records(tmp_path))
     [closed] = driven.loops
     assert (closed.stopped, closed.rounds) == ("until", TARGET)
@@ -68,21 +68,21 @@ def test_loop_stops_on_until(tmp_path: Path) -> None:
 
 
 def test_loop_stops_on_absent_until(tmp_path: Path) -> None:
-    """L1: the loop stops at the first round whose `until` is `Absent`."""
+    """The loop stops at the first round whose `until` is `Absent`."""
     driven = drive(_looped(Unknown)(x0=0, cap=2), _records(tmp_path))
     [closed] = driven.loops
     assert (closed.stopped, closed.rounds) == ("absent", 2)
 
 
 def test_loop_max_rounds_reports_max_rounds(tmp_path: Path) -> None:
-    """L2: `max_rounds` stops a loop that is never done and names the reason."""
+    """`max_rounds` stops a loop that is never done and names the reason."""
     driven = drive(_looped(Stall, max_rounds=2)(x0=0, cap=10), _records(tmp_path))
     [closed] = driven.loops
     assert (closed.stopped, closed.rounds) == ("max-rounds", 2)
 
 
 def test_loop_cycle_stop_reports_cycle(tmp_path: Path) -> None:
-    """L3: a round whose carried input repeats an earlier round's stops the loop as a cycle.
+    """A round whose carried input repeats an earlier round's stops the loop as a cycle.
 
     From 0 under a cap of 2, rounds r0-r2 read 0, 1 and 2, and r3 reads 2 again.
     """
@@ -95,14 +95,14 @@ def test_loop_cycle_stop_reports_cycle(tmp_path: Path) -> None:
 
 
 def test_loop_round_checksums_distinct_when_carry_changes(tmp_path: Path) -> None:
-    """L4: rounds whose carried inputs differ have distinct checksums."""
+    """Rounds whose carried inputs differ have distinct checksums."""
     driven = drive(_looped(Step)(x0=0, cap=10), _records(tmp_path))
     checksums = [j.checksum for j, _ in driven.ran]
     assert len(checksums) == TARGET and len(set(checksums)) == TARGET
 
 
 def test_resume_replays_loop_rounds_from_store(tmp_path: Path) -> None:
-    """L5: a run abandoned after two rounds resumes from the store, serving those rounds and running only the rest."""
+    """A run abandoned after two rounds resumes from the store, serving those rounds and running only the rest."""
     root = tmp_path / "store"
     root.mkdir(mode=0o700)
     first = drive(_looped(Step)(x0=0, cap=10), PortableStore(root, trust="private"), lookup=True, stop_after=2)

@@ -4,6 +4,7 @@
 one it lacks is a strict xfail naming its gap.
 """
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.absent import Absent
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.submitter import Submitter
+from senselab_core.vendor.pydra.workers.pool import codec
 
 pytestmark = [pytest.mark.contract, pytest.mark.filterwarnings("ignore::UserWarning")]
 
@@ -101,10 +103,12 @@ def test_fill_mode_fills_absent(driven: Driven) -> None:
 
 
 def test_filled_job_checksum_carries_the_absence_suffix(driven: Driven, tmp_path: Path) -> None:
-    """A filled job's checksum differs from that of the same task given the filled values outright."""
+    """A filled job's checksum is that of the same task given the filled values outright, plus a suffix."""
     plain = Filled(vs=[FILL if v == SILENT else 10 * v for v in VALUES])
     with Submitter(worker="debug", store=SenselabStore(tmp_path / "plain"), telemetry=False) as submitter:
-        assert Job(task=plain, submitter=submitter, name="filled").checksum != _filled(driven).checksum
+        bare = Job(task=plain, submitter=submitter, name="filled").checksum
+    filled = _filled(driven).checksum
+    assert filled.startswith(bare) and len(filled) > len(bare)
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-21: a job rebuilt on its task drops the suffix")
@@ -113,3 +117,14 @@ def test_job_rebuilt_from_its_task_keeps_the_checksum(driven: Driven) -> None:
     filled = _filled(driven)
     with Submitter(worker="debug", store=filled.store, telemetry=False) as submitter:
         assert Job(task=filled.task, submitter=submitter, name=filled.name).checksum == filled.checksum
+
+
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-21: no public job carriage without pickle")
+def test_filled_job_travels_as_json_with_its_checksum(driven: Driven, tmp_path: Path) -> None:
+    """A filled job carried as JSON fields, and moved to another submitter, keeps the runner's checksum."""
+    filled = _filled(driven)
+    fields = json.loads(json.dumps(codec.job_fields(filled)))
+    store = SenselabStore(tmp_path / "worker")
+    assert codec.worker_job(filled.task, fields, store).checksum == filled.checksum
+    with Submitter(worker="debug", store=store, telemetry=False) as submitter:
+        assert filled.on(submitter).checksum == filled.checksum

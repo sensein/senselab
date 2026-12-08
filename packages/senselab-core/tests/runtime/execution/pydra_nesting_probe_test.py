@@ -6,13 +6,10 @@ A probe pydra satisfies passes; one it lacks is a strict xfail naming its gap.
 from pathlib import Path
 from typing import Any
 
-import attrs
 import pytest
 from pydra_probe_fixture import Driven, drive
 from senselab_core.runtime.execution.runner import SenselabStore
 from senselab_core.vendor.pydra.compose import python, workflow
-from senselab_core.vendor.pydra.engine.job import Job
-from senselab_core.vendor.pydra.engine.runner import JobErrorEntry, Unrunnable
 
 pytestmark = [pytest.mark.contract, pytest.mark.filterwarnings("ignore::UserWarning")]
 
@@ -117,9 +114,13 @@ def test_run_entries_are_the_drivers_reports(tmp_path: Path) -> None:
     assert {(e.job_name, e.state_index) for e in driven.graph.entries if e.phase == "run"} <= reported
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="G-22: records name frames by joined strings")
-def test_records_carry_a_structured_element_path() -> None:
-    """Entries, unrunnable records and jobs name their enclosing workflow elements as a tuple, not a string."""
-    assert {"path", "reported"} <= {f.name for f in attrs.fields(JobErrorEntry)}
-    assert "path" in {f.name for f in attrs.fields(Unrunnable)}
-    assert hasattr(Job, "workflow_elements")
+@pytest.mark.xfail(strict=True, raises=AttributeError, reason="G-22: records name frames by joined strings")
+def test_records_carry_a_structured_element_path(tmp_path: Path) -> None:
+    """The failing leaf's entry, its job and the blocked reader name the enclosing element as `(("m", 1),)`."""
+    driven = _failing(tmp_path)
+    [leaf] = driven.reported
+    assert leaf.workflow_elements == (("m", 1),)
+    assert [(e.job_name, e.path, e.reported) for e in driven.graph.all_entries if e.job_name == "n"] == [
+        ("n", (("m", 1),), True)
+    ]
+    assert [u.path for u in driven.unrunnable] == [()]
