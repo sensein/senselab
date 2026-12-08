@@ -920,3 +920,7 @@ output.
 - Amended 2026-12-07 (Task 4d-4 fix round 1), within `@8.0` since no key changes: a class's `memory_cap_bytes` is also
   each pool worker's device grant (pydra `gpu_mem` = cap × `workers_per_device`), and a class of a non-local substrate
   must state `mem_bytes`; a pool over one that does not is refused with `ClassMemoryUnstated` naming the key.
+  Amended 2026-12-08 (Task 4d-1g, pydra r13; ADR-009 r13 amendment): that refusal is gone, and `ClassMemoryUnstated`
+  no longer exists. A Slurm class without `mem_bytes` reads its allocation's share at worker start; a worker whose
+  allocation sets no memory exits there with pydra's `WrongHardware` (exit 4), claims nothing, and its class breaks
+  after `start_failures` such starts.

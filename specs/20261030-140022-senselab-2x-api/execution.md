@@ -918,9 +918,10 @@ roots (P9, P7). What changed for senselab:
   each worker's device grant, so `worker_classes` gives pydra `gpu_mem` = cap × `workers_per_device` (and the class's
   `workers_per_device`); without a cap the worker reads its card's. Amended 2026-12-07 (Task 4d-1f, pydra r11): a Slurm
   class without `mem_bytes` reaches pydra as `mem=None`, which the worker's `check_hardware` fills with its cgroup
-  memory limit over the workers sharing its job (G-14); the class names itself in `SENSELAB_MEM_FROM_ALLOCATION`, and
-  a worker whose host budget stayed unbounded (no cgroup limit) refuses every load (`ClassMemoryUnstated`, an
-  infrastructure fault; pydra G-17 will make such a worker exit at start instead). The
+  memory limit over the workers sharing its job (G-14). Amended 2026-12-08 (Task 4d-1g, pydra r13; ADR-009 r13
+  amendment): every class sets `mem_required`, so a worker of a Slurm class without `mem_bytes` whose allocation sets
+  no memory exits at worker start with pydra's `WrongHardware` (exit 4), claims nothing, and its class breaks after
+  `start_failures` such starts. `ClassMemoryUnstated` no longer exists. The
   coordinator's memory is never used for a remote node's. A declared `gpu_mem` larger than the card is clamped to the
   card for the resident budget only, with a warning (G-15). The device budget covers resident state only: a request's activations and the workspace torch keeps
   cached after it sit outside it, which holds while `workers_per_device` is 1, since one worker owns the card's

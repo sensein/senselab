@@ -37,7 +37,7 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   4d-0..4d-13 run before Task 5. 4d-0 reproduces the audit's unverified items. 4d-1 lands five pydra PRs (E-1..E-4,
   F-21) in the r5 cut, and 4d-1b brings it in as the vendored `senselab_core.vendor.pydra`, which every later task uses;
   4d-1c refreshes it to the r7 cut of the owner's fork (B-20, G-8, G-9, G-10). 4d-1e refreshes it to r8 (G-11, G-12),
-  which 4d-4 needs; 4d-1f to r11 (G-13..G-16); 4d-1g to r12 (G-17..G-22, D-1, E-5, F-15, F-18, and what 4d-13's probes
+  which 4d-4 needs; 4d-1f to r11 (G-13..G-16); 4d-1g to r13 (G-17..G-22, D-1, E-5, F-18, and what 4d-13's probes
   find). Then three lanes: identity and driver (4d-2 → 4d-6 → 4d-13 → 4d-1g → 4d-7 → 4d-8 → 4d-9 → 4d-10), providers
   (4d-3 → 4d-4 → 4d-12; 4d-4 also feeds 4d-7 and 4d-10), storage and leases (4d-5 → 4d-11, which 4d-10 also needs; 4d-11
   starts from the r7 copy of Task 4d-1c, which carries pydra B-20). 4d-2 fixes the record's final shape, so every key
@@ -1247,14 +1247,14 @@ did not run (its rows marked *(static)*).
   reproduction.
 - [ ] **Step 3:** review, commit `test(core): pydra probes before the r12 cut`; push; CI green.
 
-### Task 4d-1g: the vendored pydra is at r12; G-17's senselab deletion
+### Task 4d-1g: the vendored pydra is at r13; G-17's senselab deletion
 
 **Model:** opus implements; fresh opus reviews. **Tier:** logic, contract; ORCD (CPU, one job). **Depends on:**
-4d-13 and the r12 cut. Runs before 4d-7.
+4d-13 and the r13 cut. Runs before 4d-7.
 
-**Source:** `https://github.com/satra/pydra` `integration/senselab-r12`: r11 (`096672a7`) + the r12 stack on
-`stack/g16-partial-read-r3`, one squashed commit each, in order: G-18, G-19, D-1, G-20, G-21, G-22, E-5, G-17, F-15,
-F-18, then any 4d-13 failure (§ pydra follow-ups).
+**Source:** `https://github.com/satra/pydra` `integration/senselab-r13` @`44b597e0`: r11 (`096672a7`) + G-18, G-19,
+D-1, G-20, G-21, G-22, E-5, G-17, F-18, G-24 and G-23 (the 4d-13 failures), and the ragged inner-split fix
+(nipype/pydra#1139, #1140). F-15 is not in r13.
 
 - **Refresh** by `scripts/vendor_pydra.py` alone; `--tree` and `--upstream` pass; the engine identity matches
   `SOURCE.json`. New self-names get entries in the existing classes; an unclassifiable one stops the task.
@@ -1271,7 +1271,7 @@ F-18, then any 4d-13 failure (§ pydra follow-ups).
 
 **Model:** opus implements (wire); **fable reviews** (ADR-001, the wire and store formats). **Tier:** logic,
 contract (`core-pydra`); ORCD (CPU and H100). **Implements:** owner decision 20; audit item 21 (F-25); F-5 and
-F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6, 4d-1g (r12: G-18..G-21).
+F-20's second hash removed. **Depends on:** 4d-1 (F-21), 4d-4, 4d-6, 4d-1g (r13: G-18..G-21).
 
 **What blocks it today:**
 1. `warm.py:120-127`: `HostCall`/`WorkerCall` are a second task per job with `checksum=`.
@@ -1704,7 +1704,7 @@ owner decision 15. **Depends on:** Task 0. The run config's `identity` section g
 - `workers_per_device` from `execution-profile@7.0` reaches pydra's `WorkerClass.workers_per_device`.
 - The contract-test generator emits `test_batch_invariant_<backend>` for every backend: outputs at size 1 and at each
   probed size equal under run-config thresholds, run on the backend's env (tier `env`, ORCD H100).
-- `batched=` is declared on the compiled node's class (Task 4d-2), the one task the pool runs. pydra records a batched callable as `py@1` (`pydra/utils/identity.py:149-150`), which Task 4d-2's invariant refuses: pydra follow-up E-5 (in r12, 4d-1g) records a versioned task's batched callable by name and version. The bucket index is in no key; the grid id is in `call`.
+- `batched=` is declared on the compiled node's class (Task 4d-2), the one task the pool runs. pydra records a batched callable as `py@1` (`pydra/utils/identity.py:149-150`), which Task 4d-2's invariant refuses: pydra follow-up E-5 (in r13, 4d-1g) records a versioned task's batched callable by name and version. The bucket index is in no key; the grid id is in `call`.
 
 - [ ] **Step 1: Failing tests (local, fake stack):** `test_invariant_backend_submits_batched_class`,
   `test_keyed_backend_one_job_per_request`, `test_backend_without_invariance_evidence_unbatched`,
