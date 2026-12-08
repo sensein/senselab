@@ -224,6 +224,25 @@ the 2026-11-05 amendment on nested fan-outs and on the Phase 3 limit on a map ov
 
 Authority: owner decisions 11 and 12 (plan, Phase 4), Phase 4 Task 3 and its fix round 1 (controller rulings).
 
+## Amendment 2026-12-08 (second): element correspondence is pydra's
+
+Replaces, in the 2026-11-05 amendment, "record lists zip per record, both within one node mapped over several of them
+and where mapped upstreams meet", and adds to the 2026-11-28 amendment's element fan-out bullet.
+
+- A compiled node names every stateful upstream it reads, the records, a split node, and the per-record copy of an
+  element gather, in one scalar splitter, beside its element field when a `map` from a node's list port splits it:
+  `("_side", "v")`, `("_e", "v")`, `("_b", "_e")`. pydra pairs them by state key and adds no axis (vendored r13).
+  senselab never leaves pairing to pydra's default, an outer product, and never re-implements it.
+- A gather over a per-element node reads a copy of it combined over its element field: one list per record, in item
+  order.
+- A job's upstream reads are the results `GraphRunner.upstream(job)` names, at the item its resolved element reference
+  names. No senselab function maps an element tuple to an upstream element.
+- The runner runs a gather over an element split, an element split also fed per record, a plain input from a
+  per-element node into an element split, and a node reading per-element inputs from several nodes over one list. An
+  element split of two `map` edges, or over a per-element node's list, stays `NotRunYet`.
+
+Authority: Phase 4 Task 4d-8; G-23/G-24 design (R-5..R-7).
+
 ## Amendment log
 
 - 2026-11-01: route and loop predicates are any declared task with a `bool` output; no `decide` kind (owner, leakage audit).
@@ -233,3 +252,4 @@ Authority: owner decisions 11 and 12 (plan, Phase 4), Phase 4 Task 3 and its fix
 - 2026-11-22: the store identity is `senselab-identity@2`, accepting pydra's absence-suffixed checksums; an @1 store header is upgraded in place, so an upgrade recomputes nothing (route-B S2).
 - 2026-11-28: `graph@2.0`: pipeline nodes, routes as ordered cases onto `when=`/`select(n)`, loops as pydra's `workflow.loop` under § Loop requirements, `over`, a map over a node's list output as a nested split, `collect` edges, `like=` outputs; constructs not yet run are refused at planning (Phase 4 Task 3).
 - 2026-12-08: a pool job is the graph runner's job of its compiled node, its checksum pydra's: no task supplies `checksum=` (Phase 4 Task 4d-7; execution.md amendment 2026-12-08).
+- 2026-12-08: element correspondence is pydra's: a node names every stateful upstream in one scalar splitter, a job reads what `GraphRunner.upstream` names; the three element refusals are lifted (Phase 4 Task 4d-8).

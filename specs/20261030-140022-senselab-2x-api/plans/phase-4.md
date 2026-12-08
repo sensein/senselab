@@ -1370,11 +1370,22 @@ per-element node into an element split.
   `test_no_positional_element_derivation` (import sweep),
   `test_gather_over_elements_is_per_record_in_item_order` and `test_element_split_with_record_bound_side_input`
   (moved from Task 5), `test_plain_input_from_per_element_node_into_element_split`,
-  `test_sibling_element_nodes_zip_not_product`, `test_unsupported_shape_refusal_is_typed` (those that remain).
+  `test_sibling_element_nodes_zip_not_product`, `test_unsupported_shape_refusal_is_typed` (those that remain),
+  `test_gather_and_record_node_pair_per_record` (S6: the gather copy is a stateful upstream of its reader), and the
+  compile guard `test_every_node_names_all_its_stateful_upstreams`: every compiled node reading two or more stateful
+  upstreams names them all in one scalar splitter.
 - [ ] **Step 2: Implement; run** the two test files.
 - [ ] **Step 3:** review, commit `refactor(core): element reads are pydra's resolution`; push; CI green.
 
 **Spec amendments:** ADR-001 (element correspondence is pydra's); plan Task 5 (two tests moved); R-208 row updated.
+
+Amended 2026-12-08 (as built, PR #686): `_wired` names every stateful upstream (the records, a split node, the
+per-record `g_` copy of an element gather) in one scalar splitter beside the element field: `("_side", "v")`,
+`("_rec", "v")`, `("_e", "v")`, `("_b", "_e")`. `_check_one_per_element_parent` is deleted with the three refusals;
+an element split of two `map` edges or over a per-element node's list stays `NotRunYet`, and two lists of one record
+stay `nested_fan_out`. The driver knows a node's elements from the jobs pydra forms, settles or marks unrunnable, not
+from its upstream results. `compile_plan` moved to `sc/runtime/execution/compiler.py` (the runner's size budget).
+`provenance.py` needed no change: its reads are the job's `UpstreamRef`s.
 
 ### Task 4d-9: Terminal states, foreign errors and status from pydra's records
 
@@ -2530,6 +2541,10 @@ the vendored copy is never edited.
 | G-20 | new | G | `pydra/workers/pool/worker.py`, `pool.py`, `pydra/engine/job.py` (`_reusable`) | every worker-served settle looks up with `outputs=()`, accepts and writes its commit record; under `by_reference=True` a `done` with no record is `Failed(CommitRecordMissing)`; `PoolSettings.by_reference` reaches the workers | the follower's `job.result()` fallback | **4d-7**, Task 0b; in r12 |
 | G-21 | new | G | `pydra/workers/pool/codec.py`, `pydra/engine/job.py` | `job_fields(job)` and `worker_job(task, fields, store)` (raises `PayloadMismatch`); `Job.on(submitter, *, task=None, name=None, resources=None)` | `JobDoc`, the pickled pool job, `PoolSession.job`'s second `Job` | **4d-7**, Task 6a; in r12 |
 | G-22 | new | G | `pydra/engine/runner.py`, `pydra/engine/plan.py`, `pydra/engine/job.py` | `ElementPath`; `Job.workflow_elements`; `path` on `JobErrorEntry`, `Unrunnable`, `AbsentNode`, `LoopClosed`, `PlanNode`; `JobErrorEntry.reported`; `GraphRunner.all_entries` (phase `"nodes"` for a nested workflow whose nodes errored) | `self.reported`, the label join and string parse of frame paths | **4d-9**, Task 5, 6a-6c; in r12 |
+| G-24 | new | G | `pydra/engine/partial.py` (`classify`, `operand_axes`, `_aligned_key`) | a scalar splitter over upstream-state terms pairs them by state key (keyed zip): the carrier's elements, each aligned upstream read at its projection; tied axes are one compound axis | the positional element derivation (`item_elements`, `node_elements`, the picks in `node_fragment`) | **4d-8**; in r13 |
+| G-23 | new | G | `pydra/engine/state.py` (`_connect_splitters`), `pydra/engine/partial.py` | `("_U", ..., field)` pairs upstream states with one inner field (`State.aligned`); never a barrier, a node error when it cannot pair | `check_runnable`'s three element refusals and `_check_one_per_element_parent` | **4d-8**; in r13 |
+| G-25 | new | G | `pydra/engine/partial.py` (rule 6, the combiner) | a combiner naming an aligned operand's field resolves to the carrier's path on the same axis; today it falls back to a barrier, refused on ragged data | `compiler._element_field`'s carrier choice: senselab combines over the first per-element operand's field, the one pydra takes as carrier | nothing |
+| U-1 | issue | upstream | `pydra/engine/state.py` | two upstream issues, each with its three-line reproduction (G-23/G-24 design § 0.1): sibling states of one ancestor multiply while an ancestor read directly joins; the `.` in `[("_side", "_items"), "v"]` is dropped silently | none: senselab never leaves pairing to the default | nothing |
 
 
 ### senselab follow-ups
