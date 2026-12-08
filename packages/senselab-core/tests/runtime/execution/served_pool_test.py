@@ -24,11 +24,12 @@ def stack(tmp_path: Path) -> Iterator[None]:
 
 def test_a_run_submitted_after_the_first_worker_idled_out_completes(tmp_path: Path) -> None:
     """The first job arrives after the worker started at open has exited idle; another worker serves it."""
-    idle_s = POOL_PROFILE.pool.idle_polls * POOL_PROFILE.pool.poll_s
     placed, values = planned(TASK, POOL_PROFILE, ["a", "b"])
     with served(tmp_path / "pool", store=tmp_path / "store") as (session, pool):
-        time.sleep(idle_s + 1.0)
-        assert not any(t.is_alive() for t in pool.threads)
+        first = pool.threads[0]
+        first.join(timeout=30)  # a hang cap only: the worker exits after `idle_polls` empty polls
+        assert not first.is_alive()
+        assert (pool.codes, pool.workers[0].polls) == ([0], POOL_PROFILE.pool.idle_polls)
         run = start(placed, session, values=values)
         assert run.wait(timeout=30).done
     assert sorted(str(given.outputs["value"]) for _, given in run.results()) == ["a", "b"]  # type: ignore[union-attr]
