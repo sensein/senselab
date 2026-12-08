@@ -16,8 +16,15 @@ from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.execution import runner, warm
 from senselab_core.runtime.execution.events import EventLog
-from senselab_core.runtime.execution.executor import Admission, EntryAddress, FaultRecord, JobRef, ResultRef
-from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.executor import (
+    Admission,
+    EntryAddress,
+    FaultRecord,
+    JobRef,
+    ResultRef,
+    UpstreamRef,
+)
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.nodes import PORT
 from senselab_core.runtime.execution.outputs import HELD_VALUE
@@ -84,7 +91,10 @@ def test_replaced_entry_mismatch_is_infrastructure() -> None:
         element_identities={"segments": identities},
         element_hashers={"segments": (EXACT_SLICE,) * 2},
     )
-    fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", upstream={"split": [split]})
+    reads: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {
+        (0, i): {"audio": [upstream_ref(split, "segments", i)]} for i in range(len(identities))
+    }
+    fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", reads=reads)
     jobs, _ = fragment_jobs(fragment, placed, {})
     replaced = [wire_form(segment(letter, i)) for i, letter in enumerate("xy")]
     failure = read_inputs(jobs[0], {}, lambda entry, port: replaced, lambda path: None, RunConfig().identity_policy)

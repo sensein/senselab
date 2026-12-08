@@ -23,9 +23,9 @@ from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import warm
+from senselab_core.runtime.execution.compiler import compile_plan
 from senselab_core.runtime.execution.executor import ElementRef, EntryAddress
 from senselab_core.runtime.execution.hashing import register_identity_digests
-from senselab_core.runtime.execution.runner import compile_plan
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE
 

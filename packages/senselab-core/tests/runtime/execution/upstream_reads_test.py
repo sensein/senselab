@@ -1,0 +1,267 @@
+"""Element reads are pydra's resolution: each job reads what `GraphRunner.upstream` and its resolved inputs name.
+
+Records hold lists of different lengths (`ROWS`), so every element split is a partial node keyed `(row, item)`.
+"""
+
+import importlib
+import inspect
+import pkgutil
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import senselab_core.runtime
+from backends.elements_backend_fixture import segment
+from elements_fixture import BOTH, FRAGILE, HEAR, JOIN, LISTED, SPLIT, TAG, TITLE, packaged_here
+from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.kernel.identity import EXACT_SLICE
+from senselab_core.runtime.call import RunConfig, bind_input
+from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.execution import compiler, fragments, runner
+from senselab_core.runtime.execution.events import EventLog
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
+from senselab_core.runtime.execution.nodes import port_input
+from senselab_core.runtime.execution.portable import read_outputs
+from senselab_core.runtime.planner import Plan, plan
+from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.vendor.pydra.engine.lazy import LazyOutField
+from senselab_core.vendor.pydra.engine.workflow import Workflow
+from senselab_core.vendor.pydra.utils.general import attrs_values
+
+ROWS = [("b,c", "x"), ("d,e,f", "y")]
+"""Each record's spans and name: two and three items, no letter `a`, which `FRAGILE` refuses."""
+ITEMS = [(r, i) for r, (spans, _) in enumerate(ROWS) for i in range(len(spans.split(",")))]
+
+SPLITS = [("input.spans", "split.spans", "map"), ("input.name", "title.title", "map")]
+HEARD = [*SPLITS, ("split.segments", "hear.audio", "map")]
+GATHERED = [*HEARD, ("hear.value", "join.values", "gather")]
+RECORD_SIDE = [*SPLITS, ("split.segments", "tag.segment", "map"), ("title.value", "tag.label", "plain")]
+ELEMENT_SIDE = [*HEARD, ("split.segments", "tag.segment", "map"), ("hear.value", "tag.label", "plain")]
+SIBLINGS = [
+    *HEARD,
+    ("split.segments", "frag.fragile", "map"),
+    ("hear.value", "both.left", "plain"),
+    ("frag.value", "both.right", "plain"),
+]
+GATHER_AND_RECORD = [*HEARD, ("hear.value", "listed.values", "gather"), ("title.value", "listed.label", "plain")]
+ELEMENT_AND_RECORD = [*HEARD, ("hear.value", "both.left", "plain"), ("title.value", "both.right", "plain")]
+CHAINED_ELEMENTS = [
+    *HEARD,
+    ("hear.value", "both.left", "plain"),
+    ("hear.value", "both.right", "plain"),
+    ("both.value", "pair.left", "plain"),
+    ("hear.value", "pair.right", "plain"),
+]
+TASKS: dict[str, TaskSpec] = {
+    "split": SPLIT,
+    "title": TITLE,
+    "hear": HEAR,
+    "frag": FRAGILE,
+    "tag": TAG,
+    "both": BOTH,
+    "pair": BOTH,
+    "join": JOIN,
+    "listed": LISTED,
+}
+PAIRED = {
+    "record-side": RECORD_SIDE,
+    "element-side": ELEMENT_SIDE,
+    "siblings": SIBLINGS,
+    "gather-and-record": GATHER_AND_RECORD,
+    "element-and-record": ELEMENT_AND_RECORD,
+    "chained-elements": CHAINED_ELEMENTS,
+}
+
+
+@pytest.fixture(autouse=True)
+def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The runner reads the element tasks' registry; the cache is here."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    with packaged_here():
+        yield
+
+
+def _plan(
+    edges: Sequence[tuple[str, str, str]], rows: Sequence[tuple[str, str]] = ROWS
+) -> tuple[Plan, dict[str, object]]:
+    used = {e[1].split(".")[0] for e in edges} | {e[0].split(".")[0] for e in edges} - {"input"}
+    graph = Graph(
+        inputs={"spans": "list[json]", "name": "list[json]"},
+        nodes=tuple(TaskNode(id=n, task=t.name, task_version="1") for n, t in TASKS.items() if n in used),
+        edges=tuple(Edge(source=s, target=t, kind=k) for s, t, k in edges),
+    )
+    records = [
+        Record(id=f"r{i}", inputs={"spans": ValueInput(value=s), "name": ValueInput(value=n)})
+        for i, (s, n) in enumerate(rows)
+    ]
+    placed = plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+    return placed, {bind_input("x", "json", v)[0]: v for row in rows for v in row}
+
+
+def _run(
+    placed: Plan, values: Mapping[str, object], root: Path
+) -> tuple[runner.RunOutcome, dict[str, dict[tuple[int, ...], Any]]]:
+    """Run `placed` on a pool served here; return its outcome and each node's `value` by element."""
+    with served(root / "pool") as (session, _):
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
+            placed, session, values=values, events=EventLog(root / "run", "a1", 1)
+        )
+        found = {
+            node: {r.job.element: _value(session.store, r) for r in refs if r.failure is None}
+            for node, refs in outcome.results.items()
+        }
+    return outcome, found
+
+
+def _value(store: Any, ref: ResultRef) -> object:  # noqa: ANN401 - the session's store
+    assert ref.entry is not None and ref.output_identity is not None
+    outputs = read_outputs(store, ref.entry, ref.output_identity)
+    assert outputs is not None
+    return outputs.get("value")
+
+
+def _split(placed: Plan, row: int, letters: str) -> ResultRef:
+    """Return a stored split result of record `row`, one recording per letter."""
+    identities = tuple(bind_input("x", "Audio", segment(letter, i))[0] for i, letter in enumerate(letters))
+    checksum = "python-" + str(row + 1) * 64
+    return ResultRef(
+        job=JobRef(plan_hash=placed.hash, node="split", element=(row,)),
+        key_digest=checksum,
+        entry=EntryAddress(checksum=checksum, fingerprint="4" * 64),
+        output_identity="output:" + "2" * 64,
+        port_identities={"segments": "content:" + "3" * 64},
+        port_hashers={"segments": EXACT_SLICE},
+        element_identities={"segments": identities},
+        element_hashers={"segments": (EXACT_SLICE,) * len(identities)},
+    )
+
+
+@pytest.mark.logic
+def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
+    """A job reads the result `GraphRunner.upstream` names for its input, at the item its `ElementRef` names.
+
+    The runner names the other record's split for the job of element `(0, 1)`: its read follows the runner.
+    """
+    placed, _ = _plan(HEARD, [("b,c", "x"), ("d,e", "y")])
+    own, other = _split(placed, 0, "bc"), _split(placed, 1, "de")
+    job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
+    named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
+    driver = SimpleNamespace(placed=placed, refs={"own": own, "other": other})
+    reads = runner._Driver._reads(driver, named, runner._Batch("hear", {(0, 1): job}))  # type: ignore[arg-type]
+    assert reads == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
+
+
+@pytest.mark.logic
+def test_no_positional_element_derivation() -> None:
+    """No runtime module maps an element tuple to an upstream element: the derivation's functions are gone."""
+    gone = {"item_elements", "node_elements"}
+    for info in pkgutil.walk_packages(senselab_core.runtime.__path__, "senselab_core.runtime."):
+        module = importlib.import_module(info.name)
+        assert not gone & set(vars(module)), info.name
+    assert "upstream" not in inspect.signature(fragments.node_fragment).parameters
+    assert not hasattr(runner._Driver, "_upstream")
+
+
+@pytest.mark.contract
+def test_gather_over_elements_is_per_record_in_item_order(tmp_path: Path) -> None:
+    """A gather of an element node reads each record's elements, in item order, as one list."""
+    outcome, values = _run(*_plan(GATHERED), tmp_path)
+    hear = values["hear"]
+    assert outcome.done and sorted(hear) == ITEMS
+    assert values["join"] == {(r,): "+".join(hear[(r, i)] for r2, i in ITEMS if r2 == r) for r in range(len(ROWS))}
+
+
+@pytest.mark.contract
+def test_element_split_with_record_bound_side_input(tmp_path: Path) -> None:
+    """An element split also fed per record reads its own record's value beside each of its items."""
+    outcome, values = _run(*_plan(RECORD_SIDE), tmp_path)
+    assert outcome.done and sorted(values["tag"]) == ITEMS
+    assert {e: v.split("/")[0] for e, v in values["tag"].items()} == {(r, i): f"t:{ROWS[r][1]}" for r, i in ITEMS}
+
+
+@pytest.mark.contract
+def test_plain_input_from_per_element_node_into_element_split(tmp_path: Path) -> None:
+    """An element split reading a per-element node pairs each item with that node's same element."""
+    outcome, values = _run(*_plan(ELEMENT_SIDE), tmp_path)
+    hear = values["hear"]
+    assert outcome.done and sorted(values["tag"]) == ITEMS
+    assert values["tag"] == {e: f"{hear[e]}/{hear[e]}" for e in ITEMS}
+
+
+@pytest.mark.contract
+def test_sibling_element_nodes_zip_not_product(tmp_path: Path) -> None:
+    """A node reading two element nodes over one list runs once per element, each pair of the same element."""
+    outcome, values = _run(*_plan(SIBLINGS), tmp_path)
+    hear, frag = values["hear"], values["frag"]
+    assert outcome.done and sorted(values["both"]) == ITEMS
+    assert values["both"] == {e: f"{hear[e]}&{frag[e]}" for e in ITEMS}
+
+
+@pytest.mark.contract
+def test_gather_over_a_paired_element_node_is_per_record(tmp_path: Path) -> None:
+    """A gather of a node pairing two element nodes reads each record's pairs in item order."""
+    outcome, values = _run(*_plan([*SIBLINGS, ("both.value", "join.values", "gather")]), tmp_path)
+    both = values["both"]
+    assert outcome.done and values["join"] == {
+        (r,): "+".join(both[(r2, i)] for r2, i in ITEMS if r2 == r) for r in range(len(ROWS))
+    }
+
+
+@pytest.mark.contract
+def test_gather_and_record_node_pair_per_record(tmp_path: Path) -> None:
+    """A gather of an element node read beside a per-record node pairs per record: no cross-record product."""
+    outcome, values = _run(*_plan(GATHER_AND_RECORD), tmp_path)
+    hear = values["hear"]
+    joined = {r: "+".join(hear[(r2, i)] for r2, i in ITEMS if r2 == r) for r in range(len(ROWS))}
+    assert outcome.done
+    assert values["listed"] == {(r,): f"t:{ROWS[r][1]}:{joined[r]}" for r in range(len(ROWS))}
+
+
+@pytest.mark.contract
+def test_element_node_reads_its_record_node(tmp_path: Path) -> None:
+    """A node reading an element node and a per-record node runs per element, with its own record's value."""
+    outcome, values = _run(*_plan(ELEMENT_AND_RECORD), tmp_path)
+    hear = values["hear"]
+    assert outcome.done and values["both"] == {(r, i): f"{hear[(r, i)]}&t:{ROWS[r][1]}" for r, i in ITEMS}
+
+
+def _stateful(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
+    """Return the upstream nodes `node` reads that still have a state after their combiner."""
+    found = set()
+    for value in attrs_values(node._task).values():
+        if isinstance(value, LazyOutField):
+            state = value._node.state
+            if state is not None and state.splitter_rpn_final:
+                found.add(value._node.name)
+    return found
+
+
+def _named(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
+    """Return the upstream nodes `node`'s splitter names: each `_<node>` term and each split field's source."""
+    splitter = node._task._splitter
+    terms = splitter if isinstance(splitter, tuple) else (splitter,) if isinstance(splitter, str) else ()
+    inputs = attrs_values(node._task)
+    return {t[1:] for t in terms if t.startswith("_")} | {
+        inputs[t]._node.name for t in terms if not t.startswith("_") and isinstance(inputs.get(t), LazyOutField)
+    }
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("edges", list(PAIRED.values()), ids=list(PAIRED))
+def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str, str]]) -> None:
+    """Each compiled node reading two or more stateful upstreams pairs them in one scalar splitter naming them all."""
+    placed, _ = _plan(edges)
+    constructed = Workflow.construct(compiler.compile_plan(placed))
+    checked = 0
+    for node in constructed.nodes:
+        stateful = _stateful(node)
+        if len(stateful) < 2:
+            continue
+        checked += 1
+        assert isinstance(node._task._splitter, tuple), node.name
+        assert _named(node) == stateful, node.name
+    assert checked

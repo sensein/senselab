@@ -53,6 +53,7 @@ from senselab_core.kernel.prov import CONTEXT_URL, Vocabulary, VocabularyError
 from senselab_core.kernel.results import Embedding
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.execution import portable
+from senselab_core.runtime.execution.compiler import compile_plan
 from senselab_core.runtime.execution.events import Event, read_events, run_dir_of
 from senselab_core.runtime.execution.executor import (
     Carried,
@@ -84,7 +85,6 @@ from senselab_core.runtime.execution.records import (
     add_plan_entity,
     policy_record,
 )
-from senselab_core.runtime.execution.runner import compile_plan
 from senselab_core.runtime.identity_policies import (
     config_policy,
     identity_policy,

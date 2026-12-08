@@ -4,7 +4,9 @@ By the item's input ports: `spans` (`"a,b,a"`) gives on `segments` one recording
 and its anchor its position on one parent clock, so equal letters are equal samples at different spans; `recording`
 gives itself twice on `segments`, on its own clock; `audio` (or `clip`) gives the sum of its samples on `value`;
 `fragile` fails the recording of letter `a` and gives any other's sum; `answer` gives `yes` as true, `no` as false,
-`missing` no output and anything else an absence on `ok`.
+`missing` no output and anything else an absence on `ok`. On `value`: `title` gives `t:<title>`; `segment` and
+`label` give `<label>/<sum>`; `left` and `right` give `<left>&<right>`; `values` gives them `+`-joined, after
+`<label>:` when a `label` is given.
 """
 
 from typing import Any
@@ -37,14 +39,26 @@ def load(init: dict[str, Any]) -> object:
     return init
 
 
-def _outputs(inputs: dict[str, Any]) -> dict[str, object]:
+def _sum(audio: Any) -> str:  # noqa: ANN401 - a recording a job read
+    return repr(round(float(sum(g.data.sum() for g in audio.groups.values())), 3))
+
+
+def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - one branch per input set
+    if "title" in inputs:
+        return {"value": f"t:{inputs['title']}"}
+    if "segment" in inputs:
+        return {"value": f"{inputs['label']}/{_sum(inputs['segment'])}"}
+    if "left" in inputs:
+        return {"value": f"{inputs['left']}&{inputs['right']}"}
+    if "values" in inputs:
+        joined = "+".join(inputs["values"])
+        return {"value": f"{inputs['label']}:{joined}" if "label" in inputs else joined}
     if "spans" in inputs:
         return {"segments": [segment(letter, i) for i, letter in enumerate(str(inputs["spans"]).split(","))]}
     if "recording" in inputs:
         return {"segments": [inputs["recording"]] * COPIES}
     if "audio" in inputs or "clip" in inputs:
-        audio = inputs["audio"] if "audio" in inputs else inputs["clip"]
-        return {"value": repr(round(float(sum(g.data.sum() for g in audio.groups.values())), 3))}
+        return {"value": _sum(inputs["audio"] if "audio" in inputs else inputs["clip"])}
     answer = inputs["answer"]
     if answer == "missing":
         return {}
