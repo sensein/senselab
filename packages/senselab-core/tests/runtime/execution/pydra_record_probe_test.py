@@ -22,6 +22,7 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.executor import ElementRef
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.runner import compile_plan
@@ -35,12 +36,10 @@ resident = pytest.importorskip("senselab_core.vendor.pydra.engine.resident")
 digests = pytest.importorskip("senselab_core.vendor.pydra.utils.digest")
 identity = pytest.importorskip("senselab_core.vendor.pydra.utils.identity")
 job_module = pytest.importorskip("senselab_core.vendor.pydra.engine.job")
-lease = pytest.importorskip("senselab_core.vendor.pydra.engine.lease")
 portable_store = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store")
 submitter_module = pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
 classes = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.classes")
 pool_module = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool")
-pool_settings = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.settings")
 substrates = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.substrate")
 general = pytest.importorskip("senselab_core.vendor.pydra.utils.general")
 hashing = pytest.importorskip("senselab_core.vendor.pydra.utils.hash")
@@ -244,7 +243,7 @@ class _Ran:
 def _run_on_pool(tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPatch, hang_s: float) -> _Ran:
     """Submit one node-class job to a `WarmPool` whose worker is a process; record every output this process builds.
 
-    The settings are `POOL_PROFILE`'s lease and polls; the wait for the outcome is capped at `hang_s`.
+    The settings are senselab's for `POOL_PROFILE` (`warm.settings`); the wait for the outcome is capped at `hang_s`.
     """
     reads: list[str] = []
     original = portable_store.PortableStore._outputs_of
@@ -255,16 +254,10 @@ def _run_on_pool(tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(portable_store.PortableStore, "_outputs_of", staticmethod(recorded))
     profile = POOL_PROFILE
-    leased = lease.LeaseSettings(
-        stale_after=profile.lease.stale_after_s,
-        renew_fraction=profile.lease.renew_fraction,
-        attribute_delay=profile.lease.attribute_delay_s,
-        timeout=profile.lease.wait_s,
-    )
-    settings = pool_settings.PoolSettings(lease=leased, poll_s=profile.pool.poll_s, idle_polls=profile.pool.idle_polls)
+    settings = warm.settings(profile, 0.0)
     root = tmp_path / "store"
     root.mkdir(mode=0o700)
-    store = portable_store.PortableStore(root, trust="private")
+    store = portable_store.PortableStore(root, trust="private", lease_settings=settings.lease)
     provider = f"{MODULE}:Fake"
     substrate = substrates.LocalSubstrate()
     worker_class = classes.WorkerClass(
