@@ -19,8 +19,8 @@ pydra root of its own, `<work dir>/<attempt>`, which also holds each graph input
 import contextlib
 import json
 import logging
-import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -106,7 +106,7 @@ from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.planner import OtherProfile, Plan, check_runnable
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
-from senselab_core.runtime.storage import PRIVATE_DIR, private_dir
+from senselab_core.runtime.storage import PRIVATE_DIR, StorageDir, private_dir
 from senselab_core.vendor.pydra.compose import workflow
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
@@ -391,8 +391,12 @@ class _Sent:
     carry: JobCarry
 
 
+HELD_NAME = re.compile(re.escape(HELD_VALUE))
+"""The one name a held input's directory publishes."""
+
+
 class HeldInputs:
-    """Each graph input of a run written once per identity under `root`, readable by this user alone.
+    """Each graph input of a run written once per identity under `root`, in a directory only this user reads.
 
     A value is the directory `<root>/<identity>`, the identity's colon a hyphen: `value.json`, its `held_form` as wire
     data, beside the `.npy` file of each array it holds (`senselab_worker.codec.to_wire`); `warm.read_held` reads it.
@@ -414,11 +418,8 @@ class HeldInputs:
         if not found.is_file():
             # a file, not a wire line: no line bound applies
             data = json.dumps(to_wire(held_form(value), array_dir=held, at="inputs", limit=sys.maxsize))
-            temporary = held / f".{os.getpid()}-{threading.get_ident()}.tmp"
-            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(data)
-            os.replace(temporary, found)
+            with StorageDir.open_root(held) as directory:
+                directory.publish(HELD_VALUE, data.encode(), grammar=HELD_NAME)
         self._held[identity] = found
         return found
 
