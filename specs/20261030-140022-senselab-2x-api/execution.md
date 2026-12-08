@@ -948,7 +948,7 @@ Supersedes the "A pool job" paragraph of the S1b amendment and the coordinator's
   (`UpstreamRef`), the keyed placement, the env handle, the attestation, the profile, the run config, the code
   license, the lookup context and whether it is used, the decoder, what the job uses, the attempt, the store and work
   roots, and a locator per graph-input port. A graph input is written once per identity under the attempt root:
-  `<attempt>/inputs/<identity>/value.json` (its `:` as `-`) (mode `0600`, its directory `0700`), a `Frozen` value as
+  `<attempt>/inputs/<identity>/value.json` (its `:` as `-`) (its directory `0700`), a `Frozen` value as
   its class and fields and anything else as JSON, each array an `.npy` file beside it (`senselab_worker.codec.to_wire`).
 - **The worker reads.** `run_node` calls `warm.call_node`, which reads each input (`job.read_inputs`):
   - a graph input from its file;
