@@ -199,13 +199,17 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
     register(
         ElementRef,
         lambda: [
-            ElementRef(key_digest=_CHECKSUM, port="segments", index=0, element_identity=_INPUT, element_hasher=_HASHER),
+            ElementRef(entry=_ENTRY, port="segments", index=0, element_identity=_INPUT, element_hasher=_HASHER),
             ElementRef(
-                key_digest=_OTHER_CHECKSUM, port="segments", index=2, element_identity=_PORT, element_hasher=_HASHER
+                entry=EntryAddress(checksum=_OTHER_CHECKSUM, fingerprint=_FINGERPRINT),
+                port="segments",
+                index=2,
+                element_identity=_PORT,
+                element_hasher=_HASHER,
             ),
         ],
         invalid_updates=[
-            {"key_digest": "k"},
+            {"entry": {"checksum": "k", "fingerprint": _FINGERPRINT}},
             {"port": ""},
             {"index": -1},
             {"element_identity": _OUTPUT},

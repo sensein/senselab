@@ -1,6 +1,7 @@
 """A job's outputs between the backend, the store and the caller: wire forms, declared types and clocks."""
 
 import functools
+import importlib
 import typing
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -34,8 +35,8 @@ class OutputTypeMismatch(ContentFault, ValueError):
     """A backend's output for a kernel-typed port is not a wire form of the port's declared type."""
 
 
-class ElementIdentityMismatch(ContentFault, ValueError):
-    """An item read from a stored list output whose content identity is not the one its read names."""
+class IdentitiesMismatch(ValueError):
+    """A value read from the store whose content identity is not the one its reference names."""
 
 
 def anchors_of(values: Iterable[object]) -> Anchors:
@@ -87,13 +88,6 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
     except ValueError as exc:
         raise OutputTypeMismatch(f"an output of {spec.name!r} holds an invalid absence: {exc}") from exc
     return out
-
-
-def identities_fit(spec: TaskSpec, read: Mapping[str, object], held: "ResultIdentities") -> bool:
-    """Whether `held` name exactly the list items and `bool` ports of the `decoded` outputs `read`."""
-    lists = {p: v for p, v in read.items() if isinstance(v, list) and list_item(spec.outputs.get(p, "")) is not None}
-    items = {p: len(v) for p, v in lists.items()} == {p: len(ks) for p, ks in held.elements.items()}
-    return items and set(held.scalars) == {p for p, declared in spec.outputs.items() if declared == "bool"}
 
 
 def port_identities(read: Mapping[str, object], policy: IdentityPolicy) -> dict[str, Keyed]:
@@ -222,6 +216,48 @@ def read_port(task: str, port: str, declared: str, form: object) -> object:
         found = form.get("format") if isinstance(form, Mapping) else type(form).__name__
         raise OutputTypeMismatch(f"output {port!r} of {task!r} is declared {declared}, got {found}")
     return value
+
+
+HELD_VALUE = "value.json"
+"""The file of a held graph input (`runner.HeldInputs`), beside its arrays."""
+
+
+def held_form(value: object) -> dict[str, object]:
+    """Return a graph input as its held file holds it: a `Frozen` value's class and fields, else it under `json`.
+
+    Mappings and sequences are plain `dict`s and `list`s, arrays stay arrays and a file-backed group keeps its source
+    and stamp; `held_value` reads it.
+    """
+    if isinstance(value, Frozen):
+        kind = type(value)
+        return {"frozen": f"{kind.__module__}:{kind.__qualname__}", "fields": _plain(value.model_dump())}
+    return {"json": _plain(value)}
+
+
+def _plain(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def held_value(form: Mapping[str, object]) -> object:
+    """Return the graph input `held_form` gave `form` for.
+
+    Raises:
+        ValueError: `form` is no such form, names no `Frozen` class, or its fields do not validate.
+    """
+    if "json" in form:
+        return form["json"]
+    module, _, qualname = str(form.get("frozen", "")).partition(":")
+    try:
+        kind = functools.reduce(getattr, qualname.split("."), importlib.import_module(module))
+    except (ImportError, AttributeError, ValueError) as err:
+        raise ValueError(f"a held graph input names no class: {err}") from err
+    if not (isinstance(kind, type) and issubclass(kind, Frozen)):
+        raise ValueError(f"a held graph input names {form.get('frozen')!r}, which is no Frozen value type")
+    return kind.model_validate(form["fields"])
 
 
 def as_wire(values: Mapping[str, object]) -> dict[str, object]:

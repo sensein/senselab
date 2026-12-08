@@ -8,14 +8,18 @@ this registry and open every env as this interpreter, MIT-locked.
 
 import contextlib
 import platform
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 
+from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.license import License
-from senselab_core.runtime.call import Packaged, use_packaged
+from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.licenses import license_record
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
 
@@ -80,3 +84,21 @@ def packaged_here() -> Iterator[None]:
         yield
     finally:
         use_packaged(previous)
+
+
+def split_and_hear(rows: Sequence[str], profile: ExecutionProfile) -> tuple[Plan, dict[str, object]]:
+    """Return the plan splitting each row's spans and hearing each segment, placed under `profile`, and its values."""
+    graph = Graph(
+        inputs={"spans": "list[json]"},
+        nodes=(
+            TaskNode(id="split", task=SPLIT.name, task_version="1"),
+            TaskNode(id="hear", task=HEAR.name, task_version="1"),
+        ),
+        edges=(
+            Edge(source="input.spans", target="split.spans", kind="map"),
+            Edge(source="split.segments", target="hear.audio", kind="map"),
+        ),
+    )
+    records = RecordSet([Record(id=f"r{i}", inputs={"spans": ValueInput(value=v)}) for i, v in enumerate(rows)])
+    placed = plan(graph, records, config=RunConfig(), execution=profile)
+    return placed, {bind_input("x", "json", v)[0]: v for v in rows}

@@ -105,6 +105,7 @@ class Served:
         worker = Worker(
             self.session.pool.root,
             cls,
+            providers=self.session.pool.providers,
             classify=classify,
             settings=self.session.pool.settings,
             hardware=self.hardware,

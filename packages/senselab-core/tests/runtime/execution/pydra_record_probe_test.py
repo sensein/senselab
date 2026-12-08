@@ -23,7 +23,7 @@ from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import warm
-from senselab_core.runtime.execution.executor import ElementRef
+from senselab_core.runtime.execution.executor import ElementRef, EntryAddress
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.runner import compile_plan
 from senselab_core.runtime.planner import Plan, plan
@@ -110,7 +110,7 @@ def test_record_of_senselab_typed_input_names_no_distribution(monkeypatch: pytes
     register_identity_digests()
     monkeypatch.setenv("PYDRA_USER_PACKAGES", "-senselab_core")
     element = ElementRef(
-        key_digest="python-" + "0" * 64,
+        entry=EntryAddress(checksum="python-" + "0" * 64, fingerprint="0" * 64),
         port="p",
         index=0,
         element_identity="content:" + "0" * 64,
@@ -240,10 +240,13 @@ class _Ran:
     reads: list[str]
 
 
-def _run_on_pool(tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPatch, hang_s: float) -> _Ran:
+def _run_on_pool(
+    tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPatch, hang_s: float, *, by_reference: bool = False
+) -> _Ran:
     """Submit one node-class job to a `WarmPool` whose worker is a process; record every output this process builds.
 
     The settings are senselab's for `POOL_PROFILE` (`warm.settings`); the wait for the outcome is capped at `hang_s`.
+    `by_reference` is the pool's.
     """
     reads: list[str] = []
     original = portable_store.PortableStore._outputs_of
@@ -264,7 +267,13 @@ def _run_on_pool(tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPa
         name="cpu", device="cpu", quantum_jobs=profile.pool.quantum_items, quantum_s=profile.pool.quantum_s
     )
     pool = pool_module.WarmPool(
-        tmp_path / "pool", [worker_class], substrate, store=store, settings=settings, providers=[provider]
+        tmp_path / "pool",
+        [worker_class],
+        substrate,
+        store=store,
+        settings=settings,
+        providers=[provider],
+        by_reference=by_reference,
     )
     task = tasks.Node(worker="spec", x=1)
     checksum = identity.record_checksum(_record(task))
@@ -301,11 +310,10 @@ def test_node_class_job_runs_on_the_pool_with_equal_checksum(
     assert [ref.cdir for ref, _, _ in ran.store.stored(ran.checksum)] == [ran.checksum]
 
 
-@pytest.mark.xfail(strict=True, reason="upstream: the pool reports a committed job by its entry, reading no output")
 def test_pool_report_loads_no_output_member(
     tmp_path: Path, tasks: ModuleType, monkeypatch: pytest.MonkeyPatch, hang_s: float
 ) -> None:
-    """The coordinator builds no stored outputs to report a job its worker process committed."""
-    ran = _run_on_pool(tmp_path, tasks, monkeypatch, hang_s)
-    assert getattr(ran.outcome, "errored", True) is False
+    """A pool reporting by reference builds no stored outputs here for a job its worker process committed."""
+    ran = _run_on_pool(tmp_path, tasks, monkeypatch, hang_s, by_reference=True)
+    assert isinstance(ran.outcome, portable_store.Committed) and ran.outcome.stored
     assert ran.reads == []

@@ -1,4 +1,4 @@
-"""Job formation: one job's call, inputs and anchors; its code license, staleness, resolved inputs and context.
+"""Job formation: one job's call, inputs and anchors; its code license, staleness, the worker's reads and context.
 
 A key holds the batch formation of the request a job is sent in (`request_components`), which the job alone picks
 (`batching.formation`). A failure is never stored.
@@ -7,13 +7,14 @@ A key holds the batch formation of the request a job is sent in (`request_compon
 import sysconfig
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
 from senselab_worker import WIRE_VERSION
 
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import InconsistentInputs
-from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy
+from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.kernel.signals import Recording, StaleSource
 from senselab_core.kernel.wire import WireFormatRetired
@@ -25,7 +26,7 @@ from senselab_core.runtime.execution.executor import ElementRef, EntryAddress, F
 from senselab_core.runtime.execution.outputs import (
     AmbiguousClock,
     Anchors,
-    ElementIdentityMismatch,
+    IdentitiesMismatch,
     OutputTypeMismatch,
     anchors_of,
     read_element,
@@ -39,32 +40,14 @@ from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
 
-EntryReader = Callable[[EntryAddress, str], Mapping[str, object] | None]
-"""Reads the stored outputs of an upstream entry by its address and output identity; None when absent."""
-Reader = Callable[[UpstreamRef], Mapping[str, object] | None]
-"""Reads the stored outputs of the entry an upstream ref names; None when absent."""
+PortReader = Callable[[EntryAddress, str], object]
+"""Reads the stored form of one output port of an upstream entry, that member alone.
 
-
-class EntryReads:
-    """The upstream reads of one dispatch round: each entry its element jobs read is read once for all of them.
-
-    It is made for a round and dropped with it, so it holds at most the entries that round's element jobs read. Any
-    read of a whole port goes to `read` each time. It is used on one thread.
-    """
-
-    def __init__(self, read: EntryReader) -> None:
-        """Read entries through `read`."""
-        self._read = read
-        self._held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
-
-    def __call__(self, ref: UpstreamRef) -> Mapping[str, object] | None:
-        """Return the stored outputs `ref` reads (a `Reader`)."""
-        if ref.item is None:
-            return self._read(ref.entry, ref.outputs)
-        address = (ref.entry, ref.outputs)
-        if address not in self._held:
-            self._held[address] = self._read(*address)
-        return self._held[address]
+It raises `FileNotFoundError` when the entry is not stored, `LookupError` when it holds no such port, and `OSError` or
+`ValueError` when it cannot be read.
+"""
+InputReader = Callable[[Path], object]
+"""Reads the value of a graph input from its locator."""
 
 
 @dataclass(frozen=True)
@@ -146,54 +129,50 @@ def stale(job: Job) -> FaultRecord | None:
     return None
 
 
-def resolved(job: Job, read: Reader, policy: IdentityPolicy) -> tuple[Job, FaultRecord | None]:
-    """Return `job` with each upstream input read through `read` and its constraints checked, or the job's failure.
+def read_inputs(
+    job: Job, inputs: Mapping[str, Path], read: PortReader, held: InputReader, policy: IdentityPolicy
+) -> Job | FaultRecord:
+    """Return `job` with every input read, in the worker that runs it, or the job's failure.
 
-    A ref with an item reads that item of its list port alone (`read_element`), whose identity under `policy` must
-    be the one the ref names (`ElementIdentityMismatch`). An upstream entry missing from the
-    store, or stored in a retired wire format, is an infrastructure gap; an entry that lacks its port or item, holds a
-    value not of its declared type, or gives inputs that break the task's constraints is a content fault of this job.
-
-    Raises:
-        InconsistentInputs, AmbiguousClock: a job with no upstream input breaks a constraint or carries one content
-            on two clocks.
+    A graph input is read from its locator in `inputs` through `held`. An upstream input is one `read` of its ref's
+    entry and port; a ref with an item then reads that item of the list alone (`read_element`). Each value read from
+    the store must have the identity under `policy` its ref names. An upstream entry missing from the store, one that
+    cannot be read, one stored in a retired wire format, or a value of another identity (`IdentitiesMismatch`, its
+    entry replaced since) is an infrastructure gap; an entry that lacks its port or item, holds a value not of its
+    declared type, or gives inputs that break the task's constraints is a content fault of this job.
     """
-    values = dict(job.values)
+    values = {port: held(locator) for port, locator in inputs.items()}
     try:
         for port, up in job.upstream.items():
             found = []
             for ref in up.refs:
-                outputs = read(ref)
-                if outputs is None:
-                    return job, FaultRecord.gap_of(
-                        "UpstreamMissing", f"input {port!r} reads {ref.outputs}, which the store does not hold"
-                    )
-                if ref.port not in outputs:
-                    raise OutputTypeMismatch(f"input {port!r} reads port {ref.port!r}, which {ref.outputs} lacks")
-                form = outputs[ref.port]
                 try:
-                    found.append(
+                    form = read(ref.entry, ref.port)
+                except LookupError as exc:
+                    lacks = f"input {port!r} reads port {ref.port!r}, which {ref.outputs} lacks"
+                    raise OutputTypeMismatch(lacks) from exc
+                except (OSError, ValueError) as exc:
+                    return FaultRecord.gap_of("UpstreamMissing", f"input {port!r} reads {ref.outputs}: {exc}")
+                try:
+                    value = (
                         read_port(up.task, ref.port, up.declared, form)
                         if ref.item is None
-                        else _checked(read_element(up.task, ref.port, up.declared, form, ref.item), ref, policy)
+                        else read_element(up.task, ref.port, up.declared, form, ref.item)
                     )
                 except WireFormatRetired as exc:
-                    return job, FaultRecord.gap_of("WireFormatRetired", f"input {port!r} reads {ref.outputs}: {exc}")
+                    return FaultRecord.gap_of("WireFormatRetired", f"input {port!r} reads {ref.outputs}: {exc}")
+                if content_identity(value, policy) != (ref.port_identity, ref.port_hasher):
+                    return FaultRecord.gap_of(
+                        IdentitiesMismatch.__name__,
+                        f"input {port!r} reads {ref.outputs} port {ref.port!r}, which is no longer {ref.port_identity}",
+                    )
+                found.append(value)
             values[port] = found if up.gathered else found[0]
         job.call.task.check_inputs(values)
         anchors = anchors_of(values.values())
-    except (OutputTypeMismatch, ElementIdentityMismatch, InconsistentInputs, AmbiguousClock) as exc:
-        if not job.upstream:
-            raise
-        return job, FaultRecord.from_exception(exc)
-    return replace(job, values=values, anchors=anchors), None
-
-
-def _checked(item: object, ref: UpstreamRef, policy: IdentityPolicy) -> object:
-    """Return `item`, read for `ref`, refusing one whose identity under `policy` is not the one `ref` names."""
-    if content_identity(item, policy) != (ref.port_identity, ref.port_hasher):
-        raise ElementIdentityMismatch(f"item {ref.item} of {ref.outputs} port {ref.port!r} is not {ref.port_identity}")
-    return item
+    except (OutputTypeMismatch, InconsistentInputs, AmbiguousClock) as exc:
+        return FaultRecord.from_exception(exc)
+    return replace(job, values=values, anchors=anchors)
 
 
 def used(job: Job) -> tuple[tuple[str, str], ...]:
@@ -211,7 +190,7 @@ def elements_read(job: Job) -> tuple[tuple[str, ElementRef], ...]:
         (
             port,
             ElementRef(
-                key_digest=r.entry.checksum,
+                entry=r.entry,
                 port=r.port,
                 index=r.item,
                 element_identity=r.port_identity,
@@ -242,17 +221,18 @@ def job_context(  # noqa: PLR0913 - every input a context records
     env: EnvHandle,
     expected: Attestation | None,
     profile: ExecutionProfile,
-    job: Job,
+    model: ResolvedModel | None,
+    decoder: str | None,
     code_license: License | None,
     *,
     declared: bool = False,
 ) -> ExecutionContext:
     """Return the context a job runs in: its env, attestation, network, host token, decoder, model source, license.
 
-    The numerics are this host's for the placement's device; `declared` gives the device kind and precision alone,
-    for a context built where the job is submitted rather than run.
+    `decoder` reads the job's file-backed inputs (`job_decoder`). The numerics are this host's for the placement's
+    device; `declared` gives the device kind and precision alone, for a context built where the job is submitted
+    rather than run.
     """
-    model = job.call.model
     numerics = (
         {"device_kind": placement.device.partition(":")[0], "precision": PRECISION}
         if declared
@@ -262,7 +242,7 @@ def job_context(  # noqa: PLR0913 - every input a context records
         **env_fields(placement, env, expected, network_variables(profile.network)),
         platform=sysconfig.get_platform(),
         numerics=numerics,
-        decoder=job_decoder(job),
+        decoder=decoder,
         host=host_token(),
         protocol=f"wire@{WIRE_VERSION}",
         model_source=None if model is None else model.ref.source,

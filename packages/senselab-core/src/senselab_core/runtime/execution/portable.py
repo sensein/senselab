@@ -11,12 +11,14 @@ it is served.
 
 import logging
 import threading
+import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import attrs
 from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel import prov as kprov
@@ -49,15 +51,9 @@ from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
-from senselab_core.runtime.execution.outputs import (
-    ELEMENTS,
-    PORTS,
-    SCALARS,
-    ResultIdentities,
-    decoded,
-    identities_fit,
-    result_identities,
-)
+from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
+from senselab_core.runtime.execution.nodes import PORT, port_references
+from senselab_core.runtime.execution.outputs import PORTS
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
     CHECKSUM_ATTRIBUTE,
@@ -98,9 +94,10 @@ JOB = "senselab"
 """The recorded-only context section naming the run job a context is of: plan, node, element, attempt, what it read."""
 ABSENT_SECTION = "absent"
 """The key of `JOB`'s section listing the absence classes a job's outputs hold (`absence.classes_in`)."""
-IDENTITIES = "identities"
-"""The output of a pool job holding its result's identities under the run's identity policy (`ResultIdentities.form`);
-`JOB`'s section holds the form's keys."""
+LENGTHS = "lengths_ns"
+"""The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
+ELEMENT_LENGTHS = "element_lengths_ns"
+"""The key of `JOB`'s section holding the span of each item of each list port of recordings (`ResultRef`)."""
 ELEMENTS_READ = "elements_read"
 """The key of `JOB`'s section listing each element a job read, by input port (`job.elements_read`)."""
 ELEMENTS_ATTRIBUTE = "senselab:elementsRead"
@@ -117,42 +114,6 @@ RECORDED_ONLY = frozenset({"pool", JOB})
 """The context sections an entry records and its slot never splits on."""
 EVIDENCE = "equivalence-evidence"
 """The store sidecar holding one verify-sampling comparison per file, named by its digest."""
-OUTPUTS = "outputs"
-"""The output of a pool job holding the stored outputs mapping (`as_stored`)."""
-
-
-@dataclass(frozen=True)
-class NodeJob:
-    """The compiled node's job a pool job runs: pydra's checksum of it, its record and its absence triples.
-
-    `call` is its call identity and `inputs` each port's reference as a record reads it (`nodes.reference_form`), so
-    the record's digests can be read back; `environment` is the keyed env lock, None under `context`.
-    """
-
-    checksum: str
-    record: Mapping[str, Any]
-    absent: tuple[tuple[str, int, str], ...] = ()
-    call: CallIdentity | None = None
-    inputs: Mapping[str, Any] = field(default_factory=dict)
-    environment: str | None = None
-
-    @classmethod
-    def of(cls, job: "PydraJob") -> "NodeJob":
-        """Return what the pool job of `job` carries of it."""
-        from senselab_core.runtime.execution.nodes import (  # noqa: PLC0415 - nodes imports this
-            ENVIRONMENT,
-            port_references,
-        )
-
-        keyed = getattr(job.task, ENVIRONMENT, None)
-        return cls(
-            job.checksum,
-            job.record,
-            tuple(job.absent),
-            job.task.call,
-            port_references(job.task),
-            keyed.digest if isinstance(keyed, EnvLock) else None,
-        )
 
 
 class KeyedLockMismatch(RuntimeError):
@@ -168,44 +129,67 @@ def keyed_mismatch(job: JobRef, keyed: str, opened: str) -> str:
 
 
 @dataclass(frozen=True)
-class JobDoc:
-    """One job as a pool worker runs it: the job and its resolved inputs, where it runs, its node job and context.
+class JobCarry:
+    """What a pool job carries beside its node's inputs, unkeyed (`Carried.job`): no value of any input.
 
-    `node` is the compiled node's job, whose checksum keys the entry. `context` is the lookup context, built where
-    the job is submitted; the execute context is built where it runs (`execute_context`). `lookup` is whether entries
-    are ranked in `context`, which the coordinator looks the job up in, rather than in the execute context
-    (`lookup_context`). `used` names each input entity by port, for the execution's activity; `attempt` is the run
-    attempt that submitted the job.
+    `job` is the senselab job, its upstream inputs as refs and no graph-input value; `inputs` locates each graph input
+    by port (a file `held_form` wrote). `placement` is keyed by the formation the job's length picked; `context` is
+    the lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in
+    the execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `used` names each input
+    entity by port; `attempt` is the run attempt that submitted the job; `store` and `work` open the store its worker
+    reads upstream entries from (`open_store`).
     """
 
     job: Job
+    key_digest: str
     placement: Placement
     env: EnvHandle
     expected: Attestation | None
     profile: ExecutionProfile
     code_license: License | None
-    node: NodeJob
     context: ExecutionContext
     run: RunConfig
     used: tuple[tuple[str, InputIdentity], ...]
     attempt: str
+    decoder: str | None
+    store: Path
+    work: Path
+    inputs: Mapping[str, Path] = field(default_factory=dict)
     equivalence: Equivalence = field(default_factory=lambda: NO_EQUIVALENCE)
     lookup: bool = False
+
+
+@dataclass(frozen=True)
+class CarriedJob:
+    """A pool job's task read with what it carries (`doc_of`): its node's call, port references and env lock."""
+
+    task: Any
+    carry: JobCarry
 
     @property
     def ref(self) -> JobRef:
         """The job's reference in its plan."""
-        return self.job.ref
+        return self.carry.job.ref
+
+    @property
+    def job(self) -> Job:
+        """The senselab job."""
+        return self.carry.job
+
+    @property
+    def run(self) -> RunConfig:
+        """The run's config."""
+        return self.carry.run
 
     @property
     def checksum(self) -> str:
         """The checksum of the job's compiled node: its entry's key."""
-        return self.node.checksum
+        return self.carry.key_digest
 
     @property
     def backend(self) -> str:
         """The name of the backend the job runs on."""
-        return self.placement.backend.name
+        return self.carry.placement.backend.name
 
     @property
     def model(self) -> ModelIdentity | None:
@@ -214,9 +198,25 @@ class JobDoc:
         return None if model is None else model.key_identity()
 
     @property
-    def host(self) -> bool:
-        """Whether the backend runs in the pool worker's own process."""
-        return self.placement.backend.env.kind == "host"
+    def call(self) -> CallIdentity:
+        """The node's call identity."""
+        return typing.cast(CallIdentity, self.task.call)
+
+    @property
+    def inputs(self) -> dict[str, object]:
+        """Each port's reference as the record reads it (`nodes.port_references`)."""
+        return port_references(self.task)
+
+    @property
+    def environment(self) -> str | None:
+        """The digest of the keyed env lock, None under `context`."""
+        keyed = getattr(self.task, KEYED_ENV, None)
+        return keyed.digest if isinstance(keyed, EnvLock) else None
+
+    @property
+    def equivalence(self) -> Equivalence:
+        """The measured equivalence classes the job is looked up under."""
+        return self.carry.equivalence
 
     def execute_context(self) -> ExecutionContext:
         """Return the context of running the job in this process: its env, host, numerics and decoder.
@@ -224,15 +224,16 @@ class JobDoc:
         Raises:
             KeyedLockMismatch: the job is keyed by an env lock, and the env here has another.
         """
-        here = job_context(self.placement, self.env, self.expected, self.profile, self.job, self.code_license)
-        keyed = self.node.environment
+        c = self.carry
+        here = job_context(c.placement, c.env, c.expected, c.profile, self.job.call.model, c.decoder, c.code_license)
+        keyed = self.environment
         if keyed is not None and here.env_lock != keyed:
             raise KeyedLockMismatch(keyed_mismatch(self.ref, keyed, here.env_lock))
         return here
 
     def lookup_context(self) -> ExecutionContext:
         """Return the context the job's entries are ranked in: `context` when `lookup`, else `execute_context`."""
-        return self.context if self.lookup else self.execute_context()
+        return self.carry.context if self.carry.lookup else self.execute_context()
 
     def section(self) -> dict[str, Any]:
         """Return the recorded-only `senselab` section: plan, node, element, attempt, what it read, policy, model.
@@ -244,13 +245,13 @@ class JobDoc:
             "plan": ref.plan_hash,
             "node": ref.node,
             "element": list(ref.element),
-            "attempt": self.attempt,
-            "used": [[port, identity] for port, identity in self.used],
+            "attempt": self.carry.attempt,
+            "used": [[port, identity] for port, identity in self.carry.used],
             ELEMENTS_READ: elements_read_form(self.job),
             IDENTITY_POLICY: policy_record(self.run.identity_policy, self.backend),
             MODEL: None if self.model is None else self.model.model_dump(mode="json"),
-            CALL: None if self.node.call is None else self.node.call.model_dump(mode="json"),
-            INPUTS: dict(self.node.inputs),
+            CALL: self.call.model_dump(mode="json"),
+            INPUTS: self.inputs,
         }
 
 
@@ -259,16 +260,16 @@ def elements_read_form(job: Job) -> list[list[object]]:
     return [[port, element.model_dump(mode="json")] for port, element in elements_read(job)]
 
 
-def doc_of(task: object) -> JobDoc:
-    """Return the `JobDoc` a pool task carries as its `job` input.
+def doc_of(task: object) -> CarriedJob:
+    """Return a pool task read with the `JobCarry` its `carried` input holds.
 
     Raises:
-        TypeError: the task is no senselab pool task.
+        TypeError: the task is no senselab pool job.
     """
-    doc = getattr(task, "job", None)
-    if not isinstance(doc, JobDoc):
+    carry = getattr(task, "carried", None)
+    if not isinstance(carry, JobCarry):
         raise TypeError(f"a senselab store holds senselab pool jobs only, got {type(task).__name__}")
-    return doc
+    return CarriedJob(task, carry)
 
 
 def stored_context(context: Mapping[str, Any]) -> ExecutionContext:
@@ -281,16 +282,25 @@ _VERIFIED: dict[str, str] = {}
 _RAN_LOCK = threading.Lock()
 
 
-def ran(
-    checksum: str, started: datetime, output: str, identities: Mapping[str, object], absent: Sequence[str] = ()
+def ran(  # noqa: PLR0913 - the job and what its call gave
+    checksum: str,
+    started: datetime,
+    output: str,
+    ports: Mapping[str, object],
+    lengths: Mapping[str, Mapping[str, object]],
+    absent: Sequence[str] = (),
 ) -> None:
-    """Note, where job `checksum` ran, its call's start and end, output identity, identities form and absences."""
+    """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
+
+    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS` and `ELEMENT_LENGTHS`.
+    """
     with _RAN_LOCK:
         _RAN[checksum] = {
             "started": started.isoformat(),
             "ended": _now(),
             "output": output,
-            **identities,
+            PORTS: dict(ports),
+            **lengths,
             ABSENT_SECTION: list(absent),
         }
         _VERIFIED.pop(checksum, None)
@@ -311,17 +321,12 @@ def noted(checksum: str) -> dict[str, Any]:
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
     nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
-    nothing.update({PORTS: {}, ELEMENTS: {}, SCALARS: {}})
+    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}})
     return found if found is not None else nothing
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def entry_key(node: NodeJob) -> dict[str, Any]:
-    """Return the store key record of a node job: pydra's key of it, its record plus `absent` when it has triples."""
-    return dict(_PYDRA.key(node))
 
 
 _PYDRA = PydraIdentityV2()
@@ -340,8 +345,9 @@ class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra
 class SenselabIdentity:
     """`senselab-identity@6`: the key is the compiled node job's record, the slot its context's `context@5` fingerprint.
 
-    The record is the node job's (`JobDoc.node`), plus `absent`, its absence triples in pydra's form, when it has any;
-    its checksum is pydra's `record_checksum` of the record plus the absence suffix of those triples.
+    The record is pydra's key of the job (`PydraIdentityV2.key`): its compiled node's record, plus `absent`, its
+    absence triples in pydra's form, when it has any; its checksum is pydra's `record_checksum` of the record plus the
+    absence suffix of those triples.
     """
 
     recorded_only: frozenset[str] = RECORDED_ONLY
@@ -350,8 +356,8 @@ class SenselabIdentity:
     scheme: ClassVar[int | None] = None
 
     def key(self, job: "PydraJob") -> dict[str, Any]:
-        """Return the record the job's checksum digests: `entry_key` of its node job."""
-        return entry_key(doc_of(job.task).node)
+        """Return the record the job's checksum digests: pydra's key of the job."""
+        return dict(_PYDRA.key(job))
 
     def supplied_key(self, checksum: str) -> None:
         """Return None: senselab holds no supplied checksum, and `check_key` refuses a key-less publish."""
@@ -369,8 +375,8 @@ class SenselabIdentity:
         doc = doc_of(job.task)
         section = doc.section()
         if phase == "lookup":
-            return {**doc.context.model_dump(mode="json"), JOB: section}
-        section.update(noted(job.checksum), profile=doc.profile.identity_digest())
+            return {**doc.carry.context.model_dump(mode="json"), JOB: section}
+        section.update(noted(job.checksum), profile=doc.carry.profile.identity_digest())
         return {**doc.execute_context().model_dump(mode="json"), JOB: section}
 
     def fingerprint(self, context: Mapping[str, Any]) -> str:
@@ -443,40 +449,23 @@ def admits(store: PortableStore, key: str, here: ExecutionContext, run: RunConfi
     return bool(found) and hook.decide(found[0], run, key, here) is Verdict.SERVE
 
 
-def recorded_identities(context: Mapping[str, Any], policy: IdentityPolicy) -> ResultIdentities | None:
-    """Return the identities an entry's recorded `context` holds, when taken under `policy`'s hashers; else None.
-
-    A record of a policy whose quantised hashers differ (`policy_record`'s `slice`), or one that is not a
-    `ResultIdentities` form, is not read: its identities are recomputed by the caller.
-    """
-    section = context.get(JOB)
-    if not isinstance(section, Mapping):
-        return None
-    record = section.get(IDENTITY_POLICY)
-    if not isinstance(record, Mapping) or record.get("slice") != policy_slice(policy.types):
-        return None
-    try:
-        return ResultIdentities.of(section)
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
-def served_identities(doc: JobDoc, outputs: Mapping[str, object], context: Mapping[str, Any]) -> ResultIdentities:
-    """Return the identities of a served entry's `outputs` under the run's identity policy.
-
-    They are the ones its recorded `context` holds (`recorded_identities`) when those name the outputs' list items and
-    `bool` ports; otherwise they are taken from the outputs, and a recorded set that does not fit is logged.
+def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:
+    """Return what an entry's recorded `context` holds of its ports: `PORTS`, `LENGTHS` and `ELEMENT_LENGTHS`.
 
     Raises:
-        ValueError: the outputs cannot be read (`decoded`).
+        ValueError: the context records no `senselab` section, or one without them.
     """
-    task, policy = doc.job.call.task, doc.run.identity_policy
-    recorded = recorded_identities(context, policy)
-    if recorded is not None and identities_fit(task, decoded(task, outputs), recorded):
-        return recorded
-    if recorded is not None:
-        logger.warning("a stored entry of %s records identities its outputs do not hold; they are taken again", doc.ref)
-    return result_identities(task, outputs, policy)
+    section = context.get(JOB)
+    if not isinstance(section, Mapping) or not all(k in section for k in (PORTS, LENGTHS, ELEMENT_LENGTHS)):
+        raise ValueError("the entry's context records no port identities and lengths")
+    return {k: section[k] for k in (PORTS, LENGTHS, ELEMENT_LENGTHS)}
+
+
+def other_slice(context: Mapping[str, Any], policy: IdentityPolicy) -> bool:
+    """Whether an entry's recorded `context` names identities taken under another slice of hashers than `policy`'s."""
+    section = context.get(JOB)
+    record = section.get(IDENTITY_POLICY) if isinstance(section, Mapping) else None
+    return not isinstance(record, Mapping) or record.get("slice") != policy_slice(policy.types)
 
 
 def recorded_output(context: Mapping[str, Any]) -> str | None:
@@ -551,11 +540,15 @@ class SenselabReuse:
     def decide(self, candidate: Candidate, run: RunConfig, key: str, here: ExecutionContext) -> Verdict:
         """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
-        An entry that `refuses` is replaced; one whose license the run refuses is refused; a sampled hit is verified;
-        any other is served.
+        An entry that `refuses` is replaced. One recorded under another slice of the run's identity policy
+        (`other_slice`) is replaced when it is at the job's own address (rank 0 in this store's root), else skipped.
+        One whose license the run refuses is refused; a sampled hit is verified; any other is served.
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
+        if other_slice(candidate.context, run.identity_policy):
+            own = self._store is not None and str(candidate.entry.root) == self._store.path
+            return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         entry = StoredContext(
             candidate.entry.fingerprint, stored_context(candidate.context), ReusePolicy(candidate.admitted_by)
         )
@@ -571,16 +564,16 @@ class SenselabReuse:
     ) -> None:
         """Write the reuse activity of serving `entry` for the job to its run's provenance, before it is served.
 
-        The entry's outputs are read and their identities taken first (`served_identities`).
+        No output of the entry is read.
 
         Raises:
-            ValueError: the entry records no output identity, or its outputs cannot be read; it is not served.
+            ValueError: the entry records no output identity, port identities or lengths; it is not served.
         """
         doc = doc_of(task)
         identity = recorded_output(entry.context)
         if identity is None:
             raise ValueError(f"the entry {entry.ref.fingerprint} of {doc.checksum} records no output identity")
-        served_identities(doc, entry.outputs[OUTPUTS], entry.context)
+        recorded_ports(entry.context)
         policy = ReusePolicy(candidate.admitted_by)
         record_reuse(doc, stored_context(candidate.context), identity, policy, current=doc.lookup_context())
 
@@ -597,7 +590,7 @@ class SenselabReuse:
         A disagreement splits the class of the two contexts for every later lookup.
         """
         doc = doc_of(task)
-        comparison = compare(stored.outputs[OUTPUTS], fresh[OUTPUTS], doc.run.thresholds)
+        comparison = compare(port_outputs(stored.outputs), port_outputs(fresh), doc.run.thresholds)
         evidence = EquivalenceEvidence(
             task=doc.job.call.task.name,
             backend=doc.backend,
@@ -606,7 +599,7 @@ class SenselabReuse:
             current=EvidenceSide.of(doc.execute_context()),
             mismatched=comparison.differences,
             thresholds=comparison.thresholds,
-            run=doc.attempt,
+            run=doc.carry.attempt,
         )
         if self._store is not None:
             record_evidence(self._store, evidence)
@@ -668,7 +661,7 @@ def record_execution(
 
 
 def record_reuse(
-    doc: JobDoc, stored: ExecutionContext, identity: str, policy: ReusePolicy, current: ExecutionContext
+    doc: CarriedJob, stored: ExecutionContext, identity: str, policy: ReusePolicy, current: ExecutionContext
 ) -> None:
     """Write the `senselab:Reuse` of serving a stored entry of output identity `identity` for `doc`'s job.
 
@@ -679,8 +672,8 @@ def record_reuse(
         "senselab:storedAgent": stored_agent.id,
         **verify_attributes(doc.run),
         CHECKSUM_ATTRIBUTE: doc.checksum,
-        CALL_ATTRIBUTE: None if doc.node.call is None else doc.node.call.model_dump(mode="json"),
-        INPUTS_ATTRIBUTE: dict(doc.node.inputs),
+        CALL_ATTRIBUTE: doc.call.model_dump(mode="json"),
+        INPUTS_ATTRIBUTE: doc.inputs,
         "senselab:context": context_record(current),
         "senselab:storedContext": context_record(stored),
         "senselab:reusePolicy": policy.value,
@@ -756,6 +749,32 @@ def _header_identity(root: Path) -> object:
         return None
 
 
+def entry_ref(store: PortableStore, entry: EntryAddress) -> EntryRef:
+    """Return pydra's reference of `entry` in the store's own root."""
+    return EntryRef(store.path, cdir_for(entry.checksum), entry.fingerprint)
+
+
+def stored_port(store: PortableStore, entry: EntryAddress, port: str) -> object:
+    """Return the stored form of output port `port` of `entry`: one read opening that port's members alone.
+
+    Raises:
+        FileNotFoundError: the entry is not stored.
+        LookupError: the entry holds no such port.
+        OSError, ValueError: the entry cannot be read.
+    """
+    name = f"{PORT}{port}"
+    return store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]
+
+
+def read_context(store: PortableStore, entry: EntryAddress) -> dict[str, Any]:
+    """Return the recorded context of `entry`: one read opening `context.json` alone.
+
+    Raises:
+        As `stored_port`.
+    """
+    return dict(store.read(entry_ref(store, entry), None, outputs=()).context)
+
+
 def read_entry(
     store: PortableStore, entry: EntryAddress, identity: str
 ) -> tuple[dict[str, object], ExecutionContext] | None:
@@ -764,7 +783,7 @@ def read_entry(
     None when the entry is not there, cannot be read, or records another output identity than `identity`.
     """
     try:
-        found = store.read(EntryRef(store.path, cdir_for(entry.checksum), entry.fingerprint), None)
+        found = store.read(entry_ref(store, entry), None)
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as err:
@@ -776,9 +795,14 @@ def read_entry(
 
 
 def held_outputs(result: "Result") -> dict[str, object]:
-    """Return the stored outputs mapping a pool job's result holds (`OUTPUTS`)."""
+    """Return the stored outputs of each port a pool job's result holds (`port_outputs`)."""
     outputs = result.outputs
-    return dict(outputs[OUTPUTS] if isinstance(outputs, Mapping) else getattr(outputs, OUTPUTS))
+    return port_outputs(outputs if isinstance(outputs, Mapping) else attrs.asdict(outputs, recurse=False))
+
+
+def port_outputs(outputs: Mapping[str, object]) -> dict[str, object]:
+    """Return a node's stored outputs by port: each `port_<p>` output as `p`."""
+    return {name.removeprefix(PORT): value for name, value in outputs.items() if name.startswith(PORT)}
 
 
 def read_outputs(store: PortableStore, entry: EntryAddress, identity: str) -> dict[str, object] | None:

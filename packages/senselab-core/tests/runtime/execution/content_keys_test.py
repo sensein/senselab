@@ -248,18 +248,23 @@ def test_two_elements_with_equal_output_identity_each_read_their_own_entry(tmp_p
 @pytest.mark.parametrize(
     "order", [("bytes", FAKE_CLOSE.name), (FAKE_CLOSE.name, "bytes")], ids=["bytes-first", "close-first"]
 )
-def test_an_exact_input_entry_is_shared_across_policies(order: tuple[str, str], tmp_path: Path) -> None:
-    """An exact-input job's entry serves the other policy, with port identities and a downstream key of that policy."""
+def test_an_exact_input_entry_of_another_policy_slice_is_replaced(order: tuple[str, str], tmp_path: Path) -> None:
+    """An exact-input job's entry recorded under the other policy is recomputed at its address, not served.
+
+    The new entry replaces it and holds port identities, and gives a downstream key, of the run's policy.
+    """
     first, second = order
     placed, values = _plan(_graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]"), [{"number": "0.25"}], _config(first))
-    _run(placed, values, tmp_path / "first")
+    store = tmp_path / "first" / "pool" / "store"
+    executed, _, _ = _run(placed, values, tmp_path / "first")
     again = dataclasses.replace(placed, config=_config(second))
-    shared, _, events = _run(again, values, tmp_path / "second", results=tmp_path / "first" / "pool" / "store")
+    replaced, _, events = _run(again, values, tmp_path / "second", results=store)
     fresh, _, _ = _run(again, values, tmp_path / "fresh")
     expected = content_identity(Embedding(vector=[0.25], space="fixture"), identity_policy(second)).identity
-    assert _terminal(events, "e") == [("cache_hit", "exact")]
-    assert dict(shared.results["e"][0].port_identities) == {"vector": expected}
-    assert _keys(shared, "u") == _keys(fresh, "u")
+    [entry] = [r.entry for r in executed.results["e"]]
+    assert _terminal(events, "e") == [("finished", None)] and replaced.results["e"][0].entry == entry
+    assert dict(replaced.results["e"][0].port_identities) == {"vector": expected}
+    assert _keys(replaced, "u") == _keys(fresh, "u")
 
 
 @pytest.mark.logic
@@ -347,10 +352,11 @@ def _counted(name: str, step: float) -> _Counted:
 
 
 @pytest.mark.contract
-def test_the_coordinator_hashes_ports_only_for_a_record_of_other_hashers(tmp_path: Path) -> None:
-    """The coordinator hashes ports only for a served entry recorded under other hashers.
+def test_the_coordinator_hashes_no_port(tmp_path: Path) -> None:
+    """The coordinator hashes no port, whether a job executed, was served, or its entry was of other hashers.
 
-    An executed job's identities come from its pool job, and a served entry's from its record of the same hashers.
+    An executed job's identities come from its pool job, a served entry's from its record of the same hashers, and an
+    entry recorded under other hashers is recomputed by its pool job.
     """
     one, other = _counted("counted-one", 1.0), _counted("counted-other", 2.0)
     for policy in (one, other):
@@ -369,7 +375,7 @@ def test_the_coordinator_hashes_ports_only_for_a_record_of_other_hashers(tmp_pat
         assert served.results["e"][0].port_identities == executed.results["e"][0].port_identities
         moved = dataclasses.replace(placed, config=_config(other.name))
         _, _, events = _run(moved, values, tmp_path / "other", results=store)
-        assert _terminal(events, "e") == [("cache_hit", "exact")] * 2 and _Counted.coordinator
+        assert _terminal(events, "e") == [("finished", None)] * 2 and _Counted.coordinator == []
     finally:
         for policy in (one, other):
             unregister_identity_policy(policy.name)
