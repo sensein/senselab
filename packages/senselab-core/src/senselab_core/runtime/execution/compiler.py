@@ -267,7 +267,12 @@ class _Level:
                 self.added[gathered_name(node)] = workflow.add(combined, name=gathered_name(node), resources=resources)
 
     def first(self, node: str) -> Any:  # noqa: ANN401 - a lazy output
-        """Return `node`'s first output port, the plan workflow's output of it."""
+        """Return `node`'s first output port, the plan workflow's output of it; a hoisted node's, if it gives it."""
+        held = next(n for n in self.graph.nodes if n.id == node)
+        if isinstance(held, PipelineNode):
+            inner, port = split(held.graph.outputs[min(held.graph.outputs)])
+            if inner in self.compiled.hoisted[node]:
+                return getattr(self.added[node_name(f"{node}{PATH_SEPARATOR}{inner}")], f"{PORT}{port}")
         return getattr(self.added[node_name(node)], self.compiled.first[self.prefix + node])
 
     def _nodes(self) -> dict[str, TaskNode | PipelineNode]:

@@ -152,7 +152,7 @@ SEGMENTED: dict[str, Any] = {
         {"source": "input.audio", "target": "h.segment"},
         {"source": "t.value", "target": "h.label"},
     ],
-    "outputs": {"tv": "t.value", "hv": "h.value"},
+    "outputs": {"hint": "t.value", "value": "h.value"},
 }
 """A pipeline whose `t` reads a per-record port and whose `h` reads a per-segment one and `t`'s result."""
 SPANS = ["b,c", "", "d,e,f", "b,c"]
@@ -184,7 +184,7 @@ def test_pipeline_split_further_than_inner_node_keeps_its_elements(tmp_path: Pat
     pairs = {"p/t": "t", "p/h": "h", "split": "split"}
     if reader:
         nested["nodes"].append(_task("d", TITLE))
-        nested["edges"].append({"source": "p.tv", "target": "d.title"})
+        nested["edges"].append({"source": "p.hint", "target": "d.title"})
         flat["nodes"].append(_task("d", TITLE))
         flat["edges"].append({"source": "t.value", "target": "d.title"})
         pairs["d"] = "d"
