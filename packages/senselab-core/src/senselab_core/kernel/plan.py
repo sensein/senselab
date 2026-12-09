@@ -1,4 +1,4 @@
-"""The logical plan `logical-plan@1.0`: a graph with every resolution it runs under, and its hash, the run id.
+"""The logical plan `logical-plan@1.1`: a graph with every resolution it runs under, and its hash, the run id.
 
 A plan holds the graph, each node's pinned model, each node's profile slices keyed by identity, the digest of the
 input manifest, the input binding and the reuse policy. It holds nothing about where or how it runs.
@@ -12,7 +12,7 @@ from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.formats import LOGICAL_PLAN_FORMAT, FormatTag, Formatted, later_minor
-from senselab_core.kernel.graph import Graph, NodeId, PortName, graph_digest, map_tasks
+from senselab_core.kernel.graph import Graph, NodePath, PortName, TaskNode, graph_digest, map_tasks, walk
 from senselab_core.kernel.identity import ProfileSliceIdentity, ResolvedModel, ReusePolicy
 
 PLAN_HASH_TAG = "logical-plan@1"
@@ -41,26 +41,26 @@ Slices = Annotated[Mapping[str, ProfileSliceIdentity], AfterValidator(_frozen), 
 
 
 class LogicalPlan(Formatted):
-    """A `logical-plan@1.0` document: the graph and every resolution of it.
+    """A `logical-plan@1.1` document: the graph and every resolution of it.
 
-    `models` gives each node's pinned model (None for a node without one) and `profile_slices` each node's declared
-    slices by name; both have exactly the graph's node ids. `manifest_digest` is `InputManifest.digest()` of the
-    records the graph runs over, `bind` maps graph inputs to the record inputs they read, and `reuse` is the value of
-    the widest `ReusePolicy` under which a stored result serves a node.
+    `models` gives each task node's pinned model (None for a node without one) and `profile_slices` its declared
+    slices by name; both have exactly the paths of the task nodes at every level (`walk`). `manifest_digest` is
+    `InputManifest.digest()` of the records the graph runs over, `bind` maps graph inputs to the record inputs they
+    read, and `reuse` is the value of the widest `ReusePolicy` under which a stored result serves a node.
     """
 
     format: FormatTag = LOGICAL_PLAN_FORMAT
     port_value: ClassVar[bool] = False
     graph: Graph
-    models: Annotated[Mapping[NodeId, ResolvedModel | None], AfterValidator(_frozen), PlainSerializer(thawed)]
-    profile_slices: Annotated[Mapping[NodeId, Slices], AfterValidator(_frozen), PlainSerializer(thawed)]
+    models: Annotated[Mapping[NodePath, ResolvedModel | None], AfterValidator(_frozen), PlainSerializer(thawed)]
+    profile_slices: Annotated[Mapping[NodePath, Slices], AfterValidator(_frozen), PlainSerializer(thawed)]
     manifest_digest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
     bind: Annotated[Mapping[PortName, NonEmptyStr], AfterValidator(_frozen), PlainSerializer(dict)] = FrozenMapping({})
     reuse: ReuseName
 
     @model_validator(mode="after")
     def _check_nodes(self) -> "LogicalPlan":
-        ids = {n.id for n in self.graph.nodes}
+        ids = {path for path, n in walk(self.graph) if isinstance(n, TaskNode)}
         for name, given in (("models", self.models), ("profile_slices", self.profile_slices)):
             if set(given) != ids:
                 raise ValueError(f"{name} names nodes {sorted(given)}; the graph has {sorted(ids)}")

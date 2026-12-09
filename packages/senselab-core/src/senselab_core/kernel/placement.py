@@ -1,4 +1,4 @@
-"""The placement `placement@3.0`: where each node of a logical plan runs and the licenses it carries.
+"""The placement `placement@3.1`: where each node of a logical plan runs and the licenses it carries.
 
 A placement is never part of an identity: a plan placed on another site keeps its hash.
 """
@@ -10,7 +10,7 @@ from pydantic import AfterValidator, Field, PlainSerializer, StringConstraints, 
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, FormatTag, Formatted
-from senselab_core.kernel.graph import NodeId
+from senselab_core.kernel.graph import NodePath
 from senselab_core.kernel.identity import Params
 from senselab_core.kernel.license import LicenseSet
 
@@ -42,7 +42,7 @@ class NodePlacement(Frozen):
 
 
 class PlanPlacement(Formatted):
-    """A `placement@3.0` document: each node's placement and license set and the envs to build.
+    """A `placement@3.1` document: each node's placement and license set and the envs to build.
 
     `profile_digest` is the canonical digest of the execution profile placed under; `nodes` and `licenses` name the
     same node ids; `env_builds` names the envs, as `<kind>:<name>`, not yet built.
@@ -51,9 +51,9 @@ class PlanPlacement(Formatted):
     format: FormatTag = PLACEMENT_FORMAT
     port_value: ClassVar[bool] = False
     profile_digest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-    nodes: Annotated[Mapping[NodeId, NodePlacement], AfterValidator(_frozen), PlainSerializer(thawed)]
+    nodes: Annotated[Mapping[NodePath, NodePlacement], AfterValidator(_frozen), PlainSerializer(thawed)]
     env_builds: tuple[NonEmptyStr, ...] = ()
-    licenses: Annotated[Mapping[NodeId, LicenseSet], AfterValidator(_frozen), PlainSerializer(thawed)]
+    licenses: Annotated[Mapping[NodePath, LicenseSet], AfterValidator(_frozen), PlainSerializer(thawed)]
 
     @model_validator(mode="after")
     def _check_nodes(self) -> "PlanPlacement":

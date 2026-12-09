@@ -25,7 +25,7 @@ from senselab_worker.faults import FaultClass, error_record, wire_text
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import PLAN_FRAGMENT_FORMAT, RETIRED_PLAN_FRAGMENT_FORMATS, FormatTag, Formatted
-from senselab_core.kernel.graph import NodeId
+from senselab_core.kernel.graph import NodePath
 from senselab_core.kernel.identity import (
     ContentIdentity,
     InputIdentity,
@@ -80,7 +80,7 @@ class JobRef(Frozen):
     """One job of a plan: the plan hash, the node, and the node's map indices (`()` for an unmapped node)."""
 
     plan_hash: Hex64
-    node: NodeId
+    node: NodePath
     element: tuple[Annotated[int, Field(ge=0)], ...] = ()
 
 
@@ -299,7 +299,7 @@ JobReads = Annotated[Mapping[str, tuple[UpstreamRef, ...]], AfterValidator(_read
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@8.0` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@8.1` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
     per job in the same order, where each upstream input's value is stored, by its producer's entry: one ref for a
@@ -312,7 +312,7 @@ class PlanFragment(Formatted):
     port_value: ClassVar[bool] = False
     retired: ClassVar[frozenset[str]] = RETIRED_PLAN_FRAGMENT_FORMATS
     plan_hash: Hex64
-    node: NodeId
+    node: NodePath
     jobs: Annotated[tuple[JobRef, ...], Field(min_length=1)]
     inputs: tuple[JobInputs, ...]
     reads: tuple[JobReads, ...] = ()

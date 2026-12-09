@@ -132,7 +132,7 @@ def test_plan_round_trips_json_and_keeps_its_hash() -> None:
     plan = _plan()
     again = LogicalPlan.model_validate_json(plan.model_dump_json())
     assert again == plan and plan_hash(again) == plan_hash(plan)
-    assert plan.model_dump(mode="json")["format"] == "logical-plan@1.0"
+    assert plan.model_dump(mode="json")["format"] == "logical-plan@1.1"
 
 
 @pytest.mark.logic
@@ -158,9 +158,9 @@ def test_plan_refuses_entries_that_do_not_match_its_graph(update: dict[str, Any]
 
 @pytest.mark.logic
 def test_later_minor_plan_has_no_hash() -> None:
-    """A reader of 1.0 reads a 1.1 plan but gives it no hash."""
-    later = LogicalPlan.model_validate({**_plan().model_dump(mode="json"), "format": "logical-plan@1.1", "x": 1})
-    with pytest.raises(ValueError, match=r"logical-plan@1\.1"):
+    """A reader of 1.1 reads a 1.2 plan but gives it no hash."""
+    later = LogicalPlan.model_validate({**_plan().model_dump(mode="json"), "format": "logical-plan@1.2", "x": 1})
+    with pytest.raises(ValueError, match=r"logical-plan@1\.2"):
         plan_hash(later)
     with pytest.raises(ValidationError):
         LogicalPlan.model_validate({**_plan().model_dump(mode="json"), "format": "logical-plan@2.0"})

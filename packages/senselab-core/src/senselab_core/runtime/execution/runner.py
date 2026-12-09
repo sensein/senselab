@@ -30,17 +30,17 @@ import attrs
 from senselab_worker.codec import to_wire
 
 from senselab_core.kernel.graph import (
+    PATH_SEPARATOR,
     element_axis,
     node_splits,
     order,
-    task_nodes,
 )
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import from_pydra
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
-from senselab_core.runtime.execution.compiler import compile_plan, feeds, gathered_name, node_name
+from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     ElementRef,
@@ -239,28 +239,35 @@ def _senselab(job: Job) -> tuple[str | None, tuple[int, ...]]:
 
 
 def job_element(job: Job) -> tuple[int, ...]:
-    """Return a pydra job's senselab element: its state key, `(row, item)` in an element split; else its row."""
-    return _element(job.state_key if job.state_key is not None else job.state_index)
+    """Return a pydra job's senselab element: its enclosing workflow jobs' elements, then its own.
+
+    An element is a state key, `(row, item)` in an element split; else a row, or none.
+    """
+    outer = tuple(i for _, index in job.workflow_elements for i in element_of(index))
+    return outer + element_of(job.state_key if job.state_key is not None else job.state_index)
 
 
-def _element(index: object) -> tuple[int, ...]:
+def element_of(index: object) -> tuple[int, ...]:
     """Return pydra's index of an element as its senselab element: a key as is, a state index alone, None as `()`."""
     if isinstance(index, tuple):
         return tuple(int(i) for i in index)
     return () if index is None else (int(cast(int, index)),)
 
 
-def upstream_reads(
+def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs and the results they read
     placed: Plan,
     node: str,
     graph: GraphRunner,
     jobs: Mapping[tuple[int, ...], Job],
     refs: Mapping[Job, ResultRef],
+    entries: Mapping[EntryAddress, ResultRef],
 ) -> dict[tuple[int, ...], dict[str, list[UpstreamRef]]]:
     """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
 
     The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order;
-    the item of an element read is the one its resolved `ElementRef` names.
+    the item of an element read is the one its resolved `ElementRef` names. An input pydra reads through a nested
+    workflow (a pipeline's input, or a pipeline's output) reads the result `entries` holds of each reference it
+    resolved to.
     """
     fed = [f for f in feeds(placed, node) if f.source != "input"]
     found: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {}
@@ -270,10 +277,19 @@ def upstream_reads(
         for feed in fed:
             field = port_input(feed.port)
             resolved = getattr(job.task, field)
-            item = resolved.index if isinstance(resolved, ElementRef) else None
-            read[feed.port] = [upstream_ref(refs[j], feed.source_port, item) for j, _ in upstream[field]]
+            named = upstream.get(field)
+            if named is not None and all(j in refs for j, _ in named):
+                read[feed.port] = [upstream_ref(refs[j], feed.source_port, _item(resolved)) for j, _ in named]
+            else:
+                held = resolved if isinstance(resolved, list) else [resolved]
+                read[feed.port] = [upstream_ref(entries[r.entry], r.port, _item(r)) for r in held]
         found[element] = read
     return found
+
+
+def _item(resolved: object) -> int | None:
+    """Return the item a resolved reference reads: an `ElementRef`'s index, else None for the whole port."""
+    return resolved.index if isinstance(resolved, ElementRef) else None
 
 
 def graph_result(store: SenselabStore, job: Job, outputs: Mapping[str, object]) -> Result:
@@ -292,7 +308,7 @@ def graph_result(store: SenselabStore, job: Job, outputs: Mapping[str, object]) 
 
 def _record_elements(placed: Plan) -> list[tuple[str, tuple[int, ...]]]:
     """Return the jobs known before any runs, in node order: one per record, or one; none of a per-element node."""
-    graph = placed.logical.graph
+    graph = placed.graph
     axes = node_splits(graph)
     rows = len(placed.manifest.rows)
     return [
@@ -401,7 +417,7 @@ class _Driver:
         self.inputs = HeldInputs(store.cache_root / "inputs")
         self.no_progress_s = no_progress_s
         registry = packaged().registry
-        self.outputs = {n.id: NodeOutputs.of(registry.spec(n.task)) for n in task_nodes(placed.logical.graph)}
+        self.outputs = {n.id: NodeOutputs.of(registry.spec(n.task)) for n in placed.graph.nodes}
         self.moved = time.monotonic()
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
@@ -410,6 +426,7 @@ class _Driver:
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
         self.refs: dict[Job, ResultRef] = {}
+        self.entries: dict[EntryAddress, ResultRef] = {}
         self.first: dict[str, ResultRef] = {}
         self.twins: dict[str, dict[tuple[int, ...], Job]] = {}
         self.held: list[tuple[str, str]] = []
@@ -417,9 +434,6 @@ class _Driver:
         self.withdrawn: set[str] = set()
         self.ended_cancelled: set[tuple[str, tuple[int, ...]]] = set()
         self.completed = 0
-        nodes = [n.id for n in task_nodes(placed.logical.graph)]
-        self.names = {node_name(n): n for n in nodes}
-        self.sources = self.names | {gathered_name(n): n for n in nodes}
 
     def drive(self, task: Any) -> None:  # noqa: ANN401 - a pydra workflow task
         """Drive `task`'s `GraphRunner` until no job can progress and no pool job is open.
@@ -527,20 +541,25 @@ class _Driver:
     def _unrunnable(self, found: Unrunnable) -> None:
         """Log an element pydra marked unrunnable `cancelled` once cancelled, else `blocked`, naming its upstream.
 
-        An unexpanded block (`Block`) is the element of the coordinates it fixes in the node; a gather's copy of a node
-        is not a job of it.
+        An unexpanded block (`Block`) is the element of the coordinates it fixes in the node; an element of a pipeline
+        is that element of each of its nodes; a gather's copy of a node is not a job of it.
         """
-        node = self.names.get(found.node)
+        enclosing = [name for name, _ in found.path]
+        node = graph_node([*enclosing, found.node.rsplit(PATH_SEPARATOR, 1)[-1]])
         if node is None:
             return
         index = found.index
-        element = _element(tuple(c for _, c in index.fields) if isinstance(index, Block) else index)
-        self.blocked.setdefault(node, set()).add(element)
-        upstream = tuple(sorted({self.sources[u] for u in found.upstream if u in self.sources}))
-        if self.cancelled is None:
-            self.log("blocked", node, element, upstream=upstream)
-        else:
-            self._cancelled(node, element, upstream)
+        outer = tuple(i for _, held in found.path for i in element_of(held))
+        element = outer + element_of(tuple(c for _, c in index.fields) if isinstance(index, Block) else index)
+        named = (graph_node([*enclosing, u.rsplit(PATH_SEPARATOR, 1)[-1]], copies=True) for u in found.upstream)
+        upstream = tuple(sorted({u for u in named if u is not None}))
+        prefix = node + PATH_SEPARATOR
+        for leaf in [node] if node in self.outputs else [n for n in self.outputs if n.startswith(prefix)]:
+            self.blocked.setdefault(leaf, set()).add(element)
+            if self.cancelled is None:
+                self.log("blocked", leaf, element, upstream=upstream)
+            else:
+                self._cancelled(leaf, element, upstream)
 
     def _shared(self, job: Job) -> None:
         node, element = _senselab(job)
@@ -614,7 +633,7 @@ class _Driver:
             fragment = node_fragment(
                 self.placed,
                 batch.node,
-                reads=upstream_reads(self.placed, batch.node, graph, batch.jobs, self.refs),
+                reads=upstream_reads(self.placed, batch.node, graph, batch.jobs, self.refs, self.entries),
                 elements=list(batch.jobs),
             )
             prepared = prepare(
@@ -790,6 +809,8 @@ class _Driver:
     def settle(self, node: str, ref: ResultRef) -> None:
         """Hold `ref` as its element's result and log it `failed`, `cache_hit` or `finished`."""
         self.results.setdefault(node, {})[ref.job.element] = ref
+        if ref.entry is not None:
+            self.entries.setdefault(ref.entry, ref)
         kind: EventKind = "failed" if ref.failure is not None else "cache_hit" if ref.served else "finished"
         self.log(
             kind,
@@ -1084,7 +1105,7 @@ def _outcome(
     blocked: Mapping[str, set[tuple[int, ...]]],
 ) -> RunOutcome:
     """Return the run's outcome: each node's results and the elements pydra marked unrunnable, in element order."""
-    nodes = [n.id for n in task_nodes(placed.logical.graph)]
+    nodes = [n.id for n in placed.graph.nodes]
     return RunOutcome(
         placed.hash,
         {n: tuple(r for _, r in sorted(results.get(n, {}).items())) for n in nodes},

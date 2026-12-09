@@ -92,7 +92,7 @@ def plan_decoder(placed: Plan, node: str) -> str | None | Unresolved:
         return Unresolved(str(err))
     fed = {
         e.source.split(".", 1)[1]
-        for e in placed.logical.graph.edges
+        for e in placed.graph.edges
         if e.target.split(".", 1)[0] == node and e.source.startswith("input.")
     }
     found: set[str | None] = set()

@@ -617,6 +617,12 @@ def _score(node_id: str, **fields: Any) -> dict[str, Any]:  # noqa: ANN401 - nod
 
 _SCORED = {"source": "input.text", "target": "n.text", "kind": "map"}
 _INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source": "input.text", "target": "m.text"}]}
+_TWICE = {
+    "inputs": {"text": "json"},
+    "nodes": [{"id": "p", "kind": "pipeline", "graph": _INNER}],
+    "edges": [{"source": "input.text", "target": "p.text"}],
+}
+"""A pipeline holding a pipeline."""
 
 
 @pytest.mark.logic
@@ -624,7 +630,10 @@ _INNER = {"inputs": {"text": "json"}, "nodes": [_score("m")], "edges": [{"source
     ("document", "construct"),
     [
         ({"input_absent": {"text": "drop"}, "nodes": [_score("n")], "edges": [_SCORED]}, "input_absent"),
-        ({"nodes": [{"id": "n", "kind": "pipeline", "graph": _INNER}], "edges": [_SCORED]}, "a pipeline node"),
+        (
+            {"nodes": [{"id": "n", "kind": "pipeline", "graph": _TWICE}], "edges": [_SCORED]},
+            "a pipeline the runner does not inline",
+        ),
         (
             {"nodes": [{"id": "n", "kind": "route", "cases": [{"id": "c", "when": "input.text", "graph": _INNER}]}]},
             "a route node",

@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from senselab_core.kernel.graph import task_nodes
+from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.license import LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
@@ -276,7 +276,7 @@ def explain(
         f"plan {plan_hash} under profile {placement.profile_digest[:12]}",
         f"envs to build: {builds}",
     ]
-    for n in task_nodes(logical.graph):
+    for n in leaf_graph(logical.graph).nodes:
         if n.id in placement.nodes:
             lines += [node_line(n.id, n.task, placement), *(sizing or {}).get(n.id, ())]
     return "\n".join([*lines, *footer])

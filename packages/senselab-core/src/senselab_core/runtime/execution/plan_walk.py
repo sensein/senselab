@@ -12,17 +12,19 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from senselab_core.kernel.graph import PATH_SEPARATOR
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.batching import BucketGrid
-from senselab_core.runtime.execution.compiler import compile_plan, gathered_name, node_name
-from senselab_core.runtime.execution.executor import JobRef, ResultRef
+from senselab_core.runtime.execution.compiler import compile_plan, graph_node
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import awaiting, fragment_jobs, node_call, node_fragment
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, row_inputs
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.runner import (
     SenselabStore,
+    element_of,
     graph_result,
     job_element,
     stored_ref,
@@ -84,9 +86,7 @@ class _Walk:
         self.placed, self.values, self.store, self.work, self.run = placed, values, store, work, run
         self.profile, self.envs = profile, envs
         self.grid = BucketGrid.load_default()
-        nodes = list(placed.placement.nodes)
-        self.names = {node_name(n): n for n in nodes}
-        self.sources = self.names | {gathered_name(n): n for n in nodes}
+        self.entries: dict[EntryAddress, ResultRef] = {}
         self.readers = set(awaiting(placed))
         self.asked: dict[tuple[str, tuple[int, ...]], _Asked] = {}
         self.refs: dict[Job, ResultRef] = {}
@@ -99,7 +99,7 @@ class _Walk:
 
         A job reading an upstream node is asked when it is handed out (`settle`), where pydra names what it reads.
         """
-        keyed = [(self.sources.get(j.name), job_element(j), j) for j in jobs]
+        keyed = [(_node_of(j), job_element(j), j) for j in jobs]
         self._ask_each([(n, e, j) for n, e, j in keyed if n is not None and n not in self.readers])
         found = (self.asked.get((n, e)) for n, e, _ in keyed if n is not None)
         return sum(a is not None and a.verdict is Verdict.SERVE for a in found)
@@ -116,7 +116,7 @@ class _Walk:
     def _ask(self, node: str, jobs: Mapping[tuple[int, ...], Job]) -> None:
         """Ask the store of each of `node`'s `jobs` in the context it would run in, or record why it cannot be."""
         assert self.graph is not None
-        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs)
+        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries)
         made, placement = fragment_jobs(
             node_fragment(self.placed, node, reads=reads, elements=list(jobs)), self.placed, self.values
         )
@@ -151,7 +151,7 @@ class _Walk:
             if ref is not None:
                 self.refs[settled.job] = ref
                 moved = True
-        handed = [(self.sources.get(j.name), job_element(j), j) for j in rnd.dispatch]
+        handed = [(_node_of(j), job_element(j), j) for j in rnd.dispatch]
         self._ask_each([(n, e, j) for n, e, j in handed if n is not None])
         for node, element, job in handed:
             if node is None:
@@ -180,6 +180,8 @@ class _Walk:
             return False
         self.refs[job] = ref
         self.first.setdefault(job.checksum, ref)
+        if ref.entry is not None:
+            self.entries.setdefault(ref.entry, ref)
         outputs = NodeOutputs.of(node_call(self.placed, node, packaged().registry).task).of_result(ref)
         self.graph.complete(job, graph_result(self.graph.store, job, outputs))
         return True
@@ -187,11 +189,9 @@ class _Walk:
     def counts(self, planned: PydraPlan) -> dict[str, StoreCounts]:
         """Return each resource class's counts: every job asked, and the nodes `planned` holds jobs of not asked."""
         counts: dict[str, StoreCounts] = {}
-        asked_of: dict[str, int] = {}
         for (node, _), asked in self.asked.items():
             name = self.placed.placement.nodes[node].resource_class
             held = counts.get(name, StoreCounts())
-            asked_of[node] = asked_of.get(node, 0) + 1
             if asked.why is not None:
                 why = held.why if asked.why in held.why else (*held.why, asked.why)
                 counts[name] = replace(held, undetermined=held.undetermined + 1, why=why)
@@ -199,20 +199,34 @@ class _Walk:
                 served = asked.verdict is Verdict.SERVE
                 counts[name] = replace(held, servable=held.servable + served, computed=held.computed + (not served))
         for entry in planned.nodes:
-            if entry.path not in self.names:
+            enclosing = [name for name, _ in entry.element_path]
+            found = graph_node([*enclosing, entry.path.rsplit(PATH_SEPARATOR, 1)[-1]])
+            if found is None:
                 continue
-            node = self.names[entry.path]
-            name = self.placed.placement.nodes[node].resource_class
-            held = counts.get(name, StoreCounts())
-            known = entry.elements if entry.state in ("pending", "absent") else None
-            later = known is None or known - entry.gated - entry.absent > asked_of.get(node, 0)
-            counts[name] = replace(
-                held,
-                deferred=(*held.deferred, node) if later else held.deferred,
-                gated=held.gated + entry.gated,
-                absent=held.absent + entry.absent,
+            outer = tuple(i for _, index in entry.element_path for i in element_of(index))
+            known = (
+                entry.elements
+                if entry.state in ("pending", "absent") and found in self.placed.placement.nodes
+                else None
             )
+            for node in self._leaves(found):
+                name = self.placed.placement.nodes[node].resource_class
+                held = counts.get(name, StoreCounts())
+                seen = sum(n == node and e[: len(outer)] == outer for n, e in self.asked)
+                later = known is None or known - entry.gated - entry.absent > seen
+                counts[name] = replace(
+                    held,
+                    deferred=(*held.deferred, node) if later and node not in held.deferred else held.deferred,
+                    gated=held.gated + entry.gated,
+                    absent=held.absent + entry.absent,
+                )
         return counts
+
+    def _leaves(self, node: str) -> list[str]:
+        """Return `node` if it is a task node of the plan, else the task nodes of the pipeline it is."""
+        if node in self.placed.placement.nodes:
+            return [node]
+        return [n for n in self.placed.placement.nodes if n.startswith(node + PATH_SEPARATOR)]
 
 
 def store_counts(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
@@ -258,3 +272,8 @@ def store_counts(  # noqa: PLR0913 - the plan and its values, the store and run,
 
     with ThreadPoolExecutor(max_workers=1) as own:
         return own.submit(walked).result()
+
+
+def _node_of(job: Job) -> str | None:
+    """Return the graph node a graph runner's job is of (its class's `senselab_node`), None for a `records` job."""
+    return getattr(type(job.task), "senselab_node", None)

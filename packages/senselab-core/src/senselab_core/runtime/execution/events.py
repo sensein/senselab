@@ -23,7 +23,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import RETIRED_RUN_EVENT_FORMATS, RUN_EVENT_FORMAT, FormatTag, Formatted
-from senselab_core.kernel.graph import NodeId
+from senselab_core.kernel.graph import NodePath
 from senselab_core.kernel.identity import OutputIdentity
 from senselab_core.runtime.execution.executor import Checksum, EntryAddress, FaultName, FaultRecord, JobRef
 from senselab_core.runtime.revision import NAMESPACE, cache_root
@@ -123,7 +123,7 @@ class Event(Formatted):
     port_value: ClassVar[bool] = False
     retired: ClassVar[frozenset[str]] = RETIRED_RUN_EVENT_FORMATS
     kind: EventKind
-    node: NodeId | None = None
+    node: NodePath | None = None
     key: Checksum | None = None
     job: JobRef | None = None
     attempt: NonEmptyStr
@@ -140,7 +140,7 @@ class Event(Formatted):
     entry: EntryAddress | None = None
     placement: PlacementRecord | None = None
     replaced: bool = False
-    upstream: tuple[NodeId, ...] = ()
+    upstream: tuple[NodePath, ...] = ()
     t_ns: Annotated[int, Field(ge=0)]
 
     @model_validator(mode="after")

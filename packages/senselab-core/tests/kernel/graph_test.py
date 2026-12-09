@@ -24,6 +24,7 @@ from senselab_core.kernel.graph import (
     graph_digest,
     graph_schema,
     grouping_issues,
+    leaf_graph,
     mapped_nodes,
     order,
     read_graph,
@@ -918,3 +919,56 @@ def test_loop_outputs_and_stop_reasons_are_pydras() -> None:
         loop.decide(state(None, set(), 3, 3), False, "c"),
     }
     assert reasons == set(typing.get_args(LoopStop))
+
+
+_INNER: dict[str, Any] = {
+    "inputs": {"x": "json"},
+    "nodes": [_node("a", "t"), _node("b", "t")],
+    "edges": [{"source": "input.x", "target": "a.x"}, {"source": "a.y", "target": "b.x"}],
+    "outputs": {"y": "b.y"},
+}
+
+
+@pytest.mark.logic
+def test_leaf_graph_inlines_a_pipeline_at_paths() -> None:
+    """A pipeline's nodes are at `<pipeline>/<id>`; edges join through its ports, keeping the outer edge's kind."""
+    graph = Graph.model_validate(
+        {
+            "inputs": {"x": "list[json]"},
+            "nodes": [{"id": "p", "kind": "pipeline", "graph": _INNER}, _node("c", "t")],
+            "edges": [{"source": "input.x", "target": "p.x", "kind": "map"}, {"source": "p.y", "target": "c.x"}],
+            "outputs": {"y": "c.y"},
+        }
+    )
+    flat = leaf_graph(graph)
+    assert [n.id for n in flat.nodes] == ["p/a", "p/b", "c"]
+    assert {(e.source, e.target, e.kind) for e in flat.edges} == {
+        ("input.x", "p/a.x", "map"),
+        ("p/a.y", "p/b.x", "plain"),
+        ("p/b.y", "c.x", "plain"),
+    }
+    assert order(flat) == ("p/a", "p/b", "c") and mapped_nodes(flat) == {"p/a", "p/b", "c"}
+    assert dict(flat.outputs) == {"y": "c.y"}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "inner",
+    [
+        {**_INNER, "edges": [{"source": "input.x", "target": "a.x", "kind": "map"}, _INNER["edges"][1]]},
+        {**_INNER, "outputs": {"y": "input.x"}},
+        {**_INNER, "nodes": [{"id": "a", "kind": "pipeline", "graph": _INNER}, _node("b", "t")]},
+    ],
+    ids=["map-from-input", "input-passed-through", "pipeline-in-pipeline"],
+)
+def test_leaf_graph_refuses_what_it_does_not_inline(inner: dict[str, Any]) -> None:
+    """A pipeline mapping its own input, passing it through, or holding a pipeline is refused, typed."""
+    graph = Graph.model_validate(
+        {
+            "inputs": {"x": "json"},
+            "nodes": [{"id": "p", "kind": "pipeline", "graph": inner}],
+            "edges": [{"source": "input.x", "target": "p.x"}],
+        }
+    )
+    with pytest.raises(ValueError, match="pipeline|not inlined"):
+        leaf_graph(graph)

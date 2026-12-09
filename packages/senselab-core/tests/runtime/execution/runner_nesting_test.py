@@ -1,0 +1,144 @@
+"""Pipeline nodes run as pydra nested workflows: inner nodes keyed as when planned alone, reused, mapped per element."""
+
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from elements_fixture import HEAR, SPLIT, TITLE, packaged_here
+from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.graph import Graph
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.execution import runner
+from senselab_core.runtime.execution.events import EventLog, read_events
+from senselab_core.runtime.execution.executor import ResultRef
+from senselab_core.runtime.execution.portable import read_outputs
+from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.planner import Plan, plan
+from senselab_core.testing.pools import POOL_PROFILE, served
+
+pytestmark = pytest.mark.contract
+
+NAMES = ["x", "y", "x"]
+"""Record names: the third repeats the first."""
+
+
+def _task(node: str, task: Any) -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
+    return {"id": node, "task": task.name, "task_version": "1"}
+
+
+TITLED: dict[str, Any] = {
+    "inputs": {"title": "json"},
+    "nodes": [_task("t", TITLE)],
+    "edges": [{"source": "input.title", "target": "t.title"}],
+}
+TITLED["outputs"] = {"value": "t.value"}
+HEARD: dict[str, Any] = {
+    "inputs": {"audio": "Audio"},
+    "nodes": [_task("h", HEAR)],
+    "edges": [{"source": "input.audio", "target": "h.audio"}],
+}
+HEARD["outputs"] = {"value": "h.value"}
+
+
+@pytest.fixture(autouse=True)
+def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The plans read the element tasks' registry; the cache is here."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    with packaged_here():
+        yield
+
+
+def _plan(document: Mapping[str, Any], port: str, rows: Sequence[str]) -> Plan:
+    records = [Record(id=f"r{i}", inputs={port: ValueInput(value=v)}) for i, v in enumerate(rows)]
+    return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+
+
+def _run(placed: Plan, root: Path) -> tuple[runner.RunOutcome, dict[str, dict[tuple[int, ...], Any]], list[Any]]:
+    """Run `placed` on a pool served under `root`; return its outcome, each node's `value` by element, its events."""
+    with served(root / "pool") as (session, _):
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
+            placed, session, values=bind_sources(placed), events=EventLog(root / "run", "a1", 1)
+        )
+        values = {
+            node: {r.job.element: _value(session.store, r) for r in refs if r.failure is None}
+            for node, refs in outcome.results.items()
+        }
+    return outcome, values, read_events(root / "run")
+
+
+def _value(store: Any, ref: ResultRef) -> object:  # noqa: ANN401 - the session's store
+    assert ref.entry is not None and ref.output_identity is not None
+    outputs = read_outputs(store, ref.entry, ref.output_identity)
+    assert outputs is not None
+    return outputs.get("value")
+
+
+def _keys(outcome: runner.RunOutcome, node: str) -> list[str]:
+    return [r.key_digest for r in outcome.results[node]]
+
+
+def test_nested_node_keys_equal_standalone(tmp_path: Path) -> None:
+    """A pipeline's inner node has, per record, the key it has when the inner graph is planned alone on that input."""
+    nested = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [{"id": "p", "kind": "pipeline", "graph": TITLED}],
+        "edges": [{"source": "input.name", "target": "p.title", "kind": "map"}],
+    }
+    alone = {**TITLED, "inputs": {"title": "list[json]"}, "edges": [{**TITLED["edges"][0], "kind": "map"}]}
+    outcome, values, _ = _run(_plan(nested, "name", NAMES), tmp_path / "nested")
+    standalone, _, _ = _run(_plan(alone, "title", NAMES), tmp_path / "alone")
+    assert outcome.done and set(outcome.results) == {"p/t"}
+    assert _keys(outcome, "p/t") == _keys(standalone, "t")
+    assert values["p/t"] == {(i,): f"t:{name}" for i, name in enumerate(NAMES)}
+
+
+def test_nested_pipeline_reused_across_uses(tmp_path: Path) -> None:
+    """Two uses of one pipeline on equal inputs execute its node once per content; every other job is a reuse."""
+    twice = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [{"id": "p", "kind": "pipeline", "graph": TITLED}, {"id": "q", "kind": "pipeline", "graph": TITLED}],
+        "edges": [
+            {"source": "input.name", "target": "p.title", "kind": "map"},
+            {"source": "input.name", "target": "q.title", "kind": "map"},
+        ],
+    }
+    outcome, values, events = _run(_plan(twice, "name", NAMES), tmp_path)
+    assert outcome.done and _keys(outcome, "p/t") == _keys(outcome, "q/t")
+    ended = [(e.kind, e.reuse) for e in events if e.node in ("p/t", "q/t") and e.kind in ("finished", "cache_hit")]
+    assert sorted(ended, key=str) == sorted([("finished", None)] * 2 + [("cache_hit", "exact")] * 4, key=str)
+    assert values["p/t"] == values["q/t"]
+
+
+def test_mapped_nested_pipeline_elements_have_distinct_checksums(tmp_path: Path) -> None:
+    """A pipeline mapped over a list runs per element, each inner job under its element with a key of its own."""
+    mapped = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), {"id": "p", "kind": "pipeline", "graph": HEARD}],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "split.segments", "target": "p.audio", "kind": "map"},
+        ],
+    }
+    outcome, values, _ = _run(_plan(mapped, "spans", ["b,c", "d,e,f"]), tmp_path)
+    elements = [r.job.element for r in outcome.results["p/h"]]
+    assert outcome.done and elements == [(0, 0), (0, 1), (1, 0), (1, 1), (1, 2)]
+    assert len(set(_keys(outcome, "p/h"))) == len(elements)
+    assert len(set(values["p/h"].values())) == len(elements)
+
+
+def test_equal_inputs_in_one_item_execute_once(tmp_path: Path) -> None:
+    """Two nodes of one record reading equal inputs execute once; pydra settles the other as its twin, reused exact."""
+    both = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("a", TITLE), _task("b", TITLE)],
+        "edges": [
+            {"source": "input.name", "target": "a.title", "kind": "map"},
+            {"source": "input.name", "target": "b.title", "kind": "map"},
+        ],
+    }
+    outcome, _, events = _run(_plan(both, "name", ["x"]), tmp_path)
+    ended = sorted((e.node, e.kind, e.reuse) for e in events if e.kind in ("finished", "cache_hit"))
+    assert outcome.done and [k for _, k, _ in ended].count("finished") == 1
+    assert {(k, r) for _, k, r in ended} == {("finished", None), ("cache_hit", "exact")}

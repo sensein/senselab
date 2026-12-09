@@ -433,6 +433,132 @@ def map_tasks(graph: Graph, change: Callable[[TaskNode], TaskNode]) -> Graph:
     return graph.model_copy(update={"nodes": tuple(changed(n) for n in graph.nodes)})
 
 
+@dataclass(frozen=True)
+class Leaf:
+    """A task node of a graph at its path (`<pipeline>/<inner>`, or its id at the root), in a `LeafGraph`."""
+
+    id: str
+    node: TaskNode
+    over: None = None
+    kind: Literal["task"] = "task"
+
+    @property
+    def task(self) -> str:
+        """The node's task."""
+        return self.node.task
+
+    @property
+    def task_version(self) -> str:
+        """The node's task version."""
+        return self.node.task_version
+
+    @property
+    def params(self) -> Params:
+        """The node's params."""
+        return self.node.params
+
+    @property
+    def backend_params(self) -> Mapping[str, Params]:
+        """The node's per-backend params."""
+        return self.node.backend_params
+
+    @property
+    def model(self) -> str | None:
+        """The node's model reference."""
+        return self.node.model
+
+
+@dataclass(frozen=True)
+class LeafEdge:
+    """An edge of a `LeafGraph`: `<path>.<port>` refs, its kind and collect position."""
+
+    source: str
+    target: str
+    kind: EdgeKind = "plain"
+    position: int | None = None
+
+
+@dataclass(frozen=True)
+class LeafGraph:
+    """A graph with each pipeline inlined (`leaf_graph`): its task nodes by path, the edges between them, its inputs.
+
+    It is the runtime's view of a validated graph, never serialised or hashed.
+    """
+
+    inputs: Mapping[str, str]
+    input_absent: Mapping[str, AbsentMode]
+    nodes: tuple[Leaf, ...]
+    edges: tuple[LeafEdge, ...]
+    outputs: Mapping[str, str]
+
+
+def leaf_graph(graph: Graph) -> LeafGraph:
+    """Return `graph` with each pipeline node inlined: its task nodes, each at its path (`<pipeline>/<inner>`).
+
+    An edge into a pipeline's port joins each inner `plain` edge from that port, keeping the outer edge's kind; an
+    edge from a pipeline's output leaves the inner node the output names; the graph's outputs name inner nodes too.
+
+    Raises:
+        ValueError: a pipeline holds a pipeline, route or loop, reads one of its inputs by other than a plain edge, or
+            passes an input through to an output; the root holds a route or loop.
+    """
+    nodes, edges, outputs = _inlined(graph, "")
+    return LeafGraph(graph.inputs, graph.input_absent, tuple(nodes), tuple(edges), outputs)
+
+
+def _leaf_edge(edge: Edge, source: str, target: str) -> LeafEdge:
+    return LeafEdge(source, target, edge.kind, edge.position)
+
+
+def _joined(edge: Edge, port: str, inner: list[LeafEdge]) -> list[str]:
+    """Return the targets `edge` into a pipeline's `port` reaches: each `inner` edge's from that port.
+
+    Raises:
+        ValueError: the pipeline reads `port` by other than a plain edge.
+    """
+    found = []
+    for into in (e for e in inner if split(e.source)[1] == port):
+        if into.kind != "plain":
+            raise ValueError(f"{into.source} -> {into.target}: a pipeline reads its input by a {into.kind} edge")
+        found.append(into.target)
+    return found
+
+
+def _inlined(graph: Graph, prefix: str) -> tuple[list[Leaf], list[LeafEdge], dict[str, str]]:
+    """Return the leaves, edges and outputs of one level of `leaf_graph`, its ids under `prefix`.
+
+    An edge from the level's own input keeps the `input.<port>` source, for the level above to join.
+    """
+    nodes: list[Leaf] = []
+    edges: list[LeafEdge] = []
+    inner: dict[str, tuple[list[LeafEdge], dict[str, str]]] = {}
+    for node in graph.nodes:
+        path = prefix + node.id
+        if isinstance(node, TaskNode):
+            nodes.append(Leaf(path, node))
+        elif isinstance(node, PipelineNode) and not prefix:
+            held, joined, given = _inlined(node.graph, path + PATH_SEPARATOR)
+            nodes += held
+            edges += [e for e in joined if split(e.source)[0] != INPUT]
+            inner[node.id] = ([e for e in joined if split(e.source)[0] == INPUT], given)
+        else:
+            raise ValueError(f"node {path!r}: a {node.kind} node is not inlined here")
+
+    def source(ref: str) -> str:
+        node, port = split(ref)
+        return inner[node][1][port] if node in inner else ref if node == INPUT else prefix + ref
+
+    for e in graph.edges:
+        target, port = split(e.target)
+        targets = [prefix + e.target] if target not in inner else _joined(e, port, inner[target][0])
+        edges += [_leaf_edge(e, source(e.source), t) for t in targets]
+    outputs = {name: source(ref) for name, ref in graph.outputs.items()}
+    passed = sorted(name for name, ref in outputs.items() if prefix and split(ref)[0] == INPUT)
+    if passed:
+        raise ValueError(f"pipeline {prefix.rstrip(PATH_SEPARATOR)!r}: outputs {passed} pass an input through")
+    return nodes, edges, outputs
+
+
 def collected(graph: Graph, port: str) -> tuple[str, ...]:
     """Return the sources of the `collect` edges into `port` (`<node>.<port>`) in position order; empty for none."""
     edges = sorted((e for e in graph.edges if e.target == port and e.kind == "collect"), key=lambda e: e.position or 0)
@@ -506,11 +632,11 @@ def _accepts(source: str, target: str) -> bool:
     return issubclass(found, wanted)
 
 
-def _gates(node: Node) -> tuple[str, ...]:
+def _gates(node: Node | Leaf) -> tuple[str, ...]:
     return tuple(c.when for c in node.cases) if isinstance(node, RouteNode) else ()
 
 
-def _successors(graph: Graph) -> dict[str, set[str]]:
+def _successors(graph: "Graph | LeafGraph") -> dict[str, set[str]]:
     """Each node's id mapped to the ids of the nodes its outputs feed, a route's gates included."""
     successors: dict[str, set[str]] = {n.id: set() for n in graph.nodes}
     wires = [(e.source, split(e.target)[0]) for e in graph.edges]
@@ -552,7 +678,7 @@ def _reached(successors: Mapping[str, set[str]], start: str) -> set[str]:
     return reached
 
 
-def _cycles(graph: Graph) -> list[list[str]]:
+def _cycles(graph: "Graph | LeafGraph") -> list[list[str]]:
     """The node sets of the graph's cycles, each sorted, in order of their smallest id."""
     successors = _successors(graph)
     left = sorted(set(successors) - set(_topological(successors)))
@@ -567,7 +693,7 @@ def _cycles(graph: Graph) -> list[list[str]]:
     return cycles
 
 
-def _evaluation_order(graph: Graph) -> list[str]:
+def _evaluation_order(graph: "Graph | LeafGraph") -> list[str]:
     """The ids in topological order, then the ids on or after a cycle, sorted."""
     successors = _successors(graph)
     ordered = _topological(successors)
@@ -607,7 +733,7 @@ class _Splits:
         source = split(ref)[0]
         return () if source == INPUT else self.axes.get(source, ())
 
-    def edge(self, index: int, e: Edge, parts: list[_Part], gathered: list[_Part]) -> None:
+    def edge(self, index: int, e: Edge | LeafEdge, parts: list[_Part], gathered: list[_Part]) -> None:
         """Add what `e` contributes to its target's splits; a gather from an unsplit node contributes nothing."""
         axes, port, where = self.of(e.source), split(e.target)[1], f"{e.source} -> {e.target}"
         if e.kind == "map":
@@ -623,7 +749,7 @@ class _Splits:
         self.contributed[index] = part
         parts.append((part, port, where))
 
-    def grouped(self, node: Node, parts: list[_Part]) -> None:
+    def grouped(self, node: Node | Leaf, parts: list[_Part]) -> None:
         """Set an `over` node's splits, reporting a contribution that is per element or of another group."""
         for part, port, where in parts:
             group = _group(part)
@@ -637,7 +763,7 @@ class _Splits:
                 self.report("over_fed_per_element", node.id, port, message)
         self.axes[node.id] = (_GROUP + str(node.over),)
 
-    def node(self, node: Node, parts: list[_Part], gathered: list[_Part]) -> None:
+    def node(self, node: Node | Leaf, parts: list[_Part], gathered: list[_Part]) -> None:
         """Set `node`'s splits from its contributions, reporting those that do not nest."""
         if node.over is not None:
             self.grouped(node, parts)
@@ -656,10 +782,11 @@ class _Splits:
         self.axes[node.id] = longest
 
 
-def _splits(graph: Graph, *, root: bool = True) -> _Splits:
+def _splits(graph: "Graph | LeafGraph", *, root: bool = True) -> _Splits:
     found = _Splits(root)
-    incoming: dict[str, list[tuple[int, Edge]]] = {n.id: [] for n in graph.nodes}
-    for i, e in enumerate(graph.edges):
+    incoming: dict[str, list[tuple[int, Edge | LeafEdge]]] = {n.id: [] for n in graph.nodes}
+    edges: tuple[Edge | LeafEdge, ...] = graph.edges
+    for i, e in enumerate(edges):
         incoming.setdefault(split(e.target)[0], []).append((i, e))
     by_id = {n.id: n for n in graph.nodes}
     for node_id in _evaluation_order(graph):
@@ -673,7 +800,7 @@ def _splits(graph: Graph, *, root: bool = True) -> _Splits:
     return found
 
 
-def mapped_nodes(graph: Graph) -> set[str]:
+def mapped_nodes(graph: "Graph | LeafGraph") -> set[str]:
     """The nodes of the root graph `graph` that run once per element or group: those with a split (`_Splits`)."""
     return {n for n, axes in _splits(graph).axes.items() if axes}
 
@@ -683,7 +810,7 @@ def element_axis(axis: str) -> bool:
     return axis != _RECORD_AXIS and _group((axis,)) is None
 
 
-def node_splits(graph: Graph) -> dict[str, tuple[str, ...]]:
+def node_splits(graph: "Graph | LeafGraph") -> dict[str, tuple[str, ...]]:
     """Return each node's splits in the root graph `graph`, outermost first.
 
     A split is `input` for the records, `over:<key>` for groups, or the `<node>.<port>` list output it is over.
@@ -691,7 +818,7 @@ def node_splits(graph: Graph) -> dict[str, tuple[str, ...]]:
     return dict(_splits(graph).axes)
 
 
-def fan_out_issues(graph: Graph) -> list[GraphIssue]:
+def fan_out_issues(graph: "Graph | LeafGraph") -> list[GraphIssue]:
     """Return the fan-out issues of the root graph `graph`, each reported on the port it feeds.
 
     `nested_fan_out`: a node split over two splits neither of which nests in the other (two lists that would cross).
@@ -954,7 +1081,7 @@ def validate(graph: Graph, registry: Registry) -> list[GraphIssue]:
     return typed_outputs(graph, registry)[1]
 
 
-def order(graph: Graph) -> tuple[str, ...]:
+def order(graph: "Graph | LeafGraph") -> tuple[str, ...]:
     """Return the node ids in topological order, the lexically smallest ready id first.
 
     Raises:
