@@ -818,6 +818,25 @@ def node_splits(graph: "Graph | LeafGraph") -> dict[str, tuple[str, ...]]:
     return dict(_splits(graph).axes)
 
 
+def hoisted_nodes(graph: Graph) -> dict[str, tuple[str, ...]]:
+    """Return, per pipeline node of the root graph `graph`, its inner nodes split less than it, in order.
+
+    An inner node is split less when its splits inlined (`leaf_graph`) do not extend the pipeline's own; it runs beside
+    the pipeline, once per its own element.
+
+    Raises:
+        ValueError: as `leaf_graph`.
+    """
+    flat, axes = node_splits(leaf_graph(graph)), node_splits(graph)
+    found = {}
+    for node in graph.nodes:
+        if isinstance(node, PipelineNode):
+            outer = axes[node.id]
+            prefix = node.id + PATH_SEPARATOR
+            found[node.id] = tuple(n for n in order(node.graph) if flat[prefix + n][: len(outer)] != outer)
+    return found
+
+
 def fan_out_issues(graph: "Graph | LeafGraph") -> list[GraphIssue]:
     """Return the fan-out issues of the root graph `graph`, each reported on the port it feeds.
 

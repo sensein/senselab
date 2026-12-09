@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import HEAR, SPLIT, TITLE, packaged_here
+from elements_fixture import BOTH, FRAGILE, HEAR, SPLIT, TAG, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
@@ -15,7 +15,7 @@ from senselab_core.runtime.execution.events import EventLog, read_events
 from senselab_core.runtime.execution.executor import ResultRef
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
-from senselab_core.runtime.planner import Plan, plan
+from senselab_core.runtime.planner import NotRunYet, Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
@@ -142,3 +142,170 @@ def test_equal_inputs_in_one_item_execute_once(tmp_path: Path) -> None:
     ended = sorted((e.node, e.kind, e.reuse) for e in events if e.kind in ("finished", "cache_hit"))
     assert outcome.done and [k for _, k, _ in ended].count("finished") == 1
     assert {(k, r) for _, k, r in ended} == {("finished", None), ("cache_hit", "exact")}
+
+
+SEGMENTED: dict[str, Any] = {
+    "inputs": {"title": "json", "audio": "Audio"},
+    "nodes": [_task("t", TITLE), _task("h", TAG)],
+    "edges": [
+        {"source": "input.title", "target": "t.title"},
+        {"source": "input.audio", "target": "h.segment"},
+        {"source": "t.value", "target": "h.label"},
+    ],
+    "outputs": {"tv": "t.value", "hv": "h.value"},
+}
+"""A pipeline whose `t` reads a per-record port and whose `h` reads a per-segment one and `t`'s result."""
+SPANS = ["b,c", "", "d,e,f", "b,c"]
+"""Rows ragged, one empty, the fourth repeating the first."""
+
+
+@pytest.mark.parametrize("reader", [False, True], ids=["alone", "outer_reader"])
+def test_pipeline_split_further_than_inner_node_keeps_its_elements(tmp_path: Path, reader: bool) -> None:
+    """A pipeline mapped per segment runs a node reading a per-record port once per record, read per segment."""
+    nested: dict[str, Any] = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), {"id": "p", "kind": "pipeline", "graph": SEGMENTED}],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "input.spans", "target": "p.title", "kind": "map"},
+            {"source": "split.segments", "target": "p.audio", "kind": "map"},
+        ],
+    }
+    flat: dict[str, Any] = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), _task("t", TITLE), _task("h", TAG)],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "input.spans", "target": "t.title", "kind": "map"},
+            {"source": "split.segments", "target": "h.segment", "kind": "map"},
+            {"source": "t.value", "target": "h.label"},
+        ],
+    }
+    pairs = {"p/t": "t", "p/h": "h", "split": "split"}
+    if reader:
+        nested["nodes"].append(_task("d", TITLE))
+        nested["edges"].append({"source": "p.tv", "target": "d.title"})
+        flat["nodes"].append(_task("d", TITLE))
+        flat["edges"].append({"source": "t.value", "target": "d.title"})
+        pairs["d"] = "d"
+    outcome, values, _ = _run(_plan(nested, "spans", SPANS), tmp_path / "nested")
+    leaves, expected, _ = _run(_plan(flat, "spans", SPANS), tmp_path / "flat")
+    assert outcome.done and leaves.done
+    for inner, leaf in pairs.items():
+        assert [r.job.element for r in outcome.results[inner]] == [r.job.element for r in leaves.results[leaf]]
+        assert _keys(outcome, inner) == _keys(leaves, leaf)
+        assert values[inner] == expected[leaf]
+
+
+FRAGILE_TITLED: dict[str, Any] = {
+    "inputs": {"fragile": "Audio"},
+    "nodes": [_task("f", FRAGILE), _task("t", TITLE)],
+    "edges": [{"source": "input.fragile", "target": "f.fragile"}, {"source": "f.value", "target": "t.title"}],
+    "outputs": {"value": "t.value"},
+}
+
+
+def test_failed_element_of_twin_pipeline_element_ends_as_flat(tmp_path: Path) -> None:
+    """A segment refused inside a pipeline element whose row repeats fails both copies; the rest finish, as flat."""
+    nested = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), {"id": "p", "kind": "pipeline", "graph": FRAGILE_TITLED}, _task("d", TITLE)],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "split.segments", "target": "p.fragile", "kind": "map"},
+            {"source": "p.value", "target": "d.title"},
+        ],
+    }
+    flat = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), _task("f", FRAGILE), _task("t", TITLE), _task("d", TITLE)],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "split.segments", "target": "f.fragile", "kind": "map"},
+            {"source": "f.value", "target": "t.title"},
+            {"source": "t.value", "target": "d.title"},
+        ],
+    }
+    pairs = {"split": "split", "p/f": "f", "p/t": "t", "d": "d"}
+    _ends_as_flat(nested, flat, ["a,b", "c", "a,b"], pairs, tmp_path)
+
+
+def test_blocked_pipeline_element_leaves_its_hoisted_node(tmp_path: Path) -> None:
+    """A pipeline element blocked by a failed segment blocks its own nodes, not the per-record node it reads."""
+    beside = {
+        "inputs": {"title": "json", "v": "json"},
+        "nodes": [_task("t", TITLE), _task("k", BOTH)],
+        "edges": [
+            {"source": "input.title", "target": "t.title"},
+            {"source": "input.v", "target": "k.left"},
+            {"source": "t.value", "target": "k.right"},
+        ],
+        "outputs": {"value": "k.value"},
+    }
+    nested = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), _task("x", FRAGILE), {"id": "p", "kind": "pipeline", "graph": beside}],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "split.segments", "target": "x.fragile", "kind": "map"},
+            {"source": "input.spans", "target": "p.title", "kind": "map"},
+            {"source": "x.value", "target": "p.v"},
+        ],
+    }
+    flat = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), _task("x", FRAGILE), _task("t", TITLE), _task("k", BOTH)],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "split.segments", "target": "x.fragile", "kind": "map"},
+            {"source": "input.spans", "target": "t.title", "kind": "map"},
+            {"source": "x.value", "target": "k.left"},
+            {"source": "t.value", "target": "k.right"},
+        ],
+    }
+    pairs = {"split": "split", "x": "x", "p/t": "t", "p/k": "k"}
+    _ends_as_flat(nested, flat, ["a,b", "c", "a,b"], pairs, tmp_path)
+
+
+def _ends_as_flat(
+    nested: Mapping[str, Any], flat: Mapping[str, Any], rows: Sequence[str], pairs: Mapping[str, str], root: Path
+) -> None:
+    """Run `nested` and `flat` over `rows`; each node of `pairs` ends as its flat leaf: failed, blocked and values."""
+    outcome, values, events = _run(_plan(nested, "spans", rows), root / "nested")
+    leaves, expected, flat_events = _run(_plan(flat, "spans", rows), root / "flat")
+    assert not outcome.done and not leaves.done
+    for inner, leaf in pairs.items():
+        assert sorted(outcome.blocked.get(inner, ())) == sorted(leaves.blocked.get(leaf, ()))
+        failed = [r.job.element for r in outcome.results.get(inner, ()) if r.failure is not None]
+        assert failed == [r.job.element for r in leaves.results.get(leaf, ()) if r.failure is not None]
+        assert values.get(inner, {}) == expected.get(leaf, {})
+    ended = sorted((pairs[e.node], e.kind, e.job.element) for e in events if e.node in pairs and e.kind != "queued")
+    flat_ended = [
+        (e.node, e.kind, e.job.element) for e in flat_events if e.node in pairs.values() and e.kind != "queued"
+    ]
+    assert ended == sorted(flat_ended)
+
+
+def test_record_input_beside_a_hoisted_read_refused_at_plan() -> None:
+    """A pipeline split further than a node it reads, whose nodes also read a per-record input, is refused at plan."""
+    both = {
+        **SEGMENTED,
+        "nodes": [*SEGMENTED["nodes"], _task("k", BOTH)],
+        "edges": [
+            *SEGMENTED["edges"],
+            {"source": "input.title", "target": "k.left"},
+            {"source": "h.value", "target": "k.right"},
+        ],
+    }
+    nested = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), {"id": "p", "kind": "pipeline", "graph": both}],
+        "edges": [
+            {"source": "input.spans", "target": "split.spans", "kind": "map"},
+            {"source": "input.spans", "target": "p.title", "kind": "map"},
+            {"source": "split.segments", "target": "p.audio", "kind": "map"},
+        ],
+    }
+    with pytest.raises(NotRunYet, match="per-record input") as refused:
+        _plan(nested, "spans", SPANS)
+    assert refused.value.node == "p"

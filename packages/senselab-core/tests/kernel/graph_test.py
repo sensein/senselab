@@ -24,6 +24,7 @@ from senselab_core.kernel.graph import (
     graph_digest,
     graph_schema,
     grouping_issues,
+    hoisted_nodes,
     leaf_graph,
     mapped_nodes,
     order,
@@ -949,6 +950,31 @@ def test_leaf_graph_inlines_a_pipeline_at_paths() -> None:
     }
     assert order(flat) == ("p/a", "p/b", "c") and mapped_nodes(flat) == {"p/a", "p/b", "c"}
     assert dict(flat.outputs) == {"y": "c.y"}
+
+
+@pytest.mark.logic
+def test_hoisted_nodes_are_split_less_than_their_pipeline() -> None:
+    """A pipeline mapped per element holds a node reading only its per-record input: that node is split less."""
+    inner = {
+        "inputs": {"x": "json", "z": "json"},
+        "nodes": [_node("a", "t"), _node("b", "t")],
+        "edges": [{"source": "input.x", "target": "a.x"}, {"source": "input.z", "target": "b.x"}],
+        "outputs": {"y": "b.y"},
+    }
+    graph = Graph.model_validate(
+        {
+            "inputs": {"x": "list[json]"},
+            "nodes": [_node("s", "t"), {"id": "p", "kind": "pipeline", "graph": inner}],
+            "edges": [
+                {"source": "input.x", "target": "s.x", "kind": "map"},
+                {"source": "input.x", "target": "p.x", "kind": "map"},
+                {"source": "s.y", "target": "p.z", "kind": "map"},
+            ],
+        }
+    )
+    assert hoisted_nodes(graph) == {"p": ("a",)}
+    per_record = [*graph.edges[:2], graph.edges[1].model_copy(update={"target": "p.z"})]
+    assert hoisted_nodes(graph.model_copy(update={"edges": tuple(per_record)})) == {"p": ()}
 
 
 @pytest.mark.logic

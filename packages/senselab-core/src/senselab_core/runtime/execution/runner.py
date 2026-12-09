@@ -40,7 +40,7 @@ from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import from_pydra
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
-from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node
+from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     ElementRef,
@@ -435,6 +435,7 @@ class _Driver:
         self.no_progress_s = no_progress_s
         registry = packaged().registry
         self.outputs = {n.id: NodeOutputs.of(registry.spec(n.task)) for n in placed.graph.nodes}
+        self.hoisted = hoisted_paths(placed)
         self.moved = time.monotonic()
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
@@ -560,7 +561,8 @@ class _Driver:
         """Log an element pydra marked unrunnable `cancelled` once cancelled, else `blocked`, naming its upstream.
 
         An unexpanded block (`Block`) is the element of the coordinates it fixes in the node; an element of a pipeline
-        is that element of each of its nodes; a gather's copy of a node is not a job of it.
+        is that element of each of its nodes but those it runs beside (`hoisted_paths`); a gather's copy of a node is
+        not a job of it.
         """
         enclosing = [name for name, _ in found.path]
         node = graph_node([*enclosing, found.node.rsplit(PATH_SEPARATOR, 1)[-1]])
@@ -572,7 +574,8 @@ class _Driver:
         named = (graph_node([*enclosing, u.rsplit(PATH_SEPARATOR, 1)[-1]], copies=True) for u in found.upstream)
         upstream = tuple(sorted({u for u in named if u is not None}))
         prefix = node + PATH_SEPARATOR
-        for leaf in [node] if node in self.outputs else [n for n in self.outputs if n.startswith(prefix)]:
+        inner = [n for n in self.outputs if n.startswith(prefix) and n not in self.hoisted]
+        for leaf in [node] if node in self.outputs else inner:
             self.blocked.setdefault(leaf, set()).add(element)
             if self.cancelled is None:
                 self.log("blocked", leaf, element, upstream=upstream)
