@@ -32,7 +32,7 @@ from senselab_core.runtime import locks
 from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
-from senselab_core.runtime.execution.events import PoolHold
+from senselab_core.runtime.execution.events import PoolHold, runs_root
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
@@ -488,9 +488,9 @@ class PoolSession:
         Its worker classes are the profile's, each class in `placements` placed with those values (`worker_classes`).
         `here` says the workers run on this host; when None, whether the substrate is a `LocalSubstrate`.
 
-        `root` and `store` are probed (`check_storage`) once the store is laid out; the store's leases and the pool's
-        take the delay measured, or the one an existing pool at `root` records when the measurement is within it
-        (`recorded_delay`).
+        `root`, `store` and the runs under `run_root` are probed (`check_storage`) once the store is laid out; the
+        store's leases and the pool's take the delay measured, or the one an existing pool at `root` records when the
+        measurement is within it (`recorded_delay`).
 
         Raises:
             NodeLocalStorage: the substrate refuses `root` (pydra's `SlurmSubstrate.check_root`): it is on storage
@@ -508,7 +508,8 @@ class PoolSession:
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.root / "private").chmod(0o700)
         open_store(Path(store), work)  # laid out before its root is probed
-        delay = recorded_delay(self.root / "pool", check_storage(profile, self.root, Path(store)))
+        probed = check_storage(profile, self.root, Path(store), runs_root(self.run_root))
+        delay = recorded_delay(self.root / "pool", probed)
         self.store = open_store(Path(store), work, locks.settings(profile.lease, delay), self.run_root)
         calibration = DirectoryCalibration(calibration_root(profile) or self.root / "pool" / "calibration")
         self.calibration = calibration

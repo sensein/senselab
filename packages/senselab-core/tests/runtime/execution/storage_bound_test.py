@@ -98,7 +98,15 @@ def test_measured_delay_reaches_lease_settings(tmp_path: Path, probed: Probed) -
     with PoolSession(PROFILE, tmp_path / "session", store) as session:
         assert session.store.lease_settings.attribute_delay == delay
         assert session.pool.settings.lease.attribute_delay == delay
-    assert calls == [store, tmp_path / "session"]
+    assert calls == [store, tmp_path / "session", runs_root(tmp_path / "session")]
+
+
+def test_a_session_whose_run_root_pydra_refuses_fails_at_open(tmp_path: Path, probed: Probed) -> None:
+    """A session's run root is probed with its root and store: one pydra refuses refuses the session."""
+    refused = runs_root(tmp_path / "runs")
+    probed(lambda root: _probed(0.0, fsync_dir=root != refused))
+    with pytest.raises(StorageUnsupported, match="fsync_dir"):
+        PoolSession(PROFILE, tmp_path / "session", tmp_path / "store", run_root=tmp_path / "runs")
 
 
 def test_a_reopened_pool_keeps_its_recorded_delay_when_the_measurement_is_within_it(
