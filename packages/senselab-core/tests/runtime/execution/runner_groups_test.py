@@ -11,7 +11,7 @@ from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.events import EventLog, read_events
+from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events
 from senselab_core.runtime.execution.executor import ResultRef
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
@@ -49,19 +49,27 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _plan(
-    document: Mapping[str, Any], rows: Sequence[Mapping[str, str]], entities: Sequence[str | Mapping[str, str]] = ()
+    document: Mapping[str, Any],
+    rows: Sequence[Mapping[str, str]],
+    entities: Sequence[str | Mapping[str, str]] = (),
+    inputs: Mapping[str, object] | None = None,
 ) -> Plan:
-    """Plan `document` over `rows`; `entities[i]` is record i's participant, or its entities."""
+    """Plan `document` over `rows` with graph `inputs`; `entities[i]` is record i's participant, or its entities."""
     held = [{"participant": e} if isinstance(e, str) else dict(e) for e in entities] or [{}] * len(rows)
     records = [
         Record(id=f"r{i}", entities=held[i], inputs={k: ValueInput(value=v) for k, v in row.items()})
         for i, row in enumerate(rows)
     ]
-    return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+    return plan(
+        Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE, inputs=inputs
+    )
 
 
 def _run(placed: Plan, root: Path) -> tuple[runner.RunOutcome, dict[str, dict[tuple[int, ...], Any]]]:
-    """Run `placed` on a pool served under `root`; return its outcome and each node's `value` by element."""
+    """Run `placed` on a pool served under `root`; return its outcome and each node's `value` by element.
+
+    Every job the run queued reaches a terminal event.
+    """
     with served(root / "pool") as (session, _):
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
             placed, session, values=bind_sources(placed), events=EventLog(root / "run", "a1", 1)
@@ -70,6 +78,10 @@ def _run(placed: Plan, root: Path) -> tuple[runner.RunOutcome, dict[str, dict[tu
             node: {r.job.element: _value(session.store, r) for r in refs if r.failure is None}
             for node, refs in outcome.results.items()
         }
+    events = read_events(root / "run")
+    queued = {(e.job.node, e.job.element) for e in events if e.job and e.kind == "queued"}
+    ended = {(e.job.node, e.job.element) for e in events if e.job and e.kind in TERMINAL}
+    assert queued <= ended, sorted(queued - ended)
     return outcome, values
 
 
@@ -176,6 +188,48 @@ def test_per_group_readers_pair_by_group(tmp_path: Path) -> None:
     assert values["m"] == {(0,): "t:t:b:t:b", (1,): "t:t:a+t:c:t:a+t:c"}
 
 
+def test_over_node_reading_only_group_nodes_runs_per_group(tmp_path: Path) -> None:
+    """An over node whose inputs are all per group, one of them not itself `over`, runs once per group."""
+    extra = (
+        _task("k", TITLE),
+        _task("u", BOTH, over="participant"),
+        _edge("j.value", "k.title"),
+        _edge("j.value", "u.left"),
+        _edge("k.value", "u.right"),
+    )
+    outcome, values = _run(_over("abc", ["p2", "p1", "p2"], *extra), tmp_path)
+    assert outcome.done and values["u"] == {(0,): "t:b&t:t:b", (1,): "t:a+t:c&t:t:a+t:c"}
+
+
+_UNREACHED = [
+    _task("b", TITLE),
+    _task("k", TITLE, over="participant"),
+    _edge("input.label", "b.title"),
+    _edge("b.value", "k.title"),
+]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param((), id="alone"),
+        pytest.param(
+            (_task("m", LISTED, over="participant"), _edge("t.value", "m.values"), _edge("k.value", "m.label")),
+            id="read_beside_records",
+        ),
+    ],
+)
+def test_over_node_no_record_reaches_refused_at_plan(extra: tuple[dict[str, Any], ...]) -> None:
+    """An over node that no per-record or per-group read reaches is refused when planned."""
+    document = {
+        "inputs": {"name": "list[json]", "label": "json"},
+        "nodes": [_task("t", TITLE), *(n for n in (*_UNREACHED, *extra) if "id" in n)],
+        "edges": [_edge("input.name", "t.title", "map"), *(e for e in (*_UNREACHED, *extra) if "source" in e)],
+    }
+    with pytest.raises(NotRunYet, match="node 'k' uses over='participant' with no per-record or per-group read"):
+        _plan(document, [{"name": n} for n in "abc"], ["p1", "p2", "p1"], inputs={"label": "l"})
+
+
 def test_record_without_the_grouping_key_refused_at_plan() -> None:
     """A record holding no value of an over node's key is refused when planned."""
     with pytest.raises(NotRunYet, match="record 'r1' holds no 'participant'"):
@@ -213,6 +267,10 @@ _PIPELINE = {
     ("extra", "refused"),
     [
         ((_task("g", JOIN), _edge("j.value", "g.values", "gather")), "node 'g' uses a gather read of j.value"),
+        (
+            (_task("k", TITLE), _task("g", JOIN), _edge("j.value", "k.title"), _edge("k.value", "g.values", "gather")),
+            "node 'g' uses a gather read of k.value",
+        ),
         ((_PIPELINE, _edge("j.value", "p.title")), "node 'p' uses a plain read of j.value"),
         (
             (
@@ -232,7 +290,14 @@ _PIPELINE = {
             "node 'k' uses a collect of t.value",
         ),
     ],
-    ids=["gather_of_over", "pipeline_reads_over", "over_reads_pipeline", "over_maps_input", "over_collects"],
+    ids=[
+        "gather_of_over",
+        "gather_of_group_reader",
+        "pipeline_reads_over",
+        "over_reads_pipeline",
+        "over_maps_input",
+        "over_collects",
+    ],
 )
 def test_reads_beside_groups_refused_at_plan(extra: tuple[dict[str, Any], ...], refused: str) -> None:
     """Reads next to an `over` node that the runner does not run are refused when planned."""

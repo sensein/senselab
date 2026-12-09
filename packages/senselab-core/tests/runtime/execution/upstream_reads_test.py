@@ -17,7 +17,7 @@ from backends.elements_backend_fixture import segment
 from elements_fixture import BOTH, FRAGILE, HEAR, JOIN, LISTED, SPLIT, TAG, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.kernel.graph import Edge, Graph, TaskNode, leaf_graph, node_splits
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
@@ -62,6 +62,16 @@ CHAINED_ELEMENTS = [
     ("both.value", "pair.left", "plain"),
     ("hear.value", "pair.right", "plain"),
 ]
+GROUPED = [*SPLITS, ("title.value", "group.values", "plain"), ("group.value", "gtitle.title", "plain")]
+OVER_RECORDS_AND_GROUP = [
+    *GROUPED,
+    ("gtitle.value", "glisted.label", "plain"),
+    ("title.value", "glisted.values", "plain"),
+]
+OVER_OF_GROUPS = [*GROUPED, ("group.value", "gboth.left", "plain"), ("gtitle.value", "gboth.right", "plain")]
+GROUP_READS_GROUPS = [*GROUPED, ("group.value", "pair.left", "plain"), ("gtitle.value", "pair.right", "plain")]
+OVER = {"group", "glisted", "gboth"}
+"""The nodes run once per participant."""
 TASKS: dict[str, TaskSpec] = {
     "split": SPLIT,
     "title": TITLE,
@@ -72,6 +82,10 @@ TASKS: dict[str, TaskSpec] = {
     "pair": BOTH,
     "join": JOIN,
     "listed": LISTED,
+    "group": JOIN,
+    "gtitle": TITLE,
+    "glisted": LISTED,
+    "gboth": BOTH,
 }
 PAIRED = {
     "record-side": RECORD_SIDE,
@@ -81,6 +95,9 @@ PAIRED = {
     "element-and-record": ELEMENT_AND_RECORD,
     "chained-elements": CHAINED_ELEMENTS,
     "collected-elements": COLLECTED_ELEMENTS,
+    "over-records-and-group": OVER_RECORDS_AND_GROUP,
+    "over-of-groups": OVER_OF_GROUPS,
+    "group-reads-groups": GROUP_READS_GROUPS,
 }
 
 
@@ -98,7 +115,11 @@ def _plan(
     used = {e[1].split(".")[0] for e in edges} | {e[0].split(".")[0] for e in edges} - {"input"}
     graph = Graph(
         inputs={"spans": "list[json]", "name": "list[json]"},
-        nodes=tuple(TaskNode(id=n, task=t.name, task_version="1") for n, t in TASKS.items() if n in used),
+        nodes=tuple(
+            TaskNode(id=n, task=t.name, task_version="1", over="participant" if n in OVER else None)
+            for n, t in TASKS.items()
+            if n in used
+        ),
         edges=tuple(
             Edge(
                 source=s,
@@ -110,7 +131,11 @@ def _plan(
         ),
     )
     records = [
-        Record(id=f"r{i}", inputs={"spans": ValueInput(value=s), "name": ValueInput(value=n)})
+        Record(
+            id=f"r{i}",
+            entities={"participant": f"p{i}"},
+            inputs={"spans": ValueInput(value=s), "name": ValueInput(value=n)},
+        )
         for i, (s, n) in enumerate(rows)
     ]
     placed = plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
@@ -307,11 +332,18 @@ def _named(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
 @pytest.mark.logic
 @pytest.mark.parametrize("edges", list(PAIRED.values()), ids=list(PAIRED))
 def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str, str]]) -> None:
-    """Each compiled node reading two or more stateful upstreams pairs them in one scalar splitter naming them all."""
+    """Each compiled node reading two or more stateful upstreams pairs them in one scalar splitter naming them all.
+
+    A graph node's compiled node keeps a state after its combiner exactly when the plan splits it.
+    """
     placed, _ = _plan(edges)
     constructed = Workflow.construct(compiler.compile_plan(placed))
+    axes = node_splits(leaf_graph(placed.logical.graph))
     checked = 0
     for node in constructed.nodes:
+        held = compiler.graph_node([node.name])
+        if held is not None:
+            assert bool(node.state is not None and node.state.splitter_rpn_final) == bool(axes[held]), node.name
         stateful = _stateful(node)
         if len(stateful) < 2:
             continue

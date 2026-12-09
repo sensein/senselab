@@ -153,9 +153,8 @@ def check_runnable(graph: Graph) -> None:
 def _check_groups(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
     """Refuse a read the runner does not run next to an `over` node.
 
-    That is a pipeline reading an `over` node or read by one, a node per record or element reading a node per group,
-    a gather of an `over` node, and an `over` node fed by a graph input's `map`, a `collect` edge, or a gather that
-    is per record.
+    That is a pipeline reading an `over` node or read by one, an `over` node fed by a graph input's `map`, a
+    `collect` edge, or a gather that is per record, and the leaf reads `_check_group_reads` refuses.
 
     Raises:
         NotRunYet: naming the first such read.
@@ -164,7 +163,7 @@ def _check_groups(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
     pipelines = {n.id for n in graph.nodes if isinstance(n, PipelineNode)}
     for e in graph.edges:
         target, source = split(e.target)[0], split(e.source)[0]
-        if source in over and (target in pipelines or e.kind == "gather"):
+        if source in over and target in pipelines:
             raise NotRunYet(target, f"a {e.kind} read of {e.source}, which runs per {over[source]} group")
         key = over.get(target)
         if key is None:
@@ -175,11 +174,30 @@ def _check_groups(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
             raise NotRunYet(target, f"a {e.kind} of {e.source} under over={key!r}")
         if e.kind == "gather" and axes[source][:-1]:
             raise NotRunYet(target, f"a gather of {e.source} under over={key!r}, which is per record")
-    for leaf in leaf_graph(graph).edges:
+    _check_group_reads(leaf_graph(graph), axes)
+
+
+def _check_group_reads(flat: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a gather of a node per group, a per-record or per-element read of one, and an unreached `over` node.
+
+    An `over` node is reached by an edge other than a gather from a node per record or per group.
+
+    Raises:
+        NotRunYet: naming the first such read.
+    """
+    reached: set[str] = set()
+    for leaf in flat.edges:
         target, source = split(leaf.target)[0], split(leaf.source)[0]
         key = group_key(axes.get(source, ()))
+        if key is not None and leaf.kind == "gather":
+            raise NotRunYet(target, f"a gather read of {leaf.source}, which runs per {key} group")
         if key is not None and group_key(axes[target]) is None and axes[target]:
             raise NotRunYet(target, f"a per-record read of {leaf.source}, which runs per {key} group")
+        if source != INPUT and leaf.kind != "gather" and axes[source]:
+            reached.add(target)
+    for node in flat.nodes:
+        if node.over is not None and node.id not in reached:
+            raise NotRunYet(node.id, f"over={node.over!r} with no per-record or per-group read")
 
 
 def record_groups(graph: Graph, manifest: InputManifest) -> dict[str, tuple[tuple[int, ...], ...]]:
