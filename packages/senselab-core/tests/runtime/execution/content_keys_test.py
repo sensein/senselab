@@ -50,10 +50,10 @@ from senselab_core.runtime.execution.executor import EntryAddress, JobRef, Resul
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.nodes import plan_keys, plan_nodes
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire, decoded, port_identities
-from senselab_core.runtime.execution.plan_reads import ItemCounts
+from senselab_core.runtime.execution.plan_walk import StoreCounts
 from senselab_core.runtime.execution.portable import JOB, read_outputs
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity, policy_record
-from senselab_core.runtime.explain import item_lines
+from senselab_core.runtime.explain import store_lines
 from senselab_core.runtime.identity_policies import (
     identity_policy,
     register_identity_policy,
@@ -301,12 +301,12 @@ def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised() -
 
 
 @pytest.mark.logic
-def test_awaiting_nodes_are_never_shown_as_zero_hits() -> None:
-    """A class whose nodes all await upstream results says so, with no servable or computed count."""
-    [line] = item_lines({"cpu": ItemCounts(awaiting=("b",))})
-    assert "awaiting" in line and "servable" not in line and "computed" not in line
-    [counted] = item_lines({"cpu": ItemCounts(servable=1, awaiting=("b",))})
-    assert "1 servable" in counted and "awaiting" in counted
+def test_deferred_nodes_are_never_shown_as_zero_hits() -> None:
+    """A class whose nodes are all deferred says so, with no servable or computed count."""
+    [line] = store_lines({"cpu": StoreCounts(deferred=("b",))})
+    assert "deferred" in line and "servable" not in line and "computed" not in line
+    [counted] = store_lines({"cpu": StoreCounts(servable=1, deferred=("b",))})
+    assert "1 servable" in counted and "deferred" in counted
 
 
 @pytest.mark.logic

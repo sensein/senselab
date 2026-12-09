@@ -51,9 +51,9 @@ from senselab_core.runtime.explain import (
     NodeSized,
     class_needs,
     explain,
-    item_lines,
     node_sizing,
     sized_node,
+    store_lines,
     undetermined_lines,
     waits,
 )
@@ -507,20 +507,20 @@ class Plan:
         probe, a download or a worker start, over `lengths[node]` or, with `values`, the lengths of the node's jobs.
         Each figure is labelled `measured` with its source or `unmeasured` with the reason the unit or estimate is
         missing, and a flag marks a batch-1 request over the class's memory cap. Each resource class says how many
-        jobs the result store at `store` (by default the one a run uses, `results_root`) would serve and how many
-        compute (`portable.servable_of`), its work under the run directory below `root` (`run_dir_of`; a session's
-        `run_root`); `values` default to the plan's inputs bound from their sources. Inputs that
-        cannot be bound, or a store that cannot be read without pydra, leave the counts undetermined, with the reason.
-        The last lines name where measures are written and the waits on another run. Which class a node runs on is the
-        pool's placement, made when its jobs are submitted.
+        jobs the result store at `store` (by default the one a run uses, `results_root`) would serve, how many it
+        would compute, and which nodes are deferred, as pydra's `GraphRunner.plan` reads them (`store_counts`),
+        its work under the run directory below `root` (`run_dir_of`; a session's `run_root`); `values` default to the
+        plan's inputs bound from their sources. Inputs that cannot be bound, or a store that cannot be read without
+        pydra, leave the counts undetermined, with the reason. The last lines name where measures are written and the
+        waits on another run. Which class a node runs on is the pool's placement, made when its jobs are submitted.
 
         Raises:
-            As `count_items`.
+            As `store_counts`.
         """
         profile = self.execution
         if profile is None:
             return explain(self.hash, self.logical, self.placement)
-        from senselab_core.runtime.execution import plan_reads  # noqa: PLC0415 - plan_reads imports this module
+        from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
         estimates = self._estimates(reading)
@@ -543,8 +543,8 @@ class Plan:
         counted = (
             undetermined_lines(self.placement, unbound if bound is None else unread)
             if bound is None or found is None
-            else item_lines(
-                plan_reads.count_items(
+            else store_lines(
+                plan_walk.store_counts(
                     self, bound, store=found, work=reading.work, run=run, profile=profile, envs=resolver.envs
                 )
             )

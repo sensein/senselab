@@ -14,7 +14,6 @@ import logging
 import threading
 import typing
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,9 +53,8 @@ from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
 from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
-from senselab_core.runtime.execution.nodes import NODE_NAME, PORT, port_references
+from senselab_core.runtime.execution.nodes import PORT, port_references
 from senselab_core.runtime.execution.outputs import PORTS
-from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
     CHECKSUM_ATTRIBUTE,
@@ -86,7 +84,6 @@ from senselab_core.vendor.pydra.engine.portable.layout import (
 )
 from senselab_core.vendor.pydra.engine.portable.reuse import Candidate, Verdict
 from senselab_core.vendor.pydra.engine.portable.store import PortableStore
-from senselab_core.vendor.pydra.engine.submitter import Submitter
 
 if TYPE_CHECKING:
     from senselab_core.vendor.pydra.engine.portable.entry import StoredEntry
@@ -441,30 +438,6 @@ def refuses(context: Mapping[str, Any]) -> bool:
     section = context.get(JOB, {})
     classes = section.get(ABSENT_SECTION, []) if isinstance(section, Mapping) else None
     return not isinstance(classes, list) or ENVIRONMENT in classes
-
-
-def servable_of(store: PortableStore, tasks: Sequence[Any], threads: int) -> list[bool]:
-    """Return whether `store` would serve each compiled node task carrying its `JobCarry` (`PortableStore.verdict`).
-
-    Each task becomes a job on a submitter of `store` with senselab's providers, none started; up to `threads` are
-    asked at once. The submitter lives on a thread of its own, so the caller's event loop is left alone. Nothing is
-    served, recorded or written.
-
-    Raises:
-        StoreUnavailable: the store's own root cannot be listed.
-    """
-    if not tasks:
-        return []
-
-    def ask() -> list[bool]:
-        providers = [SenselabWorker(), SenselabHost()]
-        with Submitter(worker="debug", store=store, providers=providers, telemetry=False) as submitter:
-            jobs = [PydraJob(task, submitter, name=NODE_NAME) for task in tasks]
-            with ThreadPoolExecutor(max_workers=threads) as pool:
-                return [verdict is Verdict.SERVE for verdict, _ in pool.map(store.verdict, jobs)]
-
-    with ThreadPoolExecutor(max_workers=1) as own:
-        return own.submit(ask).result()
 
 
 def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:

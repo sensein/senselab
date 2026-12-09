@@ -21,7 +21,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
@@ -174,14 +174,19 @@ class SenselabStore(ResultStore):  # type: ignore[misc]  # pydra is untyped
     own context's slot only. `cache_root` holds only the workflow job's own files; a lease writes nothing there.
     """
 
-    def __init__(self, cache_root: Path) -> None:
-        """Hold the run's records under `cache_root`."""
+    def __init__(self, cache_root: Path, served: Callable[[Sequence[Job]], int] | None = None) -> None:
+        """Hold the run's records under `cache_root`; `served` counts what the run's `PortableStore` would serve."""
         self.cache_root = Path(cache_root)
+        self.served = served
         self._records: dict[str, dict[str, Result]] = {}
 
     def __getstate__(self) -> dict[str, Any]:
         """Return the state a pickled job carries: the root, never the records."""
-        return {"cache_root": self.cache_root, "_records": {}}
+        return {"cache_root": self.cache_root, "served": None, "_records": {}}
+
+    def expected_hits(self, jobs: Sequence[Job]) -> int | None:
+        """Return how many of `jobs` the run's `PortableStore` would serve (`served`); None when it is not asked."""
+        return None if self.served is None else self.served(jobs)
 
     def cache_dir(self, checksum: str, context: Mapping[str, Any]) -> Path:
         """Return the directory of the job `checksum` in `context`."""
@@ -229,12 +234,13 @@ def _at(ref: ResultRef, node: str, element: tuple[int, ...]) -> ResultRef:
 
 
 def _senselab(job: Job) -> tuple[str | None, tuple[int, ...]]:
-    """Return the senselab node of a pydra job (None for a `records` job) and its element.
+    """Return the senselab node of a pydra job (None for a `records` job) and its element (`job_element`)."""
+    return getattr(type(job.task), "senselab_node", None), job_element(job)
 
-    The element is pydra's state key, `(row, item)` for an element split; else the row, or `()`.
-    """
-    node = getattr(type(job.task), "senselab_node", None)
-    return node, _element(job.state_key if job.state_key is not None else job.state_index)
+
+def job_element(job: Job) -> tuple[int, ...]:
+    """Return a pydra job's senselab element: its state key, `(row, item)` in an element split; else its row."""
+    return _element(job.state_key if job.state_key is not None else job.state_index)
 
 
 def _element(index: object) -> tuple[int, ...]:
@@ -242,6 +248,46 @@ def _element(index: object) -> tuple[int, ...]:
     if isinstance(index, tuple):
         return tuple(int(i) for i in index)
     return () if index is None else (int(cast(int, index)),)
+
+
+def upstream_reads(
+    placed: Plan,
+    node: str,
+    graph: GraphRunner,
+    jobs: Mapping[tuple[int, ...], Job],
+    refs: Mapping[Job, ResultRef],
+) -> dict[tuple[int, ...], dict[str, list[UpstreamRef]]]:
+    """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
+
+    The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order;
+    the item of an element read is the one its resolved `ElementRef` names.
+    """
+    fed = [f for f in feeds(placed, node) if f.source != "input"]
+    found: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {}
+    for element, job in jobs.items():
+        upstream = graph.upstream(job) if fed else {}
+        read: dict[str, list[UpstreamRef]] = {}
+        for feed in fed:
+            field = port_input(feed.port)
+            resolved = getattr(job.task, field)
+            item = resolved.index if isinstance(resolved, ElementRef) else None
+            read[feed.port] = [upstream_ref(refs[j], feed.source_port, item) for j, _ in upstream[field]]
+        found[element] = read
+    return found
+
+
+def graph_result(store: SenselabStore, job: Job, outputs: Mapping[str, object]) -> Result:
+    """Return the graph runner's result of `job` holding `outputs`, recorded in `store`."""
+    result = Result(
+        outputs=job.task.Outputs(**outputs),
+        runtime=None,
+        errored=False,
+        cache_dir=store.cache_dir(job.checksum, job.context),
+        task=job.task,
+        context=job.context,
+    )
+    store.record(job.checksum, result)
+    return result
 
 
 def _record_elements(placed: Plan) -> list[tuple[str, tuple[int, ...]]]:
@@ -568,7 +614,7 @@ class _Driver:
             fragment = node_fragment(
                 self.placed,
                 batch.node,
-                reads=self._reads(graph, batch),
+                reads=upstream_reads(self.placed, batch.node, graph, batch.jobs, self.refs),
                 elements=list(batch.jobs),
             )
             prepared = prepare(
@@ -645,19 +691,7 @@ class _Driver:
 
     def _row(self, job: Job) -> Result:
         """Return the result of a `records` job: its row's graph inputs."""
-        return self._result(job, row_inputs(self.placed, int(job.task.row)))
-
-    def _result(self, job: Job, outputs: Mapping[str, object]) -> Result:
-        result = Result(
-            outputs=job.task.Outputs(**outputs),
-            runtime=None,
-            errored=False,
-            cache_dir=self.store.cache_dir(job.checksum, job.context),
-            task=job.task,
-            context=job.context,
-        )
-        self.store.record(job.checksum, result)
-        return result
+        return graph_result(self.store, job, row_inputs(self.placed, int(job.task.row)))
 
     def _stopped(self) -> bool:
         """Whether no job is sent any more: the run is cancelled, or the pool held its jobs."""
@@ -668,25 +702,6 @@ class _Driver:
         cancelled = isinstance(error, RunCancelled) and any(isinstance(e, RunCancelled) for e in self.errors)
         if not cancelled and not any(e is error for e in self.errors):
             self.errors.append(error)
-
-    def _reads(self, graph: GraphRunner, batch: _Batch) -> dict[tuple[int, ...], dict[str, list[UpstreamRef]]]:
-        """Return what each job of `batch` reads of each upstream-fed port, as pydra resolved it.
-
-        The results are those of the jobs `GraphRunner.upstream` names for the port's input, in its order; the item of
-        an element read is the one its resolved `ElementRef` names.
-        """
-        fed = [f for f in feeds(self.placed, batch.node) if f.source != "input"]
-        found: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {}
-        for element, job in batch.jobs.items():
-            upstream = graph.upstream(job)
-            read: dict[str, list[UpstreamRef]] = {}
-            for feed in fed:
-                field = port_input(feed.port)
-                resolved = getattr(job.task, field)
-                item = resolved.index if isinstance(resolved, ElementRef) else None
-                read[feed.port] = [upstream_ref(self.refs[j], feed.source_port, item) for j, _ in upstream[field]]
-            found[element] = read
-        return found
 
     def _receive(self, graph: GraphRunner, timeout: float | None) -> bool:
         """Apply the next outcome, waiting up to `timeout`, then every outcome waiting; return whether one came."""
@@ -743,7 +758,7 @@ class _Driver:
             graph.complete(job, Failed(ElementFailed(ref.failure)))
             return
         try:
-            result = self._result(job, self.outputs[batch.node].of_result(ref))
+            result = graph_result(self.store, job, self.outputs[batch.node].of_result(ref))
         except Exception as error:  # noqa: BLE001 - the job's failure, which the run raises
             self._record(error)
             graph.complete(job, Failed(error))
@@ -848,9 +863,20 @@ def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore
     if not committed.stored:
         kept = FaultRecord.gap_of("OutputsNotStored", f"the outputs of {ref} lost its address to another entry")
         return ResultRef(job=ref, key_digest=key, failure=kept)
-    entry = EntryAddress(checksum=key, fingerprint=committed.entry.fingerprint)
     served = (carry.run.reuse.value if result.cross_context else ReusePolicy.EXACT.value) if committed.served else None
+    return stored_ref(ref, key, result, committed.entry.fingerprint, served)
+
+
+def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: str | None) -> ResultRef:
+    """Return the `ResultRef` of job `ref` (checksum `key`) whose entry at `fingerprint` `result` read.
+
+    `result` holds the entry's context and its summary outputs alone (`summary_of`); `served` is the reuse it was
+    served under, None when the job ran. A context with no output identity or port identities is a gap.
+    """
+    output = recorded_output(result.context)
     try:
+        if output is None:
+            raise ValueError(f"the result of {ref} names no output identity")
         recorded = recorded_ports(result.context)
     except ValueError as err:
         return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
@@ -859,7 +885,7 @@ def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore
     return ResultRef(
         job=ref,
         key_digest=key,
-        entry=entry,
+        entry=EntryAddress(checksum=key, fingerprint=fingerprint),
         output_identity=output,
         served=served,
         port_identities={p: k["identity"] for p, k in recorded[PORTS].items()},

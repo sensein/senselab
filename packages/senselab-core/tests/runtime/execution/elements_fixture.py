@@ -4,7 +4,7 @@
 on a backend whose job's length picks its formation and whose env is locked under `OTHER_LICENSE`; `FRAGILE`
 fails the recording of letter `a` and reads any other; `GATE` gives a `bool`. `TITLE`, `TAG`, `BOTH`, `JOIN` and
 `LISTED` combine what they read into a string (`backends.elements_backend_fixture`). `packaged_here()` makes the
-runtime read this registry and open every env as this interpreter, MIT-locked.
+runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
 import contextlib
@@ -85,7 +85,7 @@ def packaged_here() -> Iterator[None]:
         return records[OTHER_LICENSE if backend.task == HEAR_BUCKETED.name else "MIT"]
 
     catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
-    previous = use_packaged(Packaged(catalogue, _this_interpreter, REGISTRY, lock_records))
+    previous = use_packaged(Packaged(catalogue, _this_interpreter, REGISTRY, lock_records, env_read=_this_interpreter))
     try:
         yield
     finally:
