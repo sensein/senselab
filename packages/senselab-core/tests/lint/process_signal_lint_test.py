@@ -25,13 +25,7 @@ PROCESSES = {"proc", "process", "popen", "leader", "server", "child", "group"}
 MODULES = {"os", "signal", "select"}
 ALLOWED = {
     "runtime/vllm_server.py": {"_killpg", "VllmServer.stop", "VllmServer._live", "VllmServer._await_health"},
-    "runtime/execution/supervisor.py": {
-        "_exited",
-        "_reap",
-        "_kill",
-        "Keeper.stop",
-        "Supervisor.__exit__",
-    },
+    "runtime/execution/supervisor.py": {"_kill", "Keeper.stop", "Supervisor.__exit__"},
 }
 """The functions, by module, that signal or wait on a process: vllm's process half."""
 HELPERS = {name: module for module, names in ALLOWED.items() for name in names if "." not in name}
@@ -133,7 +127,7 @@ BYPASSES = [
     "select.kevent(pid, filter=select.KQ_FILTER_PROC, fflags=select.KQ_NOTE_EXIT)",
     "from senselab_core.runtime.execution.supervisor import _kill\n    _kill(pid, 9)",
     "from senselab_core.runtime.vllm_server import _killpg as k\n    k(pgid, 9)",
-    "supervisor._reap(pid)",
+    "supervisor._kill(pid, 9)",
 ]
 """Spellings of a process signal or wait."""
 

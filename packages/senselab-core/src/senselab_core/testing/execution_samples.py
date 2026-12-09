@@ -7,9 +7,8 @@ from senselab_worker.faults import ContentFault
 from senselab_core.kernel.identity import Attestation, EnvLock, ModelIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.execution.batching import BucketGrid
-from senselab_core.runtime.execution.events import Event, LeaseBreak, PlacementRecord, PoolHold
+from senselab_core.runtime.execution.events import Event, PlacementRecord, PoolHold
 from senselab_core.runtime.execution.executor import (
-    Admission,
     Carried,
     ElementRef,
     EntryAddress,
@@ -83,7 +82,6 @@ def register_execution_samples(register: Register) -> None:
             PlanFragment(
                 plan_hash=_PLAN,
                 node="n",
-                admission="admission-0",
                 jobs=jobs,
                 inputs=({"x": _INPUT}, {"x": _PORT}),
                 reads=({}, {"x": (_STORED,)}),
@@ -92,7 +90,6 @@ def register_execution_samples(register: Register) -> None:
             PlanFragment(
                 plan_hash=_PLAN,
                 node="n",
-                admission="admission-2",
                 jobs=jobs[:1],
                 inputs=({"xs": _GATHER},),
                 reads=({"xs": (_STORED,)},),
@@ -101,31 +98,22 @@ def register_execution_samples(register: Register) -> None:
             PlanFragment(
                 plan_hash=_PLAN,
                 node="n",
-                admission="admission-1",
                 jobs=jobs[:1],
                 inputs=({},),
                 placement=_placement(),
-                attempt=2,
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@8.0"},
+            {"format": "plan-fragment@9.0"},
             {"format": "plan-fragment@4.0"},
             {"inputs": ()},
-            {"attempt": 0},
             {"jobs": ()},
-            {"admission": ""},
             {"reads": ({"x": (_STORED,)},)},
             {"reads": ({}, {"x": (_STORED.model_copy(update={"port_identity": _INPUT}),)})},
         ],
     )
     register_ref_samples(register, jobs, faults)
     register_node_input_samples(register)
-    register(
-        Admission,
-        lambda: [Admission(id="admission-0", plan_hash=_PLAN), Admission(id="admission-1", plan_hash="cd" * 32)],
-        invalid_updates=[{"id": ""}, {"plan_hash": "p"}],
-    )
     register_event_samples(register, jobs, faults)
 
 
@@ -327,18 +315,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
                 seq=2,
                 t_ns=4,
             ),
-            Event(kind="verify", node="n", attempt="a", ordinal=1, writer="w", seq=4, t_ns=5),
-            Event(
-                kind="reclaimed",
-                node="n",
-                job=jobs[0],
-                lease=LeaseBreak(age_s=412.5, tokens=("ab" * 16,)),
-                attempt="a",
-                ordinal=1,
-                writer="w",
-                seq=8,
-                t_ns=9,
-            ),
+            Event(kind="started", node="n", job=jobs[0], attempt="a", ordinal=1, writer="w", seq=4, t_ns=5),
             Event(
                 kind="blocked",
                 node="n",
@@ -383,12 +360,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
 
 
 def register_state_samples(register: Register) -> None:
-    """Register the samples of the lease break, the pool holds and the service entries."""
-    register(
-        LeaseBreak,
-        lambda: [LeaseBreak(age_s=0.0), LeaseBreak(age_s=12.5, tokens=("cd" * 16, "ef" * 16))],
-        invalid_updates=[{"age_s": -1.0}, {"tokens": ("",)}],
-    )
+    """Register the samples of the pool holds and the service entries."""
     register(
         PoolHold,
         lambda: [

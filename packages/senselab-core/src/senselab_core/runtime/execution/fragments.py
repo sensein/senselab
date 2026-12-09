@@ -17,7 +17,7 @@ from senselab_core.runtime.calibration import UnitKind
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.execution import batching
 from senselab_core.runtime.execution.batching import job_length_ns, job_text_chars
-from senselab_core.runtime.execution.executor import Admission, JobRef, PlanFragment, ResultRef, UpstreamRef
+from senselab_core.runtime.execution.executor import JobRef, PlanFragment, ResultRef, UpstreamRef
 from senselab_core.runtime.execution.job import Job, Upstream
 from senselab_core.runtime.execution.outputs import anchors_of
 from senselab_core.runtime.keys import Call, Placement, request_size
@@ -30,15 +30,14 @@ def _source(edge: Edge) -> tuple[str, str]:
     return node, port
 
 
-def node_fragment(  # noqa: PLR0913 - the plan and admission, then keyword-only selections
+def node_fragment(
     placed: Plan,
-    admission: Admission,
     node: str | None = None,
     *,
     reads: Mapping[tuple[int, ...], Mapping[str, Sequence[UpstreamRef]]] | None = None,
     elements: Sequence[tuple[int, ...]] | None = None,
 ) -> PlanFragment:
-    """Return the fragment of the jobs of `node` (the plan's one node when None) under `admission`.
+    """Return the fragment of the jobs of `node` (the plan's one node when None).
 
     A node fed by a graph input has one job per manifest record, its element the record's index when a `map` edge
     feeds it; an unmapped node fed only by broadcast inputs has one job. A node fed by upstream nodes has one job per
@@ -47,17 +46,15 @@ def node_fragment(  # noqa: PLR0913 - the plan and admission, then keyword-only 
     graph inputs. `elements` selects some of the node's jobs; None selects every one.
 
     Raises:
-        ValueError: `node` is None and the plan has more than one node; the admission is of another plan; the node
-            reads an upstream node and `reads` is None or misses one of its ports; the manifest holds no record, or
-            records that differ in a broadcast input of an unmapped node; `elements` names a job the node lacks.
+        ValueError: `node` is None and the plan has more than one node; the node reads an upstream node and `reads`
+            is None or misses one of its ports; the manifest holds no record, or records that differ in a broadcast
+            input of an unmapped node; `elements` names a job the node lacks.
     """
     graph = placed.logical.graph
     if node is None:
         if len(graph.nodes) != 1:
             raise ValueError(f"the plan has nodes {sorted(n.id for n in graph.nodes)}; name the node")
         node = graph.nodes[0].id
-    if admission.plan_hash != placed.hash:
-        raise ValueError(f"admission {admission.id} is of plan {admission.plan_hash}, not {placed.hash}")
     feeds = {e.target.split(".", 1)[1]: e for e in graph.edges if e.target.split(".", 1)[0] == node}
     given = {p: _source(e)[1] for p, e in feeds.items() if _source(e)[0] == "input"}
     upstream = {p: e for p, e in feeds.items() if _source(e)[0] != "input"}
@@ -85,7 +82,6 @@ def node_fragment(  # noqa: PLR0913 - the plan and admission, then keyword-only 
     return PlanFragment(
         plan_hash=placed.hash,
         node=node,
-        admission=admission.id,
         jobs=tuple(JobRef(plan_hash=placed.hash, node=node, element=e) for e in chosen),
         inputs=tuple(inputs),
         reads=tuple(held_reads) if upstream else (),
@@ -203,7 +199,7 @@ def awaiting(placed: Plan) -> list[str]:
 def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:
     """Return the jobs of `node` of `placed` over the graph-input `values`; None while they wait on an upstream."""
     try:
-        fragment = node_fragment(placed, Admission(id="jobs", plan_hash=placed.hash), node)
+        fragment = node_fragment(placed, node)
         return fragment_jobs(fragment, placed, values)[0]
     except ValueError:
         return None

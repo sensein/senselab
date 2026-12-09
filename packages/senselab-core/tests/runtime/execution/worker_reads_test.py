@@ -17,7 +17,6 @@ from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.execution import runner, warm
 from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import (
-    Admission,
     EntryAddress,
     FaultRecord,
     JobRef,
@@ -94,7 +93,7 @@ def test_replaced_entry_mismatch_is_infrastructure() -> None:
     reads: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {
         (0, i): {"audio": [upstream_ref(split, "segments", i)]} for i in range(len(identities))
     }
-    fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", reads=reads)
+    fragment = node_fragment(placed, "hear", reads=reads)
     jobs, _ = fragment_jobs(fragment, placed, {})
     replaced = [wire_form(segment(letter, i)) for i, letter in enumerate("xy")]
     failure = read_inputs(jobs[0], {}, lambda entry, port: replaced, lambda path: None, RunConfig().identity_policy)

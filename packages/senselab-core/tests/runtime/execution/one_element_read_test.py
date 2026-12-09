@@ -15,7 +15,6 @@ from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import (
-    Admission,
     EntryAddress,
     FaultRecord,
     JobRef,
@@ -75,12 +74,11 @@ def _split_result(placed: Plan) -> ResultRef:
 
 
 def _fragment(placed: Plan) -> PlanFragment:
-    admission = Admission(id="a", plan_hash=placed.hash)
     split = _split_result(placed)
     reads: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {
         (0, i): {"audio": [upstream_ref(split, "segments", i)]} for i in range(len(LETTERS))
     }
-    return node_fragment(placed, admission, "hear", reads=reads)
+    return node_fragment(placed, "hear", reads=reads)
 
 
 def _held(locator: Path) -> object:

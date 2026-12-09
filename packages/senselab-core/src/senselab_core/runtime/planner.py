@@ -5,7 +5,6 @@ builds the input manifest, so the plan and its hash are the same on every host. 
 logical plan under an execution profile on this host (`runtime.placement`), giving a `Plan`.
 """
 
-import functools
 import json
 import os
 import re
@@ -419,6 +418,7 @@ class _Reading:
 
     source: MeasureSource
     store: Any
+    work: Path
     bound: Mapping[InputIdentity, object] | None
     unbound: str
     resolver: Any
@@ -504,7 +504,7 @@ class Plan:
         Each figure is labelled `measured` with its source or `unmeasured` with the reason the unit or estimate is
         missing, and a flag marks a batch-1 request over the class's memory cap. Each resource class says how many
         jobs the result store at `store` (by default the one a run uses, `results_root`) would serve and how many
-        compute (`portable.admits`); `values` default to the plan's inputs bound from their sources. Inputs that
+        compute (`PortableStore.verdict`); `values` default to the plan's inputs bound from their sources. Inputs that
         cannot be bound, or a store that cannot be read without pydra, leave the counts undetermined, with the reason.
         The last lines name where measures are written and the waits on another run. Which class a node runs on is the
         pool's placement, made when its jobs are submitted.
@@ -539,7 +539,9 @@ class Plan:
             undetermined_lines(self.placement, unbound if bound is None else unread)
             if bound is None or found is None
             else item_lines(
-                plan_reads.count_items(self, bound, admits=found, run=run, profile=profile, envs=resolver.envs)
+                plan_reads.count_items(
+                    self, bound, store=found, work=reading.work, run=run, profile=profile, envs=resolver.envs
+                )
             )
         )
         return explain(self.hash, self.logical, self.placement, sizing=sizing, footer=[*counted, *waits(profile)])
@@ -573,14 +575,13 @@ class Plan:
                 bound = bind_sources(self)
             except (InputChanged, InputsUnavailable, SourcesUnrecorded) as err:
                 unbound = str(err)
-        opened = None
-        from senselab_core.runtime.execution.portable import admits, open_store  # noqa: PLC0415 - as above
+        from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415 - as above
 
         work = run_dir_of(self.hash) / "private" / "work"
-        opened = functools.partial(admits, open_store(store if store is not None else results_root(), work))
         return _Reading(
             unit_reads.source,
-            opened,
+            open_store(store if store is not None else results_root(), work),
+            work,
             bound,
             unbound,
             unit_reads.resolver,

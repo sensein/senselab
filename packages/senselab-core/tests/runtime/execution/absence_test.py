@@ -236,6 +236,13 @@ def _store(tmp_path: Path, name: str) -> Any:  # noqa: ANN401 - a pydra Portable
     )
 
 
+def _serves(store: Any) -> bool:  # noqa: ANN401 - a pydra PortableStore
+    """Whether `store` would serve the job of `CHECKSUM` looked up in `HERE` (`PortableStore.verdict`)."""
+    verdict = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.reuse").Verdict
+    found, _ = store.verdict(SimpleNamespace(checksum=CHECKSUM, context=_context([]), task=_task()))
+    return found is verdict.SERVE
+
+
 def _publish(store: Any, classes: list[str], value: object) -> None:  # noqa: ANN401
 
     store.publish(CHECKSUM, RECORD, _context(classes), {f"{PORT}v": value}, None, None)
@@ -248,11 +255,10 @@ def test_environment_absent_never_served_and_content_absent_served(
 ) -> None:
     """A probe finds an entry unless its outputs hold an environment absence; a content absence is a result."""
     pytest.importorskip("senselab_core.vendor.pydra.engine.submitter")
-    from senselab_core.runtime.execution import portable
 
     store = _store(tmp_path, "s")
     _publish(store, classes, _form("environment" if classes == ["environment"] else "content", "unfitted"))
-    assert portable.admits(store, CHECKSUM, HERE, UNLICENSED_OK, "b") is served
+    assert _serves(store) is served
 
 
 def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its job and its declared outputs
@@ -286,7 +292,7 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
         replace=True,
         expected=found.replaces,
     )
-    assert committed.stored and portable.admits(store, CHECKSUM, HERE, UNLICENSED_OK, "b")
+    assert committed.stored and _serves(store)
     assert portable.held_outputs(store.read(committed.entry, None)) == {"v": 1}
 
 

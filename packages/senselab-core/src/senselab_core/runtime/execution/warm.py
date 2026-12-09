@@ -85,8 +85,6 @@ from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 from senselab_core.vendor.pydra.workers.pool.storage import HEADER as POOL_HEADER
 from senselab_core.vendor.pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substrate
 
-FAULT_MARK = "senselab-fault@1 "
-"""The prefix of an `ItemFailed` message: the item's fault record follows as JSON."""
 logger = logging.getLogger("senselab")
 
 CALIBRATION_DIR = "pydra-directory-calibration@1"
@@ -101,11 +99,11 @@ EXPANDABLE_SEGMENTS = "expandable_segments:True"
 
 
 class ItemFailed(RuntimeError):
-    """The backend failed the job's item; `failure` is its record, with its fault class."""
+    """The backend failed the job's item; `failure` is its record, with its fault class (`classify` reports it)."""
 
     def __init__(self, failure: FaultRecord) -> None:
-        """Hold the failure and carry it in the message."""
-        super().__init__(FAULT_MARK + json.dumps(failure.model_dump(mode="json"), sort_keys=True))
+        """Hold the failure; the message is its type and message."""
+        super().__init__(f"{failure.type}: {failure.message}")
         self.failure = failure
 
     def __reduce__(self) -> tuple[type["ItemFailed"], tuple[FaultRecord]]:
@@ -188,15 +186,16 @@ def classify(exc: BaseException, phase: str) -> PoolFault:
 
     A worker whose env cannot use its device (`DeviceUnusable`, carried in a load's chain) is a resource fault of no
     memory, so the job moves up its ladder or fails `Unplaceable` and no unfit load is recorded. Every exception the
-    table does not classify is an infrastructure fault (a gap), never the job's own. An `InputGap` is a `policy` fault,
-    which the pool fails at once, uncharged, its message the whole record (`item_failure`).
+    table does not classify is an infrastructure fault (a gap), never the job's own. An item's own record keeps its
+    type, message and gap; an `InputGap` is a `policy` gap, which the pool fails at once, uncharged
+    (`FaultRecord.from_pool` reads it back as the infrastructure gap it is).
     """
     name = type(exc).__name__
     message = str(exc)[:2000]
     if isinstance(exc, InputGap):
-        return PoolFault("policy", name, str(exc), phase)
+        return PoolFault("policy", exc.failure.type, exc.failure.message, phase, gap=True)
     if isinstance(exc, ItemFailed):
-        return _of(exc.failure.fault_class, exc.failure.gap, name, exc.failure.message, phase)
+        return _of(exc.failure.fault_class, exc.failure.gap, exc.failure.type, exc.failure.message, phase)
     if isinstance(exc, LicenseRefused):
         return PoolFault("policy", name, message, phase)
     if isinstance(exc, WorkerLoadFailed) or (isinstance(exc, WorkerFatal) and exc.from_load):
@@ -226,9 +225,9 @@ def _device_unusable(exc: BaseException) -> bool:
 
 def _of(fault: FaultClass, gap: bool, name: str, message: str, phase: str) -> PoolFault:
     if fault is FaultClass.RESOURCE:
-        return PoolFault("resource", name, message, phase, reason="oom")
+        return PoolFault("resource", name, message, phase, reason="oom", gap=gap)
     if fault is FaultClass.CONTENT and phase == "call":
-        return PoolFault("content", name, message, phase)
+        return PoolFault("content", name, message, phase, gap=gap)
     return PoolFault("infrastructure", name, message, phase, gap=gap)
 
 
@@ -684,18 +683,6 @@ def session(profile: ExecutionProfile, root: Path, store: Path) -> Iterator[Pool
         yield opened
     finally:
         opened.close()
-
-
-def item_failure(text: str) -> FaultRecord | None:
-    """Return the fault record an `ItemFailed` carried in `text` (an error message or traceback), or None."""
-    at = text.rfind(FAULT_MARK)
-    if at < 0:
-        return None
-    line = text[at + len(FAULT_MARK) :].splitlines()[0]
-    try:
-        return FaultRecord.model_validate(json.loads(line))
-    except ValueError:
-        return None
 
 
 def pool_holds(root: Path, classes: Iterable[str]) -> tuple[PoolHold, ...]:

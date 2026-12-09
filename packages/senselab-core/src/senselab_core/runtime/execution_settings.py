@@ -314,8 +314,8 @@ class SupervisorSettings(Frozen):
 
     Attributes:
         start_time_probe_s: Seconds `ps -o lstart=` may take off Linux; past it the start time is unknown.
-        reap_poll_s: Seconds between the reaper's passes over the orphans.
-        exit_bound_s: Seconds leaving a supervisor waits for its killed orphans, leaders and keeper to be reaped.
+        reap_poll_s: Seconds between polls while a stopped keeper is reaped.
+        exit_bound_s: Seconds leaving a supervisor waits for its killed leaders and its keeper to be reaped.
     """
 
     start_time_probe_s: PositiveSeconds

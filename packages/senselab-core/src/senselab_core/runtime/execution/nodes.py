@@ -35,7 +35,6 @@ from senselab_core.runtime.envs import lock_file_sha
 from senselab_core.runtime.execution.absence import to_pydra
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.executor import (
-    Admission,
     Carried,
     ElementRef,
     GraphScope,
@@ -281,8 +280,8 @@ def graph_input(identity: InputIdentity) -> InputRef:
     return InputRef(input_identity=identity, input_hasher=EXACT_SLICE)
 
 
-def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy) -> list[str]:
-    """Return the checksum pydra gives each job of `fragment`, a node fed by graph inputs alone.
+def fragment_tasks(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy) -> list[Any]:
+    """Return the compiled node task of each job of `fragment`, a node fed by graph inputs alone.
 
     Raises:
         ValueError: the node reads an upstream node; as `node_inputs`.
@@ -291,10 +290,12 @@ def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPol
         raise ValueError(f"node {fragment.node!r} reads an upstream node; its checksums wait on its results")
     cls = node_class(placed, fragment.node, given := node_inputs(placed, fragment.node, policy))
     constant = given.given()
-    return [
-        checksum_of(cls(**constant, **{port_input(p): graph_input(i) for p, i in held.items()}))
-        for held in fragment.inputs
-    ]
+    return [cls(**constant, **{port_input(p): graph_input(i) for p, i in held.items()}) for held in fragment.inputs]
+
+
+def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy) -> list[str]:
+    """Return the checksum pydra gives each job of `fragment`, a node fed by graph inputs alone (`fragment_tasks`)."""
+    return [checksum_of(task) for task in fragment_tasks(fragment, placed, policy)]
 
 
 @dataclass(frozen=True)
@@ -314,14 +315,13 @@ def plan_nodes(placed: Plan) -> dict[str, PlannedNode]:
     Raises:
         ValueError: as `node_fragment` or `fragment_checksums`, for a node fed by graph inputs alone.
     """
-    admission = Admission(id="keys", plan_hash=placed.hash)
     waiting = set(awaiting(placed))
     policy = plan_config(placed).identity_policy
     nodes: dict[str, PlannedNode] = {}
     for node in order(placed.logical.graph):
         if node in waiting or not placed.manifest.rows:
             continue
-        fragment = node_fragment(placed, admission, node)
+        fragment = node_fragment(placed, node)
         try:
             nodes[node] = PlannedNode(fragment, tuple(fragment_checksums(fragment, placed, policy)))
         except KeyedLockUnreadable:

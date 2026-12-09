@@ -9,6 +9,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+import attrs
 import pytest
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.kernel import prov
@@ -19,7 +20,7 @@ from senselab_core.runtime.execution.events import EventLog, read_events, run_di
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.portable import open_store, read_outputs
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.warm import ItemFailed
+from senselab_core.runtime.execution.warm import InputGap, ItemFailed, classify
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served
@@ -30,6 +31,7 @@ WarmPool = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool").W
 PortableStore = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store").PortableStore
 Root = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.trust").Root
 Result = pytest.importorskip("senselab_core.vendor.pydra.engine.result").Result
+PoolJobFailed = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool").PoolJobFailed
 portable_store = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store")
 EntryRef = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.entry").EntryRef
 
@@ -285,23 +287,38 @@ def test_served_ref_reads_the_entry_the_hit_names(tmp_path: Path, submitted: lis
     assert submitted == [] and result.entry == EntryAddress(checksum=result.key_digest, fingerprint=fingerprint)
 
 
-FAILURE = FaultRecord.of({"type": "DeviceOutOfMemory", "message": "the item did not fit", "fault": "resource"})
-"""A failure whose class is not the content class an unrecognised error record gets."""
+FAILURES = [
+    FaultRecord.of({"type": "DeviceOutOfMemory", "message": "the item did not fit", "fault": "resource"}),
+    FaultRecord.of({"type": "ContentFault", "message": "bad item", "fault": "content", "gap": False}),
+    FaultRecord.of({"type": "Unclassified", "message": "odd item", "fault": "content", "gap": True}),
+    FaultRecord.gap_of("UpstreamMissing", "the entry is gone"),
+]
+"""Item failures of each class, charged and not, and an input gap."""
+
+
+@pytest.mark.parametrize("failure", FAILURES, ids=lambda f: f.type)
+def test_an_item_failure_reads_back_from_the_pools_fault(tmp_path: Path, failure: FaultRecord) -> None:
+    """The fault the pool classified an item's failure as gives that failure, from the result or the pool's error."""
+    raised = (InputGap if failure.gap and failure.fault == "infrastructure" else ItemFailed)(failure)
+    fault = classify(raised, "call")
+    if fault.kind == "content":
+        job = types.SimpleNamespace(name="a", cache_dir=tmp_path)
+        assert runner.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True, fault=fault)) == (
+            failure
+        )
+    else:
+        assert runner.pool_failure(PoolJobFailed(fault.message, attrs.asdict(fault))) == failure
 
 
 @pytest.mark.parametrize(
-    "recorded",
-    [
-        f"Traceback (most recent call last):\nItemFailed: {ItemFailed(FAILURE)}\n",
-        [f"ItemFailed: {ItemFailed(FAILURE)}"],
-    ],
-    ids=["string", "list"],
+    "recorded", ["Traceback (most recent call last):\nValueError: bad\n", ["ValueError: bad"]], ids=["string", "list"]
 )
-def test_string_error_record_keeps_its_fault_class(tmp_path: Path, recorded: object) -> None:
-    """An errored result's record, a string or a list of lines, gives the item's own failure with its fault class."""
+def test_an_errored_result_with_no_fault_is_a_content_fault(tmp_path: Path, recorded: object) -> None:
+    """An errored result the pool classified nothing of, its record a string or a list of lines, is a content fault."""
     (tmp_path / "_error.json").write_text(json.dumps({"error message": recorded}), encoding="utf-8")
     job = types.SimpleNamespace(name="a", cache_dir=tmp_path)
-    assert runner.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True)) == FAILURE
+    found = runner.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True))
+    assert (found.fault, found.type, found.charged) == ("content", "TaskError", True)
 
 
 def test_an_entry_recording_no_output_identity_is_not_served(tmp_path: Path, submitted: list[Submitted]) -> None:

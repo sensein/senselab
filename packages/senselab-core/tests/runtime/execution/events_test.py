@@ -8,12 +8,10 @@ from pathlib import Path
 import pytest
 from senselab_core.cli import main as cli_main
 from senselab_core.kernel.dataset import Record
-from senselab_core.kernel.formats import FormatRetired
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
     JobState,
-    LeaseBreak,
     read_events,
     scan_events,
     status_from,
@@ -59,11 +57,10 @@ def test_status_derived_from_events_only() -> None:
         _event("started", (0,), t_ns=4, seq=3),
         _event("finished", (0,), t_ns=5, seq=4),
         _event("failed", (1,), t_ns=6, seq=5, fault="content", failure=CONTENT, env="host"),
-        _event("verify", (0,), t_ns=7, seq=6),
     ]
     mid = status_from(events)
     assert mid.counts == {"queued": 1, "running": 0, "done": 1, "failed": 1, "blocked": 0, "cancelled": 0}
-    assert mid.faults == {"content": 1} and not mid.done and mid.last_event_ns == 7
+    assert mid.faults == {"content": 1} and not mid.done and mid.last_event_ns == 6
     events += [
         _event("started", (2,), t_ns=8, seq=7),
         _event("failed", (2,), t_ns=9, seq=8, fault="infrastructure", failure=INFRA, env="venv:x"),
@@ -75,27 +72,6 @@ def test_status_derived_from_events_only() -> None:
     assert end.faults == {"content": 1, "infrastructure": 2}
     assert end.holds == ()
     assert end.nodes["a"] == end.counts and status_from([]).done is False and status_from([]).last_event_ns is None
-
-
-@pytest.mark.logic
-def test_a_reclaimed_event_round_trips_changes_no_state_and_is_counted() -> None:
-    """`reclaimed` carries the lease it broke, leaves job states alone, and a 2.2 line reads."""
-    broke = LeaseBreak(age_s=412.5, tokens=("ab" * 16,))
-    events = [
-        _event("queued", (0,), t_ns=1, seq=0),
-        _event("reclaimed", (0,), t_ns=2, seq=1, lease=broke),
-        _event("claimed", (0,), t_ns=3, seq=2),
-    ]
-    assert Event.model_validate_json(events[1].model_dump_json()) == events[1]
-    status = status_from(events)
-    assert status.counts["running"] == 1 and status.reclaimed == 1 and status_from(events[::2]).reclaimed == 0
-    older = {k: v for k, v in events[0].model_dump(mode="json").items() if k != "lease"} | {"format": "run-event@2.2"}
-    with pytest.raises(FormatRetired, match="run-event@5"):
-        Event.model_validate(older)
-    with pytest.raises(ValueError, match="reclaimed"):
-        _event("reclaimed", (0,))
-    with pytest.raises(ValueError, match="reclaimed"):
-        _event("claimed", (0,), lease=broke)
 
 
 @pytest.mark.logic
@@ -126,13 +102,9 @@ def test_cancelled_and_blocked_jobs_end_the_run_without_faults() -> None:
 
 
 @pytest.mark.logic
-def test_yielded_job_is_queued_again_and_a_cache_hit_is_done() -> None:
-    """A `yielded` job goes back to the queue; a `cache_hit` counts as done."""
-    events = [
-        _event("claimed", (0,), seq=0),
-        _event("yielded", (0,), seq=1),
-        _event("cache_hit", (1,), seq=2, reuse="exact"),
-    ]
+def test_a_cache_hit_is_done() -> None:
+    """A `cache_hit` counts as done; a job queued and not started is queued."""
+    events = [_event("queued", (0,), seq=0), _event("cache_hit", (1,), seq=1, reuse="exact")]
     assert status_from(events).counts["queued"] == 1 and status_from(events).counts["done"] == 1
 
 
@@ -174,29 +146,29 @@ def test_a_later_attempt_wins_by_its_claim_whatever_its_clock() -> None:
 
 
 @pytest.mark.logic
-def test_queued_or_running_across_writers_reads_claims_not_clocks() -> None:
-    """A coordinator queues and a pool worker claims: running from the claim, whatever either writer's clock says.
+def test_queued_or_running_across_writers_reads_starts_not_clocks() -> None:
+    """A coordinator queues and a worker starts: running from the start, whatever either writer's clock says.
 
-    A retry the coordinator logs `failed` then `queued` reads as queued, not failed, until a worker claims it again.
+    A retry the coordinator logs `failed` then `queued` reads as queued, not failed, until a worker starts it again.
     """
     queued = _event("queued", writer="c", seq=0, t_ns=50)
-    claimed = _event("claimed", writer="w", seq=0, t_ns=10)
+    started = _event("started", writer="w", seq=0, t_ns=10)
     retried = [
         _event("failed", writer="c", seq=1, t_ns=60, fault="infrastructure", failure=INFRA, env="host"),
         _event("queued", writer="c", seq=2, t_ns=61),
     ]
-    again = _event("claimed", writer="v", seq=0, t_ns=5)
+    again = _event("started", writer="v", seq=0, t_ns=5)
     finished = _event("finished", writer="c", seq=3, t_ns=70)
     cases: list[tuple[list[Event], JobState]] = [
         ([queued], "queued"),
-        ([claimed, queued], "running"),
-        ([*retried, claimed, queued], "queued"),
-        ([again, *retried, claimed, queued], "running"),
-        ([finished, again, *retried, claimed, queued], "done"),
+        ([started, queued], "running"),
+        ([*retried, started, queued], "queued"),
+        ([again, *retried, started, queued], "running"),
+        ([finished, again, *retried, started, queued], "done"),
     ]
     for events, state in cases:
         assert status_from(events).counts[state] == 1, state
-    assert status_from([*retried, claimed, queued]).faults == {"infrastructure": 1}
+    assert status_from([*retried, started, queued]).faults == {"infrastructure": 1}
 
 
 @pytest.mark.logic

@@ -31,7 +31,6 @@ from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import Attestation, ResolvedModel
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.services import service_registry
-from senselab_core.runtime.execution.supervisor import adopting
 from senselab_core.runtime.execution.workers import (
     Server,
     ServerStart,
@@ -240,10 +239,6 @@ def model_of(obj: object) -> Model:
     return loaded_model
 
 
-class SupervisedGroup(RuntimeError):
-    """A worker's group was to start under an entered, adopting `Supervisor`, which would take it for an orphan."""
-
-
 class SerialGroup(ProcessGroup):  # type: ignore[misc]  # pydra is untyped
     """A pydra `ProcessGroup` whose `stop` and `members` run one at a time.
 
@@ -267,13 +262,7 @@ class SerialGroup(ProcessGroup):  # type: ignore[misc]  # pydra is untyped
 
 
 def worker_group(python: str | Path, module: str, variables: Mapping[str, str] | None = None) -> SerialGroup:
-    """Start `module`'s worker under `python` (`launch`) as a `SerialGroup`, its stdio piped.
-
-    Raises:
-        SupervisedGroup: an entered supervisor adopts orphans here.
-    """
-    if adopting():
-        raise SupervisedGroup("a worker's process group cannot start under an entered, adopting Supervisor; leave it")
+    """Start `module`'s worker under `python` (`launch`) as a `SerialGroup`, its stdio piped."""
     started = launch(python, variables)
     pipe = subprocess.PIPE
     group: SerialGroup = SerialGroup.start(

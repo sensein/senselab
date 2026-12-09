@@ -20,7 +20,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
-from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, error_record, wire_text
+from senselab_worker.faults import FaultClass, error_record, wire_text
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import Absent
@@ -92,22 +92,6 @@ FaultName = Annotated[Literal["content", "resource", "infrastructure"], BeforeVa
 """A `FaultClass` by its value; given a `FaultClass`, its value is held."""
 
 
-class ItemCrashedWorker(ContentFault):
-    """A job that was lost on `faults.crashes_charged` fresh workers in a row, each time alone: the item's fault."""
-
-
-class CorruptItem(ContentFault):
-    """A queue item that is not the fragment its name digests."""
-
-
-class WrongKey(ContentFault):
-    """An outcome that gives a job a key other than its own."""
-
-
-class MissingItem(InfrastructureFault):
-    """A queue item whose file is missing."""
-
-
 class FaultRecord(Frozen):
     """A job's failure: its fault class, the exception's type and message, whether it is a gap, whether it is charged.
 
@@ -167,17 +151,19 @@ class FaultRecord(Frozen):
 
     @classmethod
     def from_pool(cls, fault: Mapping[str, Any], name: str) -> "FaultRecord":
-        """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`); a `policy` fault is content.
+        """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`).
 
-        `name` is the type when the fault names none.
+        A `policy` fault is content, or infrastructure when it is a gap. `name` is the type when the fault names none.
         """
-        kind = {"content": "content", "resource": "resource", "policy": "content"}.get(str(fault.get("kind")))
+        gap = bool(fault.get("gap", False))
+        policy = FaultClass.INFRASTRUCTURE.value if gap else FaultClass.CONTENT.value
+        kind = {"content": "content", "resource": "resource", "policy": policy}.get(str(fault.get("kind")))
         return cls.of(
             {
                 "type": fault.get("type") or name,
                 "message": str(fault.get("message", "")),
                 "fault": kind or FaultClass.INFRASTRUCTURE.value,
-                "gap": bool(fault.get("gap", False)),
+                "gap": gap,
             }
         )
 
@@ -312,22 +298,14 @@ JobReads = Annotated[Mapping[str, tuple[UpstreamRef, ...]], AfterValidator(_read
 """One job's upstream inputs by port: where each value it reads is stored, in position order for a gather."""
 
 
-class Admission(Frozen):
-    """A plan admitted to an executor, with the values of its graph inputs, as the executor names it."""
-
-    id: NonEmptyStr
-    plan_hash: Hex64
-
-
 class PlanFragment(Formatted):
-    """A `plan-fragment@7.0` document: jobs of one node of one admitted plan, their input identities, the placement.
+    """A `plan-fragment@8.0` document: jobs of one node of one plan, their input identities, the placement.
 
-    `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `admission`
-    names the admission whose graph-input values the jobs read. `reads` holds, per job in the same order, where each
-    upstream input's value is stored, by its producer's entry: one ref for a plain edge or for an element of a list
-    port (with its `item`), whose `port_identity` is the input's identity, and the gathered refs in position order for
-    a `gather:` input, whose identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream
-    node. `attempt` counts the submissions of these jobs.
+    `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
+    per job in the same order, where each upstream input's value is stored, by its producer's entry: one ref for a
+    plain edge or for an element of a list port (with its `item`), whose `port_identity` is the input's identity, and
+    the gathered refs in position order for a `gather:` input, whose identity is `gather_identity` over theirs; `reads`
+    is empty when no job reads an upstream node.
     """
 
     format: FormatTag = PLAN_FRAGMENT_FORMAT
@@ -335,12 +313,10 @@ class PlanFragment(Formatted):
     retired: ClassVar[frozenset[str]] = RETIRED_PLAN_FRAGMENT_FORMATS
     plan_hash: Hex64
     node: NodeId
-    admission: NonEmptyStr
     jobs: Annotated[tuple[JobRef, ...], Field(min_length=1)]
     inputs: tuple[JobInputs, ...]
     reads: tuple[JobReads, ...] = ()
     placement: NodePlacement
-    attempt: Annotated[int, Field(ge=1)] = 1
 
     @model_validator(mode="after")
     def _check_jobs(self) -> "PlanFragment":
