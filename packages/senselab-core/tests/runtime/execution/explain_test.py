@@ -231,6 +231,8 @@ GRAPHS: dict[str, tuple[Graph, list[str]]] = {
         SPANS,
     ),
 }
+GRAPHS["chain_nested_twin_rows"] = (GRAPHS["chain_nested"][0], ["x", "g", "g"])
+"""The nested chain whose last pipeline element is the twin of an element computed on a cold store."""
 STORES = {"cold": 0, "partly_warm": 1, "warm": 3}
 """How many of the rows a run has stored before explain reads the store."""
 

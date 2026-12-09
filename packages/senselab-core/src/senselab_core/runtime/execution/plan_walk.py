@@ -243,6 +243,7 @@ class _Walk:
 
     def counts(self, planned: PydraPlan) -> dict[str, StoreCounts]:
         """Return each resource class's counts: every job counted, `planned`'s gated and absent, the deferred nodes."""
+        self._twin_elements()
         counts: dict[str, StoreCounts] = {}
         for (node, element), asked in sorted(self.asked.items()):
             name = self.placed.placement.nodes[node].resource_class
@@ -265,6 +266,23 @@ class _Walk:
             held = counts.get(name, StoreCounts())
             counts[name] = replace(held, deferred=(*held.deferred, node))
         return counts
+
+    def _twin_elements(self) -> None:
+        """Count each job of a pipeline element that is the twin of an earlier one as the twin of that one's job."""
+        assert self.graph is not None and self.graph.exec_graph is not None
+        for execution in self.graph.exec_graph.nodes:
+            pipeline = graph_node([execution.name])
+            if pipeline is None or pipeline in self.placed.placement.nodes or not execution.started:
+                continue
+            first: dict[str, tuple[int, ...]] = {}
+            for job in execution.tasks:
+                element = job_element(job)
+                held = first.setdefault(job.checksum, element)
+                inner = [
+                    (n, e) for n, e in self.asked if n.startswith(pipeline + PATH_SEPARATOR) and e[: len(held)] == held
+                ]
+                for node, at in inner if held != element else ():
+                    self.asked.setdefault((node, element + at[len(held) :]), _Asked(twin=True))
 
     def _deferred(self, pipelines: Mapping[str, int | None]) -> list[str]:
         """Return the task nodes, in order, some of whose jobs are not counted.
