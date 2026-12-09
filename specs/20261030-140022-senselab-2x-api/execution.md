@@ -732,6 +732,15 @@ run's attempts are ordered by their ordinal; the pool's coordinator epoch is the
 pool root; a second waits), and a fenced coordinator's jobs are `NotRun(held=True)`. A held job leaves the run
 interrupted (`QueueHeld` raised after the loop). `Run.wait` stops waiting once the run's pool has no live coordinator.
 
+**A caller's session owns its roots (Task 4d-12).** A session given to `plan`, `start`, `resume`, `calls.call` or
+the facade supplies its store and its `run_root` everywhere: `plan` checks their storage instead of the cache's, the
+placement request reads that store, the run directory is `run_dir_of(plan_hash, run_root)`, and the store's
+`on_commit` and reuse hook write provenance there. Nothing is written under `$SENSELAB_CACHE`, and two sessions over
+different roots running one plan are two runs. The default session's `run_root` is the cache root. Lookup of a run by
+plan hash (the CLI) reads the cache root; a caller's run is named by its directory. Calibration samples go to the
+profile's `measures_roots`, which the packaged profiles put under the cache root for every session
+(`session_roots_test`).
+
 **Store hits are served by the coordinator** (fix round 1). Before a round's jobs are submitted, the driver asks the
 store which it would serve (`portable.serving`, the rank and verdict the worker's reuse rule applies) and serves those
 itself, writing their `senselab:Reuse`; only misses and sampled hits (VERIFY) reach the pool, so an all-hit resume

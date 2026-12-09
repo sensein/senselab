@@ -530,7 +530,8 @@ profile formats (`tolerance@`, `tolerance-observations@`, `tolerance-coverage@`)
     done when every job it queued has a terminal event; it is cancelled when any job is cancelled. Cancelled and blocked
     jobs are not faults.
   - Not an identity: no identity tag; the plan hash is unchanged. `port_value: false`.
-- A run directory is `$SENSELAB_CACHE/2x/runs/<plan hash>/`: `plan.json`, `inputs.json` (what each record's inputs are
+- A run directory is `<run root>/2x/runs/<plan hash>/`, the run root a caller-owned session's `run_root` (its root unless
+  given), else `$SENSELAB_CACHE` (Task 4d-12): `plan.json`, `inputs.json` (what each record's inputs are
   read from: a path, a JSON value, or `{"memory": <input identity>}` for an object given in the planning process, which
   only that process can run; the rest are re-bound and identity-checked on every run, before anything is written),
   `manifest.json` (plan hash and result store; no status), `placements/<attempt>.json`, `attempts/<n>` (the attempt id

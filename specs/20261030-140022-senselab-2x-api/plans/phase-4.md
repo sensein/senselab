@@ -1571,6 +1571,8 @@ session over another store splits one run across two roots.
 - [ ] **Step 3:** review, commit `fix(core): a caller-owned session's store and root reach plan and the run
   directory`; push; CI green.
 
+**Spec amendments:** ADR-006 (the run directory's root); `execution.md` (a caller's session owns its roots).
+
 ### Task 5: Compile nesting, element splits and groups; one reuse walker
 
 **Model:** opus implements; fresh opus reviews (keys). **Tier:** logic, contract (`core-pydra`). **Implements:** design
