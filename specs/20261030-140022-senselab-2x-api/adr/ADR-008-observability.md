@@ -70,3 +70,26 @@ corpus run could not be debugged except by reading worker stderr.
   prints the count, which is cumulative over the run's epochs.
 - `RunStatus.quarantined` counts the event lines a reader could not decode; `senselab status` prints it when it is not
   zero, and a line already reported by a process is not logged again.
+
+## Amendment 2026-12-08: terminal states and their evidence (Phase 4 Task 4d-9)
+
+Each event names the record it is read from; the driver keeps no copy of pydra's records.
+- `queued`: the plan's jobs known before any runs (`plan_keys`), and again when a job is sent to the pool, with its
+  key. The runner logs no `started`: a job is running only on evidence of a claim, which the pool does not yet report
+  (pydra F-15, deferred), so a sent job reads `queued` until its terminal event.
+- `finished`, `cache_hit`, `failed`: the job's own result or failure, as before.
+- `blocked`: an element pydra marks unrunnable (`Round.unrunnable`), with `upstream` naming the senselab nodes whose
+  failed jobs it reads (`Unrunnable.upstream`; a gather's copy of a node is that node). A block pydra could not expand
+  (`index` a `Block`) is one event, its element the coordinates the block fixes in the node.
+- `cancelled`: a job withdrawn once the run is cancelled, given to pydra as `Failed(RunCancelled)` so that pydra marks
+  its readers unrunnable; those readers are logged `cancelled`, with their `upstream`.
+- No event: a job in flight or never released when a run aborts (`NoProgress`, a pydra error), and a job the pool held
+  (`NotRun(held=True)`). Such a run is not `done`. The run no longer gives every job without a terminal event one at its
+  end, and `RunOutcome.blocked` is the elements pydra marked unrunnable, not the complement of the results.
+- A pydra error is foreign when its entry in `GraphRunner.all_entries` was not reported by the driver (`reported`
+  false) and is not a nested workflow's `nodes` entry; the run raises it as `WorkflowError`. A result the driver cannot
+  build into pydra's `Result` is the job's failure and the run raises it.
+- `RunStatus.broken` (envs with infrastructure failures counted from `failed` events) is replaced by `holds`: each hold
+  the run's pool records (`pool_status`), read by `Run.status`; `senselab status` prints one line per hold.
+- The path of a nested job (`Job.workflow_elements`, `Unrunnable.path`) is not carried: compiled plans have no nested
+  workflow until Task 6c, which maps a nested element to its senselab node.

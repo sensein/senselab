@@ -935,3 +935,8 @@ output.
   moves. The `senselab:elementsRead` attribute and the section's `elements_read` list it so.
 - `JobDoc` is retired: a pool job carries a `portable.JobCarry` in its unkeyed `carried` field, on the private-pickle
   payload path. `senselab-job@1` (a JSON job) is not introduced: see execution.md amendment 2026-12-08.
+
+## Amendment 2026-12-08: `run-event@5.0` (Phase 4 Task 4d-9)
+
+- A `blocked` or `cancelled` event carries `upstream`, the nodes whose failed or cancelled jobs it reads; no other kind
+  does. `run-event@4` is retired (no back-compat): a run directory holding it is refused with the format named.

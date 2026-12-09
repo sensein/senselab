@@ -979,3 +979,13 @@ Supersedes the "A pool job" paragraph of the S1b amendment and the coordinator's
     size does not grow with the input.
   - R-342 (the worker opens its own env): a pool worker process opens envs through its own packaged registry, which
     refuses a backend the coordinator's registry opens (`EnvLockError`). The coordinator's env handle is carried.
+
+## Amendment 2026-12-08: job states and status from pydra's records (Phase 4 Task 4d-9)
+
+- The runner logs a job `queued` when it is known before the run and again, with its key, when it is sent; it logs no
+  `started`. A sent job reads `queued` until it ends (no `running` state until pydra reports claims, F-15).
+- Terminal events come from records: a result or failure, a cancellation (`Failed(RunCancelled)` to pydra), or pydra's
+  `Round.unrunnable` (`blocked`, or `cancelled` once the run is cancelled, naming its upstream). A job in flight when
+  the run aborts and a held job get none, so the run reads not done. ADR-008 amendment 2026-12-08 lists the evidence.
+- `Run.status` adds the pool's holds (`pool_status` of the manifest's pool root) as `RunStatus.holds`; a run of another
+  account reads without them. Broken envs are no longer derived from `failed` events: the pool's hold is the record.
