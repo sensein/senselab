@@ -504,7 +504,7 @@ class Plan:
         Each figure is labelled `measured` with its source or `unmeasured` with the reason the unit or estimate is
         missing, and a flag marks a batch-1 request over the class's memory cap. Each resource class says how many
         jobs the result store at `store` (by default the one a run uses, `results_root`) would serve and how many
-        compute (`PortableStore.verdict`); `values` default to the plan's inputs bound from their sources. Inputs that
+        compute (`portable.servable_of`); `values` default to the plan's inputs bound from their sources. Inputs that
         cannot be bound, or a store that cannot be read without pydra, leave the counts undetermined, with the reason.
         The last lines name where measures are written and the waits on another run. Which class a node runs on is the
         pool's placement, made when its jobs are submitted.

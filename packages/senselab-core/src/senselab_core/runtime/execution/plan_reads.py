@@ -37,7 +37,7 @@ PLANNED = "plan"
 
 @dataclass(frozen=True)
 class ItemCounts:
-    """What a resource class's jobs will do: `servable` from the store (`PortableStore.verdict`), the rest computed.
+    """What a resource class's jobs will do: `servable` from the store (`portable.servable_of`), the rest computed.
 
     `computed` jobs are those the store would not serve. `undetermined` jobs cannot be told at plan time, for the
     reasons in `why`; `awaiting` names the nodes whose keys await upstream results (`fragments.awaiting`).
@@ -123,16 +123,16 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
 ) -> dict[str, ItemCounts]:
     """Return, per resource class, the jobs of `placed` the store would serve under `run` and the ones computed.
 
-    Each job is asked of `store` as `find` would answer it (`portable.plan_verdicts`), in the context it would run in
+    Each job is asked of `store` as `find` would answer it (`portable.servable_of`), in the context it would run in
     (`job_context`), on up to `pool.admit_threads` threads; `work` is the work root its carry names. Nothing is
     served, built or started: a job whose env is not built or not readable, whose context is not knowable before a
     worker starts (a slurm node), or whose key waits on an upstream result, is undetermined.
 
     Raises:
-        StoreUnavailable: as `plan_verdicts`.
+        StoreUnavailable: as `servable_of`.
         ValueError: as `fragment_jobs`; `service_of` as well.
     """
-    from senselab_core.runtime.execution.portable import plan_verdicts  # noqa: PLC0415 - needs pydra
+    from senselab_core.runtime.execution.portable import servable_of  # noqa: PLC0415 - needs pydra
 
     states = envs if envs is not None else EnvStates(profile)
     counts: dict[str, ItemCounts] = {}
@@ -159,7 +159,7 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
         roots = (Path(store.path), work)
         found = carried_tasks(jobs, tasks, placement, env, profile=profile, run=run, grid=grid, roots=roots)
         asked += [(record.resource_class, task) for task in found]
-    answers = plan_verdicts(store, [task for _, task in asked], profile.pool.admit_threads)
+    answers = servable_of(store, [task for _, task in asked], profile.pool.admit_threads)
     for (name, _), servable in zip(asked, answers, strict=True):
         held = counts.get(name, ItemCounts())
         counts[name] = replace(held, servable=held.servable + servable, computed=held.computed + (not servable))

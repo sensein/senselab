@@ -442,7 +442,7 @@ def refuses(context: Mapping[str, Any]) -> bool:
     return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
-def plan_verdicts(store: PortableStore, tasks: Sequence[Any], threads: int) -> list[bool]:
+def servable_of(store: PortableStore, tasks: Sequence[Any], threads: int) -> list[bool]:
     """Return whether `store` would serve each compiled node task carrying its `JobCarry` (`PortableStore.verdict`).
 
     Each task becomes a job on a submitter of `store` with senselab's providers, none started; up to `threads` are
