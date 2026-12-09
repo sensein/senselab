@@ -32,6 +32,7 @@ from senselab_core.runtime import locks
 from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
+from senselab_core.runtime.execution.events import PoolHold
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
@@ -79,6 +80,7 @@ from senselab_core.vendor.pydra.workers.pool.faults import FaultBudgets
 from senselab_core.vendor.pydra.workers.pool.faults import FaultRecord as PoolFault
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
 from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
+from senselab_core.vendor.pydra.workers.pool.pool import _queue_class as queue_class
 from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 from senselab_core.vendor.pydra.workers.pool.storage import HEADER as POOL_HEADER
 from senselab_core.vendor.pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substrate
@@ -694,6 +696,24 @@ def item_failure(text: str) -> FaultRecord | None:
         return FaultRecord.model_validate(json.loads(line))
     except ValueError:
         return None
+
+
+def pool_holds(root: Path, classes: Iterable[str]) -> tuple[PoolHold, ...]:
+    """Return the holds of the queues of resource `classes` in the newest epoch of the pool at `root`.
+
+    One listing per queue (`PoolRoot.holds`); no ticket, segment or worker record is read.
+    """
+    from senselab_core.vendor.pydra.workers.pool.storage import PoolRoot  # noqa: PLC0415 - read only here
+
+    wanted = set(classes)
+    settings = LeaseSettings.from_json(json.loads((Path(root) / "pool.json").read_bytes())["lease"])
+    with PoolRoot.open(root, settings, create=False, probe=False) as pool:
+        queues = sorted(q for q in pool.queues() if queue_class(q) in wanted)
+        return tuple(
+            PoolHold(queue=queue, residency=label, epoch=epoch)
+            for queue in queues
+            for label, epoch in sorted(pool.holds(queue).items())
+        )
 
 
 def coordinator_live(root: Path) -> bool:

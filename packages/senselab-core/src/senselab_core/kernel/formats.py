@@ -85,8 +85,8 @@ PLAN_FRAGMENT_FORMAT = "plan-fragment@7.0"
 RETIRED_PLAN_FRAGMENT_FORMATS = frozenset({"plan-fragment@5", "plan-fragment@6"})
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
-RUN_EVENT_FORMAT = "run-event@4.0"
-RETIRED_RUN_EVENT_FORMATS = frozenset({"run-event@2", "run-event@3"})
+RUN_EVENT_FORMAT = "run-event@5.0"
+RETIRED_RUN_EVENT_FORMATS = frozenset({"run-event@2", "run-event@3", "run-event@4"})
 """Run-event formats 2.x no longer reads, as `<name>@<major>`."""
 WORKER_READY_FORMAT = "worker-ready@1.0"
 """The format of one run event, a line of `<run>/events/<writer>.jsonl`: a job's state change and its fault."""

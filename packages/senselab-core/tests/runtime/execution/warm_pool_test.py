@@ -260,7 +260,7 @@ def test_a_run_whose_every_job_is_a_store_hit_sends_nothing_to_the_pool(tmp_path
             run = start(again, session, values=values)
             assert run.wait(timeout=60).done
     assert _kinds(run.run_dir) == ["cache_hit", "cache_hit"] and _loads(tmp_path) == 1
-    assert not [e for e in read_events(run.run_dir) if e.kind == "started"]
+    assert [e.kind for e in read_events(run.run_dir)].count("queued") == 2, "a job was sent"
 
 
 def test_explicit_values_and_the_site_hook_are_the_worker_classes_a_run_opens(tmp_path: Path, planted: Path) -> None:
@@ -476,8 +476,9 @@ def test_off_host_workers_get_only_tolerant_unsampled_hits_served_by_the_coordin
             exact, values = planned(TASK, PROFILE, ["a"], RunConfig(ReusePolicy.EXACT, 0.0))
             sent = start(exact, session, values=values)
             assert sent.wait(timeout=100).done
-    assert [e.kind for e in read_events(served_here.run_dir) if e.kind in {"started", "cache_hit"}] == ["cache_hit"]
-    assert [e.kind for e in read_events(sent.run_dir) if e.kind in {"started", "cache_hit"}] == ["started", "cache_hit"]
+    sending = {"queued", "cache_hit"}
+    assert [e.kind for e in read_events(served_here.run_dir) if e.kind in sending] == ["queued", "cache_hit"]
+    assert [e.kind for e in read_events(sent.run_dir) if e.kind in sending] == ["queued", "queued", "cache_hit"]
     assert _loads(tmp_path) == 2
 
 

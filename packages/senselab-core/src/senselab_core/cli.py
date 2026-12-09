@@ -146,7 +146,7 @@ def reading_a_run(command: Callable[[argparse.Namespace], int]) -> Callable[[arg
 
 @reading_a_run
 def run_status(args: argparse.Namespace) -> int:
-    """Run a parsed ``status``: the jobs of a run by state, its faults and its broken envs, from its events."""
+    """Run a parsed ``status``: the jobs of a run by state and its faults, from its events, and its pool's holds."""
     run = Run(_run_directory(args.run_ref))
     status = run.status()
     state = "cancelled" if status.cancelled else "done" if status.done else "not done"
@@ -159,8 +159,8 @@ def run_status(args: argparse.Namespace) -> int:
         print(f"quarantined event lines: {status.quarantined}")
     for message in status.unplaceable:
         print(f"unplaceable: {' '.join(message.split())}")
-    for broken in status.broken:
-        print(f"broken env {broken.env}: {broken.failures} failures; {broken.fault.type}: {broken.fault.message}")
+    for hold in status.holds:
+        print(f"held on {hold.queue}: residency {hold.residency} since epoch {hold.epoch}")
     for node, counts in status.nodes.items():
         print(f"node {node}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if v))
     for line in _placement_lines(run.events()):
@@ -312,7 +312,7 @@ def _placement_arguments(parser: argparse.ArgumentParser) -> None:
 
 def mount_runs(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     """Add the ``status``, ``explain``, ``coordinate`` and ``execute`` commands to a parser's subparsers."""
-    status = groups.add_parser("status", help="the jobs, faults and broken envs of a run")
+    status = groups.add_parser("status", help="the jobs, faults and pool holds of a run")
     status.add_argument(
         "run_ref",
         metavar="run",

@@ -40,8 +40,8 @@ from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import from_pydra
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
-from senselab_core.runtime.execution.compiler import compile_plan, feeds, node_name
-from senselab_core.runtime.execution.events import TERMINAL, UNPLACEABLE, EventKind, EventLog, run_dir_of
+from senselab_core.runtime.execution.compiler import compile_plan, feeds, gathered_name, node_name
+from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     Admission,
     ElementRef,
@@ -100,8 +100,10 @@ from senselab_core.vendor.pydra.engine.result import Result
 from senselab_core.vendor.pydra.engine.runner import (
     Failed,
     GraphRunner,
+    JobErrorEntry,
     NotRun,
     Round,
+    Unrunnable,
     element_label,
     find_before_dispatch,
     result_error,
@@ -243,15 +245,22 @@ def _element(index: object) -> tuple[int, ...]:
     return () if index is None else (int(cast(int, index)),)
 
 
-def _record_elements(placed: Plan) -> dict[str, set[tuple[int, ...]]]:
-    """Return the jobs of each node known before any runs: one per record, or one; none of a per-element node."""
+def _record_elements(placed: Plan) -> list[tuple[str, tuple[int, ...]]]:
+    """Return the jobs known before any runs, in node order: one per record, or one; none of a per-element node."""
     graph = placed.logical.graph
     axes = node_splits(graph)
     rows = len(placed.manifest.rows)
-    return {
-        n: set() if any(map(element_axis, axes[n])) else {(i,) for i in range(rows)} if axes[n] else {()}
+    return [
+        (n, (i,) if axes[n] else ())
         for n in order(graph)
-    }
+        if not any(map(element_axis, axes[n]))
+        for i in (range(rows) if axes[n] else (0,))
+    ]
+
+
+def foreign_errors(entries: Sequence[JobErrorEntry]) -> list[JobErrorEntry]:
+    """Return the entries of `GraphRunner.all_entries` the driver did not report, a nested workflow's `nodes` aside."""
+    return [e for e in entries if not e.reported and e.phase != "nodes"]
 
 
 @dataclass(eq=False)
@@ -322,9 +331,11 @@ class _Driver:
     Every `GraphRunner` call is made here; the pool's follower only posts outcomes to `inbox`. A pool result is a pydra
     `Result` holding the job's `ResultRef`, or `Failed(ElementFailed)`. A node whose jobs cannot be formed is, for each
     of its jobs: `Failed` for a license refusal or any other exception (the latter raised after the run). A held job
-    is `NotRun(held=True)`, and the run raises the hold after the loop; a cancelled one is `NotRun`. While jobs are in
-    the pool, `no_progress_s` with no outcome, no job sent and the pool not working for them (`PoolSession.working`)
-    raises `NoProgress`.
+    is `NotRun(held=True)`, and the run raises the hold after the loop. A cancelled job is `Failed(RunCancelled)`, so
+    pydra marks its readers unrunnable. Each terminal event comes from a record: a result, a failure, a cancellation
+    or pydra's `Unrunnable`; a job in flight when the run aborts gets none. While jobs are in the pool,
+    `no_progress_s` with no outcome, no job sent and the pool not working for them (`PoolSession.working`) raises
+    `NoProgress`.
     """
 
     def __init__(  # noqa: PLR0913 - the run's parts
@@ -349,19 +360,21 @@ class _Driver:
         self.moved = time.monotonic()
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
-        self.ended: set[tuple[str, tuple[int, ...]]] = set()
+        self.blocked: dict[str, set[tuple[int, ...]]] = {}
         self.errors: list[BaseException] = []
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
         self.refs: dict[Job, ResultRef] = {}
         self.first: dict[str, ResultRef] = {}
         self.twins: dict[str, dict[tuple[int, ...], Job]] = {}
-        self.reported: set[str] = set()
         self.held: list[tuple[str, str]] = []
-        self.cancelled = False
+        self.cancelled: RunCancelled | None = None
+        self.withdrawn: set[str] = set()
+        self.ended_cancelled: set[tuple[str, tuple[int, ...]]] = set()
         self.completed = 0
-        self.known = _record_elements(placed)
-        self.names = {node_name(n): n for n in self.known}
+        nodes = [n.id for n in task_nodes(placed.logical.graph)]
+        self.names = {node_name(n): n for n in nodes}
+        self.sources = self.names | {gathered_name(n): n for n in nodes}
 
     def drive(self, task: Any) -> None:  # noqa: ANN401 - a pydra workflow task
         """Drive `task`'s `GraphRunner` until no job can progress and no pool job is open.
@@ -374,8 +387,9 @@ class _Driver:
             QueueHeld: the pool held jobs of the run; they have no terminal event.
             NoProgress: jobs were in the pool, and none gave an outcome, none was sent and the pool was not working
                 for them, for `no_progress_s`.
-            WorkflowError: pydra errored a job no pool job failed.
-            RuntimeError: nothing can progress, but the run is not done.
+            WorkflowError: pydra holds an error the driver did not report (`foreign_errors`).
+            RuntimeError: nothing can progress, but the run is not done; or pydra holds a job not run that was neither
+                held nor cancelled.
         """
         pool = self.session.pool
         for name in sorted({p.resource_class for p in self.placed.placement.nodes.values()}):
@@ -389,11 +403,8 @@ class _Driver:
             )
             try:
                 self._loop(graph)
-                foreign = [
-                    e
-                    for e in graph.entries
-                    if element_label(e.job_name, e.state_index, e.state_key) not in self.reported
-                ]
+                foreign = foreign_errors(graph.all_entries)
+                unsettled = [element_label(j.name, j.state_index) for j, outcome in graph.not_run if not outcome.held]
             finally:
                 if self.sent:
                     for handle in self.handles:
@@ -406,6 +417,8 @@ class _Driver:
         if self.held:
             resource_class, reason = self.held[0]
             raise QueueHeld(resource_class, sum(c == resource_class for c, _ in self.held), reason)
+        if unsettled:
+            raise RuntimeError(f"the pool did not run {', '.join(unsettled)}, which was neither held nor cancelled")
         if foreign:
             listed = "\n".join(
                 f"{element_label(e.job_name, e.state_index, e.state_key)} ({e.phase}): {e.message}" for e in foreign
@@ -446,30 +459,51 @@ class _Driver:
 
     def _check_cancel(self) -> None:
         """Once `cancel` is set, record the run's cancellation and withdraw its jobs still open in the pool."""
-        if self.cancel.is_set() and not self.cancelled:
-            self.cancelled = True
-            self._record(RunCancelled(f"run {self.placed.hash} was cancelled"))
+        if self.cancel.is_set() and self.cancelled is None:
+            self.cancelled = RunCancelled(f"run {self.placed.hash} was cancelled")
+            self._record(self.cancelled)
             for handle in self.handles:
                 with contextlib.suppress(Exception):
                     self.session.pool.cancel(handle)
 
     def _settle_round(self, rnd: Round) -> bool:
-        """Take the jobs pydra settled as twins: a failed one fails, a served one is sent with the round."""
+        """Take the jobs pydra settled as twins and the elements it marked unrunnable.
+
+        A twin of a failed job fails, of a cancelled one is cancelled, else it is served with the round.
+        """
         for settled in rnd.settled:
             if settled.how != "shared":
                 raise RuntimeError(f"pydra settled {settled.job.name} as {settled.how}; the run's store serves none")
             self._shared(settled.job)
         for unrunnable in rnd.unrunnable:
-            index = unrunnable.index
-            if unrunnable.node in self.names and not isinstance(index, Block):
-                self._note(self.names[unrunnable.node], _element(index))
+            self._unrunnable(unrunnable)
         return bool(rnd.settled or rnd.unrunnable)
+
+    def _unrunnable(self, found: Unrunnable) -> None:
+        """Log an element pydra marked unrunnable `cancelled` once cancelled, else `blocked`, naming its upstream.
+
+        An unexpanded block (`Block`) is the element of the coordinates it fixes in the node; a gather's copy of a node
+        is not a job of it.
+        """
+        node = self.names.get(found.node)
+        if node is None:
+            return
+        index = found.index
+        element = _element(tuple(c for _, c in index.fields) if isinstance(index, Block) else index)
+        self.blocked.setdefault(node, set()).add(element)
+        upstream = tuple(sorted({self.sources[u] for u in found.upstream if u in self.sources}))
+        if self.cancelled is None:
+            self.log("blocked", node, element, upstream=upstream)
+        else:
+            self._cancelled(node, element, upstream)
 
     def _shared(self, job: Job) -> None:
         node, element = _senselab(job)
         if node is None:
             return
-        self._note(node, element)
+        if job.checksum in self.withdrawn:
+            self._cancelled(node, element)
+            return
         ref = _at(self.first[job.checksum], node, element)
         self.refs[job] = ref
         if element in self.results.get(node, {}) or element in self.twins.get(node, {}):
@@ -485,11 +519,10 @@ class _Driver:
         settled = False
         for job in jobs:
             node, element = _senselab(job)
-            self._note(node, element)
             if node is None:
                 graph.complete(job, self._row(job))
             elif self._stopped():
-                graph.complete(job, NotRun("the run was stopped before it was sent", held=bool(self.held)))
+                self._withdraw(graph, node, element, job)
             else:
                 grouped.setdefault(node, {}).setdefault(element, job)
                 continue
@@ -497,7 +530,12 @@ class _Driver:
         before = self.completed
         twins, self.twins = self.twins, {}
         sends = [_Batch(n, js) for n, js in grouped.items()]
-        sends += [] if self._stopped() else [_Batch(n, js, served=True) for n, js in twins.items()]
+        if not self._stopped():
+            sends += [_Batch(n, js, served=True) for n, js in twins.items()]
+        elif self.cancelled is not None:
+            for node, served in twins.items():
+                for element in served:
+                    self._cancelled(node, element)
         pool_jobs: list[object] = []
         for batch in sends:
             pool_jobs += self._formed(graph, batch)
@@ -506,8 +544,23 @@ class _Driver:
             self.moved = time.monotonic()
         return settled or self.completed != before
 
+    def _withdraw(self, graph: GraphRunner, node: str, element: tuple[int, ...], job: Job) -> None:
+        """Give a job the run no longer sends its outcome: `Failed(RunCancelled)` logged `cancelled`, else held."""
+        if self.cancelled is None:
+            graph.complete(job, NotRun("the run was stopped before it was sent", held=True))
+            return
+        self.withdrawn.add(job.checksum)
+        graph.complete(job, Failed(self.cancelled))
+        self._cancelled(node, element)
+
+    def _cancelled(self, node: str, element: tuple[int, ...], upstream: tuple[str, ...] = ()) -> None:
+        """Log the job of `node` at `element` `cancelled` once, however many pydra jobs (a gather's copy) it has."""
+        if (node, element) not in self.ended_cancelled:
+            self.ended_cancelled.add((node, element))
+            self.log("cancelled", node, element, upstream=upstream)
+
     def _formed(self, graph: GraphRunner, batch: _Batch) -> list[object]:
-        """Return the pool jobs of `batch`, each logged `started`; a job that cannot be formed is settled here."""
+        """Return the pool jobs of `batch`, each logged `queued` with its key; one that cannot be formed is settled."""
         refusal = next((getattr(type(j.task), "senselab_refusal", None) for j in batch.jobs.values()), None)
         if refusal is not None:
             self._unsent(graph, batch, list(batch.jobs), refusal)
@@ -552,7 +605,7 @@ class _Driver:
             if hit is not None:
                 self._given(graph, batch, hit)
                 continue
-            self.log("started", batch.node, element, key=carry.key_digest)
+            self.log("queued", batch.node, element, key=carry.key_digest)
             self.sent[pool_job] = _Sent(batch, element, carry)
             formed.append(pool_job)
         return formed
@@ -608,7 +661,7 @@ class _Driver:
 
     def _stopped(self) -> bool:
         """Whether no job is sent any more: the run is cancelled, or the pool held its jobs."""
-        return self.cancel.is_set() or bool(self.held)
+        return self.cancelled is not None or bool(self.held)
 
     def _record(self, error: Exception) -> None:
         """Hold `error` as one of the run's, a cancellation once."""
@@ -659,11 +712,20 @@ class _Driver:
         self._given(graph, sent.batch, ref_of(pool_job, sent.carry, outcome, self.session.store))
 
     def _not_run(self, graph: GraphRunner, sent: _Sent, outcome: NotRun) -> None:
-        """Give a job the pool did not run its outcome: a hold (raised after the run) or a cancellation."""
+        """Give a job the pool did not run its outcome: a hold, raised after the run; a cancellation (`_withdraw`).
+
+        Any other `NotRun` stays pydra's, which the run raises.
+        """
         if outcome.held:
             self.held.append((sent.carry.placement.resource_class, str(outcome.reason)))
         job = sent.batch.jobs[sent.element]
-        if not sent.batch.served:
+        cancelled = self.cancelled is not None and not outcome.held
+        if sent.batch.served:
+            if cancelled:
+                self._cancelled(sent.batch.node, sent.element)
+        elif cancelled:
+            self._withdraw(graph, sent.batch.node, sent.element, job)
+        else:
             graph.complete(job, NotRun(str(outcome.reason), held=outcome.held))
 
     def _given(self, graph: GraphRunner, batch: _Batch, ref: ResultRef) -> None:
@@ -678,12 +740,12 @@ class _Driver:
             return
         self.refs[job] = ref
         if ref.failure is not None:
-            self.reported.add(element_label(job.name, job.state_index, job.state_key))
             graph.complete(job, Failed(ElementFailed(ref.failure)))
             return
         try:
             result = self._result(job, self.outputs[batch.node].of_result(ref))
-        except Exception as error:  # noqa: BLE001 - pydra's error of the job, which the run raises
+        except Exception as error:  # noqa: BLE001 - the job's failure, which the run raises
+            self._record(error)
             graph.complete(job, Failed(error))
             return
         graph.complete(job, result)
@@ -704,7 +766,6 @@ class _Driver:
             self.settle(batch.node, ref)
             self.first.setdefault(job.checksum, ref)
             self.refs[job] = ref
-            self.reported.add(element_label(job.name, job.state_index, job.state_key))
             if not batch.served:
                 graph.complete(job, Failed(error))
 
@@ -726,27 +787,6 @@ class _Driver:
             reuse=ref.served,
         )
 
-    def expected(self) -> list[tuple[str, tuple[int, ...]]]:
-        """Return every job of the plan known so far as (node, element), in element order (`known`)."""
-        return [(n, e) for n, every in self.known.items() for e in sorted(every)]
-
-    def _note(self, node: str | None, element: tuple[int, ...]) -> None:
-        """Hold `element` as a job of `node` pydra formed; None is the records node."""
-        if node is not None:
-            self.known[node].add(element)
-
-    def close(self) -> None:
-        """Give every job with no terminal event its own: `cancelled` once cancelled, else `blocked`.
-
-        A run whose jobs the pool held leaves them without one, for a later run.
-        """
-        if self.held:
-            return
-        cancelled = any(isinstance(e, RunCancelled) for e in self.errors)
-        for node, element in self.expected():
-            if (node, element) not in self.ended:
-                self.log("cancelled" if cancelled else "blocked", node, element)
-
     def log(  # noqa: PLR0913 - the fields of an event
         self,
         kind: EventKind,
@@ -758,11 +798,10 @@ class _Driver:
         output: str | None = None,
         entry: EntryAddress | None = None,
         reuse: str | None = None,
+        upstream: tuple[str, ...] = (),
     ) -> None:
         """Append the event of `kind` for the job of `node` at `element`, with the node's placement and env."""
         placement = self.placed.placement.nodes[node]
-        if kind in TERMINAL:
-            self.ended.add((node, element))
         self.events.record(
             kind,
             node,
@@ -774,6 +813,7 @@ class _Driver:
             output=output,
             entry=entry,
             reuse=reuse,
+            upstream=upstream,
         )
 
 
@@ -972,9 +1012,10 @@ class PydraRunner:
 
         A failed element fails only its descendants, which are reported `blocked`; every other element runs. A job
         sharing its key with another job of the run is that job's reuse, or its failure. A license refusal fails each
-        job of its node and is not raised. Each job's `queued`, `started` and `finished`, `cache_hit` or `failed`
-        event is appended to `events`. Once `cancel` is set no further job is sent, open jobs are withdrawn from the
-        pool and the run raises `RunCancelled`. While it runs, `attempt_id()` is the attempt of `events`.
+        job of its node and is not raised. Each job's `queued` (again when sent, with its key) and `finished`,
+        `cache_hit` or `failed` event is appended to `events`. Once `cancel` is set no further job is sent, open jobs
+        are withdrawn from the pool and logged `cancelled`, as are their readers, and the run raises `RunCancelled`.
+        While it runs, `attempt_id()` is the attempt of `events`.
 
         Raises:
             ValueError: as `compile_plan`.
@@ -1010,28 +1051,24 @@ class PydraRunner:
             placed, values, session, plan_config(placed), store, events, cancel, pool.cancel_check_s, pool.no_progress_s
         )
         keys = plan_keys(placed)
-        for node, element in driver.expected():
+        for node, element in _record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
-        try:
-            driver.drive(compile_plan(placed))
-        finally:
-            driver.close()
-        return _outcome(placed, driver.known, driver.results)
+        driver.drive(compile_plan(placed))
+        return _outcome(placed, driver.results, driver.blocked)
 
 
 def _outcome(
     placed: Plan,
-    known: Mapping[str, set[tuple[int, ...]]],
     results: Mapping[str, Mapping[tuple[int, ...], ResultRef]],
+    blocked: Mapping[str, set[tuple[int, ...]]],
 ) -> RunOutcome:
-    """Return the run's outcome; each element of `known` given no result is `blocked`."""
-    found, blocked = {}, {}
-    for node, elements in known.items():
-        got = results.get(node, {})
-        every = sorted(set(elements) | set(got))
-        found[node] = tuple(got[e] for e in every if e in got)
-        blocked[node] = tuple(e for e in every if e not in got)
-    return RunOutcome(placed.hash, found, blocked)
+    """Return the run's outcome: each node's results and the elements pydra marked unrunnable, in element order."""
+    nodes = [n.id for n in task_nodes(placed.logical.graph)]
+    return RunOutcome(
+        placed.hash,
+        {n: tuple(r for _, r in sorted(results.get(n, {}).items())) for n in nodes},
+        {n: tuple(sorted(blocked.get(n, ()))) for n in nodes},
+    )
 
 
 def run_plan(

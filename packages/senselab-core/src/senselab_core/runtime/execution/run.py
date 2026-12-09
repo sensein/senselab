@@ -601,9 +601,28 @@ class Run:
         return read_events(self.run_dir)
 
     def status(self) -> RunStatus:
-        """Return the status derived from the run's events, and the lines refused; the latest attempt of a job wins."""
+        """Return the status derived from the run's events, the lines refused and the holds of its pool (`pool_holds`).
+
+        The latest attempt of a job wins. The holds are those of the queues of the run's resource classes in the pool's
+        newest epoch; a run of another account, or with no claimed attempt, reads without them.
+        """
         scan = scan_events(self.run_dir)
-        return status_from(scan.events, quarantined=len(scan.quarantined))
+        status = status_from(scan.events, quarantined=len(scan.quarantined))
+        try:
+            pool = self._pool_root()
+            classes = {n.resource_class for n in latest_placement(self.run_dir).nodes.values()}
+        except (RunPrivate, PermissionError, FileNotFoundError):
+            return status
+        if pool is None:
+            return status
+        from senselab_core.runtime.execution.warm import pool_holds  # noqa: PLC0415 - needs pydra
+
+        return dataclasses.replace(status, holds=pool_holds(pool, classes))
+
+    def _pool_root(self) -> Path | None:
+        """Return the root of the pool the run's latest attempt opened, None when it has none yet."""
+        pool = self.manifest().get("pool")
+        return Path(pool) if isinstance(pool, str) and (Path(pool) / "pool.json").is_file() else None
 
     def wait(self, timeout: float | None = None, *, poll: float | None = None) -> RunStatus:
         """Wait up to `timeout` seconds for the run to be done and return its status.
@@ -636,12 +655,12 @@ class Run:
 
     def _stopped(self) -> bool:
         """Return whether the pool the run's latest attempt opened has no live coordinator; one not open yet has."""
-        pool = self.manifest().get("pool")
-        if not (isinstance(pool, str) and (Path(pool) / "pool.json").is_file()):
+        pool = self._pool_root()
+        if pool is None:
             return False
         from senselab_core.runtime.execution.warm import coordinator_live  # noqa: PLC0415 - needs pydra
 
-        return not coordinator_live(Path(pool))
+        return not coordinator_live(pool)
 
     @property
     def cancelled(self) -> threading.Event:

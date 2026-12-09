@@ -171,7 +171,7 @@ def test_status_comes_from_events_alone_and_counts_blocked_jobs(tmp_path: Path, 
     assert set(run.manifest()) == {"plan_hash", "store", "pool"}
     status = run.status()
     assert status.counts == {"queued": 0, "running": 0, "done": 4, "failed": 1, "blocked": 1, "cancelled": 0}
-    assert status.done and not status.cancelled and status.faults == {"content": 1} and status.broken == ()
+    assert status.done and not status.cancelled and status.faults == {"content": 1} and status.holds == ()
     assert status == Run(run.run_dir).status() and status.last_event_ns is not None
 
 

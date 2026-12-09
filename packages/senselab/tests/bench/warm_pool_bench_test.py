@@ -93,12 +93,24 @@ class _Store:
 
 
 def test_a_jobs_wait_runs_from_its_sent_event_to_its_recorded_start() -> None:
-    """The wait is the entry's `started` minus the `started` event; the duration is the entry's `ended` minus it."""
+    """The wait is the entry's `started` minus the job's last `queued`; the duration is the entry's `ended` minus it."""
     sent = 1_800_000_000
-    events = [_Event("started", "a", sent * 10**9), _Event("finished", "a", 0), _Event("started", "gone", 0)]
+    events = [
+        _Event("queued", "a", 0),
+        _Event("queued", "a", sent * 10**9),
+        _Event("finished", "a", 0),
+        _Event("queued", "gone", 0),
+    ]
     store = _Store({"a": {"senselab": {"started": _iso(sent + 2.0), "ended": _iso(sent + 2.5)}}})
     waits, durations = _module().job_times(events, store)
     assert waits == pytest.approx([2.0]) and durations == pytest.approx([0.5])
+
+
+def test_a_job_the_store_served_has_no_wait() -> None:
+    """A job served as a `cache_hit` was never sent: its plan-time `queued` gives it no wait or duration."""
+    events = [_Event("queued", "hit", 0), _Event("cache_hit", "hit", 1)]
+    store = _Store({"hit": {"senselab": {"started": _iso(5.0), "ended": _iso(6.0)}}})
+    assert _module().job_times(events, store) == ([], [])
 
 
 def _iso(seconds: float) -> str:

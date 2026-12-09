@@ -726,7 +726,7 @@ def test_a_run_directory_of_retired_events_is_refused(tmp_path: Path) -> None:
     (tmp_path / "events").mkdir()
     line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
-    with pytest.raises(FormatRetired, match="run-event@4"):
+    with pytest.raises(FormatRetired, match="run-event@5"):
         read_events(tmp_path)
 
 

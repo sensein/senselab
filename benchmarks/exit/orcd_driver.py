@@ -542,9 +542,6 @@ def cmd_prov(args: argparse.Namespace) -> int:  # noqa: PLR0915 - one verdict, o
     )
     plans = [r.id for r in ProvStore.from_documents(ProvStore.read_documents(run)).plans()]
     check("exactly one plan entity", plans == [f"plan:{args.hash}"], str(plans))
-    claims = Counter((e.ordinal, e.job.element) for e in events if e.kind == "started" and e.job is not None)
-    twice_claimed = Counter(ordinal for (ordinal, _), n in claims.items() if n > 1)
-    print(f"informational: items started twice within one attempt, from events: {dict(twice_claimed) or 'none'}")
     return check.verdict(
         args.out,
         hash=args.hash,
@@ -555,7 +552,6 @@ def cmd_prov(args: argparse.Namespace) -> int:  # noqa: PLR0915 - one verdict, o
         executions=len(executions),
         resume_executions=len(resume_exec),
         lost_keys=len(lost),
-        items_claimed_twice={str(k): v for k, v in twice_claimed.items()},
     )
 
 

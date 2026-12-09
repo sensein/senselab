@@ -51,7 +51,7 @@ def _event(  # noqa: PLR0913 - the fields of an event
 
 @pytest.mark.logic
 def test_status_derived_from_events_only() -> None:
-    """Counts, faults, broken envs and `done` come from the events alone; a job is in its last terminal state."""
+    """Counts, faults and `done` come from the events alone; a job is in its last terminal state."""
     events = [
         _event("queued", (0,), t_ns=1, seq=0),
         _event("queued", (1,), t_ns=2, seq=1),
@@ -61,21 +61,19 @@ def test_status_derived_from_events_only() -> None:
         _event("failed", (1,), t_ns=6, seq=5, fault="content", failure=CONTENT, env="host"),
         _event("verify", (0,), t_ns=7, seq=6),
     ]
-    mid = status_from(events, broken_after=2)
+    mid = status_from(events)
     assert mid.counts == {"queued": 1, "running": 0, "done": 1, "failed": 1, "blocked": 0, "cancelled": 0}
-    assert mid.faults == {"content": 1} and mid.broken == () and not mid.done and mid.last_event_ns == 7
+    assert mid.faults == {"content": 1} and not mid.done and mid.last_event_ns == 7
     events += [
         _event("started", (2,), t_ns=8, seq=7),
         _event("failed", (2,), t_ns=9, seq=8, fault="infrastructure", failure=INFRA, env="venv:x"),
         _event("queued", (2,), t_ns=10, seq=9, attempt="a2"),
         _event("failed", (2,), t_ns=11, seq=10, attempt="a2", fault="infrastructure", failure=INFRA, env="venv:x"),
     ]
-    end = status_from(events, broken_after=2)
+    end = status_from(events)
     assert end.counts["done"] == 1 and end.counts["failed"] == 2 and end.done and not end.cancelled
     assert end.faults == {"content": 1, "infrastructure": 2}
-    [broken] = end.broken
-    assert (broken.env, broken.failures, broken.fault) == ("venv:x", 2, INFRA)
-    assert status_from(events, broken_after=3).broken == ()
+    assert end.holds == ()
     assert end.nodes["a"] == end.counts and status_from([]).done is False and status_from([]).last_event_ns is None
 
 
@@ -92,12 +90,22 @@ def test_a_reclaimed_event_round_trips_changes_no_state_and_is_counted() -> None
     status = status_from(events)
     assert status.counts["running"] == 1 and status.reclaimed == 1 and status_from(events[::2]).reclaimed == 0
     older = {k: v for k, v in events[0].model_dump(mode="json").items() if k != "lease"} | {"format": "run-event@2.2"}
-    with pytest.raises(FormatRetired, match="run-event@4"):
+    with pytest.raises(FormatRetired, match="run-event@5"):
         Event.model_validate(older)
     with pytest.raises(ValueError, match="reclaimed"):
         _event("reclaimed", (0,))
     with pytest.raises(ValueError, match="reclaimed"):
         _event("claimed", (0,), lease=broke)
+
+
+@pytest.mark.logic
+def test_only_a_blocked_or_cancelled_event_names_upstream_nodes() -> None:
+    """`upstream` names the nodes a `blocked` or `cancelled` job reads, round-trips, and no other kind carries it."""
+    for kind in ("blocked", "cancelled"):
+        event = _event(kind, (0,), upstream=("split",))
+        assert Event.model_validate_json(event.model_dump_json()) == event
+    with pytest.raises(ValueError, match="upstream"):
+        _event("queued", (0,), upstream=("split",))
 
 
 @pytest.mark.logic

@@ -7,7 +7,7 @@ from senselab_worker.faults import ContentFault
 from senselab_core.kernel.identity import Attestation, EnvLock, ModelIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.execution.batching import BucketGrid
-from senselab_core.runtime.execution.events import BrokenEnv, Event, LeaseBreak, PlacementRecord
+from senselab_core.runtime.execution.events import Event, LeaseBreak, PlacementRecord, PoolHold
 from senselab_core.runtime.execution.executor import (
     Admission,
     Carried,
@@ -281,8 +281,7 @@ def register_node_input_samples(register: Register) -> None:
 
 
 def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults: tuple[FaultRecord, ...]) -> None:
-    """Register the samples of the run events and the broken envs, which name `jobs` and `faults`."""
-    broken = faults[1]
+    """Register the samples of the run events, which name `jobs` and `faults`, and of the run's state."""
     register(
         Event,
         lambda: [
@@ -340,7 +339,17 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
                 seq=8,
                 t_ns=9,
             ),
-            Event(kind="blocked", node="n", job=jobs[0], attempt="a", ordinal=1, writer="w", seq=5, t_ns=6),
+            Event(
+                kind="blocked",
+                node="n",
+                job=jobs[0],
+                upstream=("m",),
+                attempt="a",
+                ordinal=1,
+                writer="w",
+                seq=5,
+                t_ns=6,
+            ),
             Event(kind="cancelled", node="n", job=jobs[1], attempt="a", ordinal=1, writer="w", seq=6, t_ns=7),
             Event(
                 kind="placement",
@@ -355,7 +364,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             ),
         ],
         invalid_updates=[
-            {"format": "run-event@5.0"},
+            {"format": "run-event@6.0"},
             {"entry": _OTHER_ENTRY.model_dump()},
             {"kind": "other"},
             {"attempt": ""},
@@ -367,22 +376,26 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             {"reuse": "other"},
             {"key": "k"},
             {"placement_digest": "x"},
+            {"upstream": ("",)},
         ],
     )
-    register_state_samples(register, broken)
+    register_state_samples(register)
 
 
-def register_state_samples(register: Register, broken: FaultRecord) -> None:
-    """Register the samples of the lease break, the broken envs and the service entries, which name `broken`."""
+def register_state_samples(register: Register) -> None:
+    """Register the samples of the lease break, the pool holds and the service entries."""
     register(
         LeaseBreak,
         lambda: [LeaseBreak(age_s=0.0), LeaseBreak(age_s=12.5, tokens=("cd" * 16, "ef" * 16))],
         invalid_updates=[{"age_s": -1.0}, {"tokens": ("",)}],
     )
     register(
-        BrokenEnv,
-        lambda: [BrokenEnv(env="venv:a", fault=broken, failures=6), BrokenEnv(env="venv:b", fault=broken, failures=9)],
-        invalid_updates=[{"env": ""}, {"failures": 0}],
+        PoolHold,
+        lambda: [
+            PoolHold(queue="cpu", residency="ab" * 32, epoch=1),
+            PoolHold(queue="gpu", residency="cd" * 32, epoch=3),
+        ],
+        invalid_updates=[{"queue": ""}, {"epoch": 0}],
     )
     attested = [
         Attestation(engine_version="0.31.0", served_model="org/m", model_identity="a" * 40, config_digest="c" * 64),

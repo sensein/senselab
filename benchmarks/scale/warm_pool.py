@@ -92,8 +92,12 @@ def _seconds(text: str) -> float:
 
 
 def job_times(events: Sequence[Any], store: Any) -> tuple[list[float], list[float]]:  # noqa: ANN401 - a PortableStore
-    """Return each executed job's wait (sent to started) and its call's duration, from the events and store entries."""
-    sent = {e.key: e.t_ns / 1e9 for e in events if e.kind == "started" and e.key is not None}
+    """Return each executed job's wait (sent to started) and its call's duration, from the events and store entries.
+
+    A job is sent at its last `queued` event with its key; a job served as a `cache_hit` was not executed here.
+    """
+    served = {e.key for e in events if e.kind == "cache_hit"}
+    sent = {e.key: e.t_ns / 1e9 for e in events if e.kind == "queued" and e.key is not None and e.key not in served}
     waits, durations = [], []
     for key, at in sent.items():
         for _, context, _ in store.stored(key):
