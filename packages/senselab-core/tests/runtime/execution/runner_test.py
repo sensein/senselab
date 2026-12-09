@@ -31,7 +31,7 @@ from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import POOL_PROFILE, served, session_root
 
 SCORE = TaskSpec(
     name="runner_test.score",
@@ -272,8 +272,9 @@ def test_records_of_one_content_are_one_execution_and_exact_reuses(tmp_path: Pat
         assert outputs[0] is not None and outputs[0] == outputs[1]
     plan_entity = ProvStore()
     add_plan_entity(plan_entity, placed.hash)
-    plan_entity.write(run_dir_of(placed.hash))
-    activities = ProvStore.read(run_dir_of(placed.hash)).activities()
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
+    plan_entity.write(run_dir)
+    activities = ProvStore.read(run_dir).activities()
     assert sorted("senselab:Reuse" in a.types() for a in activities) == [False, False, True, True]
 
 
@@ -300,10 +301,17 @@ def test_a_verified_hit_records_an_execution_naming_its_evidence(
         )
         [evidence] = stored_evidence(session.store)
     assert again.done and evidence.agree
-    executed = [a for a in ProvStore.read(run_dir_of(placed.hash)).activities() if "senselab:Reuse" not in a.types()]
-    verifying = [a for a in executed if "senselab:verifies" in a.node()]
-    assert len(executed) == 2 and len(verifying) == 1
-    assert prov.literal_value(verifying[0].node()["senselab:verifies"]) == evidence.canonical_digest()
+    executed = {
+        pool: [
+            a
+            for a in ProvStore.read(run_dir_of(placed.hash, session_root(tmp_path / pool))).activities()
+            if "senselab:Reuse" not in a.types()
+        ]
+        for pool in ("pool", "again-pool")
+    }
+    [first], [verifying] = executed["pool"], executed["again-pool"]
+    assert "senselab:verifies" not in first.node()
+    assert prov.literal_value(verifying.node()["senselab:verifies"]) == evidence.canonical_digest()
     assert portable._VERIFIED == {} and portable._RAN == {}
 
 

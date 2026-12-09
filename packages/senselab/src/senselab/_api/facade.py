@@ -125,12 +125,12 @@ def plan(
 
     `plan_kwargs` are those of `senselab_core.runtime.planner.plan` (`bind`, `inputs`, `execution`, `config`, ...) and
     override the session's. A configured task is planned as its call, over the dataset's records, and a pipeline as
-    its checked graph.
+    its checked graph. A session's pool supplies the store and run root the plan's storage is checked on.
     """
     current = session()
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
-    return plan_runtime(_target(target), dataset, **plan_kwargs)
+    return plan_runtime(_target(target), dataset, session=current.pool, **plan_kwargs)
 
 
 def run(

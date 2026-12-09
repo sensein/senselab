@@ -34,7 +34,7 @@ from senselab_core.runtime.execution.warm import read_held
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import POOL_PROFILE, served, session_root
 
 pydra_absent = pytest.importorskip("senselab_core.vendor.pydra.engine.absent")
 pydra_general = pytest.importorskip("senselab_core.vendor.pydra.utils.general")
@@ -133,13 +133,14 @@ def test_element_jobs_record_the_element_they_read(tmp_path: Path) -> None:
     """Each execution and reuse of an element job records the `ElementRef` it read (`senselab:elementsRead`)."""
     placed, values = _segments(["a,b,a"])
     outcome, _ = _run(placed, values, tmp_path)
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
-    provenance.write(run_dir_of(placed.hash))
+    provenance.write(run_dir)
     [split] = outcome.results["split"]
     read = [
         prov.literal_value(a.node()["senselab:elementsRead"])
-        for a in ProvStore.read(run_dir_of(placed.hash)).activities()
+        for a in ProvStore.read(run_dir).activities()
         if "senselab:elementsRead" in a.node()
     ]
     expected = [["audio", split.element(port="segments", index=i).model_dump(mode="json")] for i in range(3)]

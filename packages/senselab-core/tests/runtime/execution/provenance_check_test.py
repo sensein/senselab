@@ -26,13 +26,18 @@ def stack(tmp_path: Path) -> Iterator[None]:
         yield
 
 
-def _served(tmp_path: Path, name: str = "run", texts: tuple[str, ...] = ("a", "b", "c")) -> Run:
-    """Run one job per text on a pool served here; the store is shared by every run under `tmp_path`.
+def _served(
+    tmp_path: Path, name: str = "run", texts: tuple[str, ...] = ("a", "b", "c"), runs: Path | None = None
+) -> Run:
+    """Run one job per text on a pool served here; every run under `tmp_path` shares its store and run root.
+
+    The run root is `runs`, by default `<tmp_path>/runs`.
 
     `name` is only distinguishing: a plan's run directory is named by its hash, so a plan repeated is a new attempt.
     """
     placed, values = planned(TASK, POOL_PROFILE, list(texts))
-    with served(tmp_path / f"pool-{name}", store=tmp_path / "store") as (session, _):
+    shared = runs or tmp_path / "runs"
+    with served(tmp_path / f"pool-{name}", store=tmp_path / "store", run_root=shared) as (session, _):
         run = start(placed, session, values=values)
         assert run.wait(timeout=120).done
     return run
@@ -62,7 +67,7 @@ def test_a_committed_key_whose_activity_was_never_written_is_named(tmp_path: Pat
 
 def test_several_executions_of_one_key_are_allowed(tmp_path: Path) -> None:
     """ADR-010: one key can carry several executions: two attempts on two stores execute each key twice."""
-    first, second = _served(tmp_path / "x"), _served(tmp_path / "y")
+    first, second = _served(tmp_path / "x", runs=tmp_path / "runs"), _served(tmp_path / "y", runs=tmp_path / "runs")
     assert first.run_dir == second.run_dir
     report = check_provenance(first.run_dir)
     assert report.executions == 6 and report.complete

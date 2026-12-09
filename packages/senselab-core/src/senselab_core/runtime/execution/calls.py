@@ -66,7 +66,9 @@ def call(
         model=task.model,
         backend_params=task.backend_params,
     )
-    placed = plan(bound_call, config=config or RunConfig(), execution=profile or ExecutionProfile.load())
+    placed = plan(
+        bound_call, config=config or RunConfig(), execution=profile or ExecutionProfile.load(), session=session
+    )
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()

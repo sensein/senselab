@@ -31,6 +31,7 @@ from content_keys_fixture import (
     packaged,  # noqa: F401 - the autouse fixture of every test here
     planned,
     ran,
+    run_dir,
     terminal,
     use_lock,
 )
@@ -54,7 +55,7 @@ from senselab_core.kernel.results import Embedding
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.execution import portable
 from senselab_core.runtime.execution.compiler import compile_plan
-from senselab_core.runtime.execution.events import Event, read_events, run_dir_of
+from senselab_core.runtime.execution.events import Event, read_events
 from senselab_core.runtime.execution.executor import (
     Carried,
     ElementRef,
@@ -350,8 +351,8 @@ def test_environment_mode_recorded_in_provenance(tmp_path: Path) -> None:
     outcome, _, _ = ran(placed, {placed.manifest.rows[0].inputs["text"]: "x~1"}, tmp_path)
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
-    provenance.write(run_dir_of(placed.hash))
-    activities = ProvStore.read(run_dir_of(placed.hash)).activities()
+    provenance.write(run_dir(placed, tmp_path))
+    activities = ProvStore.read(run_dir(placed, tmp_path)).activities()
     modes = sorted(
         typing.cast(dict[str, str], prov.literal_value(a.node()[POLICY_ATTRIBUTE]))["environment"] for a in activities
     )
@@ -629,8 +630,8 @@ def test_the_recorded_call_and_inputs_digest_back_to_the_record(tmp_path: Path) 
     assert content_digest(text["identity"], text["hasher"]) == record["inputs"]["in_text"]
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
-    provenance.write(run_dir_of(placed.hash))
-    [execution] = [a for a in ProvStore.read(run_dir_of(placed.hash)).activities(ref.key_digest)]
+    provenance.write(run_dir(placed, tmp_path))
+    [execution] = [a for a in ProvStore.read(run_dir(placed, tmp_path)).activities(ref.key_digest)]
     assert prov.literal_value(execution.node()[CALL_ATTRIBUTE]) == section[portable.CALL]
     assert prov.literal_value(execution.node()[INPUTS_ATTRIBUTE]) == section[portable.INPUTS]
 
@@ -648,8 +649,8 @@ def test_a_reuse_records_the_call_and_inputs_its_record_digests(tmp_path: Path) 
     [ref] = again.results["a"]
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
-    provenance.write(run_dir_of(placed.hash))
-    activities = ProvStore.read(run_dir_of(placed.hash)).activities(ref.key_digest)
+    provenance.write(run_dir(placed, tmp_path / "again"))
+    activities = ProvStore.read(run_dir(placed, tmp_path / "again")).activities(ref.key_digest)
     [reuse] = [a for a in activities if "senselab:Reuse" in a.types()]
     call = prov.literal_value(reuse.node()[CALL_ATTRIBUTE])
     text = typing.cast(dict[str, dict[str, str]], prov.literal_value(reuse.node()[INPUTS_ATTRIBUTE]))["text"]

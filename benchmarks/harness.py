@@ -720,7 +720,7 @@ def run_suite(  # noqa: PLR0913 - the suite and where everything it reads and wr
     )
     session.close()
     (run / "result.json").write_text(document.model_dump_json(indent=2), "utf-8")
-    written = sorted(d for d in runs_root().glob("*/prov/*.jsonld") if d.stat().st_mtime >= began)
+    written = sorted(d for d in runs_root(session.run_root).glob("*/prov/*.jsonld") if d.stat().st_mtime >= began)
     ProvStore.from_documents({d.name: d.read_bytes() for d in written}).write(run)
     return run
 

@@ -11,6 +11,7 @@ held in memory by the process that planned it.
 """
 
 import dataclasses
+import functools
 import json
 import logging
 import os
@@ -53,7 +54,7 @@ from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.revision import cache_root, fresh_attempt_id
-from senselab_core.runtime.site_placement import Placer
+from senselab_core.runtime.site_placement import PlacementRequest, Placer
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir, publish, write_atomically
 
 PLAN_FILE = "plan.json"
@@ -748,11 +749,11 @@ Resolved = tuple[int, str, Any, Any, Any]
 """What a `Placer` hands its recorder: the epoch, the class, its needs, the hook's reference and its placement."""
 
 
-def _placements(placed: Plan, values: Mapping[InputIdentity, object]) -> tuple[dict[str, Any], list[Resolved]]:
+def _placements(placed: Plan, request: Callable[[], PlacementRequest]) -> tuple[dict[str, Any], list[Resolved]]:
     """Return each class of the plan placed by the profile, the explicit values and the site's hook, and the records.
 
-    The hook is asked once per class. The records are appended to the attempt's log once it is open
-    (`_record_placements`).
+    The hook is asked once per class, with the plan's `request`. The records are appended to the attempt's log once it
+    is open (`_record_placements`).
 
     Raises:
         PlacementAnswerRefused: an explicit value or the hook's answer is refused.
@@ -765,7 +766,7 @@ def _placements(placed: Plan, values: Mapping[InputIdentity, object]) -> tuple[d
         execution,
         placed.overrides,
         placed.hook,
-        request=lambda: placed.placement_request(values=values),
+        request=request,
         record=lambda *given: held.append(given),
     )
     names = sorted({p.resource_class for p in placed.placement.nodes.values()})
@@ -773,7 +774,7 @@ def _placements(placed: Plan, values: Mapping[InputIdentity, object]) -> tuple[d
 
 
 def _record_placements(
-    placed: Plan, values: Mapping[InputIdentity, object], log: EventLog, epoch: int, held: Sequence[Resolved]
+    placed: Plan, request: Callable[[], PlacementRequest], log: EventLog, epoch: int, held: Sequence[Resolved]
 ) -> Callable[[], None]:
     """Append each class's placement, as the session's worker classes apply it, to `log` under the pool's `epoch`.
 
@@ -785,7 +786,7 @@ def _record_placements(
     actuals = Actuals(SystemClock())
     ledger = Placements(
         log,
-        lambda: placed.placement_request(values=values),
+        request,
         actuals,
         lambda name: execution.resource_classes[name].device == "cuda",
     )
@@ -1034,15 +1035,15 @@ def start(
 ) -> Run:
     """Start `placed` on a warm pool in a background thread, as a new attempt, and return its `Run`.
 
-    `session` is a `PoolSession` its caller owns, whose workers and models stay resident after the run; with none,
-    the run uses this process's default session for the plan's profile and store (`default_session`), opened on first
-    use and closed at exit; its worker classes are placed by the plan's explicit values and the site's hook. A
-    session given must have been opened with the same placement of each class the plan uses. `store` is the root of
-    the result store the run's results go to and are read from: the session's, else the cache's (`results_root`). The
-    input values are bound (`bind_sources`) before anything is written: from their paths or JSON values, or from the
-    values the plan holds in memory; `values` gives them already bound. The sources are merged into `inputs.json`
-    under its lease (`record_sources`), also before anything else is written. The run claims its attempt
-    (`prepare`); its thread then runs the plan.
+    `session` is a `PoolSession` its caller owns, whose workers and models stay resident after the run; with none, the
+    run uses this process's default session for the plan's profile and store (`default_session`), opened on first use
+    and closed at exit; its worker classes are placed by the plan's explicit values and the site's hook. A session given
+    must have been opened with the same placement of each class the plan uses. `store` is the root of the result store
+    the run's results go to and are read from: the session's, else the cache's (`results_root`); the run directory is
+    under the session's `run_root`, else the cache root (`run_dir_of`). The input values are bound (`bind_sources`)
+    before anything is written: from their paths or JSON values, or from the values the plan holds in memory; `values`
+    gives them already bound. The sources are merged into `inputs.json` under its lease (`record_sources`), also before
+    anything else is written. The run claims its attempt (`prepare`); its thread then runs the plan.
 
     Raises:
         OtherProfile: the plan was placed under another profile than the session's or the packaged default's.
@@ -1060,7 +1061,8 @@ def start(
     profile = placed.execution if placed.execution is not None else default
     if profile.identity_digest() != placed.placement.profile_digest:
         raise OtherProfile(placed.hash, "give the session to run on")
-    run_dir = run_dir_of(placed.hash)
+    run_root = session.run_root if session is not None else None
+    run_dir = run_dir_of(placed.hash, run_root)
     if session is not None:
         if store is not None and Path(store).absolute() != Path(session.store.path):
             raise ValueError(f"the session stores its results in {session.store.path}, not {store}")
@@ -1068,7 +1070,8 @@ def start(
     store = Path(store) if store is not None else results_root()
     store.mkdir(parents=True, exist_ok=True)
     values = bind_sources(placed) if values is None else values
-    placements, held = _placements(placed, values)
+    request = functools.partial(placed.placement_request, values=values, store=store, root=run_root)
+    placements, held = _placements(placed, request)
     opened = _session_for(session, profile, store, placements)
     hand_back = _hand_back(opened if session is None else None)
     attempt, ordinal = _claimed(placed, run_dir, store, opened, hand_back)
@@ -1082,7 +1085,7 @@ def start(
         close_placements: Callable[[], None] = lambda: None  # noqa: E731 - replaced once the placements are recorded
         try:
             run.epoch = opened.epoch
-            close_placements = _record_placements(placed, values, log, opened.epoch, held)
+            close_placements = _record_placements(placed, request, log, opened.epoch, held)
             runner.run_plan(placed, opened, values=values, events=log, cancel=run.cancelled)
         except BaseException as err:  # noqa: BLE001 - held for `wait`
             if not isinstance(err, RunCancelled):
