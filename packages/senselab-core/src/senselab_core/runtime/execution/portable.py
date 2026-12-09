@@ -446,18 +446,24 @@ def servable_of(store: PortableStore, tasks: Sequence[Any], threads: int) -> lis
     """Return whether `store` would serve each compiled node task carrying its `JobCarry` (`PortableStore.verdict`).
 
     Each task becomes a job on a submitter of `store` with senselab's providers, none started; up to `threads` are
-    asked at once. Nothing is served, recorded or written.
+    asked at once. The submitter lives on a thread of its own, so the caller's event loop is left alone. Nothing is
+    served, recorded or written.
 
     Raises:
         StoreUnavailable: the store's own root cannot be listed.
     """
     if not tasks:
         return []
-    providers = [SenselabWorker(), SenselabHost()]
-    with Submitter(worker="debug", store=store, providers=providers, telemetry=False) as submitter:
-        jobs = [PydraJob(task, submitter, name=NODE_NAME) for task in tasks]
-        with ThreadPoolExecutor(max_workers=threads) as pool:
-            return [verdict is Verdict.SERVE for verdict, _ in pool.map(store.verdict, jobs)]
+
+    def ask() -> list[bool]:
+        providers = [SenselabWorker(), SenselabHost()]
+        with Submitter(worker="debug", store=store, providers=providers, telemetry=False) as submitter:
+            jobs = [PydraJob(task, submitter, name=NODE_NAME) for task in tasks]
+            with ThreadPoolExecutor(max_workers=threads) as pool:
+                return [verdict is Verdict.SERVE for verdict, _ in pool.map(store.verdict, jobs)]
+
+    with ThreadPoolExecutor(max_workers=1) as own:
+        return own.submit(ask).result()
 
 
 def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:

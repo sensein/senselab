@@ -1,6 +1,8 @@
 """The plan-time unit resolver: `explain` and the in-process executor read measures before any worker starts."""
 
+import asyncio
 import platform
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -368,6 +370,25 @@ def test_plan_counts_are_the_stores_verdicts(tmp_path: Path, monkeypatch: pytest
     placed, _ = _plan(["x", "y", "z"], profile)
     assert "class cpu: 3 servable, 0 computed" in placed.explain(store=tmp_path / "empty", hardware=HOST)
     assert sorted(asked) == sorted(plan_keys(placed).values())
+
+
+@pytest.mark.logic
+def test_explain_leaves_the_callers_event_loop_open(tmp_path: Path) -> None:
+    """Counting what the store serves neither closes the calling thread's idle event loop nor warns of it."""
+    profile = _profile(tmp_path)
+    placed, _ = _plan(["x", "y"], profile)
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert "class cpu: 0 servable, 2 computed" in placed.explain(store=tmp_path / "empty", hardware=HOST)
+        assert not loop.is_closed()
+        assert asyncio.get_event_loop_policy().get_event_loop() is loop
+        assert [w for w in caught if issubclass(w.category, DeprecationWarning)] == []
+    finally:
+        asyncio.set_event_loop(None)
+        loop.close()
 
 
 @pytest.mark.logic
