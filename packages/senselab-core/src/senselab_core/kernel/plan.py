@@ -1,4 +1,4 @@
-"""The logical plan `logical-plan@1.1`: a graph with every resolution it runs under, and its hash, the run id.
+"""The logical plan `logical-plan@2.0`: a graph with every resolution it runs under, and its hash, the run id.
 
 A plan holds the graph, each node's pinned model, each node's profile slices keyed by identity, the digest of the
 input manifest, the input binding and the reuse policy. It holds nothing about where or how it runs.
@@ -11,7 +11,13 @@ from pydantic import AfterValidator, BeforeValidator, PlainSerializer, StringCon
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, thawed
-from senselab_core.kernel.formats import LOGICAL_PLAN_FORMAT, FormatTag, Formatted, later_minor
+from senselab_core.kernel.formats import (
+    LOGICAL_PLAN_FORMAT,
+    RETIRED_LOGICAL_PLAN_FORMATS,
+    FormatTag,
+    Formatted,
+    later_minor,
+)
 from senselab_core.kernel.graph import Graph, NodePath, PortName, TaskNode, graph_digest, map_tasks, walk
 from senselab_core.kernel.identity import ProfileSliceIdentity, ResolvedModel, ReusePolicy
 
@@ -41,7 +47,7 @@ Slices = Annotated[Mapping[str, ProfileSliceIdentity], AfterValidator(_frozen), 
 
 
 class LogicalPlan(Formatted):
-    """A `logical-plan@1.1` document: the graph and every resolution of it.
+    """A `logical-plan@2.0` document: the graph and every resolution of it.
 
     `models` gives each task node's pinned model (None for a node without one) and `profile_slices` its declared
     slices by name; both have exactly the paths of the task nodes at every level (`walk`). `manifest_digest` is
@@ -51,6 +57,7 @@ class LogicalPlan(Formatted):
 
     format: FormatTag = LOGICAL_PLAN_FORMAT
     port_value: ClassVar[bool] = False
+    retired: ClassVar[frozenset[str]] = RETIRED_LOGICAL_PLAN_FORMATS
     graph: Graph
     models: Annotated[Mapping[NodePath, ResolvedModel | None], AfterValidator(_frozen), PlainSerializer(thawed)]
     profile_slices: Annotated[Mapping[NodePath, Slices], AfterValidator(_frozen), PlainSerializer(thawed)]

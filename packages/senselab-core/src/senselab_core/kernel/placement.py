@@ -1,4 +1,4 @@
-"""The placement `placement@3.1`: where each node of a logical plan runs and the licenses it carries.
+"""The placement `placement@4.0`: where each node of a logical plan runs and the licenses it carries.
 
 A placement is never part of an identity: a plan placed on another site keeps its hash.
 """
@@ -42,7 +42,7 @@ class NodePlacement(Frozen):
 
 
 class PlanPlacement(Formatted):
-    """A `placement@3.1` document: each node's placement and license set and the envs to build.
+    """A `placement@4.0` document: each node's placement and license set and the envs to build.
 
     `profile_digest` is the canonical digest of the execution profile placed under; `nodes` and `licenses` name the
     same node ids; `env_builds` names the envs, as `<kind>:<name>`, not yet built.

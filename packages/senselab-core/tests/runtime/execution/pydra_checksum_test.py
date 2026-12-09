@@ -50,6 +50,7 @@ from senselab_core.kernel.identity import (
     content_digest,
 )
 from senselab_core.kernel.placement import NodePlacement
+from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.kernel.prov import CONTEXT_URL, Vocabulary, VocabularyError
 from senselab_core.kernel.results import Embedding
 from senselab_core.runtime.compare import RunConfigFile
@@ -712,8 +713,19 @@ def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, submi
         (Event, {"format": "run-event@3.0", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
         (PlanFragment, {"format": "plan-fragment@5.0"}),
         (PlanFragment, {"format": "plan-fragment@6.0", "reads": [{"x": [{"key_digest": "python-" + "0" * 64}]}]}),
+        (Event, {"format": "run-event@5.1", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
+        (PlanFragment, {"format": "plan-fragment@8.1"}),
+        (LogicalPlan, {"format": "logical-plan@1.1"}),
     ],
-    ids=["run-event-2", "run-event-3", "plan-fragment-5", "plan-fragment-6"],
+    ids=[
+        "run-event-2",
+        "run-event-3",
+        "plan-fragment-5",
+        "plan-fragment-6",
+        "run-event-5",
+        "plan-fragment-8",
+        "plan-1",
+    ],
 )
 def test_a_retired_format_is_refused_typed(model: Any, record: dict[str, object]) -> None:  # noqa: ANN401 - a model
     """A record of a retired major is refused with `FormatRetired`, naming its replacement."""
@@ -727,7 +739,7 @@ def test_a_run_directory_of_retired_events_is_refused(tmp_path: Path) -> None:
     (tmp_path / "events").mkdir()
     line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
-    with pytest.raises(FormatRetired, match="run-event@5"):
+    with pytest.raises(FormatRetired, match="run-event@6"):
         read_events(tmp_path)
 
 

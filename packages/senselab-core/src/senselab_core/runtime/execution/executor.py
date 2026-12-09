@@ -299,7 +299,7 @@ JobReads = Annotated[Mapping[str, tuple[UpstreamRef, ...]], AfterValidator(_read
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@8.1` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@9.0` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
     per job in the same order, where each upstream input's value is stored, by its producer's entry: one ref for a
