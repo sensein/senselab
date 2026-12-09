@@ -22,6 +22,7 @@ from senselab_core.kernel.graph import (
     TaskNode,
     element_axis,
     fan_out_issues,
+    group_key,
     hoisted_nodes,
     mapped_nodes,
     node_splits,
@@ -57,6 +58,8 @@ NODE = "n_"
 """The prefix of the pydra node of a graph node."""
 GATHERED = "g_"
 """The prefix of the pydra node of a graph node's copy a `gather` edge reads."""
+GROUPED = "o_"
+"""The prefix of the pydra node of a graph node's copy an `over` node reads (`grouped_name`)."""
 HOISTED = "-"
 """Joins a hoisted inner node's pipeline id to its own in its pydra node's name; no node id holds it."""
 HOISTED_READ = "h_"
@@ -124,7 +127,8 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     first = {n.id: f"{PORT}{NodeOutputs.of(registry.spec(n.task)).ports[0]}" for n in flat.nodes}
     first |= {n.id: f"{PORT}{min(n.graph.outputs)}" for n in root.nodes if isinstance(n, PipelineNode)}
     flat_axes, axes = node_splits(flat), node_splits(root)
-    compiled = _Compiled(placed, classes, given, flat_axes, first, hoisted_nodes(root))
+    positions = {k: _positions(groups) for k, groups in placed.groups.items()}
+    compiled = _Compiled(placed, classes, given, flat_axes, first, hoisted_nodes(root), positions)
     pipelines = {n.id: n for n in root.nodes if isinstance(n, PipelineNode)}
     for pipeline in pipelines.values():
         compiled.pipelines[pipeline.id] = _pipeline_class(compiled, pipeline, len(axes[pipeline.id]))
@@ -144,6 +148,15 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     )
 
 
+def _positions(groups: Sequence[Sequence[int]]) -> list[int]:
+    """Return each record row's group in `groups` (the rows of each group), the `by` positions of pydra's combiner."""
+    found = [0] * sum(map(len, groups))
+    for group, rows in enumerate(groups):
+        for row in rows:
+            found[row] = group
+    return found
+
+
 def hoisted_paths(placed: Plan) -> frozenset[str]:
     """Return the path of each pipeline's inner node that runs beside it at the root (`hoisted_nodes`)."""
     found = hoisted_nodes(placed.logical.graph)
@@ -160,18 +173,24 @@ def gathered_name(node: str) -> str:
     return f"{GATHERED}{node.replace(PATH_SEPARATOR, HOISTED)}"
 
 
+def grouped_name(node: str, key: str, keys: Sequence[str]) -> str:
+    """Return the pydra node of `node`'s copy grouped by `key`, one of the plan's grouping `keys`."""
+    return f"{GROUPED}{list(keys).index(key)}{HOISTED}{node}"
+
+
 def graph_node(names: Sequence[str], *, copies: bool = False) -> str | None:
     """Return the graph node (its path) of the pydra node at `names`: its enclosing workflow nodes', then its own.
 
-    None for the `records` node, and for a gather's copy unless `copies`.
+    None for the `records` node, and for a gather's or an `over` node's copy unless `copies`.
     """
-    prefixes = (NODE, GATHERED) if copies else (NODE,)
+    prefixes = (NODE, GATHERED, GROUPED) if copies else (NODE,)
     parts = []
     for name in names:
         found = next((p for p in prefixes if name.startswith(p)), None)
         if found is None:
             return None
-        parts.append(name[len(found) :].replace(HOISTED, PATH_SEPARATOR))
+        held = name[len(found) :].split(HOISTED, 1)[1] if found == GROUPED else name[len(found) :]
+        parts.append(held.replace(HOISTED, PATH_SEPARATOR))
     return PATH_SEPARATOR.join(parts)
 
 
@@ -179,8 +198,9 @@ def graph_node(names: Sequence[str], *, copies: bool = False) -> str | None:
 class _Compiled:
     """What every level of a compiled plan reads: the plan, each task node's class, inputs and splits, hoisted nodes.
 
-    `reads` holds, per pipeline, each (hoisted node, output) its nodes read, in the order of its `HOISTED_READ` inputs,
-    and `ports` the pipeline's input ports they read.
+    `positions` holds, per grouping key, each record row's group (`Plan.groups`). `reads` holds, per pipeline, each
+    (hoisted node, output) its nodes read, in the order of its `HOISTED_READ` inputs, and `ports` the pipeline's input
+    ports they read.
     """
 
     placed: Plan
@@ -189,6 +209,7 @@ class _Compiled:
     axes: Mapping[str, tuple[str, ...]]
     first: Mapping[str, str]
     hoisted: Mapping[str, tuple[str, ...]]
+    positions: Mapping[str, list[int]]
     pipelines: dict[str, Any] = field(default_factory=dict)
     reads: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
     ports: dict[str, frozenset[str]] = field(default_factory=dict)
@@ -260,16 +281,44 @@ class _Level:
         nodes = self._nodes()
         wiring = {node: self._feeds(node) for node in nodes}
         gathered = {f.source for fed in wiring.values() for f in fed if f.edge.kind == "gather"}
+        makers = {node: self._maker(node, held) for node, held in nodes.items()}
         for node, held in nodes.items():
-            make = self._maker(node, held)
-            record = self.compiled.placed.placement.nodes.get(self.prefix + node)
-            resources = None if record is None else ComputeResources(tags=(record.resource_class,))
+            for source in self._grouped(node, wiring[node]):
+                name = grouped_name(source, str(held.over), list(self.compiled.positions))
+                if name not in self.added:
+                    field = f"{RECORDS}.{RECORD_FIELD}"
+                    by = {field: self.compiled.positions[str(held.over)]}
+                    grouped = self._wired(source, wiring[source], makers[source]).combine(field, by=by)
+                    self.added[name] = workflow.add(grouped, name=name, resources=self._resources(source))
             self.added[node_name(node)] = workflow.add(
-                self._wired(node, wiring[node], make), name=node_name(node), resources=resources
+                self._wired(node, wiring[node], makers[node]), name=node_name(node), resources=self._resources(node)
             )
             if node in gathered:
-                combined = self._wired(node, wiring[node], make).combine(self._combined_over(node, wiring[node]))
-                self.added[gathered_name(node)] = workflow.add(combined, name=gathered_name(node), resources=resources)
+                combined = self._wired(node, wiring[node], makers[node]).combine(
+                    self._combined_over(node, wiring[node])
+                )
+                self.added[gathered_name(node)] = workflow.add(
+                    combined, name=gathered_name(node), resources=self._resources(node)
+                )
+
+    def _resources(self, node: str) -> ComputeResources | None:
+        """Return the routing tag of the level's `node`: its resource class, None for a node not placed."""
+        record = self.compiled.placed.placement.nodes.get(self.prefix + node)
+        return None if record is None else ComputeResources(tags=(record.resource_class,))
+
+    def _grouped(self, node: str, fed: Sequence[Feed]) -> list[str]:
+        """Return the per-record sources an `over` node `node` reads by a plain edge, each through its grouped copy."""
+        held = next((n for n in self.graph.nodes if n.id == node), None)
+        if held is None or held.over is None:
+            return []
+        return [
+            f.source
+            for f in fed
+            if f.edge.kind == "plain"
+            and f.source != INPUT
+            and self.axes[f.source]
+            and group_key(self.axes[f.source]) is None
+        ]
 
     def first(self, node: str) -> Any:  # noqa: ANN401 - a lazy output
         """Return `node`'s first output port, the plan workflow's output of it; a hoisted node's, if it gives it."""
@@ -344,40 +393,59 @@ class _Level:
     def _wired(self, node: str, fed: Sequence[Feed], make: Callable[[Mapping[str, Any]], Any]) -> Any:  # noqa: ANN401
         """Return a task of `node`, its ports wired to their lazy sources, its stateful upstreams paired in a splitter.
 
-        A stateful upstream is the records, a split node, or a gather copy still split. The splitter is the scalar
-        `(_u, ..., field)`, `field` the element field of a `map` from a node's list port; with no element field it is
-        `(_u, ...)` over two or more. pydra pairs them by state key and adds no axis. A pipeline's own input is its
-        workflow's input, read whole, as is a hoisted node's output it holds; a pipeline at the root is also given
-        each hoisted node's output its nodes read (`HOISTED_READ`).
+        A stateful upstream is the records, a split node, a gather copy still split, or an `over` node's grouped copy
+        of a per-record source. The splitter is the scalar `(_u, ..., field)`, `field` the element field of a `map`
+        from a node's list port; with no element field it is `(_u, ...)` over two or more. pydra pairs them by state
+        key and adds no axis. A port fed by `collect` edges is one list of its sources' outputs in position order. A
+        pipeline's own input is its workflow's input, read whole, as is a hoisted node's output it holds; a pipeline at
+        the root is also given each hoisted node's output its nodes read (`HOISTED_READ`).
         """
         values, paired = self._hoisted_reads(node)
         items: dict[str, Any] = {}
-        rows = self.compiled.placed.manifest.rows
+        held = next((n for n in self.graph.nodes if n.id == node), None)
+        grouped = set(self._grouped(node, fed))
+        collected: dict[str, list[tuple[int, Any]]] = {}
         for feed in fed:
             name = port_input(feed.port)
-            held = self._held(feed)
-            if held is not None:
-                values[name] = held
-            elif feed.source == INPUT and feed.edge.kind == "map":
-                values[name] = getattr(self.added[RECORDS], f"{GRAPH_INPUT}{feed.source_port}")
-                paired.add(RECORDS)
-            elif feed.source == INPUT:
-                values[name] = graph_input(rows[0].inputs[feed.source_port]) if rows else None
-            elif feed.edge.kind == "map":
+            if feed.edge.kind == "map" and feed.source != INPUT and self._held(feed) is None:
                 items[name] = getattr(self.added[node_name(feed.source)], f"{ELEMENTS}{feed.source_port}")
-            elif feed.edge.kind == "gather":
-                values[name] = getattr(self.added[gathered_name(feed.source)], f"{PORT}{feed.source_port}")
-                if self.axes[feed.source][:-1]:
-                    paired.add(gathered_name(feed.source))
+                continue
+            key = str(held.over) if held is not None and feed.source in grouped else None
+            value, pair = self._read(feed, key)
+            if pair is not None:
+                paired.add(pair)
+            if feed.edge.kind == "collect":
+                collected.setdefault(name, []).append((feed.edge.position or 0, value))
             else:
-                values[name] = getattr(self.added[node_name(feed.source)], f"{PORT}{feed.source_port}")
-                if self.axes[feed.source]:
-                    paired.add(node_name(feed.source))
+                values[name] = value
+        values |= {name: [v for _, v in sorted(read, key=lambda r: r[0])] for name, read in collected.items()}
         task = make(values)
         names = tuple(f"_{u}" for u in sorted(paired))
         if items:
             return task.split((*names, *items) if names else next(iter(items)), **items)
         return task.split(names) if len(names) > 1 else task
+
+    def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:
+        """Return the lazy source of `feed`, not a node's element split, and the stateful upstream it reads, if any.
+
+        `key` names the grouping of an `over` node's grouped copy the feed reads instead of its source.
+        """
+        held = self._held(feed)
+        if held is not None:
+            return held, None
+        if feed.source == INPUT and feed.edge.kind == "map":
+            return getattr(self.added[RECORDS], f"{GRAPH_INPUT}{feed.source_port}"), RECORDS
+        if feed.source == INPUT:
+            rows = self.compiled.placed.manifest.rows
+            return (graph_input(rows[0].inputs[feed.source_port]) if rows else None), None
+        if key is not None:
+            name = grouped_name(feed.source, key, list(self.compiled.positions))
+            return getattr(self.added[name], f"{PORT}{feed.source_port}"), name
+        if feed.edge.kind == "gather":
+            name = gathered_name(feed.source)
+            return getattr(self.added[name], f"{PORT}{feed.source_port}"), name if self.axes[feed.source][:-1] else None
+        name = node_name(feed.source)
+        return getattr(self.added[name], f"{PORT}{feed.source_port}"), name if self.axes[feed.source] else None
 
     def _hoisted_reads(self, node: str) -> tuple[dict[str, Any], set[str]]:
         """Return the `HOISTED_READ` inputs of pipeline `node` at the root, and the split nodes they read."""

@@ -32,6 +32,7 @@ from senselab_worker.codec import to_wire
 from senselab_core.kernel.graph import (
     PATH_SEPARATOR,
     element_axis,
+    group_key,
     node_splits,
     order,
 )
@@ -264,25 +265,24 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
 ) -> dict[tuple[int, ...], dict[str, list[UpstreamRef]]]:
     """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
 
-    The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order;
-    the item of an element read is the one its resolved `ElementRef` names. An input pydra reads through a nested
-    workflow (a pipeline's input, or a pipeline's output) reads the result `entries` holds of each reference it
-    resolved to.
+    The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order,
+    each read at the port and item of the reference it resolved to (a list's in order). An input pydra reads through a
+    nested workflow (a pipeline's input, or a pipeline's output) reads the result `entries` holds of each reference.
     """
-    fed = [f for f in feeds(placed, node) if f.source != "input"]
+    ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
     found: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {}
     for element, job in jobs.items():
-        upstream = graph.upstream(job) if fed else {}
+        upstream = graph.upstream(job) if ports else {}
         read: dict[str, list[UpstreamRef]] = {}
-        for feed in fed:
-            field = port_input(feed.port)
+        for port in ports:
+            field = port_input(port)
             resolved = getattr(job.task, field)
+            held = resolved if isinstance(resolved, list) else [resolved]
             named = upstream.get(field)
             if named is not None and all(j in refs for j, _ in named):
-                read[feed.port] = [upstream_ref(refs[j], feed.source_port, _item(resolved)) for j, _ in named]
+                read[port] = [upstream_ref(refs[j], r.port, _item(r)) for (j, _), r in zip(named, held, strict=True)]
             else:
-                held = resolved if isinstance(resolved, list) else [resolved]
-                read[feed.port] = [upstream_ref(entries[r.entry], r.port, _item(r)) for r in held]
+                read[port] = [upstream_ref(entries[r.entry], r.port, _item(r)) for r in held]
         found[element] = read
     return found
 
@@ -307,15 +307,16 @@ def graph_result(store: SenselabStore, job: Job, outputs: Mapping[str, object]) 
 
 
 def _record_elements(placed: Plan) -> list[tuple[str, tuple[int, ...]]]:
-    """Return the jobs known before any runs, in node order: one per record, or one; none of a per-element node."""
+    """Return the jobs known before any runs, in node order: one per record or group, or one; none per element."""
     graph = placed.graph
     axes = node_splits(graph)
-    rows = len(placed.manifest.rows)
+    groups, rows = placed.groups, len(placed.manifest.rows)
+    counts = {n: len(groups[k]) if (k := group_key(a)) is not None else rows for n, a in axes.items()}
     return [
         (n, (i,) if axes[n] else ())
         for n in order(graph)
         if not any(map(element_axis, axes[n]))
-        for i in (range(rows) if axes[n] else (0,))
+        for i in (range(counts[n]) if axes[n] else (0,))
     ]
 
 

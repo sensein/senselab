@@ -49,6 +49,12 @@ SIBLINGS = [
 ]
 GATHER_AND_RECORD = [*HEARD, ("hear.value", "listed.values", "gather"), ("title.value", "listed.label", "plain")]
 ELEMENT_AND_RECORD = [*HEARD, ("hear.value", "both.left", "plain"), ("title.value", "both.right", "plain")]
+COLLECTED_ELEMENTS = [
+    *HEARD,
+    ("split.segments", "frag.fragile", "map"),
+    ("frag.value", "join.values", "collect"),
+    ("hear.value", "join.values", "collect"),
+]
 CHAINED_ELEMENTS = [
     *HEARD,
     ("hear.value", "both.left", "plain"),
@@ -74,6 +80,7 @@ PAIRED = {
     "gather-and-record": GATHER_AND_RECORD,
     "element-and-record": ELEMENT_AND_RECORD,
     "chained-elements": CHAINED_ELEMENTS,
+    "collected-elements": COLLECTED_ELEMENTS,
 }
 
 
@@ -92,7 +99,15 @@ def _plan(
     graph = Graph(
         inputs={"spans": "list[json]", "name": "list[json]"},
         nodes=tuple(TaskNode(id=n, task=t.name, task_version="1") for n, t in TASKS.items() if n in used),
-        edges=tuple(Edge(source=s, target=t, kind=k) for s, t, k in edges),
+        edges=tuple(
+            Edge(
+                source=s,
+                target=t,
+                kind=k,
+                position=[e for e in edges if e[1] == t].index((s, t, k)) if k == "collect" else None,
+            )
+            for s, t, k in edges
+        ),
     )
     records = [
         Record(id=f"r{i}", inputs={"spans": ValueInput(value=s), "name": ValueInput(value=n)})
@@ -242,6 +257,14 @@ def test_gather_over_a_per_element_node_not_split_itself_is_refused(edges: list[
 
 
 @pytest.mark.contract
+def test_collected_sibling_elements_pair_per_element(tmp_path: Path) -> None:
+    """Two element nodes collected into one port pair per element, read in position order."""
+    outcome, values = _run(*_plan(COLLECTED_ELEMENTS), tmp_path)
+    assert outcome.done and values["join"] == {e: f"{v}+{v}" for e, v in values["hear"].items()}
+    assert sorted(values["join"]) == ITEMS
+
+
+@pytest.mark.contract
 def test_gather_and_record_node_pair_per_record(tmp_path: Path) -> None:
     """A gather of an element node read beside a per-record node pairs per record: no cross-record product."""
     outcome, values = _run(*_plan(GATHER_AND_RECORD), tmp_path)
@@ -260,13 +283,14 @@ def test_element_node_reads_its_record_node(tmp_path: Path) -> None:
 
 
 def _stateful(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
-    """Return the upstream nodes `node` reads that still have a state after their combiner."""
+    """Return the upstream nodes `node` reads, held in a list or not, that still have a state after their combiner."""
     found = set()
-    for value in attrs_values(node._task).values():
-        if isinstance(value, LazyOutField):
-            state = value._node.state
-            if state is not None and state.splitter_rpn_final:
-                found.add(value._node.name)
+    for held in attrs_values(node._task).values():
+        for value in held if isinstance(held, list) else [held]:
+            if isinstance(value, LazyOutField):
+                state = value._node.state
+                if state is not None and state.splitter_rpn_final:
+                    found.add(value._node.name)
     return found
 
 
