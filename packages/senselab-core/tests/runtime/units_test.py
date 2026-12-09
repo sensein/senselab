@@ -1,9 +1,12 @@
 """The plan-time unit resolver: `explain` and the in-process executor read measures before any worker starts."""
 
+import asyncio
 import platform
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy
 import pytest
@@ -33,7 +36,6 @@ from senselab_core.runtime.call import (
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.executor import Admission
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment
 from senselab_core.runtime.execution.job import Job
 from senselab_core.runtime.execution.plan_reads import count_items, plan_decoder, unit_of_node
@@ -321,7 +323,7 @@ def test_jobs_of_two_decoders_are_two_units(tmp_path: Path) -> None:
     soundfile.write(tmp_path / "a.wav", numpy.zeros(1600, dtype=numpy.float32), 16000)
     profile = _profile(tmp_path)
     placed, bound = _plan([str(tmp_path / "a.wav")], profile, AUDIO, "Audio")
-    jobs, _ = fragment_jobs(node_fragment(placed, Admission(id="a", plan_hash=placed.hash)), placed, bound)
+    jobs, _ = fragment_jobs(node_fragment(placed), placed, bound)
     bare = Job(jobs[0].ref, jobs[0].call, {})
     assert isinstance(decoder_of([jobs[0], bare]), Unresolved)
     assert isinstance(decoder_of([jobs[0]]), str) and decoder_of([bare]) is None
@@ -351,15 +353,57 @@ def test_explain_counts_servable_and_computed_items_by_default(tmp_path: Path) -
 
 
 @pytest.mark.logic
+def test_plan_counts_are_the_stores_verdicts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each job is asked of pydra's `PortableStore.verdict`, as its compiled node with its plan's checksum."""
+    store_module = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store")
+    verdict = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.reuse").Verdict
+    from senselab_core.runtime.execution.nodes import plan_keys  # noqa: PLC0415 - needs pydra
+
+    asked: list[str] = []
+
+    def serve(_store: object, job: Any) -> tuple[Any, None]:  # noqa: ANN401 - a pydra job and Verdict
+        asked.append(job.checksum)
+        return verdict.SERVE, None
+
+    monkeypatch.setattr(store_module.PortableStore, "verdict", serve)
+    profile = _profile(tmp_path)
+    placed, _ = _plan(["x", "y", "z"], profile)
+    assert "class cpu: 3 servable, 0 computed" in placed.explain(store=tmp_path / "empty", hardware=HOST)
+    assert sorted(asked) == sorted(plan_keys(placed).values())
+
+
+@pytest.mark.logic
+def test_explain_leaves_the_callers_event_loop_open(tmp_path: Path) -> None:
+    """Counting what the store serves neither closes the calling thread's idle event loop nor warns of it."""
+    profile = _profile(tmp_path)
+    placed, _ = _plan(["x", "y"], profile)
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert "class cpu: 0 servable, 2 computed" in placed.explain(store=tmp_path / "empty", hardware=HOST)
+        assert not loop.is_closed()
+        assert asyncio.get_event_loop_policy().get_event_loop() is loop
+        assert [w for w in caught if issubclass(w.category, DeprecationWarning)] == []
+    finally:
+        asyncio.set_event_loop(None)
+        loop.close()
+
+
+@pytest.mark.logic
 def test_jobs_whose_context_is_unknowable_are_undetermined(tmp_path: Path) -> None:
     """On a slurm substrate the worker's platform is unknown, so no job is counted as served or computed."""
+    from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415 - needs pydra
+
     profile = _profile(tmp_path)
     _warm(tmp_path, profile, ["x"])
     placed, bound = _plan(["x", "y"], profile)
     counted = count_items(
         placed,
         bound,
-        admits=lambda *_: True,
+        store=open_store(results_root(), tmp_path / "work"),
+        work=tmp_path / "work",
         run=RunConfig(),
         profile=ExecutionProfile.load(CLUSTER),
     )

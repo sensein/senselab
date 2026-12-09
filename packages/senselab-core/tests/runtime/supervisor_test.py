@@ -1,4 +1,4 @@
-"""The supervisor: the groups it launches and their orphans are adopted, reaped and killed with it, or by its keeper."""
+"""The supervisor: the groups it launches are killed and reaped with it, or killed by its keeper."""
 
 import os
 import signal
@@ -14,54 +14,20 @@ from senselab_core.runtime.execution.supervisor import (
     KEEPER,
     Keeper,
     Supervisor,
-    adopting,
     packaged_settings,
-    subreaper_supported,
 )
 from senselab_core.runtime.hardware import read_start_time
 
 SETTLE_S = 10.0
 SLEEPER = "import threading; threading.Event().wait()"
-FORK_THEN_SLEEP = (
-    "import os, sys, threading\nchild = os.fork()\nif child:\n    print(child, flush=True)\nthreading.Event().wait()\n"
-)
-
-linux_only = pytest.mark.skipif(not subreaper_supported(), reason="a subreaper and its children list are Linux-only")
-
-
-def _not_my_child(pid: int) -> bool:
-    try:
-        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-    except ChildProcessError:
-        return True
-    return False
 
 
 @pytest.mark.contract
 def test_leaving_a_supervisor_kills_its_groups(lease_clock: Callable[..., ManualClock]) -> None:
     """Every group launched through a supervisor, and not yet released, is SIGKILLed and reaped when it is left."""
-    with Supervisor(subreaper=False, clock=lease_clock(spends=False)) as sup:
+    with Supervisor(clock=lease_clock(spends=False)) as sup:
         leader = sup.popen([sys.executable, "-c", SLEEPER])
     assert leader.returncode == -signal.SIGKILL
-
-
-def _exited(pid: int) -> bool:
-    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-
-
-@linux_only
-@pytest.mark.contract
-def test_released_leader_keeps_its_exit_status(lease_clock: Callable[..., ManualClock]) -> None:
-    """A leader released while the reaper runs is never reaped by it: its `Popen` reads -9."""
-    clock = lease_clock(spends=False)
-    with Supervisor(poll_s=0.001, clock=clock) as sup:
-        for _ in range(20):
-            leader = sup.popen([sys.executable, "-c", SLEEPER])
-            leader.kill()
-            clock.until(lambda: _exited(leader.pid), "the leader has exited")
-            sup.released(leader.pid)
-            sup.reap()
-            assert leader.wait() == -signal.SIGKILL
 
 
 @pytest.mark.contract
@@ -187,16 +153,3 @@ def test_keeper_leads_its_own_session(lease_clock: Callable[..., ManualClock]) -
     keeper.stop(SETTLE_S)
     keeper.pid = pid
     keeper.stop(SETTLE_S)
-
-
-@linux_only
-@pytest.mark.contract
-def test_an_adopting_outer_supervisor_counts_under_a_non_adopting_inner_one(
-    lease_clock: Callable[..., ManualClock],
-) -> None:
-    """`adopting()` reads every entered supervisor: an outer subreaper adopts orphans though the innermost does not."""
-    clock = lease_clock(spends=False)
-    assert not adopting()
-    with Supervisor(clock=clock), Supervisor(subreaper=False, clock=clock) as inner:
-        assert not inner.adopting and adopting()
-    assert not adopting()

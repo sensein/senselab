@@ -43,31 +43,14 @@ EVENT_FILE = re.compile(r"^[0-9a-f]{32}\.jsonl$")
 EVENTS_DIR = "events"
 """The directory of a run holding one `<writer>.jsonl` file per writer."""
 
-EventKind = Literal[
-    "queued",
-    "claimed",
-    "started",
-    "finished",
-    "failed",
-    "yielded",
-    "cache_hit",
-    "verify",
-    "blocked",
-    "cancelled",
-    "reclaimed",
-    "placement",
-]
-"""What happened to a job, or `placement`, which is of the run and names no node.
-
-`reclaimed` changes no state: a claim of the job's item broke a stale lease first."""
+EventKind = Literal["queued", "started", "finished", "failed", "cache_hit", "blocked", "cancelled", "placement"]
+"""What happened to a job, or `placement`, which is of the run and names no node."""
 JobState = Literal["queued", "running", "done", "failed", "blocked", "cancelled"]
 """Where a job is, from its events."""
 STATES: tuple[JobState, ...] = ("queued", "running", "done", "failed", "blocked", "cancelled")
 
 _STATE: Mapping[str, JobState] = {
     "queued": "queued",
-    "yielded": "queued",
-    "claimed": "running",
     "started": "running",
     "finished": "done",
     "cache_hit": "done",
@@ -76,7 +59,7 @@ _STATE: Mapping[str, JobState] = {
     "cancelled": "cancelled",
 }
 TERMINAL: Mapping[str, int] = {"finished": 3, "cache_hit": 3, "failed": 2, "blocked": 1, "cancelled": 0}
-"""The kinds that end a job's state machine (queued, then claimed, started, then one of these), by precedence."""
+"""The kinds that end a job's state machine (queued, then started, then one of these), by precedence."""
 UNRUNNABLE = ("blocked", "cancelled")
 """The terminal kinds that may name the upstream nodes whose failed or cancelled jobs the job reads."""
 RESULTS = ("finished", "cache_hit")
@@ -99,13 +82,6 @@ class ClassActuals(Frozen):
     wall_s: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
     gpu_hours: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
     device_peak_bytes: Annotated[int, Field(ge=0)] | None = None
-
-
-class LeaseBreak(Frozen):
-    """The stale lease a `reclaimed` claim broke: the storage-clock seconds it was judged by and its holders' tokens."""
-
-    age_s: Annotated[float, Field(ge=0, allow_inf_nan=False)]
-    tokens: tuple[NonEmptyStr, ...] = ()
 
 
 class PlacementRecord(Frozen):
@@ -138,7 +114,7 @@ class Event(Formatted):
     failure, `failure` the record of it, `reuse` the policy that served a `cache_hit` (its value), `env` the env the job
     ran in, `replaced` whether a failed job was queued again on a larger resource class (its fault is then not counted
     against the env), `output` the output identity of a `finished` or `cache_hit` job, `entry` the entry its result
-    is stored at, `lease` the stale lease a `reclaimed` claim broke, `upstream` the nodes whose failed or cancelled jobs
+    is stored at, `upstream` the nodes whose failed or cancelled jobs
     a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`) and `t_ns` the wall-clock nanoseconds of the
     event.
     """
@@ -164,7 +140,6 @@ class Event(Formatted):
     entry: EntryAddress | None = None
     placement: PlacementRecord | None = None
     replaced: bool = False
-    lease: LeaseBreak | None = None
     upstream: tuple[NodeId, ...] = ()
     t_ns: Annotated[int, Field(ge=0)]
 
@@ -184,7 +159,6 @@ class Event(Formatted):
                         self.output,
                         self.reuse,
                         self.env,
-                        self.lease,
                         self.entry,
                     )
                 )
@@ -210,8 +184,6 @@ class Event(Formatted):
         return self
 
     def _check_kind_fields(self) -> None:
-        if (self.kind == "reclaimed") != (self.lease is not None):
-            raise ValueError("a reclaimed event carries the lease it broke, and no other event does")
         if self.upstream and self.kind not in UNRUNNABLE:
             raise ValueError("only a blocked or cancelled event names upstream nodes")
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
@@ -240,7 +212,7 @@ class RunStatus:
     once every job seen has a terminal event, and `cancelled` once any job was cancelled, so a cancelled run is never
     plain done. `last_event_ns` is the time of the
     newest event. `interrupted` is set by `Run.wait` alone, when the run is not done and its coordinator stopped.
-    `reclaimed` counts the claims that broke a stale lease first (`reclaimed` events); `quarantined` the event lines a
+    `quarantined` counts the event lines a
     reader could not decode (`EventScan`), so a job whose terminal event was one reads as not done for that reason.
     `unplaceable` holds each distinct message of a plan that fits no class (`Unplaceable`): an outcome of the plan,
     never counted against an env. `superseded` is set by `Run.status` alone, for an attempt whose epoch a newer one
@@ -255,7 +227,6 @@ class RunStatus:
     last_event_ns: int | None = None
     interrupted: bool = False
     nodes: Mapping[str, Mapping[JobState, int]] = field(default_factory=dict)
-    reclaimed: int = 0
     quarantined: int = 0
     unplaceable: tuple[str, ...] = ()
     superseded: bool = False
@@ -300,16 +271,16 @@ def _latest_terminal(events: Sequence[Event], epoch: int | None = None) -> Event
 def _job_state(events: Sequence[Event], epoch: int | None = None) -> JobState:
     """Return a job's state: its terminal state (`_latest_terminal`), else `running` or `queued` by counts.
 
-    In the latest attempt a job is running while its claims (`claimed`, `started`) outnumber its yields and at least
-    match its submissions (`queued`), so a retry queued after a failure is queued until it is claimed again. Counts
-    read no clock and no order across writers.
+    In the latest attempt a job is running once its starts (`started`) at least match its submissions (`queued`), so
+    a retry queued after a failure is queued until it is started again. Counts read no clock and no order across
+    writers.
     """
     found = _latest_terminal(events, epoch)
     if found is not None:
         return _STATE[found.kind]
     kinds = Counter(e.kind for e in _current(events, epoch))
-    claims = kinds["claimed"] + kinds["started"]
-    return "running" if claims > kinds["yielded"] and claims >= kinds["queued"] else "queued"
+    starts = kinds["started"]
+    return "running" if starts and starts >= kinds["queued"] else "queued"
 
 
 def _by_job(events: Iterable[Event]) -> dict[tuple[str, tuple[int, ...]], list[Event]]:
@@ -332,7 +303,7 @@ def status_from(events: Iterable[Event], *, epoch: int | None = None, quarantine
 
     A job's state is the terminal event of its latest attempt (highest `epoch`, then `ordinal`) with precedence
     (`TERMINAL`), a failure queued again excepted, else a result of an earlier attempt under the same key, else
-    running or queued as the latest attempt's claims and submissions count (`_job_state`); `verify` changes none.
+    running or queued as the latest attempt's starts and submissions count (`_job_state`).
     `seq` is compared within one writer only and no clock order is assumed for terminal states. `faults` counts
     every `failed` event by its class. Cancelled and blocked jobs are not faults. With `epoch` (the run's current
     one), a job with no event of that epoch is queued. `quarantined` is the number of lines the reader refused,
@@ -354,7 +325,6 @@ def status_from(events: Iterable[Event], *, epoch: int | None = None, quarantine
         cancelled=tally["cancelled"] > 0,
         last_event_ns=max((e.t_ns for e in seen), default=None),
         nodes={n: {s: c[s] for s in STATES} for n, c in sorted(per_node.items())},
-        reclaimed=sum(1 for e in seen if e.kind == "reclaimed"),
         quarantined=quarantined,
         unplaceable=tuple(
             sorted({e.failure.message for e in seen if e.failure is not None and e.failure.type == UNPLACEABLE})
@@ -468,7 +438,6 @@ class EventLog:
         entry: EntryAddress | None = None,
         placement: PlacementRecord | None = None,
         replaced: bool = False,
-        lease: LeaseBreak | None = None,
         upstream: tuple[str, ...] = (),
     ) -> Event:
         """Append the event of `kind` for `node` (None for a `placement`), stamped now with the next `seq`."""
@@ -494,7 +463,6 @@ class EventLog:
             entry=entry,
             placement=placement,
             replaced=replaced,
-            lease=lease,
             upstream=upstream,
             t_ns=self.clock(),
         )

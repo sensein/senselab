@@ -14,8 +14,7 @@ from typing import Any
 
 import pytest
 from lease_clock_fixture import Called, ManualClock
-from senselab_core.runtime.execution.providers import SupervisedGroup, open_worker
-from senselab_core.runtime.execution.supervisor import Supervisor
+from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import ShutdownGraces, WorkerTimeout
 from senselab_core.testing.interpreter import source_tree_python
@@ -265,15 +264,6 @@ def test_close_of_a_worker_deaf_to_its_stop_line_keeps_within_bound(
     _, at, (term_s, kill_s) = events[first_stop]
     assert term_s == max(graces.stop - (at - began), 0.0) and kill_s == graces.kill
     assert (clock.now() - began) + term_s + kill_s <= graces.bound
-
-
-@pytest.mark.contract
-@pytest.mark.skipif(not SUBREAPER, reason="only an entered supervisor on Linux adopts another session's children")
-def test_a_worker_group_is_refused_under_an_adopting_supervisor(array_parent: Path) -> None:
-    """An entered, adopting supervisor would take a worker's group for an orphan; starting one there is refused."""
-    with Supervisor() as sup, pytest.raises(SupervisedGroup):
-        assert sup.adopting
-        open_worker(PYTHON, FAKE, init={}, array_parent=array_parent)
 
 
 class _Announcing:

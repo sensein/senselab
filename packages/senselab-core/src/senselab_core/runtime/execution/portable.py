@@ -13,6 +13,7 @@ import logging
 import threading
 import typing
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,8 +53,9 @@ from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
 from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
-from senselab_core.runtime.execution.nodes import PORT, port_references
+from senselab_core.runtime.execution.nodes import NODE_NAME, PORT, port_references
 from senselab_core.runtime.execution.outputs import PORTS
+from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
     CHECKSUM_ATTRIBUTE,
@@ -70,6 +72,7 @@ from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.servable import Servable, StoredContext, servable
 from senselab_core.runtime.store import agent_record, context_record
 from senselab_core.runtime.vocabulary import core_vocabulary
+from senselab_core.vendor.pydra.engine.job import Job as PydraJob
 from senselab_core.vendor.pydra.engine.lease import LeaseSettings
 from senselab_core.vendor.pydra.engine.portable.entry import EntryRef
 from senselab_core.vendor.pydra.engine.portable.identity import PydraIdentityV2
@@ -82,9 +85,9 @@ from senselab_core.vendor.pydra.engine.portable.layout import (
 )
 from senselab_core.vendor.pydra.engine.portable.reuse import Candidate, Verdict
 from senselab_core.vendor.pydra.engine.portable.store import PortableStore
+from senselab_core.vendor.pydra.engine.submitter import Submitter
 
 if TYPE_CHECKING:
-    from senselab_core.vendor.pydra.engine.job import Job as PydraJob
     from senselab_core.vendor.pydra.engine.portable.entry import StoredEntry
     from senselab_core.vendor.pydra.engine.result import Result
 
@@ -439,14 +442,28 @@ def refuses(context: Mapping[str, Any]) -> bool:
     return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
-def admits(store: PortableStore, key: str, here: ExecutionContext, run: RunConfig, backend: str) -> bool:
-    """Whether `store` would serve the job of key digest `key` in `here` under `run`, its entry left unread.
+def servable_of(store: PortableStore, tasks: Sequence[Any], threads: int) -> list[bool]:
+    """Return whether `store` would serve each compiled node task carrying its `JobCarry` (`PortableStore.verdict`).
 
-    The store's reuse hook ranks the stored entries and decides on the first (`SenselabReuse.admitted`, `decide`).
+    Each task becomes a job on a submitter of `store` with senselab's providers, none started; up to `threads` are
+    asked at once. The submitter lives on a thread of its own, so the caller's event loop is left alone. Nothing is
+    served, recorded or written.
+
+    Raises:
+        StoreUnavailable: the store's own root cannot be listed.
     """
-    hook = store.reuse
-    found = hook.admitted(store.stored(key), here, ReusePolicy(run.reuse), backend, NO_EQUIVALENCE)
-    return bool(found) and hook.decide(found[0], run, key, here) is Verdict.SERVE
+    if not tasks:
+        return []
+
+    def ask() -> list[bool]:
+        providers = [SenselabWorker(), SenselabHost()]
+        with Submitter(worker="debug", store=store, providers=providers, telemetry=False) as submitter:
+            jobs = [PydraJob(task, submitter, name=NODE_NAME) for task in tasks]
+            with ThreadPoolExecutor(max_workers=threads) as pool:
+                return [verdict is Verdict.SERVE for verdict, _ in pool.map(store.verdict, jobs)]
+
+    with ThreadPoolExecutor(max_workers=1) as own:
+        return own.submit(ask).result()
 
 
 def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:

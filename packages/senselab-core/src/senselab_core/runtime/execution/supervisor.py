@@ -1,33 +1,16 @@
-"""The supervisor of the processes a host launches: its table of them, their orphans, and a keeper outliving the host.
+"""The supervisor of the processes a host launches: its table of them, and a keeper outliving the host.
 
 The processes a vLLM server's launch starts go through `Supervisor.popen`, in a new session, so each leads its own
-process group. A backend worker's process group is pydra's (`providers.worker_group`), not the supervisor's: an
-entered, adopting supervisor would take it for an orphan, so a worker group is refused there (`SupervisedGroup`).
-The supervisor in force (`current`) is the innermost one entered in this process, else a process-wide one that
-supervises by process group alone.
+process group, which the supervisor supervises. The supervisor in force (`current`) is the innermost one entered in
+this process, else a process-wide one.
 
-An entered supervisor on Linux sets `PR_SET_CHILD_SUBREAPER`, so a descendant orphaned by its parent's exit (a fork
-that never execs, a `setsid` escapee) is re-parented to this process and enters the table as an orphan. Orphans are
-found in the kernel's list of this process's children. An orphan in a launched group is a member of it; one in any
-other group is held for the groups launched when it was adopted and is SIGKILLed once each of them is `released`,
-at once when there were none. A child started in its own session by code that bypasses the supervisor is taken for
-such an orphan. Orphans are reaped one by one, by pid; a launched process is never adopted or reaped here until its
-owner has reaped it. Children that were already running when it was entered, their groups, and children of this
-process's own group are never adopted.
-
-Elsewhere, and in the process-wide supervisor, a group is supervised by its process group: a `setsid` escapee is not
-reached.
-
-Every launch, and every orphan an entered supervisor adopts, is also recorded with the keeper, one process per
-supervisor, in its own session, that reads the records on its stdin. Once this process has died, by any signal, the
-keeper SIGKILLs every group and orphan still recorded whose start time it reads unchanged.
-Leaving an entered supervisor SIGKILLs every group and orphan it holds, reaps the orphans and the leaders, stops the
-keeper and restores the subreaper flag.
+Every launch is also recorded with the keeper, one process per supervisor, in its own session, that reads the records
+on its stdin. Once this process has died, by any signal, the keeper SIGKILLs every group still recorded whose leader's
+start time it reads unchanged. Leaving an entered supervisor SIGKILLs every group it holds, reaps the leaders and stops
+the keeper.
 """
 
-import collections
 import contextlib
-import ctypes
 import functools
 import inspect
 import logging
@@ -36,8 +19,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
 from types import TracebackType
 from typing import IO, Any, Self
 
@@ -47,11 +29,6 @@ from senselab_core.runtime.hardware import read_start_time
 from senselab_core.runtime.profiles import ExecutionProfile
 
 logger = logging.getLogger(__name__)
-
-PR_SET_CHILD_SUBREAPER = 36
-PR_GET_CHILD_SUBREAPER = 37
-REAPED_KEPT = 256
-"""How many reaped orphans' exit statuses the table keeps, the oldest dropped first."""
 
 
 _KEEPER_HEAD = r"""
@@ -150,78 +127,9 @@ def packaged_settings() -> SupervisorSettings:
     return ExecutionProfile.load().supervisor
 
 
-def own_children() -> set[int]:
-    """The pids of this process's children, from the kernel's list of each of its threads' children."""
-    found: set[int] = set()
-    try:
-        tasks = os.listdir("/proc/self/task")
-    except OSError:
-        return found
-    for task in tasks:
-        try:
-            with open(f"/proc/self/task/{task}/children") as f:
-                found.update(int(pid) for pid in f.read().split())
-        except OSError:
-            continue
-    return found
-
-
-def subreaper_supported() -> bool:
-    """Whether this host can make a process a subreaper whose orphans it can list: Linux with a children list."""
-    return sys.platform == "linux" and os.path.exists(f"/proc/self/task/{threading.get_native_id()}/children")
-
-
-def _prctl(option: int, value: object) -> None:
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(option, value, 0, 0, 0) != 0:
-        errno = ctypes.get_errno()
-        raise OSError(errno, os.strerror(errno))
-
-
-def _subreaper_flag() -> int:
-    value = ctypes.c_int(0)
-    _prctl(PR_GET_CHILD_SUBREAPER, ctypes.byref(value))
-    return value.value
-
-
-def _exited(pid: int) -> bool:
-    """Whether child `pid` has exited, without reaping it; a pid that is no longer an unreaped child has (Linux)."""
-    if sys.platform != "linux":
-        raise NotImplementedError("orphans are adopted on Linux only")
-    try:
-        return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-    except ChildProcessError:
-        return True
-
-
-def _reap(pid: int) -> int | None:
-    """Reap exited child `pid` and return its exit status, negative for the signal that ended it; else None (Linux)."""
-    if sys.platform != "linux":
-        raise NotImplementedError("orphans are adopted on Linux only")
-    try:
-        info = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG)
-    except ChildProcessError:
-        return None
-    if info is None:
-        return None
-    return info.si_status if info.si_code == os.CLD_EXITED else -info.si_status
-
-
 def _kill(pid: int, sig: int, *, group: bool = False) -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):
         (os.killpg if group else os.kill)(pid, sig)
-
-
-@dataclass
-class Orphan:
-    """A descendant re-parented to this process: its pid, its group, and the launched groups it is held for.
-
-    A member of a launched group has no owners; it is that group's.
-    """
-
-    pid: int
-    pgid: int
-    owners: set[int] = field(default_factory=set)
 
 
 class Keeper:
@@ -309,107 +217,44 @@ class Keeper:
 
 
 class Supervisor:
-    """The table of the processes launched through it and of the orphans it adopted; a context manager.
-
-    Attributes:
-        reaped: The latest reaped orphans' pids and exit statuses (a negative status is the signal that ended it).
-    """
+    """The table of the process groups launched through it; a context manager."""
 
     def __init__(
         self,
         *,
-        subreaper: bool | None = None,
-        children: Callable[[], set[int]] = own_children,
-        poll_s: float | None = None,
         settings: SupervisorSettings | None = None,
         clock: Clock = SystemClock(),  # noqa: B008 - stateless
     ) -> None:
-        """Supervise; once entered, as a subreaper where `subreaper` (by default where `subreaper_supported`).
+        """Supervise; `settings` bound the start-time reads and the exit (`packaged_settings()` when None).
 
-        `children` lists this process's children; `poll_s` is the reaper's interval (`settings.reap_poll_s` when
-        None); `settings` bound the start-time
-        reads (`packaged_settings()` when None); the exit bound and the reaper's waits run on `clock`.
+        The exit bound runs on `clock`.
         """
-        self._want_subreaper = subreaper_supported() if subreaper is None else subreaper
-        self._children = children
         self._keeper = Keeper(settings, clock)
-        self._poll_s = self._keeper.settings.reap_poll_s if poll_s is None else poll_s
         self._clock = clock
         self._lock = threading.RLock()
         self._groups: dict[int, subprocess.Popen[bytes]] = {}
-        self._launched: dict[int, subprocess.Popen[bytes]] = {}
-        self._orphans: dict[int, Orphan] = {}
-        self._ended: set[int] = set()
-        self._foreign: set[int] = set()
-        self._foreign_groups: set[int] = set()
-        self._own_pgid = os.getpgid(0)
-        self._entered = False
-        self._adopting = False
-        self._previous_flag = 0
-        self._stop = threading.Event()
-        self._reaper: threading.Thread | None = None
-        self.reaped: collections.deque[tuple[int, int]] = collections.deque(maxlen=REAPED_KEPT)
-
-    @property
-    def adopting(self) -> bool:
-        """Whether this supervisor is entered as a subreaper, so orphans re-parent to it."""
-        return self._adopting
 
     def __enter__(self) -> Self:
-        """Become the supervisor in force; as a subreaper, start reaping orphans."""
-        with self._lock:
-            self._entered = True
-            if self._want_subreaper:
-                try:
-                    self._previous_flag = _subreaper_flag()
-                    _prctl(PR_SET_CHILD_SUBREAPER, 1)
-                except OSError as exc:
-                    logger.warning("cannot become a subreaper; supervising by process group only: %s", exc)
-                    self._want_subreaper = False
-            if self._want_subreaper:
-                self._foreign = self._children() - self._launched.keys()
-                self._foreign_groups = {g for g in map(_group_of, self._foreign) if g is not None}
-                self._adopting = True
-                self._stop.clear()
-                self._reaper = threading.Thread(target=self._reap_loop, name="senselab-supervisor", daemon=True)
-                self._reaper.start()
+        """Become the supervisor in force."""
         _push(self)
         return self
 
     def __exit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
     ) -> None:
-        """SIGKILL every group and orphan held, reap them, stop the keeper and restore the subreaper flag."""
+        """SIGKILL every group held, reap the leaders and stop the keeper."""
         _pop(self)
-        self._stop.set()
-        if self._reaper is not None:
-            self._reaper.join()
-            self._reaper = None
         deadline = self._clock.now() + self._keeper.settings.exit_bound_s
         with self._lock:
             for pgid, proc in self._groups.items():
                 if proc.returncode is None:
                     _kill(pgid, signal.SIGKILL, group=True)
-            while self._adopting:
-                self._adopt()
-                for orphan in self._orphans.values():
-                    _kill(orphan.pid, signal.SIGKILL)
-                self.reap()
-                leaders = any(p.returncode is None and not _exited(g) for g, p in self._groups.items())
-                if (not self._orphans and not leaders) or self._clock.now() > deadline:
-                    break
-                self._clock.sleep(self._poll_s)
             for proc in self._groups.values():
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(max(deadline - self._clock.now(), 0.0))
             self._prune()
             self._keeper.stop(max(deadline - self._clock.now(), 0.0))
             self._groups.clear()
-            self._launched.clear()
-            if self._adopting:
-                with contextlib.suppress(OSError):
-                    _prctl(PR_SET_CHILD_SUBREAPER, self._previous_flag)
-            self._adopting = self._entered = False
 
     def popen(self, argv: Sequence[str], **popen: Any) -> "subprocess.Popen[bytes]":  # noqa: ANN401
         """Start `argv` in a new session as `subprocess.Popen` does with `popen`; enter its group in the table.
@@ -419,56 +264,16 @@ class Supervisor:
         with self._lock:
             proc: subprocess.Popen[bytes] = subprocess.Popen(argv, **{**popen, "start_new_session": True})  # noqa: S603
             self._prune()
-            self._groups[proc.pid] = self._launched[proc.pid] = proc
-            self._ended.discard(proc.pid)
+            self._groups[proc.pid] = proc
             self._keeper.record("+", "g", proc.pid, self._start_of(proc.pid))
             return proc
 
     def released(self, pgid: int) -> None:
-        """Drop launched group `pgid` before its leader is reaped; SIGKILL its orphans and those held only for it."""
+        """Drop launched group `pgid` before its leader is reaped."""
         with self._lock:
             self._prune()
             if pgid in self._groups:
                 self._drop(pgid)
-
-    def orphans(self) -> dict[int, int]:
-        """Each adopted orphan not yet reaped, by pid, with its process group."""
-        with self._lock:
-            self._adopt()
-            return {pid: orphan.pgid for pid, orphan in self._orphans.items()}
-
-    def reap(self) -> None:
-        """Adopt new orphans and reap each that has exited, recording its status in `reaped`."""
-        with self._lock:
-            self._prune()
-            self._adopt()
-            for pid in list(self._orphans):
-                if not _exited(pid):
-                    continue
-                self._keeper.record("-", "p", pid)
-                status = _reap(pid)
-                del self._orphans[pid]
-                if status is not None:
-                    self.reaped.append((pid, status))
-
-    def _adopt(self) -> None:
-        if not self._adopting:
-            return
-        listed = self._children()
-        self._foreign &= listed
-        self._launched = {pid: proc for pid, proc in self._launched.items() if proc.returncode is None}
-        known = self._launched.keys() | self._orphans.keys() | self._foreign
-        if self._keeper.pid is not None:
-            known.add(self._keeper.pid)
-        for pid in listed - known:
-            pgid = _group_of(pid)
-            if pgid is None or pgid == self._own_pgid or pgid in self._foreign_groups:
-                continue
-            owners = set() if pgid in self._groups else set(self._groups)
-            orphan = self._orphans[pid] = Orphan(pid, pgid, owners)
-            self._keeper.record("+", "p", pid, self._start_of(pid))
-            if pgid not in self._groups and (pgid in self._ended or not owners):
-                self._end(orphan)
 
     def _start_of(self, pid: int) -> str | None:
         """Return the start time of child `pid`, unreaped so its pid is not reused; None when it cannot be read."""
@@ -484,39 +289,9 @@ class Supervisor:
             self._drop(pgid)
 
     def _drop(self, pgid: int) -> None:
-        """Forget group `pgid`, with the keeper too; SIGKILL its orphans and those held only for it."""
+        """Forget group `pgid`, with the keeper too."""
         del self._groups[pgid]
         self._keeper.record("-", "g", pgid)
-        self._ended.add(pgid)
-        if not self._adopting:
-            return
-        self._adopt()
-        for orphan in self._orphans.values():
-            if orphan.pgid == pgid or pgid in orphan.owners:
-                orphan.owners.discard(pgid)
-                if orphan.pgid == pgid or not orphan.owners:
-                    self._end(orphan)
-
-    def _end(self, orphan: Orphan) -> None:
-        """SIGKILL `orphan` and, when it leads a group of its own, that group."""
-        self._ended.add(orphan.pgid)
-        _kill(orphan.pid, signal.SIGKILL)
-        if orphan.pgid == orphan.pid:
-            _kill(orphan.pgid, signal.SIGKILL, group=True)
-
-    def _reap_loop(self) -> None:
-        while not self._clock.wait(self._stop, self._poll_s):
-            try:
-                self.reap()
-            except Exception:  # noqa: BLE001 - the reaper keeps running
-                logger.exception("the supervisor's reaper pass failed")
-
-
-def _group_of(pid: int) -> int | None:
-    try:
-        return os.getpgid(pid)
-    except (ProcessLookupError, PermissionError):
-        return None
 
 
 _STACK: list[Supervisor] = []
@@ -535,31 +310,14 @@ def _pop(supervisor: Supervisor) -> None:
             _STACK.remove(supervisor)
 
 
-def adopting() -> bool:
-    """Whether any supervisor entered in this process adopts orphans."""
-    with _STACK_LOCK:
-        return any(supervisor.adopting for supervisor in _STACK)
-
-
 def current() -> Supervisor:
-    """The innermost supervisor entered in this process, else the process-wide one, which supervises by group."""
+    """The innermost supervisor entered in this process, else the process-wide one."""
     with _STACK_LOCK:
         if _STACK:
             return _STACK[-1]
         if not _DEFAULT:
-            _DEFAULT.append(Supervisor(subreaper=False))
+            _DEFAULT.append(Supervisor())
         return _DEFAULT[0]
 
 
-__all__ = [
-    "KEEPER",
-    "REAPED_KEPT",
-    "Keeper",
-    "Orphan",
-    "Supervisor",
-    "adopting",
-    "packaged_settings",
-    "current",
-    "own_children",
-    "subreaper_supported",
-]
+__all__ = ["KEEPER", "Keeper", "Supervisor", "current", "packaged_settings"]

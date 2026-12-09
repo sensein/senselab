@@ -5,7 +5,7 @@ A key holds the batch formation of the request a job is sent in (`request_compon
 """
 
 import sysconfig
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,6 @@ from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.batching import one_node
 from senselab_core.runtime.execution.executor import ElementRef, EntryAddress, FaultRecord, JobRef, UpstreamRef
 from senselab_core.runtime.execution.outputs import (
     AmbiguousClock,
@@ -76,26 +75,6 @@ class Job:
     values: Mapping[str, object]
     anchors: Anchors = ()
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
-
-
-def one_call(jobs: Sequence[Job]) -> Call:
-    """Return the call every job shares but for its inputs.
-
-    Raises:
-        ValueError: two jobs differ in node, task, params, model or profile slices.
-    """
-    one_node(jobs)
-    head = jobs[0].call
-    for job in jobs[1:]:
-        c = job.call
-        if (c.task, c.params, c.model, dict(c.profile_slices)) != (
-            head.task,
-            head.params,
-            head.model,
-            dict(head.profile_slices),
-        ):
-            raise ValueError(f"the jobs of one execution are of one call; {job.ref} differs from {jobs[0].ref}")
-    return head
 
 
 def code_license(run: RunConfig, placement: Placement, call: Call) -> License | None:

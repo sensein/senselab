@@ -1,8 +1,7 @@
 """No lookup procedure outside pydra's `PortableStore.find`, read from the source.
 
 Entries are ranked in one place, the reuse hook's `SenselabReuse.admitted`, and decided in one, `decide`. The hook's
-`rank` and `verdict` call them for `find`, and `admits`, the plan's side-effect-free prediction of a hit, calls them on
-the one listing of a checksum's entries (`.stored(`) outside pydra.
+`rank` and `verdict` call them for pydra's `find` and `verdict`; no senselab module lists a checksum's entries itself.
 """
 
 import ast
@@ -15,9 +14,9 @@ pytestmark = pytest.mark.logic
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "senselab_core"
 VENDORED = SOURCE / "vendor"
 RANKERS = ["portable.SenselabReuse.admitted"]
-LISTERS = ["portable.admits"]
-ADMITTERS = ["portable.SenselabReuse.rank", "portable.admits"]
-DECIDERS = ["portable.SenselabReuse.verdict", "portable.admits"]
+LISTERS: list[str] = []
+ADMITTERS = ["portable.SenselabReuse.rank"]
+DECIDERS = ["portable.SenselabReuse.verdict"]
 
 
 def callers(source: str, module: str, name: str) -> list[str]:
@@ -49,7 +48,7 @@ def every_caller(name: str) -> list[str]:
 
 
 def test_no_lookup_procedure_outside_find() -> None:
-    """`ranked(` and `.stored(` have one caller each; the hook's ranking and verdict only the hook and `admits`."""
+    """`ranked(` has one caller and `.stored(` none; the hook's ranking and verdict are called by the hook alone."""
     assert every_caller("ranked") == RANKERS
     assert every_caller("stored") == LISTERS
     assert every_caller("admitted") == ADMITTERS

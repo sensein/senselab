@@ -1,9 +1,7 @@
-"""Cross-record batches of one node's jobs: a job's formation, and so its key, is its own, never its batch-mates'."""
+"""A job's formation, and so its key, from its own length: its backend's fixed formation or its length's bucket."""
 
 import bisect
 import functools
-from collections.abc import Sequence
-from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Annotated
 
@@ -63,14 +61,6 @@ class BucketGrid(Frozen):
 
 class LengthUnrecorded(LookupError):
     """An upstream recording input's ref carries no recorded length, so the job's bucket is unknown."""
-
-
-@dataclass(frozen=True)
-class Batch:
-    """Jobs sent as one request, all of one formation."""
-
-    jobs: tuple["Job", ...]
-    formation: str
 
 
 def _span_ns(group: RegularGroup | IrregularGroup) -> int:
@@ -148,36 +138,3 @@ def keyed_formation(job: "Job", backend: BackendSpec, grid: BucketGrid) -> tuple
         return formation(job, backend, grid), None
     except LengthUnrecorded as exc:
         return grid.unindexed, exc
-
-
-def one_node(jobs: Sequence["Job"]) -> None:
-    """Check that `jobs` are of one node of one plan.
-
-    Raises:
-        ValueError: they are not.
-    """
-    nodes = {(j.ref.plan_hash, j.ref.node) for j in jobs}
-    if len(nodes) > 1:
-        raise ValueError(f"a batch forms within one node of one plan, got {sorted(nodes)}")
-
-
-def form_batches(jobs: Sequence["Job"], backend: BackendSpec, *, batch_size: int, grid: BucketGrid) -> list[Batch]:
-    """Return `jobs` as batches of at most `batch_size` jobs of one formation each (`formation`).
-
-    Formations come in the order of their first job, and jobs in their given order within one. A `single` batch
-    holds one job.
-
-    Raises:
-        ValueError: `batch_size` is below 1, or the jobs are not of one plan and node.
-    """
-    if batch_size < 1:
-        raise ValueError(f"a batch holds at least one job, got batch size {batch_size}")
-    one_node(jobs)
-    groups: dict[str, list[Job]] = {}
-    for job in jobs:
-        groups.setdefault(formation(job, backend, grid), []).append(job)
-    batches = []
-    for kind, members in groups.items():
-        size = 1 if kind == SINGLE else batch_size
-        batches += [Batch(tuple(members[i : i + size]), kind) for i in range(0, len(members), size)]
-    return batches

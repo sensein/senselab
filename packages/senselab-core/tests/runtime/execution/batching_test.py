@@ -1,4 +1,4 @@
-"""Cross-record batching: a job's formation and key are its own, whatever jobs share its batch."""
+"""A job's formation and key are its own: its backend's fixed formation or its length's bucket."""
 
 import importlib
 import platform
@@ -10,8 +10,6 @@ from typing import Any
 import numpy
 import pytest
 import soundfile
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskSpec
@@ -23,8 +21,6 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import (
     BucketGrid,
-    form_batches,
-    formation,
     job_length_ns,
     job_text_chars,
 )
@@ -170,36 +166,6 @@ def test_bucket_index_is_not_in_the_call_identity() -> None:
         request_components(UNKEYED, GRID.formation(SHORT))
     with pytest.raises(ValueError, match="formation 'single'"):
         request_components(INVARIANT, SINGLE)
-
-
-@pytest.mark.logic
-def test_batches_never_cross_nodes() -> None:
-    """Jobs of two nodes, or of two plans, are refused; a batch size below 1 is refused."""
-    with pytest.raises(ValueError, match="one node of one plan"):
-        form_batches(_jobs([SHORT]) + _jobs([SHORT], node="m"), INVARIANT, batch_size=2, grid=GRID)
-    with pytest.raises(ValueError, match="one node of one plan"):
-        form_batches(_jobs([SHORT]) + _jobs([SHORT], plan="1" * 64), INVARIANT, batch_size=2, grid=GRID)
-    with pytest.raises(ValueError, match="at least one job"):
-        form_batches(_jobs([SHORT]), INVARIANT, batch_size=0, grid=GRID)
-
-
-@pytest.mark.logic
-@settings(max_examples=30, deadline=None)
-@given(
-    lengths=st.lists(st.integers(min_value=1, max_value=2 * GRID.edges_ns[-1]), min_size=1, max_size=12),
-    batch_size=st.integers(min_value=1, max_value=5),
-    backend=st.sampled_from([INVARIANT, BUCKETED, UNKEYED]),
-)
-def test_batches_hold_each_job_once_under_its_own_formation(
-    lengths: list[int], batch_size: int, backend: BackendSpec
-) -> None:
-    """Every job is in one batch of at most the batch size, whose formation is the job's own; `single` holds one."""
-    jobs = _jobs(lengths)
-    batches = form_batches(jobs, backend, batch_size=batch_size, grid=GRID)
-    placed = [(job.ref, b.formation) for b in batches for job in b.jobs]
-    assert sorted(r.element for r, _ in placed) == [j.ref.element for j in jobs]
-    assert all(f == formation(j, backend, GRID) for j in jobs for r, f in placed if r == j.ref)
-    assert all(len(b.jobs) <= (1 if b.formation == SINGLE else batch_size) for b in batches)
 
 
 @pytest.mark.logic

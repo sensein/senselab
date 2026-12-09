@@ -1,16 +1,18 @@
 """What a placed plan says of itself before it runs: its nodes' units and lengths, and what the store would serve."""
 
-import functools
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
 
-from senselab_core.kernel.identity import ExecutionContext, InputIdentity
+import attrs
+
+from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_decoder, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, bucket_edges, keyed_formation
-from senselab_core.runtime.execution.executor import Admission, PlanFragment
+from senselab_core.runtime.execution.executor import PlanFragment
 from senselab_core.runtime.execution.fragments import (
     awaiting,
     fragment_jobs,
@@ -20,7 +22,7 @@ from senselab_core.runtime.execution.fragments import (
     node_jobs,
     placement_of_record,
 )
-from senselab_core.runtime.execution.job import Job, held_decoder, job_context, job_decoder
+from senselab_core.runtime.execution.job import Job, held_decoder, job_context, job_decoder, used
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import Placement, request_components
@@ -29,13 +31,13 @@ from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.units import EnvStates, UnitResolver, Unresolved
 
-Admits = Callable[[str, ExecutionContext, RunConfig, str], bool]
-"""Whether the result store would serve a job: its key digest, its context, the run config and the backend's name."""
+PLANNED = "plan"
+"""The attempt a plan-time lookup's carry names: no run has submitted its jobs."""
 
 
 @dataclass(frozen=True)
 class ItemCounts:
-    """What a resource class's jobs will do: `servable` from the store (`admits`), the rest computed.
+    """What a resource class's jobs will do: `servable` from the store (`portable.servable_of`), the rest computed.
 
     `computed` jobs are those the store would not serve. `undetermined` jobs cannot be told at plan time, for the
     reasons in `why`; `awaiting` names the nodes whose keys await upstream results (`fragments.awaiting`).
@@ -48,62 +50,63 @@ class ItemCounts:
     awaiting: tuple[str, ...] = ()
 
 
-def job_asks(  # noqa: PLR0913 - the jobs and their keys, the env, and what the predicate reads
+def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and what a lookup reads
     jobs: Sequence[Job],
+    tasks: Sequence[Any],
     placement: Placement,
-    keys: Sequence[str],
     env: EnvHandle,
     *,
     profile: ExecutionProfile,
-    admits: Admits,
     run: RunConfig,
     grid: BucketGrid,
-) -> list[Callable[[], bool]]:
-    """Return, per job, the call that asks `admits` whether the store would serve it in its context."""
+    roots: tuple[Path, Path],
+) -> list[Any]:
+    """Return each job's compiled node task carrying what a lookup of it reads (`JobCarry`), in its plan-time context.
+
+    `roots` are the store and work roots the carry names.
+    """
+    from senselab_core.runtime.execution.nodes import checksum_of  # noqa: PLC0415 - needs pydra
+    from senselab_core.runtime.execution.portable import JobCarry  # noqa: PLC0415 - needs pydra
+
     backend = placement.backend
     expected = service_of(backend, jobs[0].call.model) if jobs else None
     code = env_license(backend)
-    asks: list[Callable[[], bool]] = []
-    for job, key in zip(jobs, keys, strict=True):
+    carried = []
+    for job, task in zip(jobs, tasks, strict=True):
         picked, _ = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
-        context = job_context(keyed, env, expected, profile, job.call.model, job_decoder(job), code)
-        asks.append(functools.partial(admits, key, context, run, backend.name))
-    return asks
+        decoder = job_decoder(job)
+        carry = JobCarry(
+            job=replace(job, values={}),
+            key_digest=checksum_of(task),
+            placement=keyed,
+            env=env,
+            expected=expected,
+            profile=profile,
+            code_license=code,
+            context=job_context(keyed, env, expected, profile, job.call.model, decoder, code),
+            run=run,
+            used=used(job),
+            attempt=PLANNED,
+            decoder=decoder,
+            store=roots[0],
+            work=roots[1],
+            lookup=True,
+        )
+        carried.append(attrs.evolve(task, carried=carry))
+    return carried
 
 
-def servable_jobs(  # noqa: PLR0913 - the fragment's jobs and keys, the env, and what the predicate reads
-    jobs: Sequence[Job],
-    placement: Placement,
-    keys: Sequence[str],
-    envs: EnvStates,
-    *,
-    profile: ExecutionProfile,
-    admits: Admits,
-    run: RunConfig,
-) -> list[bool]:
-    """Return whether the store would serve each job (`admits`, on `pool.admit_threads` threads).
-
-    Every job is computed where its env is not known: not built, not readable, or on a slurm node.
-    """
-    env = envs.get(placement.backend, placement.device)
-    if isinstance(env, Unresolved):
-        return [False] * len(jobs)
-    asks = job_asks(jobs, placement, keys, env, profile=profile, admits=admits, run=run, grid=BucketGrid.load_default())
-    with ThreadPoolExecutor(max_workers=profile.pool.admit_threads) as threads:
-        return list(threads.map(lambda ask: ask(), asks))
-
-
-def _checksums(fragment: PlanFragment, placed: Plan) -> list[str] | LookupError:
-    """Return the checksum pydra gives each job of `fragment`, or why a keyed env lock keeps them unknown."""
+def _tasks(fragment: PlanFragment, placed: Plan) -> list[Any] | LookupError:
+    """Return the compiled node task of each job of `fragment`, or why a keyed env lock keeps them unknown."""
     from senselab_core.runtime.execution.nodes import (  # noqa: PLC0415 - needs pydra
         KeyedLockUnreadable,
-        fragment_checksums,
+        fragment_tasks,
         plan_config,
     )
 
     try:
-        return fragment_checksums(fragment, placed, plan_config(placed).identity_policy)
+        return fragment_tasks(fragment, placed, plan_config(placed).identity_policy)
     except KeyedLockUnreadable as err:
         return err
 
@@ -112,26 +115,30 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
     placed: Plan,
     values: Mapping[InputIdentity, object],
     *,
-    admits: Admits,
+    store: Any,  # noqa: ANN401 - a pydra PortableStore
+    work: Path,
     run: RunConfig,
     profile: ExecutionProfile,
     envs: EnvStates | None = None,
 ) -> dict[str, ItemCounts]:
     """Return, per resource class, the jobs of `placed` the store would serve under `run` and the ones computed.
 
-    The one servable predicate is `admits`, asked of each job's key digest and the context it would run
-    in (`job_context`), on up to `pool.admit_threads` threads. Nothing is read from a result, built or started: a job
-    whose env is not built or not readable, whose context is not knowable before a worker starts (a slurm node), or
-    whose key waits on an upstream result, is undetermined.
+    Each job is asked of `store` as `find` would answer it (`portable.servable_of`), in the context it would run in
+    (`job_context`), on up to `pool.admit_threads` threads; `work` is the work root its carry names. Nothing is
+    served, built or started: a job whose env is not built or not readable, whose context is not knowable before a
+    worker starts (a slurm node), or whose key waits on an upstream result, is undetermined.
 
     Raises:
-        As `admits`, `fragment_jobs` and `service_of`.
+        StoreUnavailable: as `servable_of`.
+        ValueError: as `fragment_jobs`; `service_of` as well.
     """
+    from senselab_core.runtime.execution.portable import servable_of  # noqa: PLC0415 - needs pydra
+
     states = envs if envs is not None else EnvStates(profile)
     counts: dict[str, ItemCounts] = {}
     waiting = set(awaiting(placed))
     grid = BucketGrid.load_default()
-    asked: list[tuple[str, Callable[[], bool]]] = []
+    asked: list[tuple[str, Any]] = []
     for node, record in placed.placement.nodes.items():
         held = counts.get(record.resource_class, ItemCounts())
         if node in waiting:
@@ -139,21 +146,20 @@ def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, 
             continue
         if not placed.manifest.rows:
             continue
-        fragment = node_fragment(placed, Admission(id="keys", plan_hash=placed.hash), node)
+        fragment = node_fragment(placed, node)
         jobs, placement = fragment_jobs(fragment, placed, values)
-        backend = placement.backend
-        env = states.get(backend, placement.device)
-        keys = [] if isinstance(env, Unresolved) else _checksums(fragment, placed)
-        if isinstance(env, Unresolved) or isinstance(keys, LookupError):
-            why = env.reason if isinstance(env, Unresolved) else str(keys)
+        env = states.get(placement.backend, placement.device)
+        tasks = [] if isinstance(env, Unresolved) else _tasks(fragment, placed)
+        if isinstance(env, Unresolved) or isinstance(tasks, LookupError):
+            why = env.reason if isinstance(env, Unresolved) else str(tasks)
             counts[record.resource_class] = replace(
                 held, undetermined=held.undetermined + len(jobs), why=(*held.why, why)
             )
             continue
-        for ask in job_asks(jobs, placement, keys, env, profile=profile, admits=admits, run=run, grid=grid):
-            asked.append((record.resource_class, ask))
-    with ThreadPoolExecutor(max_workers=profile.pool.admit_threads) as pool:
-        answers = list(pool.map(lambda a: a[1](), asked))
+        roots = (Path(store.path), work)
+        found = carried_tasks(jobs, tasks, placement, env, profile=profile, run=run, grid=grid, roots=roots)
+        asked += [(record.resource_class, task) for task in found]
+    answers = servable_of(store, [task for _, task in asked], profile.pool.admit_threads)
     for (name, _), servable in zip(asked, answers, strict=True):
         held = counts.get(name, ItemCounts())
         counts[name] = replace(held, servable=held.servable + servable, computed=held.computed + (not servable))

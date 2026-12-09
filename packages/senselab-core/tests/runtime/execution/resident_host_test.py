@@ -389,21 +389,6 @@ def test_a_worker_whose_allocation_sets_no_memory_exits_at_start(tmp_path: Path)
     assert sized.LOADED == []
 
 
-def test_no_host_budget_check_remains() -> None:
-    """The worker-side memory refusal is pydra's alone: senselab defines no marker, check or fault for it."""
-    gone = {"MEM_FROM_ALLOCATION", "check_host_budget", "ClassMemoryUnstated"}
-    found = sorted(
-        f"{path.relative_to(SRC)}:{node.lineno}"
-        for path in SRC.rglob("*.py")
-        if "vendor" not in path.relative_to(SRC).parts
-        for node in ast.walk(ast.parse(path.read_text()))
-        if (isinstance(node, ast.Name) and node.id in gone)
-        or (isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in gone)
-        or (isinstance(node, ast.alias) and node.name in gone)
-    )
-    assert found == []
-
-
 NEW, OLD = ALLOC_CONFS
 ON = "expandable_segments:True"
 

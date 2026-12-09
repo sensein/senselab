@@ -166,12 +166,10 @@ def test_the_keeper_polls_its_reaping_every_reap_poll_s(lease_clock: Callable[..
 
 
 @pytest.mark.logic
-def test_a_supervisor_leaves_within_exit_bound_s_polling_reap_poll_s() -> None:
-    """A supervisor takes its exit bound and its reaper's interval from its settings."""
-    settings = PROFILE.supervisor.model_copy(update={"reap_poll_s": 0.3, "exit_bound_s": 9.0})
-    sup = supervisor_module.Supervisor(subreaper=False, settings=settings)
-    assert (sup._poll_s, sup._keeper.settings.exit_bound_s) == (0.3, 9.0)
-    assert supervisor_module.Supervisor(subreaper=False, poll_s=0.7, settings=settings)._poll_s == 0.7
+def test_a_supervisor_leaves_within_exit_bound_s() -> None:
+    """A supervisor takes its exit bound from its settings."""
+    settings = PROFILE.supervisor.model_copy(update={"exit_bound_s": 9.0})
+    assert supervisor_module.Supervisor(settings=settings)._keeper.settings.exit_bound_s == 9.0
 
 
 @pytest.mark.logic

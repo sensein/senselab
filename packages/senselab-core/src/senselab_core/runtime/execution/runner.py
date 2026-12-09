@@ -43,7 +43,6 @@ from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.compiler import compile_plan, feeds, gathered_name, node_name
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
-    Admission,
     ElementRef,
     EntryAddress,
     FaultRecord,
@@ -84,7 +83,7 @@ from senselab_core.runtime.execution.portable import (
 )
 from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.run import PYDRA_DIR
-from senselab_core.runtime.execution.warm import PoolSession, item_failure, read_held
+from senselab_core.runtime.execution.warm import PoolSession, read_held
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
@@ -568,7 +567,6 @@ class _Driver:
         try:
             fragment = node_fragment(
                 self.placed,
-                ADMISSION.model_copy(update={"plan_hash": self.placed.hash}),
                 batch.node,
                 reads=self._reads(graph, batch),
                 elements=list(batch.jobs),
@@ -817,10 +815,6 @@ class _Driver:
         )
 
 
-ADMISSION = Admission(id="run", plan_hash="0" * 64)
-"""The admission a run's fragments name: the run holds its graph-input values itself."""
-
-
 def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore) -> ResultRef:  # noqa: PLR0911
     """Return the `ResultRef` of a pool job's outcome: its entry, output identity, identities and lengths, or failure.
 
@@ -887,14 +881,13 @@ def summary_of(task: object) -> tuple[str, ...]:
 
 
 def result_failure(job: Job, result: Result) -> FaultRecord:
-    """Return the failure of an errored pool result: the item's own record when its error carries one (`item_failure`).
+    """Return the failure of an errored pool result: the fault the pool classified it as (`Result.fault`).
 
-    Otherwise it is a content fault named by the error's last line, or by why the result has no error record.
+    A result with no fault is a content fault named by the error's last line, or by why it has no error record.
     """
+    if result.fault is not None:
+        return FaultRecord.from_pool(result.fault.to_json(), "TaskError")
     error = result_error(job, result)
-    carried = item_failure(getattr(error, "recorded_traceback", str(error)))
-    if carried is not None:
-        return carried
     return FaultRecord.from_pool({"kind": "content", "message": result.failure or str(error)}, "TaskError")
 
 
@@ -902,8 +895,7 @@ def pool_failure(error: BaseException) -> FaultRecord:
     """Return the senselab fault record of a job the pool failed: from the pool's own record when it carries one."""
     fault = getattr(error, "fault", None)
     if isinstance(fault, Mapping):
-        carried = item_failure(str(fault.get("message", "")))
-        return carried if carried is not None else FaultRecord.from_pool(fault, type(error).__name__)
+        return FaultRecord.from_pool(fault, type(error).__name__)
     if isinstance(error, UnplaceableJob):
         return FaultRecord.from_pool({"kind": "resource", "message": str(error)}, UNPLACEABLE)
     return FaultRecord.from_exception(error)
