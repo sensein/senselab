@@ -185,8 +185,8 @@ def test_gather_waits_for_every_element_and_an_empty_map_gathers_to_the_empty_li
     placed, values = _plan(_graph(GATHERED, GATHER_EDGES, text="list[json]"), [{"text": t} for t in ("x", "y", "z")])
     status, _, events = _run(placed, values, tmp_path / "three")
     ended = max(e.seq for e in _terminal(events, "a"))
-    [started] = [e for e in events if e.node == "g" and e.kind == "started"]
-    assert status.done and started.seq > ended
+    sent = [e for e in events if e.node == "g" and e.kind == "queued"][-1]
+    assert status.done and sent.seq > ended
     placed, values = _plan(_graph(GATHERED, GATHER_EDGES, text="list[json]"), [])
     status, _, _ = _run(placed, values, tmp_path / "none")
     assert status.results["a"] == () and len(status.results["g"]) == 1 and status.done
@@ -223,14 +223,14 @@ def test_no_result_pickle_written(tmp_path: Path) -> None:
 
 
 @pytest.mark.contract
-def test_a_run_logs_each_job_queued_started_and_finished(tmp_path: Path) -> None:
-    """Every job of a two-node chain is logged `queued`, `started` and `finished` with its key and placement."""
+def test_a_run_logs_each_job_queued_sent_and_finished(tmp_path: Path) -> None:
+    """Every job of a two-node chain is logged `queued`, `queued` again when sent, and `finished` with its key."""
     placed, values = _plan(_graph(CHAINED, CHAIN_EDGES, text="list[json]"), [{"text": t} for t in ("one", "two")])
     status, _, events = _run(placed, values, tmp_path)
     for node in ("a", "b"):
         for element in ((0,), (1,)):
             kinds = [e.kind for e in events if e.node == node and e.job is not None and e.job.element == element]
-            assert kinds == ["queued", "started", "finished"]
+            assert kinds == ["queued", "queued", "finished"]
     finished = [e for e in events if e.kind == "finished"]
     assert {e.key for e in finished} == {r.key_digest for refs in status.results.values() for r in refs}
     assert all(e.output is not None and e.placement_digest is not None and e.env == "host" for e in finished)
@@ -245,7 +245,7 @@ def test_a_set_cancel_sends_no_job_and_raises_run_cancelled(tmp_path: Path) -> N
     with pytest.raises(RunCancelled):
         _run(placed, values, tmp_path, cancel=cancel)
     kinds = [e.kind for e in read_events(tmp_path / "run")]
-    assert "started" not in kinds and kinds.count("cancelled") == 4
+    assert kinds.count("queued") == 4 and kinds.count("cancelled") == 4
 
 
 @pytest.mark.contract
@@ -255,7 +255,7 @@ def test_a_license_refusal_fails_every_job_of_its_node_and_is_not_raised(tmp_pat
     refusing = dataclasses.replace(placed, config=RunConfig(licenses=LicensePolicy(refuse=frozenset({"MIT"}))))
     status, _, events = _run(refusing, values, tmp_path)
     assert [r.failure.type for r in status.results["a"] if r.failure] == ["LicenseRefused"] * 2
-    assert status.blocked["b"] == ((0,), (1,)) and not [e for e in events if e.kind == "started"]
+    assert status.blocked["b"] == ((0,), (1,)) and [e.kind for e in events].count("queued") == 4
 
 
 @pytest.mark.contract

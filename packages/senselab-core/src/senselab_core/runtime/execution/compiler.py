@@ -118,7 +118,7 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
                 combined = _wired(placed, node, classes, constant, added, axes).combine(
                     _combined_over(placed, node, axes)
                 )
-                added[_gathered(node)] = workflow.add(combined, name=_gathered(node), resources=resources)
+                added[gathered_name(node)] = workflow.add(combined, name=gathered_name(node), resources=resources)
             outputs.append(getattr(added[node_name(node)], f"{PORT}{first[node]}"))
         return tuple(outputs)
 
@@ -130,7 +130,7 @@ def node_name(node: str) -> str:
     return f"n_{node}"
 
 
-def _gathered(node: str) -> str:
+def gathered_name(node: str) -> str:
     """Return the pydra node of `node`'s copy a `gather` edge reads."""
     return f"g_{node}"
 
@@ -163,9 +163,9 @@ def _wired(  # noqa: PLR0913 - the node, its classes and constant inputs, and wh
         elif feed.edge.kind == "map":
             items[field] = getattr(added[node_name(feed.source)], f"{ELEMENTS}{feed.source_port}")
         elif feed.edge.kind == "gather":
-            values[field] = getattr(added[_gathered(feed.source)], f"{PORT}{feed.source_port}")
+            values[field] = getattr(added[gathered_name(feed.source)], f"{PORT}{feed.source_port}")
             if axes[feed.source][:-1]:
-                paired.add(_gathered(feed.source))
+                paired.add(gathered_name(feed.source))
         else:
             values[field] = getattr(added[node_name(feed.source)], f"{PORT}{feed.source_port}")
             if axes[feed.source]:

@@ -1,6 +1,6 @@
 """A run's event log and the status derived from it: `Event`, `EventLog`, `read_events` and `status_from`.
 
-Every state change of a job, and each class's placement in an epoch, is one `run-event@4` line in
+Every state change of a job, and each class's placement in an epoch, is one `run-event@5` line in
 `<run>/events/<writer>.jsonl`; a writer appends to its own file only, so any number of processes log one run
 without sharing a file. A run's status, its counts and its faults are computed from the job events alone.
 """
@@ -77,6 +77,8 @@ _STATE: Mapping[str, JobState] = {
 }
 TERMINAL: Mapping[str, int] = {"finished": 3, "cache_hit": 3, "failed": 2, "blocked": 1, "cancelled": 0}
 """The kinds that end a job's state machine (queued, then claimed, started, then one of these), by precedence."""
+UNRUNNABLE = ("blocked", "cancelled")
+"""The terminal kinds that may name the upstream nodes whose failed or cancelled jobs the job reads."""
 RESULTS = ("finished", "cache_hit")
 """The terminal kinds that give a result."""
 
@@ -127,7 +129,7 @@ class PlacementRecord(Frozen):
 
 
 class Event(Formatted):
-    """A `run-event@4` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+    """A `run-event@5` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
     `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
     attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
@@ -136,7 +138,9 @@ class Event(Formatted):
     failure, `failure` the record of it, `reuse` the policy that served a `cache_hit` (its value), `env` the env the job
     ran in, `replaced` whether a failed job was queued again on a larger resource class (its fault is then not counted
     against the env), `output` the output identity of a `finished` or `cache_hit` job, `entry` the entry its result
-    is stored at, `lease` the stale lease a `reclaimed` claim broke and `t_ns` the wall-clock nanoseconds of the event.
+    is stored at, `lease` the stale lease a `reclaimed` claim broke, `upstream` the nodes whose failed or cancelled jobs
+    a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`) and `t_ns` the wall-clock nanoseconds of the
+    event.
     """
 
     format: FormatTag = RUN_EVENT_FORMAT
@@ -161,6 +165,7 @@ class Event(Formatted):
     placement: PlacementRecord | None = None
     replaced: bool = False
     lease: LeaseBreak | None = None
+    upstream: tuple[NodeId, ...] = ()
     t_ns: Annotated[int, Field(ge=0)]
 
     @model_validator(mode="after")
@@ -201,24 +206,26 @@ class Event(Formatted):
             raise ValueError("only a failed event carries a fault, and whether the job was placed on a larger class")
         if self.reuse is not None and self.kind != "cache_hit":
             raise ValueError("only a cache_hit event carries a reuse policy")
-        self._check_entry()
-        if (self.kind == "reclaimed") != (self.lease is not None):
-            raise ValueError("a reclaimed event carries the lease it broke, and no other event does")
+        self._check_kind_fields()
         return self
 
-    def _check_entry(self) -> None:
+    def _check_kind_fields(self) -> None:
+        if (self.kind == "reclaimed") != (self.lease is not None):
+            raise ValueError("a reclaimed event carries the lease it broke, and no other event does")
+        if self.upstream and self.kind not in UNRUNNABLE:
+            raise ValueError("only a blocked or cancelled event names upstream nodes")
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
         if self.entry is not None and self.entry.checksum != self.key:
             raise ValueError(f"an event of key {self.key} names the entry of {self.entry.checksum}")
 
 
-class BrokenEnv(Frozen):
-    """An env that failed `failures` times by infrastructure faults; `fault` is the latest."""
+class PoolHold(Frozen):
+    """A residency or warm env the pool holds on `queue` since coordinator `epoch` (pydra's `pool_status`)."""
 
-    env: NonEmptyStr
-    fault: FaultRecord
-    failures: Annotated[int, Field(ge=1)]
+    queue: NonEmptyStr
+    residency: NonEmptyStr
+    epoch: Annotated[int, Field(ge=1)]
 
 
 UNPLACEABLE = "Unplaceable"
@@ -227,10 +234,11 @@ UNPLACEABLE = "Unplaceable"
 
 @dataclass(frozen=True)
 class RunStatus:
-    """Where a run is: its jobs by state, its failures by fault class, its broken envs and whether it is over.
+    """Where a run is: its jobs by state, its failures by fault class, its pool's holds and whether it is over.
 
-    Derived from events alone (`status_from`). `done` is True once every job seen has a terminal event, and
-    `cancelled` once any job was cancelled, so a cancelled run is never plain done. `last_event_ns` is the time of the
+    Derived from events (`status_from`); `holds` is set by `Run.status` alone, from the run's pool. `done` is True
+    once every job seen has a terminal event, and `cancelled` once any job was cancelled, so a cancelled run is never
+    plain done. `last_event_ns` is the time of the
     newest event. `interrupted` is set by `Run.wait` alone, when the run is not done and its coordinator stopped.
     `reclaimed` counts the claims that broke a stale lease first (`reclaimed` events); `quarantined` the event lines a
     reader could not decode (`EventScan`), so a job whose terminal event was one reads as not done for that reason.
@@ -241,7 +249,7 @@ class RunStatus:
 
     counts: Mapping[JobState, int]
     faults: Mapping[str, int]
-    broken: tuple[BrokenEnv, ...] = ()
+    holds: tuple[PoolHold, ...] = ()
     done: bool = False
     cancelled: bool = False
     last_event_ns: int | None = None
@@ -319,53 +327,29 @@ def terminal_events(events: Iterable[Event], *, epoch: int | None = None) -> dic
     return {job: event for job, event in found.items() if event is not None}
 
 
-def status_from(
-    events: Iterable[Event], *, broken_after: int | None = None, epoch: int | None = None, quarantined: int = 0
-) -> RunStatus:
+def status_from(events: Iterable[Event], *, epoch: int | None = None, quarantined: int = 0) -> RunStatus:
     """Return the status of a run from its `events`, each writer's in file order (`read_events`).
 
     A job's state is the terminal event of its latest attempt (highest `epoch`, then `ordinal`) with precedence
     (`TERMINAL`), a failure queued again excepted, else a result of an earlier attempt under the same key, else
     running or queued as the latest attempt's claims and submissions count (`_job_state`); `verify` changes none.
     `seq` is compared within one writer only and no clock order is assumed for terminal states. `faults` counts
-    every `failed` event by its class; an env with `broken_after` infrastructure failures (the packaged profile's
-    `infrastructure_replacements` when None) is `broken`. Cancelled and blocked jobs are not faults. With `epoch`
-    (the run's current one), a job with no event of
-    that epoch is queued. `quarantined` is the number of lines the reader refused, carried into the status.
+    every `failed` event by its class. Cancelled and blocked jobs are not faults. With `epoch` (the run's current
+    one), a job with no event of that epoch is queued. `quarantined` is the number of lines the reader refused,
+    carried into the status.
     """
-    if broken_after is None:
-        from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415 - read only when needed
-
-        broken_after = ExecutionProfile.load().faults.infrastructure_replacements
     seen = [e for e in events if e.kind != "placement"]
     jobs = _by_job(seen)
-    faults: Counter[str] = Counter()
-    failures: Counter[str] = Counter()
-    latest: dict[str, FaultRecord] = {}
-    for event in seen:
-        if event.kind == "failed" and event.fault is not None:
-            faults[event.fault] += 1
-            if (
-                event.env is not None
-                and event.failure is not None
-                and event.failure.counts_against_env
-                and not event.replaced
-            ):
-                failures[event.env] += 1
-                latest[event.env] = event.failure
+    faults: Counter[str] = Counter(e.fault for e in seen if e.kind == "failed" and e.fault is not None)
     tally: Counter[str] = Counter()
     per_node: dict[str, Counter[str]] = {}
     for (node, _), found in jobs.items():
         state = _job_state(found, epoch)
         tally[state] += 1
         per_node.setdefault(node, Counter())[state] += 1
-    broken = tuple(
-        BrokenEnv(env=env, fault=latest[env], failures=n) for env, n in sorted(failures.items()) if n >= broken_after
-    )
     return RunStatus(
         counts={s: tally[s] for s in STATES},
         faults=dict(faults),
-        broken=broken,
         done=bool(jobs) and not tally["queued"] and not tally["running"],
         cancelled=tally["cancelled"] > 0,
         last_event_ns=max((e.t_ns for e in seen), default=None),
@@ -380,7 +364,7 @@ def status_from(
 
 @dataclass(frozen=True)
 class Quarantined:
-    """A line of an event file that is no `run-event@4` document.
+    """A line of an event file that is no `run-event@5` document.
 
     Attributes:
         writer: The writer whose file holds it.
@@ -485,6 +469,7 @@ class EventLog:
         placement: PlacementRecord | None = None,
         replaced: bool = False,
         lease: LeaseBreak | None = None,
+        upstream: tuple[str, ...] = (),
     ) -> Event:
         """Append the event of `kind` for `node` (None for a `placement`), stamped now with the next `seq`."""
         with self._lock:
@@ -510,6 +495,7 @@ class EventLog:
             placement=placement,
             replaced=replaced,
             lease=lease,
+            upstream=upstream,
             t_ns=self.clock(),
         )
         self.append(event)
@@ -522,7 +508,7 @@ def runs_root(root: Path | None = None) -> Path:
 
 
 def _lines(path: Path, quarantined: list[Quarantined]) -> Iterator[Event]:
-    """Yield the events of one writer's file in order; each line that is no `run-event@4` is added to `quarantined`.
+    """Yield the events of one writer's file in order; each line that is no `run-event@5` is added to `quarantined`.
 
     Raises:
         FormatRetired: a line declares a retired format.
@@ -553,7 +539,7 @@ def scan_events(run_dir: Path) -> EventScan:
     The events are merged by time, each writer's in its file order.
 
     The merge keeps every writer's own order whatever its clock did, so a clock stepping back reorders nothing in a
-    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@4`
+    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@5`
     document, wherever it sits, is quarantined: skipped, and counted by writer and `seq`.
     """
     quarantined: list[Quarantined] = []

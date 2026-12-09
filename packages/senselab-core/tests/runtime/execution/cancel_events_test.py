@@ -30,12 +30,6 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.mark.contract
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Task 4d-9: a node not split itself learns its elements from pydra's rounds, which report a cancelled "
-    "upstream's readers as one unexpanded block",
-)
 def test_every_element_whose_list_was_produced_gets_a_terminal_event(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

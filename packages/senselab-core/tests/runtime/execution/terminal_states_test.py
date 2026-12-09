@@ -1,6 +1,9 @@
-"""Which terminal state each job of a run is given: an aborted run's open jobs, and the block under a failed parent."""
+"""Which terminal state each job of a run is given, and which errors are foreign, all from pydra's records."""
 
+import ast
 import dataclasses
+import inspect
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -12,12 +15,15 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, status_from
+from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, PoolHold, read_events, status_from
 from senselab_core.runtime.execution.executor import NoProgress
+from senselab_core.runtime.execution.nodes import NodeOutputs
+from senselab_core.runtime.execution.run import MANIFEST_FILE, Run
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.vendor.pydra.engine.runner import error_entry
 
 pytestmark = pytest.mark.contract
 
@@ -46,14 +52,12 @@ def _aborted(tmp_path: Path) -> list[object]:
     return list(read_events(tmp_path / "run"))
 
 
-@pytest.mark.xfail(strict=True, reason="an aborted run's open jobs are logged blocked")
 def test_aborted_run_logs_no_blocked_for_jobs_nothing_blocked(tmp_path: Path) -> None:
     """A run that aborts while its job is in the pool gives that job no terminal event: nothing ended it."""
     events = _aborted(tmp_path)
     assert [e.kind for e in events if e.kind in TERMINAL] == []  # type: ignore[attr-defined]
 
 
-@pytest.mark.xfail(strict=True, reason="an aborted run reads done")
 def test_status_not_done_after_no_progress(tmp_path: Path) -> None:
     """The status of a run that aborted with its job in the pool is not done."""
     assert not status_from(_aborted(tmp_path)).done  # type: ignore[arg-type]
@@ -67,10 +71,17 @@ def elements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
-@pytest.mark.usefixtures("elements")
-@pytest.mark.xfail(strict=True, reason="the block under a failed parent has no record")
-def test_block_under_a_failed_parent_is_recorded(tmp_path: Path) -> None:
-    """A split whose job fails (its license refused) gives no elements: its `map` consumer's block is logged blocked."""
+def test_submitted_job_reads_queued_until_evidence(tmp_path: Path) -> None:
+    """A job sent to a pool that never claims it is logged `queued` with its key, never `started`, and reads queued."""
+    events = _aborted(tmp_path)
+    assert {e.kind for e in events} == {"queued"}  # type: ignore[attr-defined]
+    assert any(e.key is not None for e in events)  # type: ignore[attr-defined]
+    status = status_from(events)  # type: ignore[arg-type]
+    assert status.counts["queued"] == 1 and status.counts["running"] == 0
+
+
+def _failed_parent(tmp_path: Path) -> tuple[runner.RunOutcome, list[Event]]:
+    """Run `split` then `hear` over one record whose `split` job fails (its license refused)."""
     graph = Graph(
         inputs={"spans": "list[json]"},
         nodes=(
@@ -90,6 +101,84 @@ def test_block_under_a_failed_parent_is_recorded(tmp_path: Path) -> None:
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "pydra").run_plan(
             placed, session, values=values, events=EventLog(tmp_path / "run", "a1", 1)
         )
+    return outcome, read_events(tmp_path / "run")
+
+
+@pytest.mark.usefixtures("elements")
+def test_block_under_a_failed_parent_is_recorded(tmp_path: Path) -> None:
+    """A split whose job fails (its license refused) gives no elements: its `map` consumer's block is logged blocked."""
+    outcome, events = _failed_parent(tmp_path)
     [failed] = outcome.results["split"]
     assert failed.failure is not None and failed.failure.type == "LicenseRefused"
-    assert "blocked" in [e.kind for e in read_events(tmp_path / "run") if e.node == "hear"]
+    assert "blocked" in [e.kind for e in events if e.node == "hear"]
+    assert outcome.blocked["hear"] and not outcome.done
+
+
+@pytest.mark.usefixtures("elements")
+def test_blocked_names_its_upstream(tmp_path: Path) -> None:
+    """The `blocked` event of the block under the failed `split` names `split`, as pydra's `Unrunnable` does."""
+    _, events = _failed_parent(tmp_path)
+    [blocked] = [e for e in events if e.kind == "blocked"]
+    assert (blocked.node, blocked.upstream) == ("hear", ("split",))
+
+
+class Unbuildable(Exception):  # noqa: N818 - the error a test raises
+    """The error building a result raises here."""
+
+
+def test_unbuilt_result_failure_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pool result whose pydra result cannot be built fails its job and the run raises that error."""
+
+    def unbuildable(*_: object) -> None:
+        raise Unbuildable("no pydra result")
+
+    monkeypatch.setattr(NodeOutputs, "of_result", unbuildable)
+    with packaged(registry(TASK), tmp_path / "cache"), served(tmp_path / "pool") as (session, _):
+        placed, values = planned(TASK, POOL_PROFILE, ["a"])
+        with pytest.raises(Unbuildable):
+            runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "pydra").run_plan(
+                placed, session, values=values, events=EventLog(tmp_path / "run", "a1", 1)
+            )
+
+
+def test_foreign_error_is_an_unreported_entry() -> None:
+    """An entry the driver reported is not foreign, nor a nested workflow's `nodes` entry; any other is."""
+    reported = error_entry("n_a", 0, ValueError("ran"), reported=True)
+    unresolved = error_entry("n_b", 0, ValueError("no input"), phase="resolution")
+    nested = error_entry("inner", None, ValueError("its nodes"), phase="nodes")
+    assert runner.foreign_errors([reported, unresolved, nested]) == [unresolved]
+
+
+def test_nested_runner_failure_is_foreign() -> None:
+    """A `run` entry the runner made for a nested workflow job, which the driver never reported, is foreign."""
+    made = error_entry("inner", 0, ValueError("could not build"), path=(("outer", 1),))
+    assert runner.foreign_errors([made]) == [made]
+
+
+def test_same_label_in_two_frames_does_not_mask_a_foreign_error() -> None:
+    """A reported entry of `n_a(0)` in the root frame leaves the unreported `n_a(0)` of a nested frame foreign."""
+    reported = error_entry("n_a", 0, ValueError("ran"), reported=True)
+    nested = error_entry("n_a", 0, ValueError("no input"), phase="resolution", path=(("outer", 0),))
+    assert runner.foreign_errors([reported, nested]) == [nested]
+
+
+def test_no_label_join() -> None:
+    """The driver keeps no set of reported labels: what it reported is pydra's `JobErrorEntry.reported`."""
+    tree = ast.parse(inspect.getsource(runner))
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "reported" and _on_self(n)]
+
+
+def _on_self(node: ast.Attribute) -> bool:
+    return isinstance(node.value, ast.Name) and node.value.id == "self"
+
+
+def test_status_reports_the_pools_holds(tmp_path: Path) -> None:
+    """`Run.status` lists each hold the run's pool records (`pool_status`): queue, residency and epoch."""
+    label = "ab" * 32
+    with served(tmp_path / "pool") as (session, _):
+        session.pool.pool.hold("cpu", 1, label)
+        root = session.pool.root
+        run_dir = tmp_path / "run"
+        (run_dir / MANIFEST_FILE).parent.mkdir(parents=True)
+        (run_dir / MANIFEST_FILE).write_text(json.dumps({"plan_hash": "0" * 64, "store": "", "pool": str(root)}))
+        assert Run(run_dir).status().holds == (PoolHold(queue="cpu", residency=label, epoch=1),)
