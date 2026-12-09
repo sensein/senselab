@@ -956,3 +956,16 @@ output.
 - An item failure crosses the pool as pydra's `Result.fault` or `PoolJobFailed.fault`, its type, message and gap the
   item's own; the `senselab-fault@1` message prefix is retired. A `policy` fault that is a gap is read back as an
   infrastructure gap (an input gap), any other `policy` fault as content.
+
+## Amendment 2026-12-09: node paths (Phase 4 Task 5)
+
+A node id in a plan's documents is a path (`NodePath`, `<pipeline>/<id>` for a pipeline's node). A reader of an
+earlier major refuses a path, so each format takes a major bump (ruling of 2026-12-09), not the minor first written for
+Task 5. The previous majors are retired and refused with the format named; no reader of them remains.
+
+| Name | Kind | Change |
+|---|---|---|
+| `logical-plan@2.0` | data format | Replaces `@1.0`: `models` and `profile_slices` are keyed by the paths of the task nodes at every level. `logical-plan@1` is retired. The plan-hash tag `logical-plan@1` is unchanged. |
+| `placement@4.0` | data format | Replaces `@3.0`: `nodes` and `licenses` are keyed by path. `placement@3` is retired; a run directory holding it is refused with `PlacementFormatRetired`. |
+| `plan-fragment@9.0` | data format | Replaces `@8.0`: `node` and each job's `JobRef.node` are paths. `plan-fragment@8` is retired. |
+| `run-event@6.0` | data format | Replaces `@5.0`: `node`, `job.node` and `upstream` are paths. `run-event@5` is retired. |
