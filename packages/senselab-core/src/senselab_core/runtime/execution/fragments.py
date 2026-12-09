@@ -10,7 +10,7 @@ from dataclasses import replace
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.declare import Registry, TaskSpec
-from senselab_core.kernel.graph import INPUT, Leaf, LeafEdge, node_splits, order
+from senselab_core.kernel.graph import INPUT, Leaf, LeafEdge, group_key, node_splits, order
 from senselab_core.kernel.identity import InputIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.calibration import UnitKind
@@ -42,8 +42,9 @@ def node_fragment(
     A node fed by a graph input has one job per manifest record, its element the record's index when a `map` edge
     feeds it; an unmapped node fed only by broadcast inputs has one job. A node fed by upstream nodes has one job per
     element of `reads`, which gives what each reads of each upstream-fed port (`upstream_ref`), as pydra resolved it;
-    a `gather` port's reads are its input, in order, as one `gather:` identity. An element reads its own record's
-    graph inputs. `elements` selects some of the node's jobs; None selects every one.
+    a list port's reads (`gather`, `collect`, or an `over` node's of a per-record node) are its input, in order, as one
+    `gather:` identity. An element reads its own record's graph inputs. `elements` selects some of the node's jobs;
+    None selects every one.
 
     Raises:
         ValueError: `node` is None and the plan has more than one node; the node reads an upstream node and `reads`
@@ -65,18 +66,20 @@ def node_fragment(
     if not set(chosen) <= set(every):
         raise ValueError(f"node {node!r} has elements {every}; {sorted(set(chosen) - set(every))} are not among them")
     rows = placed.manifest.rows
-    per_record = node_splits(graph)[node][:1] == (INPUT,)
+    axes = node_splits(graph)
+    per_record = axes[node][:1] == (INPUT,)
+    over = next(n for n in graph.nodes if n.id == node).over is not None
+    listed = {p for p, e in upstream.items() if e.kind in ("gather", "collect") or (over and _per_record(axes, e))}
     inputs: list[dict[str, str]] = []
     held_reads: list[dict[str, tuple[UpstreamRef, ...]]] = []
     for element in chosen:
         entry: dict[str, str] = {p: rows[element[0] if per_record else 0].inputs[g] for p, g in given.items()}
         read = {p: tuple((reads or {})[element].get(p, ())) for p in upstream}
         for port, refs in read.items():
-            gathered = upstream[port].kind == "gather"
-            if not refs and not gathered:
+            if not refs and port not in listed:
                 raise ValueError(f"node {node!r} element {element} is given no read of input {port!r}")
             held = [ref.port_identity for ref in refs]
-            entry[port] = gather_identity(held) if gathered else held[0]
+            entry[port] = gather_identity(held) if port in listed else held[0]
         inputs.append(entry)
         held_reads.append(read)
     return PlanFragment(
@@ -87,6 +90,12 @@ def node_fragment(
         reads=tuple(held_reads) if upstream else (),
         placement=placed.placement.nodes[node],
     )
+
+
+def _per_record(axes: Mapping[str, tuple[str, ...]], edge: LeafEdge) -> bool:
+    """Whether `edge`'s source node runs per record and not per group (`node_splits`)."""
+    source = axes[_source(edge)[0]]
+    return bool(source) and group_key(source) is None
 
 
 def _elements(node: str, placed: Plan, kinds: set[str], given: Mapping[str, str]) -> list[tuple[int, ...]]:
@@ -156,10 +165,13 @@ def placement_of_record(record: NodePlacement, spec: TaskSpec, registry: Registr
     )
 
 
-def _feeds(placed: Plan, node: str) -> dict[str, tuple[str, str]]:
-    """Return the (node, port) each input port of `node` is fed from, `input` for a graph input."""
-    edges = placed.graph.edges
-    return {e.target.split(".", 1)[1]: _source(e) for e in edges if e.target.split(".", 1)[0] == node}
+def _feeds(placed: Plan, node: str) -> dict[str, tuple[tuple[str, str], ...]]:
+    """Return the (node, port) sources of each input port of `node`, `input` for a graph input, in position order."""
+    found: dict[str, list[LeafEdge]] = {}
+    for e in placed.graph.edges:
+        if e.target.split(".", 1)[0] == node:
+            found.setdefault(e.target.split(".", 1)[1], []).append(e)
+    return {p: tuple(_source(e) for e in sorted(es, key=lambda e: e.position or 0)) for p, es in found.items()}
 
 
 def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
@@ -193,7 +205,7 @@ def node_request_size(placed: Plan, node: str, placement: NodePlacement | None =
 
 def awaiting(placed: Plan) -> list[str]:
     """Return the nodes of `placed` that read an upstream node: their checksums await its results, in graph order."""
-    return [n for n in order(placed.graph) if any(s != "input" for s, _ in _feeds(placed, n).values())]
+    return [n for n in order(placed.graph) if any(s != "input" for fed in _feeds(placed, n).values() for s, _ in fed)]
 
 
 def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:
@@ -241,10 +253,10 @@ def fragment_jobs(
         for port, identity in identities.items():
             if port not in feeds:
                 raise ValueError(f"{ref} names input {port!r}, which no edge of node {fragment.node!r} feeds")
-            if feeds[port][0] != "input":
+            if feeds[port][0][0] != "input":
                 if port not in reads:
                     raise ValueError(
-                        f"{ref} reads input {port!r} from node {feeds[port][0]!r}; the fragment says not where"
+                        f"{ref} reads input {port!r} from node {feeds[port][0][0]!r}; the fragment says not where"
                     )
                 upstream[port] = _upstream_input(reads[port], identity, feeds[port], nodes, registry)
             elif identity in values:
@@ -259,17 +271,20 @@ def fragment_jobs(
 def _upstream_input(
     refs: Sequence[UpstreamRef],
     identity: str,
-    source: tuple[str, str],
+    sources: tuple[tuple[str, str], ...],
     nodes: Mapping[str, Leaf],
     registry: Registry,
 ) -> Upstream:
-    """Return the upstream input `identity`, read from `refs` of port `source` (node, port) of the graph.
+    """Return the upstream input `identity`, read from `refs` of the ports `sources` (node, port) of the graph.
+
+    One source gives every ref; `collect` sources give one ref each, in order.
 
     Raises:
-        ValueError: a ref is of another port than the edge's.
+        ValueError: a ref is of another port than its edge's.
     """
-    node, port = source
-    if any(r.port != port for r in refs):
-        raise ValueError(f"input {identity} reads port {port!r} of node {node!r}, and is stored from another")
+    held = [sources[0]] * len(refs) if len(sources) == 1 else list(sources)
+    if len(held) != len(refs) or any(r.port != port for r, (_, port) in zip(refs, held, strict=False)):
+        raise ValueError(f"input {identity} reads ports {sources}, and is stored from others")
+    node, port = sources[0]
     task = nodes[node].task
     return Upstream(tuple(refs), task, registry.spec(task).outputs[port], gathered=identity.startswith("gather:"))

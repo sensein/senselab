@@ -54,9 +54,16 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
+PARTICIPANTS = ["p2", "p1", "p2"]
+"""Each row's participant: the first and third rows are one group."""
+
+
 def _plan(graph: Graph, rows: Sequence[str]) -> Plan:
     port = next(iter(graph.inputs))
-    records = [Record(id=f"r{i}", inputs={port: ValueInput(value=v)}) for i, v in enumerate(rows)]
+    records = [
+        Record(id=f"r{i}", entities={"participant": PARTICIPANTS[i]}, inputs={port: ValueInput(value=v)})
+        for i, v in enumerate(rows)
+    ]
     return plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
 
 
@@ -134,12 +141,12 @@ def test_explain_defers_when_serving_context_unknown(tmp_path: Path) -> None:
     assert line.endswith(", nodes b deferred")
 
 
-def _task(node: str, task: Any) -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
-    return {"id": node, "task": task.name, "task_version": "1"}
+def _task(node: str, task: Any, **fields: str) -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
+    return {"id": node, "task": task.name, "task_version": "1", **fields}
 
 
-def _edge(source: str, target: str, kind: str = "plain") -> dict[str, str]:
-    return {"source": source, "target": target, "kind": kind}
+def _edge(source: str, target: str, kind: str = "plain", **fields: int) -> dict[str, Any]:
+    return {"source": source, "target": target, "kind": kind, **fields}
 
 
 def _pipeline(inputs: dict[str, str], nodes: list[Any], edges: list[Any], value: str) -> dict[str, Any]:
@@ -231,6 +238,35 @@ GRAPHS: dict[str, tuple[Graph, list[str]]] = {
         SPANS,
     ),
 }
+GRAPHS["over"] = (
+    Graph.model_validate(
+        {
+            "inputs": {"title": "list[json]"},
+            "nodes": [_task("t", TITLE), _task("j", JOIN, over="participant"), _task("k", TITLE)],
+            "edges": [
+                _edge("input.title", "t.title", "map"),
+                _edge("t.value", "j.values"),
+                _edge("j.value", "k.title"),
+            ],
+        }
+    ),
+    TITLES,
+)
+GRAPHS["collect"] = (
+    Graph.model_validate(
+        {
+            "inputs": {"title": "list[json]"},
+            "nodes": [_task("a", TITLE), _task("b", TITLE), _task("j", JOIN)],
+            "edges": [
+                _edge("input.title", "a.title", "map"),
+                _edge("a.value", "b.title"),
+                _edge("b.value", "j.values", "collect", position=0),
+                _edge("a.value", "j.values", "collect", position=1),
+            ],
+        }
+    ),
+    TITLES,
+)
 GRAPHS["chain_nested_twin_rows"] = (GRAPHS["chain_nested"][0], ["x", "g", "g"])
 """The nested chain whose last pipeline element is the twin of an element computed on a cold store."""
 STORES = {"cold": 0, "partly_warm": 1, "warm": 3}

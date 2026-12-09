@@ -439,8 +439,12 @@ class Leaf:
 
     id: str
     node: TaskNode
-    over: None = None
     kind: Literal["task"] = "task"
+
+    @property
+    def over(self) -> str | None:
+        """The grouping key the node runs once per group of, if any."""
+        return self.node.over
 
     @property
     def task(self) -> str:
@@ -704,8 +708,8 @@ _Part = tuple[tuple[str, ...], str | None, str]
 """A contribution to a node's splits: the splits, the port it arrives on (None for a gate), and where it comes from."""
 
 
-def _group(axes: tuple[str, ...]) -> str | None:
-    """The grouping key of the splits of an `over` node's output, None for any other splits."""
+def group_key(axes: tuple[str, ...]) -> str | None:
+    """Return the grouping key of splits `axes` (`node_splits`) of a node run once per group, else None."""
     return axes[0][len(_GROUP) :] if len(axes) == 1 and axes[0].startswith(_GROUP) else None
 
 
@@ -752,7 +756,7 @@ class _Splits:
     def grouped(self, node: Node | Leaf, parts: list[_Part]) -> None:
         """Set an `over` node's splits, reporting a contribution that is per element or of another group."""
         for part, port, where in parts:
-            group = _group(part)
+            group = group_key(part)
             if part in ((), (_RECORD_AXIS,)) or group == node.over:
                 continue
             if group is not None:
@@ -769,7 +773,7 @@ class _Splits:
             self.grouped(node, parts)
             return
         if any(p[:1] == (_RECORD_AXIS,) for p, _, _ in parts):
-            parts = [p for p in parts if _group(p[0]) is None]
+            parts = [p for p in parts if group_key(p[0]) is None]
         longest = max((p for p, _, _ in parts), key=len, default=())
         for part, port, where in parts:
             if longest[: len(part)] != part:
@@ -807,7 +811,7 @@ def mapped_nodes(graph: "Graph | LeafGraph") -> set[str]:
 
 def element_axis(axis: str) -> bool:
     """Whether split `axis` (`node_splits`) is over a node's list output, not over the records or a group."""
-    return axis != _RECORD_AXIS and _group((axis,)) is None
+    return axis != _RECORD_AXIS and group_key((axis,)) is None
 
 
 def node_splits(graph: "Graph | LeafGraph") -> dict[str, tuple[str, ...]]:

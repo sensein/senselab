@@ -26,6 +26,7 @@ from senselab_core.kernel.graph import (
     PipelineNode,
     TaskNode,
     element_axis,
+    group_key,
     grouping_issues,
     hoisted_nodes,
     leaf_graph,
@@ -120,10 +121,10 @@ def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
     That is a route or loop node, a pipeline in a pipeline or one reading its input by other than a plain edge or
-    passing it through, `over`, a `collect` edge, an `input_absent` mode, an element split of any but the one shape run
-    (one `map` edge, from a list port of a node not split per element), a gather over a per-element node not itself
-    split over a list, and a pipeline whose nodes read a per-record input beside a node split less than it
-    (`_check_hoisted`). A pipeline's nodes are checked inlined (`leaf_graph`).
+    passing it through, an `input_absent` mode, an element split of any but the one shape run (one `map` edge, from a
+    list port of a node not split per element), a gather over a per-element node not itself split over a list, a
+    pipeline whose nodes read a per-record input beside a node split less than it (`_check_hoisted`), and the reads
+    `_check_groups` refuses. A pipeline's nodes are checked inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -133,8 +134,6 @@ def check_runnable(graph: Graph) -> None:
     for path, node in walk(graph):
         if not isinstance(node, (TaskNode, PipelineNode)):
             raise NotRunYet(path, f"a {node.kind} node")
-        if node.over is not None:
-            raise NotRunYet(path, f"over={node.over!r}")
     try:
         flat = leaf_graph(graph)
     except ValueError as err:
@@ -143,11 +142,80 @@ def check_runnable(graph: Graph) -> None:
     element_splits = _check_element_splits(flat, axes)
     for e in flat.edges:
         target, source = split(e.target)[0], split(e.source)[0]
-        if e.kind == "collect":
-            raise NotRunYet(target, f"a collect edge from {e.source}")
+        if e.kind == "collect" and source == INPUT:
+            raise NotRunYet(target, f"a collect of graph input {e.source}")
         if e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
             raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
+    _check_groups(graph, axes)
     _check_hoisted(graph, axes)
+
+
+def _check_groups(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a read the runner does not run next to an `over` node.
+
+    That is a pipeline reading an `over` node or read by one, an `over` node fed by a graph input's `map`, a
+    `collect` edge, or a gather that is per record, and the leaf reads `_check_group_reads` refuses.
+
+    Raises:
+        NotRunYet: naming the first such read.
+    """
+    over = {n.id: n.over for n in graph.nodes if n.over is not None}
+    pipelines = {n.id for n in graph.nodes if isinstance(n, PipelineNode)}
+    for e in graph.edges:
+        target, source = split(e.target)[0], split(e.source)[0]
+        if source in over and target in pipelines:
+            raise NotRunYet(target, f"a {e.kind} read of {e.source}, which runs per {over[source]} group")
+        key = over.get(target)
+        if key is None:
+            continue
+        if source in pipelines:
+            raise NotRunYet(target, f"a read of pipeline output {e.source} under over={key!r}")
+        if (source == INPUT and e.kind == "map") or e.kind == "collect":
+            raise NotRunYet(target, f"a {e.kind} of {e.source} under over={key!r}")
+        if e.kind == "gather" and axes[source][:-1]:
+            raise NotRunYet(target, f"a gather of {e.source} under over={key!r}, which is per record")
+    _check_group_reads(leaf_graph(graph), axes)
+
+
+def _check_group_reads(flat: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a gather of a node per group, a per-record or per-element read of one, and an unreached `over` node.
+
+    An `over` node is reached by an edge other than a gather from a node per record or per group.
+
+    Raises:
+        NotRunYet: naming the first such read.
+    """
+    reached: set[str] = set()
+    for leaf in flat.edges:
+        target, source = split(leaf.target)[0], split(leaf.source)[0]
+        key = group_key(axes.get(source, ()))
+        if key is not None and leaf.kind == "gather":
+            raise NotRunYet(target, f"a gather read of {leaf.source}, which runs per {key} group")
+        if key is not None and group_key(axes[target]) is None and axes[target]:
+            raise NotRunYet(target, f"a per-record read of {leaf.source}, which runs per {key} group")
+        if source != INPUT and leaf.kind != "gather" and axes[source]:
+            reached.add(target)
+    for node in flat.nodes:
+        if node.over is not None and node.id not in reached:
+            raise NotRunYet(node.id, f"over={node.over!r} with no per-record or per-group read")
+
+
+def record_groups(graph: Graph, manifest: InputManifest) -> dict[str, tuple[tuple[int, ...], ...]]:
+    """Return, per key an `over` node of `graph` groups by, the rows of `manifest` in each group, by sorted key value.
+
+    Raises:
+        NotRunYet: a record holds no value of the key.
+    """
+    found: dict[str, dict[str, list[int]]] = {}
+    for node in graph.nodes:
+        if node.over is None or node.over in found:
+            continue
+        groups = found[node.over] = {}
+        for row, record in enumerate(manifest.rows):
+            if node.over not in record.entities:
+                raise NotRunYet(node.id, f"over={node.over!r}, and record {record.id!r} holds no {node.over!r}")
+            groups.setdefault(record.entities[node.over], []).append(row)
+    return {key: tuple(tuple(rows[v]) for v in sorted(rows)) for key, rows in found.items()}
 
 
 def _check_hoisted(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
@@ -420,7 +488,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     Raises:
         InvalidGraph: the graph has issues against the packaged registry, or groups by a key that is not one of the
             dataset's entities.
-        NotRunYet: the graph uses a construct the runner does not run yet (`check_runnable`).
+        NotRunYet: the graph uses a construct the runner does not run yet (`check_runnable`), or a record holds no
+            value of a key an `over` node groups by (`record_groups`).
         RecordBinding: over a dataset, no input is a record list fed only by `map` edges, a list is fed by both
             kinds, `inputs` does not give exactly the broadcast inputs, or `bind` names another input.
         ValueError: the records do not bind the graph's inputs, a call over a dataset gives inputs itself, or `bind`
@@ -442,6 +511,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     models = {n.id: _pinned(specs[n.id], n.node, catalogue, resolver, admit) for n in nodes}
     slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile) for n in nodes}
     manifest, sources, live, bound = _manifest(graph, dataset, call, spec, bind or {}, inputs or {})
+    record_groups(graph, manifest)
     plan = LogicalPlan(
         graph=graph,
         models=models,
@@ -513,6 +583,11 @@ class Plan:
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:
+        """Return the record rows of each group, per key an `over` node groups by (`record_groups`)."""
+        return record_groups(self.logical.graph, self.manifest)
 
     @property
     def graph(self) -> LeafGraph:

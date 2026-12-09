@@ -4,9 +4,9 @@ By the item's input ports: `spans` (`"a,b,a"`; `""` for none) gives on `segments
 the letter's and its anchor its position on one parent clock, so equal letters are equal samples at different spans;
 `recording` gives itself twice on `segments`, on its own clock; `audio` (or `clip`) gives the sum of its samples on
 `value`; `fragile` fails the recording of letter `a` and gives any other's sum; `answer` gives `yes` as true, `no` as
-false, `missing` no output and anything else an absence on `ok`. On `value`: `title` gives `t:<title>`; `segment` and
-`label` give `<label>/<sum>`; `left` and `right` give `<left>&<right>`; `values` gives them `+`-joined, after `<label>:`
-when a `label` is given.
+false, `missing` no output and anything else an absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
+`fail`; `segment` and `label` give `<label>/<sum>`; `left` and `right` give `<left>&<right>`; `values` gives them
+`+`-joined, after `<label>:` when a `label` is given; `flags` gives each flag, or `absent:<cause>`, `+`-joined.
 """
 
 from typing import Any
@@ -53,6 +53,8 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
     if "values" in inputs:
         joined = "+".join(inputs["values"])
         return {"value": f"{inputs['label']}:{joined}" if "label" in inputs else joined}
+    if "flags" in inputs:
+        return {"value": "+".join(f"absent:{f.cause}" if isinstance(f, Absent) else str(f) for f in inputs["flags"])}
     if "spans" in inputs:
         letters = [letter for letter in str(inputs["spans"]).split(",") if letter]
         return {"segments": [segment(letter, i) for i, letter in enumerate(letters)]}
@@ -70,6 +72,10 @@ class Unhearable(ContentFault):
     """The recording of letter `a`, which `fragile` refuses."""
 
 
+class Untitled(ContentFault):
+    """The title `fail`, which `title` refuses."""
+
+
 def _letter(audio: Audio) -> str:
     """Return the letter whose samples `audio` holds (`samples`)."""
     data = next(iter(audio.groups.values())).data
@@ -80,6 +86,8 @@ def _letter(audio: Audio) -> str:
 def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
     if "fragile" in inputs and _letter(inputs["fragile"]) == "a":
         return {"error": Unhearable("the recording of letter a is not read")}
+    if inputs.get("title") == "fail":
+        return {"error": Untitled("the title fail is refused")}
     return {"outputs": _outputs({"audio": inputs["fragile"]} if "fragile" in inputs else inputs)}
 
 

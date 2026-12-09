@@ -3,8 +3,9 @@
 `SPLIT` gives a list of recordings and `CUT` a list of its input recording; `HEAR` reads one, and `HEAR_BUCKETED` too
 on a backend whose job's length picks its formation and whose env is locked under `OTHER_LICENSE`; `FRAGILE`
 fails the recording of letter `a` and reads any other; `GATE` gives a `bool`. `TITLE`, `TAG`, `BOTH`, `JOIN` and
-`LISTED` combine what they read into a string (`backends.elements_backend_fixture`). `packaged_here()` makes the
-runtime read this registry and open and read every env as this interpreter, MIT-locked.
+`LISTED` combine what they read into a string (`backends.elements_backend_fixture`); `NESTED` takes a list of lists
+and `FLAGS` names each of its flags.
+`packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
 import contextlib
@@ -42,9 +43,11 @@ TAG = _spec("tag", {"segment": "Audio", "label": "json"}, {"value": "json"})
 BOTH = _spec("both", {"left": "json", "right": "json"}, {"value": "json"})
 JOIN = _spec("join", {"values": "list[json]"}, {"value": "json"})
 LISTED = _spec("listed", {"values": "list[json]", "label": "json"}, {"value": "json"})
+NESTED = _spec("nested", {"lists": "list[list[json]]"}, {"value": "json"})
+FLAGS = _spec("flags", {"flags": "list[bool]"}, {"value": "json"})
 OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
-for _task in (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED):
+for _task in (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(

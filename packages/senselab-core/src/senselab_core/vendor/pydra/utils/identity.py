@@ -349,7 +349,7 @@ def workflow_nodes(task: "Task", submitter: ty.Any) -> "Record | str":
     from senselab_core.vendor.pydra.compose.shell.task import Task as ShellTask
     from senselab_core.vendor.pydra.engine.job import resolve_reference
     from senselab_core.vendor.pydra.utils.general import attrs_values, is_workflow
-    from senselab_core.vendor.pydra.utils.typing import is_lazy
+    from senselab_core.vendor.pydra.engine.lazy import holds_lazy
 
     try:
         constructed = task.construct()
@@ -361,7 +361,7 @@ def workflow_nodes(task: "Task", submitter: ty.Any) -> "Record | str":
         try:
             if is_workflow(node_task):
                 if node_task._splitter or any(
-                    is_lazy(v) for v in attrs_values(node_task).values()
+                    holds_lazy(v) for v in attrs_values(node_task).values()
                 ):
                     nodes[node.name] = DEFERRED
                 else:

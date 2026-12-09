@@ -209,7 +209,8 @@ def test_payload_holds_no_value_and_its_size_is_independent_of_input_size(tmp_pa
     assert sizes[0] == sizes[1] < len(long)
 
 
-def test_in_memory_graph_input_written_once_per_identity(tmp_path: Path) -> None:
+@pytest.mark.parametrize("setgid", [False, True], ids=["plain", "setgid_dir"])
+def test_in_memory_graph_input_written_once_per_identity(tmp_path: Path, setgid: bool) -> None:
     """A graph input is held once per identity, in a directory only this user reads; another identity has its own."""
     one, two = ({"value": n} for n in (1, 2))
     held = runner.HeldInputs(tmp_path / "inputs")
@@ -218,7 +219,10 @@ def test_in_memory_graph_input_written_once_per_identity(tmp_path: Path) -> None
     again = runner.HeldInputs(tmp_path / "inputs")(input_identity(one), one)
     other = held(input_identity(two), two)
     assert again == first and os.stat(first).st_mtime_ns == stamp.st_mtime_ns and other != first
-    assert stat.S_IMODE(os.stat(first.parent).st_mode) == 0o700
+    if setgid:
+        first.parent.chmod(stat.S_IMODE(os.stat(first.parent).st_mode) | stat.S_ISGID)
+    mode = stat.S_IMODE(os.stat(first.parent).st_mode)
+    assert mode & 0o077 == 0 and mode & 0o700 == 0o700
     assert json.loads(first.read_text()) == {"json": {"value": 1}}
 
 

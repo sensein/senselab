@@ -5,13 +5,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import FRAGILE, HEAR, JOIN, SPLIT, TITLE, packaged_here
+from elements_fixture import BOTH, FLAGS, FRAGILE, GATE, HEAR, JOIN, LISTED, NESTED, SPLIT, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.events import EventLog
+from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events
 from senselab_core.runtime.execution.executor import ResultRef
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
@@ -48,20 +48,28 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
-def _plan(document: Mapping[str, Any], rows: Sequence[Mapping[str, str]], entities: Sequence[str] = ()) -> Plan:
+def _plan(
+    document: Mapping[str, Any],
+    rows: Sequence[Mapping[str, str]],
+    entities: Sequence[str | Mapping[str, str]] = (),
+    inputs: Mapping[str, object] | None = None,
+) -> Plan:
+    """Plan `document` over `rows` with graph `inputs`; `entities[i]` is record i's participant, or its entities."""
+    held = [{"participant": e} if isinstance(e, str) else dict(e) for e in entities] or [{}] * len(rows)
     records = [
-        Record(
-            id=f"r{i}",
-            entities={"participant": entities[i]} if entities else {},
-            inputs={k: ValueInput(value=v) for k, v in row.items()},
-        )
+        Record(id=f"r{i}", entities=held[i], inputs={k: ValueInput(value=v) for k, v in row.items()})
         for i, row in enumerate(rows)
     ]
-    return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+    return plan(
+        Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE, inputs=inputs
+    )
 
 
 def _run(placed: Plan, root: Path) -> tuple[runner.RunOutcome, dict[str, dict[tuple[int, ...], Any]]]:
-    """Run `placed` on a pool served under `root`; return its outcome and each node's `value` by element."""
+    """Run `placed` on a pool served under `root`; return its outcome and each node's `value` by element.
+
+    Every job the run queued reaches a terminal event.
+    """
     with served(root / "pool") as (session, _):
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
             placed, session, values=bind_sources(placed), events=EventLog(root / "run", "a1", 1)
@@ -70,6 +78,10 @@ def _run(placed: Plan, root: Path) -> tuple[runner.RunOutcome, dict[str, dict[tu
             node: {r.job.element: _value(session.store, r) for r in refs if r.failure is None}
             for node, refs in outcome.results.items()
         }
+    events = read_events(root / "run")
+    queued = {(e.job.node, e.job.element) for e in events if e.job and e.kind == "queued"}
+    ended = {(e.job.node, e.job.element) for e in events if e.job and e.kind in TERMINAL}
+    assert queued <= ended, sorted(queued - ended)
     return outcome, values
 
 
@@ -113,39 +125,281 @@ def test_unknown_grouping_key_refused_at_plan() -> None:
         _plan(document, [{"name": "x"}], entities=["p1"])
 
 
-@pytest.mark.xfail(
-    raises=NotRunYet,
-    strict=True,
-    reason="pydra cannot gather a record axis per group: a combiner removes split fields and never groups by a value",
-)
-def test_over_participant_gathers_each_group_in_record_order(tmp_path: Path) -> None:
-    """A node over `participant` runs once per participant, reading its records' results in record order."""
+def _over(rows: Sequence[str], entities: Sequence[str | Mapping[str, str]], *extra: dict[str, Any]) -> Plan:
+    """Plan `t` titling each record and `j` joining `t` over participant, with the `extra` nodes and edges."""
     document = {
         "inputs": {"name": "list[json]"},
-        "nodes": [_task("t", TITLE), _task("j", JOIN, over="participant")],
-        "edges": [_edge("input.name", "t.title", "map"), _edge("t.value", "j.values")],
+        "nodes": [_task("t", TITLE), _task("j", JOIN, over="participant"), *(n for n in extra if "id" in n)],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("t.value", "j.values"),
+            *(e for e in extra if "source" in e),
+        ],
     }
-    rows = [{"name": n} for n in ("a", "b", "c", "d")]
-    outcome, values = _run(_plan(document, rows, entities=["p2", "p1", "p2", "p1"]), tmp_path)
+    return _plan(document, [{"name": n} for n in rows], entities=entities)
+
+
+def test_over_participant_gathers_each_group_in_record_order(tmp_path: Path) -> None:
+    """A node over `participant` runs once per participant, reading its records' results in record order."""
+    outcome, values = _run(_over("abcd", ["p2", "p1", "p2", "p1"]), tmp_path)
     assert outcome.done and values["j"] == {(0,): "t:b+t:d", (1,): "t:a+t:c"}
 
 
-@pytest.mark.xfail(
-    raises=NotRunYet,
-    strict=True,
-    reason="pydra resolves an input only when it is a lazy field itself, never lazy fields held in a list",
+def test_over_groups_are_ragged(tmp_path: Path) -> None:
+    """Groups of three records and of one are each gathered in record order, one job per group."""
+    outcome, values = _run(_over("abcd", ["p1", "p1", "p2", "p1"]), tmp_path)
+    assert outcome.done and values["j"] == {(0,): "t:a+t:b+t:d", (1,): "t:c"}
+    assert [r.job.element for r in outcome.results["t"]] == [(0,), (1,), (2,), (3,)]
+    queued = {
+        e.job.element for e in read_events(tmp_path / "run") if e.job and e.job.node == "j" and e.kind == "queued"
+    }
+    assert sorted(queued) == [(0,), (1,)]
+
+
+def test_over_group_whose_only_record_failed_is_blocked(tmp_path: Path) -> None:
+    """A group whose one record failed is reported blocked on it; the other group runs."""
+    outcome, values = _run(_over(["a", "fail", "c"], ["p1", "p2", "p1"]), tmp_path)
+    failed = [r.job.element for r in outcome.results["t"] if r.failure is not None]
+    assert failed == [(1,)] and values["j"] == {(0,): "t:a+t:c"}
+    assert outcome.blocked["j"] == ((1,),)
+
+
+def test_two_groupings_in_one_plan(tmp_path: Path) -> None:
+    """Nodes over participant and over session each gather their own groups of the one record axis."""
+    entities = [{"participant": p, "session": s} for p, s in [("p1", "s2"), ("p2", "s1"), ("p1", "s1")]]
+    placed = _over("abc", entities, _task("k", JOIN, over="session"), _edge("t.value", "k.values"))
+    assert placed.groups == {"participant": ((0, 2), (1,)), "session": ((1, 2), (0,))}
+    outcome, values = _run(placed, tmp_path)
+    assert outcome.done and values["j"] == {(0,): "t:a+t:c", (1,): "t:b"}
+    assert values["k"] == {(0,): "t:b+t:c", (1,): "t:a"}
+
+
+def test_per_group_readers_pair_by_group(tmp_path: Path) -> None:
+    """A reader of an over node runs per group; an over node reading it and the records pairs them by group."""
+    extra = (
+        _task("k", TITLE),
+        _task("m", LISTED, over="participant"),
+        _edge("j.value", "k.title"),
+        _edge("k.value", "m.label"),
+        _edge("t.value", "m.values"),
+    )
+    outcome, values = _run(_over("abc", ["p2", "p1", "p2"], *extra), tmp_path)
+    assert outcome.done and values["k"] == {(0,): "t:t:b", (1,): "t:t:a+t:c"}
+    assert values["m"] == {(0,): "t:t:b:t:b", (1,): "t:t:a+t:c:t:a+t:c"}
+
+
+def test_over_node_reading_only_group_nodes_runs_per_group(tmp_path: Path) -> None:
+    """An over node whose inputs are all per group, one of them not itself `over`, runs once per group."""
+    extra = (
+        _task("k", TITLE),
+        _task("u", BOTH, over="participant"),
+        _edge("j.value", "k.title"),
+        _edge("j.value", "u.left"),
+        _edge("k.value", "u.right"),
+    )
+    outcome, values = _run(_over("abc", ["p2", "p1", "p2"], *extra), tmp_path)
+    assert outcome.done and values["u"] == {(0,): "t:b&t:t:b", (1,): "t:a+t:c&t:t:a+t:c"}
+
+
+_UNREACHED = [
+    _task("b", TITLE),
+    _task("k", TITLE, over="participant"),
+    _edge("input.label", "b.title"),
+    _edge("b.value", "k.title"),
+]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param((), id="alone"),
+        pytest.param(
+            (_task("m", LISTED, over="participant"), _edge("t.value", "m.values"), _edge("k.value", "m.label")),
+            id="read_beside_records",
+        ),
+    ],
 )
+def test_over_node_no_record_reaches_refused_at_plan(extra: tuple[dict[str, Any], ...]) -> None:
+    """An over node that no per-record or per-group read reaches is refused when planned."""
+    document = {
+        "inputs": {"name": "list[json]", "label": "json"},
+        "nodes": [_task("t", TITLE), *(n for n in (*_UNREACHED, *extra) if "id" in n)],
+        "edges": [_edge("input.name", "t.title", "map"), *(e for e in (*_UNREACHED, *extra) if "source" in e)],
+    }
+    with pytest.raises(NotRunYet, match="node 'k' uses over='participant' with no per-record or per-group read"):
+        _plan(document, [{"name": n} for n in "abc"], ["p1", "p2", "p1"], inputs={"label": "l"})
+
+
+def test_record_without_the_grouping_key_refused_at_plan() -> None:
+    """A record holding no value of an over node's key is refused when planned."""
+    with pytest.raises(NotRunYet, match="record 'r1' holds no 'participant'"):
+        _over("ab", ["p1", {"session": "s1"}])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param((_task("u", BOTH), _edge("t.value", "u.left"), _edge("j.value", "u.right")), id="beside_record"),
+        pytest.param(
+            (_task("u", BOTH), _edge("input.name", "u.left", "map"), _edge("j.value", "u.right")), id="record_input"
+        ),
+    ],
+)
+def test_per_record_read_of_a_group_value_refused_at_plan(extra: tuple[dict[str, Any], ...]) -> None:
+    """A node run per record that reads a node run per group is refused when planned."""
+    with pytest.raises(NotRunYet, match="node 'u' uses a per-record read of j.value, which runs per participant"):
+        _over("ab", ["p1", "p2"], *extra)
+
+
+_PIPELINE = {
+    "id": "p",
+    "kind": "pipeline",
+    "graph": {
+        "inputs": {"title": "json"},
+        "nodes": [_task("q", TITLE)],
+        "edges": [_edge("input.title", "q.title")],
+        "outputs": {"value": "q.value"},
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("extra", "refused"),
+    [
+        ((_task("g", JOIN), _edge("j.value", "g.values", "gather")), "node 'g' uses a gather read of j.value"),
+        (
+            (_task("k", TITLE), _task("g", JOIN), _edge("j.value", "k.title"), _edge("k.value", "g.values", "gather")),
+            "node 'g' uses a gather read of k.value",
+        ),
+        ((_PIPELINE, _edge("j.value", "p.title")), "node 'p' uses a plain read of j.value"),
+        (
+            (
+                _PIPELINE,
+                _task("k", JOIN, over="participant"),
+                _edge("t.value", "p.title"),
+                _edge("p.value", "k.values"),
+            ),
+            "node 'k' uses a read of pipeline output p.value",
+        ),
+        (
+            (_task("k", JOIN, over="participant"), _edge("input.name", "k.values", "map")),
+            "node 'k' uses a map of input.name",
+        ),
+        (
+            (_task("k", NESTED, over="participant"), _edge("t.value", "k.lists", "collect", position=0)),
+            "node 'k' uses a collect of t.value",
+        ),
+    ],
+    ids=[
+        "gather_of_over",
+        "gather_of_group_reader",
+        "pipeline_reads_over",
+        "over_reads_pipeline",
+        "over_maps_input",
+        "over_collects",
+    ],
+)
+def test_reads_beside_groups_refused_at_plan(extra: tuple[dict[str, Any], ...], refused: str) -> None:
+    """Reads next to an `over` node that the runner does not run are refused when planned."""
+    with pytest.raises(NotRunYet, match=refused):
+        _over("ab", ["p1", "p2"], *extra)
+
+
+def test_collect_of_a_graph_input_refused_at_plan() -> None:
+    """A `collect` edge from a graph input is refused when planned."""
+    document = {
+        "inputs": {"name": "list[json]", "label": "json"},
+        "nodes": [_task("a", TITLE), _task("j", JOIN)],
+        "edges": [_edge("input.name", "a.title", "map"), _edge("input.label", "j.values", "collect", position=0)],
+    }
+    with pytest.raises(NotRunYet, match="node 'j' uses a collect of graph input input.label"):
+        _plan(document, [{"name": "x"}])
+
+
+def test_over_reading_a_gathered_element_split_refused_at_plan() -> None:
+    """An over node reading each record's gather of an element split is refused when planned."""
+    document = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), _task("read", HEAR), _task("j", NESTED, over="participant")],
+        "edges": [
+            _edge("input.spans", "split.spans", "map"),
+            _edge("split.segments", "read.audio", "map"),
+            _edge("read.value", "j.lists", "gather"),
+        ],
+    }
+    with pytest.raises(NotRunYet, match="node 'j' uses a gather of read.value under over"):
+        _plan(document, [{"spans": s} for s in SEGMENTS], entities=["p1", "p2", "p1"])
+
+
+def _collect(*sources: str) -> list[dict[str, Any]]:
+    return [_edge(s, "j.values", "collect", position=i) for i, s in enumerate(sources)]
+
+
 def test_collect_runs_once_all_sources_done(tmp_path: Path) -> None:
     """A port fed by two `collect` edges runs once per record, after both sources, reading them in position order."""
     document = {
         "inputs": {"name": "list[json]"},
         "nodes": [_task("a", TITLE), _task("b", TITLE), _task("j", JOIN)],
-        "edges": [
-            _edge("input.name", "a.title", "map"),
-            _edge("a.value", "b.title"),
-            _edge("b.value", "j.values", "collect", position=0),
-            _edge("a.value", "j.values", "collect", position=1),
-        ],
+        "edges": [_edge("input.name", "a.title", "map"), _edge("a.value", "b.title"), *_collect("b.value", "a.value")],
     }
     outcome, values = _run(_plan(document, [{"name": "x"}, {"name": "y"}]), tmp_path)
     assert outcome.done and values["j"] == {(0,): "t:t:x+t:x", (1,): "t:t:y+t:y"}
+
+
+def test_collect_of_siblings_runs_once_per_record(tmp_path: Path) -> None:
+    """Three sibling nodes of the records, collected, give one job per record (n, not n³), each its own record's."""
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("a", TITLE), _task("b", TITLE), _task("c", TITLE), _task("j", JOIN)],
+        "edges": [
+            *(_edge("input.name", f"{n}.title", "map") for n in "abc"),
+            *_collect("c.value", "a.value", "b.value"),
+        ],
+    }
+    outcome, values = _run(_plan(document, [{"name": n} for n in "xyz"]), tmp_path)
+    assert outcome.done and values["j"] == {(i,): f"t:{n}+t:{n}+t:{n}" for i, n in enumerate("xyz")}
+
+
+def test_collect_of_a_record_node_and_a_broadcast_node(tmp_path: Path) -> None:
+    """An unsplit source collected beside a per-record one is read whole by every record's job."""
+    document = {
+        "inputs": {"name": "list[json]", "label": "json"},
+        "nodes": [_task("a", TITLE), _task("b", TITLE), _task("j", JOIN)],
+        "edges": [
+            _edge("input.name", "a.title", "map"),
+            _edge("input.label", "b.title"),
+            *_collect("a.value", "b.value"),
+        ],
+    }
+    records = RecordSet([Record(id=f"r{i}", inputs={"name": ValueInput(value=n)}) for i, n in enumerate("xy")])
+    placed = plan(
+        Graph.model_validate(document), records, config=RunConfig(), execution=POOL_PROFILE, inputs={"label": "l"}
+    )
+    outcome, values = _run(placed, tmp_path)
+    assert outcome.done and values["j"] == {(0,): "t:x+t:l", (1,): "t:y+t:l"}
+
+
+def test_collect_of_a_failed_source_blocks_its_record_alone(tmp_path: Path) -> None:
+    """A collected source that failed in one record blocks that record's reader; every other record runs."""
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("a", TITLE), _task("b", TITLE), _task("j", JOIN)],
+        "edges": [_edge("input.name", "a.title", "map"), _edge("a.value", "b.title"), *_collect("a.value", "b.value")],
+    }
+    outcome, values = _run(_plan(document, [{"name": n} for n in ("x", "fail", "y")]), tmp_path)
+    assert values["j"] == {(0,): "t:x+t:t:x", (2,): "t:y+t:t:y"} and outcome.blocked["j"] == ((1,),)
+
+
+def test_collect_holds_an_absent_member_in_its_record_alone(tmp_path: Path) -> None:
+    """A collected source absent in one record reaches that record's reader in its position; others read values."""
+    document = {
+        "inputs": {"answer": "list[json]"},
+        "nodes": [_task("a", GATE), _task("b", GATE), _task("j", FLAGS)],
+        "edges": [
+            _edge("input.answer", "a.answer", "map"),
+            _edge("input.answer", "b.answer", "map"),
+            *(_edge(s, "j.flags", "collect", position=i) for i, s in enumerate(("a.ok", "b.ok"))),
+        ],
+    }
+    outcome, values = _run(_plan(document, [{"answer": a} for a in ("yes", "maybe")]), tmp_path)
+    assert outcome.done and values["j"] == {(0,): "True+True", (1,): "absent:unfitted+absent:unfitted"}
