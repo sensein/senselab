@@ -286,6 +286,25 @@ out-of-memory crash.
 - The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
   The 21 strict-xfail probes these items close are guards.
 
+## Amendment 2026-12-09: the vendored pydra is at r16 (Phase 4 Task 5 part 2)
+
+- The copy is the fork's `integration/senselab-r16` @`f63258ce`: r13 plus G-24's static-operand fix, the rectangular
+  inner-input fixes, G-28 and G-29 (A and B). The refresh added no module and no rewrite entry; the dependencies and
+  `uv.lock` are unchanged.
+- **G-28.** A lazy field inside a list, tuple or dict input is a read, paired with the node's other upstream states by
+  state key. senselab compiles a port fed by `collect` edges to one list input of its sources' outputs in position
+  order, its upstreams named in the node's scalar splitter, so siblings of one split give n jobs, not n². Its identity
+  is `gather_identity` over the sources' port identities in position order (Task 3).
+- **G-29.** `combine(field, by={field: positions})` replaces a split field's axis by an axis of its groups. An `over=k`
+  node reads, for each per-record source, a copy of the source combined over `records.row` by the positions
+  `Plan.groups[k]` gives (the rows of each value of `k`, values sorted); its element is the group's index. The copy
+  settles as its source's twin, so no job is added.
+- Refused at plan (`NotRunYet`): a record holding no value of `k`; a node run per record or element reading a node run
+  per group (G-30); a gather of an `over` node; a pipeline reading an `over` node, or read by one; an `over` node fed
+  by a graph input's `map`, a `collect` edge, or a per-record gather of an element split; a `collect` of a graph input.
+- The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
+  No strict-xfail probe passed at r16 before senselab compiled `over` and `collect`.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -303,3 +322,4 @@ out-of-memory crash.
 - 2026-12-03: the copy is at r8, r7 plus the process resident budget and measured residency (Task 4d-1e).
 - 2026-12-07: the copy is at r11, r8 plus worker class env, allocation memory, the card clamp and partial reads (Task 4d-1f).
 - 2026-12-08: the copy is at r13, r11 plus partial finds, the dry verdict, served records, JSON job carriage, element paths, batched-callable records, required class memory and keyed element pairing (Task 4d-1g).
+- 2026-12-09: the vendored pydra is at r16, r13 plus lazy fields in containers (G-28) and grouping combiners (G-29); senselab compiles `collect` and `over=` on them (Task 5 part 2).
