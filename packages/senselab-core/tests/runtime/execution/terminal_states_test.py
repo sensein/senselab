@@ -6,6 +6,7 @@ import inspect
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from elements_fixture import HEAR, SPLIT, packaged_here
@@ -17,7 +18,6 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, PoolHold, read_events, status_from
 from senselab_core.runtime.execution.executor import NoProgress
-from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.run import MANIFEST_FILE, Run
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import plan
@@ -126,18 +126,27 @@ class Unbuildable(Exception):  # noqa: N818 - the error a test raises
     """The error building a result raises here."""
 
 
-def test_unbuilt_result_failure_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+class UnbuildableStore(runner.SenselabStore):
+    """The run's records, refusing the result of every compiled node's job: its pydra `Result` cannot be built."""
+
+    def record(self, checksum: str, result: Any) -> None:  # noqa: ANN401 - pydra's Result
+        """Raise `Unbuildable` for a node job's result; hold any other."""
+        if getattr(type(result.task), "senselab_node", None) is not None:
+            raise Unbuildable("no pydra result")
+        super().record(checksum, result)
+
+
+def test_unbuilt_result_failure_is_recorded(tmp_path: Path) -> None:
     """A pool result whose pydra result cannot be built fails its job and the run raises that error."""
-
-    def unbuildable(*_: object) -> None:
-        raise Unbuildable("no pydra result")
-
-    monkeypatch.setattr(NodeOutputs, "of_result", unbuildable)
     with packaged(registry(TASK), tmp_path / "cache"), served(tmp_path / "pool") as (session, _):
         placed, values = planned(TASK, POOL_PROFILE, ["a"])
         with pytest.raises(Unbuildable):
             runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "pydra").run_plan(
-                placed, session, values=values, events=EventLog(tmp_path / "run", "a1", 1)
+                placed,
+                session,
+                values=values,
+                events=EventLog(tmp_path / "run", "a1", 1),
+                store=UnbuildableStore(tmp_path / "records"),
             )
 
 
