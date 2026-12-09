@@ -21,7 +21,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
@@ -319,9 +319,26 @@ def _record_elements(placed: Plan) -> list[tuple[str, tuple[int, ...]]]:
     ]
 
 
-def foreign_errors(entries: Sequence[JobErrorEntry]) -> list[JobErrorEntry]:
-    """Return the entries of `GraphRunner.all_entries` the driver did not report, a nested workflow's `nodes` aside."""
-    return [e for e in entries if not e.reported and e.phase != "nodes"]
+def foreign_errors(
+    entries: Sequence[JobErrorEntry], failed: Mapping[str, Collection[tuple[int, ...]]] | None = None
+) -> list[JobErrorEntry]:
+    """Return the entries of `GraphRunner.all_entries` the driver did not report.
+
+    A nested workflow's `nodes` entry is not foreign, nor the entry of a pipeline element that holds a job the driver
+    settled failed (`failed`, each node's failed elements), such as a twin of a failed job.
+    """
+    return [e for e in entries if not e.reported and e.phase != "nodes" and not _holds_failure(e, failed or {})]
+
+
+def _holds_failure(entry: JobErrorEntry, failed: Mapping[str, Collection[tuple[int, ...]]]) -> bool:
+    """Whether `entry` is of a pipeline element holding an element of `failed`."""
+    node = graph_node([*(name for name, _ in entry.path), entry.job_name])
+    if node is None:
+        return False
+    outer = tuple(i for _, index in entry.path for i in element_of(index))
+    element = outer + element_of(entry.state_key if entry.state_key is not None else entry.state_index)
+    prefix = node + PATH_SEPARATOR
+    return any(n.startswith(prefix) and e[: len(element)] == element for n, held in failed.items() for e in held)
 
 
 @dataclass(eq=False)
@@ -462,7 +479,8 @@ class _Driver:
             )
             try:
                 self._loop(graph)
-                foreign = foreign_errors(graph.all_entries)
+                failed = {n: [e for e, r in refs.items() if r.failure is not None] for n, refs in self.results.items()}
+                foreign = foreign_errors(graph.all_entries, failed)
                 unsettled = [element_label(j.name, j.state_index) for j, outcome in graph.not_run if not outcome.held]
             finally:
                 if self.sent:
