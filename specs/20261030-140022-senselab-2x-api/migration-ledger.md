@@ -71,6 +71,17 @@ first-writer-wins outcome, `outcome/<digest>`, `done` or `dead`. Not carried ove
 budgets are the `Pool`'s, P3-33), the separate `done/` and `dead/` trees (one outcome name replaces them), the
 host-check failure log, `status`, and `pool_tag` (the label digest replaces it).
 
+The queue itself was replaced by pydra's warm pool in Phase 4 (Tasks 4d-1a..4d-9). Its remnants were deleted in Phase 4
+Task 4d-10 with no senselab replacement, each caller moved to pydra's API: the batching of one node's jobs
+(`form_batches`, `Batch`, `one_node`, `one_call`; pydra's `batched=`, Task 0b), the item faults (`ItemCrashedWorker`,
+`CorruptItem`, `WrongKey`, `MissingItem`; pydra's fault records), `Admission` and `PlanFragment.attempt`, the claim
+event kinds (`claimed`, `yielded`, `verify`, `reclaimed`, `LeaseBreak`), the supervisor's adoption of orphans
+(`Orphan`, `adopting`, the subreaper: no senselab process enters an adopting supervisor, and a worker's group is
+pydra's), `portable.admits` (`PortableStore.verdict`) and `FAULT_MARK` with `item_failure` (`Result.fault`). The copies
+that stay until pydra gives their replacement: `PoolSession.working`, `claim_leases` and `NoProgress` (F-16),
+`warm.coordinator_live` (F-17), `SenselabStore` and `_EpochLease` (A-19). `tests/lint/dead_runtime_names_test.py` fails
+when a deleted name reappears and lists the copies that stay.
+
 Unported in Task 9a1 (ruling P2-3), each at its `alpha` source `36aa9615:src/senselab/utils/<module>`:
 
 - `subprocess_venv.py`: `FileRef`, `call_in_venv`, `_SHIM`, `_pack_value`, `_unpack_value`, `parse_subprocess_result`,

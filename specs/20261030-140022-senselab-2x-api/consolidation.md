@@ -727,3 +727,16 @@ accepted, 14 rejected** of 50.
 - Members owned by Phase 5 keep their group open after its Phase 4 owner ports the rest: C-1 (`s3prl`, `hear`), C-4
   (QC metrics), C-5 (`torchaudio`), C-6 (`emotion2vec`, `hear`), C-7, C-22, C-23 (remaining backends), C-11 (QC VAD
   metric), C-14 (HeAR windows), C-24 (`clearvoice`, `driftse`), C-25 (`speechscore`, subjective).
+
+## Runtime copies of pydra (Phase 4 Task 4d-10)
+
+The runtime's own copies of a pydra behaviour are one group, whose single replacement is pydra's API. Deleted in Task
+4d-10, each caller moved to pydra: the plan's servable prediction (`portable.admits` → `PortableStore.verdict`, D-1),
+the item fault carried in an error message (`FAULT_MARK`, `item_failure` → `Result.fault`, F-18), and the deleted
+queue's remnants (`migration-ledger.md`, Phase 3 Task 13 row). Open until pydra gives the replacement:
+
+| Copy | Follow-up |
+|---|---|
+| `PoolSession.working`, `claim_leases`, `NoProgress` | F-16 |
+| `warm.coordinator_live` | F-17 |
+| `SenselabStore`, `_EpochLease` | A-19 |

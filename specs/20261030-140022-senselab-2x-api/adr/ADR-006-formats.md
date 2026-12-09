@@ -940,3 +940,18 @@ output.
 
 - A `blocked` or `cancelled` event carries `upstream`, the nodes whose failed or cancelled jobs it reads; no other kind
   does. `run-event@4` is retired (no back-compat): a run directory holding it is refused with the format named.
+
+## Amendment 2026-12-08: the deleted queue's remnants (Phase 4 Task 4d-10)
+
+- `plan-fragment@8.0` replaces `@7.0` outright: a fragment no longer names an `admission` or counts its `attempt`
+  (nothing read either since the queue went). `plan-fragment@7` is retired and refused with the format named. A
+  fragment is an in-memory document; no store or run directory holds one.
+- The identity tag `plan-fragment@7` leaves `IDENTITY_TAGS` with no successor: no queue item is named by its fragment.
+- `run-event@5` loses the kinds `claimed`, `yielded`, `verify` and `reclaimed` and the `lease` field (`LeaseBreak`),
+  which no writer logs since the queue went; `RunStatus.reclaimed` goes with them. The major is unchanged: no
+  `run-event@5` line was ever written with them. A job is `running` once its `started` events match its `queued`.
+- The result-store entry (`store@6/`, `result@2` and `execution-context@4` members) has no reader or writer in 2.x:
+  results are entries of pydra's `PortableStore` alone (Task 4d-7). An old `store@6/` tree can be deleted.
+- An item failure crosses the pool as pydra's `Result.fault` or `PoolJobFailed.fault`, its type, message and gap the
+  item's own; the `senselab-fault@1` message prefix is retired. A `policy` fault that is a gap is read back as an
+  infrastructure gap (an input gap), any other `policy` fault as content.
