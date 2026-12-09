@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from senselab_core.kernel.graph import task_nodes
+from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.license import LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
@@ -18,7 +18,7 @@ from senselab_core.runtime.site_placement import ClassNeeds, CurrentValues, Unme
 from senselab_core.runtime.sizing import Grant, Sizing, size
 
 if TYPE_CHECKING:
-    from senselab_core.runtime.execution.plan_reads import ItemCounts
+    from senselab_core.runtime.execution.plan_walk import StoreCounts
 
 
 def _licenses(found: LicenseSet) -> str:
@@ -228,19 +228,17 @@ def class_needs(name: str, profile: ExecutionProfile, current: CurrentValues, no
     )
 
 
-def item_lines(counts: Mapping[str, "ItemCounts"]) -> list[str]:
-    """Return one line per resource class: its jobs the store would serve, those computed, and any it cannot tell.
-
-    Nodes whose keys await upstream results are named as awaiting and counted in neither.
-    """
+def store_lines(counts: Mapping[str, "StoreCounts"]) -> list[str]:
+    """Return one line per resource class of `plan_walk.store_counts`: served, computed, undetermined, deferred jobs."""
     lines = []
     for name, found in sorted(counts.items()):
-        counted = found.servable or found.computed or found.undetermined or not found.awaiting
+        counted = found.servable or found.computed or found.undetermined or not found.deferred
         parts = [f"{found.servable} servable", f"{found.computed} computed"] if counted else []
         if found.undetermined:
             parts.append(f"{found.undetermined} undetermined ({'; '.join(found.why)})")
-        if found.awaiting:
-            parts.append(f"nodes {', '.join(found.awaiting)} awaiting upstream results")
+        parts += [f"{n} {state}" for n, state in ((found.gated, "gated"), (found.absent, "absent")) if n]
+        if found.deferred:
+            parts.append(f"nodes {', '.join(found.deferred)} deferred")
         lines.append(f"class {name}: " + ", ".join(parts))
     return lines
 
@@ -278,7 +276,7 @@ def explain(
         f"plan {plan_hash} under profile {placement.profile_digest[:12]}",
         f"envs to build: {builds}",
     ]
-    for n in task_nodes(logical.graph):
+    for n in leaf_graph(logical.graph).nodes:
         if n.id in placement.nodes:
             lines += [node_line(n.id, n.task, placement), *(sizing or {}).get(n.id, ())]
     return "\n".join([*lines, *footer])

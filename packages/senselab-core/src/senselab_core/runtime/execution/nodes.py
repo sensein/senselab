@@ -21,7 +21,7 @@ from typing import Annotated, Any
 import attrs
 
 from senselab_core.kernel.declare import BackendSpec, TaskSpec
-from senselab_core.kernel.graph import INPUT, list_item, order, split, task_nodes
+from senselab_core.kernel.graph import INPUT, list_item, order, split
 from senselab_core.kernel.identity import (
     EXACT_SLICE,
     CallIdentity,
@@ -113,6 +113,25 @@ def plan_class(construct: Callable[..., Any], nodes: Sequence[str]) -> Any:  # n
             inputs={"scope": GraphScope, "rows": list[int]},
             outputs={f"n_{node}": Any for node in nodes},
             name="plan",
+            version=NODE_VERSION,
+            code_hash=CODE_HASH,
+        )
+
+
+def pipeline_class(construct: Callable[..., Any], inputs: Sequence[str], outputs: Sequence[str]) -> Any:  # noqa: ANN401
+    """Return a pipeline node's nested workflow class: `construct(**inputs)` builds it, with `outputs` in order.
+
+    Its record holds its `GraphScope` (the plan hash and the pipeline's path), the references of `inputs` and a
+    declared version, never the constructor's code.
+    """
+    with warnings.catch_warnings():
+        # the constructor is local to its plan, which its `scope` input names
+        warnings.filterwarnings("ignore", category=UserWarning, message="version=")
+        return workflow.define(
+            construct,
+            inputs={"scope": GraphScope, **{name: Any for name in inputs}},
+            outputs={name: Any for name in outputs},
+            name="pipeline",
             version=NODE_VERSION,
             code_hash=CODE_HASH,
         )
@@ -249,12 +268,12 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
 def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN401 - a pydra task class
     """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are."""
     register_identity_digests()
-    spec = packaged().registry.spec({n.id: n for n in task_nodes(placed.logical.graph)}[node].task)
+    spec = packaged().registry.spec({n.id: n for n in placed.graph.nodes}[node].task)
     inputs: dict[str, Any] = {
         "worker": Annotated[WorkerSpec | dict, ProvidedBy(given.provider, keyed=False)],
         "call": CallIdentity,
         "carried": python.arg(type=Any, keyed=False),
-        **{port_input(split(e.target)[1]): Any for e in placed.logical.graph.edges if split(e.target)[0] == node},
+        **{port_input(split(e.target)[1]): Any for e in placed.graph.edges if split(e.target)[0] == node},
     }
     if given.environment is not None:
         inputs[ENVIRONMENT] = EnvLock
@@ -318,7 +337,7 @@ def plan_nodes(placed: Plan) -> dict[str, PlannedNode]:
     waiting = set(awaiting(placed))
     policy = plan_config(placed).identity_policy
     nodes: dict[str, PlannedNode] = {}
-    for node in order(placed.logical.graph):
+    for node in order(placed.graph):
         if node in waiting or not placed.manifest.rows:
             continue
         fragment = node_fragment(placed, node)
@@ -340,7 +359,7 @@ def plan_keys(placed: Plan) -> dict[tuple[str, tuple[int, ...]], str]:
 
 def graph_inputs(placed: Plan) -> tuple[str, ...]:
     """Return the graph inputs an edge reads, each one output of the records node."""
-    return tuple(sorted({split(e.source)[1] for e in placed.logical.graph.edges if split(e.source)[0] == INPUT}))
+    return tuple(sorted({split(e.source)[1] for e in placed.graph.edges if split(e.source)[0] == INPUT}))
 
 
 def records_class(placed: Plan) -> Any:  # noqa: ANN401 - a pydra task class

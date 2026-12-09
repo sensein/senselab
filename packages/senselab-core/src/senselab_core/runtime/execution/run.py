@@ -26,7 +26,7 @@ from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel.dataset import InputManifest, Record
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
-from senselab_core.kernel.graph import Graph, mapped_nodes, order, split
+from senselab_core.kernel.graph import LeafGraph, mapped_nodes, order, split
 from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
@@ -390,7 +390,7 @@ def port_types(placed: Plan) -> dict[str, str]:
     """Return the type one record gives of each graph input of `placed`."""
     return {
         port: (found[1] if (found := _LIST.match(declared)) else declared)
-        for port, declared in placed.logical.graph.inputs.items()
+        for port, declared in placed.graph.inputs.items()
     }
 
 
@@ -477,7 +477,7 @@ def bind_inputs(run_dir: Path) -> dict[InputIdentity, object]:
 class _Reader:
     """Reads the graph outputs of one record, or of the run, from the terminal event of each job."""
 
-    def __init__(self, graph: Graph, events: Sequence[Event], read: "Reader") -> None:
+    def __init__(self, graph: LeafGraph, events: Sequence[Event], read: "Reader") -> None:
         self.graph = graph
         self.mapped = mapped_nodes(graph)
         self.read = read
@@ -697,7 +697,7 @@ class Run:
             FileNotFoundError: the run has no `plan.json`.
         """
         placed = self.plan
-        graph = placed.logical.graph
+        graph = placed.graph
         reader = _Reader(graph, self.events(), self._read)
         per_record = [n for n in order(graph) if n in reader.mapped]
         outputs = sorted(graph.outputs)

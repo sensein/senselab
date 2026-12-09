@@ -11,7 +11,7 @@ from typing import Final
 from pydantic import ValidationError
 
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry, UnsupportedParams
-from senselab_core.kernel.graph import NodeId, TaskNode, split, task_nodes
+from senselab_core.kernel.graph import NodePath, TaskNode, leaf_graph, split
 from senselab_core.kernel.graph import order as graph_order
 from senselab_core.kernel.identity import ResolvedModel
 from senselab_core.kernel.license import License, LicenseConflict, LicenseSet
@@ -55,7 +55,7 @@ def _params(node: TaskNode, backend: BackendSpec, registry: Registry) -> Backend
 
 def place_nodes(
     plan: LogicalPlan, profile: ExecutionProfile, hardware: HardwareInfo, registry: Registry, catalogue: Catalogue
-) -> dict[NodeId, Placement]:
+) -> dict[NodePath, Placement]:
     """Return each node's placement under `profile`, its backend params validated against the placed backend.
 
     A `slurm` substrate places onto the cluster's classes, so `hardware` is not consulted; a `local` one places onto
@@ -67,8 +67,8 @@ def place_nodes(
         UnsupportedParams: a param value the placed backend does not support; names the node and the backend.
     """
     here = None if profile.substrate.kind == "slurm" else hardware
-    placed: dict[NodeId, Placement] = {}
-    for node in task_nodes(plan.graph):
+    placed: dict[NodePath, Placement] = {}
+    for node in leaf_graph(plan.graph).nodes:
         spec = registry.spec(node.task)
         try:
             placement = resolve_execution(
@@ -84,14 +84,14 @@ def place_nodes(
                 f"node {node.id!r}: backend {placement.backend.name!r} of {node.task!r} "
                 f"does not take {'; '.join(refused)}"
             )
-        params = _params(node, placement.backend, registry)
+        params = _params(node.node, placement.backend, registry)
         placed[node.id] = replace(placement, backend_params=params, **request_components(placement.backend))
     return placed
 
 
 def node_licenses(
-    plan: LogicalPlan, placed: Mapping[NodeId, Placement], env_license: Callable[[BackendSpec], License | None]
-) -> dict[NodeId, LicenseSet]:
+    plan: LogicalPlan, placed: Mapping[NodePath, Placement], env_license: Callable[[BackendSpec], License | None]
+) -> dict[NodePath, LicenseSet]:
     """Return each node's license set: its env's and model's records, joined with every upstream node's.
 
     A subject is `env of backend <task>/<name>` or `model <ref>`; one without a record maps to None.
@@ -99,13 +99,14 @@ def node_licenses(
     Raises:
         LicenseConflict: a subject is recorded with two records; names the node.
     """
-    upstream: dict[str, set[str]] = {n.id: set() for n in plan.graph.nodes}
-    for edge in plan.graph.edges:
+    graph = leaf_graph(plan.graph)
+    upstream: dict[str, set[str]] = {n.id: set() for n in graph.nodes}
+    for edge in graph.edges:
         source, target = split(edge.source)[0], split(edge.target)[0]
         if source != "input" and target in upstream:
             upstream[target].add(source)
-    sets: dict[NodeId, LicenseSet] = {}
-    for node_id in graph_order(plan.graph):
+    sets: dict[NodePath, LicenseSet] = {}
+    for node_id in graph_order(graph):
         backend = placed[node_id].backend
         own: dict[str, License | None] = {f"env of backend {backend.task}/{backend.name}": env_license(backend)}
         model = plan.models[node_id]
@@ -118,7 +119,7 @@ def node_licenses(
     return sets
 
 
-def check_licenses(policy: LicensePolicy | None, licenses: Mapping[NodeId, LicenseSet]) -> None:
+def check_licenses(policy: LicensePolicy | None, licenses: Mapping[NodePath, LicenseSet]) -> None:
     """Raise `LicenseRefused` when `policy` refuses any record of any node's license set; None refuses nothing."""
     if policy is None:
         return

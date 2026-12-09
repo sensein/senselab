@@ -18,17 +18,23 @@ from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
     INPUT,
+    PATH_SEPARATOR,
     Edge,
     Graph,
     GraphIssue,
+    LeafGraph,
+    PipelineNode,
     TaskNode,
     element_axis,
     grouping_issues,
+    hoisted_nodes,
+    leaf_graph,
+    map_tasks,
     node_splits,
     split,
     task_node,
-    task_nodes,
     validate,
+    walk,
 )
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
@@ -51,9 +57,9 @@ from senselab_core.runtime.explain import (
     NodeSized,
     class_needs,
     explain,
-    item_lines,
     node_sizing,
     sized_node,
+    store_lines,
     undetermined_lines,
     waits,
 )
@@ -113,31 +119,65 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a pipeline, route or loop node, `over`, a `collect` edge, an `input_absent` mode, an element split of any
-    but the one shape run (one `map` edge, from a list port of a node not split per element), and a gather over a
-    per-element node not itself split over a list.
+    That is a route or loop node, a pipeline in a pipeline or one reading its input by other than a plain edge or
+    passing it through, `over`, a `collect` edge, an `input_absent` mode, an element split of any but the one shape run
+    (one `map` edge, from a list port of a node not split per element), a gather over a per-element node not itself
+    split over a list, and a pipeline whose nodes read a per-record input beside a node split less than it
+    (`_check_hoisted`). A pipeline's nodes are checked inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
     """
     if graph.input_absent:
         raise NotRunYet(None, f"input_absent {dict(graph.input_absent)}")
-    for node in graph.nodes:
-        if not isinstance(node, TaskNode):
-            raise NotRunYet(node.id, f"a {node.kind} node")
+    for path, node in walk(graph):
+        if not isinstance(node, (TaskNode, PipelineNode)):
+            raise NotRunYet(path, f"a {node.kind} node")
         if node.over is not None:
-            raise NotRunYet(node.id, f"over={node.over!r}")
-    axes = node_splits(graph)
-    element_splits = _check_element_splits(graph, axes)
-    for e in graph.edges:
+            raise NotRunYet(path, f"over={node.over!r}")
+    try:
+        flat = leaf_graph(graph)
+    except ValueError as err:
+        raise NotRunYet(None, f"a pipeline the runner does not inline ({err})") from err
+    axes = node_splits(flat)
+    element_splits = _check_element_splits(flat, axes)
+    for e in flat.edges:
         target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect":
             raise NotRunYet(target, f"a collect edge from {e.source}")
         if e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
             raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
+    _check_hoisted(graph, axes)
 
 
-def _check_element_splits(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
+def _check_hoisted(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a pipeline whose nodes read both a split node it runs beside (`hoisted_nodes`) and a per-record input.
+
+    Raises:
+        NotRunYet: naming the first such pipeline.
+    """
+    for pipeline, hoisted in hoisted_nodes(graph).items():
+        inner = next(n for n in graph.nodes if n.id == pipeline)
+        assert isinstance(inner, PipelineNode)
+        held = [e for e in inner.graph.edges if split(e.target)[0] not in hoisted]
+        beside = [
+            e.source
+            for e in held
+            if split(e.source)[0] in hoisted and axes[f"{pipeline}{PATH_SEPARATOR}{split(e.source)[0]}"]
+        ]
+        ports = {split(e.source)[1] for e in held if split(e.source)[0] == INPUT}
+        fed = [e for e in graph.edges if e.kind == "map" and split(e.source)[0] == INPUT]
+        records = sorted(
+            split(e.target)[1] for e in fed if split(e.target)[0] == pipeline and split(e.target)[1] in ports
+        )
+        if beside and records:
+            raise NotRunYet(
+                pipeline,
+                f"a read of {beside[0]}, split less than the pipeline, beside its per-record input {records[0]!r}",
+            )
+
+
+def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
     """Return the element splits of `graph`; refuse any but one `map`, from a node not split per element.
 
     Raises:
@@ -283,16 +323,17 @@ def _source(given: object, identity: InputIdentity, value: object, live: dict[In
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:
-    """Return `graph` with each node's params validated against its task and completed with their defaults.
+    """Return `graph` with each task node's params, at every level, validated and completed with their defaults.
 
     Raises:
         pydantic.ValidationError, InconsistentInputs: as `TaskCall.parse_params`.
     """
-    nodes = tuple(
-        n.model_copy(update={"params": TaskCall.parse_params(n.task, n.params, registry).model_dump(mode="json")})
-        for n in task_nodes(graph)
-    )
-    return graph.model_copy(update={"nodes": nodes})
+
+    def completed(n: TaskNode) -> TaskNode:
+        params = TaskCall.parse_params(n.task, n.params, registry)
+        return n.model_copy(update={"params": params.model_dump(mode="json")})
+
+    return map_tasks(graph, completed)
 
 
 def _pinned(
@@ -396,9 +437,9 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         raise InvalidGraph(issues)
     check_runnable(graph)
     graph = _completed(graph, registry)
-    nodes = task_nodes(graph)
+    nodes = leaf_graph(graph).nodes
     specs = {n.id: registry.spec(n.task) for n in nodes}
-    models = {n.id: _pinned(specs[n.id], n, catalogue, resolver, admit) for n in nodes}
+    models = {n.id: _pinned(specs[n.id], n.node, catalogue, resolver, admit) for n in nodes}
     slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile) for n in nodes}
     manifest, sources, live, bound = _manifest(graph, dataset, call, spec, bind or {}, inputs or {})
     plan = LogicalPlan(
@@ -473,6 +514,11 @@ class Plan:
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
 
+    @property
+    def graph(self) -> LeafGraph:
+        """Return the plan's graph with its pipelines inlined (`leaf_graph`): the task nodes it runs, by path."""
+        return leaf_graph(self.logical.graph)
+
     def run(self, session: Any = None, *, store: Path | None = None) -> "Run":  # noqa: ANN401 - a PoolSession
         """Start this plan on a warm pool and return its `Run`, which runs in the background (`run.start`).
 
@@ -507,20 +553,20 @@ class Plan:
         probe, a download or a worker start, over `lengths[node]` or, with `values`, the lengths of the node's jobs.
         Each figure is labelled `measured` with its source or `unmeasured` with the reason the unit or estimate is
         missing, and a flag marks a batch-1 request over the class's memory cap. Each resource class says how many
-        jobs the result store at `store` (by default the one a run uses, `results_root`) would serve and how many
-        compute (`portable.servable_of`), its work under the run directory below `root` (`run_dir_of`; a session's
-        `run_root`); `values` default to the plan's inputs bound from their sources. Inputs that
-        cannot be bound, or a store that cannot be read without pydra, leave the counts undetermined, with the reason.
-        The last lines name where measures are written and the waits on another run. Which class a node runs on is the
-        pool's placement, made when its jobs are submitted.
+        jobs the result store at `store` (by default the one a run uses, `results_root`) would serve, how many it
+        would compute, and which nodes are deferred, as pydra's `GraphRunner.plan` reads them (`store_counts`),
+        its work under the run directory below `root` (`run_dir_of`; a session's `run_root`); `values` default to the
+        plan's inputs bound from their sources. Inputs that cannot be bound, or a store that cannot be read without
+        pydra, leave the counts undetermined, with the reason. The last lines name where measures are written and the
+        waits on another run. Which class a node runs on is the pool's placement, made when its jobs are submitted.
 
         Raises:
-            As `count_items`.
+            As `store_counts`.
         """
         profile = self.execution
         if profile is None:
             return explain(self.hash, self.logical, self.placement)
-        from senselab_core.runtime.execution import plan_reads  # noqa: PLC0415 - plan_reads imports this module
+        from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
         estimates = self._estimates(reading)
@@ -543,8 +589,8 @@ class Plan:
         counted = (
             undetermined_lines(self.placement, unbound if bound is None else unread)
             if bound is None or found is None
-            else item_lines(
-                plan_reads.count_items(
+            else store_lines(
+                plan_walk.store_counts(
                     self, bound, store=found, work=reading.work, run=run, profile=profile, envs=resolver.envs
                 )
             )

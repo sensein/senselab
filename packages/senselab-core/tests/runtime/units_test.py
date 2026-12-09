@@ -38,7 +38,8 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment
 from senselab_core.runtime.execution.job import Job
-from senselab_core.runtime.execution.plan_reads import count_items, plan_decoder, unit_of_node
+from senselab_core.runtime.execution.plan_reads import plan_decoder, unit_of_node
+from senselab_core.runtime.execution.plan_walk import store_counts
 from senselab_core.runtime.execution.run import InputChanged, results_root, start
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Placement
@@ -399,7 +400,7 @@ def test_jobs_whose_context_is_unknowable_are_undetermined(tmp_path: Path) -> No
     profile = _profile(tmp_path)
     _warm(tmp_path, profile, ["x"])
     placed, bound = _plan(["x", "y"], profile)
-    counted = count_items(
+    counted = store_counts(
         placed,
         bound,
         store=open_store(results_root(), tmp_path / "work"),

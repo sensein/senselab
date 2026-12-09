@@ -1,7 +1,7 @@
 """What a placed plan says of itself before it runs: its nodes' units and lengths, and what the store would serve."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +12,9 @@ from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_decoder, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import BucketGrid, bucket_edges, keyed_formation
-from senselab_core.runtime.execution.executor import PlanFragment
 from senselab_core.runtime.execution.fragments import (
-    awaiting,
-    fragment_jobs,
     job_units,
     node_call,
-    node_fragment,
     node_jobs,
     placement_of_record,
 )
@@ -29,25 +25,10 @@ from senselab_core.runtime.keys import Placement, request_components
 from senselab_core.runtime.measures import MeasureUnit
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.units import EnvStates, UnitResolver, Unresolved
+from senselab_core.runtime.units import UnitResolver, Unresolved
 
 PLANNED = "plan"
 """The attempt a plan-time lookup's carry names: no run has submitted its jobs."""
-
-
-@dataclass(frozen=True)
-class ItemCounts:
-    """What a resource class's jobs will do: `servable` from the store (`portable.servable_of`), the rest computed.
-
-    `computed` jobs are those the store would not serve. `undetermined` jobs cannot be told at plan time, for the
-    reasons in `why`; `awaiting` names the nodes whose keys await upstream results (`fragments.awaiting`).
-    """
-
-    servable: int = 0
-    computed: int = 0
-    undetermined: int = 0
-    why: tuple[str, ...] = ()
-    awaiting: tuple[str, ...] = ()
 
 
 def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and what a lookup reads
@@ -97,75 +78,6 @@ def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and wha
     return carried
 
 
-def _tasks(fragment: PlanFragment, placed: Plan) -> list[Any] | LookupError:
-    """Return the compiled node task of each job of `fragment`, or why a keyed env lock keeps them unknown."""
-    from senselab_core.runtime.execution.nodes import (  # noqa: PLC0415 - needs pydra
-        KeyedLockUnreadable,
-        fragment_tasks,
-        plan_config,
-    )
-
-    try:
-        return fragment_tasks(fragment, placed, plan_config(placed).identity_policy)
-    except KeyedLockUnreadable as err:
-        return err
-
-
-def count_items(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
-    placed: Plan,
-    values: Mapping[InputIdentity, object],
-    *,
-    store: Any,  # noqa: ANN401 - a pydra PortableStore
-    work: Path,
-    run: RunConfig,
-    profile: ExecutionProfile,
-    envs: EnvStates | None = None,
-) -> dict[str, ItemCounts]:
-    """Return, per resource class, the jobs of `placed` the store would serve under `run` and the ones computed.
-
-    Each job is asked of `store` as `find` would answer it (`portable.servable_of`), in the context it would run in
-    (`job_context`), on up to `pool.admit_threads` threads; `work` is the work root its carry names. Nothing is
-    served, built or started: a job whose env is not built or not readable, whose context is not knowable before a
-    worker starts (a slurm node), or whose key waits on an upstream result, is undetermined.
-
-    Raises:
-        StoreUnavailable: as `servable_of`.
-        ValueError: as `fragment_jobs`; `service_of` as well.
-    """
-    from senselab_core.runtime.execution.portable import servable_of  # noqa: PLC0415 - needs pydra
-
-    states = envs if envs is not None else EnvStates(profile)
-    counts: dict[str, ItemCounts] = {}
-    waiting = set(awaiting(placed))
-    grid = BucketGrid.load_default()
-    asked: list[tuple[str, Any]] = []
-    for node, record in placed.placement.nodes.items():
-        held = counts.get(record.resource_class, ItemCounts())
-        if node in waiting:
-            counts[record.resource_class] = replace(held, awaiting=(*held.awaiting, node))
-            continue
-        if not placed.manifest.rows:
-            continue
-        fragment = node_fragment(placed, node)
-        jobs, placement = fragment_jobs(fragment, placed, values)
-        env = states.get(placement.backend, placement.device)
-        tasks = [] if isinstance(env, Unresolved) else _tasks(fragment, placed)
-        if isinstance(env, Unresolved) or isinstance(tasks, LookupError):
-            why = env.reason if isinstance(env, Unresolved) else str(tasks)
-            counts[record.resource_class] = replace(
-                held, undetermined=held.undetermined + len(jobs), why=(*held.why, why)
-            )
-            continue
-        roots = (Path(store.path), work)
-        found = carried_tasks(jobs, tasks, placement, env, profile=profile, run=run, grid=grid, roots=roots)
-        asked += [(record.resource_class, task) for task in found]
-    answers = servable_of(store, [task for _, task in asked], profile.pool.admit_threads)
-    for (name, _), servable in zip(asked, answers, strict=True):
-        held = counts.get(name, ItemCounts())
-        counts[name] = replace(held, servable=held.servable + servable, computed=held.computed + (not servable))
-    return counts
-
-
 def plan_decoder(placed: Plan, node: str) -> str | None | Unresolved:
     """Return the decoder `node`'s file-backed inputs are read by, from the plan's recorded sources; no file is read.
 
@@ -180,7 +92,7 @@ def plan_decoder(placed: Plan, node: str) -> str | None | Unresolved:
         return Unresolved(str(err))
     fed = {
         e.source.split(".", 1)[1]
-        for e in placed.logical.graph.edges
+        for e in placed.graph.edges
         if e.target.split(".", 1)[0] == node and e.source.startswith("input.")
     }
     found: set[str | None] = set()

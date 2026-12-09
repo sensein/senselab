@@ -71,22 +71,24 @@ ABSENT_CAUSES_FORMAT = "absent-causes@1.0"
 INPUT_MANIFEST_FORMAT = "input-manifest@1.0"
 """The format of an input manifest: each record of a dataset with the content identity of every input it binds."""
 
-LOGICAL_PLAN_FORMAT = "logical-plan@1.0"
+LOGICAL_PLAN_FORMAT = "logical-plan@2.0"
 """The format of a logical plan: a graph with its pinned models, profile slices, manifest digest and reuse policy."""
+RETIRED_LOGICAL_PLAN_FORMATS = frozenset({"logical-plan@1"})
+"""Logical-plan formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLACEMENT_FORMAT = "placement@3.0"
+PLACEMENT_FORMAT = "placement@4.0"
 """The format of a plan's placement: each node's backend, env, device, batch, resource class and licenses."""
 
-RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2"})
+RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2", "placement@3"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@8.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@9.0"
 """The format of a plan fragment: jobs of one node of a plan, their input identities and the placement."""
-RETIRED_PLAN_FRAGMENT_FORMATS = frozenset({"plan-fragment@5", "plan-fragment@6", "plan-fragment@7"})
+RETIRED_PLAN_FRAGMENT_FORMATS = frozenset({"plan-fragment@5", "plan-fragment@6", "plan-fragment@7", "plan-fragment@8"})
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
-RUN_EVENT_FORMAT = "run-event@5.0"
-RETIRED_RUN_EVENT_FORMATS = frozenset({"run-event@2", "run-event@3", "run-event@4"})
+RUN_EVENT_FORMAT = "run-event@6.0"
+RETIRED_RUN_EVENT_FORMATS = frozenset({"run-event@2", "run-event@3", "run-event@4", "run-event@5"})
 """Run-event formats 2.x no longer reads, as `<name>@<major>`."""
 WORKER_READY_FORMAT = "worker-ready@1.0"
 """The format of one run event, a line of `<run>/events/<writer>.jsonl`: a job's state change and its fault."""

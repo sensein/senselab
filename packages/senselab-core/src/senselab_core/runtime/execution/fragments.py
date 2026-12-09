@@ -10,7 +10,7 @@ from dataclasses import replace
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.declare import Registry, TaskSpec
-from senselab_core.kernel.graph import INPUT, Edge, TaskNode, node_splits, order, task_nodes
+from senselab_core.kernel.graph import INPUT, Leaf, LeafEdge, node_splits, order
 from senselab_core.kernel.identity import InputIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.calibration import UnitKind
@@ -25,7 +25,7 @@ from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
 
 
-def _source(edge: Edge) -> tuple[str, str]:
+def _source(edge: LeafEdge) -> tuple[str, str]:
     node, _, port = edge.source.partition(".")
     return node, port
 
@@ -50,7 +50,7 @@ def node_fragment(
             is None or misses one of its ports; the manifest holds no record, or records that differ in a broadcast
             input of an unmapped node; `elements` names a job the node lacks.
     """
-    graph = placed.logical.graph
+    graph = placed.graph
     if node is None:
         if len(graph.nodes) != 1:
             raise ValueError(f"the plan has nodes {sorted(n.id for n in graph.nodes)}; name the node")
@@ -158,7 +158,7 @@ def placement_of_record(record: NodePlacement, spec: TaskSpec, registry: Registr
 
 def _feeds(placed: Plan, node: str) -> dict[str, tuple[str, str]]:
     """Return the (node, port) each input port of `node` is fed from, `input` for a graph input."""
-    edges = placed.logical.graph.edges
+    edges = placed.graph.edges
     return {e.target.split(".", 1)[1]: _source(e) for e in edges if e.target.split(".", 1)[0] == node}
 
 
@@ -168,7 +168,7 @@ def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
     Raises:
         ValueError: the plan has no such node, or names another version of its task than the declared one.
     """
-    nodes = {n.id: n for n in task_nodes(placed.logical.graph)}
+    nodes = {n.id: n for n in placed.graph.nodes}
     if node_id not in nodes:
         raise ValueError(f"plan {placed.hash} has no node {node_id!r}")
     node = nodes[node_id]
@@ -193,7 +193,7 @@ def node_request_size(placed: Plan, node: str, placement: NodePlacement | None =
 
 def awaiting(placed: Plan) -> list[str]:
     """Return the nodes of `placed` that read an upstream node: their checksums await its results, in graph order."""
-    return [n for n in order(placed.logical.graph) if any(s != "input" for s, _ in _feeds(placed, n).values())]
+    return [n for n in order(placed.graph) if any(s != "input" for s, _ in _feeds(placed, n).values())]
 
 
 def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:
@@ -232,7 +232,7 @@ def fragment_jobs(
     """
     registry = packaged().registry
     base = node_call(placed, fragment.node, registry)
-    nodes = {n.id: n for n in task_nodes(placed.logical.graph)}
+    nodes = {n.id: n for n in placed.graph.nodes}
     feeds = _feeds(placed, fragment.node)
     jobs = []
     for index, (ref, identities) in enumerate(zip(fragment.jobs, fragment.inputs, strict=True)):
@@ -260,7 +260,7 @@ def _upstream_input(
     refs: Sequence[UpstreamRef],
     identity: str,
     source: tuple[str, str],
-    nodes: Mapping[str, TaskNode],
+    nodes: Mapping[str, Leaf],
     registry: Registry,
 ) -> Upstream:
     """Return the upstream input `identity`, read from `refs` of port `source` (node, port) of the graph.

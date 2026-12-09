@@ -82,7 +82,7 @@ def _register_kernel(register: Register, license_: License) -> None:
             ),
             PlanPlacement(profile_digest="cd" * 32, nodes={}, licenses={}),
         ],
-        invalid_updates=[{"format": "placement@4.0"}, {"licenses": {"z": sets[1]}}, {"profile_digest": "x"}],
+        invalid_updates=[{"format": "placement@5.0"}, {"licenses": {"z": sets[1]}}, {"profile_digest": "x"}],
     )
 
 

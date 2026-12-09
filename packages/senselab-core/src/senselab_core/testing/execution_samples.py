@@ -104,7 +104,7 @@ def register_execution_samples(register: Register) -> None:
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@9.0"},
+            {"format": "plan-fragment@10.0"},
             {"format": "plan-fragment@4.0"},
             {"inputs": ()},
             {"jobs": ()},
@@ -341,7 +341,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             ),
         ],
         invalid_updates=[
-            {"format": "run-event@6.0"},
+            {"format": "run-event@7.0"},
             {"entry": _OTHER_ENTRY.model_dump()},
             {"kind": "other"},
             {"attempt": ""},

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from senselab_core.kernel.graph import task_nodes
+from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.refused import Refused
@@ -203,7 +203,7 @@ def run_explain(args: argparse.Namespace) -> int:
     run = Run(_run_directory(args.run_ref))
     logical = load_plan(run.run_dir).logical
     events = run.events()
-    tasks = {n.id: n.task for n in task_nodes(logical.graph)}
+    tasks = {n.id: n.task for n in leaf_graph(logical.graph).nodes}
     matched = [e for e in events if e.node == args.target or (e.key is not None and e.key.startswith(args.target))]
     nodes = sorted({e.node for e in matched if e.node is not None} | ({args.target} if args.target in tasks else set()))
     if not nodes:

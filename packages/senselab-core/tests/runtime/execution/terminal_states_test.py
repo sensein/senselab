@@ -165,6 +165,13 @@ def test_nested_runner_failure_is_foreign() -> None:
     assert runner.foreign_errors([made]) == [made]
 
 
+def test_pipeline_element_holding_a_failed_job_is_not_foreign() -> None:
+    """A `run` entry of a pipeline element is not foreign when the driver settled one of its inner jobs failed."""
+    twin = error_entry("n_p", None, ValueError("its twin's node failed"), state_key=(2, 0))
+    assert runner.foreign_errors([twin], {"p/f": [(2, 0)]}) == []
+    assert runner.foreign_errors([twin], {"p/f": [(0, 0)], "q/f": [(2, 0)], "p": [(2, 0)]}) == [twin]
+
+
 def test_same_label_in_two_frames_does_not_mask_a_foreign_error() -> None:
     """A reported entry of `n_a(0)` in the root frame leaves the unreported `n_a(0)` of a nested frame foreign."""
     reported = error_entry("n_a", 0, ValueError("ran"), reported=True)

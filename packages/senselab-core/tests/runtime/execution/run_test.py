@@ -504,6 +504,9 @@ def test_a_placement_of_a_retired_format_names_the_run_as_one_of_an_older_build(
     path.write_text(json.dumps({"format": "placement@2.0", "cost": {}}))
     with pytest.raises(PlacementFormatRetired, match=r"run abc123.*placement@2\.0.*older build"):
         read_placement(path)
+    path.write_text(json.dumps({"format": "placement@3.1", "nodes": {}}))
+    with pytest.raises(PlacementFormatRetired, match=r"run abc123.*placement@3\.1.*older build"):
+        read_placement(path)
     path.write_text(json.dumps({"format": "placement@9.0"}))
     with pytest.raises(ValueError) as unknown:
         read_placement(path)

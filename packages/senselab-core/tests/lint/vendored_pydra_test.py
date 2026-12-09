@@ -329,6 +329,7 @@ ROOT = "senselab_core.vendor.pydra"
 ADAPTERS = {
     "senselab_core/runtime/execution/runner.py",
     "senselab_core/runtime/execution/compiler.py",
+    "senselab_core/runtime/execution/plan_walk.py",
     "senselab_core/runtime/execution/warm.py",
     "senselab_core/runtime/execution/portable.py",
     "senselab_core/runtime/execution/absence.py",

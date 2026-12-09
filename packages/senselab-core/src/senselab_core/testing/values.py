@@ -1148,7 +1148,7 @@ def _register_plan_samples() -> None:
             LogicalPlan(graph=Graph(), models={}, profile_slices={}, manifest_digest="cd" * 32, reuse="equivalent"),
         ],
         invalid_updates=[
-            {"format": "logical-plan@2.0"},
+            {"format": "logical-plan@3.0"},
             {"models": {"z": None}},
             {"reuse": "loose"},
             {"manifest_digest": ""},
