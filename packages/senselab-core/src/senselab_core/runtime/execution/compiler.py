@@ -61,6 +61,8 @@ HOISTED = "-"
 """Joins a hoisted inner node's pipeline id to its own in its pydra node's name; no node id holds it."""
 HOISTED_READ = "h_"
 """The prefix of a pipeline's input holding an output of one of its hoisted nodes."""
+HELD_OUTPUT = "held"
+"""The output of a pipeline whose outputs all come from hoisted nodes: its last own node's first, read by none."""
 
 
 @dataclass(frozen=True)
@@ -196,7 +198,7 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode, outer: int) -> Any:
     """Return the nested workflow class of pipeline `node`, split `outer` times where it is added.
 
     Its constructor adds the pipeline's nodes but the hoisted ones (`_Level`); its outputs are named as a task node's,
-    per pipeline output from a node it holds.
+    per pipeline output from a node it holds, or are `HELD_OUTPUT` alone when it holds none.
     """
     prefix = node.id + PATH_SEPARATOR
     hoisted = compiled.hoisted[node.id]
@@ -210,6 +212,9 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode, outer: int) -> Any:
     compiled.ports[node.id] = frozenset(ported)
     outputs = {name: ref for name, ref in node.graph.outputs.items() if split(ref)[0] not in hoisted}
     declared = [pair for name, ref in sorted(outputs.items()) for pair in _declared(node, name, ref)]
+    if not declared:
+        last = [n for n in order(node.graph) if n in held][-1]
+        declared = [(HELD_OUTPUT, (last, compiled.first[prefix + last]))]
     hoisted_inputs = [f"{HOISTED_READ}{i}" for i in range(len(reads))]
 
     def construct(**ports: Any) -> Any:  # noqa: ANN401 - the lazy outputs pydra reads

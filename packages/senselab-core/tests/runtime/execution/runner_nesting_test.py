@@ -159,12 +159,14 @@ SPANS = ["b,c", "", "d,e,f", "b,c"]
 """Rows ragged, one empty, the fourth repeating the first."""
 
 
+@pytest.mark.parametrize("hinted", [False, True], ids=["both_outputs", "hint_output_only"])
 @pytest.mark.parametrize("reader", [False, True], ids=["alone", "outer_reader"])
-def test_pipeline_split_further_than_inner_node_keeps_its_elements(tmp_path: Path, reader: bool) -> None:
+def test_pipeline_split_further_than_inner_node_keeps_its_elements(tmp_path: Path, reader: bool, hinted: bool) -> None:
     """A pipeline mapped per segment runs a node reading a per-record port once per record, read per segment."""
+    pipeline = {**SEGMENTED, "outputs": {"hint": "t.value"}} if hinted else SEGMENTED
     nested: dict[str, Any] = {
         "inputs": {"spans": "list[json]"},
-        "nodes": [_task("split", SPLIT), {"id": "p", "kind": "pipeline", "graph": SEGMENTED}],
+        "nodes": [_task("split", SPLIT), {"id": "p", "kind": "pipeline", "graph": pipeline}],
         "edges": [
             {"source": "input.spans", "target": "split.spans", "kind": "map"},
             {"source": "input.spans", "target": "p.title", "kind": "map"},
