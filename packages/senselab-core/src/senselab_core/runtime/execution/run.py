@@ -603,19 +603,21 @@ class Run:
     def status(self) -> RunStatus:
         """Return the status derived from the run's events, the lines refused and the holds of its pool (`pool_holds`).
 
-        The latest attempt of a job wins. Another account's run reads without its pool's holds.
+        The latest attempt of a job wins. The holds are those of the queues of the run's resource classes in the pool's
+        newest epoch; a run of another account, or with no claimed attempt, reads without them.
         """
         scan = scan_events(self.run_dir)
         status = status_from(scan.events, quarantined=len(scan.quarantined))
         try:
             pool = self._pool_root()
-        except RunPrivate:
+            classes = {n.resource_class for n in latest_placement(self.run_dir).nodes.values()}
+        except (RunPrivate, PermissionError, FileNotFoundError):
             return status
         if pool is None:
             return status
         from senselab_core.runtime.execution.warm import pool_holds  # noqa: PLC0415 - needs pydra
 
-        return dataclasses.replace(status, holds=pool_holds(pool))
+        return dataclasses.replace(status, holds=pool_holds(pool, classes))
 
     def _pool_root(self) -> Path | None:
         """Return the root of the pool the run's latest attempt opened, None when it has none yet."""

@@ -370,6 +370,7 @@ class _Driver:
         self.held: list[tuple[str, str]] = []
         self.cancelled: RunCancelled | None = None
         self.withdrawn: set[str] = set()
+        self.ended_cancelled: set[tuple[str, tuple[int, ...]]] = set()
         self.completed = 0
         nodes = [n.id for n in task_nodes(placed.logical.graph)]
         self.names = {node_name(n): n for n in nodes}
@@ -491,14 +492,17 @@ class _Driver:
         element = _element(tuple(c for _, c in index.fields) if isinstance(index, Block) else index)
         self.blocked.setdefault(node, set()).add(element)
         upstream = tuple(sorted({self.sources[u] for u in found.upstream if u in self.sources}))
-        self.log("blocked" if self.cancelled is None else "cancelled", node, element, upstream=upstream)
+        if self.cancelled is None:
+            self.log("blocked", node, element, upstream=upstream)
+        else:
+            self._cancelled(node, element, upstream)
 
     def _shared(self, job: Job) -> None:
         node, element = _senselab(job)
         if node is None:
             return
         if job.checksum in self.withdrawn:
-            self.log("cancelled", node, element)
+            self._cancelled(node, element)
             return
         ref = _at(self.first[job.checksum], node, element)
         self.refs[job] = ref
@@ -531,7 +535,7 @@ class _Driver:
         elif self.cancelled is not None:
             for node, served in twins.items():
                 for element in served:
-                    self.log("cancelled", node, element)
+                    self._cancelled(node, element)
         pool_jobs: list[object] = []
         for batch in sends:
             pool_jobs += self._formed(graph, batch)
@@ -547,7 +551,13 @@ class _Driver:
             return
         self.withdrawn.add(job.checksum)
         graph.complete(job, Failed(self.cancelled))
-        self.log("cancelled", node, element)
+        self._cancelled(node, element)
+
+    def _cancelled(self, node: str, element: tuple[int, ...], upstream: tuple[str, ...] = ()) -> None:
+        """Log the job of `node` at `element` `cancelled` once, however many pydra jobs (a gather's copy) it has."""
+        if (node, element) not in self.ended_cancelled:
+            self.ended_cancelled.add((node, element))
+            self.log("cancelled", node, element, upstream=upstream)
 
     def _formed(self, graph: GraphRunner, batch: _Batch) -> list[object]:
         """Return the pool jobs of `batch`, each logged `queued` with its key; one that cannot be formed is settled."""
@@ -712,7 +722,7 @@ class _Driver:
         cancelled = self.cancelled is not None and not outcome.held
         if sent.batch.served:
             if cancelled:
-                self.log("cancelled", sent.batch.node, sent.element)
+                self._cancelled(sent.batch.node, sent.element)
         elif cancelled:
             self._withdraw(graph, sent.batch.node, sent.element, job)
         else:

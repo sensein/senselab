@@ -1,12 +1,13 @@
-"""A cancelled run gives every element whose list was produced a terminal event."""
+"""A cancelled run gives every element whose list was produced exactly one terminal event."""
 
 import threading
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import BOTH, HEAR, SPLIT, packaged_here
+from elements_fixture import BOTH, HEAR, JOIN, SPLIT, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig, bind_input
@@ -19,6 +20,30 @@ from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.runner import GraphRunner
 
 ROWS = ["b,c", "d,e,f"]
+SPLIT_EDGES = (
+    Edge(source="input.spans", target="split.spans", kind="map"),
+    Edge(source="split.segments", target="hear.audio", kind="map"),
+)
+READ = Graph(
+    inputs={"spans": "list[json]"},
+    nodes=tuple(
+        TaskNode(id=n, task=t.name, task_version="1") for n, t in (("split", SPLIT), ("hear", HEAR), ("both", BOTH))
+    ),
+    edges=(
+        *SPLIT_EDGES,
+        Edge(source="hear.value", target="both.left"),
+        Edge(source="hear.value", target="both.right"),
+    ),
+)
+"""A per-element node `both` reading `hear` plainly: not split itself."""
+GATHER = Graph(
+    inputs={"spans": "list[json]"},
+    nodes=tuple(
+        TaskNode(id=n, task=t.name, task_version="1") for n, t in (("split", SPLIT), ("hear", HEAR), ("join", JOIN))
+    ),
+    edges=(*SPLIT_EDGES, Edge(source="hear.value", target="join.values", kind="gather")),
+)
+"""A per-record gather of `hear`, whose copy pydra runs beside `hear` under one checksum."""
 
 
 @pytest.fixture(autouse=True)
@@ -30,22 +55,11 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.mark.contract
-def test_every_element_whose_list_was_produced_gets_a_terminal_event(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("graph", "readers"), [(READ, ("hear", "both")), (GATHER, ("hear",))], ids=["read", "gather"])
+def test_every_element_whose_list_was_produced_gets_one_terminal_event(
+    graph: Graph, readers: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cancelled once record 0's list is produced: each element of that list ends in every node reading it."""
-    graph = Graph(
-        inputs={"spans": "list[json]"},
-        nodes=tuple(
-            TaskNode(id=n, task=t.name, task_version="1") for n, t in (("split", SPLIT), ("hear", HEAR), ("both", BOTH))
-        ),
-        edges=(
-            Edge(source="input.spans", target="split.spans", kind="map"),
-            Edge(source="split.segments", target="hear.audio", kind="map"),
-            Edge(source="hear.value", target="both.left"),
-            Edge(source="hear.value", target="both.right"),
-        ),
-    )
+    """Cancelled once record 0's list is produced: each element of that list ends once in every node reading it."""
     records = RecordSet([Record(id=f"r{i}", inputs={"spans": ValueInput(value=v)}) for i, v in enumerate(ROWS)])
     placed = plan(graph, records, config=RunConfig(), execution=POOL_PROFILE)
     values = {bind_input("x", "json", v)[0]: v for v in ROWS}
@@ -64,6 +78,7 @@ def test_every_element_whose_list_was_produced_gets_a_terminal_event(
         )
     events = read_events(tmp_path / "run")
     produced = [e.job.element[0] for e in events if e.node == "split" and e.job and e.kind == "finished"]
-    ended = {(e.node, e.job.element) for e in events if e.job and e.kind in TERMINAL}
-    expected = {(n, (r, i)) for r in produced for i in range(len(ROWS[r].split(","))) for n in ("hear", "both")}
-    assert produced and expected <= ended
+    ended = Counter((e.node, e.job.element) for e in events if e.job and e.kind in TERMINAL)
+    expected = {(n, (r, i)) for r in produced for i in range(len(ROWS[r].split(","))) for n in readers}
+    assert produced and expected <= set(ended)
+    assert {job: n for job, n in ended.items() if n != 1} == {}

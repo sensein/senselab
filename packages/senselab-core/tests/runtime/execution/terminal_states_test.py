@@ -3,7 +3,7 @@
 import ast
 import dataclasses
 import inspect
-import json
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -18,12 +18,13 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, PoolHold, read_events, status_from
 from senselab_core.runtime.execution.executor import NoProgress
-from senselab_core.runtime.execution.run import MANIFEST_FILE, Run
+from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.runner import error_entry
+from senselab_core.vendor.pydra.workers.pool.storage import PoolRoot
 
 pytestmark = pytest.mark.contract
 
@@ -181,13 +182,34 @@ def _on_self(node: ast.Attribute) -> bool:
     return isinstance(node.value, ast.Name) and node.value.id == "self"
 
 
-def test_status_reports_the_pools_holds(tmp_path: Path) -> None:
-    """`Run.status` lists each hold the run's pool records (`pool_status`): queue, residency and epoch."""
-    label = "ab" * 32
-    with served(tmp_path / "pool") as (session, _):
-        session.pool.pool.hold("cpu", 1, label)
-        root = session.pool.root
-        run_dir = tmp_path / "run"
-        (run_dir / MANIFEST_FILE).parent.mkdir(parents=True)
-        (run_dir / MANIFEST_FILE).write_text(json.dumps({"plan_hash": "0" * 64, "store": "", "pool": str(root)}))
-        assert Run(run_dir).status().holds == (PoolHold(queue="cpu", residency=label, epoch=1),)
+def test_status_reports_the_pools_holds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`Run.status` lists the holds of the run's queues in the pool's newest epoch, listing no ticket or segment."""
+    listed: list[str] = []
+    reader = threading.current_thread()
+    for name in ("settled", "depth", "work"):
+        monkeypatch.setattr(PoolRoot, name, _counted(getattr(PoolRoot, name), name, reader, listed))
+    current, older = "ab" * 32, "cd" * 32
+    with packaged(registry(TASK), tmp_path / "cache"), served(tmp_path / "pool") as (session, _):
+        placed, values = planned(TASK, POOL_PROFILE, ["a"])
+        run = start(placed, session, values=values)
+        assert run.wait(timeout=60).done
+        pool = session.pool.pool
+        [queue] = pool.queues()
+        pool.hold(queue, 1, older)
+        epoch = pool.take_epoch()
+        pool.hold(queue, epoch, current)
+        pool.hold("other", epoch, current)
+        listed.clear()
+        assert run.status().holds == (PoolHold(queue=queue, residency=current, epoch=epoch),)
+    assert listed == []
+
+
+def _counted(read: Any, name: str, reader: threading.Thread, listed: list[str]) -> Any:  # noqa: ANN401 - a method
+    """Return `read`, recording `name` in `listed` each time `reader` calls it."""
+
+    def counting(*args: object, **kwargs: object) -> object:
+        if threading.current_thread() is reader:
+            listed.append(name)
+        return read(*args, **kwargs)
+
+    return counting
