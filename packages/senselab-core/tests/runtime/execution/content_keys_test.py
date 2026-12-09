@@ -305,7 +305,7 @@ def test_deferred_nodes_are_never_shown_as_zero_hits() -> None:
     """A class whose nodes are all deferred says so, with no servable or computed count."""
     [line] = store_lines({"cpu": StoreCounts(deferred=("b",))})
     assert "deferred" in line and "servable" not in line and "computed" not in line
-    [counted] = store_lines({"cpu": StoreCounts(servable=1, deferred=("b",))})
+    [counted] = store_lines({"cpu": StoreCounts(jobs=(("a", (0,), "servable"),), deferred=("b",))})
     assert "1 servable" in counted and "deferred" in counted
 
 

@@ -6,13 +6,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import HEAR, SPLIT, TITLE, packaged_here
+from elements_fixture import HEAR, JOIN, SPLIT, TAG, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.events import EventLog
+from senselab_core.runtime.execution.events import EventLog, read_events
+from senselab_core.runtime.execution.plan_walk import StoreCounts, store_counts
+from senselab_core.runtime.execution.portable import open_store
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -58,10 +60,10 @@ def _plan(graph: Graph, rows: Sequence[str]) -> Plan:
     return plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
 
 
-def _warm(graph: Graph, rows: Sequence[str], root: Path) -> Path:
-    """Run `graph` over `rows` on a pool served under `root`; return its store."""
+def _warm(graph: Graph, rows: Sequence[str], root: Path, store: Path | None = None) -> Path:
+    """Run `graph` over `rows` on a pool served under `root`, its store at `store` when given; return its store."""
     placed = _plan(graph, rows)
-    with served(root) as (session, _):
+    with served(root, store=store) as (session, _):
         values = bind_sources(placed)
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
             placed, session, values=values, events=EventLog(root / "run", "a1", 1)
@@ -130,3 +132,154 @@ def test_explain_defers_when_serving_context_unknown(tmp_path: Path) -> None:
     line = _counts(placed.explain(store=store, root=tmp_path / "runs"))
     assert line.startswith("class cpu: 0 servable, 0 computed, 1 undetermined (the node a slurm worker runs on")
     assert line.endswith(", nodes b deferred")
+
+
+def _task(node: str, task: Any) -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
+    return {"id": node, "task": task.name, "task_version": "1"}
+
+
+def _edge(source: str, target: str, kind: str = "plain") -> dict[str, str]:
+    return {"source": source, "target": target, "kind": kind}
+
+
+def _pipeline(inputs: dict[str, str], nodes: list[Any], edges: list[Any], value: str) -> dict[str, Any]:
+    return {
+        "id": "p",
+        "kind": "pipeline",
+        "graph": {"inputs": inputs, "nodes": nodes, "edges": edges, "outputs": {"value": value}},
+    }
+
+
+TITLES = ["x", "y", "x"]
+SPANS = ["b,c", "g", "b,c"]
+"""Rows whose third repeats the first."""
+GRAPHS: dict[str, tuple[Graph, list[str]]] = {
+    "chain": (CHAIN, TITLES),
+    "chain_nested": (
+        Graph.model_validate(
+            {
+                "inputs": {"title": "list[json]"},
+                "nodes": [
+                    _pipeline(
+                        {"title": "json"},
+                        [_task("a", TITLE), _task("b", TITLE)],
+                        [_edge("input.title", "a.title"), _edge("a.value", "b.title")],
+                        "b.value",
+                    )
+                ],
+                "edges": [_edge("input.title", "p.title", "map")],
+            }
+        ),
+        TITLES,
+    ),
+    "split_join": (
+        Graph.model_validate(
+            {
+                "inputs": {"spans": "list[json]"},
+                "nodes": [_task("split", SPLIT), _task("h", HEAR), _task("j", JOIN)],
+                "edges": [
+                    _edge("input.spans", "split.spans", "map"),
+                    _edge("split.segments", "h.audio", "map"),
+                    _edge("h.value", "j.values", "gather"),
+                ],
+            }
+        ),
+        SPANS,
+    ),
+    "split_join_nested": (
+        Graph.model_validate(
+            {
+                "inputs": {"spans": "list[json]"},
+                "nodes": [
+                    _task("split", SPLIT),
+                    _pipeline({"audio": "Audio"}, [_task("h", HEAR)], [_edge("input.audio", "h.audio")], "h.value"),
+                    _task("j", JOIN),
+                ],
+                "edges": [
+                    _edge("input.spans", "split.spans", "map"),
+                    _edge("split.segments", "p.audio", "map"),
+                    _edge("p.value", "j.values", "gather"),
+                ],
+            }
+        ),
+        SPANS,
+    ),
+    "hoisted": (
+        Graph.model_validate(
+            {
+                "inputs": {"spans": "list[json]"},
+                "nodes": [
+                    _task("split", SPLIT),
+                    _pipeline(
+                        {"title": "json", "audio": "Audio"},
+                        [_task("t", TITLE), _task("h", TAG)],
+                        [
+                            _edge("input.title", "t.title"),
+                            _edge("input.audio", "h.segment"),
+                            _edge("t.value", "h.label"),
+                        ],
+                        "h.value",
+                    ),
+                ],
+                "edges": [
+                    _edge("input.spans", "split.spans", "map"),
+                    _edge("input.spans", "p.title", "map"),
+                    _edge("split.segments", "p.audio", "map"),
+                ],
+            }
+        ),
+        SPANS,
+    ),
+}
+STORES = {"cold": 0, "partly_warm": 1, "warm": 3}
+"""How many of the rows a run has stored before explain reads the store."""
+
+
+@pytest.mark.parametrize("warmed", STORES.values(), ids=list(STORES))
+@pytest.mark.parametrize("name", list(GRAPHS))
+def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed: int) -> None:
+    """Each counted job ends as counted (served `cache_hit`, computed `finished`); every other is of a deferred node."""
+    graph, rows = GRAPHS[name]
+    store = tmp_path / "store"
+    if warmed:
+        _warm(graph, rows[:warmed], tmp_path / "warm", store=store)
+    placed = _plan(graph, rows)
+    work = tmp_path / "work"
+    counted = store_counts(
+        placed, bind_sources(placed), store=open_store(store, work), work=work, run=RunConfig(), profile=POOL_PROFILE
+    )["cpu"]
+    with served(tmp_path / "run", store=store) as (session, _):
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "pydra").run_plan(
+            placed, session, values=bind_sources(placed), events=EventLog(tmp_path / "events", "a1", 1)
+        )
+    assert outcome.done
+    events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
+    _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
+    if warmed == len(rows):
+        assert not counted.deferred and counted.computed == 0
+
+
+def _agrees(counted: StoreCounts, ended: dict[tuple[str, tuple[int, ...]], str]) -> None:
+    """Assert `counted` against a run's terminal events by job, and its deferred nodes against the jobs not counted."""
+    kinds = {"servable": "cache_hit", "computed": "finished"}
+    jobs = {(node, element): kinds[outcome] for node, element, outcome in counted.jobs}
+    assert jobs == {job: ended[job] for job in jobs}
+    assert sorted({node for node, _ in set(ended) - set(jobs)}) == sorted(counted.deferred)
+
+
+def test_unreadable_entry_is_undetermined_with_its_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A served entry whose summary members cannot be read is undetermined, the read error named; its readers wait."""
+    store = _warm(SPLIT_HEAR, ["b,c"], tmp_path / "pool")
+    original = PortableStore.read
+
+    def unreadable(self: PortableStore, entry: Any, task: Any, *, outputs: Any = None) -> Any:  # noqa: ANN401
+        if outputs is not None and "elements_segments" in outputs:
+            raise OSError("the member is gone")
+        return original(self, entry, task, outputs=outputs)
+
+    monkeypatch.setattr(PortableStore, "read", unreadable)
+    line = _counts(_plan(SPLIT_HEAR, ["b,c"]).explain(store=store, root=tmp_path / "runs"))
+    assert line == (
+        "class cpu: 0 servable, 0 computed, 1 undetermined (the entry of split (0,) cannot be read: the member is "
+        "gone), nodes hear deferred"
+    )
