@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import soundfile
-from backends.elements_backend_fixture import RATE, samples, segment
+from backends.elements_backend_fixture import COPIES, RATE, samples, segment
 from elements_fixture import CUT, FRAGILE, GATE, HEAR, HEAR_BUCKETED, OTHER_LICENSE, SPLIT, packaged_here
 from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
@@ -25,7 +25,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
 from senselab_core.runtime.execution.executor import Admission, ElementRef, EntryAddress, FaultRecord, ResultRef
-from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.portable import stored_port
@@ -240,7 +240,8 @@ def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path)
         )
         clocks = set()
         for ref in outcome.results["cut"]:
-            fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", upstream={"cut": [ref]})
+            reads = {(*ref.job.element, i): {"audio": [upstream_ref(ref, "segments", i)]} for i in range(COPIES)}
+            fragment = node_fragment(placed, Admission(id="a", plan_hash=placed.hash), "hear", reads=reads)
             for job in fragment_jobs(fragment, placed, values)[0]:
                 read = read_inputs(job, {}, functools.partial(stored_port, session.store), read_held, policy)
                 assert not isinstance(read, FaultRecord)

@@ -19,7 +19,7 @@ from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_pack
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution import portable, runner
+from senselab_core.runtime.execution import compiler, portable, runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of, status_from
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, RunCancelled
 from senselab_core.runtime.execution.nodes import NodeOutputs, row_inputs
@@ -358,7 +358,7 @@ def test_compile_plan_refuses_a_gather_into_a_mapped_node(extra: Edge) -> None:
     assert (issue.code, issue.node, issue.port) == ("gather_into_split", "g", "values")
     unplanned = dataclasses.replace(placed, logical=placed.logical.model_copy(update={"graph": nested}))
     with pytest.raises(ValueError, match="runs once per element"):
-        runner.compile_plan(unplanned)
+        compiler.compile_plan(unplanned)
 
 
 @pytest.mark.logic
@@ -395,7 +395,7 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
     providers = [SenselabHost(), SenselabWorker()]
     with submitter_type(worker="debug", store=store, telemetry=False, providers=providers) as submitter:
         graph = graph_runner(
-            runner.compile_plan(placed),
+            compiler.compile_plan(placed),
             store,
             on_error="raise_at_end",
             lookup_before_dispatch=False,

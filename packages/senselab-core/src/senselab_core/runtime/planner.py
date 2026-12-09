@@ -114,10 +114,9 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a pipeline, route or loop node, `over`, a `collect` edge, an `input_absent` mode, a `gather` over an
-    element split, and an element split of any but the one shape run: one `map` edge, from a list port of a node not
-    split per element, its other inputs read once (none per record, none from a node that runs per element), and any
-    other node run per element reading per-element inputs from more than one node.
+    That is a pipeline, route or loop node, `over`, a `collect` edge, an `input_absent` mode, an element split of any
+    but the one shape run (one `map` edge, from a list port of a node not split per element), and a gather over a
+    per-element node not itself split over a list.
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -130,40 +129,20 @@ def check_runnable(graph: Graph) -> None:
         if node.over is not None:
             raise NotRunYet(node.id, f"over={node.over!r}")
     axes = node_splits(graph)
-    element_splits = _element_split_shapes(graph, axes)
-    per_element = {n for n, splits in axes.items() if any(map(element_axis, splits))}
+    element_splits = _check_element_splits(graph, axes)
     for e in graph.edges:
         target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect":
             raise NotRunYet(target, f"a collect edge from {e.source}")
-        if e.kind == "gather" and axes.get(source, ())[-1:] not in ((), (INPUT,)):
-            raise NotRunYet(target, f"a gather over {e.source}, an element split")
-        per_record = (e.kind == "map" and source == INPUT) or (e.kind == "plain" and axes.get(source))
-        if per_record and axes[target] != axes.get(source, (INPUT,)):
-            raise NotRunYet(target, f"{e.source}, read per record, into element split {target!r}")
-        if e.kind == "plain" and target in element_splits and source in per_element:
-            raise NotRunYet(target, f"a plain input from per-element node {source!r} into element split {target!r}")
-    _check_one_per_element_parent(graph, per_element - element_splits, per_element)
+        if e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
+            raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
 
 
-def _check_one_per_element_parent(graph: Graph, nodes: set[str], per_element: set[str]) -> None:
-    """Refuse a node of `nodes` that reads inputs from more than one node of `per_element`.
+def _check_element_splits(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
+    """Return the element splits of `graph`; refuse any but one `map`, from a node not split per element.
 
     Raises:
-        NotRunYet: naming the first such node and its parents.
-    """
-    for node in sorted(nodes):
-        parents = sorted({split(e.source)[0] for e in graph.edges if split(e.target)[0] == node} & per_element)
-        if len(parents) > 1:
-            listed = ", ".join(map(repr, parents))
-            raise NotRunYet(node, f"per-element inputs from {listed}; one reads per-element inputs from one node")
-
-
-def _element_split_shapes(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
-    """Return the element splits of `graph`, each of the one shape run: one `map`, from a node not split per element.
-
-    Raises:
-        NotRunYet: naming the first element split of another shape.
+        NotRunYet: naming the first such element split.
     """
     element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
     for node in (n.id for n in graph.nodes if n.id in element_splits):

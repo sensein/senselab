@@ -47,7 +47,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import fragments, runner
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import Admission, EntryAddress, JobRef, ResultRef
-from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.nodes import plan_keys, plan_nodes
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire, decoded, port_identities
 from senselab_core.runtime.execution.plan_reads import ItemCounts
@@ -327,7 +327,8 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
         )
         for i in (0, 1)
     ]
-    fragment = node_fragment(placed, Admission(id="x", plan_hash=placed.hash), "g", upstream={"e": refs})
+    reads = {r.job.element: {"vector": [upstream_ref(r, "vector", None)]} for r in refs}
+    fragment = node_fragment(placed, Admission(id="x", plan_hash=placed.hash), "g", reads=reads)
     jobs, _ = fragment_jobs(fragment, placed, values)
     assert [[r.entry.checksum for r in j.upstream["vector"].refs] for j in jobs] == [[r.key_digest] for r in refs]
 

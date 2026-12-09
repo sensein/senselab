@@ -21,8 +21,9 @@ from senselab_core.runtime.execution.executor import (
     JobRef,
     PlanFragment,
     ResultRef,
+    UpstreamRef,
 )
-from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port
 from senselab_core.runtime.planner import Plan, plan
@@ -75,7 +76,11 @@ def _split_result(placed: Plan) -> ResultRef:
 
 def _fragment(placed: Plan) -> PlanFragment:
     admission = Admission(id="a", plan_hash=placed.hash)
-    return node_fragment(placed, admission, "hear", upstream={"split": [_split_result(placed)]})
+    split = _split_result(placed)
+    reads: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {
+        (0, i): {"audio": [upstream_ref(split, "segments", i)]} for i in range(len(LETTERS))
+    }
+    return node_fragment(placed, admission, "hear", reads=reads)
 
 
 def _held(locator: Path) -> object:
