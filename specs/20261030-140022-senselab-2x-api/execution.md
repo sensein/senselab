@@ -733,9 +733,11 @@ pool root; a second waits), and a fenced coordinator's jobs are `NotRun(held=Tru
 interrupted (`QueueHeld` raised after the loop). `Run.wait` stops waiting once the run's pool has no live coordinator.
 
 **A caller's session owns its roots (Task 4d-12).** A session given to `plan`, `start`, `resume`, `calls.call` or
-the facade supplies its store and its `run_root` everywhere: `plan` checks their storage instead of the cache's, the
-placement request reads that store, the run directory is `run_dir_of(plan_hash, run_root)`, and the store's
-`on_commit` and reuse hook write provenance there. Nothing is written under `$SENSELAB_CACHE`, and two sessions over
+the facade supplies its store and its `run_root` everywhere: `plan` checks their storage instead of the cache's and
+its default resolver keeps the run manifest and `local:` model identities under the run root; the plan holds the
+store and run root, which `explain` and the placement request read; the session probes the runs under its run root
+when it opens, so every run on it is storage-checked; the run directory is `run_dir_of(plan_hash, run_root)`; and the
+store's `on_commit` and reuse hook write provenance there (fix round 1). Nothing is written under `$SENSELAB_CACHE`, and two sessions over
 different roots running one plan are two runs. The default session's `run_root` is the cache root. Lookup of a run by
 plan hash (the CLI) reads the cache root; a caller's run is named by its directory. Calibration samples go to the
 profile's `measures_roots`, which the packaged profiles put under the cache root for every session
