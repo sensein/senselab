@@ -60,9 +60,9 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 
 @pytest.fixture
-def session(tmp_path: Path) -> Iterator[PoolSession]:
-    """A pool session whose workers run here, its store at `tmp_path/store`."""
-    with served(tmp_path / "pool") as (opened, _):
+def session(tmp_path: Path, cache: Path) -> Iterator[PoolSession]:
+    """A pool session whose workers run here, its store at `tmp_path/store`, its runs under the cache root."""
+    with served(tmp_path / "pool", run_root=cache) as (opened, _):
         yield opened
 
 

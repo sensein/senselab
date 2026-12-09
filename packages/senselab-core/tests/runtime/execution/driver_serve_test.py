@@ -23,7 +23,7 @@ from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.execution.warm import InputGap, ItemFailed, classify
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import ProvStore
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import POOL_PROFILE, served, session_root
 
 pytestmark = pytest.mark.contract
 
@@ -135,14 +135,15 @@ def test_driver_takes_next_candidate_after_a_skip(tmp_path: Path, submitted: lis
     assert result.served == ReusePolicy.TOLERANT.value and submitted == []
 
 
-def _reuses(placed: Plan) -> list[dict[str, Any]]:
-    """Return the `senselab:storedContext` of each `senselab:Reuse` the run's provenance holds."""
+def _reuses(placed: Plan, root: Path) -> list[dict[str, Any]]:
+    """Return the `senselab:storedContext` of each `senselab:Reuse` the provenance of `_run(placed, _, root)` holds."""
+    run_dir = run_dir_of(placed.hash, session_root(root / "pool"))
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
-    provenance.write(run_dir_of(placed.hash))
+    provenance.write(run_dir)
     return [
         typing.cast(dict[str, Any], prov.literal_value(a.node()["senselab:storedContext"]))
-        for a in ProvStore.read(run_dir_of(placed.hash)).activities()
+        for a in ProvStore.read(run_dir).activities()
         if "senselab:Reuse" in a.types()
     ]
 
@@ -177,7 +178,7 @@ def test_reuse_record_names_the_context_whose_bytes_were_served(
 
     monkeypatch.setattr(PortableStore, "stored", replacing)
     _run(placed, values, tmp_path / "again", store)
-    assert replaced and [c["host"] for c in _reuses(placed)] == [other_host]
+    assert replaced and [c["host"] for c in _reuses(placed, tmp_path / "again")] == [other_host]
 
 
 def test_hit_in_read_only_root_is_served_without_a_worker(tmp_path: Path, submitted: list[Submitted]) -> None:
@@ -332,7 +333,7 @@ def test_an_entry_recording_no_output_identity_is_not_served(tmp_path: Path, sub
     _rewrite(entry, context=_with(document, senselab=section))
     submitted.clear()
     _run(placed, values, tmp_path / "again", store)
-    assert len(submitted) == 1 and _reuses(placed) == []
+    assert len(submitted) == 1 and _reuses(placed, tmp_path / "again") == []
 
 
 def test_an_entry_recording_no_port_identities_is_not_served(tmp_path: Path, submitted: list[Submitted]) -> None:
@@ -346,7 +347,7 @@ def test_an_entry_recording_no_port_identities_is_not_served(tmp_path: Path, sub
     _rewrite(entry, context={**document, "context": {**document["context"], "senselab": section}})
     submitted.clear()
     _run(placed, values, tmp_path / "again", store)
-    assert len(submitted) == 1 and _reuses(placed) == []
+    assert len(submitted) == 1 and _reuses(placed, tmp_path / "again") == []
 
 
 def test_a_lookup_that_fails_sends_the_job_to_the_pool(

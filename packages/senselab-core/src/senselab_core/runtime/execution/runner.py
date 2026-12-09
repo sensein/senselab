@@ -638,7 +638,9 @@ class _Driver:
         if recorded_output(context) != first.output_identity:
             return None
         stored = stored_context(context)
-        record_reuse(CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, current=stored)
+        record_reuse(
+            CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, stored, self.session.run_root
+        )
         return first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
 
     def _row(self, job: Job) -> Result:
@@ -1032,9 +1034,10 @@ class PydraRunner:
         store: SenselabStore | None,
         cancel: threading.Event | None,
     ) -> RunOutcome:
+        run_dir = run_dir_of(placed.hash, session.run_root)
         if self.work_dir is None:
-            private_dir(run_dir_of(placed.hash) / PRIVATE_DIR)
-        base = private_dir(self.work_dir if self.work_dir is not None else run_dir_of(placed.hash) / PYDRA_DIR)
+            private_dir(run_dir / PRIVATE_DIR)
+        base = private_dir(self.work_dir if self.work_dir is not None else run_dir / PYDRA_DIR)
         root = private_dir(base / events.attempt)
         store = store if store is not None else SenselabStore(root)
         cancel = cancel if cancel is not None else threading.Event()

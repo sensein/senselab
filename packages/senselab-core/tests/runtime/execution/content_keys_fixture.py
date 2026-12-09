@@ -20,13 +20,13 @@ from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle, lock_file_sha
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events
+from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
 from senselab_core.runtime.identity_policies import register_identity_policy, unregister_identity_policy
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import POOL_PROFILE, served, session_root
 
 
 def _spec(name: str, inputs: Mapping[str, str], outputs: Mapping[str, str], **extra: Any) -> TaskSpec:  # noqa: ANN401
@@ -173,6 +173,11 @@ def ran(
         )
         held = session.store
     return outcome, held, read_events(root / "run")
+
+
+def run_dir(placed: Plan, root: Path) -> Path:
+    """Return the run directory `ran(placed, _, root)` records its provenance in."""
+    return run_dir_of(placed.hash, session_root(root / "pool"))
 
 
 def terminal(events: Sequence[Any], node: str) -> list[tuple[str, str | None]]:

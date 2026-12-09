@@ -9,6 +9,7 @@ provenance before the entry is renamed into place (`record_execution`, the store
 it is served.
 """
 
+import functools
 import logging
 import threading
 import typing
@@ -501,13 +502,14 @@ class SenselabReuse:
     verified. A served entry's reuse activity is written to its run's provenance.
     """
 
-    def __init__(self) -> None:
-        """Bind to no store yet."""
+    def __init__(self, run_root: Path | None = None) -> None:
+        """Bind to no store yet; reuse activities go to run directories under `run_root` (`run_dir_of`)."""
         self._store: PortableStore | None = None
+        self.run_root = run_root
 
     def __getstate__(self) -> dict[str, Any]:
         """Return the state a pickled store carries: no bound store."""
-        return {"_store": None}
+        return {**self.__dict__, "_store": None}
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Restore an unbound hook."""
@@ -592,7 +594,7 @@ class SenselabReuse:
             raise ValueError(f"the entry {entry.ref.fingerprint} of {doc.checksum} records no output identity")
         recorded_ports(entry.context)
         policy = ReusePolicy(candidate.admitted_by)
-        record_reuse(doc, stored_context(candidate.context), identity, policy, current=doc.lookup_context())
+        record_reuse(doc, stored_context(candidate.context), identity, policy, doc.lookup_context(), self.run_root)
 
     def compare(
         self,
@@ -627,16 +629,23 @@ class SenselabReuse:
         _verified(doc.checksum, evidence.canonical_digest())
 
 
-def _run_dir(plan_hash: str) -> Path:
-    found = run_dir_of(plan_hash)
+def _run_dir(plan_hash: str, run_root: Path | None) -> Path:
+    found = run_dir_of(plan_hash, run_root)
     found.mkdir(parents=True, exist_ok=True)
     return found
 
 
-def record_execution(
-    staged: object, checksum: str, key: Mapping[str, Any], context: Mapping[str, Any], digest: str
+def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` arguments
+    run_root: Path | None,
+    staged: object,
+    checksum: str,
+    key: Mapping[str, Any],
+    context: Mapping[str, Any],
+    digest: str,
 ) -> None:  # noqa: ARG001
-    """The store's `on_commit`: write the executed activity of an entry to its run's provenance, before its rename.
+    """The store's `on_commit` (bound to `run_root`): write an entry's executed activity to its run's provenance.
+
+    The activity is written before the entry's rename, in `run_dir_of(plan, run_root)`.
 
     The activity names the job's node and plan, the inputs it used, the output identity of its outputs and, for a
     verified job, the evidence its comparison recorded (noted by `SenselabReuse.compare`, which runs before this).
@@ -674,15 +683,21 @@ def record_execution(
     )
     entities = (kprov.entity(i, core_vocabulary()) for i in dict.fromkeys([*(i for _, i in used), output]))
     provenance.add(kprov.plan(ref.plan_hash, core_vocabulary()), *entities, agent, activity)
-    provenance.write(_run_dir(ref.plan_hash))
+    provenance.write(_run_dir(ref.plan_hash, run_root))
 
 
-def record_reuse(
-    doc: CarriedJob, stored: ExecutionContext, identity: str, policy: ReusePolicy, current: ExecutionContext
+def record_reuse(  # noqa: PLR0913 - the job, what was served and under which policy, and where its run is
+    doc: CarriedJob,
+    stored: ExecutionContext,
+    identity: str,
+    policy: ReusePolicy,
+    current: ExecutionContext,
+    run_root: Path | None,
 ) -> None:
     """Write the `senselab:Reuse` of serving a stored entry of output identity `identity` for `doc`'s job.
 
-    `current` is the context the entry was admitted for. The activity goes to the job's run's provenance.
+    `current` is the context the entry was admitted for. The activity goes to the provenance of the job's run, under
+    `run_root` (`run_dir_of`).
     """
     agent, stored_agent = agent_record(doc.model, current), agent_record(doc.model, stored)
     own: dict[str, object] = {
@@ -720,11 +735,15 @@ def record_reuse(
         stored_agent,
         reuse,
     )
-    provenance.write(_run_dir(doc.ref.plan_hash))
+    provenance.write(_run_dir(doc.ref.plan_hash, run_root))
 
 
-def open_store(root: Path, work: Path, lease: LeaseSettings | None = None) -> PortableStore:
+def open_store(
+    root: Path, work: Path, lease: LeaseSettings | None = None, run_root: Path | None = None
+) -> PortableStore:
     """Open the senselab store at `root`, every job running in a directory of its own under `work`.
+
+    The provenance of what it computes or serves goes to run directories under `run_root` (`run_dir_of`).
 
     Both are on storage every node sees; `work` is the run's private directory. `lease` bounds the store's job leases
     (`warm.lease_settings` of the run's profile); None keeps pydra's defaults, which a reader that takes no lease uses.
@@ -743,8 +762,8 @@ def open_store(root: Path, work: Path, lease: LeaseSettings | None = None) -> Po
             Path(root),
             trust="shared",
             identity=SenselabIdentity(),
-            reuse=SenselabReuse(),
-            on_commit=record_execution,
+            reuse=SenselabReuse(run_root),
+            on_commit=functools.partial(record_execution, run_root),
             work_dir=work_dir,
             lease_settings=lease,
         )

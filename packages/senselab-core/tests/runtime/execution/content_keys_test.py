@@ -32,6 +32,7 @@ from content_keys_fixture import graph_of as _graph
 from content_keys_fixture import keys_of as _keys
 from content_keys_fixture import planned as _plan
 from content_keys_fixture import ran as _run
+from content_keys_fixture import run_dir as _run_dir
 from content_keys_fixture import terminal as _terminal
 from senselab_core.kernel import prov
 from senselab_core.kernel.content import content_identity
@@ -45,7 +46,6 @@ from senselab_core.runtime.audio_io import open_audio
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import fragments, runner
-from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.nodes import plan_keys, plan_nodes
@@ -134,8 +134,8 @@ def test_policy_recorded_in_provenance(tmp_path: Path) -> None:
     assert status.done
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
-    provenance.write(run_dir_of(placed.hash))
-    activities = ProvStore.read(run_dir_of(placed.hash)).activities()
+    provenance.write(_run_dir(placed, tmp_path))
+    activities = ProvStore.read(_run_dir(placed, tmp_path)).activities()
     recorded = [prov.literal_value(a.node()["senselab:identityPolicy"]) for a in activities]
     assert len(activities) == 4 and sum("senselab:Reuse" in a.types() for a in activities) == 1
     assert recorded == [policy_record(FAKE_CLOSE, "stem")] * 4
@@ -196,12 +196,12 @@ def test_outputs_independent_of_input_anchor(spec: TaskSpec, task: Any, policy: 
     assert len(found) == 1
 
 
-def _used(placed: Plan, ref: Any) -> set[str]:  # noqa: ANN401 - a ResultRef
-    """Return the entities the execution of `ref`'s job used, from its run's provenance."""
+def _used(placed: Plan, ref: Any, root: Path) -> set[str]:  # noqa: ANN401 - a ResultRef
+    """Return the entities the execution of `ref`'s job used, from the provenance of its run under `root`."""
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
-    provenance.write(run_dir_of(placed.hash))
-    for activity in ProvStore.read(run_dir_of(placed.hash)).activities():
+    provenance.write(_run_dir(placed, root))
+    for activity in ProvStore.read(_run_dir(placed, root)).activities():
         node = activity.node()
         key = prov.literal_value(node[CHECKSUM_ATTRIBUTE])
         if "senselab:Reuse" not in activity.types() and key == ref.key_digest:
@@ -220,7 +220,7 @@ def test_two_ports_of_one_job_with_equal_values_each_read_their_own_port(tmp_pat
     [t], [p] = status.results["t"], status.results["p"]
     assert t.port_identities["x"] == t.port_identities["y"]
     assert read_outputs(store, p.entry, p.output_identity) == {"value": "v|v"}
-    assert _used(placed, p) == {t.output_identity}
+    assert _used(placed, p, tmp_path) == {t.output_identity}
 
 
 @pytest.mark.contract
@@ -238,7 +238,7 @@ def test_two_elements_with_equal_output_identity_each_read_their_own_entry(tmp_p
         {"value": "0.25:a"},
         {"value": "0.5:b"},
     ]
-    assert [_used(placed, r) & {x.output_identity for x in e} for r in g] == [
+    assert [_used(placed, r, tmp_path) & {x.output_identity for x in e} for r in g] == [
         {e[0].output_identity},
         {e[1].output_identity},
     ]

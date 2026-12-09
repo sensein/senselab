@@ -1,9 +1,9 @@
 """Pydra pool helpers for tests and benchmarks.
 
-A pool served on threads (`served`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over measured values
-(`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples (`worker_peaks`), a
-pydra cache migration (`migrate_pickle_cache`), and two host models through a pool class capped for one
-(`resident_cycles`, `resident_verdict`).
+A pool served on threads (`served`, `session_root`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over
+measured values (`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples
+(`worker_peaks`), a pydra cache migration (`migrate_pickle_cache`), and two host models through a pool class capped for
+one (`resident_cycles`, `resident_verdict`).
 """
 
 import contextlib
@@ -151,6 +151,11 @@ class Served:
             thread.join(bound)
 
 
+def session_root(root: Path) -> Path:
+    """Return the root of the session `served(root)` opens: its pool, work and run directories (`run_root`)."""
+    return root / "session"
+
+
 @contextlib.contextmanager
 def served(  # noqa: PLR0913 - the root, profile, workers and store, then keyword-only worker readers
     tmp_path: Path,
@@ -161,17 +166,21 @@ def served(  # noqa: PLR0913 - the root, profile, workers and store, then keywor
     here: bool = True,
     hardware: Callable[[], HardwareClass] = read_hardware,
     memory: Callable[[], tuple[int | None, int | None]] = host_memory,
+    run_root: Path | None = None,
 ) -> Iterator[tuple[PoolSession, Served]]:
     """Open a session over `tmp_path` whose pool workers run here, `workers` of the first class, closed after.
 
-    Its results are in the store at `store` (`<tmp_path>/store` when None). `here` false makes the session one whose
+    Its results are in the store at `store` (`<tmp_path>/store` when None), its runs' directories under `run_root`
+    (`session_root(tmp_path)` when None). `here` false makes the session one whose
     workers its coordinator treats as on other hosts, as a Slurm pool's are. Workers read their hardware and host
     bytes with `hardware` and `memory` (`Served`). The process's resident set is closed before and after, so a test's
     loads are its own.
     """
     resident.close_process_set()
     root = store if store is not None else tmp_path / "store"
-    session = PoolSession(profile, tmp_path / "session", root, substrate=ExternalSubstrate(), here=here)
+    session = PoolSession(
+        profile, session_root(tmp_path), root, substrate=ExternalSubstrate(), here=here, run_root=run_root
+    )
     pool = Served(session, hardware, memory)
     for _ in range(workers):
         pool.serve()

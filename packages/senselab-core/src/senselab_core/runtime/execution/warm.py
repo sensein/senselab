@@ -32,7 +32,7 @@ from senselab_core.runtime import locks
 from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
-from senselab_core.runtime.execution.events import PoolHold
+from senselab_core.runtime.execution.events import PoolHold, runs_root
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
@@ -464,7 +464,8 @@ class PoolSession:
     """A warm pool whoever makes it closes: its `WarmPool`, its store and the submitter its jobs are made under.
 
     `root` holds the pool (`<root>/pool`) and the jobs' work directories (`<root>/private/work`), on storage every
-    node sees; `store` is the result store's root. The pool's calibration is shared by every session of the profile
+    node sees; `store` is the result store's root; the run directories of its runs are under `run_root`
+    (`run_dir_of(plan_hash, run_root)`). The pool's calibration is shared by every session of the profile
     (`calibration_root`). The pool's workers and their models stay resident until `close`, whatever runs use it, one
     after another or at once.
     """
@@ -478,15 +479,18 @@ class PoolSession:
         substrate: Substrate | None = None,
         placements: Mapping[str, ClassPlacement] | None = None,
         here: bool | None = None,
+        run_root: Path | None = None,
     ) -> None:
         """Open the pool at `root` over the store at `store`, its workers started by `substrate` (the profile's).
+
+        Its runs' directories are under `run_root`, by default `root`.
 
         Its worker classes are the profile's, each class in `placements` placed with those values (`worker_classes`).
         `here` says the workers run on this host; when None, whether the substrate is a `LocalSubstrate`.
 
-        `root` and `store` are probed (`check_storage`) once the store is laid out; the store's leases and the pool's
-        take the delay measured, or the one an existing pool at `root` records when the measurement is within it
-        (`recorded_delay`).
+        `root`, `store` and the runs under `run_root` are probed (`check_storage`) once the store is laid out; the
+        store's leases and the pool's take the delay measured, or the one an existing pool at `root` records when the
+        measurement is within it (`recorded_delay`).
 
         Raises:
             NodeLocalStorage: the substrate refuses `root` (pydra's `SlurmSubstrate.check_root`): it is on storage
@@ -499,12 +503,14 @@ class PoolSession:
         self.profile = profile
         self.classes = worker_classes(profile, placements)
         self.root = Path(root).absolute()
+        self.run_root = Path(run_root).absolute() if run_root is not None else self.root
         self.work = work = self.root / "private" / "work"
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.root / "private").chmod(0o700)
         open_store(Path(store), work)  # laid out before its root is probed
-        delay = recorded_delay(self.root / "pool", check_storage(profile, self.root, Path(store)))
-        self.store = open_store(Path(store), work, locks.settings(profile.lease, delay))
+        probed = check_storage(profile, self.root, Path(store), runs_root(self.run_root))
+        delay = recorded_delay(self.root / "pool", probed)
+        self.store = open_store(Path(store), work, locks.settings(profile.lease, delay), self.run_root)
         calibration = DirectoryCalibration(calibration_root(profile) or self.root / "pool" / "calibration")
         self.calibration = calibration
         self.providers = (SenselabWorker(), SenselabHost())
@@ -609,12 +615,13 @@ def default_session(
 ) -> PoolSession:
     """Return this process's default session for `profile` over `store`, its classes placed by `placements`.
 
-    It counts one more live run on it; the run hands it back with `release_default`. Its root is a directory of its
-    own under `<cache root>/2x/pools`; it is closed at exit by the process that opened it, and a forked child opens
-    its own. Every run started without a session, and every call, uses it, so a model stays resident from one to the
-    next for the profile's idle window. A process holds one current session: a run of another profile, store or
-    worker classes retires it (no new run goes to it), and a retired session is closed once its last live run ends.
-    Callers that ask at once for a key with no session wait for the one that opens it.
+    It counts one more live run on it; the run hands it back with `release_default`. Its root is a directory of its own
+    under `<cache root>/2x/pools`, and its runs' directories are under the cache root; it is closed at exit by the
+    process that opened it, and a forked child opens its own. Every run started without a session, and every call, uses
+    it, so a model stays resident from one to the next for the profile's idle window. A process holds one current
+    session: a run of another profile, store or worker classes retires it (no new run goes to it), and a retired session
+    is closed once its last live run ends. Callers that ask at once for a key with no session wait for the one that
+    opens it.
     """
     key = (profile.canonical_digest(), str(Path(store).absolute()), repr(worker_classes(profile, placements)))
     idle: list[PoolSession] = []
@@ -626,7 +633,7 @@ def default_session(
                     (_RETIRED if _LIVE.get(id(held), 0) else idle).append(held)
                 _DEFAULTS.clear()
                 root = cache_root() / POOLS_DIR / f"{os.getpid()}-{secrets.token_hex(4)}"
-                found = PoolSession(profile, root, Path(store), placements=placements)
+                found = PoolSession(profile, root, Path(store), placements=placements, run_root=cache_root())
                 if not _OPENER:
                     atexit.unregister(close_default_sessions)
                     atexit.register(close_default_sessions)

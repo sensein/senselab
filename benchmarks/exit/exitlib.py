@@ -26,7 +26,7 @@ from senselab_core.runtime.execution.run import Run, results_root
 from senselab_core.runtime.hardware import host_token
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.revision import MANIFEST_NAME, NAMESPACE
+from senselab_core.runtime.revision import MANIFEST_NAME, NAMESPACE, cache_root
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -425,7 +425,7 @@ def launch(placed: Plan, executor: str, store: Path) -> tuple[Run, Callable[[], 
         return placed.run(store=store), lambda: None
     from senselab_core.runtime.execution.warm import PoolSession  # noqa: PLC0415 - imports pydra
 
-    session = PoolSession(placed.execution, run_dir_of(placed.hash), store)
+    session = PoolSession(placed.execution, run_dir_of(placed.hash), store, run_root=cache_root())
     return placed.run(session), session.close
 
 

@@ -456,7 +456,8 @@ class Plan:
     profile and run config it was placed under, the sources its inputs are read from (`_manifest`) and the values
     of the inputs given as objects (`live`), which only this process holds. The explicit placement values
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
-    identity either; the pool's `Placer` resolves them with the profile's.
+    identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session holds its result
+    store (`store`) and run root (`run_root`), which `explain` and `placement_request` read by default.
     """
 
     logical: LogicalPlan
@@ -469,6 +470,8 @@ class Plan:
     live: Mapping[InputIdentity, object] = field(default_factory=dict, compare=False, repr=False)
     overrides: Mapping[str, PlacementValues] = field(default_factory=dict, compare=False, repr=False)
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
+    store: Path | None = field(default=None, compare=False, repr=False)
+    run_root: Path | None = field(default=None, compare=False, repr=False)
 
     def run(self, session: Any = None, *, store: Path | None = None) -> "Run":  # noqa: ANN401 - a PoolSession
         """Start this plan on a warm pool and return its `Run`, which runs in the background (`run.start`).
@@ -493,6 +496,7 @@ class Plan:
         hardware: HardwareInfo | None = None,
         store: Path | None = None,
         values: Mapping[InputIdentity, object] | None = None,
+        root: Path | None = None,
     ) -> str:
         """Return, per node, the backend, stack, env, device, batch, resource class, partition, licenses and reason.
 
@@ -504,7 +508,8 @@ class Plan:
         Each figure is labelled `measured` with its source or `unmeasured` with the reason the unit or estimate is
         missing, and a flag marks a batch-1 request over the class's memory cap. Each resource class says how many
         jobs the result store at `store` (by default the one a run uses, `results_root`) would serve and how many
-        compute (`portable.servable_of`); `values` default to the plan's inputs bound from their sources. Inputs that
+        compute (`portable.servable_of`), its work under the run directory below `root` (`run_dir_of`; a session's
+        `run_root`); `values` default to the plan's inputs bound from their sources. Inputs that
         cannot be bound, or a store that cannot be read without pydra, leave the counts undetermined, with the reason.
         The last lines name where measures are written and the waits on another run. Which class a node runs on is the
         pool's placement, made when its jobs are submitted.
@@ -517,7 +522,7 @@ class Plan:
             return explain(self.hash, self.logical, self.placement)
         from senselab_core.runtime.execution import plan_reads  # noqa: PLC0415 - plan_reads imports this module
 
-        reading = self._reading(profile, measures, units, hardware, values, store)
+        reading = self._reading(profile, measures, units, hardware, values, (store, root))
         estimates = self._estimates(reading)
         sizing = {}
         for node_id, read in self._read_nodes(reading, lengths, estimates).items():
@@ -553,11 +558,13 @@ class Plan:
         units: "Callable[[str], MeasureUnit | Unresolved] | None",
         hardware: HardwareInfo | None,
         values: Mapping[InputIdentity, object] | None,
-        store: Path | None,
+        roots: tuple[Path | None, Path | None],
     ) -> "_Reading":
         """Return what `explain` and `placement_request` read a plan against: measures, inputs, store and units.
 
-        The store is opened only where pydra is installed; without it, nothing is read from one (`store` is None).
+        `roots` are the store's root and the run directory's (`run_dir_of`), each None for the plan's (`store`,
+        `run_root`), else the cache's. The store is
+        opened only where pydra is installed; without it, nothing is read from one (`store` is None).
         """
         from senselab_core.runtime.execution.events import run_dir_of  # noqa: PLC0415 - as above
         from senselab_core.runtime.execution.run import (  # noqa: PLC0415 - run imports this module
@@ -577,10 +584,12 @@ class Plan:
                 unbound = str(err)
         from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415 - as above
 
-        work = run_dir_of(self.hash) / "private" / "work"
+        store = roots[0] or self.store or results_root()
+        root = roots[1] or self.run_root
+        work = run_dir_of(self.hash, root) / "private" / "work"
         return _Reading(
             unit_reads.source,
-            open_store(store if store is not None else results_root(), work),
+            open_store(store, work, run_root=root),
             work,
             bound,
             unbound,
@@ -660,6 +669,7 @@ class Plan:
         hardware: HardwareInfo | None = None,
         store: Path | None = None,
         values: Mapping[InputIdentity, object] | None = None,
+        root: Path | None = None,
     ) -> PlacementRequest:
         """Return what each resource class of this plan needs, as `placement-request@1.0`: the figures `explain` prints.
 
@@ -674,7 +684,7 @@ class Plan:
         profile = self.execution
         if profile is None:
             raise ValueError("a plan without its execution profile has no placement request")
-        reading = self._reading(profile, measures, units, hardware, values, store)
+        reading = self._reading(profile, measures, units, hardware, values, (store, root))
         sized: dict[str, list[NodeSized]] = {}
         for node_id, read in self._read_nodes(reading, lengths).items():
             sized.setdefault(read.placed.resource_class, []).append(
@@ -708,6 +718,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     resolver: Resolver | None = None,
     placement: Mapping[str, Any] | Path | str | None = None,
     placement_hook: PlacementHook | str | None = None,
+    session: Any = None,  # noqa: ANN401 - a PoolSession
 ) -> Plan:
     """Return `target` over `dataset` resolved (`resolve`) and placed under `execution` on this host (`place`).
 
@@ -716,7 +727,9 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     (`host_hardware`). `placement` gives explicit values per resource class (`partition`, `time_s`, `max_workers`,
     `exclude`), a mapping or a YAML file, layered over the profile's; `placement_hook` is the site's hook, a callable
     or its `module:callable` path, and replaces the profile's `substrate.placement_hook`. The hook is called when a
-    run submits workers, never here.
+    run submits workers, never here. `session` is the `PoolSession` the plan will run on: its store and run root are
+    checked instead of the cache's (`check_storage_roots`), held by the plan, and the root of the default resolver's
+    run manifest and model identities.
 
     Raises:
         InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as `resolve`.
@@ -728,7 +741,10 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     """
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
-    check_storage_roots(profile)
+    check_storage_roots(profile, session)
+    store, root = (None, None) if session is None else (Path(session.store.path), session.run_root)
+    if resolver is None:
+        resolver = replace(PROCESS_RESOLVER, network=profile.network, cache_root=root)
     catalogue = packaged().catalogue
     found = resolve_bound(
         target,
@@ -737,7 +753,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         dataset_profile=dataset_profile,
         bind=bind,
         inputs=inputs,
-        resolver=resolver if resolver is not None else replace(PROCESS_RESOLVER, network=profile.network),
+        resolver=resolver,
         admit=lambda model_id: profile.check_source(model_id, catalogue),
     )
     overrides = load_overrides(placement)
@@ -754,11 +770,15 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         live=found.live,
         overrides=overrides,
         hook=placement_hook,
+        store=store,
+        run_root=root,
     )
 
 
-def check_storage_roots(profile: ExecutionProfile) -> None:
-    """Refuse the result store's default root and the run directory root as a run's storage check would.
+def check_storage_roots(profile: ExecutionProfile, session: Any = None) -> None:  # noqa: ANN401 - a PoolSession
+    """Refuse the result store's root and the run directory root as a run's storage check would.
+
+    They are `session`'s store and run root, or the cache's with none.
 
     A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
     cache still reads it; a run fails where it writes.
@@ -770,7 +790,12 @@ def check_storage_roots(profile: ExecutionProfile) -> None:
     from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415 - as above
     from senselab_core.runtime.execution.warm import check_storage  # noqa: PLC0415 - needs pydra
 
-    check_storage(profile, *(root for root in (cache_root() / RESULTS_DIR, runs_root()) if _writable(root)))
+    roots = (
+        (cache_root() / RESULTS_DIR, runs_root())
+        if session is None
+        else (Path(session.store.path), runs_root(session.run_root))
+    )
+    check_storage(profile, *(root for root in roots if _writable(root)))
 
 
 def _writable(root: Path) -> bool:
@@ -828,7 +853,7 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
 
 
 class NoRun(FileNotFoundError):
-    """No run of the plan hash is on disk: `<cache root>/2x/runs/<plan hash>/plan.json` is absent."""
+    """No run of the plan hash is on disk: `<run root>/2x/runs/<plan hash>/plan.json` is absent."""
 
 
 def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
@@ -851,7 +876,8 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
     anything is written. The plan is started (`Plan.run`), the placement written to a new
     `placements/<attempt>.json`. The plan hash is unchanged; a node placed on another backend has another key and is
     computed again, and a job the store holds is served from it. `store` is the root of the store results are read
-    and written in: by default the one `manifest.json` names. `session` is as in `Plan.run`.
+    and written in: by default the one `manifest.json` names. `session` is as in `Plan.run`; the run directory is
+    under its `run_root`.
     `config` defaults to `RunConfig()` under the plan's reuse policy and the license policy the run was started under;
     its license policy may not be laxer than the run's.
     `placement` and `placement_hook` are as in `plan`: a run a site refused continues from the store with
@@ -875,7 +901,7 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         stored_policy,
     )
 
-    run_dir = run_dir_of(plan_hash)
+    run_dir = run_dir_of(plan_hash, None if session is None else session.run_root)
     try:
         stored = load_plan(run_dir)
     except FileNotFoundError as err:
