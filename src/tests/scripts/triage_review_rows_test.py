@@ -51,6 +51,33 @@ def test_all_unread_takes_every_row_whose_reading_does_not_stand(tmp_path: Path)
     assert summary["rule"] == "all_unread" and summary["picked"] == 2
 
 
+def test_all_replayed_takes_the_rows_whose_reading_stands_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A replay retires every second opinion, so rows whose reading stands are picked too; failed or unlogged, never."""
+    manifest = _write_jsonl(tmp_path / "replay.jsonl", [_row(stem, tmp_path) for stem in ("a", "b", "c", "d", "e")])
+    logs = tmp_path / "logs"
+    states = [
+        {"stem": "a", "status": "ok", "review": "none"},
+        {"stem": "b", "status": "ok", "review": "read"},
+        {"stem": "c", "status": "ok", "review": "carried"},
+        {"stem": "e", "status": "error"},
+    ]
+    _write_jsonl(logs / "slices" / "replay-0.jsonl", states)
+    out = tmp_path / "rows.jsonl"
+    summary = rows_driver.pick_rereads(manifest, logs, out, all_replayed=True)
+    assert [json.loads(line)["stem"] for line in out.read_text().splitlines()] == ["a", "b", "c"]
+    assert summary["rule"] == "all_replayed" and summary["picked"] == 3 and summary["unrecorded_left_out"] == 2
+    argv = ["rereads", str(manifest), "--replay-logs", str(logs), "--out", str(out), "--all-replayed"]
+    assert rows_driver.main(argv) == rows_driver.UNRECORDED_EXIT
+    assert "WARNING: 2 rows left out" in capsys.readouterr().err
+    _write_jsonl(logs / "slices" / "replay-1.jsonl", [{"stem": s, "status": "ok", "review": "carried"} for s in "de"])
+    assert rows_driver.main(argv) == 0
+    assert [json.loads(line)["stem"] for line in out.read_text().splitlines()] == ["a", "b", "c", "d", "e"]
+    with pytest.raises(SystemExit):
+        rows_driver.main([*argv, "--all-unread"])
+
+
 def test_rereads_exits_3_when_the_logs_record_no_review_state(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
