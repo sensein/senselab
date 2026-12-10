@@ -1671,17 +1671,24 @@ reaches pydra as `Absent`); outputs merge through `select(n)` (`n` = cases plus 
 - [ ] **Step 2–3:** implement; run `runtime/execution/runner_route_test.py` and `resume_test.py`; review, compact,
   commit `feat(core): compile routes`; push; CI green. Spec: ADR-010 amendment (branch ids in activity names).
 
-**Amendment 2026-12-09 (as built):**
+**Amendment 2026-12-09/10 (as built):**
 
 - **The hard dependency is met first.** An accepted `Absent` reaches the worker as its value (`AbsentRead`,
-  `plan-fragment@10`, ADR-006). It is never found by `Absent.source`, and `AbsentUnstored` is gone.
-- **Routes** compile as the ADR-001 amendment of this date says. Branch ids are in activity names (ADR-010).
+  `plan-fragment@10`, ADR-006), and is never found by `Absent.source`. `AbsentUnstored` is gone. When a job stored the
+  `Absent`, a reader's provenance names that job's output.
+- **Routes.** They compile onto pydra r20 as the ADR-001 amendment says:
+  - `when=` the case's own gate and `unless=[earlier gates]`;
+  - a `select(n)` merge;
+  - the owner's gate rule, under which an `Absent` gate propagates whatever its class.
+
+  Branch ids are in activity names (ADR-010).
 - **Gates and waiting.** A gated node waits on its gates (`Leaf.gates`, used by `awaiting` and by explain's
-  deferral).
-- **The explain matrix** gains `route` and `route_unrouted`, each run cold, partly warm and warm.
+  deferral). A gate whose split does not pair with its branch is refused at plan, as is an `over` read of a route.
+- **The explain matrix** gains `route`, `route_unrouted` and `route_env_gate`, each run cold, partly warm and warm.
+  The environment gate's route is deferred on every store.
 - **Not read:** `Round.loops`, since no loop compiles until Task 6c.
-- **G-39 (pydra, ergonomic):** `add` takes one `unless`, so a later case is gated on a `select` that folds the earlier
-  gates. This is expressible today; a list-valued `unless` would remove those nodes.
+- **G-39 and G-41.** pydra's `add(unless=[...])` and its `select` follow one ordered gate rule (r20, ADR-009). The
+  fold senselab first built from `select` is removed.
 
 ### Task 6c: Compile loops; round resume
 

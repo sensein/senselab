@@ -271,6 +271,23 @@ out-of-memory crash.
 - senselab compiles `absent: accept` on these: each accepting job is computed once, `finished` (Task 6a).
 - The record format is unchanged: the golden records pass as they are, and no identity moves.
 
+## Amendment 2026-12-10: the vendored pydra is at r20 (Phase 4 Task 6b)
+
+- The copy is the fork's `integration/senselab-r20` @`c2877c49`, which is r19 plus G-37, G-38 and G-39/G-41.
+  - The refresh adds the module `utils/fastio.py`.
+  - Its two thread names are classified as `PLAIN` in the rewrite. A `PLAIN` entry may now be an f-string.
+  - The dependencies and `uv.lock` are unchanged.
+- **G-39/G-41.** `workflow.add(unless=[...])` takes a list of gates. They are evaluated in order: the `unless` gates
+  first, then `when`. The first gate that does not pass decides the job:
+  - a true `unless` or a false `when` gates it;
+  - an `Absent` completes it absent, with that gate's cause.
+- **`select(n)`.** It follows the same rule. An `Absent` condition met before any true one is returned as it is, and
+  `not-routed` is returned only when every condition is false.
+- **Identity.** `select(n)` job checksums change once, because `_select`'s code changed. No other job's checksum moves.
+  The golden records pass as they are.
+- **Use in senselab.** senselab compiles each route case as `when=` its own gate and `unless=` the earlier gates, and
+  merges each route output through `select(n)` (ADR-001 amendment of 2026-12-09).
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.

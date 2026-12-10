@@ -314,7 +314,9 @@ list, and declared `audio` twice without a type. The builder as built (`kernel/p
   `participant`, `corpus`) taken from the dataset's entities (section 4.6).
 - **Routing and loops.** `p.route(gate, then, otherwise)` and `p.cases(...)` take the `bool` output of any declared
   task as a gate; `p.loop(body, until=..., carry=..., max_rounds=n)` stops on a `bool` output of the body.
-  A gate's output is a recorded result, so a resumed run takes the same branch. Unrolled rounds get
+  A route walks its gates in case order, and the first that is not false decides. True runs that case. An `Absent`
+  gate makes the route's branches and outputs that `Absent`, with class and cause kept. All false runs `otherwise`.
+  A gate the store serves gives a resumed run the same branch; a recomputed gate decides anew. Unrolled rounds get
   distinct ids.
 - **Absence.** `Absent(cause)` is typed: content-caused or environment-caused (I-6). Downstream
   nodes declare whether they accept it. A failure is not an absence.
