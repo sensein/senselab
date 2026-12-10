@@ -1671,6 +1671,18 @@ reaches pydra as `Absent`); outputs merge through `select(n)` (`n` = cases plus 
 - [ ] **Step 2–3:** implement; run `runtime/execution/runner_route_test.py` and `resume_test.py`; review, compact,
   commit `feat(core): compile routes`; push; CI green. Spec: ADR-010 amendment (branch ids in activity names).
 
+**Amendment 2026-12-09 (as built):**
+
+- **The hard dependency is met first.** An accepted `Absent` reaches the worker as its value (`AbsentRead`,
+  `plan-fragment@10`, ADR-006). It is never found by `Absent.source`, and `AbsentUnstored` is gone.
+- **Routes** compile as the ADR-001 amendment of this date says. Branch ids are in activity names (ADR-010).
+- **Gates and waiting.** A gated node waits on its gates (`Leaf.gates`, used by `awaiting` and by explain's
+  deferral).
+- **The explain matrix** gains `route` and `route_unrouted`, each run cold, partly warm and warm.
+- **Not read:** `Round.loops`, since no loop compiles until Task 6c.
+- **G-39 (pydra, ergonomic):** `add` takes one `unless`, so a later case is gated on a `select` that folds the earlier
+  gates. This is expressible today; a list-valued `unless` would remove those nodes.
+
 ### Task 6c: Compile loops; round resume
 
 **Model:** opus implements; fresh opus reviews. **Tier:** logic, contract (`core-pydra`). **Implements:** design §4.5

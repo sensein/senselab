@@ -980,3 +980,11 @@ Task 5. The previous majors are retired and refused with the format named; no re
   port as a pydra `Absent`. Keys and checksums do not change; a results root of `@6` is refused with
   `StoreIdentityMismatch`.
 - `ResultRef.absent` and `RunOutcome.absent` are document types only; nothing keys on them.
+
+## Amendment 2026-12-09: an accepted Absent is read as its value (Phase 4 Task 6b)
+
+- `plan-fragment@10.0` replaces `@9.0`. A job reads each upstream value through either an `UpstreamRef` or an
+  `AbsentRead`. An `AbsentRead` holds the accepted kernel `Absent` and its content identity under the identity policy,
+  so the worker reads no entry for it and nothing is looked up by `Absent.source`. `@9` is refused with
+  `FormatRetired`.
+- Keys, checksums, events and the store identity are unchanged.

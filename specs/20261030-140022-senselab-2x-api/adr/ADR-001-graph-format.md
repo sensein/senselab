@@ -254,3 +254,24 @@ Authority: Phase 4 Task 4d-8; G-23/G-24 design (R-5..R-7).
 - 2026-11-28: `graph@2.0`: pipeline nodes, routes as ordered cases onto `when=`/`select(n)`, loops as pydra's `workflow.loop` under § Loop requirements, `over`, a map over a node's list output as a nested split, `collect` edges, `like=` outputs; constructs not yet run are refused at planning (Phase 4 Task 3).
 - 2026-12-08: a pool job is the graph runner's job of its compiled node, its checksum pydra's: no task supplies `checksum=` (Phase 4 Task 4d-7; execution.md amendment 2026-12-08).
 - 2026-12-08: element correspondence is pydra's: a node names every stateful upstream in one scalar splitter, a job reads what `GraphRunner.upstream` names; the three element refusals are lifted (Phase 4 Task 4d-8).
+
+## Amendment 2026-12-09: routes compiled (Phase 4 Task 6b)
+
+- **Branch nodes.** A route at the root compiles onto pydra, and its branch nodes run at the root at their paths.
+  - Case `k`'s nodes are added with `when=` set to its gate, a task node's `scalar_<port>`.
+  - For `k` > 0 they also get `unless=` set to a `select(k+1)` that is true when an earlier gate is true.
+  - `otherwise`'s nodes get only that `unless=`, over every gate.
+  - pydra's `add` takes one `unless`, so the earlier gates are folded by pydra's own `select`.
+- **An `Absent` gate.** It propagates to its own case's jobs. It counts as not true for every later case and for the
+  merge.
+- **Outputs.** Each route output is a `select(n)` over the gates and the branches' outputs, where `n` is the number of
+  cases plus `otherwise`. With no `otherwise` and no true gate, the output is `Absent(not-routed)`. The coordinator
+  completes each `select` job with pydra's own function.
+- **Resume.** A gate is a stored result, read on resume like any job's. A resumed run therefore takes the branch it
+  took, and executes nothing that is stored.
+- **Refused at plan (`NotRunYet`):**
+  - a route that is not at the root;
+  - a gate that is not the output of a root task node;
+  - a route with no output;
+  - a branch that holds a pipeline, route or loop, or joins its nodes by anything but plain edges;
+  - a route output read by anything but a plain edge, read by a pipeline, or used as a graph output.

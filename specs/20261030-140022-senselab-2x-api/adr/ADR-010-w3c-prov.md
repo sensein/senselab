@@ -345,3 +345,15 @@ generated it is unchanged; the attribute says which item was read. An execution 
 `senselab` section (`elements_read`).
 
 Amended 2026-12-08 (Phase 4 Task 4d-7): an execution's upstream reads are made, and checked against their references, by the worker that runs it; the coordinator records the activity from the entry's section and reads no output to do so. A reuse is recorded without reading the served entry's outputs.
+
+## Amendment 2026-12-09: a routed node's activity names its branch (Phase 4 Task 6b)
+
+- A route's branch nodes run at their paths, `<route>/<case id>/<node>` and `<route>/otherwise/<node>` (ADR-001
+  amendment of this date). The `senselab:nodeId` of every execution and `senselab:Reuse` of a routed job is that path,
+  so the activity names the branch it ran in. A job its gates switched off runs nothing and has no activity; its event
+  is `absent`, cause `not-routed`, or the gate's own cause when the gate is an `Absent`.
+- A gate is an ordinary task node with its own activities. The `select(n)` nodes that merge a route's outputs and fold
+  its earlier gates are pydra nodes the coordinator completes itself; they have no activity.
+- A job that reads an accepted `Absent` reads it as a value, not from an entry (ADR-006 amendment of this date). Its
+  `prov:used` names the `content:` entity of that `Absent`.
+- No vocabulary term is added.
