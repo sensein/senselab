@@ -32,12 +32,12 @@ from senselab_core.kernel.graph import (
     TaskNode,
     branches,
     collected,
-    graph_digest,
     task_node,
     typed_outputs,
 )
 from senselab_core.kernel.graph import nested as nested_graphs
 from senselab_core.kernel.graph import validate as validate_graph
+from senselab_core.kernel.graph_form import graph_digest
 from senselab_core.kernel.identity import Params
 
 CASE_THEN = "then"

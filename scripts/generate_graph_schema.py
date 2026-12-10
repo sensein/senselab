@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from senselab_core.kernel.formats import GRAPH_FORMAT
-from senselab_core.kernel.graph import graph_schema
+from senselab_core.kernel.graph_form import graph_schema
 
 OUTPUT = (
     Path(__file__).resolve().parents[1]

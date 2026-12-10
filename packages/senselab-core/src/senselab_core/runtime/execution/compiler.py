@@ -4,10 +4,11 @@ The workflow is a `records` node split over the manifest's rows, one node per gr
 so every mapped node shares the one record axis, and a node is split over its stateful upstreams paired by state key),
 and, for each node a `gather` edge reads, a copy of it combined over its last split. Each task node is a compiled node
 (`nodes`) and each pipeline node a nested workflow of them (`nodes.pipeline_class`), so pydra computes every job's
-checksum from its record. An inner node split less than its pipeline (`hoisted_nodes`) runs beside it at the root.
+checksum from its record. An inner node split less than its pipeline (`hoisted_nodes`) runs beside it at the root. A
+route's branch nodes run at the root, gated by pydra's `when=`/`unless=`, and each route output is pydra's `select(n)`.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -20,12 +21,14 @@ from senselab_core.kernel.graph import (
     LeafEdge,
     LeafGraph,
     PipelineNode,
+    RouteNode,
     TaskNode,
     element_axis,
     fan_out_issues,
     group_key,
     hoisted_nodes,
     mapped_nodes,
+    nested,
     node_splits,
     order,
     split,
@@ -50,9 +53,12 @@ from senselab_core.runtime.execution.nodes import (
     plan_config,
     port_input,
     records_class,
+    row_inputs,
 )
 from senselab_core.runtime.planner import Plan, check_runnable
 from senselab_core.vendor.pydra.compose import workflow
+from senselab_core.vendor.pydra.compose.select import select
+from senselab_core.vendor.pydra.utils.general import get_fields
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
 
 NODE = "n_"
@@ -67,6 +73,10 @@ HOISTED_READ = "h_"
 """The prefix of a pipeline's input holding an output of one of its hoisted nodes."""
 HELD_OUTPUT = "held"
 """The output of a pipeline whose outputs all come from hoisted nodes: its last own node's first, read by none."""
+MERGED = "m_"
+"""The prefix of the pydra `select(n)` node of a route's output (`merged_name`)."""
+EARLIER = "u_"
+"""The prefix of the pydra `select(n)` node telling whether a gate before a route case's is true (`earlier_name`)."""
 
 
 @dataclass(frozen=True)
@@ -100,7 +110,10 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     (`_wired`); a `gather` edge reads a copy of its source combined over its last split (`_combined_over`). A pipeline
     node is a nested workflow taking its scope (`GraphScope` with its path) and its ports' references, whose outputs
     are its inner nodes' (`_Level`); an inner node split less than its pipeline is added beside it, and the pipeline
-    reads its outputs as inputs paired by state key. Each task node carries its resource class as a routing tag.
+    reads its outputs as inputs paired by state key. A route's branch nodes are added at the root at their paths, case
+    `k`'s with `when=` its gate and `unless=` whether an earlier gate is true (`earlier_name`), `otherwise`'s with that
+    `unless=` alone; each route output is `select(n)` over the gates and the branches' outputs (`merged_name`). Each
+    task node carries its resource class as a routing tag.
 
     Raises:
         ValueError: the graph has a nested fan-out (`fan_out_issues`).
@@ -135,7 +148,7 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
         compiled.pipelines[pipeline.id] = _pipeline_class(compiled, pipeline, len(axes[pipeline.id]))
     records = records_class(placed)
     mapped = bool(mapped_nodes(flat))
-    at_root = {**flat_axes, **{p: axes[p] for p in pipelines}}
+    at_root = {**flat_axes, **{n.id: axes[n.id] for n in root.nodes if isinstance(n, (PipelineNode, RouteNode))}}
 
     def construct(scope: GraphScope, rows: list[int]) -> Any:  # noqa: ANN401 - the lazy outputs pydra reads
         level = _Level(compiled, root, "", at_root, None)
@@ -147,6 +160,15 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     return plan_class(construct, order(root))(
         scope=GraphScope(plan_hash=placed.hash), rows=list(range(len(placed.manifest.rows)))
     )
+
+
+def _paired(task: Any, paired: Collection[str]) -> Any:  # noqa: ANN401 - a pydra task
+    """Return `task` split over the scalar pairing of its stateful upstream nodes `paired`, when there are two or more.
+
+    pydra pairs them by state key and adds no axis; one upstream's state is taken as it is.
+    """
+    names = tuple(f"_{u}" for u in sorted(paired))
+    return task.split(names) if len(names) > 1 else task
 
 
 def _positions(groups: Sequence[Sequence[int]]) -> list[int]:
@@ -177,6 +199,33 @@ def gathered_name(node: str) -> str:
 def grouped_name(node: str, key: str, keys: Sequence[str]) -> str:
     """Return the pydra node of `node`'s copy grouped by `key`, one of the plan's grouping `keys`."""
     return f"{GROUPED}{list(keys).index(key)}{HOISTED}{node}"
+
+
+def merged_name(route: str, port: str) -> str:
+    """Return the pydra `select(n)` node of output `port` of route `route`."""
+    return f"{MERGED}{route}{HOISTED}{port}"
+
+
+def earlier_name(route: str, case: int) -> str:
+    """Return the pydra `select(n)` node of route `route` true when a gate of a case before `case` is true."""
+    return f"{EARLIER}{route}{HOISTED}{case}"
+
+
+def is_merge(task: object) -> bool:
+    """Whether `task` is a pydra `select(n)` task, a route's merge or earlier-gate node."""
+    cases = sum(f.name.startswith("when_") for f in get_fields(task))
+    return cases > 0 and type(task) is select(cases)
+
+
+def own_outputs(placed: Plan, task: object) -> dict[str, object]:
+    """Return the outputs of `task`, a pydra node of no graph node, which the runner gives itself.
+
+    A route's `select` gives what pydra's own function gives on its inputs; a `records` task its row's graph inputs.
+    """
+    if not is_merge(task):
+        return row_inputs(placed, int(task.row))  # type: ignore[attr-defined]
+    inputs = {f.name: getattr(task, f.name) for f in get_fields(task) if f.name != "function"}
+    return {"out": task.function(**inputs)}  # type: ignore[attr-defined]
 
 
 def graph_node(names: Sequence[str], *, copies: bool = False) -> str | None:
@@ -295,12 +344,16 @@ class _Level:
     added: dict[str, Any] = field(default_factory=dict)
 
     def build(self) -> None:
-        """Add every node of the level, and a combined copy of each node a `gather` edge reads."""
+        """Add every node of the level, a combined copy of each node a `gather` edge reads, and each route's selects."""
         nodes = self._nodes()
-        wiring = {node: self._feeds(node) for node in nodes}
+        routes = {node for node, held in nodes.items() if isinstance(held, RouteNode)}
+        wiring = {node: self._feeds(node) for node in nodes if node not in routes}
         gathered = {f.source for fed in wiring.values() for f in fed if f.edge.kind == "gather"}
-        makers = {node: self._maker(node, held) for node, held in nodes.items()}
+        makers = {node: self._maker(node, held) for node, held in nodes.items() if not isinstance(held, RouteNode)}
         for node, held in nodes.items():
+            if isinstance(held, RouteNode):
+                self._merge(held)
+                continue
             for source in self._grouped(node, wiring[node]):
                 name = grouped_name(source, str(held.over), list(self.compiled.positions))
                 if name not in self.added:
@@ -308,8 +361,12 @@ class _Level:
                     by = {field: self.compiled.positions[str(held.over)]}
                     grouped = self._wired(source, wiring[source], makers[source]).combine(field, by=by)
                     self.added[name] = workflow.add(grouped, name=name, resources=self._resources(source))
+            gates, paired = self._gating(node)
             self.added[node_name(node)] = workflow.add(
-                self._wired(node, wiring[node], makers[node]), name=node_name(node), resources=self._resources(node)
+                self._wired(node, wiring[node], makers[node], paired),
+                name=node_name(node),
+                resources=self._resources(node),
+                **gates,
             )
             if node in gathered:
                 combined = self._wired(node, wiring[node], makers[node]).combine(
@@ -341,25 +398,33 @@ class _Level:
     def first(self, node: str) -> Any:  # noqa: ANN401 - a lazy output
         """Return `node`'s first output port, the plan workflow's output of it; a hoisted node's, if it gives it."""
         held = next(n for n in self.graph.nodes if n.id == node)
+        if isinstance(held, RouteNode):
+            return self.added[merged_name(node, min(held.cases[0].graph.outputs))].out
         if isinstance(held, PipelineNode):
             inner, port = split(held.graph.outputs[min(held.graph.outputs)])
             if inner in self.compiled.hoisted[node]:
                 return getattr(self.added[node_name(f"{node}{PATH_SEPARATOR}{inner}")], f"{PORT}{port}")
         return getattr(self.added[node_name(node)], self.compiled.first[self.prefix + node])
 
-    def _nodes(self) -> dict[str, TaskNode | PipelineNode]:
-        """Return the nodes the level adds, in order, by their key: an id, or a hoisted node's path at the root."""
-        by_id = {n.id: n for n in self.graph.nodes if isinstance(n, (TaskNode, PipelineNode))}
+    def _nodes(self) -> dict[str, TaskNode | PipelineNode | RouteNode]:
+        """Return the nodes the level adds, in order, by key: an id, or a hoisted or branch node's path at the root.
+
+        A route's branch nodes come before it, each branch's in its order.
+        """
+        by_id = {n.id: n for n in self.graph.nodes if isinstance(n, (TaskNode, PipelineNode, RouteNode))}
         hoisted = self.compiled.hoisted
         if self.inputs is not None:
             skipped = hoisted[self.prefix.removesuffix(PATH_SEPARATOR)]
             return {n: by_id[n] for n in order(self.graph) if n not in skipped}
-        nodes: dict[str, TaskNode | PipelineNode] = {}
+        nodes: dict[str, TaskNode | PipelineNode | RouteNode] = {}
         for node in order(self.graph):
             held = by_id[node]
             if isinstance(held, PipelineNode):
                 inner = {n.id: n for n in held.graph.nodes if isinstance(n, TaskNode)}
                 nodes |= {f"{node}{PATH_SEPARATOR}{n}": inner[n] for n in hoisted[node]}
+            for segment, branch in nested(held) if isinstance(held, RouteNode) else ():
+                tasks = {n.id: n for n in branch.nodes if isinstance(n, TaskNode)}
+                nodes |= {f"{node}{PATH_SEPARATOR}{segment}{n}": tasks[n] for n in order(branch)}
             nodes[node] = held
         return nodes
 
@@ -375,18 +440,25 @@ class _Level:
             return [self._served(f) for f in _feeds(self.graph, node) if f.port in self.compiled.ports[node]]
         if PATH_SEPARATOR not in node:
             return [self._served(f) for f in _feeds(self.graph, node)]
-        pipeline, inner = node.split(PATH_SEPARATOR, 1)
-        held = next(n for n in self.graph.nodes if n.id == pipeline)
-        assert isinstance(held, PipelineNode)
+        outer, prefix, graph = self._holding(node)
         found = []
-        for feed in _feeds(held.graph, inner):
+        for feed in _feeds(graph, node.removeprefix(prefix)):
             if feed.source == INPUT:
-                into = (f for f in _feeds(self.graph, pipeline) if f.port == feed.source_port)
+                into = (f for f in _feeds(self.graph, outer) if f.port == feed.source_port)
                 found += [replace(self._served(f), port=feed.port) for f in into]
             else:
-                assert feed.source in self.compiled.hoisted[pipeline]  # a node split less reads none split further
-                found.append(replace(feed, source=f"{pipeline}{PATH_SEPARATOR}{feed.source}"))
+                found.append(replace(feed, source=f"{prefix}{feed.source}"))
         return found
+
+    def _holding(self, path: str) -> tuple[str, str, Graph]:
+        """Return the root node holding a hoisted or branch node at `path`, the path's prefix and the graph it is in."""
+        outer = path.split(PATH_SEPARATOR, 1)[0]
+        held = next(n for n in self.graph.nodes if n.id == outer)
+        for segment, graph in nested(held):
+            prefix = f"{outer}{PATH_SEPARATOR}{segment}"
+            if path.startswith(prefix) and PATH_SEPARATOR not in path.removeprefix(prefix):
+                return outer, prefix, graph
+        raise ValueError(f"no node of the root holds {path!r}")
 
     def _served(self, feed: Feed) -> Feed:
         """Return `feed` at the root, a pipeline output from a hoisted node read from that node."""
@@ -408,7 +480,9 @@ class _Level:
         scope = GraphScope(plan_hash=self.compiled.placed.hash, path=path)
         return lambda values: cls(scope=scope, **values)
 
-    def _wired(self, node: str, fed: Sequence[Feed], make: Callable[[Mapping[str, Any]], Any]) -> Any:  # noqa: ANN401
+    def _wired(
+        self, node: str, fed: Sequence[Feed], make: Callable[[Mapping[str, Any]], Any], gated: Collection[str] = ()
+    ) -> Any:  # noqa: ANN401 - a pydra task
         """Return a task of `node`, its ports wired to their lazy sources, its stateful upstreams paired in a splitter.
 
         A stateful upstream is the records, a split node, a gather copy still split, or an `over` node's grouped copy
@@ -416,9 +490,11 @@ class _Level:
         from a node's list port; with no element field it is `(_u, ...)` over two or more. pydra pairs them by state
         key and adds no axis. A port fed by `collect` edges is one list of its sources' outputs in position order. A
         pipeline's own input is its workflow's input, read whole, as is a hoisted node's output it holds; a pipeline at
-        the root is also given each hoisted node's output its nodes read (`HOISTED_READ`).
+        the root is also given each hoisted node's output its nodes read (`HOISTED_READ`). `gated` are the stateful
+        nodes its gates read (`_gating`).
         """
         values, paired = self._hoisted_reads(node)
+        paired |= set(gated)
         items: dict[str, Any] = {}
         held = next((n for n in self.graph.nodes if n.id == node), None)
         grouped = set(self._grouped(node, fed))
@@ -438,10 +514,10 @@ class _Level:
                 values[name] = value
         values |= {name: [v for _, v in sorted(read, key=lambda r: r[0])] for name, read in collected.items()}
         task = make(values)
-        names = tuple(f"_{u}" for u in sorted(paired))
         if items:
+            names = tuple(f"_{u}" for u in sorted(paired))
             return task.split((*names, *items) if names else next(iter(items)), **items)
-        return task.split(names) if len(names) > 1 else task
+        return _paired(task, paired)
 
     def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:
         """Return the lazy source of `feed`, not a node's element split, and the stateful upstream it reads, if any.
@@ -459,11 +535,97 @@ class _Level:
         if key is not None:
             name = grouped_name(feed.source, key, list(self.compiled.positions))
             return getattr(self.added[name], f"{PORT}{feed.source_port}"), name
+        return self._node_read(feed)
+
+    def _node_read(self, feed: Feed) -> tuple[Any, str | None]:
+        """Return the lazy output of the level's node `feed` reads, and that node's pydra name when it is split.
+
+        A route's output is its `select` (`merged_name`), a `gather` its source's combined copy (`gathered_name`).
+        """
+        route = self._route(feed.source)
+        if route is not None:
+            name = merged_name(route.id, feed.source_port)
+            return self.added[name].out, name if self._branch_axes(route, feed.source_port) else None
         if feed.edge.kind == "gather":
             name = gathered_name(feed.source)
             return getattr(self.added[name], f"{PORT}{feed.source_port}"), name if self.axes[feed.source][:-1] else None
         name = node_name(feed.source)
         return getattr(self.added[name], f"{PORT}{feed.source_port}"), name if self.axes[feed.source] else None
+
+    def _route(self, node: str) -> RouteNode | None:
+        """Return the level's route node `node`, None when it is not one."""
+        held = next((n for n in self.graph.nodes if n.id == node), None)
+        return held if isinstance(held, RouteNode) else None
+
+    def _branch_axes(self, route: RouteNode, port: str) -> tuple[str, ...]:
+        """Return the longest splits of the branch nodes giving `route`'s output `port`, its select's state."""
+        return max((self.axes[split(ref)[0]] for _, ref in self._branch_outputs(route, port)), key=len)
+
+    def _branch_outputs(self, route: RouteNode, port: str) -> list[tuple[str, str]]:
+        """Return, per branch in order, `otherwise` last, its segment and the `<path>.<port>` giving output `port`."""
+        prefix = f"{route.id}{PATH_SEPARATOR}"
+        return [(segment, f"{prefix}{segment}{graph.outputs[port]}") for segment, graph in nested(route)]
+
+    def _scalar(self, gate: str) -> tuple[Any, set[str]]:
+        """Return the lazy `bool` output gate `gate` (`<node>.<port>`) names, and its node when it is split."""
+        node, port = split(gate)
+        return getattr(self.added[node_name(node)], f"{SCALAR}{port}"), {node_name(node)} if self.axes[node] else set()
+
+    def _gating(self, node: str) -> tuple[dict[str, Any], set[str]]:
+        """Return the gates of the level's `node` as `workflow.add`'s `when`/`unless`, and the split nodes they read.
+
+        Case `k`'s nodes run when its gate is true and no earlier gate is (`earlier_name`), `otherwise`'s when no
+        gate is; any other node has no gate.
+        """
+        route = self._route(node.split(PATH_SEPARATOR, 1)[0]) if PATH_SEPARATOR in node else None
+        if route is None:
+            return {}, set()
+        segments = [segment for segment, _ in nested(route)]
+        case = next(k for k, segment in enumerate(segments) if node.startswith(f"{route.id}{PATH_SEPARATOR}{segment}"))
+        gates: dict[str, Any] = {}
+        paired: set[str] = set()
+        if case < len(route.cases):
+            gates["when"], paired = self._scalar(route.cases[case].when)
+        if case:
+            earlier, split_by = self._earlier(route, case)
+            gates["unless"] = earlier
+            paired |= split_by
+        return gates, paired
+
+    def _earlier(self, route: RouteNode, case: int) -> tuple[Any, set[str]]:
+        """Return the lazy output of `route`'s `select` true when a gate before `case` is true, else false.
+
+        An `Absent` gate is not true. It also returns the select's node when it is split.
+        """
+        name = earlier_name(route.id, case)
+        read = [self._scalar(c.when) for c in route.cases[:case]]
+        paired = {n for _, held in read for n in held}
+        if name not in self.added:
+            inputs = {f"when_{k}": lazy for k, (lazy, _) in enumerate(read)} | {f"when_{case}": True}
+            inputs |= {f"value_{k}": True for k in range(case)} | {f"value_{case}": False}
+            self.added[name] = workflow.add(_paired(select(case + 1)(**inputs), paired), name=name)
+        return self.added[name].out, {name} if paired else set()
+
+    def _merge(self, route: RouteNode) -> None:
+        """Add a `select(n)` node per output of `route`: the first branch whose gate is true gives it, `otherwise` last.
+
+        With no `otherwise`, no true gate gives `Absent("not-routed")`.
+        """
+        for port in sorted(route.cases[0].graph.outputs):
+            inputs: dict[str, Any] = {}
+            paired: set[str] = set()
+            for k, (_, ref) in enumerate(self._branch_outputs(route, port)):
+                if k < len(route.cases):
+                    inputs[f"when_{k}"], held = self._scalar(route.cases[k].when)
+                    paired |= held
+                else:
+                    inputs[f"when_{k}"] = True
+                source, output = split(ref)
+                inputs[f"value_{k}"] = getattr(self.added[node_name(source)], f"{PORT}{output}")
+                if self.axes[source]:
+                    paired.add(node_name(source))
+            name = merged_name(route.id, port)
+            self.added[name] = workflow.add(_paired(select(len(inputs) // 2)(**inputs), paired), name=name)
 
     def _hoisted_reads(self, node: str) -> tuple[dict[str, Any], set[str]]:
         """Return the `HOISTED_READ` inputs of pipeline `node` at the root, and the split nodes they read."""

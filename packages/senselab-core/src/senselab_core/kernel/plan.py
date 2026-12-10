@@ -18,7 +18,8 @@ from senselab_core.kernel.formats import (
     Formatted,
     later_minor,
 )
-from senselab_core.kernel.graph import Graph, NodePath, PortName, TaskNode, graph_digest, map_tasks, walk
+from senselab_core.kernel.graph import Graph, NodePath, PortName, TaskNode, map_tasks, walk
+from senselab_core.kernel.graph_form import graph_digest
 from senselab_core.kernel.identity import ProfileSliceIdentity, ResolvedModel, ReusePolicy
 
 PLAN_HASH_TAG = "logical-plan@1"

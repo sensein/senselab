@@ -7,18 +7,18 @@ from typing import Any
 
 import pytest
 from elements_fixture import DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, TITLE, packaged_here
+from runs_fixture import ended as _ended
+from runs_fixture import run_served as _run
+from runs_fixture import sent as _sent
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution import absence, runner
-from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, read_events
-from senselab_core.runtime.execution.executor import ResultRef
-from senselab_core.runtime.execution.portable import read_outputs
-from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.execution import absence
+from senselab_core.runtime.execution.events import Event
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import POOL_PROFILE
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.runner import AbsentNode, Round
 
@@ -76,44 +76,6 @@ def _plan(document: Mapping[str, Any], names: Sequence[str] = NAMES) -> Plan:
         for i, n in enumerate(names)
     ]
     return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
-
-
-def _run(
-    placed: Plan, root: Path, store: Path | None = None
-) -> tuple[runner.RunOutcome, dict[str, dict[tuple[int, ...], Any]], list[Event]]:
-    """Run `placed` on a pool served under `root` (its store `store`); return its outcome, values and events.
-
-    Every job the run queued reaches a terminal event.
-    """
-    with served(root / "pool", store=store) as (session, _):
-        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
-            placed, session, values=bind_sources(placed), events=EventLog(root / "run", "a1", 1)
-        )
-        values = {
-            node: {r.job.element: _value(session.store, r) for r in refs if r.failure is None}
-            for node, refs in outcome.results.items()
-        }
-    events = read_events(root / "run")
-    queued = {(e.job.node, e.job.element) for e in events if e.job and e.kind == "queued"}
-    ended = {(e.job.node, e.job.element) for e in events if e.job and e.kind in TERMINAL}
-    assert queued <= ended, sorted(queued - ended)
-    return outcome, values, events
-
-
-def _value(store: Any, ref: ResultRef) -> object:  # noqa: ANN401 - the session's store
-    assert ref.entry is not None and ref.output_identity is not None
-    outputs = read_outputs(store, ref.entry, ref.output_identity)
-    assert outputs is not None
-    return outputs.get("value")
-
-
-def _sent(events: Sequence[Event], node: str) -> set[tuple[int, ...]]:
-    """Return the elements of `node` the run sent to the pool: each logged `queued` with its key."""
-    return {e.job.element for e in events if e.job and e.node == node and e.kind == "queued" and e.key is not None}
-
-
-def _ended(events: Sequence[Event], node: str) -> dict[tuple[int, ...], str]:
-    return {e.job.element: e.kind for e in events if e.job and e.node == node and e.kind in TERMINAL}
 
 
 PROPAGATING = {

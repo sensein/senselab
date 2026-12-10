@@ -209,8 +209,13 @@ def node_request_size(placed: Plan, node: str, placement: NodePlacement | None =
 
 
 def awaiting(placed: Plan) -> list[str]:
-    """Return the nodes of `placed` that read an upstream node: their checksums await its results, in graph order."""
-    return [n for n in order(placed.graph) if any(s != "input" for fed in _feeds(placed, n).values() for s, _ in fed)]
+    """Return the nodes of `placed` that read an upstream node or are gated: their checksums await results, in order."""
+    gated = {n.id for n in placed.graph.nodes if n.gates}
+    return [
+        n
+        for n in order(placed.graph)
+        if n in gated or any(s != "input" for fed in _feeds(placed, n).values() for s, _ in fed)
+    ]
 
 
 def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:

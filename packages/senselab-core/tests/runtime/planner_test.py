@@ -632,10 +632,33 @@ _TWICE = {
         ({"input_absent": {"text": "drop"}, "nodes": [_score("n")], "edges": [_SCORED]}, "input_absent"),
         (
             {"nodes": [{"id": "n", "kind": "pipeline", "graph": _TWICE}], "edges": [_SCORED]},
-            "a pipeline the runner does not inline",
+            "a pipeline or route the runner does not inline",
         ),
         (
             {"nodes": [{"id": "n", "kind": "route", "cases": [{"id": "c", "when": "input.text", "graph": _INNER}]}]},
+            "are not all task nodes' outputs",
+        ),
+        (
+            {
+                "nodes": [
+                    {
+                        "id": "n",
+                        "kind": "pipeline",
+                        "graph": {
+                            "inputs": {"text": "json"},
+                            "nodes": [
+                                {
+                                    "id": "r",
+                                    "kind": "route",
+                                    "cases": [{"id": "c", "when": "input.text", "graph": _INNER}],
+                                }
+                            ],
+                            "edges": [{"source": "input.text", "target": "r.text"}],
+                        },
+                    }
+                ],
+                "edges": [_SCORED],
+            },
             "a route node",
         ),
         (

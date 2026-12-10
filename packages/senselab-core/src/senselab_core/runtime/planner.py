@@ -25,6 +25,7 @@ from senselab_core.kernel.graph import (
     GraphIssue,
     LeafGraph,
     PipelineNode,
+    RouteNode,
     TaskNode,
     element_axis,
     group_key,
@@ -121,11 +122,12 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a route or loop node, a pipeline in a pipeline or one reading its input by other than a plain edge or
-    passing it through, an `input_absent` mode, a task's `fill` absent mode, an element split of any but the one
-    shape run (one `map` edge, from a list port of a node not split per element), a gather over a per-element node
-    not itself split over a list, a pipeline whose nodes read a per-record input beside a node split less than it
-    (`_check_hoisted`), and the reads `_check_groups` refuses. A pipeline's nodes are checked inlined (`leaf_graph`).
+    That is a loop node, a route not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
+    its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
+    an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
+    a gather over a per-element node not itself split over a list, a pipeline whose nodes read a per-record input
+    beside a node split less than it (`_check_hoisted`), and the reads `_check_groups` refuses. A pipeline's
+    nodes are checked inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -134,14 +136,15 @@ def check_runnable(graph: Graph) -> None:
         raise NotRunYet(None, f"input_absent {dict(graph.input_absent)}")
     registry = packaged().registry
     for path, node in walk(graph):
-        if not isinstance(node, (TaskNode, PipelineNode)):
+        routed = isinstance(node, RouteNode) and PATH_SEPARATOR not in path
+        if not routed and not isinstance(node, (TaskNode, PipelineNode)):
             raise NotRunYet(path, f"a {node.kind} node")
         if isinstance(node, TaskNode) and "fill" in registry.spec(node.task).absent.values():
             raise NotRunYet(path, f"absent modes {dict(registry.spec(node.task).absent)} hold fill")
     try:
         flat = leaf_graph(graph)
     except ValueError as err:
-        raise NotRunYet(None, f"a pipeline the runner does not inline ({err})") from err
+        raise NotRunYet(None, f"a pipeline or route the runner does not inline ({err})") from err
     axes = node_splits(flat)
     element_splits = _check_element_splits(flat, axes)
     for e in flat.edges:

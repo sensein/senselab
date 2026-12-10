@@ -49,7 +49,7 @@ from senselab_core.runtime.execution.absence import (
     settled_absent,
 )
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
-from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths
+from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths, own_outputs
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     ElementRef,
@@ -78,7 +78,6 @@ from senselab_core.runtime.execution.nodes import (
     plan_config,
     plan_keys,
     port_input,
-    row_inputs,
 )
 from senselab_core.runtime.execution.outputs import HELD_VALUE, PORTS, held_form
 from senselab_core.runtime.execution.portable import (
@@ -652,7 +651,7 @@ class _Driver:
         for job in jobs:
             node, element = _senselab(job)
             if node is None:
-                graph.complete(job, self._row(job))
+                graph.complete(job, graph_result(self.store, job, own_outputs(self.placed, job.task)))
             elif self._stopped():
                 self._withdraw(graph, node, element, job)
             else:
@@ -777,10 +776,6 @@ class _Driver:
             CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, stored, self.session.run_root
         )
         return first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
-
-    def _row(self, job: Job) -> Result:
-        """Return the result of a `records` job: its row's graph inputs."""
-        return graph_result(self.store, job, row_inputs(self.placed, int(job.task.row)))
 
     def _stopped(self) -> bool:
         """Whether no job is sent any more: the run is cancelled, or the pool held its jobs."""

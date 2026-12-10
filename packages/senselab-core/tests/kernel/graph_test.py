@@ -19,10 +19,7 @@ from senselab_core.kernel.graph import (
     LoopStop,
     UnknownGraphKind,
     branches,
-    canonical,
     collected,
-    graph_digest,
-    graph_schema,
     grouping_issues,
     hoisted_nodes,
     leaf_graph,
@@ -32,6 +29,7 @@ from senselab_core.kernel.graph import (
     validate,
     walk,
 )
+from senselab_core.kernel.graph_form import canonical, graph_digest, graph_schema
 from senselab_core.kernel.identity import gather_identity
 from senselab_core.kernel.signals import Audio
 
