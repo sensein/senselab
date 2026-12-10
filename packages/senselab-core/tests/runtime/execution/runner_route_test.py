@@ -1,11 +1,12 @@
 """Routes compiled onto pydra: each case's nodes gated by `when=`/`unless=`, the outputs merged by `select(n)`."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from elements_fixture import GATE, KEPT, MAYBE, TITLE, packaged_here
+from elements_fixture import GATE, JOIN, TITLE, packaged_here
+from routes_fixture import ONE_CASE, TWO_CASES, branch, edge, route_plan, task
 from runs_fixture import ended as _ended
 from runs_fixture import run_served as _run
 from runs_fixture import sent as _sent
@@ -18,7 +19,7 @@ from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import read_events, run_dir_of
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.execution.run import Output
-from senselab_core.runtime.planner import NotRunYet, Plan, plan, resume
+from senselab_core.runtime.planner import NotRunYet, plan, resume
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root
 
@@ -28,83 +29,12 @@ NOT_ROUTED = Absent(cause_class="content", cause="not-routed")
 UNFITTED = Absent(cause_class="content", cause="unfitted")
 
 
-def _task(node: str, task: Any) -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
-    return {"id": node, "task": task.name, "task_version": "1"}
-
-
-def _edge(source: str, target: str, kind: str = "plain") -> dict[str, Any]:
-    return {"source": source, "target": target, "kind": kind}
-
-
-def _branch(node: str, task: Any, port: str) -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
-    """Return a branch of one `task` node reading the route's `title` on `port`, its `value` the branch's."""
-    return {
-        "inputs": {"title": "json"},
-        "nodes": [_task(node, task)],
-        "edges": [_edge("input.title", f"{node}.{port}")],
-        "outputs": {"value": f"{node}.value"},
-    }
-
-
-def _routed(cases: Sequence[dict[str, Any]], otherwise: dict[str, Any] | None, *readers: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return a graph gating route `r` on `g` (and `h`) over the records' answers, `readers` reading `r.value`.
-
-    Its output is the value of reader `k`.
-    """
-    route = {"id": "r", "kind": "route", "cases": list(cases), "otherwise": otherwise}
-    return {
-        "inputs": {"first": "list[json]", "second": "list[json]", "title": "list[json]"},
-        "nodes": [_task("g", GATE), _task("h", GATE), route, *(_task(n, t) for n, t, _ in readers)],
-        "edges": [
-            _edge("input.first", "g.answer", "map"),
-            _edge("input.second", "h.answer", "map"),
-            _edge("input.title", "r.title", "map"),
-            *(_edge("r.value", f"{n}.{p}") for n, _, p in readers),
-        ],
-        "outputs": {"value": "k.value"},
-    }
-
-
-TWO_CASES = _routed(
-    [
-        {"id": "first", "when": "g.ok", "graph": _branch("a", TITLE, "title")},
-        {"id": "second", "when": "h.ok", "graph": _branch("b", MAYBE, "maybe")},
-    ],
-    _branch("o", KEPT, "kept"),
-    ("k", TITLE, "title"),
-)
-"""Two cases and `otherwise`, `k` reading the merged value."""
-ONE_CASE = _routed(
-    [{"id": "yes", "when": "g.ok", "graph": _branch("a", TITLE, "title")}],
-    None,
-    ("k", TITLE, "title"),
-    ("q", KEPT, "kept"),
-)
-"""One case and no `otherwise`, `k` propagating and `q` accepting the merged value."""
-
-
 @pytest.fixture(autouse=True)
 def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The plans read the element tasks' registry; the cache is here."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     with packaged_here():
         yield
-
-
-def _plan(document: Mapping[str, Any], rows: Sequence[tuple[str, str]]) -> Plan:
-    """Return `document` planned over records of (first answer, second answer), each titled by its index."""
-    records = [
-        Record(
-            id=f"r{i}",
-            inputs={
-                "first": ValueInput(value=first),
-                "second": ValueInput(value=second),
-                "title": ValueInput(value=f"x{i}"),
-            },
-        )
-        for i, (first, second) in enumerate(rows)
-    ]
-    return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
 
 
 def _causes(outcome: runner.RunOutcome, node: str) -> dict[tuple[int, ...], str]:
@@ -117,7 +47,7 @@ ROWS = [("yes", "yes"), ("no", "yes"), ("yes", "no"), ("no", "no")]
 
 def test_route_runs_only_first_true_case(tmp_path: Path) -> None:
     """Each record runs the first case whose gate is true, else `otherwise`; no other case's job is sent."""
-    outcome, values, events = _run(_plan(TWO_CASES, ROWS), tmp_path)
+    outcome, values, events = _run(route_plan(TWO_CASES, ROWS), tmp_path)
     assert outcome.done
     assert values["r/first/a"] == {(0,): "t:x0", (2,): "t:x2"} and _sent(events, "r/first/a") == {(0,), (2,)}
     assert values["r/second/b"] == {(1,): "m:x1"} and _sent(events, "r/second/b") == {(1,)}
@@ -137,7 +67,7 @@ def test_route_without_otherwise_gives_not_routed(tmp_path: Path) -> None:
     of one `Absent` are twins.
     """
     rows = [("yes", ""), ("no", ""), ("unknown", "")]
-    outcome, values, events = _run(_plan(ONE_CASE, rows), tmp_path)
+    outcome, values, events = _run(route_plan(ONE_CASE, rows), tmp_path)
     assert outcome.done
     assert values["r/yes/a"] == {(0,): "t:x0"} and _sent(events, "r/yes/a") == {(0,)}
     assert _causes(outcome, "r/yes/a") == {(1,): "not-routed", (2,): UNFITTED.cause}
@@ -150,7 +80,7 @@ def test_route_without_otherwise_gives_not_routed(tmp_path: Path) -> None:
 def test_resume_takes_recorded_branch(tmp_path: Path) -> None:
     """A resume reads each gate from the store: it executes no job, and every record takes the branch it took."""
     store = tmp_path / "store"
-    placed = _plan(TWO_CASES, ROWS)
+    placed = route_plan(TWO_CASES, ROWS)
     with served(tmp_path / "pool", store=store) as (session, _):
         first = placed.run(session, store=store)
         assert first.wait(60).done
@@ -171,7 +101,7 @@ def test_resume_takes_recorded_branch(tmp_path: Path) -> None:
 
 def test_route_branch_ids_in_provenance(tmp_path: Path) -> None:
     """Each activity of a routed node names its branch in its node id, `<route>/<case>/<node>`; a gated job has none."""
-    placed = _plan(TWO_CASES, ROWS)
+    placed = route_plan(TWO_CASES, ROWS)
     outcome, _, _ = _run(placed, tmp_path)
     assert outcome.done
     entity = ProvStore()
@@ -190,4 +120,80 @@ def test_route_output_as_graph_output_is_refused_at_plan() -> None:
     """A graph output naming a route's output is refused at plan: the run reads each graph output from one node."""
     document = {**ONE_CASE, "outputs": {"value": "r.value"}}
     with pytest.raises(NotRunYet, match="route"):
-        _plan(document, [("yes", "")])
+        route_plan(document, [("yes", "")])
+
+
+def _one_case(held: dict[str, Any]) -> dict[str, Any]:
+    return {"id": "r", "kind": "route", "cases": [{"id": "yes", "when": "g.ok", "graph": held}]}
+
+
+UNPAIRED = {
+    "over-reader": {
+        "inputs": {"first": "list[json]", "title": "list[json]"},
+        "nodes": [task("g", GATE), _one_case(branch("a", TITLE, "title")), task("j", JOIN, over="participant")],
+        "edges": [
+            edge("input.first", "g.answer", "map"),
+            edge("input.title", "r.title", "map"),
+            edge("r.value", "j.values"),
+        ],
+    },
+    "gate-per-group": {
+        "inputs": {"first": "list[json]", "title": "list[json]"},
+        "nodes": [
+            task("t", TITLE),
+            task("j", JOIN, over="participant"),
+            task("g", GATE),
+            _one_case(branch("a", TITLE, "title")),
+            task("k", TITLE),
+        ],
+        "edges": [
+            edge("input.first", "t.title", "map"),
+            edge("t.value", "j.values"),
+            edge("j.value", "g.answer"),
+            edge("input.title", "r.title", "map"),
+            edge("r.value", "k.title"),
+        ],
+    },
+    "branch-split-less-than-gate": {
+        "inputs": {"first": "list[json]", "title": "json"},
+        "nodes": [task("g", GATE), _one_case(branch("a", TITLE, "title")), task("k", TITLE)],
+        "edges": [
+            edge("input.first", "g.answer", "map"),
+            edge("input.title", "r.title"),
+            edge("r.value", "k.title"),
+        ],
+    },
+}
+"""Routes whose gate, branches and readers have no pairing of their splits."""
+
+
+@pytest.mark.parametrize("document", list(UNPAIRED.values()), ids=list(UNPAIRED))
+def test_a_route_with_no_pairing_of_splits_is_refused_at_plan(document: dict[str, Any]) -> None:
+    """A gate split other than its branches' split or a prefix of it, or an `over` read of a route, is refused."""
+    broadcast = document["inputs"]["title"] == "json"
+    records = [
+        Record(
+            id=f"r{i}",
+            entities={"participant": "p0" if i < 2 else "p1"},
+            inputs={"first": ValueInput(value="yes")} | ({} if broadcast else {"title": ValueInput(value=f"x{i}")}),
+        )
+        for i in range(3)
+    ]
+    given = {"title": "x"} if broadcast else None
+    with pytest.raises(NotRunYet, match="route"):
+        plan(
+            Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE, inputs=given
+        )
+
+
+def test_each_record_takes_its_own_branch_at_twelve_records(tmp_path: Path) -> None:
+    """Twelve records, ordered by id in the manifest, each run the case their own gates choose and read their value."""
+    rows = [ROWS[i % len(ROWS)] for i in range(12)]
+    placed = route_plan(TWO_CASES, rows)
+    ids = [r.id for r in placed.manifest.rows]
+    outcome, values, _ = _run(placed, tmp_path)
+    assert outcome.done and ids == sorted(ids) and ids[2].endswith("10")
+    expected = {}
+    for i, (first, second) in enumerate(rows):
+        expected[f"r{i}"] = f"t:t:x{i}" if first == "yes" else f"t:m:x{i}" if second == "yes" else f"t:k:x{i}"
+    assert {ids[e[0]]: v for e, v in values["k"].items()} == expected

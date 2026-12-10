@@ -126,7 +126,8 @@ def check_runnable(graph: Graph) -> None:
     its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
     an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
     a gather over a per-element node not itself split over a list, a pipeline whose nodes read a per-record input
-    beside a node split less than it (`_check_hoisted`), and the reads `_check_groups` refuses. A pipeline's
+    beside a node split less than it (`_check_hoisted`), the reads `_check_groups` refuses, and a route whose splits
+    do not pair (`_check_routes`). A pipeline's
     nodes are checked inlined (`leaf_graph`).
 
     Raises:
@@ -155,6 +156,31 @@ def check_runnable(graph: Graph) -> None:
             raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
     _check_groups(graph, axes)
     _check_hoisted(graph, axes)
+    _check_routes(graph, flat, axes)
+
+
+def _check_routes(graph: Graph, flat: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a route whose splits do not pair.
+
+    That is a gate split other than its branch node's split or a prefix of it, and a read of a route's output under
+    `over`. A branch node's split is that of its reads, its gates aside.
+
+    Raises:
+        NotRunYet: naming the first such node.
+    """
+    routes = {n.id for n in graph.nodes if isinstance(n, RouteNode)}
+    for e in graph.edges:
+        target = next((n for n in graph.nodes if n.id == split(e.target)[0]), None)
+        if split(e.source)[0] in routes and target is not None and target.over is not None:
+            raise NotRunYet(target.id, f"a read of route output {e.source} under over={target.over!r}")
+    own = node_splits(replace(flat, nodes=tuple(replace(leaf, gates=()) for leaf in flat.nodes)))
+    for leaf in flat.nodes:
+        for gate in leaf.gates:
+            held = axes[split(gate)[0]]
+            if own[leaf.id][: len(held)] != held:
+                raise NotRunYet(
+                    leaf.id, f"a route gate {gate} split over {list(held)}, not a prefix of {list(own[leaf.id])}"
+                )
 
 
 def _check_groups(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
