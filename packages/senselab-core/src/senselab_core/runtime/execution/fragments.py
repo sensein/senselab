@@ -1,8 +1,8 @@
 """Job formation over a placed plan: a node's jobs as a fragment, their inputs and units.
 
 `node_fragment` names the jobs of one node with their input identities; `fragment_jobs` gives each its graph-input
-values and upstream inputs. A job's checksum is pydra's, of its compiled node (`nodes`). `absent_reads` and
-`absent_read` find where an absent port pydra passes as an `Absent` (its source `absent_source`) is stored.
+values and upstream inputs. A job's checksum is pydra's, of its compiled node (`nodes`). `absent_reads` names
+where each absent port is stored, by the source of the pydra `Absent` it gives (`absent_source`).
 """
 
 from collections.abc import Mapping, Sequence
@@ -24,7 +24,6 @@ from senselab_core.runtime.execution.outputs import anchors_of
 from senselab_core.runtime.keys import Call, Placement, request_size
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
-from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 
 
 def _source(edge: LeafEdge) -> tuple[str, str]:
@@ -119,22 +118,6 @@ def _elements(node: str, placed: Plan, kinds: set[str], given: Mapping[str, str]
 def absent_source(job: JobRef, port: str) -> str:
     """Return the source of the pydra `Absent` output port `port` of `job` gives: `<node>[<element>].<port>`."""
     return f"{job.node}{list(job.element)}.{port}"
-
-
-class AbsentUnstored(ValueError):
-    """A port accepts an `Absent` that no job stored: one a node absent at plan time, or pydra itself, gave."""
-
-
-def absent_read(value: PydraAbsent, absent: Mapping[str, UpstreamRef], field: str) -> UpstreamRef:
-    """Return where the accepted `Absent` `value`, read for input `field`, is stored: `absent` by its source.
-
-    Raises:
-        AbsentUnstored: no job stored it.
-    """
-    found = absent.get(value.source) if value.source is not None else None
-    if found is None:
-        raise AbsentUnstored(f"{field} accepts Absent({value.cause}), which no job stored; it takes only a job's")
-    return found
 
 
 def absent_reads(ref: ResultRef) -> dict[str, UpstreamRef]:

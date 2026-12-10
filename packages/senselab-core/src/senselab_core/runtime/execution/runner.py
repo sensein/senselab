@@ -40,7 +40,7 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.absence import check_cause, from_pydra
+from senselab_core.runtime.execution.absence import absent_read, check_cause, from_pydra
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
@@ -57,7 +57,6 @@ from senselab_core.runtime.execution.executor import (
     UpstreamRef,
 )
 from senselab_core.runtime.execution.fragments import (
-    absent_read,
     absent_reads,
     fragment_jobs,
     node_fragment,
