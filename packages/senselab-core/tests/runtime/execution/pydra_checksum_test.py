@@ -462,11 +462,11 @@ def test_absence_suffix_is_pydras() -> None:
 
 
 @pytest.mark.logic
-def test_store_of_identity_5_is_refused(tmp_path: Path) -> None:
-    """A results root written as `senselab-identity@5` is refused, naming both identities."""
+def test_store_of_identity_6_is_refused(tmp_path: Path) -> None:
+    """A results root written as `senselab-identity@6` is refused, naming both identities."""
     portable.open_store(tmp_path / "store", tmp_path / "work")
-    relabel_store(tmp_path / "store", "senselab-identity@5")
-    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@5.*senselab-identity@6"):
+    relabel_store(tmp_path / "store", "senselab-identity@6")
+    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@6.*senselab-identity@7"):
         portable.open_store(tmp_path / "store", tmp_path / "work")
 
 
@@ -715,6 +715,7 @@ def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, submi
         (PlanFragment, {"format": "plan-fragment@6.0", "reads": [{"x": [{"key_digest": "python-" + "0" * 64}]}]}),
         (Event, {"format": "run-event@5.1", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
         (PlanFragment, {"format": "plan-fragment@8.1"}),
+        (Event, {"format": "run-event@6.0", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
         (LogicalPlan, {"format": "logical-plan@1.1"}),
     ],
     ids=[
@@ -724,6 +725,7 @@ def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, submi
         "plan-fragment-6",
         "run-event-5",
         "plan-fragment-8",
+        "run-event-6",
         "plan-1",
     ],
 )
@@ -739,7 +741,7 @@ def test_a_run_directory_of_retired_events_is_refused(tmp_path: Path) -> None:
     (tmp_path / "events").mkdir()
     line = {"format": "run-event@2.3", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
-    with pytest.raises(FormatRetired, match="run-event@6"):
+    with pytest.raises(FormatRetired, match="run-event@7"):
         read_events(tmp_path)
 
 

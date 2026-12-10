@@ -95,6 +95,8 @@ JOB = "senselab"
 """The recorded-only context section naming the run job a context is of: plan, node, element, attempt, what it read."""
 ABSENT_SECTION = "absent"
 """The key of `JOB`'s section listing the absence classes a job's outputs hold (`absence.classes_in`)."""
+ABSENT_PORTS = "absent_ports"
+"""The key of `JOB`'s section holding the `Absent` form of each output port whose whole value is one."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
@@ -290,10 +292,12 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     ports: Mapping[str, object],
     lengths: Mapping[str, Mapping[str, object]],
     absent: Sequence[str] = (),
+    absent_ports: Mapping[str, object] | None = None,
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
-    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS` and `ELEMENT_LENGTHS`.
+    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS` and `ELEMENT_LENGTHS`; `absent` the
+    absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -303,6 +307,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             PORTS: dict(ports),
             **lengths,
             ABSENT_SECTION: list(absent),
+            ABSENT_PORTS: dict(absent_ports or {}),
         }
         _VERIFIED.pop(checksum, None)
 
@@ -322,7 +327,7 @@ def noted(checksum: str) -> dict[str, Any]:
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
     nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
-    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}})
+    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, ABSENT_PORTS: {}})
     return found if found is not None else nothing
 
 
@@ -334,7 +339,7 @@ _PYDRA = PydraIdentityV2()
 """pydra's store identity, whose key and key check senselab's identity takes."""
 
 
-IDENTITY = "senselab-identity@6"
+IDENTITY = "senselab-identity@7"
 """The store identity senselab writes and reads; a store of any other is refused (`StoreIdentityMismatch`)."""
 
 
@@ -344,7 +349,7 @@ class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra
 
 @dataclass(frozen=True)
 class SenselabIdentity:
-    """`senselab-identity@6`: the key is the compiled node job's record, the slot its context's `context@5` fingerprint.
+    """`senselab-identity@7`: the key is the compiled node job's record, the slot its context's `context@5` fingerprint.
 
     The record is pydra's key of the job (`PydraIdentityV2.key`): its compiled node's record, plus `absent`, its
     absence triples in pydra's form, when it has any; its checksum is pydra's `record_checksum` of the record plus the
@@ -440,16 +445,20 @@ def refuses(context: Mapping[str, Any]) -> bool:
     return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
+RECORDED_PORTS = (PORTS, LENGTHS, ELEMENT_LENGTHS, ABSENT_PORTS)
+"""What an entry's recorded context holds of its ports (`recorded_ports`)."""
+
+
 def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:
-    """Return what an entry's recorded `context` holds of its ports: `PORTS`, `LENGTHS` and `ELEMENT_LENGTHS`.
+    """Return what an entry's recorded `context` holds of its ports: each of `RECORDED_PORTS`.
 
     Raises:
         ValueError: the context records no `senselab` section, or one without them.
     """
     section = context.get(JOB)
-    if not isinstance(section, Mapping) or not all(k in section for k in (PORTS, LENGTHS, ELEMENT_LENGTHS)):
-        raise ValueError("the entry's context records no port identities and lengths")
-    return {k: section[k] for k in (PORTS, LENGTHS, ELEMENT_LENGTHS)}
+    if not isinstance(section, Mapping) or not all(k in section for k in RECORDED_PORTS):
+        raise ValueError("the entry's context records no port identities, lengths and absent ports")
+    return {k: section[k] for k in RECORDED_PORTS}
 
 
 def other_slice(context: Mapping[str, Any], policy: IdentityPolicy) -> bool:

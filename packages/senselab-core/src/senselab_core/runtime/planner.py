@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from senselab_core.kernel import plan as kernel_plan
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
@@ -121,19 +122,22 @@ def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
     That is a route or loop node, a pipeline in a pipeline or one reading its input by other than a plain edge or
-    passing it through, an `input_absent` mode, an element split of any but the one shape run (one `map` edge, from a
-    list port of a node not split per element), a gather over a per-element node not itself split over a list, a
-    pipeline whose nodes read a per-record input beside a node split less than it (`_check_hoisted`), and the reads
-    `_check_groups` refuses. A pipeline's nodes are checked inlined (`leaf_graph`).
+    passing it through, an `input_absent` mode, a task's `fill` absent mode, an element split of any but the one
+    shape run (one `map` edge, from a list port of a node not split per element), a gather over a per-element node
+    not itself split over a list, a pipeline whose nodes read a per-record input beside a node split less than it
+    (`_check_hoisted`), and the reads `_check_groups` refuses. A pipeline's nodes are checked inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
     """
     if graph.input_absent:
         raise NotRunYet(None, f"input_absent {dict(graph.input_absent)}")
+    registry = packaged().registry
     for path, node in walk(graph):
         if not isinstance(node, (TaskNode, PipelineNode)):
             raise NotRunYet(path, f"a {node.kind} node")
+        if isinstance(node, TaskNode) and "fill" in registry.spec(node.task).absent.values():
+            raise NotRunYet(path, f"absent modes {dict(registry.spec(node.task).absent)} hold fill")
     try:
         flat = leaf_graph(graph)
     except ValueError as err:
@@ -564,8 +568,9 @@ class Plan:
     """A placed plan: the logical plan and its manifest, its placement, and its hash, the run id (`plan_hash`).
 
     Beside the documents it holds what running it needs, none of which is part of its identity: the execution
-    profile and run config it was placed under, the sources its inputs are read from (`_manifest`) and the values
-    of the inputs given as objects (`live`), which only this process holds. The explicit placement values
+    profile and run config it was placed under, the sources its inputs are read from (`_manifest`), the values
+    of the inputs given as objects (`live`), which only this process holds, and the `Absent` of each node absent at
+    plan time (`absent`, by path), whose jobs pydra completes absent without sending them. The explicit placement values
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session holds its result
     store (`store`) and run root (`run_root`), which `explain` and `placement_request` read by default.
@@ -583,6 +588,7 @@ class Plan:
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
+    absent: Mapping[str, Absent] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:

@@ -1,7 +1,8 @@
 """Job formation over a placed plan: a node's jobs as a fragment, their inputs and units.
 
 `node_fragment` names the jobs of one node with their input identities; `fragment_jobs` gives each its graph-input
-values and upstream inputs. A job's checksum is pydra's, of its compiled node (`nodes`).
+values and upstream inputs. A job's checksum is pydra's, of its compiled node (`nodes`). `absent_reads` names
+where each absent port is stored, by the source of the pydra `Absent` it gives (`absent_source`).
 """
 
 from collections.abc import Mapping, Sequence
@@ -112,6 +113,16 @@ def _elements(node: str, placed: Plan, kinds: set[str], given: Mapping[str, str]
     if given and (not rows or len({tuple(rows[i].inputs[g] for g in given.values()) for i in range(len(rows))}) > 1):
         raise ValueError(f"node {node!r} has {len(rows)} records; an unmapped node reads one value of each input")
     return [()]
+
+
+def absent_source(job: JobRef, port: str) -> str:
+    """Return the source of the pydra `Absent` output port `port` of `job` gives: `<node>[<element>].<port>`."""
+    return f"{job.node}{list(job.element)}.{port}"
+
+
+def absent_reads(ref: ResultRef) -> dict[str, UpstreamRef]:
+    """Return where each absent port of `ref` is stored, by the source of the pydra `Absent` it gives (`of_result`)."""
+    return {absent_source(ref.job, p): upstream_ref(ref, p, None) for p in ref.absent}
 
 
 def upstream_ref(ref: ResultRef, port: str, item: int | None) -> UpstreamRef:
@@ -277,13 +288,14 @@ def _upstream_input(
 ) -> Upstream:
     """Return the upstream input `identity`, read from `refs` of the ports `sources` (node, port) of the graph.
 
-    One source gives every ref; `collect` sources give one ref each, in order.
+    One source gives every ref; `collect` sources give one ref each, in order, but those whose absent value the
+    port's mode dropped.
 
     Raises:
         ValueError: a ref is of another port than its edge's.
     """
-    held = [sources[0]] * len(refs) if len(sources) == 1 else list(sources)
-    if len(held) != len(refs) or any(r.port != port for r, (_, port) in zip(refs, held, strict=False)):
+    expected = iter([p for _, p in sources] * (len(refs) if len(sources) == 1 else 1))
+    if not all(any(r.port == p for p in expected) for r in refs):
         raise ValueError(f"input {identity} reads ports {sources}, and is stored from others")
     node, port = sources[0]
     task = nodes[node].task

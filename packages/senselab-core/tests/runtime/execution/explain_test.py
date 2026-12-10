@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import HEAR, JOIN, SPLIT, TAG, TITLE, packaged_here
+from elements_fixture import HEAR, JOIN, KEPT, MAYBE, SPLIT, TAG, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig
@@ -269,6 +269,68 @@ GRAPHS["collect"] = (
 )
 GRAPHS["chain_nested_twin_rows"] = (GRAPHS["chain_nested"][0], ["x", "g", "g"])
 """The nested chain whose last pipeline element is the twin of an element computed on a cold store."""
+GRAPHS["pipeline_after_mapped"] = (
+    Graph.model_validate(
+        {
+            "inputs": {"title": "list[json]"},
+            "nodes": [
+                _task("a", TITLE),
+                _pipeline({"title": "json"}, [_task("t", TITLE)], [_edge("input.title", "t.title")], "t.value"),
+            ],
+            "edges": [_edge("input.title", "a.title", "map"), _edge("a.value", "p.title")],
+        }
+    ),
+    TITLES,
+)
+"""A pipeline whose input is a per-element upstream node's output."""
+ABSENT_ROWS = ["x", "content", "z"]
+"""Rows whose second `MAYBE` gives a content absence."""
+
+
+def _maybe(nodes: list[Any], edges: list[Any]) -> Graph:
+    """Return a graph of `t` (`MAYBE`) mapped over the rows, with `nodes` and `edges`."""
+    return Graph.model_validate(
+        {
+            "inputs": {"title": "list[json]"},
+            "nodes": [_task("t", MAYBE), *nodes],
+            "edges": [_edge("input.title", "t.maybe", "map"), *edges],
+        }
+    )
+
+
+GRAPHS |= {
+    "absent_flat": (_maybe([_task("r", TITLE)], [_edge("t.value", "r.title")]), ABSENT_ROWS),
+    "absent_chain": (
+        _maybe([_task("r", TITLE), _task("s", TITLE)], [_edge("t.value", "r.title"), _edge("r.value", "s.title")]),
+        ABSENT_ROWS,
+    ),
+    "absent_collect": (
+        _maybe(
+            [_task("u", TITLE), _task("j", JOIN)],
+            [
+                _edge("input.title", "u.title", "map"),
+                _edge("t.value", "j.values", "collect", position=0),
+                _edge("u.value", "j.values", "collect", position=1),
+            ],
+        ),
+        ABSENT_ROWS,
+    ),
+    "absent_over": (
+        _maybe(
+            [_task("j", JOIN, over="participant"), _task("k", TITLE)],
+            [_edge("t.value", "j.values"), _edge("j.value", "k.title")],
+        ),
+        ABSENT_ROWS,
+    ),
+    "absent_accepted": (_maybe([_task("k", KEPT)], [_edge("t.value", "k.kept")]), ABSENT_ROWS),
+    "absent_pipeline": (
+        _maybe(
+            [_pipeline({"title": "json"}, [_task("r", TITLE)], [_edge("input.title", "r.title")], "r.value")],
+            [_edge("t.value", "p.title")],
+        ),
+        ABSENT_ROWS,
+    ),
+}
 STORES = {"cold": 0, "partly_warm": 1, "warm": 3}
 """How many of the rows a run has stored before explain reads the store."""
 
@@ -297,9 +359,29 @@ def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed:
         assert not counted.deferred and counted.computed == 0
 
 
+def test_accepting_jobs_are_counted_computed_as_the_run_computes_them(tmp_path: Path) -> None:
+    """Over a store holding `t` alone, each accepting reader is `computed`, the absent one too, as the run ends it."""
+    graph, rows = GRAPHS["absent_accepted"]
+    store = tmp_path / "store"
+    _warm(_maybe([], []), rows, tmp_path / "warm", store=store)
+    placed = _plan(graph, rows)
+    work = tmp_path / "work"
+    counted = store_counts(
+        placed, bind_sources(placed), store=open_store(store, work), work=work, run=RunConfig(), profile=POOL_PROFILE
+    )["cpu"]
+    assert sorted((n, e, o) for n, e, o in counted.jobs if n == "k") == [("k", (i,), "computed") for i in range(3)]
+    with served(tmp_path / "run", store=store) as (session, _):
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "pydra").run_plan(
+            placed, session, values=bind_sources(placed), events=EventLog(tmp_path / "events", "a1", 1)
+        )
+    assert outcome.done
+    events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
+    _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
+
+
 def _agrees(counted: StoreCounts, ended: dict[tuple[str, tuple[int, ...]], str]) -> None:
     """Assert `counted` against a run's terminal events by job, and its deferred nodes against the jobs not counted."""
-    kinds = {"servable": "cache_hit", "computed": "finished"}
+    kinds = {"servable": "cache_hit", "computed": "finished", "absent": "absent"}
     jobs = {(node, element): kinds[outcome] for node, element, outcome in counted.jobs}
     assert jobs == {job: ended[job] for job in jobs}
     assert sorted({node for node, _ in set(ended) - set(jobs)}) == sorted(counted.deferred)

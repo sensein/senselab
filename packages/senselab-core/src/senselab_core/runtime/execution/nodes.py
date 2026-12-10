@@ -4,12 +4,15 @@ A node's inputs are `call` (its `CallIdentity`), one typed reference per input p
 graph input, `PortRef` for an upstream port, `ElementRef` for an item of a mapped list port, a list of `PortRef` in
 position order for a gather) and, when the identity policy keys its backend's env, `environment` (an `EnvLock`).
 `worker` is provided by a provider whose name is not keyed, and `carried` is not keyed: the node's `Carried` in the
-graph, the pool job's `portable.JobCarry` once the driver submits it. Each input has a registered
+graph, the pool job's `portable.JobCarry` once the driver submits it. A port input takes an `Absent` in its task's
+`absent` mode, as pydra's field mode; a node absent at plan time has the input `ABSENT_AT_PLAN`, a constant pydra
+`Absent`, so pydra completes each of its jobs absent. Each input has a registered
 digest (`hashing.register_identity_digests`), so pydra's `record_checksum` of the job's record is its checksum. Every
 class declares its version and code-hash tier. A node's outputs are a function of its task: `port_<p>` for every
 output port, `scalar_<p>` for every `bool` port and `elements_<p>` for every `list[T]` port. In the graph runner they
 are the job's references (`NodeOutputs.of_result`); in its store entry, the port's stored form, the `bool` value and
-each element's `{identity, hasher}` (`NodeOutputs.of_call`).
+each element's `{identity, hasher}` (`NodeOutputs.of_call`). A port whose whole value is an `Absent` is pydra's
+`Absent` in the graph runner, its source the job and port (`absent_source`).
 """
 
 import typing
@@ -20,6 +23,7 @@ from typing import Annotated, Any
 
 import attrs
 
+from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.declare import BackendSpec, TaskSpec
 from senselab_core.kernel.graph import INPUT, list_item, order, split
 from senselab_core.kernel.identity import (
@@ -44,7 +48,13 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     WorkerSpec,
 )
-from senselab_core.runtime.execution.fragments import awaiting, node_call, node_fragment, placement_of_record
+from senselab_core.runtime.execution.fragments import (
+    absent_source,
+    awaiting,
+    node_call,
+    node_fragment,
+    placement_of_record,
+)
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.outputs import ResultIdentities
 from senselab_core.runtime.execution.providers import HOST, WORKER
@@ -52,6 +62,7 @@ from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import call_identity_of, environment_input, fixed_formation, request_components
 from senselab_core.runtime.planner import Plan
 from senselab_core.vendor.pydra.compose import python, workflow
+from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.resident import ProvidedBy
 from senselab_core.vendor.pydra.utils.identity import record_checksum, task_record
 
@@ -77,6 +88,8 @@ PORT_INPUT = "in_"
 """The prefix of a compiled node's input of each input port, so no port name meets the node's own inputs."""
 CODE_HASH = "user"
 """The code-hash tier every compiled class declares, so `PYDRA_CODE_HASH` never reaches a record."""
+ABSENT_AT_PLAN = "absent_at_plan"
+"""The input of a compiled node absent at plan time (`Plan.absent`), holding its pydra `Absent`; absent otherwise."""
 
 
 class KeyedLockUnreadable(LookupError):
@@ -118,18 +131,20 @@ def plan_class(construct: Callable[..., Any], nodes: Sequence[str]) -> Any:  # n
         )
 
 
-def pipeline_class(construct: Callable[..., Any], inputs: Sequence[str], outputs: Sequence[str]) -> Any:  # noqa: ANN401
+def pipeline_class(
+    construct: Callable[..., Any], inputs: Mapping[str, AbsentMode | None], outputs: Sequence[str]
+) -> Any:  # noqa: ANN401 - a pydra workflow class
     """Return a pipeline node's nested workflow class: `construct(**inputs)` builds it, with `outputs` in order.
 
-    Its record holds its `GraphScope` (the plan hash and the pipeline's path), the references of `inputs` and a
-    declared version, never the constructor's code.
+    Each of `inputs` takes an `Absent` in its mode (None propagates). Its record holds its `GraphScope` (the plan hash
+    and the pipeline's path), the references of `inputs` and a declared version, never the constructor's code.
     """
     with warnings.catch_warnings():
         # the constructor is local to its plan, which its `scope` input names
         warnings.filterwarnings("ignore", category=UserWarning, message="version=")
         return workflow.define(
             construct,
-            inputs={"scope": GraphScope, **{name: Any for name in inputs}},
+            inputs={"scope": GraphScope, **{n: workflow.arg(type=Any, absent=m) for n, m in inputs.items()}},
             outputs={name: Any for name in outputs},
             name="pipeline",
             version=NODE_VERSION,
@@ -181,13 +196,19 @@ class NodeOutputs:
         )
 
     def of_result(self, ref: ResultRef) -> dict[str, object]:
-        """Return the outputs of the job that gave `ref`; an `Absent` scalar is pydra's `Absent`."""
-        found: dict[str, object] = {f"{PORT}{p}": ref.port(p) for p in self.ports}
+        """Return the outputs of the job that gave `ref`; an `Absent` scalar or port is pydra's `Absent`.
+
+        An absent port's `Absent` names the job and port as its source (`absent_source`), on each of its outputs.
+        """
+        absent = {
+            p: to_pydra(a.model_copy(update={"source": absent_source(ref.job, p)})) for p, a in ref.absent.items()
+        }
+        found: dict[str, object] = {f"{PORT}{p}": absent.get(p) or ref.port(p) for p in self.ports}
         for port in self.scalars:
             scalar = ref.scalars[port]
-            found[f"{SCALAR}{port}"] = scalar if isinstance(scalar, bool) else to_pydra(scalar)
+            found[f"{SCALAR}{port}"] = absent.get(port) or (scalar if isinstance(scalar, bool) else to_pydra(scalar))
         for port in self.lists:
-            found[f"{ELEMENTS}{port}"] = [
+            found[f"{ELEMENTS}{port}"] = absent.get(port) or [
                 ref.element(port, i) for i in range(len(ref.element_identities.get(port, ())))
             ]
         return found
@@ -207,12 +228,15 @@ class NodeInputs:
     call: CallIdentity
     carried: Carried
     environment: EnvLock | None
+    absent: PydraAbsent | None = None
 
     def given(self) -> dict[str, object]:
-        """Return them as the node's inputs, `environment` only when it is keyed."""
+        """Return them as the node's inputs, `environment` only when it is keyed, `absent` only at plan time."""
         found: dict[str, object] = {"worker": self.worker, "call": self.call, "carried": self.carried}
         if self.environment is not None:
             found[ENVIRONMENT] = self.environment
+        if self.absent is not None:
+            found[ABSENT_AT_PLAN] = self.absent
         return found
 
 
@@ -262,21 +286,28 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
         call=identity,
         carried=Carried.of(record),
         environment=None if lock is None else environment_input(policy, keyed, lock),
+        absent=to_pydra(placed.absent[node]) if node in placed.absent else None,
     )
 
 
 def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN401 - a pydra task class
-    """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are."""
+    """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are.
+
+    Each port input takes an `Absent` in the mode its task declares for the port (`TaskSpec.absent`).
+    """
     register_identity_digests()
     spec = packaged().registry.spec({n.id: n for n in placed.graph.nodes}[node].task)
+    ports = {split(e.target)[1] for e in placed.graph.edges if split(e.target)[0] == node}
     inputs: dict[str, Any] = {
         "worker": Annotated[WorkerSpec | dict, ProvidedBy(given.provider, keyed=False)],
         "call": CallIdentity,
         "carried": python.arg(type=Any, keyed=False),
-        **{port_input(split(e.target)[1]): Any for e in placed.graph.edges if split(e.target)[0] == node},
+        **{port_input(p): python.arg(type=Any, absent=spec.absent.get(p)) for p in sorted(ports)},
     }
     if given.environment is not None:
         inputs[ENVIRONMENT] = EnvLock
+    if given.absent is not None:
+        inputs[ABSENT_AT_PLAN] = Any
     cls = python.define(
         run_node,
         version=NODE_VERSION,
@@ -328,8 +359,8 @@ class PlannedNode:
 def plan_nodes(placed: Plan) -> dict[str, PlannedNode]:
     """Return each node of `placed` whose job checksums are known before any job runs, with them.
 
-    Those are the nodes fed by graph inputs alone (`awaiting` names the others) whose keyed env lock, if any, is
-    readable. A node over a manifest of no record has no job and no checksum.
+    Those are the nodes fed by graph inputs alone (`awaiting` names the others), not absent at plan time, whose keyed
+    env lock, if any, is readable. A node over a manifest of no record has no job and no checksum.
 
     Raises:
         ValueError: as `node_fragment` or `fragment_checksums`, for a node fed by graph inputs alone.
@@ -338,7 +369,7 @@ def plan_nodes(placed: Plan) -> dict[str, PlannedNode]:
     policy = plan_config(placed).identity_policy
     nodes: dict[str, PlannedNode] = {}
     for node in order(placed.graph):
-        if node in waiting or not placed.manifest.rows:
+        if node in waiting or node in placed.absent or not placed.manifest.rows:
             continue
         fragment = node_fragment(placed, node)
         try:
@@ -384,9 +415,14 @@ def row_inputs(placed: Plan, row: int) -> dict[str, object]:
 
 
 def reference_form(value: object) -> object:
-    """Return a node input's reference as a record reads it: `{identity, hasher}`, or a list of them for a gather."""
+    """Return a node input's reference as a record reads it: `{identity, hasher}`, or a list of them for a gather.
+
+    An accepted `Absent` is `{absent: <cause>}`, its pydra cause.
+    """
     if isinstance(value, list):
         return [reference_form(v) for v in value]
+    if isinstance(value, PydraAbsent):
+        return {"absent": value.cause}
     if isinstance(value, InputRef):
         return {"identity": value.input_identity, "hasher": value.input_hasher}
     if isinstance(value, PortRef):

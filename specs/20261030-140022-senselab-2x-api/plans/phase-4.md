@@ -718,6 +718,23 @@ output, so propagation is pydra's and no planner pass walks descendants.
 - [ ] **Step 2–3:** implement; run with `-m "logic or contract"`; review, compact, commit `feat(core): compile absence`;
   push; CI green.
 
+**Amendment 2026-12-09 (as built):** a node's port input holds a reference, so pydra applies `propagate`, `accept` and
+`drop` to the reference an absent port gives (a pydra `Absent`, its source the job and port), and senselab's worker
+read refuses an `Absent` held inside a value for a port that does not accept one (`absence.check_accepted`, a
+`ContentFault`). `fill` is refused at plan (`NotRunYet`): its fill is a value, and the port reads references. An
+absent job is logged as event kind `absent` (`run-event@7`), and a stored entry records its absent ports
+(`senselab-identity@7`); ADR-006 has both. Files beyond the list: `compiler`, `nodes`, `events`, `portable`, `warm`,
+`executor`, `fragments`, `job`, `plan_walk`, `kernel/formats`. `explain` counts a job pydra completes absent as an
+`absent` outcome. pydra reports no node of a senselab plan absent as a whole, so a round naming one is refused
+(`AbsentNodeFound`). Accept mode runs on the vendored pydra at r18 (ADR-009): G-34 checks an accepted `Absent` field of
+a record-checksummed task against the job's record, and G-35 runs that check before the commit, so each accepting job
+is computed once, `finished`, and `explain` counts it `computed`.
+
+**Hard dependency of Task 8 and Task 6b:** an accepted `Absent` that no job stored (a plan-time unfitted node's, a
+gate's) has no entry to read and fails `AbsentUnstored`, and an accepted one a job stored is found by the pydra
+`Absent`'s `source`, which pydra documents as provenance only. Before Task 8's unfitted producer or Task 6b's gates
+land, an accepted `Absent` needs a value path into the worker that is not keyed on `source`.
+
 ### Task 6b: Compile routes; branch resume
 
 **Model:** opus implements; fresh opus reviews; fable reviews the resume semantics only. **Tier:** logic, contract

@@ -15,10 +15,11 @@ from typing import Any, Literal
 from senselab_core.kernel.graph import INPUT, PATH_SEPARATOR, node_splits, order, split
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import RunConfig, packaged
+from senselab_core.runtime.execution.absence import ABSENT_SETTLED, refuse_absent_nodes
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
-from senselab_core.runtime.execution.fragments import awaiting, fragment_jobs, node_call, node_fragment
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, UpstreamRef
+from senselab_core.runtime.execution.fragments import absent_reads, awaiting, fragment_jobs, node_call, node_fragment
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, row_inputs
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
@@ -26,6 +27,7 @@ from senselab_core.runtime.execution.runner import (
     SenselabStore,
     graph_result,
     job_element,
+    settled_leaves,
     stored_ref,
     summary_of,
     upstream_reads,
@@ -40,8 +42,9 @@ from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 from senselab_core.vendor.pydra.engine.runner import GraphRunner, Round
 from senselab_core.vendor.pydra.engine.submitter import Submitter
 
-Outcome = Literal["servable", "computed", "undetermined"]
-"""What a counted job will do: be served by the store, be computed, or not be told before a worker starts."""
+Outcome = Literal["servable", "computed", "absent", "undetermined"]
+"""What a counted job will do: be served by the store, be computed, complete absent unsent, or not be told before a
+worker starts."""
 
 
 @dataclass(frozen=True)
@@ -49,17 +52,21 @@ class StoreCounts:
     """What a resource class's jobs will do, as pydra's `GraphRunner.plan` reads them over the run's store.
 
     `jobs` holds each counted job's node, element and outcome: `servable` when the store would serve it
-    (`PortableStore.verdict`) or it shares its key with a job counted before it, `computed` otherwise, `undetermined`
-    when it cannot be asked before a worker starts or its entry cannot be read, for the reasons in `why`. `deferred`
-    names the nodes some of whose jobs are not counted: they wait on a result no store entry gives. `gated` and
-    `absent` are pydra's counts.
+    (`PortableStore.verdict`) or it shares its key with a job counted before it, `absent` when pydra completes it
+    absent, `computed` otherwise, `undetermined` when it cannot be asked before a worker starts or its entry cannot be
+    read, for the reasons in `why`. `deferred` names the nodes some of whose jobs are not counted: they wait on a
+    result no store entry gives. `gated` is pydra's count.
     """
 
     jobs: tuple[tuple[str, tuple[int, ...], Outcome], ...] = ()
     why: tuple[str, ...] = ()
     deferred: tuple[str, ...] = ()
     gated: int = 0
-    absent: int = 0
+
+    @property
+    def absent(self) -> int:
+        """How many counted jobs pydra completes absent."""
+        return sum(o == "absent" for _, _, o in self.jobs)
 
     @property
     def servable(self) -> int:
@@ -81,7 +88,8 @@ class StoreCounts:
 class _Asked:
     """One job's answer: the store's verdict and candidate for its carried task, or why it cannot be asked or read.
 
-    A `twin` shares its key with a job asked before it, whose result the run reuses.
+    A `twin` shares its key with a job asked before it, whose result the run reuses; an `absent` job pydra completed
+    absent, never asked.
     """
 
     verdict: Verdict | None = None
@@ -89,12 +97,15 @@ class _Asked:
     task: Any = None
     why: str | None = None
     twin: bool = False
+    absent: bool = False
 
     @property
     def outcome(self) -> Outcome:
         """What the job will do."""
         if self.why is not None:
             return "undetermined"
+        if self.absent:
+            return "absent"
         return "servable" if self.twin or self.verdict is Verdict.SERVE else "computed"
 
 
@@ -115,7 +126,10 @@ class _Walk:
         self.profile, self.envs = profile, envs
         self.grid = BucketGrid.load_default()
         self.entries: dict[EntryAddress, ResultRef] = {}
+        self.absent_reads: dict[str, UpstreamRef] = {}
         self.readers = set(awaiting(placed))
+        self.nodes = [n.id for n in placed.graph.nodes]
+        self.hoisted = hoisted_paths(placed)
         self.asked: dict[tuple[str, tuple[int, ...]], _Asked] = {}
         self.keys: dict[str, tuple[str, tuple[int, ...]]] = {}
         self.settled: set[tuple[str, tuple[int, ...]]] = set()
@@ -160,7 +174,7 @@ class _Walk:
     def _ask(self, node: str, jobs: Mapping[tuple[int, ...], Job]) -> None:
         """Ask the store of each of `node`'s `jobs` in the context it would run in, or record why it cannot be."""
         assert self.graph is not None
-        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries)
+        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries, absent=self.absent_reads)
         made, placement = fragment_jobs(
             node_fragment(self.placed, node, reads=reads, elements=list(jobs)), self.placed, self.values
         )
@@ -187,10 +201,20 @@ class _Walk:
             self.asked[(node, element)] = _Asked(verdict, candidate, task)
 
     def settle(self, rnd: Round) -> bool:
-        """Settle a round's records jobs, its twins of settled jobs and its served jobs; return whether any was."""
+        """Settle a round's records jobs, its absent jobs, its twins of settled jobs and its served jobs.
+
+        Return whether any was.
+        """
         assert self.graph is not None
+        refuse_absent_nodes(rnd)
         moved = False
         for settled in rnd.settled:
+            if settled.how in ABSENT_SETTLED:
+                for found in settled_leaves(settled.job, self.nodes, self.hoisted):
+                    self.asked[found] = _Asked(absent=True)
+                    self.settled.add(found)
+                    moved = True
+                continue
             ref = self.first.get(settled.job.checksum)
             node = _node_of(settled.job)
             if ref is not None and node is not None:
@@ -237,12 +261,13 @@ class _Walk:
         self.first.setdefault(job.checksum, ref)
         if ref.entry is not None:
             self.entries.setdefault(ref.entry, ref)
+        self.absent_reads |= absent_reads(ref)
         outputs = NodeOutputs.of(node_call(self.placed, node, packaged().registry).task).of_result(ref)
         self.graph.complete(job, graph_result(self.graph.store, job, outputs))
         return True
 
     def counts(self, planned: PydraPlan) -> dict[str, StoreCounts]:
-        """Return each resource class's counts: every job counted, `planned`'s gated and absent, the deferred nodes."""
+        """Return each resource class's counts: every job counted, `planned`'s gated jobs, the deferred nodes."""
         self._twin_elements()
         counts: dict[str, StoreCounts] = {}
         for (node, element), asked in sorted(self.asked.items()):
@@ -257,10 +282,10 @@ class _Walk:
             if found is not None and found not in self.placed.placement.nodes:
                 before = pending.get(found, 0)
                 pending[found] = None if before is None or entry.elements is None else before + entry.elements
-            elif found is not None and (entry.gated or entry.absent):
+            elif found is not None and entry.gated:
                 name = self.placed.placement.nodes[found].resource_class
                 held = counts.get(name, StoreCounts())
-                counts[name] = replace(held, gated=held.gated + entry.gated, absent=held.absent + entry.absent)
+                counts[name] = replace(held, gated=held.gated + entry.gated)
         for node in self._deferred(pending):
             name = self.placed.placement.nodes[node].resource_class
             held = counts.get(name, StoreCounts())
@@ -268,11 +293,20 @@ class _Walk:
         return counts
 
     def _twin_elements(self) -> None:
-        """Count each job of a pipeline element that is the twin of an earlier one as the twin of that one's job."""
+        """Count each job of a pipeline element that is the twin of an earlier one as the twin of that one's job.
+
+        A pipeline reading a job not settled is skipped: pydra cannot form its elements, and `_deferred` defers it.
+        """
         assert self.graph is not None and self.graph.exec_graph is not None
+        waiting = {n for n, e in self.asked if (n, e) not in self.settled}
+        edges = [(split(e.source)[0], split(e.target)[0]) for e in self.placed.graph.edges]
         for execution in self.graph.exec_graph.nodes:
             pipeline = graph_node([execution.name])
             if pipeline is None or pipeline in self.placed.placement.nodes or not execution.started:
+                continue
+            prefix = pipeline + PATH_SEPARATOR
+            outside = {s for s, n in edges if n.startswith(prefix) and (not s.startswith(prefix) or s in self.hoisted)}
+            if outside & waiting:
                 continue
             first: dict[str, tuple[int, ...]] = {}
             for job in execution.tasks:

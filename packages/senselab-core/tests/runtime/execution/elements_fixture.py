@@ -4,7 +4,8 @@
 on a backend whose job's length picks its formation and whose env is locked under `OTHER_LICENSE`; `FRAGILE`
 fails the recording of letter `a` and reads any other; `GATE` gives a `bool`. `TITLE`, `TAG`, `BOTH`, `JOIN` and
 `LISTED` combine what they read into a string (`backends.elements_backend_fixture`); `NESTED` takes a list of lists
-and `FLAGS` names each of its flags.
+and `FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding
+an absence; `KEPT` accepts an absent input, `DROPPED` drops the absent members of its list and `FILLED` fills one.
 `packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
@@ -12,6 +13,7 @@ import contextlib
 import platform
 from collections.abc import Iterator, Mapping, Sequence
 
+from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
@@ -26,9 +28,23 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
 
 
-def _spec(name: str, inputs: Mapping[str, str], outputs: Mapping[str, str]) -> TaskSpec:
+class FillParams(TaskParams):
+    """The params of `FILLED`: the value an absent `filled` is filled with."""
+
+    fill_filled: str = ""
+
+
+def _spec(
+    name: str, inputs: Mapping[str, str], outputs: Mapping[str, str], absent: Mapping[str, AbsentMode] | None = None
+) -> TaskSpec:
     return TaskSpec(
-        name=f"elements_test.{name}", version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams
+        name=f"elements_test.{name}",
+        version="1",
+        kind="transform",
+        inputs=inputs,
+        outputs=outputs,
+        params=FillParams if "fill" in (absent or {}).values() else TaskParams,
+        absent=absent or {},
     )
 
 
@@ -44,10 +60,16 @@ BOTH = _spec("both", {"left": "json", "right": "json"}, {"value": "json"})
 JOIN = _spec("join", {"values": "list[json]"}, {"value": "json"})
 LISTED = _spec("listed", {"values": "list[json]", "label": "json"}, {"value": "json"})
 NESTED = _spec("nested", {"lists": "list[list[json]]"}, {"value": "json"})
-FLAGS = _spec("flags", {"flags": "list[bool]"}, {"value": "json"})
+FLAGS = _spec("flags", {"flags": "list[bool]"}, {"value": "json"}, {"flags": "accept"})
+MAYBE = _spec("maybe", {"maybe": "json"}, {"value": "json"})
+SOME = _spec("some", {"some": "json"}, {"values": "list[json]"})
+KEPT = _spec("kept", {"kept": "json"}, {"value": "json"}, {"kept": "accept"})
+DROPPED = _spec("dropped", {"items": "list[json]"}, {"value": "json"}, {"items": "drop"})
+FILLED = _spec("filled", {"filled": "json"}, {"value": "json"}, {"filled": "fill"})
 OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
-for _task in (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS):
+TASKS = (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS)
+for _task in (*TASKS, MAYBE, SOME, KEPT, DROPPED, FILLED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(

@@ -1,6 +1,6 @@
 """A run's event log and the status derived from it: `Event`, `EventLog`, `read_events` and `status_from`.
 
-Every state change of a job, and each class's placement in an epoch, is one `run-event@6` line in
+Every state change of a job, and each class's placement in an epoch, is one `run-event@7` line in
 `<run>/events/<writer>.jsonl`; a writer appends to its own file only, so any number of processes log one run
 without sharing a file. A run's status, its counts and its faults are computed from the job events alone.
 """
@@ -22,6 +22,7 @@ from typing import Annotated, ClassVar, Literal
 from pydantic import Field, StringConstraints, model_validator
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import RETIRED_RUN_EVENT_FORMATS, RUN_EVENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import NodePath
 from senselab_core.kernel.identity import OutputIdentity
@@ -43,7 +44,9 @@ EVENT_FILE = re.compile(r"^[0-9a-f]{32}\.jsonl$")
 EVENTS_DIR = "events"
 """The directory of a run holding one `<writer>.jsonl` file per writer."""
 
-EventKind = Literal["queued", "started", "finished", "failed", "cache_hit", "blocked", "cancelled", "placement"]
+EventKind = Literal[
+    "queued", "started", "finished", "failed", "cache_hit", "absent", "blocked", "cancelled", "placement"
+]
 """What happened to a job, or `placement`, which is of the run and names no node."""
 JobState = Literal["queued", "running", "done", "failed", "blocked", "cancelled"]
 """Where a job is, from its events."""
@@ -54,11 +57,12 @@ _STATE: Mapping[str, JobState] = {
     "started": "running",
     "finished": "done",
     "cache_hit": "done",
+    "absent": "done",
     "failed": "failed",
     "blocked": "blocked",
     "cancelled": "cancelled",
 }
-TERMINAL: Mapping[str, int] = {"finished": 3, "cache_hit": 3, "failed": 2, "blocked": 1, "cancelled": 0}
+TERMINAL: Mapping[str, int] = {"finished": 3, "cache_hit": 3, "absent": 3, "failed": 2, "blocked": 1, "cancelled": 0}
 """The kinds that end a job's state machine (queued, then started, then one of these), by precedence."""
 UNRUNNABLE = ("blocked", "cancelled")
 """The terminal kinds that may name the upstream nodes whose failed or cancelled jobs the job reads."""
@@ -105,7 +109,7 @@ class PlacementRecord(Frozen):
 
 
 class Event(Formatted):
-    """A `run-event@6` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+    """A `run-event@7` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
     `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
     attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
@@ -115,8 +119,8 @@ class Event(Formatted):
     ran in, `replaced` whether a failed job was queued again on a larger resource class (its fault is then not counted
     against the env), `output` the output identity of a `finished` or `cache_hit` job, `entry` the entry its result
     is stored at, `upstream` the nodes whose failed or cancelled jobs
-    a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`) and `t_ns` the wall-clock nanoseconds of the
-    event.
+    a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`), `absent` the `Absent` an `absent` job
+    completed with, never sent, and `t_ns` the wall-clock nanoseconds of the event.
     """
 
     format: FormatTag = RUN_EVENT_FORMAT
@@ -141,6 +145,7 @@ class Event(Formatted):
     placement: PlacementRecord | None = None
     replaced: bool = False
     upstream: tuple[NodePath, ...] = ()
+    absent: Absent | None = None
     t_ns: Annotated[int, Field(ge=0)]
 
     @model_validator(mode="after")
@@ -186,6 +191,8 @@ class Event(Formatted):
     def _check_kind_fields(self) -> None:
         if self.upstream and self.kind not in UNRUNNABLE:
             raise ValueError("only a blocked or cancelled event names upstream nodes")
+        if (self.absent is not None) != (self.kind == "absent"):
+            raise ValueError("an absent event carries its Absent, and no other event does")
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
         if self.entry is not None and self.entry.checksum != self.key:
@@ -334,7 +341,7 @@ def status_from(events: Iterable[Event], *, epoch: int | None = None, quarantine
 
 @dataclass(frozen=True)
 class Quarantined:
-    """A line of an event file that is no `run-event@6` document.
+    """A line of an event file that is no `run-event@7` document.
 
     Attributes:
         writer: The writer whose file holds it.
@@ -439,6 +446,7 @@ class EventLog:
         placement: PlacementRecord | None = None,
         replaced: bool = False,
         upstream: tuple[str, ...] = (),
+        absent: Absent | None = None,
     ) -> Event:
         """Append the event of `kind` for `node` (None for a `placement`), stamped now with the next `seq`."""
         with self._lock:
@@ -464,6 +472,7 @@ class EventLog:
             placement=placement,
             replaced=replaced,
             upstream=upstream,
+            absent=absent,
             t_ns=self.clock(),
         )
         self.append(event)
@@ -476,7 +485,7 @@ def runs_root(root: Path | None = None) -> Path:
 
 
 def _lines(path: Path, quarantined: list[Quarantined]) -> Iterator[Event]:
-    """Yield the events of one writer's file in order; each line that is no `run-event@6` is added to `quarantined`.
+    """Yield the events of one writer's file in order; each line that is no `run-event@7` is added to `quarantined`.
 
     Raises:
         FormatRetired: a line declares a retired format.
@@ -507,7 +516,7 @@ def scan_events(run_dir: Path) -> EventScan:
     The events are merged by time, each writer's in its file order.
 
     The merge keeps every writer's own order whatever its clock did, so a clock stepping back reorders nothing in a
-    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@6`
+    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@7`
     document, wherever it sits, is quarantined: skipped, and counted by writer and `seq`.
     """
     quarantined: list[Quarantined] = []
