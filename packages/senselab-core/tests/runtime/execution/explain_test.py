@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import HEAR, JOIN, MAYBE, SPLIT, TAG, TITLE, packaged_here
+from elements_fixture import HEAR, JOIN, KEPT, MAYBE, SPLIT, TAG, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig
@@ -322,6 +322,7 @@ GRAPHS |= {
         ),
         ABSENT_ROWS,
     ),
+    "absent_accepted": (_maybe([_task("k", KEPT)], [_edge("t.value", "k.kept")]), ABSENT_ROWS),
     "absent_pipeline": (
         _maybe(
             [_pipeline({"title": "json"}, [_task("r", TITLE)], [_edge("input.title", "r.title")], "r.value")],
@@ -356,6 +357,26 @@ def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed:
     _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
     if warmed == len(rows):
         assert not counted.deferred and counted.computed == 0
+
+
+def test_accepting_jobs_are_counted_computed_as_the_run_computes_them(tmp_path: Path) -> None:
+    """Over a store holding `t` alone, each accepting reader is `computed`, the absent one too, as the run ends it."""
+    graph, rows = GRAPHS["absent_accepted"]
+    store = tmp_path / "store"
+    _warm(_maybe([], []), rows, tmp_path / "warm", store=store)
+    placed = _plan(graph, rows)
+    work = tmp_path / "work"
+    counted = store_counts(
+        placed, bind_sources(placed), store=open_store(store, work), work=work, run=RunConfig(), profile=POOL_PROFILE
+    )["cpu"]
+    assert sorted((n, e, o) for n, e, o in counted.jobs if n == "k") == [("k", (i,), "computed") for i in range(3)]
+    with served(tmp_path / "run", store=store) as (session, _):
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "pydra").run_plan(
+            placed, session, values=bind_sources(placed), events=EventLog(tmp_path / "events", "a1", 1)
+        )
+    assert outcome.done
+    events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
+    _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
 
 
 def _agrees(counted: StoreCounts, ended: dict[tuple[str, tuple[int, ...]], str]) -> None:

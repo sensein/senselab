@@ -726,9 +726,9 @@ absent job is logged as event kind `absent` (`run-event@7`), and a stored entry 
 (`senselab-identity@7`); ADR-006 has both. Files beyond the list: `compiler`, `nodes`, `events`, `portable`, `warm`,
 `executor`, `fragments`, `job`, `plan_walk`, `kernel/formats`. `explain` counts a job pydra completes absent as an
 `absent` outcome. pydra reports no node of a senselab plan absent as a whole, so a round naming one is refused
-(`AbsentNodeFound`). Accept mode waits on G-34: pydra's worker hash-change check fails on an accepted `Absent` field of a
-record-checksummed task, and pydra's `Job.on` refuses the stored port's reference in its place (a keyed field).
-`test_accept_mode_passes_absent` is a strict `xfail` until it lands.
+(`AbsentNodeFound`). Accept mode runs on the vendored pydra at r18 (ADR-009): G-34 checks an accepted `Absent` field of
+a record-checksummed task against the job's record, and G-35 runs that check before the commit, so each accepting job
+is computed once, `finished`, and `explain` counts it `computed`.
 
 **Hard dependency of Task 8 and Task 6b:** an accepted `Absent` that no job stored (a plan-time unfitted node's, a
 gate's) has no entry to read and fails `AbsentUnstored`, and an accepted one a job stored is found by the pydra

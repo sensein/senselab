@@ -161,11 +161,6 @@ ACCEPTING = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="G-34: pydra's worker hash-change check fails on an accepted Absent of a record-checksummed task, and the "
-    "retry is served the first call's commit",
-)
 @pytest.mark.parametrize("shape", sorted(ACCEPTING))
 def test_accept_mode_passes_absent(tmp_path: Path, shape: str) -> None:
     """An accepting reader runs once on the absent value and reads the `Absent` the upstream job stored.
