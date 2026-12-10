@@ -256,3 +256,19 @@ def test_content_absent_reused_on_resume(tmp_path: Path) -> None:
     first, second = _twice(tmp_path, "content")
     assert _ended(first, "t") == {(0,): "finished"} and _ended(second, "t") == {(0,): "cache_hit"}
     assert _ended(second, "r") == {(0,): "absent"}
+
+
+def test_an_accepted_absent_no_job_stored_is_read_as_its_value(tmp_path: Path) -> None:
+    """An accepting reader of a node absent at plan time runs on the `Absent` itself: no job stored it to be read.
+
+    Its three jobs read one `Absent`, so one runs and the other two are its twins.
+    """
+    unfitted = Absent(cause_class="content", cause="unfitted")
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("k", KEPT)],
+        "edges": [_edge("input.name", "t.title", "map"), _edge("t.value", "k.kept")],
+    }
+    outcome, values, events = _run(replace(_plan(document), absent={"t": unfitted}), tmp_path)
+    assert outcome.done and values["k"] == dict.fromkeys([(0,), (1,), (2,)], "absent:unfitted")
+    assert sorted(_ended(events, "k").values()) == ["cache_hit", "cache_hit", "finished"]

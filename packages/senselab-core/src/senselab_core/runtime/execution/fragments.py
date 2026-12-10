@@ -1,8 +1,7 @@
 """Job formation over a placed plan: a node's jobs as a fragment, their inputs and units.
 
 `node_fragment` names the jobs of one node with their input identities; `fragment_jobs` gives each its graph-input
-values and upstream inputs. A job's checksum is pydra's, of its compiled node (`nodes`). `absent_reads` names
-where each absent port is stored, by the source of the pydra `Absent` it gives (`absent_source`).
+values and upstream inputs. A job's checksum is pydra's, of its compiled node (`nodes`).
 """
 
 from collections.abc import Mapping, Sequence
@@ -18,7 +17,7 @@ from senselab_core.runtime.calibration import UnitKind
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.execution import batching
 from senselab_core.runtime.execution.batching import job_length_ns, job_text_chars
-from senselab_core.runtime.execution.executor import JobRef, PlanFragment, ResultRef, UpstreamRef
+from senselab_core.runtime.execution.executor import AbsentRead, JobRef, PlanFragment, Read, ResultRef, UpstreamRef
 from senselab_core.runtime.execution.job import Job, Upstream
 from senselab_core.runtime.execution.outputs import anchors_of
 from senselab_core.runtime.keys import Call, Placement, request_size
@@ -35,7 +34,7 @@ def node_fragment(
     placed: Plan,
     node: str | None = None,
     *,
-    reads: Mapping[tuple[int, ...], Mapping[str, Sequence[UpstreamRef]]] | None = None,
+    reads: Mapping[tuple[int, ...], Mapping[str, Sequence[Read]]] | None = None,
     elements: Sequence[tuple[int, ...]] | None = None,
 ) -> PlanFragment:
     """Return the fragment of the jobs of `node` (the plan's one node when None).
@@ -72,7 +71,7 @@ def node_fragment(
     over = next(n for n in graph.nodes if n.id == node).over is not None
     listed = {p for p, e in upstream.items() if e.kind in ("gather", "collect") or (over and _per_record(axes, e))}
     inputs: list[dict[str, str]] = []
-    held_reads: list[dict[str, tuple[UpstreamRef, ...]]] = []
+    held_reads: list[dict[str, tuple[Read, ...]]] = []
     for element in chosen:
         entry: dict[str, str] = {p: rows[element[0] if per_record else 0].inputs[g] for p, g in given.items()}
         read = {p: tuple((reads or {})[element].get(p, ())) for p in upstream}
@@ -118,11 +117,6 @@ def _elements(node: str, placed: Plan, kinds: set[str], given: Mapping[str, str]
 def absent_source(job: JobRef, port: str) -> str:
     """Return the source of the pydra `Absent` output port `port` of `job` gives: `<node>[<element>].<port>`."""
     return f"{job.node}{list(job.element)}.{port}"
-
-
-def absent_reads(ref: ResultRef) -> dict[str, UpstreamRef]:
-    """Return where each absent port of `ref` is stored, by the source of the pydra `Absent` it gives (`of_result`)."""
-    return {absent_source(ref.job, p): upstream_ref(ref, p, None) for p in ref.absent}
 
 
 def upstream_ref(ref: ResultRef, port: str, item: int | None) -> UpstreamRef:
@@ -280,7 +274,7 @@ def fragment_jobs(
 
 
 def _upstream_input(
-    refs: Sequence[UpstreamRef],
+    refs: Sequence[Read],
     identity: str,
     sources: tuple[tuple[str, str], ...],
     nodes: Mapping[str, Leaf],
@@ -289,13 +283,14 @@ def _upstream_input(
     """Return the upstream input `identity`, read from `refs` of the ports `sources` (node, port) of the graph.
 
     One source gives every ref; `collect` sources give one ref each, in order, but those whose absent value the
-    port's mode dropped.
+    port's mode dropped; a route's output port is fed by its branches' sources, of which one gives the ref. An
+    accepted `Absent` read names no port.
 
     Raises:
         ValueError: a ref is of another port than its edge's.
     """
     expected = iter([p for _, p in sources] * (len(refs) if len(sources) == 1 else 1))
-    if not all(any(r.port == p for p in expected) for r in refs):
+    if not all(isinstance(r, AbsentRead) or any(r.port == p for p in expected) for r in refs):
         raise ValueError(f"input {identity} reads ports {sources}, and is stored from others")
     node, port = sources[0]
     task = nodes[node].task

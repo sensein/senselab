@@ -191,7 +191,7 @@ def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
     job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
     named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
     refs = {"own": own, "other": other}
-    reads = runner.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, absent={})
+    reads = runner.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, RunConfig().identity_policy)
     assert reads == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
 
 

@@ -717,6 +717,7 @@ def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, submi
         (PlanFragment, {"format": "plan-fragment@8.1"}),
         (Event, {"format": "run-event@6.0", "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}),
         (LogicalPlan, {"format": "logical-plan@1.1"}),
+        (PlanFragment, {"format": "plan-fragment@9.0"}),
     ],
     ids=[
         "run-event-2",
@@ -727,6 +728,7 @@ def test_a_job_keyed_by_one_lock_refuses_an_env_of_another(tmp_path: Path, submi
         "plan-fragment-8",
         "run-event-6",
         "plan-1",
+        "plan-fragment-9",
     ],
 )
 def test_a_retired_format_is_refused_typed(model: Any, record: dict[str, object]) -> None:  # noqa: ANN401 - a model

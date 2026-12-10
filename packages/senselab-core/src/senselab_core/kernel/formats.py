@@ -82,9 +82,11 @@ PLACEMENT_FORMAT = "placement@4.0"
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2", "placement@3"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@9.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@10.0"
 """The format of a plan fragment: jobs of one node of a plan, their input identities and the placement."""
-RETIRED_PLAN_FRAGMENT_FORMATS = frozenset({"plan-fragment@5", "plan-fragment@6", "plan-fragment@7", "plan-fragment@8"})
+RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
+    {"plan-fragment@5", "plan-fragment@6", "plan-fragment@7", "plan-fragment@8", "plan-fragment@9"}
+)
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
 RUN_EVENT_FORMAT = "run-event@7.0"

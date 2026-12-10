@@ -12,6 +12,7 @@ from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.declare import BackendSpec, kernel_types
 from senselab_core.kernel.graph import list_item
 from senselab_core.kernel.signals import IrregularGroup, Recording, RegularGroup, Text
+from senselab_core.runtime.execution.executor import AbsentRead
 from senselab_core.runtime.keys import BUCKET, SINGLE, fixed_formation
 from senselab_core.runtime.storage import load_policy_values
 
@@ -84,7 +85,7 @@ def job_length_ns(job: "Job") -> int | None:
     """Return the longest span of `job`'s recording inputs in ns, None when it has none.
 
     A held input is measured; an upstream input, or an item of one, is its ref's recorded `length_ns`, so no stored
-    value is read. A gathered (list) input does not count.
+    value is read. A gathered (list) input and an accepted `Absent` do not count.
 
     Raises:
         LengthUnrecorded: an upstream input declared a recording type has a ref with no recorded length.
@@ -93,6 +94,8 @@ def job_length_ns(job: "Job") -> int | None:
     read = []
     for port, up in job.upstream.items():
         for ref in () if up.gathered else up.refs:
+            if isinstance(ref, AbsentRead):
+                continue
             declared = up.declared if ref.item is None else (list_item(up.declared) or up.declared)
             if ref.length_ns is None and _recording_type(declared):
                 raise LengthUnrecorded(f"input {port!r} reads recording {ref.outputs}, whose length was not recorded")

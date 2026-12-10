@@ -214,6 +214,18 @@ class UpstreamRef(Frozen):
     length_ns: SpanNs | None = None
 
 
+class AbsentRead(Frozen):
+    """An accepted `Absent` read as its value, from no entry: its content identity and the hasher digest it is under."""
+
+    absent: Absent
+    port_identity: ContentIdentity
+    port_hasher: Hex64
+
+
+Read = UpstreamRef | AbsentRead
+"""What a job reads for one value of an upstream input: a stored port or item, or an accepted `Absent` itself."""
+
+
 class ElementRef(Frozen):
     """One element of a list output port: the result's entry, the port, the item index, its identity and hasher.
 
@@ -286,26 +298,27 @@ class InputRef(Frozen):
     input_hasher: Hex64
 
 
-def _reads(v: Mapping[str, tuple[UpstreamRef, ...]]) -> Mapping[str, tuple[UpstreamRef, ...]]:
+def _reads(v: Mapping[str, tuple[Read, ...]]) -> Mapping[str, tuple[Read, ...]]:
     return FrozenMapping(v)
 
 
-def _reads_form(v: Mapping[str, tuple[UpstreamRef, ...]]) -> dict[str, object]:
+def _reads_form(v: Mapping[str, tuple[Read, ...]]) -> dict[str, object]:
     return {port: [ref.model_dump(mode="json") for ref in refs] for port, refs in v.items()}
 
 
-JobReads = Annotated[Mapping[str, tuple[UpstreamRef, ...]], AfterValidator(_reads), PlainSerializer(_reads_form)]
-"""One job's upstream inputs by port: where each value it reads is stored, in position order for a gather."""
+JobReads = Annotated[Mapping[str, tuple[Read, ...]], AfterValidator(_reads), PlainSerializer(_reads_form)]
+"""One job's upstream inputs by port: where each value it reads is stored, or the accepted `Absent` it is, in position
+order for a gather."""
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@9.0` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@10.0` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
-    per job in the same order, where each upstream input's value is stored, by its producer's entry: one ref for a
-    plain edge or for an element of a list port (with its `item`), whose `port_identity` is the input's identity, and
-    the gathered refs in position order for a `gather:` input, whose identity is `gather_identity` over theirs; `reads`
-    is empty when no job reads an upstream node.
+    per job in the same order, where each upstream input's value is stored, by its producer's entry, or the accepted
+    `Absent` it is (`AbsentRead`): one read for a plain edge or for an element of a list port (with its `item`), whose
+    `port_identity` is the input's identity, and the gathered reads in position order for a `gather:` input, whose
+    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node.
     """
 
     format: FormatTag = PLAN_FRAGMENT_FORMAT
@@ -341,7 +354,7 @@ class PlanFragment(Formatted):
                     raise ValueError(f"{job} input {port!r} is not the identity of the values it reads")
         return self
 
-    def job_reads(self, index: int) -> Mapping[str, tuple[UpstreamRef, ...]]:
+    def job_reads(self, index: int) -> Mapping[str, tuple[Read, ...]]:
         """Return where the job at `index` reads each upstream input; none for a fragment fed by graph inputs."""
         return self.reads[index] if self.reads else FrozenMapping({})
 
