@@ -3,22 +3,25 @@
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from elements_fixture import DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, TITLE, packaged_here
 from runs_fixture import ended as _ended
 from runs_fixture import run_served as _run
 from runs_fixture import sent as _sent
+from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import absence
-from senselab_core.runtime.execution.events import Event
+from senselab_core.runtime.execution.events import Event, run_dir_of
+from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
-from senselab_core.testing.pools import POOL_PROFILE
+from senselab_core.runtime.provenance import ProvStore
+from senselab_core.testing.pools import POOL_PROFILE, session_root
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.runner import AbsentNode, Round
 
@@ -234,3 +237,23 @@ def test_an_accepted_absent_no_job_stored_is_read_as_its_value(tmp_path: Path) -
     outcome, values, events = _run(replace(_plan(document), absent={"t": unfitted}), tmp_path)
     assert outcome.done and values["k"] == dict.fromkeys([(0,), (1,), (2,)], "absent:unfitted")
     assert sorted(_ended(events, "k").values()) == ["cache_hit", "cache_hit", "finished"]
+
+
+def test_an_accepted_absent_a_job_stored_is_used_from_its_producer(tmp_path: Path) -> None:
+    """An accepting reader of an `Absent` its producer stored uses the producer's output, as for any value read."""
+    placed = _plan(_maybe(_task("k", KEPT), _edge("t.value", "k.kept")), ["x", "content"])
+    outcome, values, _ = _run(placed, tmp_path)
+    assert outcome.done and values["k"][(1,)] == "absent:no-speech"
+    produced = {r.job.element: r.output_identity for r in outcome.results["t"]}
+    provenance = ProvStore()
+    add_plan_entity(provenance, placed.hash)
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
+    provenance.write(run_dir)
+    used: dict[str, set[str]] = {}
+    for activity in ProvStore.read(run_dir).activities():
+        node = activity.node()
+        held = node.get("prov:used", [])
+        refs = cast("list[dict[str, str]]", held if isinstance(held, list) else [held])
+        used[str(prov.literal_value(node[CHECKSUM_ATTRIBUTE]))] = {u["@id"] for u in refs}
+    readers = {r.job.element: used[r.key_digest] for r in outcome.results["k"]}
+    assert readers == {e: {produced[e]} for e in ((0,), (1,))}

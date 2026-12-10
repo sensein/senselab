@@ -22,7 +22,7 @@ from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
-from senselab_core.kernel.identity import IdentityPolicy
+from senselab_core.kernel.identity import IdentityPolicy, OutputIdentity
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.execution.executor import AbsentRead
 from senselab_core.runtime.storage import load_policy_values
@@ -139,15 +139,17 @@ def absences_in(outputs: object) -> Iterator[Absent]:
             pending.extend(item)
 
 
-def absent_read(value: PydraAbsent, policy: IdentityPolicy) -> AbsentRead:
+def absent_read(value: PydraAbsent, policy: IdentityPolicy, outputs: OutputIdentity | None = None) -> AbsentRead:
     """Return the read of the accepted pydra `Absent` `value`: its kernel `Absent` and content identity under `policy`.
+
+    `outputs` is the output identity of the upstream result that gave it, None when no job stored it.
 
     Raises:
         UnknownCause: as `from_pydra`.
     """
     absent = from_pydra(value)
     identity, hasher = content_identity(absent, policy)
-    return AbsentRead(absent=absent, port_identity=identity, port_hasher=hasher)
+    return AbsentRead(absent=absent, port_identity=identity, port_hasher=hasher, outputs=outputs)
 
 
 ABSENT_SETTLED = ("gated", "absent")

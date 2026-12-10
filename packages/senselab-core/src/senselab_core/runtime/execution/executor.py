@@ -215,11 +215,15 @@ class UpstreamRef(Frozen):
 
 
 class AbsentRead(Frozen):
-    """An accepted `Absent` read as its value, from no entry: its content identity and the hasher digest it is under."""
+    """An accepted `Absent` read as its value, from no entry: its content identity and the hasher digest it is under.
+
+    `outputs` is the output identity of the upstream result that gave it, None when no job stored it.
+    """
 
     absent: Absent
     port_identity: ContentIdentity
     port_hasher: Hex64
+    outputs: OutputIdentity | None = None
 
 
 Read = UpstreamRef | AbsentRead

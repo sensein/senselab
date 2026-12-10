@@ -302,7 +302,7 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     each read at the port and item of the reference it resolved to (a list's in order). An input pydra reads through a
     nested workflow (a pipeline's input or output, or a route's merged output), or whose absent members its mode
     dropped, reads the result `entries` holds of each reference. An accepted `Absent` is read as itself, its identity
-    under `policy` (`absent_read`).
+    under `policy`, naming the output identity of the job that gave it when one did (`absent_read`).
     """
     ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
     found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
@@ -316,7 +316,7 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             named = upstream.get(field) or []
             paired = len(named) == len(held) and all(j in refs for j, _ in named)
             read[port] = [
-                absent_read(r, policy)
+                absent_read(r, policy, refs[named[i][0]].output_identity if paired else None)
                 if isinstance(r, PydraAbsent)
                 else upstream_ref(refs[named[i][0]] if paired else entries[r.entry], r.port, _item(r))
                 for i, r in enumerate(held)

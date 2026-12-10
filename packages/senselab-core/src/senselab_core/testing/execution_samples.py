@@ -124,12 +124,31 @@ def register_execution_samples(register: Register) -> None:
         ],
     )
     register_ref_samples(register, jobs, faults)
+    register_absent_read_samples(register)
     register_node_input_samples(register)
     register_event_samples(register, jobs, faults)
 
 
+def register_absent_read_samples(register: Register) -> None:
+    """Register the samples of `AbsentRead`."""
+    register(
+        AbsentRead,
+        lambda: [
+            _ABSENT,
+            _ABSENT.model_copy(update={"absent": Absent(cause_class="content", cause="not-routed")}),
+            _ABSENT.model_copy(update={"outputs": _OUTPUT}),
+        ],
+        invalid_updates=[
+            {"absent": {"cause_class": "other", "cause": "unfitted"}},
+            {"outputs": _INPUT},
+            {"port_identity": _OUTPUT},
+            {"port_hasher": "h"},
+        ],
+    )
+
+
 def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: tuple[FaultRecord, ...]) -> None:
-    """Register the samples of `ResultRef`, `UpstreamRef`, `AbsentRead` and `ElementRef`, naming `jobs` and `faults`."""
+    """Register the samples of `ResultRef`, `UpstreamRef` and `ElementRef`, which name `jobs` and `faults`."""
     register(
         ResultRef,
         lambda: [
@@ -193,15 +212,6 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"port_hasher": "h"},
             {"length_ns": -1},
             {"item": -1},
-        ],
-    )
-    register(
-        AbsentRead,
-        lambda: [_ABSENT, _ABSENT.model_copy(update={"absent": Absent(cause_class="content", cause="not-routed")})],
-        invalid_updates=[
-            {"absent": {"cause_class": "other", "cause": "unfitted"}},
-            {"port_identity": _OUTPUT},
-            {"port_hasher": "h"},
         ],
     )
     register(

@@ -201,8 +201,8 @@ def used(job: Job) -> tuple[tuple[str, str], ...]:
 
 
 def _used(ref: Read) -> str:
-    """Return what a read uses: its entry's output identity, or an accepted `Absent`'s content identity."""
-    return ref.port_identity if isinstance(ref, AbsentRead) else ref.outputs
+    """Return what a read uses: the output identity of the result read, else an accepted `Absent`'s content identity."""
+    return ref.outputs or ref.port_identity if isinstance(ref, AbsentRead) else ref.outputs
 
 
 def elements_read(job: Job) -> tuple[tuple[str, ElementRef], ...]:
