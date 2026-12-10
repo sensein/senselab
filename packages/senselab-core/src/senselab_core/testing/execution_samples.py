@@ -4,11 +4,13 @@ from collections.abc import Callable
 
 from senselab_worker.faults import ContentFault
 
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import Attestation, EnvLock, ModelIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.events import Event, PlacementRecord, PoolHold
 from senselab_core.runtime.execution.executor import (
+    AbsentRead,
     Carried,
     ElementRef,
     EntryAddress,
@@ -41,6 +43,7 @@ _STORED = UpstreamRef(
     entry=_ENTRY, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
 )
 _GATHER = gather_identity([_PORT])
+_ABSENT = AbsentRead(absent=Absent(cause_class="content", cause="unfitted"), port_identity=_PORT, port_hasher=_HASHER)
 
 
 def _placement() -> NodePlacement:
@@ -99,12 +102,20 @@ def register_execution_samples(register: Register) -> None:
                 plan_hash=_PLAN,
                 node="n",
                 jobs=jobs[:1],
+                inputs=({"xs": gather_identity([_PORT, _PORT])},),
+                reads=({"xs": (_STORED, _ABSENT)},),
+                placement=_placement(),
+            ),
+            PlanFragment(
+                plan_hash=_PLAN,
+                node="n",
+                jobs=jobs[:1],
                 inputs=({},),
                 placement=_placement(),
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@10.0"},
+            {"format": "plan-fragment@11.0"},
             {"format": "plan-fragment@4.0"},
             {"inputs": ()},
             {"jobs": ()},
@@ -118,7 +129,7 @@ def register_execution_samples(register: Register) -> None:
 
 
 def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: tuple[FaultRecord, ...]) -> None:
-    """Register the samples of `ResultRef`, `UpstreamRef` and `ElementRef`, which name `jobs` and `faults`."""
+    """Register the samples of `ResultRef`, `UpstreamRef`, `AbsentRead` and `ElementRef`, naming `jobs` and `faults`."""
     register(
         ResultRef,
         lambda: [
@@ -182,6 +193,15 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"port_hasher": "h"},
             {"length_ns": -1},
             {"item": -1},
+        ],
+    )
+    register(
+        AbsentRead,
+        lambda: [_ABSENT, _ABSENT.model_copy(update={"absent": Absent(cause_class="content", cause="not-routed")})],
+        invalid_updates=[
+            {"absent": {"cause_class": "other", "cause": "unfitted"}},
+            {"port_identity": _OUTPUT},
+            {"port_hasher": "h"},
         ],
     )
     register(
