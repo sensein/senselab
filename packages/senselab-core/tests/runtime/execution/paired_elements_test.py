@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from elements_fixture import BOTH, TITLE, packaged_here
-from runs_fixture import run_served
+from runs_fixture import run_results, run_served
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
@@ -64,3 +64,19 @@ def test_a_node_paired_over_two_upstreams_reads_its_own_record(tmp_path: Path) -
     assert {e.job.element for e in events if e.job and e.node == "b" and e.kind == "finished"} == {
         (i,) for i in range(ROWS)
     }
+
+
+def test_outputs_are_keyed_by_record_id(tmp_path: Path) -> None:
+    """`outputs(port)` maps each record's id to its value, whatever order the ids sort in."""
+    graph = Graph.model_validate(
+        {
+            "inputs": {"first": "list[json]"},
+            "nodes": [{"id": "t", "task": TITLE.name, "task_version": "1"}],
+            "edges": [{"source": "input.first", "target": "t.title", "kind": "map"}],
+            "outputs": {"value": "t.value"},
+        }
+    )
+    records = [Record(id=f"r{i}", inputs={"first": ValueInput(value=f"x{i}")}) for i in range(ROWS)]
+    placed = plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+    assert [r.id for r in placed.manifest.rows] != [r.id for r in records]
+    assert run_results(placed, tmp_path).outputs("value") == {f"r{i}": f"t:x{i}" for i in range(ROWS)}

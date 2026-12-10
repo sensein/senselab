@@ -310,10 +310,10 @@ def _results() -> ResultSet:
 
 @pytest.mark.logic
 def test_result_set_iterates_in_record_order_and_gives_outputs_by_port() -> None:
-    """Items come in record order; `outputs(port)` puts a failed record's fault in its place."""
+    """Items come in record order; `outputs(port)` maps each record id to its value, a failed record's to its fault."""
     results = _results()
     assert [r.id for r, _ in results] == ["sub-01/a.wav", "sub-02/a.wav", "sub-03/a.wav"] and len(results) == 3
-    assert results.outputs("score") == [0.5, CONTENT, 0.25]
+    assert results.outputs("score") == {"sub-01/a.wav": 0.5, "sub-02/a.wav": CONTENT, "sub-03/a.wav": 0.25}
     assert [r.id for r, _ in results.failures] == ["sub-02/a.wav"]
 
 
@@ -341,13 +341,13 @@ def test_result_set_reads_an_entry_only_when_it_is_asked_for_and_once() -> None:
     results = ResultSet([(Record(id=n), entry(n)) for n in ("a", "b")], {"s": entry("shared")})
     assert len(results) == 2 and calls == []
     assert results[1][1] == Output({"v": "b"}) and results[1][1] == Output({"v": "b"}) and calls == ["b"]
-    assert results.outputs("v") == ["a", "b"] and calls == ["b", "a"]
+    assert results.outputs("v") == {"a": "a", "b": "b"} and calls == ["b", "a"]
     assert results.shared["s"] == Output({"v": "shared"}) and calls[-1] == "shared"
 
 
 @pytest.mark.logic
 def test_not_run_records_are_neither_outputs_nor_faults() -> None:
-    """A blocked or cancelled record stands in place in `outputs` and is not among the failures."""
+    """A blocked or cancelled record stands in for its value in `outputs` and is not among the failures."""
     cancelled = NotRun("cancelled")
     results = ResultSet([(Record(id="a"), Output({"v": 1})), (Record(id="b"), cancelled)])
-    assert results.outputs("v") == [1, cancelled] and results.failures == []
+    assert results.outputs("v") == {"a": 1, "b": cancelled} and results.failures == []

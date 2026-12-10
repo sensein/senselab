@@ -8,6 +8,7 @@ from typing import Any, cast
 import pytest
 from elements_fixture import DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, TITLE, packaged_here
 from runs_fixture import ended as _ended
+from runs_fixture import run_results
 from runs_fixture import run_served as _run
 from runs_fixture import sent as _sent
 from senselab_core.kernel import prov
@@ -19,6 +20,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import absence
 from senselab_core.runtime.execution.events import Event, run_dir_of
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
+from senselab_core.runtime.execution.run import Output
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, session_root
@@ -257,3 +259,14 @@ def test_an_accepted_absent_a_job_stored_is_used_from_its_producer(tmp_path: Pat
         used[str(prov.literal_value(node[CHECKSUM_ATTRIBUTE]))] = {u["@id"] for u in refs}
     readers = {r.job.element: used[r.key_digest] for r in outcome.results["k"]}
     assert readers == {e: {produced[e]} for e in ((0,), (1,))}
+
+
+def test_results_give_a_propagated_absent_graph_output_as_its_absent(tmp_path: Path) -> None:
+    """A record whose graph output's job ended absent gives that `Absent`, its class and cause, as the output."""
+    document = {**_maybe(_task("k", TITLE), _edge("t.value", "k.title")), "outputs": {"value": "k.value"}}
+    given = {r.id: o for r, o in run_results(_plan(document), tmp_path)}
+    assert {i: o.outputs["value"] for i, o in given.items() if isinstance(o, Output)} == {
+        "r0": "t:m:x",
+        "r1": NO_SPEECH,
+        "r2": "t:m:z",
+    }

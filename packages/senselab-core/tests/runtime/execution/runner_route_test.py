@@ -8,7 +8,7 @@ import pytest
 from elements_fixture import GATE, HEAR, JOIN, SPLIT, TITLE, packaged_here
 from routes_fixture import ONE_CASE, TWO_CASES, branch, edge, route_plan, task
 from runs_fixture import ended as _ended
-from runs_fixture import forget
+from runs_fixture import forget, run_results
 from runs_fixture import run_served as _run
 from runs_fixture import sent as _sent
 from senselab_core.kernel.absent import Absent
@@ -19,7 +19,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import read_events, run_dir_of
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.run import Output
+from senselab_core.runtime.execution.run import Output, ResultSet
 from senselab_core.runtime.planner import NotRunYet, plan, resume
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root
@@ -326,3 +326,23 @@ def test_a_route_gated_per_record_runs_its_branches_per_element(tmp_path: Path) 
     assert set(values["r/otherwise/o"]) == {(2, 0), (2, 1)}
     branches = ("r/yes/a", "r/also/b", "r/otherwise/o")
     assert values["k"] == {e: f"t:{v}" for node in branches for e, v in values[node].items()}
+
+
+def _given(results: ResultSet) -> list[tuple[str, object]]:
+    """Return each record's id and graph output `value`, an `Absent` as its class and cause."""
+    found = []
+    for record, given in results:
+        assert isinstance(given, Output), given
+        value = given.outputs["value"]
+        found.append((record.id, (value.cause_class, value.cause) if isinstance(value, Absent) else value))
+    return found
+
+
+def test_results_give_a_routed_absent_graph_output_as_its_absent(tmp_path: Path) -> None:
+    """A record whose route ends absent gives that `Absent` as its graph output: the gate's, or `not-routed`."""
+    routed = run_results(route_plan(TWO_CASES, [("unknown", "yes"), ("yes", "no")]), tmp_path / "two")
+    assert _given(routed) == [("r0", ("content", UNFITTED.cause)), ("r1", "t:t:x1")]
+    unrouted = run_results(route_plan({**ONE_CASE, "outputs": {"value": "q.value"}}, [("no", "")]), tmp_path / "one")
+    assert _given(unrouted) == [("r0", "absent:not-routed")]
+    propagated = run_results(route_plan(ONE_CASE, [("no", "")]), tmp_path / "propagated")
+    assert _given(propagated) == [("r0", ("content", NOT_ROUTED.cause))]

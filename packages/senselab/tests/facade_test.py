@@ -52,7 +52,7 @@ def test_map_equals_per_record_calls() -> None:
         assert output.outputs == single.outputs
         assert output.entries == {"value": single.entry}
         assert output.identities == {"value": single.output_identity}
-    assert mapped.outputs("value") == [echo({"v": i}).outputs["value"] for i in range(3)]
+    assert mapped.outputs("value") == {f"r{i}": echo({"v": i}).outputs["value"] for i in range(3)}
 
 
 @pytest.mark.contract
@@ -62,7 +62,7 @@ def test_map_binds_a_port_from_the_record_input_bind_names() -> None:
     echo = _echo_namespace()["Echo"]()
     rows = [{"id": "r0", "inputs": {"other": 5}}, {"id": "r1", "inputs": {"other": 6}}]
     mapped = echo.map(sl.Dataset.from_records(rows), bind={"payload": "other"})
-    assert mapped.outputs("value") == [echo(5).outputs["value"], echo(6).outputs["value"]]
+    assert mapped.outputs("value") == {"r0": echo(5).outputs["value"], "r1": echo(6).outputs["value"]}
 
 
 @pytest.mark.contract
@@ -90,7 +90,7 @@ def test_a_session_store_is_where_runs_write_and_read(tmp_path: Path) -> None:
     with sl.use(store=elsewhere):
         ran = sl.run(echo, dataset)
         resumed = sl.resume(sl.plan(echo, dataset))
-    expected = [echo({"v": i}).outputs["value"] for i in range(2)]
+    expected = {f"r{i}": echo({"v": i}).outputs["value"] for i in range(2)}
     assert all(isinstance(o, Output) for _, o in ran) and ran.outputs("value") == expected
     assert resumed.outputs("value") == expected and any((tmp_path / "elsewhere").iterdir())
 
