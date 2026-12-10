@@ -36,6 +36,7 @@ import attrs.exceptions
 from fileformats.core.fileset import FileSet, MockMixin
 from fileformats.generic import FsObject
 import fileformats.core.exceptions
+from senselab_core.vendor.pydra.utils import fastio
 from senselab_core.vendor.pydra.utils.digest import holds_references
 from senselab_core.vendor.pydra.utils.general import (
     STDLIB_MODULES,
@@ -729,8 +730,8 @@ if sys.version_info >= (3, 10):
     register_serializer(types.UnionType)(bytes_repr_type)
 
 
-def _file_entry(path: str, name: str) -> tuple | None:
-    """``(name, mtime, size, inode, ctime)`` of the file at ``path``, from ``fstat`` on a
+def _file_stat(path: str) -> tuple | None:
+    """``(mtime, size, inode, ctime)`` of the file at ``path``, from ``fstat`` on a
     descriptor opened on it; None if it cannot be opened."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
@@ -740,7 +741,11 @@ def _file_entry(path: str, name: str) -> tuple | None:
         st = os.fstat(fd)
     finally:
         os.close(fd)
-    return (name, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
+    return (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
+
+
+def _file_entry(name: str, stat: tuple | None) -> tuple | None:
+    return None if stat is None else (name, *stat)
 
 
 def _fileset_stat_key(
@@ -748,28 +753,50 @@ def _fileset_stat_key(
 ) -> ty.Tuple[ty.Optional[CacheKey], bool]:
     """The ``(path, mtime, size, inode, ctime)`` key of the files and directories at
     ``fspaths`` (see `fileset_cache_key`) and whether every file's mtime and ctime is
-    older than ``TIMESTAMP_RESOLUTION_NS``. The key is None if a file cannot be opened.
+    older than ``TIMESTAMP_RESOLUTION_NS``. The key is None if a file cannot be opened
+    or a directory cannot be listed.
     """
-    entries: list[tuple] = []
+    try:
+        key, settled, _ = _listed_stat_key(fspaths)
+    except fastio.WalkError:
+        return None, False
+    return key, settled
+
+
+def _listed_stat_key(
+    fspaths: ty.Sequence[Path],
+) -> ty.Tuple[ty.Optional[CacheKey], bool, int]:
+    """`_fileset_stat_key` and the number of distinct files it keys, raising
+    `fastio.WalkError` if a directory cannot be listed."""
+    entries: list[tuple | None] = []
+    paths: set[Path] = set()
     for fspath in fspaths:
         if not fspath.is_dir():
-            entries.append(_file_entry(str(fspath), repr(fspath)))
+            entries.append(_file_entry(repr(fspath), _file_stat(str(fspath))))
+            paths.add(fspath)
             continue
         entries.append((repr(fspath),))
-        for root, dirs, files in os.walk(fspath):
-            dirs.sort()
+        for root, dirs, files in fastio.walk(fspath, _file_stat):
             rel_root = os.path.relpath(root, fspath)
             entries.extend((os.path.join(rel_root, d),) for d in dirs)
             entries.extend(
-                _file_entry(os.path.join(root, f), os.path.join(rel_root, f))
-                for f in sorted(files)
+                _file_entry(os.path.join(rel_root, f), stat) for f, stat in files
             )
+            paths.update(Path(root, f) for f, _ in files)
     if any(entry is None for entry in entries):
-        return None, False
+        return None, False, len(paths)
     settled = time_ns() - TIMESTAMP_RESOLUTION_NS
-    return CacheKey(tuple(entries)), not any(
-        max(entry[1], entry[4]) >= settled for entry in entries if len(entry) > 1
+    return (
+        CacheKey(tuple(entries)),
+        not any(
+            max(entry[1], entry[4]) >= settled for entry in entries if len(entry) > 1
+        ),
+        len(paths),
     )
+
+
+class FileSetChangedError(OSError):
+    """The files of a file set read for its members are not those its stat key holds."""
 
 
 def fileset_cache_key(fspaths: ty.Sequence[Path]) -> ty.Optional[CacheKey]:
@@ -781,8 +808,9 @@ def fileset_cache_key(fspaths: ty.Sequence[Path]) -> ty.Optional[CacheKey]:
     On Windows ``ctime`` is the creation time and the inode can be 0 on network shares;
     the key then rests on mtime and size.
 
-    Returns None, so that the hash is not stored, if a file cannot be opened or any
-    file's mtime or ctime is within ``TIMESTAMP_RESOLUTION_NS`` of now.
+    Returns None, so that the hash is not stored, if a file cannot be opened, a
+    directory cannot be listed or any file's mtime or ctime is within
+    ``TIMESTAMP_RESOLUTION_NS`` of now.
     """
     key, settled = _fileset_stat_key(fspaths)
     return key if settled else None
@@ -805,20 +833,32 @@ def fileset_members(
     """The ``(key, content sha256)`` members of ``fileset`` as ``calculate`` gives them,
     from the in-memory cache, else the persistent cache (RFC 0004 section 6.2: the
     stat-to-digest cache is used for ``file@1``), else computed. Files changed within
-    ``TIMESTAMP_RESOLUTION_NS`` are computed and not stored."""
-    key, settled = _fileset_stat_key(sorted(fileset.fspaths))
+    ``TIMESTAMP_RESOLUTION_NS`` are computed and not stored. Raises `fastio.WalkError`
+    if a directory cannot be listed, and `FileSetChangedError` if ``calculate`` gives
+    a different number of members than the stat key holds files."""
+    key, settled, n_files = _listed_stat_key(sorted(fileset.fspaths))
     if key is None:
         return calculate(fileset)
     hit = _fileset_memory.get(key)
     if hit is not None:
         return list(hit)
+
+    def read() -> FileMembers:
+        members = calculate(fileset)
+        if len(members) != n_files:
+            raise FileSetChangedError(
+                f"{len(members)} files of {fileset} were read but {n_files} were "
+                "keyed: a directory changed or became unlistable; hash it again"
+            )
+        return members
+
     if not settled:
-        return calculate(fileset)
+        return read()
     if cache is None:
         cache = Cache()
     raw = cache.persistent.get_or_calculate_hash(
         CacheKey(("file@1-members",) + key),
-        lambda: json.dumps(calculate(fileset)).encode(),
+        lambda: json.dumps(read()).encode(),
     )
     members = [(k, h) for k, h in json.loads(raw)]
     _fileset_memory.put(key, members)
