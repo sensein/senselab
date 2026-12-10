@@ -733,7 +733,7 @@ is computed once, `finished`, and `explain` counts it `computed`.
 **Hard dependency of Task 8 and Task 6b:** an accepted `Absent` that no job stored (a plan-time unfitted node's, a
 gate's) has no entry to read and fails `AbsentUnstored`, and an accepted one a job stored is found by the pydra
 `Absent`'s `source`, which pydra documents as provenance only. Before Task 8's unfitted producer or Task 6b's gates
-land, an accepted `Absent` needs a value path into the worker that is not keyed on `source` (with G-34).
+land, an accepted `Absent` needs a value path into the worker that is not keyed on `source`.
 
 ### Task 6b: Compile routes; branch resume
 
