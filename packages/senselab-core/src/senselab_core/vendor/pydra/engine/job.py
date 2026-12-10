@@ -17,7 +17,6 @@ from senselab_core.vendor.pydra.utils.identity import (
     is_deferred,
     job_record,
     record_checksum,
-    rehashed_in_worker,
 )
 from datetime import datetime
 from fileformats.core import FileSet
@@ -911,6 +910,7 @@ class Job(ty.Generic[TaskType]):
             try:
                 result.outputs = self.task.Outputs._from_job(self)
                 self._warn_if_outputs_outside_cache_dir(result.outputs, cwd)
+                self._check_for_hash_changes()
             except Exception as exc:
                 error = exc
         if error is not None:
@@ -931,7 +931,6 @@ class Job(ty.Generic[TaskType]):
         """What follows the release of the lease of a workflow job that succeeded"""
         result = self._published(result)
         self.hooks.post_run(self, result)
-        self._check_for_hash_changes()
         self._cached_result = result
 
     def run(self, rerun: bool = False):
@@ -995,6 +994,7 @@ class Job(ty.Generic[TaskType]):
                     self._run_task(rerun)
                     result.outputs = self.task.Outputs._from_job(self)
                     self._warn_if_outputs_outside_cache_dir(result.outputs, cwd)
+                    self._check_for_hash_changes()
                 except Exception:
                     etype, eval, etr = sys.exc_info()
                     traceback = format_exception(etype, eval, etr)
@@ -1018,9 +1018,6 @@ class Job(ty.Generic[TaskType]):
                         release_dir(cwd)
         result = self._published(result)
         self.hooks.post_run(self, result)
-        # Check for any changes to the input hashes that have occurred during the execution
-        # of the job
-        self._check_for_hash_changes()
         # Cache the completed result in memory so that callers who immediately
         # call job.result() (e.g. Submitter.__call__) do not need to deserialise
         # it back from disk.
@@ -1081,6 +1078,7 @@ class Job(ty.Generic[TaskType]):
                     await self.task._run_async(self, rerun)
                     result.outputs = self.task.Outputs._from_job(self)
                     self._warn_if_outputs_outside_cache_dir(result.outputs, cwd)
+                    self._check_for_hash_changes()
                 except Exception:
                     etype, eval, etr = sys.exc_info()
                     traceback = format_exception(etype, eval, etr)
@@ -1105,9 +1103,6 @@ class Job(ty.Generic[TaskType]):
                         release_dir(cwd)
         result = self._published(result)
         self.hooks.post_run(self, result)
-        # Check for any changes to the input hashes that have occurred during the execution
-        # of the job
-        self._check_for_hash_changes()
         if self._has_work_dir:
             self._cached_result = result
         return result
@@ -1279,29 +1274,10 @@ class Job(ty.Generic[TaskType]):
                     f"{checksum!r}"
                 )
             return
-        # For tasks whose input fields contain no FileSet types and no values
-        # with custom __bytes_repr__ methods, hashes cannot change during
-        # execution (scalar/pure-Python values are immutable from Pydra's
-        # perspective). Skip the expensive full recomputation in that common case.
-        if not any(
-            rehashed_in_worker(f, getattr(self.task, f.name))
-            for f in get_fields(self.task)
-        ):
-            logger.debug(
-                "Input values and hashes for '%s' %s node:\n%s\n%s",
-                self.name,
-                type(self).__name__,
-                self.task,
-                self.task._hashes,
-            )
-            return
-        hash_changes = self.task._hash_changes()
+        hash_changes = self.task._hash_changes(self.record["inputs"])
         details = ""
         fields = attr.fields_dict(type(self.task))
         for changed in hash_changes:
-            if changed not in fields:  # the digest of the Outputs class
-                details += f"- {changed}: the digest changed\n"
-                continue
             field = fields[changed]
             val = getattr(self.task, changed)
             field_type = type(val)
@@ -1336,7 +1312,7 @@ class Job(ty.Generic[TaskType]):
             self.name,
             type(self).__name__,
             self.task,
-            self.task._hashes,
+            self.record["inputs"],
         )
 
     def _write_notebook(self):
