@@ -819,3 +819,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   `PortRef` names `entry` in place of `key_digest`. A `PortRef`'s registered digest is its content alone, so no
   checksum changes.
 - The store is unchanged: its identity stays `senselab-identity@6`.
+
+## Amendment 2026-12-09: absence compiled onto pydra (Phase 4 Task 6a)
+
+- `run-event@7.0` replaces `@6.0`: kind `absent` is a job pydra completed absent (a propagated or gated `Absent`, or
+  a node absent at plan time) and never sent. It carries `absent`, the kernel `Absent`, and no key or entry; no other
+  kind carries one. Status counts it `done`. `@6` is refused with `FormatRetired`.
+- Store identity `senselab-identity@7`: an entry's recorded `senselab` section gains `absent_ports`, the `Absent` form
+  of each output port whose whole value is one. The coordinator reads it into `ResultRef.absent` and gives pydra that
+  port as a pydra `Absent`. Keys and checksums do not change; a results root of `@6` is refused with
+  `StoreIdentityMismatch`.
+- `ResultRef.absent` and `RunOutcome.absent` are document types only; nothing keys on them.

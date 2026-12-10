@@ -29,6 +29,7 @@ from typing import Any, cast
 import attrs
 from senselab_worker.codec import to_wire
 
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import (
     PATH_SEPARATOR,
     element_axis,
@@ -39,7 +40,7 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.absence import from_pydra
+from senselab_core.runtime.execution.absence import check_cause, from_pydra
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
@@ -55,7 +56,13 @@ from senselab_core.runtime.execution.executor import (
     RunCancelled,
     UpstreamRef,
 )
-from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
+from senselab_core.runtime.execution.fragments import (
+    absent_read,
+    absent_reads,
+    fragment_jobs,
+    node_fragment,
+    upstream_ref,
+)
 from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale, used
 from senselab_core.runtime.execution.nodes import (
     ELEMENTS,
@@ -70,6 +77,7 @@ from senselab_core.runtime.execution.nodes import (
 )
 from senselab_core.runtime.execution.outputs import HELD_VALUE, PORTS, held_form
 from senselab_core.runtime.execution.portable import (
+    ABSENT_PORTS,
     ELEMENT_LENGTHS,
     LENGTHS,
     CarriedJob,
@@ -92,6 +100,7 @@ from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, StorageDir, private_dir
+from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
 from senselab_core.vendor.pydra.engine.partial import Block
@@ -126,11 +135,15 @@ class ElementFailed(RuntimeError):
 
 @dataclass(frozen=True)
 class RunOutcome:
-    """A finished run: each node's results in element order, and the elements a failed upstream element blocked."""
+    """A finished run: each node's results, the elements a failed upstream blocked, and each absent element's `Absent`.
+
+    An absent element is one pydra completed absent; it was never sent. Each is in element order.
+    """
 
     plan_hash: str
     results: Mapping[str, tuple[ResultRef, ...]]
     blocked: Mapping[str, tuple[tuple[int, ...], ...]]
+    absent: Mapping[str, Mapping[tuple[int, ...], Absent]]
 
     @property
     def done(self) -> bool:
@@ -262,12 +275,19 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     jobs: Mapping[tuple[int, ...], Job],
     refs: Mapping[Job, ResultRef],
     entries: Mapping[EntryAddress, ResultRef],
+    *,
+    absent: Mapping[str, UpstreamRef],
 ) -> dict[tuple[int, ...], dict[str, list[UpstreamRef]]]:
     """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
 
     The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order,
     each read at the port and item of the reference it resolved to (a list's in order). An input pydra reads through a
-    nested workflow (a pipeline's input, or a pipeline's output) reads the result `entries` holds of each reference.
+    nested workflow (a pipeline's input, or a pipeline's output), or whose absent members its mode dropped, reads the
+    result `entries` holds of each reference. An accepted `Absent` reads the port that stored it, `absent` by source
+    (`absent_reads`).
+
+    Raises:
+        AbsentUnstored: a port accepts an `Absent` no job stored.
     """
     ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
     found: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {}
@@ -278,11 +298,14 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             field = port_input(port)
             resolved = getattr(job.task, field)
             held = resolved if isinstance(resolved, list) else [resolved]
-            named = upstream.get(field)
-            if named is not None and all(j in refs for j, _ in named):
-                read[port] = [upstream_ref(refs[j], r.port, _item(r)) for (j, _), r in zip(named, held, strict=True)]
-            else:
-                read[port] = [upstream_ref(entries[r.entry], r.port, _item(r)) for r in held]
+            named = upstream.get(field) or []
+            paired = len(named) == len(held) and all(j in refs for j, _ in named)
+            read[port] = [
+                absent_read(r, absent, field)
+                if isinstance(r, PydraAbsent)
+                else upstream_ref(refs[named[i][0]] if paired else entries[r.entry], r.port, _item(r))
+                for i, r in enumerate(held)
+            ]
         found[element] = read
     return found
 
@@ -441,6 +464,8 @@ class _Driver:
         self.inbox: queue.Queue[Message] = queue.Queue()
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
         self.blocked: dict[str, set[tuple[int, ...]]] = {}
+        self.absent: dict[str, dict[tuple[int, ...], Absent]] = {}
+        self.absent_reads: dict[str, UpstreamRef] = {}
         self.errors: list[BaseException] = []
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
@@ -546,17 +571,44 @@ class _Driver:
                     self.session.pool.cancel(handle)
 
     def _settle_round(self, rnd: Round) -> bool:
-        """Take the jobs pydra settled as twins and the elements it marked unrunnable.
+        """Take the jobs pydra settled as twins or absent, the nodes found absent and the elements marked unrunnable.
 
         A twin of a failed job fails, of a cancelled one is cancelled, else it is served with the round.
         """
         for settled in rnd.settled:
-            if settled.how != "shared":
+            if settled.how == "shared":
+                self._shared(settled.job)
+            elif settled.how in ("gated", "absent"):
+                names = [*(name for name, _ in settled.job.workflow_elements), settled.job.name]
+                outputs = attrs.astuple(settled.result.outputs, recurse=False)
+                self._absent(names, job_element(settled.job), next(o for o in outputs if isinstance(o, PydraAbsent)))
+            else:
                 raise RuntimeError(f"pydra settled {settled.job.name} as {settled.how}; the run's store serves none")
-            self._shared(settled.job)
+        for found in rnd.absent_nodes:
+            enclosing = [name for name, _ in found.path]
+            outer = tuple(i for _, held in found.path for i in element_of(held))
+            self._absent([*enclosing, found.node.rsplit(PATH_SEPARATOR, 1)[-1]], outer, found.absent)
         for unrunnable in rnd.unrunnable:
             self._unrunnable(unrunnable)
-        return bool(rnd.settled or rnd.unrunnable)
+        return bool(rnd.settled or rnd.absent_nodes or rnd.unrunnable)
+
+    def _absent(self, names: Sequence[str], element: tuple[int, ...], absent: PydraAbsent) -> None:
+        """Log the element of the pydra node at `names` absent, holding `absent`; a gather's copy is not a job of it."""
+        node = graph_node(names)
+        if node is None:
+            return
+        held = from_pydra(absent)
+        for leaf in self._leaves(node):
+            if element not in self.absent.setdefault(leaf, {}):
+                self.absent[leaf][element] = held
+                self.log("absent", leaf, element, absent=held)
+
+    def _leaves(self, node: str) -> list[str]:
+        """Return the task nodes a job of graph node `node` is: itself, or a pipeline's but those it runs beside."""
+        if node in self.outputs:
+            return [node]
+        prefix = node + PATH_SEPARATOR
+        return [n for n in self.outputs if n.startswith(prefix) and n not in self.hoisted]
 
     def _unrunnable(self, found: Unrunnable) -> None:
         """Log an element pydra marked unrunnable `cancelled` once cancelled, else `blocked`, naming its upstream.
@@ -574,9 +626,7 @@ class _Driver:
         element = outer + element_of(tuple(c for _, c in index.fields) if isinstance(index, Block) else index)
         named = (graph_node([*enclosing, u.rsplit(PATH_SEPARATOR, 1)[-1]], copies=True) for u in found.upstream)
         upstream = tuple(sorted({u for u in named if u is not None}))
-        prefix = node + PATH_SEPARATOR
-        inner = [n for n in self.outputs if n.startswith(prefix) and n not in self.hoisted]
-        for leaf in [node] if node in self.outputs else inner:
+        for leaf in self._leaves(node):
             self.blocked.setdefault(leaf, set()).add(element)
             if self.cancelled is None:
                 self.log("blocked", leaf, element, upstream=upstream)
@@ -655,7 +705,9 @@ class _Driver:
             fragment = node_fragment(
                 self.placed,
                 batch.node,
-                reads=upstream_reads(self.placed, batch.node, graph, batch.jobs, self.refs, self.entries),
+                reads=upstream_reads(
+                    self.placed, batch.node, graph, batch.jobs, self.refs, self.entries, absent=self.absent_reads
+                ),
                 elements=list(batch.jobs),
             )
             prepared = prepare(
@@ -833,6 +885,7 @@ class _Driver:
         self.results.setdefault(node, {})[ref.job.element] = ref
         if ref.entry is not None:
             self.entries.setdefault(ref.entry, ref)
+        self.absent_reads |= absent_reads(ref)
         kind: EventKind = "failed" if ref.failure is not None else "cache_hit" if ref.served else "finished"
         self.log(
             kind,
@@ -857,6 +910,7 @@ class _Driver:
         entry: EntryAddress | None = None,
         reuse: str | None = None,
         upstream: tuple[str, ...] = (),
+        absent: Absent | None = None,
     ) -> None:
         """Append the event of `kind` for the job of `node` at `element`, with the node's placement and env."""
         placement = self.placed.placement.nodes[node]
@@ -872,6 +926,7 @@ class _Driver:
             entry=entry,
             reuse=reuse,
             upstream=upstream,
+            absent=absent,
         )
 
 
@@ -921,6 +976,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         if output is None:
             raise ValueError(f"the result of {ref} names no output identity")
         recorded = recorded_ports(result.context)
+        absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
     except ValueError as err:
         return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
     summary = dict(result.outputs)
@@ -940,6 +996,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
             for n, v in summary.items()
             if n.startswith(SCALAR)
         },
+        absent=absent,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
     )
@@ -1118,20 +1175,17 @@ class PydraRunner:
         for node, element in _record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
         driver.drive(compile_plan(placed))
-        return _outcome(placed, driver.results, driver.blocked)
+        return _outcome(placed, driver)
 
 
-def _outcome(
-    placed: Plan,
-    results: Mapping[str, Mapping[tuple[int, ...], ResultRef]],
-    blocked: Mapping[str, set[tuple[int, ...]]],
-) -> RunOutcome:
-    """Return the run's outcome: each node's results and the elements pydra marked unrunnable, in element order."""
+def _outcome(placed: Plan, driver: _Driver) -> RunOutcome:
+    """Return the run's outcome: each node's results, unrunnable and absent elements, in element order."""
     nodes = [n.id for n in placed.graph.nodes]
     return RunOutcome(
         placed.hash,
-        {n: tuple(r for _, r in sorted(results.get(n, {}).items())) for n in nodes},
-        {n: tuple(sorted(blocked.get(n, ()))) for n in nodes},
+        {n: tuple(r for _, r in sorted(driver.results.get(n, {}).items())) for n in nodes},
+        {n: tuple(sorted(driver.blocked.get(n, ()))) for n in nodes},
+        {n: dict(sorted(driver.absent.get(n, {}).items())) for n in nodes},
     )
 
 

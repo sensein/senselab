@@ -3,7 +3,8 @@
 `check_cause` refuses a cause outside `data/absent_causes.yaml` where an absence enters the runtime (a backend's
 output, a pydra `Absent`). `to_pydra` and `from_pydra` map a kernel `Absent` to pydra's, whose free-text cause is
 `<class>:<cause>`. `absences_in` finds every absence in a job's outputs and `classes_in` their classes, which the
-job's recorded context notes so that an environment absence is not served.
+job's recorded context notes so that an environment absence is not served. `check_accepted` refuses an absence inside a
+value read for a port that does not accept one, which pydra, reading references, does not see.
 """
 
 from collections.abc import Iterator, Mapping
@@ -11,14 +12,17 @@ from functools import cache
 from typing import Any, Self, get_args
 
 from pydantic import model_validator
+from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.absent import Absent, AbsentClass
+from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.storage import load_policy_values
 from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
+from senselab_core.vendor.pydra.engine.absent import AbsentNotAccepted as PydraAbsentNotAccepted
 
 ABSENT_FORMAT = str(Absent.model_fields["format"].default)
 """The format tag of an `Absent`'s wire form."""
@@ -27,6 +31,10 @@ ENVIRONMENT: AbsentClass = "environment"
 
 class UnknownCause(ValueError):
     """An absence names a cause or class outside the vocabulary."""
+
+
+class AbsentNotAccepted(PydraAbsentNotAccepted, ContentFault):  # type: ignore[misc]  # pydra is untyped
+    """A value read for an input port holds an `Absent`, and the port's task does not accept one there."""
 
 
 class AbsentCauses(Frozen):
@@ -122,6 +130,21 @@ def absences_in(outputs: object) -> Iterator[Absent]:
             pending.extend(item.values())
         elif isinstance(item, (list, tuple)):
             pending.extend(item)
+
+
+def check_accepted(spec: TaskSpec, port: str, value: object) -> None:
+    """Return when `value`, read for input `port` of task `spec`, holds no `Absent` or the port accepts one.
+
+    Raises:
+        AbsentNotAccepted: naming the task, the port and the cause.
+    """
+    if spec.absent.get(port) == "accept":
+        return
+    found = next(absences_in(value), None)
+    if found is not None:
+        raise AbsentNotAccepted(
+            f"{spec.name} input {port!r} holds Absent({found.cause_class}:{found.cause}); declare absent accept on it"
+        )
 
 
 def classes_in(outputs: object) -> tuple[AbsentClass, ...]:

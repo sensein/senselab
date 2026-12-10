@@ -351,7 +351,7 @@ def _elements_form(v: Mapping[str, tuple[object, ...]]) -> dict[str, list[object
 
 
 def scalars_form(v: Mapping[str, "bool | Absent"]) -> dict[str, object]:
-    """Return `bool` port values as a record holds them: each a bool, or an absence's form."""
+    """Return port values as a record holds them: each a bool, or an absence's form."""
     return {port: s if isinstance(s, bool) else s.model_dump(mode="json") for port, s in v.items()}
 
 
@@ -367,8 +367,8 @@ class ResultRef(Frozen):
     each output port under the run's identity policy and `port_hashers` the digest of the hashers each was taken under
     (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
     port, in item order, and `element_lengths_ns` the span of each item of a port of recordings; `scalars` holds the
-    value of each `bool` port; `lengths_ns` holds the span of each recording output, by port. All are taken when the
-    result was given.
+    value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
+    `Absent` of each port whose whole value is one. All are taken when the result was given.
     """
 
     job: JobRef
@@ -394,6 +394,9 @@ class ResultRef(Frozen):
     scalars: Annotated[
         Mapping[str, StrictBool | Absent], AfterValidator(FrozenMapping), PlainSerializer(scalars_form)
     ] = FrozenMapping({})
+    absent: Annotated[Mapping[str, Absent], AfterValidator(FrozenMapping), PlainSerializer(scalars_form)] = (
+        FrozenMapping({})
+    )
 
     @model_validator(mode="after")
     def _check_one(self) -> "ResultRef":
@@ -411,6 +414,8 @@ class ResultRef(Frozen):
             p: len(h) for p, h in self.element_hashers.items()
         }:
             raise ValueError("a result names a hasher digest for each element identity, and no other")
+        if not set(self.absent) <= set(self.port_identities):
+            raise ValueError("a result names an absent port only among the ports it names an identity of")
         if any(len(n) != len(self.element_identities.get(p, ())) for p, n in self.element_lengths_ns.items()):
             raise ValueError("a result names a length for each element of a port it records lengths of")
         return self

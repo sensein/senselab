@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
@@ -237,6 +238,7 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode, outer: int) -> Any:
         last = [n for n in order(node.graph) if n in held][-1]
         declared = [(HELD_OUTPUT, (last, compiled.first[prefix + last]))]
     hoisted_inputs = [f"{HOISTED_READ}{i}" for i in range(len(reads))]
+    modes = _input_modes(node, held)
 
     def construct(**ports: Any) -> Any:  # noqa: ANN401 - the lazy outputs pydra reads
         given = {p: ports[port_input(p)] for p in ported}
@@ -245,8 +247,24 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode, outer: int) -> Any:
         level.build()
         return tuple(getattr(level.added[node_name(inner)], output) for _, (inner, output) in declared)
 
-    inputs = [port_input(p) for p in ported] + hoisted_inputs
+    inputs = {port_input(p): modes.get((INPUT, p)) for p in ported}
+    inputs |= {name: modes.get((s, o.removeprefix(PORT))) for (s, o), name in zip(reads, hoisted_inputs, strict=True)}
     return pipeline_class(construct, inputs, [name for name, _ in declared])
+
+
+def _input_modes(node: PipelineNode, held: Sequence[str]) -> dict[tuple[str, str], AbsentMode]:
+    """Return `accept` for each source (node, port) of pipeline `node` a `held` node reads in a mode not propagating.
+
+    The pipeline's input passes an `Absent` in, and each of its nodes applies its own mode to it.
+    """
+    registry = packaged().registry
+    tasks = {n.id: n.task for n in node.graph.nodes if isinstance(n, TaskNode)}
+    return {
+        (f.source, f.source_port): "accept"
+        for n in held
+        for f in _feeds(node.graph, n)
+        if registry.spec(tasks[n]).absent.get(f.port) is not None
+    }
 
 
 def _declared(node: PipelineNode, name: str, ref: str) -> list[tuple[str, tuple[str, str]]]:

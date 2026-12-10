@@ -57,7 +57,7 @@ def test_a_job_with_absent_values_keys_its_entry_by_its_record_and_their_triples
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
-    "name", ["senselab-identity@7", "senselab-identity@5", "senselab-identity@1", "pydra-identity@2", "other"]
+    "name", ["senselab-identity@6", "senselab-identity@8", "senselab-identity@1", "pydra-identity@2", "other"]
 )
 def test_a_store_of_any_other_identity_is_refused_and_left_as_it_was(tmp_path: Path, name: str) -> None:
     """A store of a newer, older or foreign identity is refused naming both identities and the fix; untouched."""

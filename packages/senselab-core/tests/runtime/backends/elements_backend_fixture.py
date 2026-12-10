@@ -6,7 +6,9 @@ the letter's and its anchor its position on one parent clock, so equal letters a
 `value`; `fragile` fails the recording of letter `a` and gives any other's sum; `answer` gives `yes` as true, `no` as
 false, `missing` no output and anything else an absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
 `fail`; `segment` and `label` give `<label>/<sum>`; `left` and `right` give `<left>&<right>`; `values` gives them
-`+`-joined, after `<label>:` when a `label` is given; `flags` gives each flag, or `absent:<cause>`, `+`-joined.
+`+`-joined, after `<label>:` when a `label` is given; `flags` gives each flag, or `absent:<cause>`, `+`-joined; `maybe`
+gives `m:<maybe>`, or for `content` and `environment` an absence of that class; `kept` gives `k:<kept>` or
+`absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a content absence.
 """
 
 from typing import Any
@@ -43,6 +45,30 @@ def _sum(audio: Any) -> str:  # noqa: ANN401 - a recording a job read
     return repr(round(float(sum(g.data.sum() for g in audio.groups.values())), 3))
 
 
+ABSENT_CAUSES = {"content": "no-speech", "environment": "resource-unavailable"}
+"""The cause of the absence `maybe` gives for each class."""
+
+
+def _absent(value: object) -> object:
+    return f"absent:{value.cause}" if isinstance(value, Absent) else value
+
+
+def _absence_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
+    """Return the outputs of the absence tasks' input sets (`maybe`, `some`, `kept`, `items`), None for another."""
+    if "maybe" in inputs:
+        held = inputs["maybe"]
+        cause = ABSENT_CAUSES.get(held)
+        return {"value": f"m:{held}" if cause is None else Absent(cause_class=held, cause=cause)}
+    if "some" in inputs:
+        return {"values": [f"s:{inputs['some']}", Absent(cause_class="content", cause="no-speech")]}
+    if "kept" in inputs:
+        kept = inputs["kept"]
+        return {"value": _absent(kept) if isinstance(kept, Absent) else f"k:{kept}"}
+    if "items" in inputs:
+        return {"value": "+".join(inputs["items"])}
+    return None
+
+
 def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - one branch per input set
     if "title" in inputs:
         return {"value": f"t:{inputs['title']}"}
@@ -54,7 +80,7 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
         joined = "+".join(inputs["values"])
         return {"value": f"{inputs['label']}:{joined}" if "label" in inputs else joined}
     if "flags" in inputs:
-        return {"value": "+".join(f"absent:{f.cause}" if isinstance(f, Absent) else str(f) for f in inputs["flags"])}
+        return {"value": "+".join(str(_absent(f)) for f in inputs["flags"])}
     if "spans" in inputs:
         letters = [letter for letter in str(inputs["spans"]).split(",") if letter]
         return {"segments": [segment(letter, i) for i, letter in enumerate(letters)]}
@@ -88,7 +114,8 @@ def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
         return {"error": Unhearable("the recording of letter a is not read")}
     if inputs.get("title") == "fail":
         return {"error": Untitled("the title fail is refused")}
-    return {"outputs": _outputs({"audio": inputs["fragile"]} if "fragile" in inputs else inputs)}
+    held = {"audio": inputs["fragile"]} if "fragile" in inputs else inputs
+    return {"outputs": _absence_outputs(held) or _outputs(held)}
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

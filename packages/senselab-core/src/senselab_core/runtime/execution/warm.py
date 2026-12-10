@@ -28,6 +28,7 @@ from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
+from senselab_core.kernel.absent import Absent
 from senselab_core.runtime import locks
 from senselab_core.runtime.call import host_hardware
 from senselab_core.runtime.execution.absence import classes_in
@@ -139,7 +140,7 @@ def call_node(worker: object, carry: object) -> object:
 
     The inputs are read here (`job.read_inputs`) from the store and graph-input files its `JobCarry` names. The outputs
     are those `NodeOutputs.of_call` gives, one value for a node of one output; the job's output identity, port
-    identities and recording lengths are noted for its entry's context (`ran`).
+    identities, recording lengths and absences are noted for its entry's context (`ran`).
 
     Raises:
         InputGap: an input cannot be read as its reference names it.
@@ -176,7 +177,16 @@ def call_node(worker: object, carry: object) -> object:
             if all(recording_span_ns(v) is not None for v in typing.cast(list[object], read[p]))
         },
     }
-    ran(carry.key_digest, started, output_identity(outputs), identities.form()[PORTS], lengths, classes_in(outputs))
+    absent = {p: v.model_dump(mode="json") for p, v in read.items() if isinstance(v, Absent)}
+    ran(
+        carry.key_digest,
+        started,
+        output_identity(outputs),
+        identities.form()[PORTS],
+        lengths,
+        classes_in(outputs),
+        absent,
+    )
     found = NodeOutputs.of(call.task).of_call(outputs, identities)
     return found[0] if len(found) == 1 else found
 

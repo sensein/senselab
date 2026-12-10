@@ -17,8 +17,8 @@ from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
-from senselab_core.runtime.execution.fragments import awaiting, fragment_jobs, node_call, node_fragment
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, UpstreamRef
+from senselab_core.runtime.execution.fragments import absent_reads, awaiting, fragment_jobs, node_call, node_fragment
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, row_inputs
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
@@ -115,6 +115,7 @@ class _Walk:
         self.profile, self.envs = profile, envs
         self.grid = BucketGrid.load_default()
         self.entries: dict[EntryAddress, ResultRef] = {}
+        self.absent_reads: dict[str, UpstreamRef] = {}
         self.readers = set(awaiting(placed))
         self.asked: dict[tuple[str, tuple[int, ...]], _Asked] = {}
         self.keys: dict[str, tuple[str, tuple[int, ...]]] = {}
@@ -160,7 +161,7 @@ class _Walk:
     def _ask(self, node: str, jobs: Mapping[tuple[int, ...], Job]) -> None:
         """Ask the store of each of `node`'s `jobs` in the context it would run in, or record why it cannot be."""
         assert self.graph is not None
-        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries)
+        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries, absent=self.absent_reads)
         made, placement = fragment_jobs(
             node_fragment(self.placed, node, reads=reads, elements=list(jobs)), self.placed, self.values
         )
@@ -237,6 +238,7 @@ class _Walk:
         self.first.setdefault(job.checksum, ref)
         if ref.entry is not None:
             self.entries.setdefault(ref.entry, ref)
+        self.absent_reads |= absent_reads(ref)
         outputs = NodeOutputs.of(node_call(self.placed, node, packaged().registry).task).of_result(ref)
         self.graph.complete(job, graph_result(self.graph.store, job, outputs))
         return True

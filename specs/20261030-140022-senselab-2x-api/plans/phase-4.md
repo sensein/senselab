@@ -718,6 +718,14 @@ output, so propagation is pydra's and no planner pass walks descendants.
 - [ ] **Step 2–3:** implement; run with `-m "logic or contract"`; review, compact, commit `feat(core): compile absence`;
   push; CI green.
 
+**Amendment 2026-12-09 (as built):** a node's port input holds a reference, so pydra applies `propagate`, `accept` and
+`drop` to the reference an absent port gives (a pydra `Absent`, its source the job and port), and senselab's worker
+read refuses an `Absent` held inside a value for a port that does not accept one (`absence.check_accepted`, a
+`ContentFault`). `fill` is refused at plan (`NotRunYet`): its fill is a value, and the port reads references. An
+absent job is logged as event kind `absent` (`run-event@7`), and a stored entry records its absent ports
+(`senselab-identity@7`); ADR-006 has both. Files beyond the list: `compiler`, `nodes`, `events`, `portable`, `warm`,
+`executor`, `fragments`, `job`, `plan_walk`, `kernel/formats`.
+
 ### Task 6b: Compile routes; branch resume
 
 **Model:** opus implements; fresh opus reviews; fable reviews the resume semantics only. **Tier:** logic, contract

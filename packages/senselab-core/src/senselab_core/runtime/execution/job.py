@@ -21,6 +21,7 @@ from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
 from senselab_core.runtime.execution.executor import ElementRef, EntryAddress, FaultRecord, JobRef, UpstreamRef
 from senselab_core.runtime.execution.outputs import (
     AmbiguousClock,
@@ -145,8 +146,9 @@ def read_inputs(
     Each value read from the store must have the identity under `policy` its ref names. A held file that cannot be
     read (`InputUnreadable`), an upstream entry missing from the store or that cannot be read, one stored in a retired
     wire format, or a value of another identity (`IdentitiesMismatch`, its file or entry replaced since) is an
-    infrastructure gap; an entry that lacks its port or item, holds a value not of its declared type, or gives inputs
-    that break the task's constraints is a content fault of this job.
+    infrastructure gap; an entry that lacks its port or item, holds a value not of its declared type, holds an
+    `Absent` its port does not accept (`check_accepted`), or gives inputs that break the task's constraints is a
+    content fault of this job.
     """
     values = _held_values(job, inputs, held)
     if isinstance(values, FaultRecord):
@@ -177,9 +179,10 @@ def read_inputs(
                     )
                 found.append(value)
             values[port] = found if up.gathered else found[0]
+            check_accepted(job.call.task, port, values[port])
         job.call.task.check_inputs(values)
         anchors = anchors_of(values.values())
-    except (OutputTypeMismatch, InconsistentInputs, AmbiguousClock) as exc:
+    except (OutputTypeMismatch, InconsistentInputs, AmbiguousClock, AbsentNotAccepted) as exc:
         return FaultRecord.from_exception(exc)
     return replace(job, values=values, anchors=anchors)
 
