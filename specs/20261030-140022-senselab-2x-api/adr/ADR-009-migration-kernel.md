@@ -260,6 +260,17 @@ out-of-memory crash.
 - The record format is unchanged: the golden records pass as they are and the identity stays `senselab-identity@6`.
   No strict-xfail probe passed at r16 before senselab compiled `over` and `collect`.
 
+## Amendment 2026-12-09: the vendored pydra is at r18 (Phase 4 Task 6a)
+
+- The copy is the fork's `integration/senselab-r18` @`c4307756`: r16 plus G-34, its fixup, and G-35. The refresh
+  added no module and no rewrite entry; the dependencies and `uv.lock` are unchanged.
+- **G-34.** A worker's hash-change check of a task whose checksum is its record compares against the job's record, so
+  an accepted `Absent` field (it has `__bytes_repr__`) no longer fails the check of a senselab node.
+- **G-35.** The check runs before the job's result is committed, so a change it finds fails the call with nothing
+  stored, never a committed entry a retry is then served.
+- senselab compiles `absent: accept` on these: each accepting job is computed once, `finished` (Task 6a).
+- The record format is unchanged: the golden records pass as they are, and no identity moves.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -276,3 +287,4 @@ out-of-memory crash.
 - 2026-12-07: the vendored pydra is at r11, r8 plus worker class env, allocation memory, the card clamp and partial reads (Task 4d-1f).
 - 2026-12-08: the vendored pydra is at r13, r11 plus partial finds, the dry verdict, served records, JSON job carriage, element paths, batched-callable records, required class memory and keyed element pairing (Task 4d-1g).
 - 2026-12-09: the vendored pydra is at r16, r13 plus lazy fields in containers (G-28) and grouping combiners (G-29); senselab compiles `collect` and `over=` on them (Task 5 part 2).
+- 2026-12-09: the vendored pydra is at r18, r16 plus the record-based hash-change check (G-34) run before the commit (G-35); senselab compiles `absent: accept` on it (Task 6a).

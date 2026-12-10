@@ -969,3 +969,14 @@ Task 5. The previous majors are retired and refused with the format named; no re
 | `placement@4.0` | data format | Replaces `@3.0`: `nodes` and `licenses` are keyed by path. `placement@3` is retired; a run directory holding it is refused with `PlacementFormatRetired`. |
 | `plan-fragment@9.0` | data format | Replaces `@8.0`: `node` and each job's `JobRef.node` are paths. `plan-fragment@8` is retired. |
 | `run-event@6.0` | data format | Replaces `@5.0`: `node`, `job.node` and `upstream` are paths. `run-event@5` is retired. |
+
+## Amendment 2026-12-09: absence compiled onto pydra (Phase 4 Task 6a)
+
+- `run-event@7.0` replaces `@6.0`: kind `absent` is a job pydra completed absent (a propagated or gated `Absent`, or
+  a node absent at plan time) and never sent. It carries `absent`, the kernel `Absent`, and no key or entry; no other
+  kind carries one. Status counts it `done`. `@6` is refused with `FormatRetired`.
+- Store identity `senselab-identity@7`: an entry's recorded `senselab` section gains `absent_ports`, the `Absent` form
+  of each output port whose whole value is one. The coordinator reads it into `ResultRef.absent` and gives pydra that
+  port as a pydra `Absent`. Keys and checksums do not change; a results root of `@6` is refused with
+  `StoreIdentityMismatch`.
+- `ResultRef.absent` and `RunOutcome.absent` are document types only; nothing keys on them.
