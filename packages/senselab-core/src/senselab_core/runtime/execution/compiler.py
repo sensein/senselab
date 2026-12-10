@@ -75,8 +75,6 @@ HELD_OUTPUT = "held"
 """The output of a pipeline whose outputs all come from hoisted nodes: its last own node's first, read by none."""
 MERGED = "m_"
 """The prefix of the pydra `select(n)` node of a route's output (`merged_name`)."""
-EARLIER = "u_"
-"""The prefix of the pydra `select(n)` node telling whether a gate before a route case's is true (`earlier_name`)."""
 
 
 @dataclass(frozen=True)
@@ -111,8 +109,8 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     node is a nested workflow taking its scope (`GraphScope` with its path) and its ports' references, whose outputs
     are its inner nodes' (`_Level`); an inner node split less than its pipeline is added beside it, and the pipeline
     reads its outputs as inputs paired by state key. A route's branch nodes are added at the root at their paths, case
-    `k`'s with `when=` its gate and `unless=` whether an earlier gate is true (`earlier_name`), `otherwise`'s with that
-    `unless=` alone; each route output is `select(n)` over the gates and the branches' outputs (`merged_name`). Each
+    `k`'s with `when=` its gate and `unless=` the earlier gates, `otherwise`'s with `unless=` every gate; each route
+    output is `select(n)` over the gates and the branches' outputs (`merged_name`). Each
     task node carries its resource class as a routing tag.
 
     Raises:
@@ -206,13 +204,8 @@ def merged_name(route: str, port: str) -> str:
     return f"{MERGED}{route}{HOISTED}{port}"
 
 
-def earlier_name(route: str, case: int) -> str:
-    """Return the pydra `select(n)` node of route `route` true when a gate of a case before `case` is true."""
-    return f"{EARLIER}{route}{HOISTED}{case}"
-
-
 def is_merge(task: object) -> bool:
-    """Whether `task` is a pydra `select(n)` task, a route's merge or earlier-gate node."""
+    """Whether `task` is a pydra `select(n)` task: a route output's merge."""
     cases = sum(f.name.startswith("when_") for f in get_fields(task))
     return cases > 0 and type(task) is select(cases)
 
@@ -574,42 +567,27 @@ class _Level:
     def _gating(self, node: str) -> tuple[dict[str, Any], set[str]]:
         """Return the gates of the level's `node` as `workflow.add`'s `when`/`unless`, and the split nodes they read.
 
-        Case `k`'s nodes run when its gate is true and no earlier gate is (`earlier_name`), `otherwise`'s when no
-        gate is; any other node has no gate.
+        Case `k`'s nodes are added with `unless=` the gates before it, in order, and `when=` its own; `otherwise`'s with
+        `unless=` every gate. pydra consults them in that order, and the first that does not pass decides. Any other
+        node has no gate.
         """
         route = self._route(node.split(PATH_SEPARATOR, 1)[0]) if PATH_SEPARATOR in node else None
         if route is None:
             return {}, set()
         segments = [segment for segment, _ in nested(route)]
         case = next(k for k, segment in enumerate(segments) if node.startswith(f"{route.id}{PATH_SEPARATOR}{segment}"))
-        gates: dict[str, Any] = {}
-        paired: set[str] = set()
+        read = [self._scalar(c.when) for c in route.cases[: case + 1]]
+        paired = {n for _, held in read for n in held}
+        gates: dict[str, Any] = {"unless": [lazy for lazy, _ in read[:case]]} if case else {}
         if case < len(route.cases):
-            gates["when"], paired = self._scalar(route.cases[case].when)
-        if case:
-            earlier, split_by = self._earlier(route, case)
-            gates["unless"] = earlier
-            paired |= split_by
+            gates["when"] = read[case][0]
         return gates, paired
 
-    def _earlier(self, route: RouteNode, case: int) -> tuple[Any, set[str]]:
-        """Return the lazy output of `route`'s `select` true when a gate before `case` is true, else false.
-
-        An `Absent` gate is not true. It also returns the select's node when it is split.
-        """
-        name = earlier_name(route.id, case)
-        read = [self._scalar(c.when) for c in route.cases[:case]]
-        paired = {n for _, held in read for n in held}
-        if name not in self.added:
-            inputs = {f"when_{k}": lazy for k, (lazy, _) in enumerate(read)} | {f"when_{case}": True}
-            inputs |= {f"value_{k}": True for k in range(case)} | {f"value_{case}": False}
-            self.added[name] = workflow.add(_paired(select(case + 1)(**inputs), paired), name=name)
-        return self.added[name].out, {name} if paired else set()
-
     def _merge(self, route: RouteNode) -> None:
-        """Add a `select(n)` node per output of `route`: the first branch whose gate is true gives it, `otherwise` last.
+        """Add a `select(n)` node per output of `route`, over its gates in order and `otherwise` last.
 
-        With no `otherwise`, no true gate gives `Absent("not-routed")`.
+        The first gate that is not false decides: a true one gives its branch's output, an `Absent` one itself. With
+        no `otherwise`, every gate false gives `Absent("not-routed")`.
         """
         for port in sorted(route.cases[0].graph.outputs):
             inputs: dict[str, Any] = {}

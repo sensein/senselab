@@ -369,7 +369,13 @@ def _routed(otherwise: bool, *readers: Any) -> Graph:  # noqa: ANN401 - (node, t
 GRAPHS |= {
     "route": (_routed(True, ("k", TITLE, "title")), ["yes", "no", "yes"]),
     "route_unrouted": (_routed(False, ("k", TITLE, "title"), ("q", KEPT, "kept")), ["yes", "no", "unknown"]),
+    "route_env_gate": (
+        _routed(True, ("k", TITLE, "title"), ("q", KEPT, "kept")),
+        ["review:never-reviewed", "yes", "no"],
+    ),
 }
+RECOMPUTED = {"route_env_gate"}
+"""Graphs no store makes warm: a gate absent for its environment is computed by every run, its route deferred."""
 STORES = {"cold": 0, "partly_warm": 1, "warm": 3}
 """How many of the rows a run has stored before explain reads the store."""
 
@@ -394,7 +400,9 @@ def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed:
     assert outcome.done
     events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
     _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
-    if warmed == len(rows):
+    if warmed == len(rows) and name in RECOMPUTED:
+        assert counted.computed == 1 and set(counted.deferred) == {"r/yes/a", "r/otherwise/o", "k", "q"}
+    elif warmed == len(rows):
         assert not counted.deferred and counted.computed == 0
 
 

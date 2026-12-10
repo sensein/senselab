@@ -1,5 +1,7 @@
-"""Run a plan on a served pool and read what it gave: the shared helpers of the runner's absence and route tests."""
+"""Run a plan on a served pool, read what it gave, and forget stored entries: helpers the runner tests share."""
 
+import os
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -7,7 +9,7 @@ from typing import Any
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, read_events
 from senselab_core.runtime.execution.executor import ResultRef
-from senselab_core.runtime.execution.portable import read_outputs
+from senselab_core.runtime.execution.portable import open_store, read_outputs
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import Plan
 from senselab_core.testing.pools import POOL_PROFILE, served
@@ -51,3 +53,16 @@ def sent(events: Sequence[Event], node: str) -> set[tuple[int, ...]]:
 def ended(events: Sequence[Event], node: str) -> dict[tuple[int, ...], str]:
     """Return each element of `node` and the kind of its terminal event."""
     return {e.job.element: e.kind for e in events if e.job and e.node == node and e.kind in TERMINAL}
+
+
+def forget(store: Path, keys: Sequence[str]) -> None:
+    """Remove the store's entries of `keys`, as a run stopped before it committed them would have left it."""
+    opened = open_store(store, store.parent / "forget-work")
+    for key in keys:
+        for _, context, _ in opened.stored(key):
+            path = opened.entry_path(key, context)
+            for parent, _, files in os.walk(path):
+                os.chmod(parent, 0o700)
+                for name in files:
+                    os.chmod(os.path.join(parent, name), 0o600)
+            shutil.rmtree(path)

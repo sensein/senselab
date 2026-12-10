@@ -186,20 +186,32 @@ representations are registered, and the second amendment's supplied checksums an
 ## Amendment 2026-12-09: routes compiled (Phase 4 Task 6b)
 
 - **Branch nodes.** A route at the root compiles onto pydra, and its branch nodes run at the root at their paths.
-  - Case `k`'s nodes are added with `when=` set to its gate, a task node's `scalar_<port>`.
-  - For `k` > 0 they also get `unless=` set to a `select(k+1)` that is true when an earlier gate is true.
-  - `otherwise`'s nodes get only that `unless=`, over every gate.
-  - pydra's `add` takes one `unless`, so the earlier gates are folded by pydra's own `select`.
-- **An `Absent` gate.** It propagates to its own case's jobs. It counts as not true for every later case and for the
-  merge.
-- **Outputs.** Each route output is a `select(n)` over the gates and the branches' outputs, where `n` is the number of
-  cases plus `otherwise`. With no `otherwise` and no true gate, the output is `Absent(not-routed)`. The coordinator
-  completes each `select` job with pydra's own function.
-- **Resume.** A gate is a stored result, read on resume like any job's. A resumed run therefore takes the branch it
-  took, and executes nothing that is stored.
+  - Case `k`'s nodes are added with `unless=` the gates of the cases before it, in order, and `when=` its own gate.
+    Each gate is a task node's `scalar_<port>`.
+  - `otherwise`'s nodes get `unless=` every gate.
+  - pydra consults the `unless` gates in order, then `when` (r20, ADR-009).
+- **The gate rule (owner, 2026-12-10).** Walk the gates in case order. The first gate that is not `False` decides:
+  - `True` runs that case;
+  - an `Absent` gate makes every remaining branch job and every route output that `Absent`, with its class and cause
+    kept, whatever its class, content or environment;
+  - all `False` runs `otherwise`, or gives `Absent(not-routed)` when there is none.
+
+  Gates after the deciding one are not consulted. A lenient reading is written as a predicate task that accepts an
+  `Absent` and returns `False`. This replaces the 2026-11-28 bullet "An `Absent` gate is not true, so the next case is
+  tried".
+- **Outputs.** Each route output is a `select(n)` over the gates in order and the branches' outputs, where `n` is the
+  number of cases plus `otherwise`. The coordinator completes each `select` job with pydra's own function.
+  - pydra's `select` up to r18 skipped an `Absent` condition as if it were false.
+  - From r20 it returns the condition, so the merge follows the gate rule.
+- **Resume.** A route decides only on the gates it is given in that attempt.
+  - A gate the store serves (a `bool` or a content `Absent`) gives the same branch.
+  - A gate that is recomputed, such as an environment `Absent`, which is never served, decides anew in that attempt.
+  - Branch jobs are keyed on their inputs, not on the gate, so a partly stored branch resumes its missing jobs only.
 - **Refused at plan (`NotRunYet`):**
   - a route that is not at the root;
   - a gate that is not the output of a root task node;
+  - a gate split other than its branch node's own split, or a prefix of it;
   - a route with no output;
   - a branch that holds a pipeline, route or loop, or joins its nodes by anything but plain edges;
-  - a route output read by anything but a plain edge, read by a pipeline, or used as a graph output.
+  - a route output read by anything but a plain edge, read by a pipeline, read under `over`, or used as a graph
+    output.

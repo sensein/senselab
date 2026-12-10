@@ -5,9 +5,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from elements_fixture import GATE, JOIN, TITLE, packaged_here
+from elements_fixture import GATE, HEAR, JOIN, SPLIT, TITLE, packaged_here
 from routes_fixture import ONE_CASE, TWO_CASES, branch, edge, route_plan, task
 from runs_fixture import ended as _ended
+from runs_fixture import forget
 from runs_fixture import run_served as _run
 from runs_fixture import sent as _sent
 from senselab_core.kernel.absent import Absent
@@ -61,20 +62,18 @@ def test_route_runs_only_first_true_case(tmp_path: Path) -> None:
 
 
 def test_route_without_otherwise_gives_not_routed(tmp_path: Path) -> None:
-    """With no `otherwise` and no true gate, the route's value is `Absent(not-routed)`: propagated, or accepted.
+    """With no `otherwise` and every gate false, the route's value is `Absent(not-routed)`: propagated, or accepted.
 
-    An absent gate completes its case's job with the gate's `Absent`, and is not true. The accepting reader's two jobs
-    of one `Absent` are twins.
+    An absent gate makes its case's job and the route's value its own `Absent`.
     """
     rows = [("yes", ""), ("no", ""), ("unknown", "")]
     outcome, values, events = _run(route_plan(ONE_CASE, rows), tmp_path)
     assert outcome.done
     assert values["r/yes/a"] == {(0,): "t:x0"} and _sent(events, "r/yes/a") == {(0,)}
     assert _causes(outcome, "r/yes/a") == {(1,): "not-routed", (2,): UNFITTED.cause}
-    assert values["k"] == {(0,): "t:t:x0"} and _causes(outcome, "k") == {(1,): "not-routed", (2,): "not-routed"}
-    assert values["q"] == {(0,): "k:t:x0", (1,): "absent:not-routed", (2,): "absent:not-routed"}
-    assert _ended(events, "q")[(0,)] == "finished"
-    assert sorted(_ended(events, "q")[e] for e in [(1,), (2,)]) == ["cache_hit", "finished"]
+    assert values["k"] == {(0,): "t:t:x0"} and _causes(outcome, "k") == {(1,): "not-routed", (2,): UNFITTED.cause}
+    assert values["q"] == {(0,): "k:t:x0", (1,): "absent:not-routed", (2,): f"absent:{UNFITTED.cause}"}
+    assert _ended(events, "q") == dict.fromkeys([(0,), (1,), (2,)], "finished")
 
 
 def test_resume_takes_recorded_branch(tmp_path: Path) -> None:
@@ -197,3 +196,133 @@ def test_each_record_takes_its_own_branch_at_twelve_records(tmp_path: Path) -> N
     for i, (first, second) in enumerate(rows):
         expected[f"r{i}"] = f"t:t:x{i}" if first == "yes" else f"t:m:x{i}" if second == "yes" else f"t:k:x{i}"
     assert {ids[e[0]]: v for e, v in values["k"].items()} == expected
+
+
+def _classes(outcome: runner.RunOutcome, node: str) -> dict[tuple[int, ...], tuple[str, str]]:
+    return {e: (a.cause_class, a.cause) for e, a in outcome.absent.get(node, {}).items()}
+
+
+def test_an_absent_gate_decides_the_route(tmp_path: Path) -> None:
+    """The first gate that is not false decides: an `Absent` one makes every remaining branch and the output absent.
+
+    A later true gate is not consulted, and the earlier gated-off branch is `not-routed`.
+    """
+    rows = [("unknown", "yes"), ("no", "unknown"), ("yes", "unknown")]
+    outcome, values, events = _run(route_plan(TWO_CASES, rows), tmp_path)
+    assert outcome.done
+    assert _sent(events, "r/first/a") == {(2,)} and not _sent(events, "r/second/b") | _sent(events, "r/otherwise/o")
+    unfitted = UNFITTED.cause
+    assert _causes(outcome, "r/first/a") == {(0,): unfitted, (1,): "not-routed"}
+    assert _causes(outcome, "r/second/b") == {(0,): unfitted, (1,): unfitted, (2,): "not-routed"}
+    assert _causes(outcome, "r/otherwise/o") == {(0,): unfitted, (1,): unfitted, (2,): "not-routed"}
+    assert values["k"] == {(2,): "t:t:x2"} and _causes(outcome, "k") == {(0,): unfitted, (1,): unfitted}
+
+
+def test_an_environment_gate_runs_no_branch_until_resolved(tmp_path: Path) -> None:
+    """A gate awaiting review sends no branch job; every branch and the reader are absent with its environment cause.
+
+    The resume recomputes the gate, never served: resolved, it runs that gate, its branch and the reader, nothing else.
+    """
+    reviewed = tmp_path / "reviewed"
+    store = tmp_path / "store"
+    placed = route_plan(TWO_CASES, [(f"review:{reviewed}", "yes"), ("no", "no")])
+    with served(tmp_path / "pool", store=store) as (session, _):
+        first = placed.run(session, store=store)
+        assert first.wait(60).done
+        events = read_events(first.run_dir)
+        assert not any(_sent(events, n) & {(0,)} for n in ("r/first/a", "r/second/b", "r/otherwise/o"))
+        for node in ("r/first/a", "r/second/b", "r/otherwise/o", "k"):
+            assert _ended(events, node)[(0,)] == "absent", node
+            [held] = [
+                e.absent for e in events if e.kind == "absent" and e.job and (e.node, e.job.element) == (node, (0,))
+            ]
+            assert held is not None and (held.cause_class, held.cause) == ("environment", "awaiting-review"), node
+        reviewed.touch()
+        resumed = resume(placed.hash, execution=POOL_PROFILE, store=store, session=session)
+        assert resumed.wait(60).done
+    events = read_events(resumed.run_dir)
+    after = [e for e in events if e.ordinal == max(e.ordinal for e in events)]
+    finished = sorted((e.node, e.job.element) for e in after if e.kind == "finished" and e.job)
+    assert finished == [("g", (0,)), ("k", (0,)), ("r/first/a", (0,))]
+    assert _ended(after, "r/second/b")[(0,)] == "absent" and _ended(after, "r/otherwise/o")[(0,)] == "absent"
+
+
+def test_a_partly_run_branch_resumes_its_missing_jobs(tmp_path: Path) -> None:
+    """A resume after a branch's jobs were partly stored serves the gates and done jobs and runs only the missing ones.
+
+    No job of another branch is sent.
+    """
+    store = tmp_path / "store"
+    placed = route_plan(TWO_CASES, [("yes", "no"), ("yes", "no"), ("yes", "no"), ("no", "yes")])
+    with served(tmp_path / "pool", store=store) as (session, _):
+        first = placed.run(session, store=store)
+        assert first.wait(60).done
+        events = read_events(first.run_dir)
+        done = {e.job.element: e.key for e in events if e.node == "r/first/a" and e.kind == "finished" and e.job}
+        assert sorted(done) == [(0,), (1,), (2,)]
+        forget(store, [k for k in (done[(0,)], done[(2,)]) if k is not None])
+        resumed = resume(placed.hash, execution=POOL_PROFILE, store=store, session=session)
+        assert resumed.wait(60).done
+    events = read_events(resumed.run_dir)
+    after = [e for e in events if e.ordinal == max(e.ordinal for e in events)]
+    assert _ended(after, "g") == dict.fromkeys([(0,), (1,), (2,), (3,)], "cache_hit")
+    assert _ended(after, "r/first/a") == {(0,): "finished", (1,): "cache_hit", (2,): "finished", (3,): "absent"}
+    assert _sent(after, "r/first/a") == {(0,), (2,)}
+    assert not _sent(after, "r/second/b") and not _sent(after, "r/otherwise/o")
+    assert _ended(after, "r/second/b")[(3,)] == "cache_hit"
+
+
+def _heard(node: str) -> dict[str, Any]:
+    """Return a branch of one `HEAR` node reading the route's `audio`, its `value` the branch's."""
+    return {
+        "inputs": {"audio": "Audio"},
+        "nodes": [task(node, HEAR)],
+        "edges": [edge("input.audio", f"{node}.audio")],
+        "outputs": {"value": f"{node}.value"},
+    }
+
+
+PER_ELEMENT = {
+    "inputs": {"first": "list[json]", "second": "list[json]", "spans": "list[json]"},
+    "nodes": [
+        task("g", GATE),
+        task("h", GATE),
+        task("s", SPLIT),
+        {
+            "id": "r",
+            "kind": "route",
+            "cases": [
+                {"id": "yes", "when": "g.ok", "graph": _heard("a")},
+                {"id": "also", "when": "h.ok", "graph": _heard("b")},
+            ],
+            "otherwise": _heard("o"),
+        },
+        task("k", TITLE),
+    ],
+    "edges": [
+        edge("input.first", "g.answer", "map"),
+        edge("input.second", "h.answer", "map"),
+        edge("input.spans", "s.spans", "map"),
+        edge("s.segments", "r.audio", "map"),
+        edge("r.value", "k.title"),
+    ],
+}
+"""A route gated per record by two gate nodes, whose branches run per element of the record's split."""
+
+
+def test_a_route_gated_per_record_runs_its_branches_per_element(tmp_path: Path) -> None:
+    """Each element of a record runs the branch its record's gate chooses, and the reader reads that branch's value."""
+    answers = [("yes", "no", "b,c"), ("no", "yes", "d"), ("no", "no", "e,f")]
+    records = [
+        Record(
+            id=f"r{i}", inputs={k: ValueInput(value=v) for k, v in zip(("first", "second", "spans"), row, strict=True)}
+        )
+        for i, row in enumerate(answers)
+    ]
+    placed = plan(Graph.model_validate(PER_ELEMENT), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+    outcome, values, _ = _run(placed, tmp_path)
+    assert outcome.done
+    assert set(values["r/yes/a"]) == {(0, 0), (0, 1)} and set(values["r/also/b"]) == {(1, 0)}
+    assert set(values["r/otherwise/o"]) == {(2, 0), (2, 1)}
+    branches = ("r/yes/a", "r/also/b", "r/otherwise/o")
+    assert values["k"] == {e: f"t:{v}" for node in branches for e, v in values[node].items()}

@@ -4,9 +4,7 @@ import ast
 import dataclasses
 import inspect
 import json
-import os
 import platform
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
@@ -16,6 +14,7 @@ from typing import Any, cast
 import numpy
 import pytest
 import soundfile
+from runs_fixture import forget
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.signals import StaleSource
@@ -28,7 +27,6 @@ from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.events import Event, read_events
-from senselab_core.runtime.execution.portable import open_store
 from senselab_core.runtime.execution.provenance_check import check_provenance
 from senselab_core.runtime.execution.run import (
     ConflictingSources,
@@ -158,26 +156,13 @@ def _placement(run: Run) -> dict[str, Any]:
     return found
 
 
-def _forget(store: Path, keys: Sequence[str]) -> None:
-    """Remove the store's entries of `keys`, as a run stopped before it committed them would have left it."""
-    opened = open_store(store, store.parent / "forget-work")
-    for key in keys:
-        for _, context, _ in opened.stored(key):
-            path = opened.entry_path(key, context)
-            for parent, _, files in os.walk(path):
-                os.chmod(parent, 0o700)
-                for name in files:
-                    os.chmod(os.path.join(parent, name), 0o600)
-            shutil.rmtree(path)
-
-
 def test_resume_executes_only_missing(tmp_path: Path) -> None:
     """Two of four results stand in the store: the resume reuses those 2 and executes the other 2, under one hash."""
     store = tmp_path / "store"
     placed = _plan(4)
     first = _ran(placed, store)
     keys = sorted({e.key for e in read_events(first.run_dir) if e.kind == "finished" and e.key is not None})
-    _forget(store, keys[:2])
+    forget(store, keys[:2])
     resumed = resume(placed.hash, execution=PROFILE, store=store)
     assert resumed.wait(60).done and resumed.run_dir == first.run_dir
     assert _kinds(_latest(resumed)) == ["cache_hit", "cache_hit", "finished", "finished"]
