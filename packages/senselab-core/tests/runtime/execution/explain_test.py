@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import HEAR, JOIN, SPLIT, TAG, TITLE, packaged_here
+from elements_fixture import HEAR, JOIN, MAYBE, SPLIT, TAG, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig
@@ -269,6 +269,67 @@ GRAPHS["collect"] = (
 )
 GRAPHS["chain_nested_twin_rows"] = (GRAPHS["chain_nested"][0], ["x", "g", "g"])
 """The nested chain whose last pipeline element is the twin of an element computed on a cold store."""
+GRAPHS["pipeline_after_mapped"] = (
+    Graph.model_validate(
+        {
+            "inputs": {"title": "list[json]"},
+            "nodes": [
+                _task("a", TITLE),
+                _pipeline({"title": "json"}, [_task("t", TITLE)], [_edge("input.title", "t.title")], "t.value"),
+            ],
+            "edges": [_edge("input.title", "a.title", "map"), _edge("a.value", "p.title")],
+        }
+    ),
+    TITLES,
+)
+"""A pipeline whose input is a per-element upstream node's output."""
+ABSENT_ROWS = ["x", "content", "z"]
+"""Rows whose second `MAYBE` gives a content absence."""
+
+
+def _maybe(nodes: list[Any], edges: list[Any]) -> Graph:
+    """Return a graph of `t` (`MAYBE`) mapped over the rows, with `nodes` and `edges`."""
+    return Graph.model_validate(
+        {
+            "inputs": {"title": "list[json]"},
+            "nodes": [_task("t", MAYBE), *nodes],
+            "edges": [_edge("input.title", "t.maybe", "map"), *edges],
+        }
+    )
+
+
+GRAPHS |= {
+    "absent_flat": (_maybe([_task("r", TITLE)], [_edge("t.value", "r.title")]), ABSENT_ROWS),
+    "absent_chain": (
+        _maybe([_task("r", TITLE), _task("s", TITLE)], [_edge("t.value", "r.title"), _edge("r.value", "s.title")]),
+        ABSENT_ROWS,
+    ),
+    "absent_collect": (
+        _maybe(
+            [_task("u", TITLE), _task("j", JOIN)],
+            [
+                _edge("input.title", "u.title", "map"),
+                _edge("t.value", "j.values", "collect", position=0),
+                _edge("u.value", "j.values", "collect", position=1),
+            ],
+        ),
+        ABSENT_ROWS,
+    ),
+    "absent_over": (
+        _maybe(
+            [_task("j", JOIN, over="participant"), _task("k", TITLE)],
+            [_edge("t.value", "j.values"), _edge("j.value", "k.title")],
+        ),
+        ABSENT_ROWS,
+    ),
+    "absent_pipeline": (
+        _maybe(
+            [_pipeline({"title": "json"}, [_task("r", TITLE)], [_edge("input.title", "r.title")], "r.value")],
+            [_edge("t.value", "p.title")],
+        ),
+        ABSENT_ROWS,
+    ),
+}
 STORES = {"cold": 0, "partly_warm": 1, "warm": 3}
 """How many of the rows a run has stored before explain reads the store."""
 
@@ -299,7 +360,7 @@ def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed:
 
 def _agrees(counted: StoreCounts, ended: dict[tuple[str, tuple[int, ...]], str]) -> None:
     """Assert `counted` against a run's terminal events by job, and its deferred nodes against the jobs not counted."""
-    kinds = {"servable": "cache_hit", "computed": "finished"}
+    kinds = {"servable": "cache_hit", "computed": "finished", "absent": "absent"}
     jobs = {(node, element): kinds[outcome] for node, element, outcome in counted.jobs}
     assert jobs == {job: ended[job] for job in jobs}
     assert sorted({node for node, _ in set(ended) - set(jobs)}) == sorted(counted.deferred)

@@ -724,7 +724,16 @@ read refuses an `Absent` held inside a value for a port that does not accept one
 `ContentFault`). `fill` is refused at plan (`NotRunYet`): its fill is a value, and the port reads references. An
 absent job is logged as event kind `absent` (`run-event@7`), and a stored entry records its absent ports
 (`senselab-identity@7`); ADR-006 has both. Files beyond the list: `compiler`, `nodes`, `events`, `portable`, `warm`,
-`executor`, `fragments`, `job`, `plan_walk`, `kernel/formats`.
+`executor`, `fragments`, `job`, `plan_walk`, `kernel/formats`. `explain` counts a job pydra completes absent as an
+`absent` outcome. pydra reports no node of a senselab plan absent as a whole, so a round naming one is refused
+(`AbsentNodeFound`). Accept mode waits on G-34: pydra's worker hash-change check fails on an accepted `Absent` field of a
+record-checksummed task, and pydra's `Job.on` refuses the stored port's reference in its place (a keyed field).
+`test_accept_mode_passes_absent` is a strict `xfail` until it lands.
+
+**Hard dependency of Task 8 and Task 6b:** an accepted `Absent` that no job stored (a plan-time unfitted node's, a
+gate's) has no entry to read and fails `AbsentUnstored`, and an accepted one a job stored is found by the pydra
+`Absent`'s `source`, which pydra documents as provenance only. Before Task 8's unfitted producer or Task 6b's gates
+land, an accepted `Absent` needs a value path into the worker that is not keyed on `source` (with G-34).
 
 ### Task 6b: Compile routes; branch resume
 

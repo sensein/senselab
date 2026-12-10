@@ -5,13 +5,15 @@ output, a pydra `Absent`). `to_pydra` and `from_pydra` map a kernel `Absent` to 
 `<class>:<cause>`. `absences_in` finds every absence in a job's outputs and `classes_in` their classes, which the
 job's recorded context notes so that an environment absence is not served. `check_accepted` refuses an absence inside a
 value read for a port that does not accept one, which pydra, reading references, does not see, and
-`absent_read` finds where an accepted `Absent` is stored.
+`absent_read` finds where an accepted `Absent` is stored. `settled_absent` gives the `Absent` a job pydra settled
+absent completed with, and `refuse_absent_nodes` refuses a node pydra found absent as a whole.
 """
 
 from collections.abc import Iterator, Mapping
 from functools import cache
 from typing import Any, Self, get_args
 
+import attrs
 from pydantic import model_validator
 from senselab_worker.faults import ContentFault
 
@@ -25,6 +27,7 @@ from senselab_core.runtime.storage import load_policy_values
 from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.absent import AbsentNotAccepted as PydraAbsentNotAccepted
+from senselab_core.vendor.pydra.engine.runner import Round, Settled
 
 ABSENT_FORMAT = str(Absent.model_fields["format"].default)
 """The format tag of an `Absent`'s wire form."""
@@ -148,6 +151,36 @@ def absent_read(value: PydraAbsent, absent: Mapping[str, UpstreamRef], field: st
     if found is None:
         raise AbsentUnstored(f"{field} accepts Absent({value.cause}), which no job stored; it takes only a job's")
     return found
+
+
+ABSENT_SETTLED = ("gated", "absent")
+"""How pydra settles a job it completes absent: a gate's, or one reading an `Absent` it propagates."""
+
+
+class AbsentNodeFound(RuntimeError):
+    """pydra found a node absent as a whole; senselab compiles no node pydra reports so, and records none."""
+
+
+def refuse_absent_nodes(rnd: Round) -> None:
+    """Return when pydra found no node of round `rnd` absent as a whole.
+
+    Raises:
+        AbsentNodeFound: naming the nodes.
+    """
+    if rnd.absent_nodes:
+        raise AbsentNodeFound(f"pydra found {[n.node for n in rnd.absent_nodes]} absent as a whole")
+
+
+def settled_absent(settled: Settled) -> PydraAbsent:
+    """Return the `Absent` a job pydra settled absent completed with: each of its outputs is it.
+
+    Raises:
+        RuntimeError: no output is an `Absent`.
+    """
+    found = [o for o in attrs.astuple(settled.result.outputs, recurse=False) if isinstance(o, PydraAbsent)]
+    if not found:
+        raise RuntimeError(f"pydra settled {settled.job.name} as {settled.how} with no Absent output")
+    return found[0]
 
 
 def check_accepted(spec: TaskSpec, port: str, value: object) -> None:

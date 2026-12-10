@@ -40,7 +40,14 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.absence import absent_read, check_cause, from_pydra
+from senselab_core.runtime.execution.absence import (
+    ABSENT_SETTLED,
+    absent_read,
+    check_cause,
+    from_pydra,
+    refuse_absent_nodes,
+    settled_absent,
+)
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
@@ -249,6 +256,21 @@ def _at(ref: ResultRef, node: str, element: tuple[int, ...]) -> ResultRef:
 def _senselab(job: Job) -> tuple[str | None, tuple[int, ...]]:
     """Return the senselab node of a pydra job (None for a `records` job) and its element (`job_element`)."""
     return getattr(type(job.task), "senselab_node", None), job_element(job)
+
+
+def leaves(nodes: Collection[str], hoisted: Collection[str], node: str) -> list[str]:
+    """Return the task nodes of `nodes` a job of graph node `node` is: itself, or a pipeline's but `hoisted`."""
+    if node in nodes:
+        return [node]
+    prefix = node + PATH_SEPARATOR
+    return [n for n in nodes if n.startswith(prefix) and n not in hoisted]
+
+
+def settled_leaves(job: Job, nodes: Collection[str], hoisted: Collection[str]) -> list[tuple[str, tuple[int, ...]]]:
+    """Return each task node and element a job pydra settled is (`leaves`); none for a gather's copy of a node."""
+    node = graph_node([*(name for name, _ in job.workflow_elements), job.name])
+    element = job_element(job)
+    return [] if node is None else [(leaf, element) for leaf in leaves(nodes, hoisted, node)]
 
 
 def job_element(job: Job) -> tuple[int, ...]:
@@ -577,37 +599,18 @@ class _Driver:
         for settled in rnd.settled:
             if settled.how == "shared":
                 self._shared(settled.job)
-            elif settled.how in ("gated", "absent"):
-                names = [*(name for name, _ in settled.job.workflow_elements), settled.job.name]
-                outputs = attrs.astuple(settled.result.outputs, recurse=False)
-                self._absent(names, job_element(settled.job), next(o for o in outputs if isinstance(o, PydraAbsent)))
+            elif settled.how in ABSENT_SETTLED:
+                held = from_pydra(settled_absent(settled))
+                for leaf, element in settled_leaves(settled.job, self.outputs, self.hoisted):
+                    if element not in self.absent.setdefault(leaf, {}):
+                        self.absent[leaf][element] = held
+                        self.log("absent", leaf, element, absent=held)
             else:
                 raise RuntimeError(f"pydra settled {settled.job.name} as {settled.how}; the run's store serves none")
-        for found in rnd.absent_nodes:
-            enclosing = [name for name, _ in found.path]
-            outer = tuple(i for _, held in found.path for i in element_of(held))
-            self._absent([*enclosing, found.node.rsplit(PATH_SEPARATOR, 1)[-1]], outer, found.absent)
+        refuse_absent_nodes(rnd)
         for unrunnable in rnd.unrunnable:
             self._unrunnable(unrunnable)
-        return bool(rnd.settled or rnd.absent_nodes or rnd.unrunnable)
-
-    def _absent(self, names: Sequence[str], element: tuple[int, ...], absent: PydraAbsent) -> None:
-        """Log the element of the pydra node at `names` absent, holding `absent`; a gather's copy is not a job of it."""
-        node = graph_node(names)
-        if node is None:
-            return
-        held = from_pydra(absent)
-        for leaf in self._leaves(node):
-            if element not in self.absent.setdefault(leaf, {}):
-                self.absent[leaf][element] = held
-                self.log("absent", leaf, element, absent=held)
-
-    def _leaves(self, node: str) -> list[str]:
-        """Return the task nodes a job of graph node `node` is: itself, or a pipeline's but those it runs beside."""
-        if node in self.outputs:
-            return [node]
-        prefix = node + PATH_SEPARATOR
-        return [n for n in self.outputs if n.startswith(prefix) and n not in self.hoisted]
+        return bool(rnd.settled or rnd.unrunnable)
 
     def _unrunnable(self, found: Unrunnable) -> None:
         """Log an element pydra marked unrunnable `cancelled` once cancelled, else `blocked`, naming its upstream.
@@ -625,7 +628,7 @@ class _Driver:
         element = outer + element_of(tuple(c for _, c in index.fields) if isinstance(index, Block) else index)
         named = (graph_node([*enclosing, u.rsplit(PATH_SEPARATOR, 1)[-1]], copies=True) for u in found.upstream)
         upstream = tuple(sorted({u for u in named if u is not None}))
-        for leaf in self._leaves(node):
+        for leaf in leaves(self.outputs, self.hoisted, node):
             self.blocked.setdefault(leaf, set()).add(element)
             if self.cancelled is None:
                 self.log("blocked", leaf, element, upstream=upstream)

@@ -12,13 +12,15 @@ from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution import runner
+from senselab_core.runtime.execution import absence, runner
 from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, read_events
 from senselab_core.runtime.execution.executor import ResultRef
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
+from senselab_core.vendor.pydra.engine.runner import AbsentNode, Round
 
 pytestmark = pytest.mark.contract
 
@@ -159,14 +161,23 @@ ACCEPTING = {
 }
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="G-34: pydra's worker hash-change check fails on an accepted Absent of a record-checksummed task, and the "
+    "retry is served the first call's commit",
+)
 @pytest.mark.parametrize("shape", sorted(ACCEPTING))
 def test_accept_mode_passes_absent(tmp_path: Path, shape: str) -> None:
-    """An accepting reader runs on the absent value and reads the `Absent` the upstream job stored."""
+    """An accepting reader runs once on the absent value and reads the `Absent` the upstream job stored.
+
+    On an empty store each job is `finished`: a second call would be served the first one's entry, `cache_hit`.
+    """
     document, reader = ACCEPTING[shape]
     outcome, values, events = _run(_plan(document), tmp_path)
     assert outcome.done and not outcome.absent.get(reader)
     assert values[reader] == {(0,): "k:m:x", (1,): "absent:no-speech", (2,): "k:m:z"}
     assert _sent(events, reader) == {(0,), (1,), (2,)}
+    assert _ended(events, reader) == dict.fromkeys([(0,), (1,), (2,)], "finished")
 
 
 DROPPING = {
@@ -218,6 +229,14 @@ def test_unfitted_is_a_pydra_constant(tmp_path: Path) -> None:
     assert outcome.done and outcome.absent["t"] == every and outcome.absent["r"] == every
     assert not _sent(events, "t") and not _sent(events, "r")
     assert not any(outcome.results.values())
+
+
+def test_a_node_absent_as_a_whole_is_refused() -> None:
+    """A round naming a node absent as a whole is refused: no node senselab compiles is reported so."""
+    found = AbsentNode(node="h", absent=PydraAbsent("content:unfitted"), inherits=None, path=())
+    absence.refuse_absent_nodes(Round())
+    with pytest.raises(absence.AbsentNodeFound, match="'h'"):
+        absence.refuse_absent_nodes(Round(absent_nodes=[found]))
 
 
 def _twice(tmp_path: Path, name: str) -> tuple[list[Event], list[Event]]:
