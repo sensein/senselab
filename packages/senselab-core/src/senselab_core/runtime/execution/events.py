@@ -1,6 +1,6 @@
 """A run's event log and the status derived from it: `Event`, `EventLog`, `read_events` and `status_from`.
 
-Every state change of a job, and each class's placement in an epoch, is one `run-event@7` line in
+Every state change of a job, and each class's placement in an epoch, is one `run-event@8` line in
 `<run>/events/<writer>.jsonl`; a writer appends to its own file only, so any number of processes log one run
 without sharing a file. A run's status, its counts and its faults are computed from the job events alone.
 """
@@ -116,7 +116,7 @@ class LoopEnd(Frozen):
 
 
 class Event(Formatted):
-    """A `run-event@7` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+    """A `run-event@8` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
     A `loop` event is how one element of a loop node ended (`loop`), its `job` the loop's element; it is no job's state.
 
@@ -353,7 +353,7 @@ def status_from(events: Iterable[Event], *, epoch: int | None = None, quarantine
 
 @dataclass(frozen=True)
 class Quarantined:
-    """A line of an event file that is no `run-event@7` document.
+    """A line of an event file that is no `run-event@8` document.
 
     Attributes:
         writer: The writer whose file holds it.
@@ -499,7 +499,7 @@ def runs_root(root: Path | None = None) -> Path:
 
 
 def _lines(path: Path, quarantined: list[Quarantined]) -> Iterator[Event]:
-    """Yield the events of one writer's file in order; each line that is no `run-event@7` is added to `quarantined`.
+    """Yield the events of one writer's file in order; each line that is no `run-event@8` is added to `quarantined`.
 
     Raises:
         FormatRetired: a line declares a retired format.
@@ -530,7 +530,7 @@ def scan_events(run_dir: Path) -> EventScan:
     The events are merged by time, each writer's in its file order.
 
     The merge keeps every writer's own order whatever its clock did, so a clock stepping back reorders nothing in a
-    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@7`
+    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@8`
     document, wherever it sits, is quarantined: skipped, and counted by writer and `seq`.
     """
     quarantined: list[Quarantined] = []
