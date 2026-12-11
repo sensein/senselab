@@ -14,7 +14,7 @@ texts:
 target_rate: 8000
 # The seed of the values whose `close` digests are computed on each host (the stored-bytes row).
 seed: 7
-# How many values per close grid.
-values_per_grid: 4096
-# How many linear-region widths each side of 0 the values spread over, into the relative region.
-seams: 1000
+# How many bucket edges per close grid, each read as the two floats either side of it.
+edges_per_grid: 256
+# How many decades above the seam the relative-region edges reach.
+decades: 12

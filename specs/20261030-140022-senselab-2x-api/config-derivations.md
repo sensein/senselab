@@ -611,13 +611,13 @@ Three synthetic sentences carrying a name, a phone number, an address and a card
 
 7, any seed: the stored-bytes row needs one fixed value set that both hosts hash, not a particular one.
 
-### values_per_grid
+### edges_per_grid
 
-4096 values per `close` grid: enough that the linear and the relative region, both signs and many bucket edges are drawn, at a few milliseconds per grid.
+256 bucket edges per `close` grid, half in the linear region and half above the seam, each read as the two adjacent floats whose buckets differ. A host whose arithmetic moved any edge changes that grid's digest; a value away from an edge never would.
 
-### seams
+### decades
 
-1000 linear-region widths each side of 0 (`step / relative`, or `step` for a linear grid): far into the relative (logarithmic) region of every relative grid, where `numpy.log` and `math.log1p` are not correctly rounded.
+12 decades above the seam: past the largest values the shipped backends give for every relative grid (`metric@2`, `annotation@1.value`, `events@1.value`, `timemap@1.drift_ppm`, whose seam is 0.001).
 
 ## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml
 

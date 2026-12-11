@@ -11,6 +11,8 @@ tolerance, and the fraction equal under `close`; a type over its tolerance is ma
 import argparse
 import hashlib
 import json
+import platform
+import random
 import sys
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
@@ -20,7 +22,7 @@ from typing import Any
 import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.content import content_identity, input_identity
-from senselab_core.kernel.identity import Grid, buckets, index_free
+from senselab_core.kernel.identity import RELATIVE_FLOOR, Grid, bucket_edge, buckets, index_free
 from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
@@ -149,19 +151,32 @@ def run_backends(
     return records
 
 
-def _grid_values(grid: Grid, seed: int, count: int, seams: int) -> numpy.ndarray:
-    seam = grid.step / grid.relative if grid.relative else grid.step
-    rng = numpy.random.default_rng(seed)
-    return rng.choice([-1.0, 1.0], count) * rng.uniform(0, seams * seam, count)
+def edge_values(grid: Grid, seed: int, count: int, decades: float) -> numpy.ndarray:
+    """Return the floats either side of `count` seeded bucket edges of `grid`, a value at each edge's either side.
+
+    The edges lie in the linear region and, for a grid with a `relative`, up to `decades` decades above its seam.
+    """
+    rng = random.Random(seed)
+    seam = grid.step / (grid.relative or RELATIVE_FLOOR)
+    top = seam * 10**decades if grid.relative else seam
+    near = [rng.uniform(0, seam) if i % 2 else seam * (top / seam) ** rng.random() for i in range(count)]
+    return numpy.array([v for x in near for v in bucket_edge(grid, x)])
+
+
+def cpu_features() -> dict[str, Any]:
+    """Return this host's machine and the CPU features numpy dispatches on."""
+    from numpy._core._multiarray_umath import __cpu_features__  # noqa: PLC0415 - numpy's dispatch table
+
+    return {"machine": platform.machine(), "features": sorted(k for k, on in __cpu_features__.items() if on)}
 
 
 def stored_digests(config: Mapping[str, Any]) -> dict[str, str]:
-    """Return the `close` digest of each seeded value set: per grid its bucket indices, per type its samples."""
+    """Return the `close` digest of each seeded value set: per grid its edge values' buckets, per type its samples."""
     close = identity_policy("close")
     found: dict[str, str] = {}
     for tag, hasher in sorted(close.types.items()):
         for field, grid in sorted(hasher.precision.items()):
-            held = _grid_values(grid, int(config["seed"]), int(config["values_per_grid"]), int(config["seams"]))
+            held = edge_values(grid, int(config["seed"]), int(config["edges_per_grid"]), float(config["decades"]))
             found[f"{tag}:{field}"] = hashlib.sha256(buckets(held, grid).astype("<i8").tobytes()).hexdigest()
         for i, value in enumerate(_samples(_type_of(tag).__name__)):
             found[f"{tag}:sample-{i}"] = content_identity(value, close).identity
@@ -176,6 +191,7 @@ def produce(work: Path, profile_src: str, out: Path, config: Mapping[str, Any], 
     document = {
         "format": OUTPUTS_FORMAT,
         "profile": ExecutionProfile.load(profile_src).name,
+        "cpu": cpu_features(),
         "records": run_backends(profile_src, config, wavs, devices),
         "stored": stored_digests(config),
     }
@@ -282,7 +298,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         produce(args.work, args.profile, args.out, load_config(args.config), devices)
         return 0
     left, right = (json.loads(p.read_text("utf-8")) for p in (args.left, args.right))
-    print(f"A: {left['profile']} ({args.left}); B: {right['profile']} ({args.right})")
+    for side, doc, path in (("A", left, args.left), ("B", right, args.right)):
+        cpu = doc.get("cpu", {})
+        print(f"{side}: {doc['profile']} ({path}); {cpu.get('machine')}: {' '.join(cpu.get('features', []))}")
     print("\n".join(table(left, right)))
     return 0
 

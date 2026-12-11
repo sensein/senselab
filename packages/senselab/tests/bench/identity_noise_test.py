@@ -8,6 +8,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab_core.kernel.content import content_identity, input_identity
+from senselab_core.kernel.identity import buckets
 from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.identity_policies import identity_policy
@@ -70,13 +71,40 @@ def test_a_type_over_its_tolerance_is_flagged() -> None:
 
 
 def test_stored_digests_are_one_per_grid_and_sample_and_repeat() -> None:
-    """The stored-bytes digests cover every `close` grid, relative region included, and are a function of the seed."""
+    """The stored-bytes digests cover every `close` grid and sample and are a function of the seed."""
     noise = _module()
     config = noise.load_config()
     first, again = noise.stored_digests(config), noise.stored_digests(config)
     close = identity_policy("close")
     assert first == again
     assert {f"{t}:{f}" for t, h in close.types.items() for f in h.precision} <= set(first)
-    relative = [g for h in close.types.values() for g in h.precision.values() if g.relative]
-    held = noise._grid_values(relative[0], 1, 64, int(config["seams"]))  # noqa: SLF001 - the seeded values
-    assert (numpy.abs(held) > relative[0].step / relative[0].relative).any()
+
+
+def test_stored_values_sit_at_bucket_edges_above_the_seam_too() -> None:
+    """Each seeded pair straddles one bucket edge; a relative grid's pairs reach above its seam."""
+    noise = _module()
+    config = noise.load_config()
+    for hasher in identity_policy("close").types.values():
+        for grid in hasher.precision.values():
+            held = noise.edge_values(grid, int(config["seed"]), 16, float(config["decades"]))
+            indices = buckets(held, grid).reshape(-1, 2)
+            assert (indices[:, 1] == indices[:, 0] + 1).all()
+            assert numpy.array_equal(numpy.nextafter(held[0::2], numpy.inf), held[1::2])
+            if grid.relative:
+                assert (held > grid.step / grid.relative).any()
+
+
+def test_each_class_records_its_cpu_features() -> None:
+    """A class's outputs name its machine and the CPU features numpy dispatches on."""
+    cpu = _module().cpu_features()
+    assert cpu["machine"] and cpu["features"] == sorted(cpu["features"])
+
+
+def test_one_moved_stored_digest_flags_the_stored_row() -> None:
+    """The stored-bytes row is flagged when a single grid's or sample's digest differs between the classes."""
+    noise = _module()
+    stored = {"metric@2:value": "a", "metric@2:sample-0": "b"}
+    moved = {**stored, "metric@2:value": "c"}
+    lines = noise.table(_document(noise, [], stored), _document(noise, [], moved))
+    [row] = [line for line in lines if "stored" in line]
+    assert row.split(" | ")[1:2] == ["2"] and "0.500" in row and "FLAG" in row
