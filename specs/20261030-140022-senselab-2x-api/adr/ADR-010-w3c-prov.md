@@ -361,3 +361,13 @@ Amended 2026-12-08 (Phase 4 Task 4d-7): an execution's upstream reads are made, 
   - Otherwise `prov:used` names the `content:` entity of the `Absent`. This covers a node absent at plan time, a gate's
     `Absent` and `not-routed`.
 - No vocabulary term is added.
+
+## Amendment 2026-12-11: a loop round's activity names its round (Phase 4 Task 6c)
+
+- **Node ids.** Round `k` of a loop's body node runs at `<loop>/r<k>/<node>` (ADR-001 amendment of this date). The
+  `senselab:nodeId` of every execution and `senselab:Reuse` of a round's job is that path, so two rounds of one node
+  are distinct activities; no round number enters a key.
+- **Loop outputs.** The `select(2)` nodes that give a loop's outputs are completed by the coordinator and have no
+  activity. A loop's `rounds` and `stopped` are in the run's outcome, not in provenance; recording them as a
+  `senselab` property of the run is a follow-up.
+- No vocabulary term is added.
