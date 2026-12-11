@@ -449,7 +449,7 @@ def test_facade_exposes_discovery_and_the_generated_names() -> None:
     assert senselab.tasks is tasks and senselab.describe is describe and senselab.models is models
     assert senselab.validate is validate
     facade = ["Dataset", "Pipeline", "describe", "models", "packaged_pipelines", "plan", "resume", "run", "tasks"]
-    facade += ["use", "validate"]
+    facade += ["register_identity_policy", "use", "validate"]
     assert senselab.__all__ == sorted([*facade, *generated.__all__])
     assert all(isinstance(getattr(senselab, n), ModuleType) for n in generated.__all__)
 

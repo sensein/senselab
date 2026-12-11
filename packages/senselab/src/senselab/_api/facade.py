@@ -2,16 +2,18 @@
 
 import contextvars
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
 from typing import Any, TypedDict, Unpack
 
+from senselab_core.kernel._base import thawed
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.bids import bids_dataset
 from senselab_core.runtime.call import RunConfig, TaskCall
+from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.execution.run import ResultSet, Run
 from senselab_core.runtime.hardware import HardwareInfo
@@ -23,7 +25,18 @@ from senselab_core.runtime.site_placement import PlacementHook
 
 from senselab._api.call import ConfiguredTask, reraise
 
-__all__ = ["Dataset", "PlanKwargs", "Session", "map_over", "plan", "resume", "run", "session", "use"]
+__all__ = [
+    "Dataset",
+    "PlanKwargs",
+    "Session",
+    "map_over",
+    "plan",
+    "register_identity_policy",
+    "resume",
+    "run",
+    "session",
+    "use",
+]
 
 
 @dataclass(frozen=True)
@@ -49,27 +62,65 @@ def session() -> Session:
     return _SESSION.get()
 
 
+_IDENTITY_POLICIES: dict[str, dict[str, Any]] = {}
+
+
+def _with_policy(config: RunConfig, name: str) -> RunConfig:
+    """Return `config` with its run config's `identity.policy` set to `name`, a registered policy's document added."""
+    document = thawed(config.config.model_dump(mode="json"))
+    identity = document["identity"]
+    identity["policy"] = name
+    if name in _IDENTITY_POLICIES:
+        identity["policies"] = {**identity.get("policies", {}), name: _IDENTITY_POLICIES[name]}
+    return replace(config, config=RunConfigFile.load(document))
+
+
+def register_identity_policy(name: str, types: Mapping[str, Mapping[str, str]]) -> None:
+    """Register identity policy `name`, which `use(identity_policy=name)` puts in the run config.
+
+    `types` is a run config's `identity.policies` entry: kernel type `<name>@<major>` to `{canonical: exact |
+    quantised}`. Registering the same document again is a no-op.
+
+    Raises:
+        ValueError: another document holds the name; the policy cannot be built (`IdentityPolicyError`).
+    """
+    document = thawed(types)
+    if _IDENTITY_POLICIES.get(name, document) != document:
+        raise ValueError(f"an identity policy named {name!r} is already registered, and differs")
+    RunConfig(config=RunConfigFile.load({"identity": {"policy": name, "policies": {name: document}}}))
+    _IDENTITY_POLICIES[name] = document
+
+
 class use:  # noqa: N801 - a context manager used as a function
     """Set the session defaults for the context it is used in; as a `with` block, restore them on exit.
 
     `execution` is a profile or the name of a packaged one; a default not given keeps the one in force. `pool` is a
-    `PoolSession`, whose store is the session's.
+    `PoolSession`, whose store is the session's. `identity_policy` names a packaged or registered
+    (`register_identity_policy`) identity policy, set in the session's run config.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - one keyword per session default
         self,
         *,
         execution: ExecutionProfile | str | None = None,
         config: RunConfig | None = None,
         pool: Any = None,  # noqa: ANN401 - a PoolSession; pydra is imported only by a run
         store: Path | None = None,
+        identity_policy: str | None = None,
     ) -> None:
-        """Set the given defaults now."""
+        """Set the given defaults now.
+
+        Raises:
+            IdentityPolicyError: `identity_policy` names no packaged or registered policy.
+        """
         current = session()
         profile = ExecutionProfile.load(execution) if isinstance(execution, str) else execution
+        chosen = config if config is not None else current.config
+        if identity_policy is not None:
+            chosen = _with_policy(chosen if chosen is not None else RunConfig(), identity_policy)
         self.session = Session(
             execution=profile if profile is not None else current.execution,
-            config=config if config is not None else current.config,
+            config=chosen,
             pool=pool if pool is not None else current.pool,
             store=store if store is not None else None if pool is not None else current.store,
         )
