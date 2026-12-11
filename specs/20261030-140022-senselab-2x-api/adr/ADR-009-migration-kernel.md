@@ -288,6 +288,19 @@ out-of-memory crash.
 - **Use in senselab.** senselab compiles each route case as `when=` its own gate and `unless=` the earlier gates, and
   merges each route output through `select(n)` (ADR-001 amendment of 2026-12-09).
 
+## Amendment 2026-12-11: the vendored pydra is at r29 (Phase 4 Task 6c)
+
+- The copy is the fork's `integration/senselab-r29` @`95e89a9e`. Against r20 the vendored tree changes
+  `engine/state.py`, `engine/node.py` and `engine/partial.py` (G-31), with the G-35 tests upstream.
+  - **G-31.** Split diamonds; siblings paired by the ancestor whose split they share; an upstream or gate a splitter
+    does not name is read at the shared record; one same-split rule, refusing what it cannot pair with a typed error.
+  - The dependencies and `uv.lock` are unchanged.
+- **Version.** The fork branch's nearest tag is `v1.0a12`, so the engine version is `1.0a13.dev421+g95e89a9ee`,
+  below r20's `1.0a14.dev384`. The engine identity names the commit, which is what senselab records.
+- **Identity.** No job's checksum moves and the golden records pass as they are: the record format is unchanged.
+- **Use in senselab.** senselab already names every stateful upstream of a node, its gates included, in one scalar
+  zip (Task 6b), so G-31's reading of an unnamed upstream is not relied on; the guard test pins that.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
