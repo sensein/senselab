@@ -302,14 +302,18 @@ Authority: Phase 4 Task 4d-8; G-23/G-24 design (R-5..R-7).
 - **Outputs.** Each loop output is a `select(2)` over `converged` and the last round's value, taken whatever the stop.
   An `Absent` `until` stops the loop (`stopped="absent"`) and makes each output that `Absent`, its class and cause
   kept, as an `Absent` route gate does. An environment `Absent` is recomputed on resume, so a resumed loop decides
-  anew from that round. `rounds` and `stopped` are each element's `RunOutcome.loops`; they are not read by a node.
+  anew from that round.
+- **How a loop ended.** Each element's `rounds` and `stopped` (`LoopEnd`) are recorded, as this ADR's 2026-11-28
+  amendment requires: in a `loop` event (`run-event@7.1`, ADR-006), in a `senselab:LoopEnd` activity (ADR-010), in
+  `Output.loops` of the record's `results()`, and in `RunOutcome.loops`. No node reads them. `RunOutcome.loops` and
+  the event may hold pydra's `error`; it is not a graph output.
 - **A repeated round.** The run's record store serves no workflow job, so a round whose checksum an earlier round of
   the run had is expanded, and its jobs are served as twins (`cache_hit`). The loop still stops on the repeat.
 - **Resume.** A round's jobs are looked up under their own keys, so a resume serves the committed rounds and runs the
   rest (L5).
 - **Explain.** A loop round's job is counted as pydra's plan reaches it over the store. A body node is deferred while
-  any element of its loop may run another round: its newest counted round is not served or is not at `max_rounds`,
-  and the loop has not ended.
+  any element of its loop may run another round: its newest counted round is not at `max_rounds`, and the loop has
+  not ended.
 - **Refused at plan (`NotRunYet`):**
   - a loop that is not at the root;
   - a body node split other than its loop (a fan-out inside the body);

@@ -368,6 +368,10 @@ Amended 2026-12-08 (Phase 4 Task 4d-7): an execution's upstream reads are made, 
   `senselab:nodeId` of every execution and `senselab:Reuse` of a round's job is that path, so two rounds of one node
   are distinct activities; no round number enters a key.
 - **Loop outputs.** The `select(2)` nodes that give a loop's outputs are completed by the coordinator and have no
-  activity. A loop's `rounds` and `stopped` are in the run's outcome, not in provenance; recording them as a
-  `senselab` property of the run is a follow-up.
-- No vocabulary term is added.
+  activity.
+- **How a loop ended.** The coordinator writes one `senselab:LoopEnd` activity (a `prov:Activity`) per loop element
+  that ends, its association naming the loop's node id and the plan, with `senselab:element` (the element's indices),
+  `senselab:rounds` and `senselab:stopped`. It uses and generates nothing, and the completeness check counts it as
+  neither an execution nor a Reuse.
+- `senselab-vocab@2.1` (minor, additive) adds `senselab:LoopEnd`, `senselab:element`, `senselab:rounds` and
+  `senselab:stopped`.
