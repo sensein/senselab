@@ -26,8 +26,9 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import compiler, fragments, runner
 from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
-from senselab_core.runtime.execution.nodes import port_input
+from senselab_core.runtime.execution.nodes import input_refs, port_input
 from senselab_core.runtime.execution.portable import read_outputs
+from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.lazy import LazyOutField
@@ -371,7 +372,7 @@ def test_every_node_beside_a_loop_names_all_its_stateful_upstreams(max_rounds: i
 
 def _check_named(placed: Plan) -> None:
     """Assert each compiled node of `placed` names every stateful node it reads or is gated on, two or more paired."""
-    constructed = Workflow.construct(compiler.compile_plan(placed))
+    constructed = Workflow.construct(compiler.compile_plan(placed, input_refs(placed, bind_sources(placed))))
     axes = node_splits(leaf_graph(placed.logical.graph)) | node_splits(placed.logical.graph)
     checked = 0
     for node in constructed.nodes:

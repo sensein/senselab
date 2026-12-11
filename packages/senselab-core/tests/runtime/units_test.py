@@ -358,7 +358,8 @@ def test_plan_counts_are_the_stores_verdicts(tmp_path: Path, monkeypatch: pytest
     """Each job is asked of pydra's `PortableStore.verdict`, as its compiled node with its plan's checksum."""
     store_module = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.store")
     verdict = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.reuse").Verdict
-    from senselab_core.runtime.execution.nodes import plan_keys  # noqa: PLC0415 - needs pydra
+    from senselab_core.runtime.execution.nodes import input_refs, plan_keys  # noqa: PLC0415 - needs pydra
+    from senselab_core.runtime.execution.run import bind_sources  # noqa: PLC0415 - needs pydra
 
     asked: list[str] = []
 
@@ -370,7 +371,7 @@ def test_plan_counts_are_the_stores_verdicts(tmp_path: Path, monkeypatch: pytest
     profile = _profile(tmp_path)
     placed, _ = _plan(["x", "y", "z"], profile)
     assert "class cpu: 3 servable, 0 computed" in placed.explain(store=tmp_path / "empty", hardware=HOST)
-    assert sorted(asked) == sorted(plan_keys(placed).values())
+    assert sorted(asked) == sorted(plan_keys(placed, input_refs(placed, bind_sources(placed))).values())
 
 
 @pytest.mark.logic

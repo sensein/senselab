@@ -26,6 +26,8 @@ from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.compiler import compile_plan
 from senselab_core.runtime.execution.executor import ElementRef, EntryAddress
 from senselab_core.runtime.execution.hashing import register_identity_digests
+from senselab_core.runtime.execution.nodes import input_refs
+from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE
 
@@ -146,7 +148,9 @@ def test_node_outputs_independent_of_consumers() -> None:
     """The compiled `split` node declares the same outputs whether or not a `map` consumer reads its list port."""
 
     def outputs(consumed: bool) -> list[str]:
-        [node] = [n for n in compile_plan(_split_plan(consumed)).construct().nodes if n.name == "n_split"]
+        split = _split_plan(consumed)
+        compiled = compile_plan(split, input_refs(split, bind_sources(split)))
+        [node] = [n for n in compiled.construct().nodes if n.name == "n_split"]
         return sorted(f.name for f in general.get_fields(type(node._task).Outputs))
 
     assert outputs(consumed=True) == outputs(consumed=False)

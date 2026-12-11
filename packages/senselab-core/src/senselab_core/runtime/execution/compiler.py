@@ -46,10 +46,10 @@ from senselab_core.runtime.execution.nodes import (
     RECORD_FIELD,
     RECORDS,
     SCALAR,
+    InputRefs,
     KeyedLockUnreadable,
     NodeInputs,
     NodeOutputs,
-    graph_input,
     node_class,
     node_inputs,
     pipeline_class,
@@ -105,8 +105,10 @@ def feeds(placed: Plan, node: str) -> list[Feed]:
     return _feeds(placed.graph, node)
 
 
-def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
+def compile_plan(placed: Plan, refs: InputRefs) -> Any:  # noqa: ANN401 - a pydra workflow task
     """Return `placed` as a pydra workflow task of compiled nodes (`nodes.node_class`) and pipelines.
+
+    Each graph input reads its reference in `refs` (`nodes.input_refs`).
 
     A node whose keyed env lock cannot be read is compiled unkeyed and its class holds the refusal as
     `senselab_refusal`: the driver fails its jobs with it, and every other node runs.
@@ -150,7 +152,7 @@ def compile_plan(placed: Plan) -> Any:  # noqa: ANN401 - a pydra workflow task
     first |= {n.id: f"{PORT}{min(branches(n)[0].outputs)}" for n in nested_nodes}
     flat_axes, axes = node_splits(flat), node_splits(root)
     positions = {k: _positions(groups) for k, groups in placed.groups.items()}
-    compiled = _Compiled(placed, classes, given, flat_axes, first, hoisted_nodes(root), positions)
+    compiled = _Compiled(placed, refs, classes, given, flat_axes, first, hoisted_nodes(root), positions)
     for pipeline in nested_nodes:
         compiled.pipelines[pipeline.id] = _pipeline_class(compiled, pipeline, len(axes[pipeline.id]))
     records = records_class(placed)
@@ -219,13 +221,14 @@ def is_merge(task: object) -> bool:
     return cases > 0 and type(task) is select(cases)
 
 
-def own_outputs(placed: Plan, task: object) -> dict[str, object]:
+def own_outputs(placed: Plan, task: object, refs: InputRefs) -> dict[str, object]:
     """Return the outputs of `task`, a pydra node of no graph node, which the runner gives itself.
 
-    A route's `select` gives what pydra's own function gives on its inputs; a `records` task its row's graph inputs.
+    A route's `select` gives what pydra's own function gives on its inputs; a `records` task its row's references
+    in `refs`.
     """
     if not is_merge(task):
-        return row_inputs(placed, int(task.row))  # type: ignore[attr-defined]
+        return row_inputs(placed, int(task.row), refs)  # type: ignore[attr-defined]
     inputs = {f.name: getattr(task, f.name) for f in get_fields(task) if f.name != "function"}
     return {"out": task.function(**inputs)}  # type: ignore[attr-defined]
 
@@ -262,14 +265,16 @@ def job_node(job: Any) -> str | None:  # noqa: ANN401 - a pydra job
 
 @dataclass
 class _Compiled:
-    """What every level of a compiled plan reads: the plan, each task node's class, inputs and splits, hoisted nodes.
+    """What every level of a compiled plan reads: the plan, input references, task classes, splits, hoisted nodes.
 
+    `refs` holds each graph input's reference (`nodes.input_refs`).
     `positions` holds, per grouping key, each record row's group (`Plan.groups`). `reads` holds, per pipeline, each
     (hoisted node, output) its nodes read, in the order of its `HOISTED_READ` inputs, and `ports` the pipeline's input
     ports they read.
     """
 
     placed: Plan
+    refs: InputRefs
     classes: Mapping[str, Any]
     given: Mapping[str, NodeInputs]
     axes: Mapping[str, tuple[str, ...]]
@@ -555,7 +560,7 @@ class _Level:
             return getattr(self.added[RECORDS], f"{GRAPH_INPUT}{feed.source_port}"), RECORDS
         if feed.source == INPUT:
             rows = self.compiled.placed.manifest.rows
-            return (graph_input(rows[0].inputs[feed.source_port]) if rows else None), None
+            return (self.compiled.refs[rows[0].inputs[feed.source_port]] if rows else None), None
         if key is not None:
             name = grouped_name(feed.source, key, list(self.compiled.positions))
             return getattr(self.added[name], f"{PORT}{feed.source_port}"), name

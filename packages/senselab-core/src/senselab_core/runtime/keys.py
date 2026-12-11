@@ -4,8 +4,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
+from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity
 from senselab_core.kernel.identity import (
+    EXACT_SLICE,
     Attestation,
     CallIdentity,
     EnvLock,
@@ -16,6 +18,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import slice_identity
+from senselab_core.runtime.execution.executor import InputRef
 
 
 @dataclass(frozen=True)
@@ -210,3 +213,19 @@ def environment_input(policy: IdentityPolicy, placement: Placement, env_lock: st
     It is an input exactly when `policy`'s environment mode for the placement's backend is `keyed`.
     """
     return EnvLock(digest=env_lock) if policy.environment_mode(placement.backend.name) == "keyed" else None
+
+
+def graph_input_identity(manifest_identity: InputIdentity, value: object, policy: IdentityPolicy) -> InputRef:
+    """Return the reference a graph input of `value`, bound as `manifest_identity`, is keyed by under `policy`.
+
+    It is `manifest_identity`, hashed exact, when the hasher `policy` applies to `value` is exact (a file, a text, and
+    every value under a policy that quantises no type), else `value`'s `content_identity` under `policy`.
+
+    Raises:
+        ValueError: as `content_identity`.
+    """
+    quantises = any(h.canonical != "exact" for h in policy.types.values())
+    keyed = content_identity(value, policy) if quantises else None
+    if keyed is None or keyed.hasher == EXACT_SLICE:
+        return InputRef(input_identity=manifest_identity, input_hasher=EXACT_SLICE)
+    return InputRef(input_identity=keyed.identity, input_hasher=keyed.hasher)

@@ -22,10 +22,11 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import compiler, portable, runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of, status_from
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, RunCancelled
-from senselab_core.runtime.execution.nodes import NodeOutputs, row_inputs
+from senselab_core.runtime.execution.nodes import NodeOutputs, input_refs, row_inputs
 from senselab_core.runtime.execution.portable import read_outputs, stored_evidence
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.licenses import LicensePolicy, license_record
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -366,7 +367,7 @@ def test_compile_plan_refuses_a_gather_into_a_mapped_node(extra: Edge) -> None:
     assert (issue.code, issue.node, issue.port) == ("gather_into_split", "g", "values")
     unplanned = dataclasses.replace(placed, logical=placed.logical.model_copy(update={"graph": nested}))
     with pytest.raises(ValueError, match="runs once per element"):
-        compiler.compile_plan(unplanned)
+        compiler.compile_plan(unplanned, input_refs(placed, bind_sources(placed)))
 
 
 @pytest.mark.logic
@@ -399,11 +400,12 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
     result_type = pytest.importorskip("senselab_core.vendor.pydra.engine.result").Result
     submitter_type = pytest.importorskip("senselab_core.vendor.pydra.engine.submitter").Submitter
     store = runner.SenselabStore(tmp_path / "pydra")
+    refs = input_refs(placed, bind_sources(placed))
     seen: list[tuple[str, str, object]] = []
     providers = [SenselabHost(), SenselabWorker()]
     with submitter_type(worker="debug", store=store, telemetry=False, providers=providers) as submitter:
         graph = graph_runner(
-            compiler.compile_plan(placed),
+            compiler.compile_plan(placed, refs),
             store,
             on_error="raise_at_end",
             lookup_before_dispatch=False,
@@ -417,7 +419,7 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
             job = pending.pop(0)
             node, element = runner._senselab(job)
             outputs = (
-                row_inputs(placed, int(job.task.row))
+                row_inputs(placed, int(job.task.row), refs)
                 if node is None
                 else NodeOutputs.of(SCORE).of_result(
                     ResultRef(

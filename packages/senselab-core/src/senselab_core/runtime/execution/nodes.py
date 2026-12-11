@@ -27,7 +27,6 @@ from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.declare import BackendSpec, TaskSpec
 from senselab_core.kernel.graph import INPUT, list_item, order, split
 from senselab_core.kernel.identity import (
-    EXACT_SLICE,
     CallIdentity,
     EnvLock,
     IdentityPolicy,
@@ -59,7 +58,13 @@ from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.outputs import ResultIdentities
 from senselab_core.runtime.execution.providers import HOST, WORKER
 from senselab_core.runtime.execution.workers import service_of
-from senselab_core.runtime.keys import call_identity_of, environment_input, fixed_formation, request_components
+from senselab_core.runtime.keys import (
+    call_identity_of,
+    environment_input,
+    fixed_formation,
+    graph_input_identity,
+    request_components,
+)
 from senselab_core.runtime.planner import Plan
 from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
@@ -326,13 +331,27 @@ def checksum_of(task: object) -> str:
     return typing.cast(str, record_checksum(task_record(task)))
 
 
-def graph_input(identity: InputIdentity) -> InputRef:
-    """Return a graph input's reference: its identity, taken exact."""
-    return InputRef(input_identity=identity, input_hasher=EXACT_SLICE)
+InputRefs = Mapping[InputIdentity, InputRef]
+"""The reference each graph input of a plan is keyed by, by its manifest identity (`input_refs`)."""
 
 
-def fragment_tasks(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy) -> list[Any]:
-    """Return the compiled node task of each job of `fragment`, a node fed by graph inputs alone.
+def input_refs(placed: Plan, values: Mapping[InputIdentity, object]) -> dict[InputIdentity, InputRef]:
+    """Return the reference of every graph input of `placed`, its value in `values`, under the plan's identity policy.
+
+    Each is `keys.graph_input_identity` of the input's manifest identity and value.
+
+    Raises:
+        ValueError: `values` holds no value of an input of the manifest; as `graph_input_identity`.
+    """
+    policy = plan_config(placed).identity_policy
+    held = {identity for row in placed.manifest.rows for identity in row.inputs.values()}
+    if missing := sorted(held - set(values)):
+        raise ValueError(f"graph inputs {missing} have no value; bind them (`run.bind_sources`) before keying them")
+    return {identity: graph_input_identity(identity, values[identity], policy) for identity in sorted(held)}
+
+
+def fragment_tasks(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy, refs: InputRefs) -> list[Any]:
+    """Return the compiled node task of each job of `fragment`, a node fed by graph inputs alone, keyed by `refs`.
 
     Raises:
         ValueError: the node reads an upstream node; as `node_inputs`.
@@ -341,12 +360,12 @@ def fragment_tasks(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy)
         raise ValueError(f"node {fragment.node!r} reads an upstream node; its checksums wait on its results")
     cls = node_class(placed, fragment.node, given := node_inputs(placed, fragment.node, policy))
     constant = given.given()
-    return [cls(**constant, **{port_input(p): graph_input(i) for p, i in held.items()}) for held in fragment.inputs]
+    return [cls(**constant, **{port_input(p): refs[i] for p, i in held.items()}) for held in fragment.inputs]
 
 
-def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy) -> list[str]:
+def fragment_checksums(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy, refs: InputRefs) -> list[str]:
     """Return the checksum pydra gives each job of `fragment`, a node fed by graph inputs alone (`fragment_tasks`)."""
-    return [checksum_of(task) for task in fragment_tasks(fragment, placed, policy)]
+    return [checksum_of(task) for task in fragment_tasks(fragment, placed, policy, refs)]
 
 
 @dataclass(frozen=True)
@@ -357,8 +376,10 @@ class PlannedNode:
     keys: tuple[str, ...]
 
 
-def plan_nodes(placed: Plan) -> dict[str, PlannedNode]:
+def plan_nodes(placed: Plan, refs: InputRefs) -> dict[str, PlannedNode]:
     """Return each node of `placed` whose job checksums are known before any job runs, with them.
+
+    Each graph input is keyed by its reference in `refs` (`input_refs`).
 
     Those are the nodes fed by graph inputs alone (`awaiting` names the others), not absent at plan time, whose keyed
     env lock, if any, is readable. A node over a manifest of no record has no job and no checksum.
@@ -374,17 +395,17 @@ def plan_nodes(placed: Plan) -> dict[str, PlannedNode]:
             continue
         fragment = node_fragment(placed, node)
         try:
-            nodes[node] = PlannedNode(fragment, tuple(fragment_checksums(fragment, placed, policy)))
+            nodes[node] = PlannedNode(fragment, tuple(fragment_checksums(fragment, placed, policy, refs)))
         except KeyedLockUnreadable:
             continue
     return nodes
 
 
-def plan_keys(placed: Plan) -> dict[tuple[str, tuple[int, ...]], str]:
-    """Return the checksum of every job `plan_nodes` knows, by (node, element)."""
+def plan_keys(placed: Plan, refs: InputRefs) -> dict[tuple[str, tuple[int, ...]], str]:
+    """Return the checksum of every job `plan_nodes` knows, by (node, element), its graph inputs keyed by `refs`."""
     return {
         (node, job.element): key
-        for node, known in plan_nodes(placed).items()
+        for node, known in plan_nodes(placed, refs).items()
         for job, key in zip(known.fragment.jobs, known.keys, strict=True)
     }
 
@@ -409,10 +430,10 @@ def records_class(placed: Plan) -> Any:  # noqa: ANN401 - a pydra task class
     return cls
 
 
-def row_inputs(placed: Plan, row: int) -> dict[str, object]:
-    """Return the records node's outputs of `row`: each graph input's `InputRef`."""
+def row_inputs(placed: Plan, row: int, refs: InputRefs) -> dict[str, object]:
+    """Return the records node's outputs of `row`: each graph input's reference in `refs`."""
     held = placed.manifest.rows[row].inputs
-    return {f"{GRAPH_INPUT}{g}": graph_input(held[g]) for g in graph_inputs(placed)}
+    return {f"{GRAPH_INPUT}{g}": refs[held[g]] for g in graph_inputs(placed)}
 
 
 def reference_form(value: object) -> object:
