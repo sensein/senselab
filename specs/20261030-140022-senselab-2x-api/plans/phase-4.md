@@ -1717,7 +1717,7 @@ stop fires; no checksum is supplied (decision 20, `test_no_checksum_is_supplied_
 - **Absent `until`.** Each loop output is a `select(2)` on `converged`, so an `Absent` `until` is the loop's output
   with its class and cause (the owner's propagate rule of Task 6b).
 - **Round ids** are `<loop>/r<k>/<node>` (ADR-001, ADR-010 amendments). The driver reads `Round.loops`; each
-  element's rounds and stop are a `loop` event (`run-event@7.1`), a `senselab:LoopEnd` activity (`senselab-vocab@2.1`),
+  element's rounds and stop are a `loop` event (`run-event@8.0`), a `senselab:LoopEnd` activity (`senselab-vocab@2.1`),
   `Output.loops` and `RunOutcome.loops`.
 - **Gates are named.** Every stateful upstream of a branch node, its gates included, is in its scalar zip (pydra G-31
   V-1); a classifier-gated route over 13 records and the 4d-8 guard on route and loop plans pin it.

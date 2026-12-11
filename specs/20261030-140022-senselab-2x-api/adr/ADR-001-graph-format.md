@@ -304,7 +304,7 @@ Authority: Phase 4 Task 4d-8; G-23/G-24 design (R-5..R-7).
   kept, as an `Absent` route gate does. An environment `Absent` is recomputed on resume, so a resumed loop decides
   anew from that round.
 - **How a loop ended.** Each element's `rounds` and `stopped` (`LoopEnd`) are recorded, as this ADR's 2026-11-28
-  amendment requires: in a `loop` event (`run-event@7.1`, ADR-006), in a `senselab:LoopEnd` activity (ADR-010), in
+  amendment requires: in a `loop` event (`run-event@8.0`, ADR-006), in a `senselab:LoopEnd` activity (ADR-010), in
   `Output.loops` of the record's `results()`, and in `RunOutcome.loops`. No node reads them. `RunOutcome.loops` and
   the event may hold pydra's `error`; it is not a graph output.
 - **A repeated round.** The run's record store serves no workflow job, so a round whose checksum an earlier round of
