@@ -495,6 +495,11 @@ def _integer_buckets(a: numpy.ndarray, step: int) -> numpy.ndarray:
     return out
 
 
+def _integer_rule(a: numpy.ndarray, grid: Grid) -> bool:
+    """Whether `a` is bucketed by the integer rule: integers, a grid of no `relative` and a whole `step`."""
+    return a.dtype.kind == "i" and grid.relative == 0 and grid.step.is_integer() and grid.step <= INT64_MAX
+
+
 def _octave_parts(relative: float) -> int:
     """Return the least power of two `N` with `1 / N <= max(relative, RELATIVE_FLOOR)`."""
     _, exponent = math.frexp(max(relative, RELATIVE_FLOOR))
@@ -532,11 +537,11 @@ def _float_buckets(a: numpy.ndarray, grid: Grid) -> numpy.ndarray:
 def resolves(values: object, grid: Grid) -> bool:
     """Whether every finite element of `values` lies where its bucket is no wider than `atol + rtol * |x|`.
 
-    A grid with a `relative`, and the integer rule, resolve every value; a float grid without a `relative` resolves
-    values up to its seam, `step / RELATIVE_FLOOR`.
+    A grid whose `relative` is at least `RELATIVE_FLOOR`, and the integer rule, resolve every value; any other grid
+    resolves values up to its seam, `step / RELATIVE_FLOOR`.
     """
     a = numpy.asarray(values)
-    if grid.relative > 0 or (a.dtype.kind in "iu" and grid.step.is_integer() and grid.step <= INT64_MAX):
+    if grid.relative >= RELATIVE_FLOOR or _integer_rule(a, grid):
         return True
     magnitude = numpy.abs(a.astype(numpy.float64))
     return bool((~numpy.isfinite(magnitude) | (magnitude <= grid.step / RELATIVE_FLOOR)).all())
@@ -559,7 +564,7 @@ def buckets(values: object, grid: Grid) -> numpy.ndarray:
     Elements are bucketed `BLOCK` at a time, so the temporaries are bounded by `BLOCK` whatever the length.
     """
     a = numpy.asarray(values)
-    whole = a.dtype.kind == "i" and grid.relative == 0 and grid.step.is_integer() and grid.step <= INT64_MAX
+    whole = _integer_rule(a, grid)
     flat = a.reshape(-1)
     out = numpy.empty(flat.shape, dtype=numpy.int64)
     for start in range(0, flat.size, BLOCK):

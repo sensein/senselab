@@ -22,6 +22,7 @@ from senselab_core.kernel.identity import (
     NAN_BUCKET,
     NEGATIVE_INFINITY_BUCKET,
     POSITIVE_INFINITY_BUCKET,
+    RELATIVE_FLOOR,
     CallIdentity,
     ExecutionContext,
     Grid,
@@ -625,7 +626,8 @@ def test_relative_buckets_do_not_depend_on_how_log_rounds(
 @pytest.mark.logic
 def test_a_bucket_is_never_wider_than_the_tolerance() -> None:
     """Values farther apart than `atol + rtol * |x|` never share a quantised form, above the seam of no `relative`."""
-    for grid in (Grid(step=1e-6, relative=0.0), Grid(step=0.1, relative=0.0), *RELATIVE_GRIDS):
+    below_floor = (Grid(step=1e-9, relative=1e-15), Grid(step=1e-6, relative=RELATIVE_FLOOR / 2))
+    for grid in (Grid(step=1e-6, relative=0.0), Grid(step=0.1, relative=0.0), *below_floor, *RELATIVE_GRIDS):
         rng = random.Random(EDGE_SEED)
         for _ in range(2000):
             a = rng.choice((-1, 1)) * 10 ** rng.uniform(-12, 300)

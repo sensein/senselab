@@ -160,6 +160,19 @@ def test_boundary_value_misses_never_wrong_hit(tmp_path: Path) -> None:
                 assert quantised(a, held) != quantised(b, held), (tag, field, a, b)
 
 
+@pytest.mark.logic
+def test_an_rtol_below_the_floor_never_shares_a_digest_beyond_the_tolerance() -> None:
+    """Under `close` at `rtol` 1e-15, embeddings farther apart than `atol + rtol * |x|` above the seam differ."""
+    config = RunConfig(
+        config=RunConfigFile.load(
+            {"identity": {"policy": CLOSE}, "thresholds": {"embedding": {"atol": 1e-9, "rtol": 1e-15}}}
+        )
+    )
+    held, near = (Embedding(vector=[v], space="s") for v in (1e6, 1e6 + 1e-8))
+    policy = config.identity_policy
+    assert content_identity(held, policy).identity != content_identity(near, policy).identity
+
+
 def _embedding_call(vector: float, config: RunConfig) -> tuple[Plan, dict[str, object]]:
     """Return a plan of `USE` reading an in-memory embedding of `[vector]`, and its bound values."""
     call = TaskCall.model_validate({"task": USE.name, "inputs": {"vector": Embedding(vector=[vector], space="m")}})
