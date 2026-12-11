@@ -328,6 +328,7 @@ def _contract(name: str) -> dict[str, str]:
 ROOT = "senselab_core.vendor.pydra"
 ADAPTERS = {
     "senselab_core/runtime/execution/runner.py",
+    "senselab_core/runtime/execution/outcomes.py",
     "senselab_core/runtime/execution/compiler.py",
     "senselab_core/runtime/execution/plan_walk.py",
     "senselab_core/runtime/execution/warm.py",
