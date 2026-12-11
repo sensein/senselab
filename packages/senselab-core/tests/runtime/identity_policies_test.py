@@ -267,7 +267,7 @@ GOLDEN = {
     ("bytes", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("close", "embedding-between-steps"): "content:bb99497cfdc6430fe13ed4aeed96689e3c85594f3231e8d71e578def3909798c",
     ("bytes", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
-    ("close", "metric-above-seam"): "content:4ffeb788a32e9ad3961931754204e9f75e6e7873dce095dc75d7549f5ff93937",
+    ("close", "metric-above-seam"): "content:8ea4d3c7f3cb6ca339015e415eab02423a3c3dddac78255c926e9fd32220f1dd",
 }
 """The content identity of a fixed value per packaged policy. Stored port identities are read without a form version,
 so a change here goes with a bump of the store identity (`portable.IDENTITY`)."""

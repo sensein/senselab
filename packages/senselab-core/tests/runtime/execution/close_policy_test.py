@@ -24,10 +24,13 @@ from senselab_core.kernel.content import Keyed, content_identity, input_identity
 from senselab_core.kernel.identity import (
     EXACT,
     EXACT_SLICE,
+    RELATIVE_FLOOR,
     Grid,
     IdentityPolicy,
     TypeHasher,
     bucket,
+    bucket_edge,
+    quantised,
 )
 from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.wire import WIRE_FORMATS, from_wire_form, type_tag, wire_form
@@ -130,18 +133,9 @@ def test_float_output_within_tolerance_reuses_downstream(tag: str) -> None:
     assert moved
 
 
-def _edge(grid: Grid, start: float) -> tuple[float, float]:
-    """Return two adjacent floats at or above `start` whose buckets under `grid` differ."""
-    low, high = start, start + grid.step
-    while numpy.nextafter(low, numpy.inf) != high:
-        middle = low + (high - low) / 2
-        low, high = (middle, high) if bucket(middle, grid) == bucket(start, grid) else (low, middle)
-    return low, high
-
-
 def _draw(rng: random.Random, grid: Grid) -> float:
-    """Return a value of either sign up to `SPAN` seams (linear-region widths, `step` alone) from 0."""
-    seam = grid.step / grid.relative if grid.relative else grid.step
+    """Return a value of either sign up to `SPAN` seams from 0; a grid of no `relative` has its seam at the floor's."""
+    seam = grid.step / (grid.relative or RELATIVE_FLOOR)
     return rng.choice((-1, 1)) * rng.uniform(0, SPAN * seam)
 
 
@@ -149,7 +143,7 @@ def _draw(rng: random.Random, grid: Grid) -> float:
 def test_boundary_value_misses_never_wrong_hit(tmp_path: Path) -> None:
     """A value just across a bucket edge misses and reruns; values farther apart than the precision never share one."""
     grid = identity_policy(CLOSE).hasher("embedding@1").precision["vector"]
-    below, above = _edge(grid, VECTOR)
+    below, above = bucket_edge(grid, VECTOR)
     graph = _graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]")
     placed, values = _plan(graph, [{"number": repr(below)}], _config(CLOSE))
     first, _, _ = _run(placed, values, tmp_path / "below")
@@ -163,7 +157,7 @@ def test_boundary_value_misses_never_wrong_hit(tmp_path: Path) -> None:
             for _ in range(PROPERTY_PAIRS):
                 a = _draw(rng, held)
                 b = a + rng.choice((-1, 1)) * (held.step + held.relative * abs(a)) * rng.uniform(2.0, 8.0)
-                assert bucket(a, held) != bucket(b, held), (tag, field, a, b)
+                assert quantised(a, held) != quantised(b, held), (tag, field, a, b)
 
 
 def _embedding_call(vector: float, config: RunConfig) -> tuple[Plan, dict[str, object]]:

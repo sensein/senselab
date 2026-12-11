@@ -3,6 +3,7 @@
 import copy
 import math
 import pickle
+import random
 import sys
 import tracemalloc
 import unicodedata
@@ -33,9 +34,11 @@ from senselab_core.kernel.identity import (
     UnpinnedModel,
     acceptable,
     bucket,
+    bucket_edge,
     buckets,
     member_key,
     policy_slice,
+    quantised,
 )
 from senselab_core.kernel.license import License
 from senselab_worker.digest import identity_digest
@@ -585,6 +588,51 @@ def test_mixed_tolerance_uses_relative_grid_above_the_seam() -> None:
     assert bucket(1e-4, grid) != bucket(1e-4 + 3e-9, grid)
     values = numpy.geomspace(1e-12, 1e12, 4001)
     assert (numpy.diff(buckets(values, grid)) >= 0).all()
+
+
+RELATIVE_GRIDS = [Grid(step=1e-9, relative=1e-6), Grid(step=1e-6, relative=1e-6), Grid(step=1e-3, relative=0.5)]
+EDGE_SEED = 3  # invariant: any seed; the edges only have to spread over many octaves of the relative region
+EDGES_PER_GRID = 200  # invariant: enough edges that a log rounding difference at one of them is all but certain
+
+
+def _relative_edges(grid: Grid) -> list[float]:
+    """Return the floats either side of `EDGES_PER_GRID` relative-region bucket edges of `grid`, seeded."""
+    seam = grid.step / grid.relative
+    rng = random.Random(EDGE_SEED)
+    found: list[float] = []
+    for _ in range(EDGES_PER_GRID):
+        found += bucket_edge(grid, seam * 10 ** rng.uniform(0.01, 12))
+    return found
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("grid", RELATIVE_GRIDS, ids=str)
+@pytest.mark.parametrize("ulps", [1, -1])
+def test_relative_buckets_do_not_depend_on_how_log_rounds(
+    grid: Grid, ulps: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `log` or `log1p` one ulp off, as another host's may be, moves no bucket, at the relative-region edges too."""
+    values = numpy.array(_relative_edges(grid))
+    expected = buckets(values, grid)
+    log, log1p, mathlog = numpy.log, math.log1p, math.log
+    direction = math.inf if ulps > 0 else -math.inf
+    monkeypatch.setattr(numpy, "log", lambda x, *a, **k: numpy.nextafter(log(x, *a, **k), direction))
+    monkeypatch.setattr(math, "log1p", lambda x: math.nextafter(log1p(x), direction))
+    monkeypatch.setattr(math, "log", lambda *x: math.nextafter(mathlog(*x), direction))
+    assert (buckets(values, grid) == expected).all()
+
+
+@pytest.mark.logic
+def test_a_bucket_is_never_wider_than_the_tolerance() -> None:
+    """Values farther apart than `atol + rtol * |x|` never share a quantised form, above the seam of no `relative`."""
+    for grid in (Grid(step=1e-6, relative=0.0), Grid(step=0.1, relative=0.0), *RELATIVE_GRIDS):
+        rng = random.Random(EDGE_SEED)
+        for _ in range(2000):
+            a = rng.choice((-1, 1)) * 10 ** rng.uniform(-12, 300)
+            tolerance = grid.step + grid.relative * abs(a)
+            b = a + rng.choice((-1, 1)) * tolerance * rng.uniform(1.01, 8.0)
+            if abs(b - a) > tolerance:
+                assert quantised(a, grid) != quantised(b, grid), (grid, a, b)
 
 
 @pytest.mark.logic
