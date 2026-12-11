@@ -1,7 +1,6 @@
 """`served`: a worker is live whenever its class has waiting tickets, and closing the helper leaves no worker thread."""
 
 import threading
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,6 +12,8 @@ from senselab_core.testing.pools import POOL_PROFILE, served
 pytestmark = pytest.mark.contract
 
 TASK = scoring("served_pool_test.score")
+NEVER_IDLE = 10**9
+"""An `idle_polls` no test reaches (decades of polls at the profile's `poll_s`): a worker under it never idles out."""
 
 
 @pytest.fixture(autouse=True)
@@ -36,14 +37,21 @@ def test_a_run_submitted_after_the_first_worker_idled_out_completes(tmp_path: Pa
 
 
 def test_closing_the_helper_stops_its_workers_without_waiting_for_them_to_idle_out(tmp_path: Path) -> None:
-    """`served` exits within the workers' idle window, and no thread it or the pool's workers started is alive."""
-    idle_s = POOL_PROFILE.pool.idle_polls * POOL_PROFILE.pool.poll_s
+    """Closing `served` stops its workers: under an idle window no test outlives, each has exited when it returns.
+
+    A worker that exited without reaching `idle_polls` empty polls was stopped, not idled out; no thread the helper or
+    the pool's workers started is alive.
+    """
+    profile = POOL_PROFILE.model_copy(update={"pool": POOL_PROFILE.pool.model_copy(update={"idle_polls": NEVER_IDLE})})
     before = set(threading.enumerate())
-    placed, values = planned(TASK, POOL_PROFILE, ["a"])
-    with served(tmp_path / "pool", store=tmp_path / "store") as (session, pool):
+    placed, values = planned(TASK, profile, ["a"])
+    with served(tmp_path / "pool", profile, store=tmp_path / "store") as (session, pool):
         assert start(placed, session, values=values).wait(timeout=30).done
-        assert any(t.is_alive() for t in pool.threads)
-        closing = time.monotonic()
-    assert time.monotonic() - closing < idle_s / 2
-    left = [t.name for t in threading.enumerate() if t not in before and t.is_alive()]
-    assert left == []
+        assert all(t.is_alive() for t in pool.threads)
+    try:
+        assert pool.codes == [0] and all(w.polls < NEVER_IDLE for w in pool.workers)
+        left = [t.name for t in threading.enumerate() if t not in before and t.is_alive()]
+        assert left == []
+    finally:  # a worker close left running would never idle out: stop it, so the failure does not hang the session
+        for worker in pool.workers:
+            worker.stop.set()
