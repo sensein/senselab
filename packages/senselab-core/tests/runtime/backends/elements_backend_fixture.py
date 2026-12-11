@@ -9,7 +9,8 @@ absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
 `fail`; `segment` and `label` give `<label>/<sum>`; `left` and `right` give `<left>&<right>`; `values` gives them
 `+`-joined, after `<label>:` when a `label` is given; `flags` gives each flag, or `absent:<cause>`, `+`-joined; `maybe`
 gives `m:<maybe>`, or for `content` and `environment` an absence of that class; `kept` gives `k:<kept>` or
-`absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a content absence.
+`absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a content absence. `step`
+(`<n>|<rule>`) gives a loop round's next `<n>|<rule>` on `value` and whether it is the last on `done` (`_step`).
 """
 
 from pathlib import Path
@@ -73,7 +74,27 @@ def _absence_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
     return None
 
 
+def _step(step: str) -> dict[str, object]:
+    """Return the round after `<n>|<rule>`, whose count reaches `L` in rule `<kind><L>`.
+
+    `u` is done at `L`; `c` stops counting at `L` and is never done; `a` is a content absence at `L`; `w<L>:<path>` is
+    done at `L` once `<path>` exists, an environment absence before.
+    """
+    count, rule = step.split("|", 1)
+    limit, _, path = rule[1:].partition(":")
+    reached = int(count) + 1 >= int(limit)
+    following = min(int(count) + 1, int(limit)) if rule[0] == "c" else int(count) + 1
+    done: object = reached and rule[0] == "u"
+    if reached and rule[0] == "a":
+        done = Absent(cause_class="content", cause="unfitted")
+    if reached and rule[0] == "w":
+        done = True if Path(path).exists() else Absent(cause_class="environment", cause="awaiting-review")
+    return {"value": f"{following}|{rule}", "done": done}
+
+
 def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - one branch per input set
+    if "step" in inputs:
+        return _step(str(inputs["step"]))
     if "title" in inputs:
         return {"value": f"t:{inputs['title']}"}
     if "segment" in inputs:

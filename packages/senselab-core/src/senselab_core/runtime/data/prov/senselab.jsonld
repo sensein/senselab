@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@2.0"
+            "owl:versionInfo": "senselab-vocab@2.1"
         },
         {
             "@id": "senselab:Run",
@@ -53,6 +53,47 @@
                 "@id": "prov:Activity"
             },
             "rdfs:comment": "An activity that served a stored result in place of executing."
+        },
+        {
+            "@id": "senselab:LoopEnd",
+            "@type": "rdfs:Class",
+            "rdfs:subClassOf": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:comment": "How one element of a loop node ended: the rounds it ran and why it stopped."
+        },
+        {
+            "@id": "senselab:element",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "senselab:LoopEnd"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "The element of the loop node that ended, as a list of indices."
+        },
+        {
+            "@id": "senselab:rounds",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "senselab:LoopEnd"
+            },
+            "rdfs:range": {
+                "@id": "xsd:integer"
+            },
+            "rdfs:comment": "The rounds the loop ran."
+        },
+        {
+            "@id": "senselab:stopped",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "senselab:LoopEnd"
+            },
+            "rdfs:range": {
+                "@id": "xsd:string"
+            },
+            "rdfs:comment": "Why the loop stopped: until, max-rounds, cycle, absent or error."
         },
         {
             "@id": "senselab:fileLabel",

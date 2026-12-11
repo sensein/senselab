@@ -789,6 +789,24 @@ convergence logic; `until` is a declared task's result.
   commit `feat(core): compile loops`; push; CI green. A failing requirement that senselab's keys do not cause becomes a
   pydra follow-up with that test as its reproduction.
 
+**Amendment 2026-12-11 (as built):**
+
+- **No checksum is supplied.** The round body is the nested workflow class a pipeline compiles to, and pydra's
+  `workflow.loop` keys each round on its record (decision 20). L1-L6 hold on pydra r20 with no pydra follow-up.
+- **Absent `until`.** Each loop output is a `select(2)` on `converged`, so an `Absent` `until` is the loop's output
+  with its class and cause (the owner's propagate rule of Task 6b).
+- **Round ids** are `<loop>/r<k>/<node>` (ADR-001, ADR-010 amendments). The driver reads `Round.loops`; each
+  element's rounds and stop are a `loop` event (`run-event@8.0`), a `senselab:LoopEnd` activity (`senselab-vocab@2.1`),
+  `Output.loops` and `RunOutcome.loops`.
+- **Gates are named.** Every stateful upstream of a branch node, its gates included, is in its scalar zip (pydra G-31
+  V-1); a classifier-gated route over 13 records and the 4d-8 guard on route and loop plans pin it.
+- **The explain matrix** gains `loop`, `loop_absent_until` and `loop_max_rounds`, each cold, partly warm and warm. A
+  body node is deferred while its loop may run another round, which explain cannot always tell: the agreement test
+  allows that and nothing else.
+- **Module budget.** `kernel/rounds.py` holds the round paths, `graph_form.read_graph` the document reader, and
+  `runtime/execution/outcomes.py` the `ResultRef` of a pool outcome, so `graph.py` and `runner.py` stay under 1200
+  lines.
+
 ### Task 7: The merged config loader, `execution-profile@7.0`
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** design §4.6 (three profile

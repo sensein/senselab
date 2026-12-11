@@ -16,6 +16,7 @@ from senselab_core.kernel.graph import (
     LOOP_OUTPUTS,
     Graph,
     GraphFormatRetired,
+    LeafEdge,
     LoopStop,
     UnknownGraphKind,
     branches,
@@ -25,12 +26,12 @@ from senselab_core.kernel.graph import (
     leaf_graph,
     mapped_nodes,
     order,
-    read_graph,
     validate,
     walk,
 )
-from senselab_core.kernel.graph_form import canonical, graph_digest, graph_schema
+from senselab_core.kernel.graph_form import canonical, graph_digest, graph_schema, read_graph
 from senselab_core.kernel.identity import gather_identity
+from senselab_core.kernel.rounds import at_round, edges_into, round_of
 from senselab_core.kernel.signals import Audio
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -948,6 +949,30 @@ def test_leaf_graph_inlines_a_pipeline_at_paths() -> None:
     }
     assert order(flat) == ("p/a", "p/b", "c") and mapped_nodes(flat) == {"p/a", "p/b", "c"}
     assert dict(flat.outputs) == {"y": "c.y"}
+
+
+@pytest.mark.logic
+def test_leaf_graph_inlines_a_loop_and_feeds_its_later_rounds_from_the_carry() -> None:
+    """A loop body's nodes are at `<loop>/<id>`, fed as round one; a later round's carried port reads the last."""
+    flat = leaf_graph(_looped(_loop(), {"e": "e.embedding"}))
+    assert [n.id for n in flat.nodes] == ["e", "l/f", "l/c"]
+    assert dict(flat.loops) == {"l": (LeafEdge("l/f.embedding", "l/f.embedding"),)}
+    assert round_of(flat, "l/r2/f") == ("l/f", 2) and round_of(flat, "l/f") == ("l/f", None)
+    assert at_round("l/f", 2) == "l/r2/f"
+    first = {(e.source, e.target) for e in edges_into(flat, "l/r0/f")}
+    later = {(e.source, e.target) for e in edges_into(flat, "l/r1/f")}
+    assert first == {("e.embedding", "l/f.embedding"), ("input.clip", "l/f.audio")}
+    assert later == {("l/f.embedding", "l/f.embedding"), ("input.clip", "l/f.audio")}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "outputs", [{"rounds": "l.rounds"}, {"embedding": "l.embedding"}], ids=["own-output", "body-output"]
+)
+def test_leaf_graph_refuses_a_loop_output_as_a_graph_output(outputs: dict[str, str]) -> None:
+    """A graph output from a loop, its own or its body's, is refused: the run reads a loop's output into a task."""
+    with pytest.raises(ValueError, match="loop"):
+        leaf_graph(_looped(_loop(), outputs))
 
 
 @pytest.mark.logic

@@ -14,7 +14,7 @@ from elements_fixture import packaged_here, split_and_hear
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig, bind_input
-from senselab_core.runtime.execution import runner, warm
+from senselab_core.runtime.execution import outcomes, runner, warm
 from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import (
     EntryAddress,
@@ -106,7 +106,7 @@ def test_replaced_entry_mismatch_is_infrastructure() -> None:
     )
     pool = classify(InputGap(failure), "call")
     assert pool.kind == "policy"
-    assert runner.pool_failure(PoolJobFailed(pool.message, attrs.asdict(pool))) == failure
+    assert outcomes.pool_failure(PoolJobFailed(pool.message, attrs.asdict(pool))) == failure
 
 
 def _run_split_and_hear(tmp_path: Path) -> tuple[runner.RunOutcome, list[list[object]]]:

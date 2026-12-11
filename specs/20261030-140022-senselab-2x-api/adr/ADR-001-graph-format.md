@@ -215,3 +215,35 @@ representations are registered, and the second amendment's supplied checksums an
   - a branch that holds a pipeline, route or loop, or joins its nodes by anything but plain edges;
   - a route output read by anything but a plain edge, read by a pipeline, read under `over`, or used as a graph
     output.
+
+## Amendment 2026-12-11: loops compiled (Phase 4 Task 6c)
+
+- **The round body.** A root loop compiles to pydra's `workflow.loop` over its body's nested workflow, the same class
+  a pipeline compiles to (`scope` and its ports' references, a declared version). `until` is the body's
+  `scalar_<until>` output, typed `bool`. Each carried `in_<port>` is fed by the round before's `port_<output>`.
+  `max_rounds` passes through. No `index` is given, so no round number enters a checksum, and pydra's repeated-checksum
+  stop (`cycle`) fires on a round whose carried references repeat an earlier round's (§ Loop requirements L3, L4).
+- **Round ids.** Round `k`'s nodes are `<loop>/r<k>/<node>` in events, results and provenance. The leaf graph holds a
+  loop body's nodes once, at `<loop>/<node>`, as round one; `LeafGraph.loops` holds, per loop, the edges that feed a
+  carried input from the round before, which replace that input's edges in every later round (`kernel.rounds`).
+- **Outputs.** Each loop output is a `select(2)` over `converged` and the last round's value, taken whatever the stop.
+  An `Absent` `until` stops the loop (`stopped="absent"`) and makes each output that `Absent`, its class and cause
+  kept, as an `Absent` route gate does. An environment `Absent` is recomputed on resume, so a resumed loop decides
+  anew from that round.
+- **How a loop ended.** Each element's `rounds` and `stopped` (`LoopEnd`) are recorded, as this ADR's 2026-11-28
+  amendment requires: in a `loop` event (`run-event@8.0`, ADR-006), in a `senselab:LoopEnd` activity (ADR-010), in
+  `Output.loops` of the record's `results()`, and in `RunOutcome.loops`. No node reads them. `RunOutcome.loops` and
+  the event may hold pydra's `error`; it is not a graph output.
+- **A repeated round.** The run's record store serves no workflow job, so a round whose checksum an earlier round of
+  the run had is expanded, and its jobs are served as twins (`cache_hit`). The loop still stops on the repeat.
+- **Resume.** A round's jobs are looked up under their own keys, so a resume serves the committed rounds and runs the
+  rest (L5).
+- **Explain.** A loop round's job is counted as pydra's plan reaches it over the store. A body node is deferred while
+  any element of its loop may run another round: its newest counted round is not at `max_rounds`, and the loop has
+  not ended.
+- **Refused at plan (`NotRunYet`):**
+  - a loop that is not at the root;
+  - a body node split other than its loop (a fan-out inside the body);
+  - a carry into an input no body node reads;
+  - a read of a loop's own `rounds`, `converged` or `stopped`;
+  - a loop output used as a graph output.

@@ -840,3 +840,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   - The worker reads no entry for it, and nothing is looked up by `Absent.source`.
   - `@9` is refused with `FormatRetired`.
 - Keys, checksums, events and the store identity are unchanged.
+
+## Amendment 2026-12-11: how a loop ended is recorded (Phase 4 Task 6c)
+
+- `run-event@8.0` replaces `@7.0`: kind `loop` records how one element of a loop node ended. It names the loop's
+  node and element (`job`) and carries `loop`, a `LoopEnd` of `rounds` and `stopped` (pydra's `until`, `max-rounds`,
+  `cycle`, `absent` or `error`); no other kind carries one. It is no job's state, so status does not count it. A new
+  kind is a major: a `@7` reader would quarantine the line it cannot read, as `absent` made `@7.0` a major. `@7` is
+  refused with `FormatRetired`.
+- `senselab-vocab@2.1` (minor, additive): `senselab:LoopEnd`, `senselab:element`, `senselab:rounds`,
+  `senselab:stopped` (ADR-010 amendment of this date).
+- `Output.loops` gives each loop's `LoopEnd` for the record. Keys and checksums do not change.

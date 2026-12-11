@@ -1,18 +1,18 @@
 """The graph document `graph@2.0` and its checks.
 
 Task, pipeline, route and loop nodes are joined by plain, `map`, `gather` and `collect` edges. A graph is data:
-it is read from JSON with `read_graph`, checked against a registry with `validate` (and against a dataset's entities
-with `grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its per-element nodes named
-by `mapped_nodes` and their splits by `node_splits`, its fan-out issues by `fan_out_issues`, its nodes at every
-level by `walk`, and identified by `graph_digest`. `graph_schema` is its published JSON Schema.
+it is read from JSON with `graph_form.read_graph`, checked against a registry with `validate` (and against a
+dataset's entities with `grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its
+per-element nodes named by `mapped_nodes` and their splits by `node_splits`, its fan-out issues by `fan_out_issues`,
+its nodes at every level by `walk`, and identified by `graph_digest`. `graph_schema` is its published JSON Schema;
+`rounds` names a loop round's nodes.
 """
 
 import heapq
-import json
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Annotated, Any, ClassVar, Literal, Union, get_args
+from typing import Annotated, Any, ClassVar, Literal, Union
 
 from pydantic import (
     AfterValidator,
@@ -37,11 +37,8 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.formats import (
     GRAPH_FORMAT,
-    RETIRED_GRAPH_FORMATS,
     FormatTag,
     Formatted,
-    FormatVerdict,
-    check,
 )
 from senselab_core.kernel.identity import Params
 from senselab_core.kernel.refused import Refused
@@ -484,7 +481,9 @@ class LeafEdge:
 class LeafGraph:
     """A graph with each pipeline inlined (`leaf_graph`): its task nodes by path, the edges between them, its inputs.
 
-    It is the runtime's view of a validated graph, never serialised or hashed.
+    `loops` holds, per root loop, the edges that feed its body's carried inputs from the round before, in place of the
+    edges from those inputs, in every round after the first. It is the runtime's view of a validated graph, never
+    serialised or hashed.
     """
 
     inputs: Mapping[str, str]
@@ -492,23 +491,26 @@ class LeafGraph:
     nodes: tuple[Leaf, ...]
     edges: tuple[LeafEdge, ...]
     outputs: Mapping[str, str]
+    loops: Mapping[str, tuple[LeafEdge, ...]] = field(default_factory=dict)
 
 
 def leaf_graph(graph: Graph) -> LeafGraph:
-    """Return `graph` with each pipeline and route node inlined: its task nodes, each at its path.
+    """Return `graph` with each pipeline, route and loop node inlined: its task nodes, each at its path.
 
-    A pipeline's nodes are at `<pipeline>/<inner>`, a route's at `<route>/<case>/<inner>` (`otherwise` for its
-    `otherwise`), each gated as `Leaf.gates` says. An edge into a pipeline's or route's port joins each inner `plain`
-    edge from that port, keeping the outer edge's kind; an edge from a pipeline's output leaves the inner node the
-    output names, and one from a route's output leaves each branch's, its `route` the output read.
+    A pipeline's and a loop body's nodes are at `<node>/<inner>`, a route's at `<route>/<case>/<inner>` (`otherwise`
+    for its `otherwise`), each gated as `Leaf.gates` says. An edge into a pipeline's, loop's or route's port joins each
+    inner `plain` edge from that port, keeping the outer edge's kind; an edge from a pipeline's or loop's output leaves
+    the inner node the output names, and one from a route's output leaves each branch's, its `route` the output read.
+    A loop's nodes stand for its first round; `LeafGraph.loops` holds what feeds the later ones.
 
     Raises:
-        ValueError: a pipeline holds a pipeline, route or loop, reads one of its inputs by other than a plain edge, or
-            passes an input through to an output; the root holds a loop; a route is not at the root, or is refused
-            (`_routed`); a route's output is read by other than a plain edge, by a pipeline, or as a graph output.
+        ValueError: a pipeline or loop holds a pipeline, route or loop, reads one of its inputs by other than a plain
+            edge, or passes an input through to an output; a route is not at the root, or is refused (`_routed`); a
+            route's output is read by other than a plain edge, by a pipeline, or as a graph output; a loop's own
+            output (`LOOP_OUTPUTS`) is read, or a loop's output is a graph output.
     """
-    nodes, edges, outputs = _inlined(graph, "")
-    return LeafGraph(graph.inputs, graph.input_absent, tuple(nodes), tuple(edges), outputs)
+    nodes, edges, outputs, loops = _inlined(graph, "")
+    return LeafGraph(graph.inputs, graph.input_absent, tuple(nodes), tuple(edges), outputs, loops)
 
 
 def _leaf_edge(edge: Edge, source: str, target: str) -> LeafEdge:
@@ -535,47 +537,61 @@ _Branch = tuple[list[LeafEdge], dict[str, str]]
 
 def _level_nodes(
     graph: Graph, prefix: str
-) -> tuple[list[Leaf], list[LeafEdge], dict[str, _Branch], dict[str, list[_Branch]]]:
-    """Return the leaves of one level of `leaf_graph`, the edges inside its pipelines and routes, and their branches.
+) -> tuple[list[Leaf], list[LeafEdge], dict[str, _Branch], dict[str, list[_Branch]], dict[str, tuple[LeafEdge, ...]]]:
+    """Return the leaves of one level of `leaf_graph`, the edges inside its nested nodes, their branches, its loops.
 
-    A pipeline has one branch (`_Branch`), a route one per case in order and `otherwise` last.
+    A pipeline and a loop have one branch (`_Branch`), a route one per case in order and `otherwise` last; a loop's
+    carried edges are as `LeafGraph.loops` holds them.
 
     Raises:
-        ValueError: a node is a loop, or a pipeline or route below the root.
+        ValueError: a pipeline, route or loop below the root.
     """
     nodes: list[Leaf] = []
     edges: list[LeafEdge] = []
     inner: dict[str, _Branch] = {}
     routes: dict[str, list[_Branch]] = {}
+    loops: dict[str, tuple[LeafEdge, ...]] = {}
     for node in graph.nodes:
         path = prefix + node.id
         if isinstance(node, TaskNode):
             nodes.append(Leaf(path, node))
-        elif isinstance(node, PipelineNode) and not prefix:
-            held, joined, given = _inlined(node.graph, path + PATH_SEPARATOR)
+        elif isinstance(node, (PipelineNode, LoopNode)) and not prefix:
+            held, joined, given, _ = _inlined(branches(node)[0], path + PATH_SEPARATOR)
             nodes += held
             edges += [e for e in joined if split(e.source)[0] != INPUT]
-            inner[node.id] = ([e for e in joined if split(e.source)[0] == INPUT], given)
+            into = [e for e in joined if split(e.source)[0] == INPUT]
+            inner[node.id] = (into, given)
+            if isinstance(node, LoopNode):
+                loops[node.id] = tuple(
+                    LeafEdge(given[output], e.target)
+                    for port, output in sorted(node.carry.items())
+                    for e in into
+                    if split(e.source)[1] == port and output in given
+                )
         elif isinstance(node, RouteNode) and not prefix:
             held, joined, routes[node.id] = _routed(graph, node)
             nodes += held
             edges += joined
         else:
             raise ValueError(f"node {path!r}: a {node.kind} node is not inlined here")
-    return nodes, edges, inner, routes
+    return nodes, edges, inner, routes, loops
 
 
-def _inlined(graph: Graph, prefix: str) -> tuple[list[Leaf], list[LeafEdge], dict[str, str]]:
-    """Return the leaves, edges and outputs of one level of `leaf_graph`, its ids under `prefix`.
+def _inlined(
+    graph: Graph, prefix: str
+) -> tuple[list[Leaf], list[LeafEdge], dict[str, str], dict[str, tuple[LeafEdge, ...]]]:
+    """Return the leaves, edges, outputs and loops (`LeafGraph.loops`) of one level of `leaf_graph`, under `prefix`.
 
     An edge from the level's own input keeps the `input.<port>` source, for the level above to join.
     """
-    nodes, edges, inner, routes = _level_nodes(graph, prefix)
+    nodes, edges, inner, routes, loops = _level_nodes(graph, prefix)
 
     def source(ref: str) -> str:
         node, port = split(ref)
         if node in routes:
             raise ValueError(f"{ref} is a route's output, which the run reads only into a task or route node")
+        if node in loops and port in LOOP_OUTPUTS:
+            raise ValueError(f"{ref} is a loop's own output, which the run does not read")
         return inner[node][1][port] if node in inner else ref if node == INPUT else prefix + ref
 
     def targets(e: Edge) -> list[str]:
@@ -596,11 +612,23 @@ def _inlined(graph: Graph, prefix: str) -> tuple[list[Leaf], list[LeafEdge], dic
             edges += [
                 LeafEdge(given[port], t, e.kind, e.position, e.source) for _, given in routes[node] for t in targets(e)
             ]
+    return nodes, edges, _level_outputs(graph, prefix, loops, source), loops
+
+
+def _level_outputs(graph: Graph, prefix: str, loops: Collection[str], source: Callable[[str], str]) -> dict[str, str]:
+    """Return the outputs of one level of `leaf_graph`, each ref resolved by `source`.
+
+    Raises:
+        ValueError: an output is a loop's, or a nested level's passes an input through.
+    """
+    looped = sorted(ref for ref in graph.outputs.values() if split(ref)[0] in loops)
+    if looped:
+        raise ValueError(f"graph outputs {looped} are a loop's, which the run reads only into a task node")
     outputs = {name: source(ref) for name, ref in graph.outputs.items()}
     passed = sorted(name for name, ref in outputs.items() if prefix and split(ref)[0] == INPUT)
     if passed:
         raise ValueError(f"pipeline {prefix.rstrip(PATH_SEPARATOR)!r}: outputs {passed} pass an input through")
-    return nodes, edges, outputs
+    return outputs
 
 
 def _routed(graph: Graph, node: RouteNode) -> tuple[list[Leaf], list[LeafEdge], list[_Branch]]:
@@ -623,7 +651,7 @@ def _routed(graph: Graph, node: RouteNode) -> tuple[list[Leaf], list[LeafEdge], 
     edges: list[LeafEdge] = []
     branches: list[_Branch] = []
     for k, (segment, branch) in enumerate(nested(node)):
-        held, joined, given = _inlined(branch, node.id + PATH_SEPARATOR + segment)
+        held, joined, given, _ = _inlined(branch, node.id + PATH_SEPARATOR + segment)
         leaves += [replace(leaf, gates=tuple(gates[: k + 1])) for leaf in held]
         between = [e for e in joined if split(e.source)[0] != INPUT]
         if any(e.kind != "plain" for e in between):
@@ -637,40 +665,6 @@ def collected(graph: Graph, port: str) -> tuple[str, ...]:
     """Return the sources of the `collect` edges into `port` (`<node>.<port>`) in position order; empty for none."""
     edges = sorted((e for e in graph.edges if e.target == port and e.kind == "collect"), key=lambda e: e.position or 0)
     return tuple(e.source for e in edges)
-
-
-def _check_kinds(document: Mapping[str, Any], found: str) -> None:
-    """Refuse a node or edge kind this reader does not know, at every level of a graph's JSON mapping."""
-    for edge in document.get("edges") or ():
-        if isinstance(edge, Mapping) and edge.get("kind", "plain") not in get_args(EdgeKind):
-            raise UnknownGraphKind("an edge", str(edge.get("kind")), found)
-    for node in document.get("nodes") or ():
-        if not isinstance(node, Mapping):
-            continue
-        if node.get("kind", "task") not in get_args(NodeKind):
-            raise UnknownGraphKind("a node", str(node.get("kind")), found)
-        inner = [node.get("graph"), node.get("body"), node.get("otherwise")]
-        inner += [c.get("graph") for c in node.get("cases") or () if isinstance(c, Mapping)]
-        for graph in inner:
-            if isinstance(graph, Mapping):
-                _check_kinds(graph, found)
-
-
-def read_graph(document: str | Mapping[str, Any]) -> Graph:
-    """Return the graph in `document`, its JSON text or JSON mapping.
-
-    Raises:
-        GraphFormatRetired: it declares a retired format.
-        UnknownGraphKind: it names a node or edge kind this reader does not know.
-        pydantic.ValidationError: it is not a `graph@2` document.
-    """
-    data = json.loads(document) if isinstance(document, str) else document
-    found = data.get("format") if isinstance(data, Mapping) else None
-    if check(GRAPH_FORMAT, found, RETIRED_GRAPH_FORMATS) is FormatVerdict.RETIRED:
-        raise GraphFormatRetired(str(found))
-    if isinstance(data, Mapping):
-        _check_kinds(data, str(found or GRAPH_FORMAT))
-    return Graph.model_validate(data)
 
 
 class GraphIssue(Frozen):

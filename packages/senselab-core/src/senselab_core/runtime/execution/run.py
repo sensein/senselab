@@ -26,11 +26,12 @@ from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel.dataset import InputManifest, Record
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
-from senselab_core.kernel.graph import LeafGraph, mapped_nodes, order, split
+from senselab_core.kernel.graph import PATH_SEPARATOR, LeafGraph, mapped_nodes, order, split
 from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.kernel.refused import Refused
+from senselab_core.kernel.rounds import round_of
 from senselab_core.kernel.signals import StaleSource
 from senselab_core.runtime import locks
 from senselab_core.runtime.call import InputUnreadable, bind_input
@@ -38,6 +39,7 @@ from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
+    LoopEnd,
     RunStatus,
     read_events,
     run_dir_of,
@@ -178,12 +180,14 @@ class SourcesUnrecorded(ValueError, Refused):
 class Output:
     """What one record gave: each graph output's value by name, with the entry and output identity it came from.
 
-    A graph output whose job completed absent is its kernel `Absent`, from no entry.
+    A graph output whose job completed absent is its kernel `Absent`, from no entry. `loops` holds how each loop node
+    ended for the record (or the run's, for a loop not per record).
     """
 
     outputs: Mapping[str, object]
     entries: Mapping[str, EntryAddress] = field(default_factory=dict)
     identities: Mapping[str, str] = field(default_factory=dict)
+    loops: Mapping[str, LoopEnd] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -485,7 +489,23 @@ class _Reader:
         self.mapped = mapped_nodes(graph)
         self.read = read
         self.latest = terminal_events(events)
+        self.rounds: dict[tuple[str, tuple[int, ...]], list[Event]] = {}
+        for (node, element), event in sorted(self.latest.items()):
+            leaf, k = round_of(graph, node)
+            if k is not None:
+                self.rounds.setdefault((leaf, element), []).append(event)
+        self.loops: dict[tuple[int, ...], dict[str, LoopEnd]] = {}
+        ended = (e for e in events if e.kind == "loop" and e.job is not None and e.loop is not None)
+        for event in sorted(ended, key=lambda e: (e.epoch, e.ordinal, e.writer, e.seq)):
+            assert event.job is not None and event.loop is not None
+            self.loops.setdefault(event.job.element, {})[event.job.node] = event.loop
         self.held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
+
+    def _ended(self, node: str, element: tuple[int, ...]) -> Sequence[Event | None]:
+        """Return the terminal event of `node`'s job at `element`; of a loop body node, each round's; None for none."""
+        if node.split(PATH_SEPARATOR, 1)[0] not in self.graph.loops:
+            return [self.latest.get((node, element))]
+        return self.rounds.get((node, element)) or [None]
 
     def _because(self, index: int | None) -> FaultRecord | None:
         """Return the failure of a job of record `index` (any, for None) that failed, if one did."""
@@ -533,9 +553,10 @@ class _Reader:
         """
         for node in order(self.graph):
             if (index is None) != (node in self.mapped):
-                stopped = self._stopped(self.latest.get((node, () if index is None else (index,))), index)
-                if stopped is not None:
-                    return stopped
+                for event in self._ended(node, () if index is None else (index,)):
+                    stopped = self._stopped(event, index)
+                    if stopped is not None:
+                        return stopped
         values: dict[str, object] = {}
         entries: dict[str, EntryAddress] = {}
         identities: dict[str, str] = {}
@@ -546,7 +567,7 @@ class _Reader:
             entry, identity, values[name] = found
             if entry is not None and identity is not None:
                 entries[name], identities[name] = entry, identity
-        return Output(values, entries, identities)
+        return Output(values, entries, identities, self.loops.get(() if index is None else (index,), {}))
 
 
 def _later(reader: _Reader, names: Sequence[str], index: int | None) -> Callable[[], Given]:
