@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from elements_fixture import GATE, KEPT, MAYBE, TITLE
+from elements_fixture import BOTH, GATE, KEPT, MAYBE, TITLE
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
@@ -83,3 +83,41 @@ def route_plan(document: Mapping[str, Any], rows: Sequence[tuple[str, str]]) -> 
         for i, (first, second) in enumerate(rows)
     ]
     return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+
+
+CLASSIFIED = {
+    "inputs": {"first": "list[json]", "second": "list[json]", "title": "list[json]"},
+    "nodes": [
+        task("c", GATE),
+        task("x", TITLE),
+        {
+            "id": "r",
+            "kind": "route",
+            "cases": [
+                {
+                    "id": "yes",
+                    "when": "c.ok",
+                    "graph": {
+                        "inputs": {"left": "json", "right": "json"},
+                        "nodes": [task("a", BOTH)],
+                        "edges": [edge("input.left", "a.left"), edge("input.right", "a.right")],
+                        "outputs": {"value": "a.value"},
+                    },
+                }
+            ],
+            "otherwise": branch("o", TITLE, "title")
+            | {"inputs": {"left": "json", "right": "json"}}
+            | {"edges": [edge("input.left", "o.title")]},
+        },
+        task("k", TITLE),
+    ],
+    "edges": [
+        edge("input.first", "c.answer", "map"),
+        edge("input.title", "x.title", "map"),
+        edge("x.value", "r.left"),
+        edge("input.second", "r.right", "map"),
+        edge("r.value", "k.title"),
+    ],
+    "outputs": {"value": "k.value"},
+}
+"""A route gated on mapped classifier `c` whose branches read mapped `x` and the records: three stateful upstreams."""

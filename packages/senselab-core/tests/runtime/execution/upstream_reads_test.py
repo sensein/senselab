@@ -15,7 +15,8 @@ import pytest
 import senselab_core.runtime
 from backends.elements_backend_fixture import segment
 from elements_fixture import BOTH, FRAGILE, HEAR, JOIN, LISTED, SPLIT, TAG, TITLE, packaged_here
-from routes_fixture import ONE_CASE, TWO_CASES, route_plan
+from loops_fixture import loop_plan, looped
+from routes_fixture import CLASSIFIED, ONE_CASE, TWO_CASES, route_plan
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode, leaf_graph, node_splits
@@ -341,16 +342,37 @@ def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str,
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("document", [TWO_CASES, ONE_CASE], ids=["two-cases", "one-case"])
+@pytest.mark.parametrize(
+    "document", [TWO_CASES, ONE_CASE, CLASSIFIED], ids=["two-cases", "one-case", "classifier-gate"]
+)
 def test_every_routed_node_names_all_its_stateful_upstreams_and_gates(document: dict[str, Any]) -> None:
     """A route's branch nodes and selects pair their stateful reads and gates in one scalar splitter naming them all."""
     _check_named(route_plan(document, [("yes", "no"), ("no", "yes")]))
 
 
+@pytest.mark.logic
+@pytest.mark.parametrize("max_rounds", [None, 2], ids=["unbounded", "bounded"])
+def test_every_node_beside_a_loop_names_all_its_stateful_upstreams(max_rounds: int | None) -> None:
+    """A loop, its output selects and its readers keep the plan's splits and name every stateful upstream they pair.
+
+    `b` reads the loop's output beside the records.
+    """
+    document = looped(max_rounds)
+    paired = {
+        "nodes": [*document["nodes"], {"id": "b", "task": BOTH.name, "task_version": "1"}],
+        "edges": [
+            *document["edges"],
+            {"source": "l.value", "target": "b.left"},
+            {"source": "input.start", "target": "b.right", "kind": "map"},
+        ],
+    }
+    _check_named(loop_plan({**document, **paired}, ["0|u3", "0|u1"]))
+
+
 def _check_named(placed: Plan) -> None:
     """Assert each compiled node of `placed` names every stateful node it reads or is gated on, two or more paired."""
     constructed = Workflow.construct(compiler.compile_plan(placed))
-    axes = node_splits(leaf_graph(placed.logical.graph))
+    axes = node_splits(leaf_graph(placed.logical.graph)) | node_splits(placed.logical.graph)
     checked = 0
     for node in constructed.nodes:
         held = compiler.graph_node([node.name])

@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 from elements_fixture import GATE, HEAR, JOIN, SPLIT, TITLE, packaged_here
-from routes_fixture import ONE_CASE, TWO_CASES, branch, edge, route_plan, task
+from routes_fixture import CLASSIFIED, ONE_CASE, TWO_CASES, branch, edge, route_plan, task
 from runs_fixture import ended as _ended
 from runs_fixture import forget, run_results
 from runs_fixture import run_served as _run
@@ -196,6 +196,14 @@ def test_each_record_takes_its_own_branch_at_twelve_records(tmp_path: Path) -> N
     for i, (first, second) in enumerate(rows):
         expected[f"r{i}"] = f"t:t:x{i}" if first == "yes" else f"t:m:x{i}" if second == "yes" else f"t:k:x{i}"
     assert {ids[e[0]]: v for e, v in values["k"].items()} == expected
+
+
+def test_a_gate_from_a_mapped_classifier_pairs_with_the_branchs_reads_by_record(tmp_path: Path) -> None:
+    """At thirteen records, each branch job reads its own record's classifier gate, `x` value and input, by id."""
+    rows = [("yes" if i % 3 else "no", f"s{i}") for i in range(13)]
+    results = run_results(route_plan(CLASSIFIED, rows), tmp_path)
+    expected = {f"r{i}": f"t:t:x{i}&s{i}" if first == "yes" else f"t:t:t:x{i}" for i, (first, _) in enumerate(rows)}
+    assert results.outputs("value") == expected
 
 
 def _classes(outcome: runner.RunOutcome, node: str) -> dict[tuple[int, ...], tuple[str, str]]:
