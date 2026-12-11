@@ -35,6 +35,7 @@ __all__ = [
     "resume",
     "run",
     "session",
+    "unregister_identity_policy",
     "use",
 ]
 
@@ -89,6 +90,16 @@ def register_identity_policy(name: str, types: Mapping[str, Mapping[str, str]]) 
         raise ValueError(f"an identity policy named {name!r} is already registered, and differs")
     RunConfig(config=RunConfigFile.load({"identity": {"policy": name, "policies": {name: document}}}))
     _IDENTITY_POLICIES[name] = document
+
+
+def unregister_identity_policy(name: str) -> None:
+    """Remove the identity policy `register_identity_policy` registered as `name`.
+
+    Raises:
+        ValueError: no policy is registered under `name`.
+    """
+    if _IDENTITY_POLICIES.pop(name, None) is None:
+        raise ValueError(f"no identity policy {name!r} is registered")
 
 
 class use:  # noqa: N801 - a context manager used as a function

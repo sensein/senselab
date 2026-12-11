@@ -9,7 +9,6 @@ import numpy
 import pytest
 import soundfile
 from api_test import _echo_namespace, fake_stack  # noqa: F401 - `fake_stack` is the fixture of the fake stack
-from senselab._api import facade
 from senselab._api.call import ApiError
 from senselab._api.facade import PlanKwargs, session
 from senselab_core.kernel._base import FrozenMapping
@@ -126,20 +125,24 @@ def test_use_sets_the_session_default_and_restores_it() -> None:
 
 
 @pytest.mark.logic
-def test_use_identity_policy_puts_the_policy_in_the_run_config(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_use_identity_policy_puts_the_policy_in_the_run_config() -> None:
     """`sl.use(identity_policy=...)` selects a packaged or registered policy; its document is in `config_hash`."""
-    monkeypatch.setattr(facade, "_IDENTITY_POLICIES", {})
     document = {"embedding@1": {"canonical": "quantised"}}
     sl.register_identity_policy("facade-mine", document)
-    sl.register_identity_policy("facade-mine", document)
-    with pytest.raises(ValueError, match="already registered"):
-        sl.register_identity_policy("facade-mine", {"audio@3": {"canonical": "quantised"}})
-    with sl.use(identity_policy="close") as packaged_close:
-        assert packaged_close.config is not None and packaged_close.config.identity_policy.name == "close"
-    with sl.use(identity_policy="facade-mine") as mine:
-        assert mine.config is not None and mine.config.identity_policy.name == "facade-mine"
-        assert dict(mine.config.config.identity.policies) == {"facade-mine": document}
-        assert mine.config.config_hash != packaged_close.config.config_hash
+    try:
+        sl.register_identity_policy("facade-mine", document)
+        with pytest.raises(ValueError, match="already registered"):
+            sl.register_identity_policy("facade-mine", {"audio@3": {"canonical": "quantised"}})
+        with sl.use(identity_policy="close") as packaged_close:
+            assert packaged_close.config is not None and packaged_close.config.identity_policy.name == "close"
+        with sl.use(identity_policy="facade-mine") as mine:
+            assert mine.config is not None and mine.config.identity_policy.name == "facade-mine"
+            assert dict(mine.config.config.identity.policies) == {"facade-mine": document}
+            assert mine.config.config_hash != packaged_close.config.config_hash
+    finally:
+        sl.unregister_identity_policy("facade-mine")
+    with pytest.raises(ValueError, match="no identity policy"):
+        sl.unregister_identity_policy("facade-mine")
     assert session().config is None
 
 
