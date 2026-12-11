@@ -138,6 +138,8 @@ PLAIN = (
     Plain('b"pydra.Absent(cause="', "a hash tag", ("engine/absent.py",)),
     Plain('b"pydra.loop("', "a hash tag", ("engine/loop.py",)),
     Plain('"pydra.sif"', "a stat cache key", ("environments/images.py",)),
+    Plain('f"pydra.fastio {len(helpers)}"', "a thread name", ("utils/fastio.py",), bound="name"),
+    Plain('"pydra.fastio"', "a thread name prefix", ("utils/fastio.py",), bound="thread_name_prefix"),
 )
 
 
@@ -603,7 +605,7 @@ def _plain(f: _File, begin: int, body: str) -> Plain | None:
     names |= {parent.arg} if isinstance(parent, ast.keyword) and parent.arg else set()
     for entry in sorted(PLAIN, key=lambda e: e.bound is None):
         if f.path in entry.paths and (entry.bound is None or entry.bound in names):
-            quote = len(entry.text) - len(entry.text.lstrip("bBrRuU")) + 1
+            quote = len(entry.text) - len(entry.text.lstrip("bBrRuUfF")) + 1
             if f.source[begin - quote : begin + len(body) + 1] == entry.text:
                 f.plain_used.add(entry)
                 return entry

@@ -17,10 +17,10 @@ from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.absence import ABSENT_SETTLED, refuse_absent_nodes
 from senselab_core.runtime.execution.batching import BucketGrid
-from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, UpstreamRef
-from senselab_core.runtime.execution.fragments import absent_reads, awaiting, fragment_jobs, node_call, node_fragment
-from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, row_inputs
+from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths, own_outputs
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
+from senselab_core.runtime.execution.fragments import awaiting, fragment_jobs, node_call, node_fragment
+from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.runner import (
@@ -126,7 +126,6 @@ class _Walk:
         self.profile, self.envs = profile, envs
         self.grid = BucketGrid.load_default()
         self.entries: dict[EntryAddress, ResultRef] = {}
-        self.absent_reads: dict[str, UpstreamRef] = {}
         self.readers = set(awaiting(placed))
         self.nodes = [n.id for n in placed.graph.nodes]
         self.hoisted = hoisted_paths(placed)
@@ -174,7 +173,7 @@ class _Walk:
     def _ask(self, node: str, jobs: Mapping[tuple[int, ...], Job]) -> None:
         """Ask the store of each of `node`'s `jobs` in the context it would run in, or record why it cannot be."""
         assert self.graph is not None
-        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries, absent=self.absent_reads)
+        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries, self.run.identity_policy)
         made, placement = fragment_jobs(
             node_fragment(self.placed, node, reads=reads, elements=list(jobs)), self.placed, self.values
         )
@@ -201,7 +200,7 @@ class _Walk:
             self.asked[(node, element)] = _Asked(verdict, candidate, task)
 
     def settle(self, rnd: Round) -> bool:
-        """Settle a round's records jobs, its absent jobs, its twins of settled jobs and its served jobs.
+        """Settle a round's records and select jobs, its absent jobs, its twins of settled jobs and its served jobs.
 
         Return whether any was.
         """
@@ -227,9 +226,7 @@ class _Walk:
         self._ask_each([(n, e, j) for n, e, j in handed if n is not None])
         for node, element, job in handed:
             if node is None:
-                self.graph.complete(
-                    job, graph_result(self.graph.store, job, row_inputs(self.placed, int(job.task.row)))
-                )
+                self.graph.complete(job, graph_result(self.graph.store, job, own_outputs(self.placed, job.task)))
                 moved = True
             else:
                 moved = self._chase(node, element, job) or moved
@@ -261,7 +258,6 @@ class _Walk:
         self.first.setdefault(job.checksum, ref)
         if ref.entry is not None:
             self.entries.setdefault(ref.entry, ref)
-        self.absent_reads |= absent_reads(ref)
         outputs = NodeOutputs.of(node_call(self.placed, node, packaged().registry).task).of_result(ref)
         self.graph.complete(job, graph_result(self.graph.store, job, outputs))
         return True
@@ -321,12 +317,16 @@ class _Walk:
     def _deferred(self, pipelines: Mapping[str, int | None]) -> list[str]:
         """Return the task nodes, in order, some of whose jobs are not counted.
 
-        Such a node reads a deferred node or one with a job not settled. A pipeline's node also waits on every node its
-        pipeline reads, the nodes run beside it (`hoisted_paths`) included, and on each element of its pipeline still
-        to expand: `pipelines` holds how many elements each pipeline pydra plans has, None when not known.
+        Such a node reads, or is gated on, a deferred node or one with a job not settled. A pipeline's node also waits
+        on every node its pipeline reads, the nodes run beside it (`hoisted_paths`) included, and on each element of
+        its pipeline still to expand: `pipelines` holds how many elements each pipeline pydra plans has, None when
+        not known.
         """
         graph = self.placed.graph
-        reads = {n: {split(e.source)[0] for e in graph.edges if split(e.target)[0] == n} for n in order(graph)}
+        gates = {n.id: {split(g)[0] for g in n.gates} for n in graph.nodes}
+        reads = {
+            n: {split(e.source)[0] for e in graph.edges if split(e.target)[0] == n} | gates[n] for n in order(graph)
+        }
         reads = {n: sources - {INPUT} for n, sources in reads.items()}
         hoisted = hoisted_paths(self.placed)
         axes = node_splits(self.placed.logical.graph)

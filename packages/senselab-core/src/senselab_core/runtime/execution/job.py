@@ -22,7 +22,7 @@ from senselab_core.runtime import audio_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
-from senselab_core.runtime.execution.executor import ElementRef, EntryAddress, FaultRecord, JobRef, UpstreamRef
+from senselab_core.runtime.execution.executor import AbsentRead, ElementRef, EntryAddress, FaultRecord, JobRef, Read
 from senselab_core.runtime.execution.outputs import (
     AmbiguousClock,
     Anchors,
@@ -55,9 +55,10 @@ class Upstream:
     """An input read from upstream jobs' outputs: where each element is stored, the source task and port type.
 
     A gathered input reads every ref, in order, as one list; any other reads its one ref, or its item of a list port.
+    An accepted `Absent` (`AbsentRead`) is read as itself.
     """
 
-    refs: tuple[UpstreamRef, ...]
+    refs: tuple[Read, ...]
     task: str
     declared: str
     gathered: bool = False
@@ -155,8 +156,11 @@ def read_inputs(
         return values
     try:
         for port, up in job.upstream.items():
-            found = []
+            found: list[object] = []
             for ref in up.refs:
+                if isinstance(ref, AbsentRead):
+                    found.append(ref.absent)
+                    continue
                 try:
                     form = read(ref.entry, ref.port)
                 except LookupError as exc:
@@ -188,12 +192,17 @@ def read_inputs(
 
 
 def used(job: Job) -> tuple[tuple[str, str], ...]:
-    """Return what a job's execution uses, by port: each graph input, and each upstream entry it reads."""
+    """Return what a job's execution uses, by port: each graph input, each upstream entry and each `Absent` it reads."""
     found: list[tuple[str, str]] = []
     for port, identity in job.call.inputs.items():
         up = job.upstream.get(port)
-        found += [(port, identity)] if up is None else [(port, ref.outputs) for ref in up.refs]
+        found += [(port, identity)] if up is None else [(port, _used(ref)) for ref in up.refs]
     return tuple(found)
+
+
+def _used(ref: Read) -> str:
+    """Return what a read uses: the output identity of the result read, else an accepted `Absent`'s content identity."""
+    return ref.outputs or ref.port_identity if isinstance(ref, AbsentRead) else ref.outputs
 
 
 def elements_read(job: Job) -> tuple[tuple[str, ElementRef], ...]:
@@ -211,7 +220,7 @@ def elements_read(job: Job) -> tuple[tuple[str, ElementRef], ...]:
         )
         for port, up in sorted(job.upstream.items())
         for r in up.refs
-        if r.item is not None
+        if not isinstance(r, AbsentRead) and r.item is not None
     )
 
 

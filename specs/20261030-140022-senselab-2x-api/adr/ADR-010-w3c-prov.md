@@ -353,3 +353,19 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
   is therefore the context of the entry served, which with `senselab:checksum` names that entry: a reuse never names a
   context whose outputs it did not serve.
 - Its `prov:used` entity is the output identity the entry records; the coordinator takes no digest of the outputs.
+
+## Amendment 2026-12-09: a routed node's activity names its branch (Phase 4 Task 6b)
+
+- **Node ids.** A route's branch nodes run at their paths, `<route>/<case id>/<node>` and `<route>/otherwise/<node>`
+  (ADR-001 amendment of this date). The `senselab:nodeId` of every execution and every `senselab:Reuse` of a routed job
+  is that path, so the activity names the branch it ran in.
+- **Gated jobs.** A job its gates switched off runs nothing and has no activity. Its event is `absent`, with cause
+  `not-routed`, or with the deciding gate's own `Absent` when that gate is absent.
+- **Gates and merges.** A gate is an ordinary task node with its own activities. The `select(n)` nodes that merge a
+  route's outputs are pydra nodes the coordinator completes itself, so they have no activity.
+- **Reading an accepted `Absent`.** A job that accepts an `Absent` reads it as a value, not from an entry (ADR-006
+  amendment of this date).
+  - When a job stored that `Absent`, the reader's `prov:used` names that job's `output:` entity.
+  - Otherwise `prov:used` names the `content:` entity of the `Absent`. This covers a node absent at plan time, a gate's
+    `Absent` and `not-routed`.
+- No vocabulary term is added.

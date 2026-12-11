@@ -4,9 +4,9 @@
 output, a pydra `Absent`). `to_pydra` and `from_pydra` map a kernel `Absent` to pydra's, whose free-text cause is
 `<class>:<cause>`. `absences_in` finds every absence in a job's outputs and `classes_in` their classes, which the
 job's recorded context notes so that an environment absence is not served. `check_accepted` refuses an absence inside a
-value read for a port that does not accept one, which pydra, reading references, does not see, and
-`absent_read` finds where an accepted `Absent` is stored. `settled_absent` gives the `Absent` a job pydra settled
-absent completed with, and `refuse_absent_nodes` refuses a node pydra found absent as a whole.
+value read for a port that does not accept one, which pydra, reading references, does not see, and `absent_read`
+gives an accepted `Absent` as the value a job reads. `settled_absent` gives the `Absent` a job pydra settled absent
+completed with, and `refuse_absent_nodes` refuses a node pydra found absent as a whole.
 """
 
 from collections.abc import Iterator, Mapping
@@ -19,10 +19,12 @@ from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.absent import Absent, AbsentClass
+from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
+from senselab_core.kernel.identity import IdentityPolicy, OutputIdentity
 from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime.execution.executor import UpstreamRef
+from senselab_core.runtime.execution.executor import AbsentRead
 from senselab_core.runtime.storage import load_policy_values
 from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
@@ -137,20 +139,17 @@ def absences_in(outputs: object) -> Iterator[Absent]:
             pending.extend(item)
 
 
-class AbsentUnstored(ValueError):
-    """A port accepts an `Absent` that no job stored: one a node absent at plan time, or pydra itself, gave."""
+def absent_read(value: PydraAbsent, policy: IdentityPolicy, outputs: OutputIdentity | None = None) -> AbsentRead:
+    """Return the read of the accepted pydra `Absent` `value`: its kernel `Absent` and content identity under `policy`.
 
-
-def absent_read(value: PydraAbsent, absent: Mapping[str, UpstreamRef], field: str) -> UpstreamRef:
-    """Return where the accepted `Absent` `value`, read for input `field`, is stored: `absent` by its source.
+    `outputs` is the output identity of the upstream result that gave it, None when no job stored it.
 
     Raises:
-        AbsentUnstored: no job stored it.
+        UnknownCause: as `from_pydra`.
     """
-    found = absent.get(value.source) if value.source is not None else None
-    if found is None:
-        raise AbsentUnstored(f"{field} accepts Absent({value.cause}), which no job stored; it takes only a job's")
-    return found
+    absent = from_pydra(value)
+    identity, hasher = content_identity(absent, policy)
+    return AbsentRead(absent=absent, port_identity=identity, port_hasher=hasher, outputs=outputs)
 
 
 ABSENT_SETTLED = ("gated", "absent")

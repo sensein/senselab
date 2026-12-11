@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import HEAR, JOIN, KEPT, MAYBE, SPLIT, TAG, TITLE, packaged_here
+from elements_fixture import GATE, HEAR, JOIN, KEPT, MAYBE, SPLIT, TAG, TITLE, packaged_here
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig
@@ -331,6 +331,51 @@ GRAPHS |= {
         ABSENT_ROWS,
     ),
 }
+
+
+def _routed(otherwise: bool, *readers: Any) -> Graph:  # noqa: ANN401 - (node, task, port) readers
+    """Return a graph routing each row's title on `g` (`GATE`) through case `yes` (`TITLE`), `readers` reading it."""
+    branch = {
+        "inputs": {"title": "json"},
+        "nodes": [_task("a", TITLE)],
+        "edges": [_edge("input.title", "a.title")],
+        "outputs": {"value": "a.value"},
+    }
+    other = {
+        **branch,
+        "nodes": [_task("o", KEPT)],
+        "edges": [_edge("input.title", "o.kept")],
+        "outputs": {"value": "o.value"},
+    }
+    route = {
+        "id": "r",
+        "kind": "route",
+        "cases": [{"id": "yes", "when": "g.ok", "graph": branch}],
+        "otherwise": other if otherwise else None,
+    }
+    return Graph.model_validate(
+        {
+            "inputs": {"title": "list[json]"},
+            "nodes": [_task("g", GATE), route, *(_task(n, t) for n, t, _ in readers)],
+            "edges": [
+                _edge("input.title", "g.answer", "map"),
+                _edge("input.title", "r.title", "map"),
+                *(_edge("r.value", f"{n}.{p}") for n, _, p in readers),
+            ],
+        }
+    )
+
+
+GRAPHS |= {
+    "route": (_routed(True, ("k", TITLE, "title")), ["yes", "no", "yes"]),
+    "route_unrouted": (_routed(False, ("k", TITLE, "title"), ("q", KEPT, "kept")), ["yes", "no", "unknown"]),
+    "route_env_gate": (
+        _routed(True, ("k", TITLE, "title"), ("q", KEPT, "kept")),
+        ["review:never-reviewed", "yes", "no"],
+    ),
+}
+RECOMPUTED = {"route_env_gate"}
+"""Graphs no store makes warm: a gate absent for its environment is computed by every run, its route deferred."""
 STORES = {"cold": 0, "partly_warm": 1, "warm": 3}
 """How many of the rows a run has stored before explain reads the store."""
 
@@ -355,7 +400,9 @@ def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed:
     assert outcome.done
     events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
     _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
-    if warmed == len(rows):
+    if warmed == len(rows) and name in RECOMPUTED:
+        assert counted.computed == 1 and set(counted.deferred) == {"r/yes/a", "r/otherwise/o", "k", "q"}
+    elif warmed == len(rows):
         assert not counted.deferred and counted.computed == 0
 
 

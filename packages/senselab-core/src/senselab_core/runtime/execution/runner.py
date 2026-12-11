@@ -37,7 +37,7 @@ from senselab_core.kernel.graph import (
     node_splits,
     order,
 )
-from senselab_core.kernel.identity import InputIdentity, ReusePolicy
+from senselab_core.kernel.identity import IdentityPolicy, InputIdentity, ReusePolicy
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import (
@@ -49,7 +49,7 @@ from senselab_core.runtime.execution.absence import (
     settled_absent,
 )
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
-from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths
+from senselab_core.runtime.execution.compiler import compile_plan, feeds, graph_node, hoisted_paths, own_outputs
 from senselab_core.runtime.execution.events import UNPLACEABLE, EventKind, EventLog, run_dir_of
 from senselab_core.runtime.execution.executor import (
     ElementRef,
@@ -59,12 +59,11 @@ from senselab_core.runtime.execution.executor import (
     NoProgress,
     PlanFragment,
     QueueHeld,
+    Read,
     ResultRef,
     RunCancelled,
-    UpstreamRef,
 )
 from senselab_core.runtime.execution.fragments import (
-    absent_reads,
     fragment_jobs,
     node_fragment,
     upstream_ref,
@@ -79,7 +78,6 @@ from senselab_core.runtime.execution.nodes import (
     plan_config,
     plan_keys,
     port_input,
-    row_inputs,
 )
 from senselab_core.runtime.execution.outputs import HELD_VALUE, PORTS, held_form
 from senselab_core.runtime.execution.portable import (
@@ -296,25 +294,21 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     jobs: Mapping[tuple[int, ...], Job],
     refs: Mapping[Job, ResultRef],
     entries: Mapping[EntryAddress, ResultRef],
-    *,
-    absent: Mapping[str, UpstreamRef],
-) -> dict[tuple[int, ...], dict[str, list[UpstreamRef]]]:
+    policy: IdentityPolicy,
+) -> dict[tuple[int, ...], dict[str, list[Read]]]:
     """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
 
     The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order,
     each read at the port and item of the reference it resolved to (a list's in order). An input pydra reads through a
-    nested workflow (a pipeline's input, or a pipeline's output), or whose absent members its mode dropped, reads the
-    result `entries` holds of each reference. An accepted `Absent` reads the port that stored it, `absent` by source
-    (`absent_reads`).
-
-    Raises:
-        AbsentUnstored: a port accepts an `Absent` no job stored.
+    nested workflow (a pipeline's input or output, or a route's merged output), or whose absent members its mode
+    dropped, reads the result `entries` holds of each reference. An accepted `Absent` is read as itself, its identity
+    under `policy`, naming the output identity of the job that gave it when one did (`absent_read`).
     """
     ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
-    found: dict[tuple[int, ...], dict[str, list[UpstreamRef]]] = {}
+    found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
     for element, job in jobs.items():
         upstream = graph.upstream(job) if ports else {}
-        read: dict[str, list[UpstreamRef]] = {}
+        read: dict[str, list[Read]] = {}
         for port in ports:
             field = port_input(port)
             resolved = getattr(job.task, field)
@@ -322,7 +316,7 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             named = upstream.get(field) or []
             paired = len(named) == len(held) and all(j in refs for j, _ in named)
             read[port] = [
-                absent_read(r, absent, field)
+                absent_read(r, policy, refs[named[i][0]].output_identity if paired else None)
                 if isinstance(r, PydraAbsent)
                 else upstream_ref(refs[named[i][0]] if paired else entries[r.entry], r.port, _item(r))
                 for i, r in enumerate(held)
@@ -486,7 +480,6 @@ class _Driver:
         self.results: dict[str, dict[tuple[int, ...], ResultRef]] = {}
         self.blocked: dict[str, set[tuple[int, ...]]] = {}
         self.absent: dict[str, dict[tuple[int, ...], Absent]] = {}
-        self.absent_reads: dict[str, UpstreamRef] = {}
         self.errors: list[BaseException] = []
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
@@ -658,7 +651,7 @@ class _Driver:
         for job in jobs:
             node, element = _senselab(job)
             if node is None:
-                graph.complete(job, self._row(job))
+                graph.complete(job, graph_result(self.store, job, own_outputs(self.placed, job.task)))
             elif self._stopped():
                 self._withdraw(graph, node, element, job)
             else:
@@ -708,7 +701,7 @@ class _Driver:
                 self.placed,
                 batch.node,
                 reads=upstream_reads(
-                    self.placed, batch.node, graph, batch.jobs, self.refs, self.entries, absent=self.absent_reads
+                    self.placed, batch.node, graph, batch.jobs, self.refs, self.entries, self.run.identity_policy
                 ),
                 elements=list(batch.jobs),
             )
@@ -783,10 +776,6 @@ class _Driver:
             CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, stored, self.session.run_root
         )
         return first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
-
-    def _row(self, job: Job) -> Result:
-        """Return the result of a `records` job: its row's graph inputs."""
-        return graph_result(self.store, job, row_inputs(self.placed, int(job.task.row)))
 
     def _stopped(self) -> bool:
         """Whether no job is sent any more: the run is cancelled, or the pool held its jobs."""
@@ -887,7 +876,6 @@ class _Driver:
         self.results.setdefault(node, {})[ref.job.element] = ref
         if ref.entry is not None:
             self.entries.setdefault(ref.entry, ref)
-        self.absent_reads |= absent_reads(ref)
         kind: EventKind = "failed" if ref.failure is not None else "cache_hit" if ref.served else "finished"
         self.log(
             kind,

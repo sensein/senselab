@@ -4,13 +4,15 @@ By the item's input ports: `spans` (`"a,b,a"`; `""` for none) gives on `segments
 the letter's and its anchor its position on one parent clock, so equal letters are equal samples at different spans;
 `recording` gives itself twice on `segments`, on its own clock; `audio` (or `clip`) gives the sum of its samples on
 `value`; `fragile` fails the recording of letter `a` and gives any other's sum; `answer` gives `yes` as true, `no` as
-false, `missing` no output and anything else an absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
+false, `review:<path>` an environment absence until `<path>` exists, `missing` no output and anything else a content
+absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
 `fail`; `segment` and `label` give `<label>/<sum>`; `left` and `right` give `<left>&<right>`; `values` gives them
 `+`-joined, after `<label>:` when a `label` is given; `flags` gives each flag, or `absent:<cause>`, `+`-joined; `maybe`
 gives `m:<maybe>`, or for `content` and `environment` an absence of that class; `kept` gives `k:<kept>` or
 `absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a content absence.
 """
 
+from pathlib import Path
 from typing import Any
 
 import numpy
@@ -45,6 +47,8 @@ def _sum(audio: Any) -> str:  # noqa: ANN401 - a recording a job read
     return repr(round(float(sum(g.data.sum() for g in audio.groups.values())), 3))
 
 
+REVIEW = "review:"
+"""An `answer` prefix: `review:<path>` is an environment absence (`awaiting-review`) until `<path>` exists."""
 ABSENT_CAUSES = {"content": "no-speech", "environment": "resource-unavailable"}
 """The cause of the absence `maybe` gives for each class."""
 
@@ -88,9 +92,16 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
         return {"segments": [inputs["recording"]] * COPIES}
     if "audio" in inputs or "clip" in inputs:
         return {"value": _sum(inputs["audio"] if "audio" in inputs else inputs["clip"])}
-    answer = inputs["answer"]
+    return _gate(inputs["answer"])
+
+
+def _gate(answer: object) -> dict[str, object]:
+    """Return the outputs of `answer` (`gate`): `ok`, or none for `missing`."""
     if answer == "missing":
         return {}
+    if str(answer).startswith(REVIEW):
+        reviewed = Path(str(answer).removeprefix(REVIEW)).exists()
+        return {"ok": True if reviewed else Absent(cause_class="environment", cause="awaiting-review")}
     return {"ok": answer == "yes" if answer in ("yes", "no") else Absent(cause_class="content", cause="unfitted")}
 
 

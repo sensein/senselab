@@ -3,22 +3,27 @@
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from elements_fixture import DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, TITLE, packaged_here
+from runs_fixture import ended as _ended
+from runs_fixture import run_results
+from runs_fixture import run_served as _run
+from runs_fixture import sent as _sent
+from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution import absence, runner
-from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, read_events
-from senselab_core.runtime.execution.executor import ResultRef
-from senselab_core.runtime.execution.portable import read_outputs
-from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.execution import absence
+from senselab_core.runtime.execution.events import Event, run_dir_of
+from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
+from senselab_core.runtime.execution.run import Output
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.runtime.provenance import ProvStore
+from senselab_core.testing.pools import POOL_PROFILE, session_root
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.runner import AbsentNode, Round
 
@@ -76,44 +81,6 @@ def _plan(document: Mapping[str, Any], names: Sequence[str] = NAMES) -> Plan:
         for i, n in enumerate(names)
     ]
     return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
-
-
-def _run(
-    placed: Plan, root: Path, store: Path | None = None
-) -> tuple[runner.RunOutcome, dict[str, dict[tuple[int, ...], Any]], list[Event]]:
-    """Run `placed` on a pool served under `root` (its store `store`); return its outcome, values and events.
-
-    Every job the run queued reaches a terminal event.
-    """
-    with served(root / "pool", store=store) as (session, _):
-        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
-            placed, session, values=bind_sources(placed), events=EventLog(root / "run", "a1", 1)
-        )
-        values = {
-            node: {r.job.element: _value(session.store, r) for r in refs if r.failure is None}
-            for node, refs in outcome.results.items()
-        }
-    events = read_events(root / "run")
-    queued = {(e.job.node, e.job.element) for e in events if e.job and e.kind == "queued"}
-    ended = {(e.job.node, e.job.element) for e in events if e.job and e.kind in TERMINAL}
-    assert queued <= ended, sorted(queued - ended)
-    return outcome, values, events
-
-
-def _value(store: Any, ref: ResultRef) -> object:  # noqa: ANN401 - the session's store
-    assert ref.entry is not None and ref.output_identity is not None
-    outputs = read_outputs(store, ref.entry, ref.output_identity)
-    assert outputs is not None
-    return outputs.get("value")
-
-
-def _sent(events: Sequence[Event], node: str) -> set[tuple[int, ...]]:
-    """Return the elements of `node` the run sent to the pool: each logged `queued` with its key."""
-    return {e.job.element for e in events if e.job and e.node == node and e.kind == "queued" and e.key is not None}
-
-
-def _ended(events: Sequence[Event], node: str) -> dict[tuple[int, ...], str]:
-    return {e.job.element: e.kind for e in events if e.job and e.node == node and e.kind in TERMINAL}
 
 
 PROPAGATING = {
@@ -256,3 +223,50 @@ def test_content_absent_reused_on_resume(tmp_path: Path) -> None:
     first, second = _twice(tmp_path, "content")
     assert _ended(first, "t") == {(0,): "finished"} and _ended(second, "t") == {(0,): "cache_hit"}
     assert _ended(second, "r") == {(0,): "absent"}
+
+
+def test_an_accepted_absent_no_job_stored_is_read_as_its_value(tmp_path: Path) -> None:
+    """An accepting reader of a node absent at plan time runs on the `Absent` itself: no job stored it to be read.
+
+    Its three jobs read one `Absent`, so one runs and the other two are its twins.
+    """
+    unfitted = Absent(cause_class="content", cause="unfitted")
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("k", KEPT)],
+        "edges": [_edge("input.name", "t.title", "map"), _edge("t.value", "k.kept")],
+    }
+    outcome, values, events = _run(replace(_plan(document), absent={"t": unfitted}), tmp_path)
+    assert outcome.done and values["k"] == dict.fromkeys([(0,), (1,), (2,)], "absent:unfitted")
+    assert sorted(_ended(events, "k").values()) == ["cache_hit", "cache_hit", "finished"]
+
+
+def test_an_accepted_absent_a_job_stored_is_used_from_its_producer(tmp_path: Path) -> None:
+    """An accepting reader of an `Absent` its producer stored uses the producer's output, as for any value read."""
+    placed = _plan(_maybe(_task("k", KEPT), _edge("t.value", "k.kept")), ["x", "content"])
+    outcome, values, _ = _run(placed, tmp_path)
+    assert outcome.done and values["k"][(1,)] == "absent:no-speech"
+    produced = {r.job.element: r.output_identity for r in outcome.results["t"]}
+    provenance = ProvStore()
+    add_plan_entity(provenance, placed.hash)
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
+    provenance.write(run_dir)
+    used: dict[str, set[str]] = {}
+    for activity in ProvStore.read(run_dir).activities():
+        node = activity.node()
+        held = node.get("prov:used", [])
+        refs = cast("list[dict[str, str]]", held if isinstance(held, list) else [held])
+        used[str(prov.literal_value(node[CHECKSUM_ATTRIBUTE]))] = {u["@id"] for u in refs}
+    readers = {r.job.element: used[r.key_digest] for r in outcome.results["k"]}
+    assert readers == {e: {produced[e]} for e in ((0,), (1,))}
+
+
+def test_results_give_a_propagated_absent_graph_output_as_its_absent(tmp_path: Path) -> None:
+    """A record whose graph output's job ended absent gives that `Absent`, its class and cause, as the output."""
+    document = {**_maybe(_task("k", TITLE), _edge("t.value", "k.title")), "outputs": {"value": "k.value"}}
+    given = {r.id: o for r, o in run_results(_plan(document), tmp_path)}
+    assert {i: o.outputs["value"] for i, o in given.items() if isinstance(o, Output)} == {
+        "r0": "t:m:x",
+        "r1": NO_SPEECH,
+        "r2": "t:m:z",
+    }

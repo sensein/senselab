@@ -176,7 +176,10 @@ class SourcesUnrecorded(ValueError, Refused):
 
 @dataclass(frozen=True)
 class Output:
-    """What one record gave: each graph output's value by name, with the entry and output identity it came from."""
+    """What one record gave: each graph output's value by name, with the entry and output identity it came from.
+
+    A graph output whose job completed absent is its kernel `Absent`, from no entry.
+    """
 
     outputs: Mapping[str, object]
     entries: Mapping[str, EntryAddress] = field(default_factory=dict)
@@ -250,13 +253,13 @@ class ResultSet:
         """The records that failed, with their faults."""
         return [(r, o) for r, o in self if isinstance(o, FaultRecord)]
 
-    def outputs(self, port: str) -> list[object]:
-        """Return output `port` of each record in record order, a record's fault or `NotRun` standing in for it.
+    def outputs(self, port: str) -> dict[str, object]:
+        """Return output `port` of each record by its id, a record's fault or `NotRun` standing in for it.
 
         Raises:
             KeyError: a record that gave outputs has no output `port`.
         """
-        return [o.outputs[port] if isinstance(o, Output) else o for _, o in self]
+        return {r.id: o.outputs[port] if isinstance(o, Output) else o for r, o in self}
 
     def to_frame(self) -> Any:  # noqa: ANN401 - a pandas DataFrame
         """Return a data frame of the records: an `id` column, a column per output, `fault` and `not_run` columns.
@@ -502,13 +505,18 @@ class _Reader:
             return NotRun("blocked", self._because(index))
         return NotRun("cancelled") if event.kind == "cancelled" else None
 
-    def gave(self, name: str, index: int | None) -> tuple[EntryAddress, str, object] | Given:
-        """Return graph output `name` of record `index` as (entry, output identity, value), or why it is not."""
+    def gave(self, name: str, index: int | None) -> tuple[EntryAddress | None, str | None, object] | Given:
+        """Return graph output `name` of record `index` as (entry, output identity, value), or why it is not.
+
+        A job that completed absent gives its kernel `Absent`, from no entry.
+        """
         node, port = split(self.graph.outputs[name])
         event = self.latest.get((node, (index,) if index is not None and node in self.mapped else ()))
         stopped = self._stopped(event, index)
         if stopped is not None:
             return stopped
+        if event is not None and event.kind == "absent" and event.absent is not None:
+            return None, None, event.absent
         assert event is not None and event.entry is not None and event.output is not None
         wanted = (event.entry, event.output)
         if wanted not in self.held:
@@ -535,7 +543,9 @@ class _Reader:
             found = self.gave(name, index)
             if isinstance(found, Output | FaultRecord | NotRun):
                 return found
-            entries[name], identities[name], values[name] = found
+            entry, identity, values[name] = found
+            if entry is not None and identity is not None:
+                entries[name], identities[name] = entry, identity
         return Output(values, entries, identities)
 
 

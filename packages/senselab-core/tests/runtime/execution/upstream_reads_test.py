@@ -15,6 +15,7 @@ import pytest
 import senselab_core.runtime
 from backends.elements_backend_fixture import segment
 from elements_fixture import BOTH, FRAGILE, HEAR, JOIN, LISTED, SPLIT, TAG, TITLE, packaged_here
+from routes_fixture import ONE_CASE, TWO_CASES, route_plan
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode, leaf_graph, node_splits
@@ -191,7 +192,7 @@ def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
     job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
     named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
     refs = {"own": own, "other": other}
-    reads = runner.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, absent={})
+    reads = runner.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, RunConfig().identity_policy)
     assert reads == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
 
 
@@ -308,9 +309,9 @@ def test_element_node_reads_its_record_node(tmp_path: Path) -> None:
 
 
 def _stateful(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
-    """Return the upstream nodes `node` reads, held in a list or not, that still have a state after their combiner."""
+    """Return the upstream nodes `node` reads or is gated on, in a list or not, with a state after their combiner."""
     found = set()
-    for held in attrs_values(node._task).values():
+    for held in [*attrs_values(node._task).values(), *node.gates.values()]:
         for value in held if isinstance(held, list) else [held]:
             if isinstance(value, LazyOutField):
                 state = value._node.state
@@ -336,7 +337,18 @@ def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str,
 
     A graph node's compiled node keeps a state after its combiner exactly when the plan splits it.
     """
-    placed, _ = _plan(edges)
+    _check_named(_plan(edges)[0])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("document", [TWO_CASES, ONE_CASE], ids=["two-cases", "one-case"])
+def test_every_routed_node_names_all_its_stateful_upstreams_and_gates(document: dict[str, Any]) -> None:
+    """A route's branch nodes and selects pair their stateful reads and gates in one scalar splitter naming them all."""
+    _check_named(route_plan(document, [("yes", "no"), ("no", "yes")]))
+
+
+def _check_named(placed: Plan) -> None:
+    """Assert each compiled node of `placed` names every stateful node it reads or is gated on, two or more paired."""
     constructed = Workflow.construct(compiler.compile_plan(placed))
     axes = node_splits(leaf_graph(placed.logical.graph))
     checked = 0

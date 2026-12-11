@@ -295,8 +295,10 @@ p.output(transcript=asr.out.transcript, clean=clean.out.transcript)
   `participant`, `corpus`) taken from the dataset's entities (section 4.6).
 - **Routing and loops.** `p.route(predicate, branches={...})` and
   `p.loop(body, until=predicate, max_rounds=n)` take any declared task with a `bool` output as the predicate.
-  Its output is a recorded result, so a resumed run takes the same branch. Unrolled rounds get
-  distinct ids.
+  A route walks its gates in case order and the first that is not false decides: true runs that case, an
+  `Absent` gate makes the route's branches and outputs that `Absent` (class and cause kept), all false runs
+  `otherwise`. A gate the store serves gives a resumed run the same branch; a recomputed gate decides anew.
+  Unrolled rounds get distinct ids.
 - **Absence.** `Absent(cause)` is typed: content-caused or environment-caused (I-6). Downstream
   nodes declare whether they accept it. A failure is not an absence.
 - **Ports** carry schemas: `StageContract`/`StageIO` become the port model, and edges are checked
