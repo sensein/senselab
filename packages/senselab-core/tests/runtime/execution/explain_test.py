@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 from elements_fixture import GATE, HEAR, JOIN, KEPT, MAYBE, SPLIT, TAG, TITLE, packaged_here
+from loops_fixture import looped
 from senselab_core.kernel.dataset import Record, ValueInput
-from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.kernel.graph import Edge, Graph, LeafGraph, TaskNode
+from senselab_core.kernel.rounds import round_of
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
@@ -374,6 +376,11 @@ GRAPHS |= {
         ["review:never-reviewed", "yes", "no"],
     ),
 }
+GRAPHS |= {
+    "loop": (Graph.model_validate(looped()), ["0|u3", "0|c2", "0|u3"]),
+    "loop_absent_until": (Graph.model_validate(looped()), ["0|a2", "0|u1", "1|c2"]),
+    "loop_max_rounds": (Graph.model_validate(looped(max_rounds=2)), ["0|u9", "1|u9", "0|u1"]),
+}
 RECOMPUTED = {"route_env_gate"}
 """Graphs no store makes warm: a gate absent for its environment is computed by every run, its route deferred."""
 STORES = {"cold": 0, "partly_warm": 1, "warm": 3}
@@ -399,7 +406,7 @@ def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed:
         )
     assert outcome.done
     events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
-    _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
+    _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None}, placed.graph)
     if warmed == len(rows) and name in RECOMPUTED:
         assert counted.computed == 1 and set(counted.deferred) == {"r/yes/a", "r/otherwise/o", "k", "q"}
     elif warmed == len(rows):
@@ -423,15 +430,21 @@ def test_accepting_jobs_are_counted_computed_as_the_run_computes_them(tmp_path: 
         )
     assert outcome.done
     events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
-    _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None})
+    _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None}, placed.graph)
 
 
-def _agrees(counted: StoreCounts, ended: dict[tuple[str, tuple[int, ...]], str]) -> None:
-    """Assert `counted` against a run's terminal events by job, and its deferred nodes against the jobs not counted."""
+def _agrees(counted: StoreCounts, ended: dict[tuple[str, tuple[int, ...]], str], graph: LeafGraph) -> None:
+    """Assert `counted` against a run's terminal events by job, and its deferred nodes against the jobs not counted.
+
+    A loop round's job not counted is of its body's node, which is deferred; a body node may also be deferred when its
+    newest counted round is computed, as explain cannot tell whether another round follows.
+    """
     kinds = {"servable": "cache_hit", "computed": "finished", "absent": "absent"}
     jobs = {(node, element): kinds[outcome] for node, element, outcome in counted.jobs}
     assert jobs == {job: ended[job] for job in jobs}
-    assert sorted({node for node, _ in set(ended) - set(jobs)}) == sorted(counted.deferred)
+    uncounted = {round_of(graph, node)[0] for node, _ in set(ended) - set(jobs)}
+    assert uncounted <= set(counted.deferred)
+    assert {n for n in set(counted.deferred) - uncounted if n.split("/", 1)[0] not in graph.loops} == set()
 
 
 def test_unreadable_entry_is_undetermined_with_its_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

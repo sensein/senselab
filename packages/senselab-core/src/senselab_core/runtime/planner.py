@@ -24,6 +24,7 @@ from senselab_core.kernel.graph import (
     Graph,
     GraphIssue,
     LeafGraph,
+    LoopNode,
     PipelineNode,
     RouteNode,
     TaskNode,
@@ -122,13 +123,13 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a loop node, a route not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
+    That is a route or loop not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
     its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
     an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
     a gather over a per-element node not itself split over a list, a pipeline whose nodes read a per-record input
-    beside a node split less than it (`_check_hoisted`), the reads `_check_groups` refuses, and a route whose splits
-    do not pair (`_check_routes`). A pipeline's
-    nodes are checked inlined (`leaf_graph`).
+    beside a node split less than it (`_check_hoisted`), the reads `_check_groups` refuses, a route whose splits
+    do not pair (`_check_routes`), and a loop `_check_loops` refuses. A pipeline's, route's and loop's nodes are checked
+    inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -137,15 +138,15 @@ def check_runnable(graph: Graph) -> None:
         raise NotRunYet(None, f"input_absent {dict(graph.input_absent)}")
     registry = packaged().registry
     for path, node in walk(graph):
-        routed = isinstance(node, RouteNode) and PATH_SEPARATOR not in path
-        if not routed and not isinstance(node, (TaskNode, PipelineNode)):
+        rooted = isinstance(node, (RouteNode, LoopNode)) and PATH_SEPARATOR not in path
+        if not rooted and not isinstance(node, (TaskNode, PipelineNode)):
             raise NotRunYet(path, f"a {node.kind} node")
         if isinstance(node, TaskNode) and "fill" in registry.spec(node.task).absent.values():
             raise NotRunYet(path, f"absent modes {dict(registry.spec(node.task).absent)} hold fill")
     try:
         flat = leaf_graph(graph)
     except ValueError as err:
-        raise NotRunYet(None, f"a pipeline or route the runner does not inline ({err})") from err
+        raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
     element_splits = _check_element_splits(flat, axes)
     for e in flat.edges:
@@ -157,6 +158,27 @@ def check_runnable(graph: Graph) -> None:
     _check_groups(graph, axes)
     _check_hoisted(graph, axes)
     _check_routes(graph, flat, axes)
+    _check_loops(graph, flat, axes)
+
+
+def _check_loops(graph: Graph, flat: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a loop the runner does not run: a body node split other than its loop, or a carried input no node reads.
+
+    Raises:
+        NotRunYet: naming the first such loop.
+    """
+    outer = node_splits(graph)
+    for loop in (n for n in graph.nodes if isinstance(n, LoopNode)):
+        prefix = loop.id + PATH_SEPARATOR
+        for leaf in (n.id for n in flat.nodes if n.id.startswith(prefix)):
+            if axes[leaf] != outer[loop.id]:
+                raise NotRunYet(
+                    leaf, f"a loop body node split over {list(axes[leaf])}, not its loop's {outer[loop.id]}"
+                )
+        read = {split(e.source)[1] for e in loop.body.edges if split(e.source)[0] == INPUT}
+        unread = sorted(set(loop.carry) - read)
+        if unread:
+            raise NotRunYet(loop.id, f"a carry into inputs {unread}, which no node of the body reads")
 
 
 def _check_routes(graph: Graph, flat: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
@@ -186,23 +208,23 @@ def _check_routes(graph: Graph, flat: LeafGraph, axes: Mapping[str, tuple[str, .
 def _check_groups(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
     """Refuse a read the runner does not run next to an `over` node.
 
-    That is a pipeline reading an `over` node or read by one, an `over` node fed by a graph input's `map`, a
+    That is a pipeline or loop reading an `over` node or read by one, an `over` node fed by a graph input's `map`, a
     `collect` edge, or a gather that is per record, and the leaf reads `_check_group_reads` refuses.
 
     Raises:
         NotRunYet: naming the first such read.
     """
     over = {n.id: n.over for n in graph.nodes if n.over is not None}
-    pipelines = {n.id for n in graph.nodes if isinstance(n, PipelineNode)}
+    nested = {n.id: n.kind for n in graph.nodes if isinstance(n, (PipelineNode, LoopNode))}
     for e in graph.edges:
         target, source = split(e.target)[0], split(e.source)[0]
-        if source in over and target in pipelines:
+        if source in over and target in nested:
             raise NotRunYet(target, f"a {e.kind} read of {e.source}, which runs per {over[source]} group")
         key = over.get(target)
         if key is None:
             continue
-        if source in pipelines:
-            raise NotRunYet(target, f"a read of pipeline output {e.source} under over={key!r}")
+        if source in nested:
+            raise NotRunYet(target, f"a read of {nested[source]} output {e.source} under over={key!r}")
         if (source == INPUT and e.kind == "map") or e.kind == "collect":
             raise NotRunYet(target, f"a {e.kind} of {e.source} under over={key!r}")
         if e.kind == "gather" and axes[source][:-1]:

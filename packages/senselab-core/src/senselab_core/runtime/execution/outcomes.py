@@ -1,0 +1,126 @@
+"""A pool job's outcome as the `ResultRef` the coordinator holds: `ref_of`, `stored_ref`, and its failures."""
+
+from collections.abc import Mapping
+from typing import Any, cast
+
+import attrs
+
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.identity import ReusePolicy
+from senselab_core.runtime.execution.absence import check_cause, from_pydra
+from senselab_core.runtime.execution.events import UNPLACEABLE
+from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, JobRef, ResultRef
+from senselab_core.runtime.execution.nodes import ELEMENTS, SCALAR
+from senselab_core.runtime.execution.outputs import PORTS
+from senselab_core.runtime.execution.portable import (
+    ABSENT_PORTS,
+    ELEMENT_LENGTHS,
+    LENGTHS,
+    JobCarry,
+    recorded_output,
+    recorded_ports,
+)
+from senselab_core.vendor.pydra.engine.job import Job
+from senselab_core.vendor.pydra.engine.portable.store import Committed, PortableStore
+from senselab_core.vendor.pydra.engine.result import Result
+from senselab_core.vendor.pydra.engine.runner import Failed, result_error
+from senselab_core.vendor.pydra.workers.pool.pool import UnplaceableJob
+
+
+def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore) -> ResultRef:  # noqa: PLR0911
+    """Return the `ResultRef` of a pool job's outcome: its entry, output identity, identities and lengths, or failure.
+
+    A `Committed` (the pool's report) is read with `read_committed` of the entry's context and the node's summary
+    outputs alone (`NodeOutputs.summary`); a store hit's `Result` holds them already. The output identity, port
+    identities and lengths are the ones the entry's context records, the `bool` values and element identities its
+    summary outputs. An entry that cannot be read, a result whose outputs are not the entry's (kept aside after losing
+    the address) or that records no entry, output identity or port identities is a gap.
+    """
+    ref, key = carry.job.ref, carry.key_digest
+    if isinstance(outcome, Failed):
+        return ResultRef(job=ref, key_digest=key, failure=pool_failure(outcome.error))
+    result: Result | None
+    if isinstance(outcome, Committed):
+        committed: Committed | None = outcome
+        try:
+            result = store.read_committed(pool_job, outcome, outputs=summary_of(pool_job.task))
+        except (OSError, ValueError, LookupError) as err:
+            return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnreadable", str(err)))
+    else:
+        assert isinstance(outcome, Result)
+        result, committed = outcome, outcome.committed
+    if result is not None and result.errored:
+        return ResultRef(job=ref, key_digest=key, failure=result_failure(pool_job, result))
+    output = None if result is None else recorded_output(result.context)
+    if committed is None or result is None or output is None:
+        unnamed = FaultRecord.gap_of("EntryUnrecorded", f"the result of {ref} names no entry and output identity")
+        return ResultRef(job=ref, key_digest=key, failure=unnamed)
+    if not committed.stored:
+        kept = FaultRecord.gap_of("OutputsNotStored", f"the outputs of {ref} lost its address to another entry")
+        return ResultRef(job=ref, key_digest=key, failure=kept)
+    served = (carry.run.reuse.value if result.cross_context else ReusePolicy.EXACT.value) if committed.served else None
+    return stored_ref(ref, key, result, committed.entry.fingerprint, served)
+
+
+def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: str | None) -> ResultRef:
+    """Return the `ResultRef` of job `ref` (checksum `key`) whose entry at `fingerprint` `result` read.
+
+    `result` holds the entry's context and its summary outputs alone (`summary_of`); `served` is the reuse it was
+    served under, None when the job ran. A context with no output identity or port identities is a gap.
+    """
+    output = recorded_output(result.context)
+    try:
+        if output is None:
+            raise ValueError(f"the result of {ref} names no output identity")
+        recorded = recorded_ports(result.context)
+        absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
+    except ValueError as err:
+        return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
+    summary = dict(result.outputs)
+    elements = {n.removeprefix(ELEMENTS): v for n, v in summary.items() if n.startswith(ELEMENTS)}
+    return ResultRef(
+        job=ref,
+        key_digest=key,
+        entry=EntryAddress(checksum=key, fingerprint=fingerprint),
+        output_identity=output,
+        served=served,
+        port_identities={p: k["identity"] for p, k in recorded[PORTS].items()},
+        port_hashers={p: k["hasher"] for p, k in recorded[PORTS].items()},
+        element_identities={p: tuple(k["identity"] for k in items) for p, items in elements.items()},
+        element_hashers={p: tuple(k["hasher"] for k in items) for p, items in elements.items()},
+        scalars={
+            n.removeprefix(SCALAR): v if isinstance(v, bool) else from_pydra(v)
+            for n, v in summary.items()
+            if n.startswith(SCALAR)
+        },
+        absent=absent,
+        lengths_ns=recorded[LENGTHS],
+        element_lengths_ns=recorded[ELEMENT_LENGTHS],
+    )
+
+
+def summary_of(task: object) -> tuple[str, ...]:
+    """Return the summary outputs of a compiled node's task (`NodeOutputs.summary`): its `scalar_` and `elements_`."""
+    outputs = cast(Any, type(task)).Outputs
+    return tuple(sorted(f.name for f in attrs.fields(outputs) if f.name.startswith((SCALAR, ELEMENTS))))
+
+
+def result_failure(job: Job, result: Result) -> FaultRecord:
+    """Return the failure of an errored pool result: the fault the pool classified it as (`Result.fault`).
+
+    A result with no fault is a content fault named by the error's last line, or by why it has no error record.
+    """
+    if result.fault is not None:
+        return FaultRecord.from_pool(result.fault.to_json(), "TaskError")
+    error = result_error(job, result)
+    return FaultRecord.from_pool({"kind": "content", "message": result.failure or str(error)}, "TaskError")
+
+
+def pool_failure(error: BaseException) -> FaultRecord:
+    """Return the senselab fault record of a job the pool failed: from the pool's own record when it carries one."""
+    fault = getattr(error, "fault", None)
+    if isinstance(fault, Mapping):
+        return FaultRecord.from_pool(fault, type(error).__name__)
+    if isinstance(error, UnplaceableJob):
+        return FaultRecord.from_pool({"kind": "resource", "message": str(error)}, UNPLACEABLE)
+    return FaultRecord.from_exception(error)

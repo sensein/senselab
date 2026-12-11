@@ -6,7 +6,8 @@ fails the recording of letter `a` and reads any other; `GATE` gives a `bool`. `T
 `LISTED` combine what they read into a string (`backends.elements_backend_fixture`); `NESTED` takes a list of lists
 and `FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding
 an absence; `KEPT` accepts an absent input, `DROPPED` drops the absent members of its list and `FILLED` fills one.
-`packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
+`STEP` is a loop round: the next value and whether it is the last. `packaged_here()` makes the runtime read this
+registry and open and read every env as this interpreter, MIT-locked.
 """
 
 import contextlib
@@ -66,10 +67,11 @@ SOME = _spec("some", {"some": "json"}, {"values": "list[json]"})
 KEPT = _spec("kept", {"kept": "json"}, {"value": "json"}, {"kept": "accept"})
 DROPPED = _spec("dropped", {"items": "list[json]"}, {"value": "json"}, {"items": "drop"})
 FILLED = _spec("filled", {"filled": "json"}, {"value": "json"}, {"filled": "fill"})
+STEP = _spec("step", {"step": "json"}, {"value": "json", "done": "bool"})
 OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
 TASKS = (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS)
-for _task in (*TASKS, MAYBE, SOME, KEPT, DROPPED, FILLED):
+for _task in (*TASKS, MAYBE, SOME, KEPT, DROPPED, FILLED, STEP):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(

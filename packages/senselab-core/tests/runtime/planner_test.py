@@ -632,7 +632,7 @@ _TWICE = {
         ({"input_absent": {"text": "drop"}, "nodes": [_score("n")], "edges": [_SCORED]}, "input_absent"),
         (
             {"nodes": [{"id": "n", "kind": "pipeline", "graph": _TWICE}], "edges": [_SCORED]},
-            "a pipeline or route the runner does not inline",
+            "a pipeline, route or loop the runner does not inline",
         ),
         (
             {"nodes": [{"id": "n", "kind": "route", "cases": [{"id": "c", "when": "input.text", "graph": _INNER}]}]},
@@ -664,11 +664,59 @@ _TWICE = {
         (
             {
                 "nodes": [
-                    {"id": "n", "kind": "loop", "body": _INNER, "until": "u", "carry": {"text": "text"}},
+                    {
+                        "id": "n",
+                        "kind": "pipeline",
+                        "graph": {
+                            "inputs": {"text": "json"},
+                            "nodes": [
+                                {"id": "l", "kind": "loop", "body": _INNER, "until": "u", "carry": {"text": "t"}}
+                            ],
+                            "edges": [{"source": "input.text", "target": "l.text"}],
+                        },
+                    },
                 ],
                 "edges": [_SCORED],
             },
-            "a loop node",
+            "node 'n/l' uses a loop node",
+        ),
+        (
+            {
+                "nodes": [
+                    {
+                        "id": "n",
+                        "kind": "loop",
+                        "body": {
+                            "inputs": {"text": "json"},
+                            "nodes": [{"id": "s", "task": SPLIT.name, "task_version": "1"}, _score("m")],
+                            "edges": [
+                                {"source": "input.text", "target": "s.text"},
+                                {"source": "s.items", "target": "m.text", "kind": "map"},
+                            ],
+                            "outputs": {"t": "s.items"},
+                        },
+                        "until": "u",
+                        "carry": {"text": "t"},
+                    },
+                ],
+                "edges": [_SCORED],
+            },
+            "node 'n/m' uses a loop body node split over",
+        ),
+        (
+            {
+                "nodes": [
+                    {
+                        "id": "n",
+                        "kind": "loop",
+                        "body": {**_INNER, "outputs": {"t": "m.value"}},
+                        "until": "u",
+                        "carry": {"other": "t"},
+                    },
+                ],
+                "edges": [_SCORED],
+            },
+            "node 'n' uses a carry into inputs ['other']",
         ),
         ({"nodes": [_score("n", over="session")], "edges": [_SCORED]}, "a map of input.text under over='session'"),
         (

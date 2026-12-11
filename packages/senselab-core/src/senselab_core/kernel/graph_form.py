@@ -1,14 +1,61 @@
-"""A graph's canonical JSON form, its digest and the JSON Schema of a `graph@2` document."""
+"""A graph document read (`read_graph`), its canonical JSON form, its digest and the JSON Schema of `graph@2`."""
 
 import json
-from collections.abc import Iterator
-from typing import Any
+from collections.abc import Iterator, Mapping
+from typing import Any, get_args
 
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel.declare import SCHEMA_DIALECT
-from senselab_core.kernel.formats import GRAPH_FORMAT, later_minor
-from senselab_core.kernel.graph import Graph, LoopNode, Node, PipelineNode, RouteNode, branches, walk
+from senselab_core.kernel.formats import GRAPH_FORMAT, RETIRED_GRAPH_FORMATS, FormatVerdict, check, later_minor
+from senselab_core.kernel.graph import (
+    EdgeKind,
+    Graph,
+    GraphFormatRetired,
+    LoopNode,
+    Node,
+    NodeKind,
+    PipelineNode,
+    RouteNode,
+    UnknownGraphKind,
+    branches,
+    walk,
+)
+
+
+def _check_kinds(document: Mapping[str, Any], found: str) -> None:
+    """Refuse a node or edge kind this reader does not know, at every level of a graph's JSON mapping."""
+    for edge in document.get("edges") or ():
+        if isinstance(edge, Mapping) and edge.get("kind", "plain") not in get_args(EdgeKind):
+            raise UnknownGraphKind("an edge", str(edge.get("kind")), found)
+    for node in document.get("nodes") or ():
+        if not isinstance(node, Mapping):
+            continue
+        if node.get("kind", "task") not in get_args(NodeKind):
+            raise UnknownGraphKind("a node", str(node.get("kind")), found)
+        inner = [node.get("graph"), node.get("body"), node.get("otherwise")]
+        inner += [c.get("graph") for c in node.get("cases") or () if isinstance(c, Mapping)]
+        for graph in inner:
+            if isinstance(graph, Mapping):
+                _check_kinds(graph, found)
+
+
+def read_graph(document: str | Mapping[str, Any]) -> Graph:
+    """Return the graph in `document`, its JSON text or JSON mapping.
+
+    Raises:
+        GraphFormatRetired: it declares a retired format.
+        UnknownGraphKind: it names a node or edge kind this reader does not know.
+        pydantic.ValidationError: it is not a `graph@2` document.
+    """
+    data = json.loads(document) if isinstance(document, str) else document
+    found = data.get("format") if isinstance(data, Mapping) else None
+    if check(GRAPH_FORMAT, found, RETIRED_GRAPH_FORMATS) is FormatVerdict.RETIRED:
+        raise GraphFormatRetired(str(found))
+    if isinstance(data, Mapping):
+        _check_kinds(data, str(found or GRAPH_FORMAT))
+    return Graph.model_validate(data)
+
 
 GRAPH_DIGEST_TAG = "graph@2"
 """The identity tag of a graph's canonical JSON."""

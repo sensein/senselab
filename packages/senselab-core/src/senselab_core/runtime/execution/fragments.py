@@ -13,6 +13,7 @@ from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import INPUT, Leaf, LeafEdge, group_key, node_splits, order
 from senselab_core.kernel.identity import InputIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
+from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.runtime.calibration import UnitKind
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.execution import batching
@@ -37,7 +38,7 @@ def node_fragment(
     reads: Mapping[tuple[int, ...], Mapping[str, Sequence[Read]]] | None = None,
     elements: Sequence[tuple[int, ...]] | None = None,
 ) -> PlanFragment:
-    """Return the fragment of the jobs of `node` (the plan's one node when None).
+    """Return the fragment of the jobs of `node`, a node's path or a loop round's (the plan's one node when None).
 
     A node fed by a graph input has one job per manifest record, its element the record's index when a `map` edge
     feeds it; an unmapped node fed only by broadcast inputs has one job. A node fed by upstream nodes has one job per
@@ -56,7 +57,8 @@ def node_fragment(
         if len(graph.nodes) != 1:
             raise ValueError(f"the plan has nodes {sorted(n.id for n in graph.nodes)}; name the node")
         node = graph.nodes[0].id
-    feeds = {e.target.split(".", 1)[1]: e for e in graph.edges if e.target.split(".", 1)[0] == node}
+    leaf = round_of(graph, node)[0]
+    feeds = {e.target.split(".", 1)[1]: e for e in edges_into(graph, node)}
     given = {p: _source(e)[1] for p, e in feeds.items() if _source(e)[0] == "input"}
     upstream = {p: e for p, e in feeds.items() if _source(e)[0] != "input"}
     if upstream and reads is None:
@@ -67,8 +69,8 @@ def node_fragment(
         raise ValueError(f"node {node!r} has elements {every}; {sorted(set(chosen) - set(every))} are not among them")
     rows = placed.manifest.rows
     axes = node_splits(graph)
-    per_record = axes[node][:1] == (INPUT,)
-    over = next(n for n in graph.nodes if n.id == node).over is not None
+    per_record = axes[leaf][:1] == (INPUT,)
+    over = next(n for n in graph.nodes if n.id == leaf).over is not None
     listed = {p for p, e in upstream.items() if e.kind in ("gather", "collect") or (over and _per_record(axes, e))}
     inputs: list[dict[str, str]] = []
     held_reads: list[dict[str, tuple[Read, ...]]] = []
@@ -88,7 +90,7 @@ def node_fragment(
         jobs=tuple(JobRef(plan_hash=placed.hash, node=node, element=e) for e in chosen),
         inputs=tuple(inputs),
         reads=tuple(held_reads) if upstream else (),
-        placement=placed.placement.nodes[node],
+        placement=placed.placement.nodes[leaf],
     )
 
 
@@ -173,18 +175,18 @@ def placement_of_record(record: NodePlacement, spec: TaskSpec, registry: Registr
 def _feeds(placed: Plan, node: str) -> dict[str, tuple[tuple[str, str], ...]]:
     """Return the (node, port) sources of each input port of `node`, `input` for a graph input, in position order."""
     found: dict[str, list[LeafEdge]] = {}
-    for e in placed.graph.edges:
-        if e.target.split(".", 1)[0] == node:
-            found.setdefault(e.target.split(".", 1)[1], []).append(e)
+    for e in edges_into(placed.graph, node):
+        found.setdefault(e.target.split(".", 1)[1], []).append(e)
     return {p: tuple(_source(e) for e in sorted(es, key=lambda e: e.position or 0)) for p, es in found.items()}
 
 
 def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
-    """Return the call node `node_id` of `placed` makes, its params parsed, before any input is bound.
+    """Return the call node `node_id` (a loop round's too) of `placed` makes, its params parsed, before binding.
 
     Raises:
         ValueError: the plan has no such node, or names another version of its task than the declared one.
     """
+    node_id = round_of(placed.graph, node_id)[0]
     nodes = {n.id: n for n in placed.graph.nodes}
     if node_id not in nodes:
         raise ValueError(f"plan {placed.hash} has no node {node_id!r}")
@@ -210,12 +212,13 @@ def node_request_size(placed: Plan, node: str, placement: NodePlacement | None =
 
 def awaiting(placed: Plan) -> list[str]:
     """Return the nodes of `placed` that read an upstream node or are gated: their checksums await results, in order."""
-    gated = {n.id for n in placed.graph.nodes if n.gates}
-    return [
-        n
-        for n in order(placed.graph)
-        if n in gated or any(s != "input" for fed in _feeds(placed, n).values() for s, _ in fed)
-    ]
+    return [n for n in order(placed.graph) if waits(placed, n)]
+
+
+def waits(placed: Plan, node: str) -> bool:
+    """Whether node `node` (a loop round's too) reads an upstream node or is gated: its checksums await results."""
+    gated = any(n.gates for n in placed.graph.nodes if n.id == round_of(placed.graph, node)[0])
+    return gated or any(s != "input" for fed in _feeds(placed, node).values() for s, _ in fed)
 
 
 def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:

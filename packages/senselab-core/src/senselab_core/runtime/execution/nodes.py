@@ -136,8 +136,9 @@ def pipeline_class(
 ) -> Any:  # noqa: ANN401 - a pydra workflow class
     """Return a pipeline node's nested workflow class: `construct(**inputs)` builds it, with `outputs` in order.
 
-    Each of `inputs` takes an `Absent` in its mode (None propagates). Its record holds its `GraphScope` (the plan hash
-    and the pipeline's path), the references of `inputs` and a declared version, never the constructor's code.
+    Each of `inputs` takes an `Absent` in its mode (None propagates); a `scalar_` output is a `bool`. Its record holds
+    its `GraphScope` (the plan hash and the pipeline's path), the references of `inputs` and a declared version, never
+    the constructor's code.
     """
     with warnings.catch_warnings():
         # the constructor is local to its plan, which its `scope` input names
@@ -145,7 +146,7 @@ def pipeline_class(
         return workflow.define(
             construct,
             inputs={"scope": GraphScope, **{n: workflow.arg(type=Any, absent=m) for n, m in inputs.items()}},
-            outputs={name: Any for name in outputs},
+            outputs={name: bool if name.startswith(SCALAR) else Any for name in outputs},
             name="pipeline",
             version=NODE_VERSION,
             code_hash=CODE_HASH,

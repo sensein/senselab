@@ -15,7 +15,7 @@ from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.kernel import prov
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig
-from senselab_core.runtime.execution import runner
+from senselab_core.runtime.execution import outcomes, runner
 from senselab_core.runtime.execution.events import EventLog, read_events, run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.portable import open_store, read_outputs
@@ -304,11 +304,11 @@ def test_an_item_failure_reads_back_from_the_pools_fault(tmp_path: Path, failure
     fault = classify(raised, "call")
     if fault.kind == "content":
         job = types.SimpleNamespace(name="a", cache_dir=tmp_path)
-        assert runner.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True, fault=fault)) == (
-            failure
-        )
+        assert outcomes.result_failure(
+            typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True, fault=fault)
+        ) == (failure)
     else:
-        assert runner.pool_failure(PoolJobFailed(fault.message, attrs.asdict(fault))) == failure
+        assert outcomes.pool_failure(PoolJobFailed(fault.message, attrs.asdict(fault))) == failure
 
 
 @pytest.mark.parametrize(
@@ -318,7 +318,7 @@ def test_an_errored_result_with_no_fault_is_a_content_fault(tmp_path: Path, reco
     """An errored result the pool classified nothing of, its record a string or a list of lines, is a content fault."""
     (tmp_path / "_error.json").write_text(json.dumps({"error message": recorded}), encoding="utf-8")
     job = types.SimpleNamespace(name="a", cache_dir=tmp_path)
-    found = runner.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True))
+    found = outcomes.result_failure(typing.cast(Any, job), Result(cache_dir=tmp_path, errored=True))
     assert (found.fault, found.type, found.charged) == ("content", "TaskError", True)
 
 
@@ -404,5 +404,5 @@ def test_a_result_not_at_its_entry_is_a_typed_gap(
     outcome = Result(
         cache_dir=tmp_path, errored=False, context={"senselab": section}, committed=_committed("f" * 64, stored=stored)
     )
-    ref = runner.ref_of(sent.job, sent.job.task.carried, outcome, open_store(tmp_path / "store", tmp_path / "work"))
+    ref = outcomes.ref_of(sent.job, sent.job.task.carried, outcome, open_store(tmp_path / "store", tmp_path / "work"))
     assert ref.entry is None and ref.failure is not None and (ref.failure.type, ref.failure.gap) == (gap, True)

@@ -10,8 +10,9 @@ from pydantic import BaseModel
 from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types
 from senselab_core.kernel.formats import Formatted
-from senselab_core.kernel.graph import Graph, GraphIssue, read_graph, typed_outputs
+from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
+from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import env_license, input_binding, input_model, packaged

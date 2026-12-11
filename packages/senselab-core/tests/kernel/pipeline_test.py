@@ -14,9 +14,8 @@ from senselab_core.kernel.graph import (
     RouteNode,
     TaskNode,
     collected,
-    read_graph,
 )
-from senselab_core.kernel.graph_form import graph_digest
+from senselab_core.kernel.graph_form import graph_digest, read_graph
 from senselab_core.kernel.pipeline import Composable, Pipeline, PipelineError, UnknownPort
 
 
