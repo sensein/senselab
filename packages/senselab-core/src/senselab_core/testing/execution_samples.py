@@ -8,7 +8,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import Attestation, EnvLock, ModelIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.runtime.execution.batching import BucketGrid
-from senselab_core.runtime.execution.events import Event, PlacementRecord, PoolHold
+from senselab_core.runtime.execution.events import Event, LoopEnd, PlacementRecord, PoolHold
 from senselab_core.runtime.execution.executor import (
     AbsentRead,
     Carried,
@@ -43,6 +43,7 @@ _STORED = UpstreamRef(
     entry=_ENTRY, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
 )
 _GATHER = gather_identity([_PORT])
+_LOOP_END = LoopEnd(rounds=2, stopped="max-rounds")
 _ABSENT = AbsentRead(absent=Absent(cause_class="content", cause="unfitted"), port_identity=_PORT, port_hasher=_HASHER)
 
 
@@ -359,6 +360,9 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             ),
             Event(kind="cancelled", node="n", job=jobs[1], attempt="a", ordinal=1, writer="w", seq=6, t_ns=7),
             Event(
+                kind="loop", node="n", job=jobs[0], attempt="a", ordinal=1, writer="w", seq=8, t_ns=9, loop=_LOOP_END
+            ),
+            Event(
                 kind="placement",
                 attempt="a",
                 ordinal=1,
@@ -384,7 +388,13 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             {"key": "k"},
             {"placement_digest": "x"},
             {"upstream": ("",)},
+            {"loop": {"rounds": -1, "stopped": "until"}},
         ],
+    )
+    register(
+        LoopEnd,
+        lambda: [_LOOP_END, LoopEnd(rounds=1, stopped="until"), LoopEnd(rounds=0, stopped="error")],
+        invalid_updates=[{"rounds": -1}, {"stopped": "converged"}],
     )
     register_state_samples(register)
 

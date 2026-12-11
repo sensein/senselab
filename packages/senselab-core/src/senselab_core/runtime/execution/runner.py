@@ -57,7 +57,7 @@ from senselab_core.runtime.execution.compiler import (
     job_node,
     own_outputs,
 )
-from senselab_core.runtime.execution.events import EventKind, EventLog, run_dir_of
+from senselab_core.runtime.execution.events import EventKind, EventLog, LoopEnd, run_dir_of
 from senselab_core.runtime.execution.executor import (
     ElementRef,
     EntryAddress,
@@ -97,6 +97,7 @@ from senselab_core.runtime.execution.portable import (
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
+from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, read_held
 from senselab_core.runtime.execution.workers import service_of
@@ -136,14 +137,6 @@ class ElementFailed(RuntimeError):
         """Hold the failure and name it in the message."""
         super().__init__(f"{failure.type} ({failure.fault}): {failure.message}")
         self.failure = failure
-
-
-@dataclass(frozen=True)
-class LoopEnd:
-    """How one element of a loop ended: the rounds it ran and pydra's reason it stopped (`LoopStop`, or `error`)."""
-
-    rounds: int
-    stopped: str
 
 
 @dataclass(frozen=True)
@@ -624,7 +617,11 @@ class _Driver:
         """
         for closed in rnd.loops:
             loop, element = closed_loop(closed)
-            self.loops.setdefault(loop, {})[element] = LoopEnd(closed.rounds, closed.stopped)
+            end = LoopEnd(rounds=closed.rounds, stopped=closed.stopped)
+            self.loops.setdefault(loop, {})[element] = end
+            job = self._job_ref(loop, element)
+            self.events.record("loop", loop, job=job, loop=end)
+            record_loop_end(job, end, run_dir_of(self.placed.hash, self.session.run_root))
         for settled in rnd.settled:
             if settled.how == "shared":
                 self._shared(settled.job)

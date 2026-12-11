@@ -11,10 +11,9 @@ from routes_fixture import task
 from runs_fixture import ended as _ended
 from runs_fixture import run_served as _run
 from senselab_core.kernel.absent import Absent
-from senselab_core.runtime.execution.events import Event, read_events, run_dir_of
+from senselab_core.runtime.execution.events import Event, LoopEnd, read_events, run_dir_of
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.execution.run import Output
-from senselab_core.runtime.execution.runner import LoopEnd
 from senselab_core.runtime.planner import NotRunYet, resume
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root
@@ -43,7 +42,7 @@ def test_loop_stops_on_until(tmp_path: Path) -> None:
     """L1: each record's loop stops at its first round whose `until` is true; `k` reads that round's value."""
     outcome, values, events = _run(loop_plan(looped(), ["0|u3", "0|u1"]), tmp_path)
     assert outcome.done
-    assert outcome.loops == {"l": {(0,): LoopEnd(3, "until"), (1,): LoopEnd(1, "until")}}
+    assert outcome.loops == {"l": {(0,): LoopEnd(rounds=3, stopped="until"), (1,): LoopEnd(rounds=1, stopped="until")}}
     assert values["l/r0/s"] == {(0,): "1|u3", (1,): "1|u1"}
     assert values["l/r2/s"] == {(0,): "3|u3"}
     assert _round_nodes(events) == {"l/r0/s", "l/r1/s", "l/r2/s"}
@@ -53,7 +52,7 @@ def test_loop_stops_on_until(tmp_path: Path) -> None:
 def test_loop_stops_on_absent_until_with_its_absent(tmp_path: Path) -> None:
     """L1: an `Absent` `until` stops the loop, and the loop's outputs are that `Absent`, its class and cause kept."""
     outcome, _, _ = _run(loop_plan(looped(), ["0|a2", "0|u1"]), tmp_path)
-    assert outcome.loops == {"l": {(0,): LoopEnd(2, "absent"), (1,): LoopEnd(1, "until")}}
+    assert outcome.loops == {"l": {(0,): LoopEnd(rounds=2, stopped="absent"), (1,): LoopEnd(rounds=1, stopped="until")}}
     assert outcome.absent["k"] == {(0,): Absent(cause_class="content", cause="unfitted")}
 
 
@@ -61,7 +60,7 @@ def test_loop_max_rounds_reports_max_rounds(tmp_path: Path) -> None:
     """L2: `max_rounds` stops a loop never done, and its stop is `max-rounds`."""
     outcome, values, events = _run(loop_plan(looped(max_rounds=2), ["0|u9"]), tmp_path)
     assert outcome.done
-    assert outcome.loops == {"l": {(0,): LoopEnd(2, "max-rounds")}}
+    assert outcome.loops == {"l": {(0,): LoopEnd(rounds=2, stopped="max-rounds")}}
     assert _round_nodes(events) == {"l/r0/s", "l/r1/s"}
     assert values["k"] == {(0,): "t:2|u9"}
 
@@ -73,7 +72,7 @@ def test_loop_cycle_stop_reports_cycle(tmp_path: Path) -> None:
     """
     outcome, values, events = _run(loop_plan(looped(), ["0|c2"]), tmp_path)
     assert outcome.done
-    assert outcome.loops == {"l": {(0,): LoopEnd(4, "cycle")}}
+    assert outcome.loops == {"l": {(0,): LoopEnd(rounds=4, stopped="cycle")}}
     assert _keys(events, "l/r3/s") == _keys(events, "l/r2/s")
     assert _ended(events, "l/r3/s") == {(0,): "cache_hit"}
     assert values["k"] == {(0,): "t:2|c2"}
@@ -95,7 +94,7 @@ def test_carry_of_non_list_port_keys_by_content(tmp_path: Path) -> None:
     outcome, _, events = _run(loop_plan(looped(), ["0|c1", "1|c1"]), tmp_path)
     assert outcome.done
     assert _keys(events, "l/r1/s")[(0,)] == _keys(events, "l/r0/s")[(1,)]
-    assert outcome.loops["l"] == {(0,): LoopEnd(3, "cycle"), (1,): LoopEnd(2, "cycle")}
+    assert outcome.loops["l"] == {(0,): LoopEnd(rounds=3, stopped="cycle"), (1,): LoopEnd(rounds=2, stopped="cycle")}
 
 
 def test_resume_replays_loop_rounds_from_store(tmp_path: Path) -> None:
@@ -128,7 +127,7 @@ def test_resume_replays_loop_rounds_from_store(tmp_path: Path) -> None:
 
 
 def test_loop_rounds_have_distinct_event_ids(tmp_path: Path) -> None:
-    """L6: round `k`'s node is `<loop>/r<k>/<node>` in events and in each activity of provenance."""
+    """L6: round `k`'s node is `<loop>/r<k>/<node>` in events and in each activity; the loop's end is its own."""
     placed = loop_plan(looped(), ["0|u3"])
     outcome, _, events = _run(placed, tmp_path)
     assert outcome.done
@@ -147,7 +146,29 @@ def test_loop_rounds_have_distinct_event_ids(tmp_path: Path) -> None:
         [association] = cast("list[dict[str, Any]]", activity.node()["prov:qualifiedAssociation"])
         node = association["prov:hadRole"]["senselab:nodeId"]
         named[node] = named.get(node, 0) + 1
-    assert named == {"l/r0/s": 1, "l/r1/s": 1, "l/r2/s": 1, "k": 1}
+    assert named == {"l/r0/s": 1, "l/r1/s": 1, "l/r2/s": 1, "k": 1, "l": 1}
+
+
+def test_how_each_loop_ended_is_in_events_provenance_and_results(tmp_path: Path) -> None:
+    """A record stopped at `max_rounds` and one that converged are told apart in events, provenance and `results()`."""
+    ends = {(0,): LoopEnd(rounds=2, stopped="max-rounds"), (1,): LoopEnd(rounds=1, stopped="until")}
+    store = tmp_path / "store"
+    placed = loop_plan(looped(max_rounds=2), ["0|u9", "0|u1"])
+    with served(tmp_path / "pool", store=store) as (session, _):
+        ran = placed.run(session, store=store)
+        assert ran.wait(60).done
+        given = {record.id: output for record, output in ran.results()}
+    assert {e.job.element: e.loop for e in ran.events() if e.kind == "loop" and e.job and e.node == "l"} == ends
+    found = {}
+    for activity in ProvStore.read(ran.run_dir).activities():
+        node = cast("dict[str, Any]", activity.node())
+        if "senselab:LoopEnd" in node["@type"]:
+            [association] = node["prov:qualifiedAssociation"]
+            assert association["prov:hadRole"]["senselab:nodeId"] == "l"
+            element = tuple(node["senselab:element"]["@value"])
+            found[element] = LoopEnd(rounds=node["senselab:rounds"], stopped=node["senselab:stopped"])
+    assert found == ends
+    assert {i: cast("Output", given[f"r{i}"]).loops for i in range(2)} == {i: {"l": ends[(i,)]} for i in range(2)}
 
 
 CONVERGED_READ = {

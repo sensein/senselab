@@ -39,6 +39,7 @@ from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
+    LoopEnd,
     RunStatus,
     read_events,
     run_dir_of,
@@ -179,12 +180,14 @@ class SourcesUnrecorded(ValueError, Refused):
 class Output:
     """What one record gave: each graph output's value by name, with the entry and output identity it came from.
 
-    A graph output whose job completed absent is its kernel `Absent`, from no entry.
+    A graph output whose job completed absent is its kernel `Absent`, from no entry. `loops` holds how each loop node
+    ended for the record (or the run's, for a loop not per record).
     """
 
     outputs: Mapping[str, object]
     entries: Mapping[str, EntryAddress] = field(default_factory=dict)
     identities: Mapping[str, str] = field(default_factory=dict)
+    loops: Mapping[str, LoopEnd] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -491,6 +494,11 @@ class _Reader:
             leaf, k = round_of(graph, node)
             if k is not None:
                 self.rounds.setdefault((leaf, element), []).append(event)
+        self.loops: dict[tuple[int, ...], dict[str, LoopEnd]] = {}
+        ended = (e for e in events if e.kind == "loop" and e.job is not None and e.loop is not None)
+        for event in sorted(ended, key=lambda e: (e.epoch, e.ordinal, e.writer, e.seq)):
+            assert event.job is not None and event.loop is not None
+            self.loops.setdefault(event.job.element, {})[event.job.node] = event.loop
         self.held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
 
     def _ended(self, node: str, element: tuple[int, ...]) -> Sequence[Event | None]:
@@ -559,7 +567,7 @@ class _Reader:
             entry, identity, values[name] = found
             if entry is not None and identity is not None:
                 entries[name], identities[name] = entry, identity
-        return Output(values, entries, identities)
+        return Output(values, entries, identities, self.loops.get(() if index is None else (index,), {}))
 
 
 def _later(reader: _Reader, names: Sequence[str], index: int | None) -> Callable[[], Given]:

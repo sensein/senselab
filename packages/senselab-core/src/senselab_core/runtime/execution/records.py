@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from pathlib import Path
 
 from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.identity import (
@@ -15,6 +16,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.equivalence import SAMPLING
+from senselab_core.runtime.execution.events import LoopEnd
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.store import agent_record, context_record
@@ -31,6 +33,26 @@ def add_plan_entity(provenance: ProvStore, plan_hash: str) -> None:
 def plan_link(agent: kprov.Record, job: JobRef) -> kprov.Association:
     """Return the association of `job`'s activity with `agent`: its role the job's node, its plan `plan:<hash>`."""
     return kprov.Association(agent.id, node_id=job.node, plan=f"plan:{job.plan_hash}")
+
+
+def record_loop_end(job: JobRef, end: LoopEnd, run_dir: Path) -> None:
+    """Write to `run_dir`'s provenance the `senselab:LoopEnd` activity of loop element `job`: its rounds and stop."""
+    now = datetime.now(timezone.utc)
+    activity = kprov.activity(
+        core_vocabulary(),
+        types=["senselab:LoopEnd"],
+        attributes={
+            "senselab:element": list(job.element),
+            "senselab:rounds": end.rounds,
+            "senselab:stopped": end.stopped,
+        },
+        associations=[kprov.Association(None, node_id=job.node, plan=f"plan:{job.plan_hash}")],
+        started=now,
+        ended=now,
+    )
+    provenance = ProvStore()
+    provenance.add(kprov.plan(job.plan_hash, core_vocabulary()), activity)
+    provenance.write(run_dir)
 
 
 POLICY_ATTRIBUTE = "senselab:identityPolicy"

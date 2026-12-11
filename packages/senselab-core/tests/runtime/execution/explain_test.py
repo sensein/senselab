@@ -14,7 +14,7 @@ from senselab_core.kernel.rounds import round_of
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
-from senselab_core.runtime.execution.events import EventLog, read_events
+from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events
 from senselab_core.runtime.execution.plan_walk import StoreCounts, store_counts
 from senselab_core.runtime.execution.portable import open_store
 from senselab_core.runtime.execution.run import bind_sources
@@ -405,7 +405,7 @@ def test_explain_counts_equal_the_runs_events(tmp_path: Path, name: str, warmed:
             placed, session, values=bind_sources(placed), events=EventLog(tmp_path / "events", "a1", 1)
         )
     assert outcome.done
-    events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
+    events = [e for e in read_events(tmp_path / "events") if e.kind in TERMINAL]
     _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None}, placed.graph)
     if warmed == len(rows) and name in RECOMPUTED:
         assert counted.computed == 1 and set(counted.deferred) == {"r/yes/a", "r/otherwise/o", "k", "q"}
@@ -429,7 +429,7 @@ def test_accepting_jobs_are_counted_computed_as_the_run_computes_them(tmp_path: 
             placed, session, values=bind_sources(placed), events=EventLog(tmp_path / "events", "a1", 1)
         )
     assert outcome.done
-    events = [e for e in read_events(tmp_path / "events") if e.kind != "queued"]
+    events = [e for e in read_events(tmp_path / "events") if e.kind in TERMINAL]
     _agrees(counted, {(e.job.node, e.job.element): e.kind for e in events if e.job is not None}, placed.graph)
 
 

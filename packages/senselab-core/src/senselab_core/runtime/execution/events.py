@@ -24,7 +24,7 @@ from pydantic import Field, StringConstraints, model_validator
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import RETIRED_RUN_EVENT_FORMATS, RUN_EVENT_FORMAT, FormatTag, Formatted
-from senselab_core.kernel.graph import NodePath
+from senselab_core.kernel.graph import LoopStop, NodePath
 from senselab_core.kernel.identity import OutputIdentity
 from senselab_core.runtime.execution.executor import Checksum, EntryAddress, FaultName, FaultRecord, JobRef
 from senselab_core.runtime.revision import NAMESPACE, cache_root
@@ -45,9 +45,9 @@ EVENTS_DIR = "events"
 """The directory of a run holding one `<writer>.jsonl` file per writer."""
 
 EventKind = Literal[
-    "queued", "started", "finished", "failed", "cache_hit", "absent", "blocked", "cancelled", "placement"
+    "queued", "started", "finished", "failed", "cache_hit", "absent", "blocked", "cancelled", "placement", "loop"
 ]
-"""What happened to a job, or `placement`, which is of the run and names no node."""
+"""What happened to a job, `placement`, which is of the run and names no node, or how a loop element ended (`loop`)."""
 JobState = Literal["queued", "running", "done", "failed", "blocked", "cancelled"]
 """Where a job is, from its events."""
 STATES: tuple[JobState, ...] = ("queued", "running", "done", "failed", "blocked", "cancelled")
@@ -108,8 +108,17 @@ class PlacementRecord(Frozen):
     closing: ClassActuals | None = None
 
 
+class LoopEnd(Frozen):
+    """How one element of a loop ended: the rounds it ran and pydra's reason it stopped (`LoopStop`, or `error`)."""
+
+    rounds: Annotated[int, Field(ge=0)]
+    stopped: LoopStop | Literal["error"]
+
+
 class Event(Formatted):
     """A `run-event@7` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+
+    A `loop` event is how one element of a loop node ended (`loop`), its `job` the loop's element; it is no job's state.
 
     `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
     attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
@@ -146,6 +155,7 @@ class Event(Formatted):
     replaced: bool = False
     upstream: tuple[NodePath, ...] = ()
     absent: Absent | None = None
+    loop: LoopEnd | None = None
     t_ns: Annotated[int, Field(ge=0)]
 
     @model_validator(mode="after")
@@ -193,6 +203,8 @@ class Event(Formatted):
             raise ValueError("only a blocked or cancelled event names upstream nodes")
         if (self.absent is not None) != (self.kind == "absent"):
             raise ValueError("an absent event carries its Absent, and no other event does")
+        if (self.loop is not None) != (self.kind == "loop") or (self.kind == "loop" and self.job is None):
+            raise ValueError("a loop event names the loop's element and how it ended, and no other event does")
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
         if self.entry is not None and self.entry.checksum != self.key:
@@ -447,6 +459,7 @@ class EventLog:
         replaced: bool = False,
         upstream: tuple[str, ...] = (),
         absent: Absent | None = None,
+        loop: LoopEnd | None = None,
     ) -> Event:
         """Append the event of `kind` for `node` (None for a `placement`), stamped now with the next `seq`."""
         with self._lock:
@@ -473,6 +486,7 @@ class EventLog:
             replaced=replaced,
             upstream=upstream,
             absent=absent,
+            loop=loop,
             t_ns=self.clock(),
         )
         self.append(event)

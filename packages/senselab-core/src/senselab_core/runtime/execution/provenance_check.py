@@ -87,7 +87,8 @@ def check_provenance(
 
     Every committed key must have an execution or a Reuse, and no writer's document may hold more Reuse of one key at
     one graph node than the run has jobs with that key and node. With `reuses`, the run's `senselab:Reuse` activities
-    must number `reuses`, the Reuse its resumes counted. Executions are never counted against a key.
+    must number `reuses`, the Reuse its resumes counted. Executions are never counted against a key; a
+    `senselab:LoopEnd` is neither.
 
     Args:
         run_dir: The run directory.
@@ -98,7 +99,7 @@ def check_provenance(
     problems: list[str] = []
     documents = ProvStore.read_documents(run_dir) if (run_dir / PROV_DIR).is_dir() else {}
     found = ProvStore.from_documents(documents).activities() if documents else []
-    executions = [a for a in found if "senselab:Reuse" not in a.types()]
+    executions = [a for a in found if not {"senselab:Reuse", "senselab:LoopEnd"} & set(a.types())]
     reused = [a for a in found if "senselab:Reuse" in a.types()]
     served = {activity_key(a) for a in reused}
     problems += [
