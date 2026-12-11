@@ -589,6 +589,36 @@ measured.
 
 stale_after_s 0.4 and renew_fraction 0.25: the serve lease goes stale in 0.4 s and is beaten every 0.1 s, as the queue tests' lease; peer_lifetime_s 60: a stand-in peer process sleeps for a minute and is killed by its test, so it outlives any test of this file. Not measured.
 
+## benchmarks/identity/noise.yaml
+
+### manifest
+
+`librispeech-test-clean`, the utterances Phase 3's `stt` exit step read (`benchmarks/exit/exit.yaml`): real read speech, so the speech-to-text, embedding and diarization backends make the decisions whose numerics can differ across hardware.
+
+### items
+
+8 utterances, first in archive order: two runs per backend class fit one job's time, and eight outputs per type give a fraction equal under `close` in steps of 1/8. Not a sample size for a rate; a type that differs on one of eight is flagged all the same.
+
+### texts
+
+Three synthetic sentences carrying a name, a phone number, an address and a card number, the categories the packaged PII profile names. No real person; written for this table.
+
+### target_rate
+
+8000 Hz, the `resample` exit step's target, half of LibriSpeech's 16 kHz, so every utterance is resampled.
+
+### seed
+
+7, any seed: the stored-bytes row needs one fixed value set that both hosts hash, not a particular one.
+
+### values_per_grid
+
+4096 values per `close` grid: enough that the linear and the relative region, both signs and many bucket edges are drawn, at a few milliseconds per grid.
+
+### seams
+
+1000 linear-region widths each side of 0 (`step / relative`, or `step` for a linear grid): far into the relative (logarithmic) region of every relative grid, where `numpy.log` and `math.log1p` are not correctly rounded.
+
 ## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml
 
 ### content
