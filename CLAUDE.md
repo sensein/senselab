@@ -12,8 +12,8 @@ Guidance for work on **senselab 2.x** in this branch. 1.x guidance lives on `alp
   are in `review-register.md`.
 - **`src/` is the 1.x source pool, frozen and untested here.** A use case is ported by merging `alpha`, then a
   rename-only `git mv` commit into `packages/`, then a modify commit (`migration-ledger.md`). Nothing in
-  `packages/` imports it. Triage's tasks and pipelines port like any other use case; its decision layer is
-  superseded by the flywheel.
+  `packages/` imports it. audio_analysis is not migrated (its general computations become Phase 5 tasks); triage is
+  rebuilt later off the updated triage stack, and its decision layer is superseded by the flywheel.
 
 ## Branches and CI
 

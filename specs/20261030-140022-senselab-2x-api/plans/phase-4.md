@@ -10,8 +10,10 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
 - one loader reads run configs, dataset profiles and execution profiles as `name:version` layers;
 - datasets are full BIDS trees or in-memory mappings, with every dataset fact in a dataset profile;
 - the generic `sl.signal` tier runs unchanged on audio and on accelerometry;
-- explore_conversation, health_measurements, audio_analysis, triage's measurement tasks and one cross-modal pipeline
-  run as 2.x pipelines, and backends share environments by the computed grouping (P-24);
+- explore_conversation and health_measurements run as 2.x pipelines, the general audio backends (classification,
+  enhancement, Sortformer, Canary-Qwen, Qwen3-ASR and alignment, the two child-speech models) are ported, and
+  backends share environments by the computed grouping (P-24); audio_analysis is not migrated, triage is rebuilt
+  later off the updated triage stack, and video and the cross-modal pipeline are deferred (owner decision 33);
 - duplicate tasks, and variants written as separate functions that differ only by model, backend or parameters, are
   merged into one task with typed parameters, each merge proven by parity at every former variant's configuration
   (P-37's consolidation inventory, emptied by Phase 5's exit).
@@ -43,7 +45,7 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
   starts from the r7 copy of Task 4d-1c, which carries pydra B-20). 4d-2 fixes the record's final shape, so every key
   changes once. Task 5 depends on 4d-10.
 - **The kernel gains data, not behaviour:** `Absent` with its cause class, `graph@2.0`, the `Pipeline` builder (it only
-  builds a `Graph`), `DatasetProfile`, `Accelerometry`, `Video`. It still does no I/O (ADR-009).
+  builds a `Graph`), `DatasetProfile`, `Accelerometry`. It still does no I/O (ADR-009).
 - **The runtime gains** the compiler for the new constructs (`runtime/execution/runner.py`), the merged loader
   (`runtime/layers.py`), the dataset adapters, the series reader and the env-group resolution.
 - **Every task is namespaced** (`audio.*`, `text.*`, `signal.*`, `labels.*`, `multimodal.*`; owner decision 10).
@@ -51,7 +53,7 @@ dataset through dataset profiles, and port the audio use cases onto them, so tha
 
 **Tech stack:** as Phase 3; pydra `integration/senselab-r3` at `d8fdeaa5` (Task 0), and from Task 4d-1b the
 vendored `senselab_core.vendor.pydra` at the commit its `SOURCE.json` records; scipy for `sl.signal`; new
-isolated envs for NeMo, Qwen3-ASR, TensorFlow (YAMNet), parselmouth, openSMILE and PyAV.
+isolated envs for NeMo, Qwen3-ASR (with vLLM), TensorFlow (YAMNet), parselmouth and openSMILE.
 
 **Spec:** `design.md` §4.1, §4.5, §4.6, §4.11, §4.15, §6.1, §6.2 (Phase 4 and its exit), §6.4; ADR-001, 002, 005,
 006, 009, 010 (as amended); `execution.md` (amendments route-B S1b..S4); `route-b.md`; `roadmap.md`;
@@ -61,14 +63,14 @@ P3-1..P3-52, which bind here unless a P4 ruling supersedes one; the architect pr
 whose blocking and important findings this revision resolves.
 
 **Placeholders.** `$SENSELAB_2X_IMPL` the code worktree, `$SENSELAB_2X_SPEC` the spec worktree, `$PYDRA_EXT` the pydra
-worktree, `$SCRATCH` the cluster scratch root, `$CPU_PARTITION`, `$GPU_PARTITION` (typed H100), `$SHARED_HF_HOME`,
-`$B2AI_BIDS_ROOT` the controlled B2AI BIDS tree on the cluster, `$B2AI_PROFILE` the B2AI dataset profile file supplied
-by b2aiprep, `T` the pinned SHA of the 1.x triage stack top (Task 1). No identifier, user name or personal path is
+worktree, `$SCRATCH` the cluster scratch root, `$CPU_PARTITION`, `$GPU_PARTITION` (typed H100), `$SHARED_HF_HOME`.
+No identifier, user name or personal path is
 written into code, data or specs (P-28).
 
 **Branches** (P-27). Code: `2x/phase-4`, cut from `2.x` after Task 0 merges, → `2.x`. Spec: `2x/phase-4-spec` → `2.x`
-(this plan, ADR amendments, register rows, ledger, `consolidation.md`, `STATE.md`). Provisional 1.x reference:
-`2x/alpha-stack-ref` (Task 1; never merged into `2.x`). pydra follow-ups: per-PR branches in `$PYDRA_EXT` onto
+(this plan, ADR amendments, register rows, ledger, `consolidation.md`, `STATE.md`). The provisional triage reference
+`2x/alpha-stack-ref` and its mark `T` are retired (owner decision 33); no Phase 4 task runs parity against them.
+pydra follow-ups: per-PR branches in `$PYDRA_EXT` onto
 `integration/senselab-r3`.
 
 ## Global Constraints
@@ -94,10 +96,10 @@ written into code, data or specs (P-28).
 - **Thresholds and budgets are data with a derivation** (P-17): grids, windows, peak profiles, QC bounds, fitted
   thresholds. A value fitted on one dataset lives in that dataset's profile, never in a packaged default.
 - **Dataset knowledge only in dataset profiles and adapters** (P-12): task and pipeline code reads dataset facts only
-  through declared profile slices and the bound `protocol` view; Task 8's check enforces it structurally.
+  through declared profile slices; Task 8's check enforces it structurally.
 - **Agreement is a standard comparison** (P2-95): hash equality, exact equality or `isclose` under run-config
-  thresholds. Parity runs against the 1.x reference merged by Task 1 (P-39), or, for the triage area, against the
-  provisional mark `T`; every parity evidence line names the mark it ran against.
+  thresholds. Parity runs against the 1.x reference merged by Task 1 (P-39) or a named PR head; every parity
+  evidence line names the mark it ran against.
 - **Ports rewrite; they do not move** (ADR-009, P3-31): a 1.x module whose 1.x importers stay (triage's decision layer,
   tutorials, scripts, other 1.x tasks) is not `git mv`'d; its replacement is written in `packages/` and the ledger
   names the source module and mark. A module is moved only when every importer has moved; at planning none in Phase 4
@@ -167,9 +169,9 @@ written into code, data or specs (P-28).
    resume and the recomputed result replaces it; a content one (`unfitted`, `not-routed`, `no-speech`) is served.
    Pinned in Task 2 (`test_environment_absent_never_served`, `test_recompute_commits_over_unserved_environment_entry`)
    and Task 6a (`test_environment_absent_recomputed_on_resume`).
-3. **A dataset profile change re-plans only what reads it.** Changing a fitted threshold, a sidecar mapping or one task
-   protocol entry changes the keys of the nodes that read that slice, field or protocol and no other. Pinned in Task 8
-   (`test_threshold_change_rekeys_only_its_readers`, `test_protocol_entry_change_rekeys_only_that_tasks_records`).
+3. **A dataset profile change re-plans only what reads it.** Changing a fitted threshold or a sidecar mapping changes
+   the keys of the nodes that read that slice or field and no other. Pinned in Task 8
+   (`test_threshold_change_rekeys_only_its_readers`, `test_sidecar_mapping_change_rekeys_only_readers`).
 4. **A real BIDS tree is read as stated.** Every file of a requested extension is a record or counted as ignored with a
    reason; directory and filename entities agree; derivatives never become raw records. Pinned in Task 9
    (`test_every_requested_file_is_record_or_ignored`, `test_derivatives_never_raw_records`).
@@ -186,7 +188,7 @@ written into code, data or specs (P-28).
 7. **A backend that is not batch-invariant is batched.** The probed batch size is not in the key and changes call by
    call, so a variant output would make what is stored depend on scheduling. Pinned by Task 0b's generated
    `test_batch_invariant_<backend>` (outputs at size 1 and each probed size equal under run-config thresholds), required
-   in every backend task (13, 14, 16, 17, 18, 19, 27d, 29b, 29d-29f, 29h).
+   in every backend task (13, 14, 16, 17, 18, 19).
 8. **A precision that does not fit the noise.** A precision finer than the real cross-hardware noise silently stops
    reuse (a miss, never a wrong hit); values farther apart than the precision must never share a digest; a key under one
    policy is served to another only when all its applied hashers are exact. Pinned in Task 4b-1 (`test_values_differing_beyond_precision_hash_apart`), Task
@@ -202,9 +204,8 @@ packages/senselab-core/src/senselab_core/
   kernel/pipeline.py               # Pipeline builder, Composable protocol, listing()           Task 4
   kernel/declare.py                # TaskSpec.absent, backend capabilities, slice kinds         Tasks 1b, 2, 8
   kernel/dataset.py                # Dataset.groups(), Dataset.layers(), IgnoredReason           Task 9
-  kernel/dataset_profile.py        # DatasetProfile (dataset-profile@1.0), TaskProtocol, views   Task 8
+  kernel/dataset_profile.py        # DatasetProfile (dataset-profile@1.0), views, fitted slices  Task 8
   kernel/signals.py                # Accelerometry(Recording)                                    Task 10
-  kernel/media.py                  # Video (a stamped container; frames not decoded)             Task 29b
   runtime/layers.py                # load_profile(): the one loader for run, dataset, execution  Task 7
   runtime/profiles.py, call.py     # ExecutionProfile and RunConfigFile read through layers.py   Task 7
   runtime/planner.py               # plans pipelines; unfitted slices become constant Absents    Tasks 5, 6a, 8
@@ -232,41 +233,31 @@ packages/senselab/src/senselab/
   signal/tasks/{windows,spectrum}.py                                                                 Task 11c
   signal/tasks/{activity,spans,qc,summarize}.py                                                      Task 12a
   signal/tasks/{synchronize,impute,regularize,peaks}.py, signal/data/peak_profiles/                  Task 12b
-  labels/{membership,ontology,protocol}.py                                                     Tasks 16, 28
+  labels/membership.py                                                                         Task 16
   audio/tasks/voice_features/      # praat and opensmile backends                                Task 13
   audio/tasks/embeddings/          # speechbrain (moved in 1b), transformers (Task 14)          Tasks 1b, 14
   audio/tasks/classify/            # transformers (AST, emotion models), yamnet                  Task 16
-  audio/tasks/enhancement/, forced_alignment/                                                  Tasks 17, 19
+  audio/tasks/enhancement/, scene_quality/                                                     Task 17
+  audio/tasks/forced_alignment/    # qwen-aligner, mms, pasketti-phonetic                        Task 19
   audio/tasks/speaker_diarization/sortformer*, speech_to_text/{canary_qwen,qwen_asr}*          Tasks 18, 19
-  audio/tasks/{word_consensus,background_floor,speaker_enrollment}/                            Tasks 20a-20c
-  audio/tasks/uncertainty/         # per-axis votes, the fold                                    Tasks 21, 22a
-  audio/tasks/triage/              # triage measurement tasks                                    Tasks 25a-27d
+  audio/tasks/speaker_enrollment/                                                              Task 20c
   audio/tasks/redact/                                                                          Task 29a
-  multimodal/demux.py                                                                          Task 29b
-  multimodal/frames.py             # the pyav frame reader and the one frame-sampling rule       Task 29e
-  video/tasks/standardize/, video/data/standardize.yaml                                       Task 29d
-  video/tasks/embeddings/                                                                      Task 29f
-  metrics/tasks/{interval_detection,event_detection}.py                                       Task 29g
-  video/tasks/localize_events/, signal/tasks/merge_windows.py, video/data/localize_events.yaml Task 29h
-  pipelines/{explore_conversation,health_measurements,voice_activity,audio_analysis,adaptive,
-             voice_measurements,speech_pii,localize_events}.py                     Tasks 15, 19b, 22b, 23, 28, 29c, 29h
+  pipelines/{explore_conversation,health_measurements,voice_activity}.py                     Tasks 15, 19b
   data/catalogue.yaml, env_licenses.yaml, env_locks/, env_grouping.yaml
 packages/*/tests/...               # mirrors the above
 packages/senselab/tests/consolidation/members.yaml  # each former member's configuration and source digest  Task 1b
 packages/senselab-core/tests/lint/{consolidation_inventory,dataset_coupling}_test.py           Tasks 1b, 8
-tests/fixtures/profiles/{adult-speech-fixture,synthetic-cohort}/   # neutral dataset profiles   Task 24
+tests/fixtures/profiles/{adult-speech-fixture,synthetic-cohort}/   # neutral dataset profiles   Task 9
 specs/.../consolidation.md         # the task-level consolidation inventory (spec branch)        Task 1b
 scripts/check_dataset_coupling.py  # P-12 structural check and deny-list                         Task 8
 benchmarks/manifests/accelerometry.yaml   # the public accelerometry recording                   Task 10
 ```
 
 **Execution order** (dependencies are authoritative): 0 → 1 → 1b (Steps 1-4) · 0 → 7 → 0b · 2 → 3 → 1b Step 5 · 3 →
-4 → 4b-1 → 4b-2 (also 7) → 4c → 5 → 6a → 6b → 6c · 4b-2 → 4b-3 → 4b-4 (before 15) · 7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) ·
-13 (1b, 12c), 14 (1b, 11c, 12c) → 15 (5, 9, 11a, 12a) · 16, 17, 18, 19 (0b, 1b, 12c) · 19b (5, 12a) · 20a, 20b (12a),
-20c (14) → 21 (19b) → 22a → 22b (5, 14, 16, 17, 18, 19) → 23 (6c) · 24 (8, 1) → 25a (12b, 20b) → 25b → 26a (20a) → 26b
-→ 27a (13, 17) → 27b → 27c (16, 17) → 27d → 28 (6b) · 29a (1b) → 29b (12c) → 29c (5, 6a) · 29b → 29d (0b) · 29b → 29e (11a, 11c) → 29f (14) · 29g (1b, 4b-4) · 29e → 29h
-(4b-4, 5, 12a, 29d, 29g) · 30 (13-19, 29b, 29d, 29f, 29h) · 31 → 32
-→ 33 → 34. Nothing in the order waits on an unmerged 1.x PR.
+4 → 4b-1 → 4b-2 (also 7) → 4c → 5 → 6a → 6b → 6c · 4b-2 → 4b-3 → 4b-4 (before 15) · 7 → 8 → 9, 10 · 10 → 11a → 11b
+→ 11c → 12a → 12b · 12c (after 0b, before any new env) · 13 (1b, 12c), 14 (1b, 11c, 12c) → 15 (4b-4, 5, 9, 11a, 12a)
+· 16, 17, 18 (0b, 1b, 12c), 19 (0b, 1b, 4b-4, 12c) · 19b (5, 12a) · 20c (14) · 29a (1b) · 30 (4b-3, 13-19) · 31 → 32 → 33 → 34. No task
+in the order depends on a task in § Deferred (owner decision 33). Nothing in the order waits on an unmerged 1.x PR.
 
 ---
 
@@ -299,22 +290,23 @@ pydra's protocol members.
 - [ ] **Step 6:** mark #662 ready; merge `--no-ff` into `2.x`; cut `2x/phase-4` from that head. Spec commit on
   `2x/phase-4-spec`: register rows R-233, R-235, R-264 closed or re-pointed with `<sha> <job id>`; `STATE.md` log line.
 
-### Task 1: P-39 reconciliation and the provisional triage reference
+### Task 1: P-39 reconciliation (and the retired provisional triage reference)
 
 **Model:** sonnet implements; haiku verifies each ledger line against `git log`. **Tier:** none (merge, spec).
-**Implements:** P-39; owner decision 2 (no hard wait on the 1.x triage stack); the owner request on open 1.x work.
-**Depends on:** Task 0. Repeated before Tasks 15 and 24, whenever a PR in § Open 1.x work merges, and in Task 31.
+**Implements:** P-39; the owner request on open 1.x work. **Depends on:** Task 0. Repeated before Task 15, whenever a
+PR in § Open 1.x work merges, and in Task 31.
 
 - [ ] **Step 1:** `git fetch origin alpha`; merge `origin/alpha` into `2x/phase-4` (`src/` takes `alpha`'s side; the
   2.x `uv.lock` and workflows keep 2.x's side). Record the merged head as each ledger row's mark.
 - [ ] **Step 2:** for every commit since `c4bb902b` under `src`, `scripts`, `tutorials`, add a ledger line
   `<commit> → <2.x handling>` naming the Phase 4 task that carries it, or "none, not ported" with the reason.
-- [ ] **Step 3 (provisional reference):** `T` is #642's head SHA, recorded in the ledger (it carries every stack PR's
-  `src/` and #639's removals; the stack lacks only spec commits on #607's head). Create `2x/alpha-stack-ref` from the
-  merged head plus `T`; it is never merged into `2.x`. The ledger's triage row gets the provisional mark `T`. Tasks 1b,
-  8, 13, 16, 20a-20c, 24-29a take triage-member parity against `T`; every parity evidence line names its mark and the
-  lock the 1.x reference ran under (Step 1 keeps the 2.x `uv.lock`).
-- [ ] **Step 4 (on a stack merge, repeatable):** when the stack merges into `alpha`, redo Step 1, diff `T` against the
+- [x] **Step 3 (provisional reference; retired by owner decision 33, 2026-12-12):** `T` is #642's head SHA, recorded
+  in the ledger (it carries every stack PR's `src/` and #639's removals; the stack lacks only spec commits on #607's
+  head). Create `2x/alpha-stack-ref` from the merged head plus `T`; it is never merged into `2.x`. The ledger's triage
+  row gets the provisional mark `T`. Retired: no Phase 4 task takes parity against `T`; the branch is kept as a record
+  only, and the triage row returns to "not ported".
+- **Step 4 (retired by owner decision 33, 2026-12-12; triage is rebuilt later off the updated triage stack, so no
+  Phase 4 member has a `T` mark to carry):** when the stack merges into `alpha`, redo Step 1, diff `T` against the
   merged head under `audio/workflows/triage/` and `scripts/`, and rerun the parity step of each task whose members'
   source digests (`members.yaml`) changed; set the triage mark to the merged head. This step is never on the exit's
   critical path: until it runs, evidence names `T`.
@@ -354,7 +346,8 @@ declarations.py`, `audio/tasks/speaker_embeddings/` → `audio/tasks/embeddings/
   plots, `labelstudio.py`, `layout.py`, the review page), `drop` (superseded by the 2.x runtime: `io.py`, `keys.py`,
   `stage_io.py`, `stage_context.py`, `run_config.py`, caches) or `decision layer`, with its reason. The row groups that
   Tasks 21-22b and 25a-27d port are named here; a task whose rows differ from this plan's list is amended in the same
-  spec commit.
+  spec commit. Amended 2026-12-12 (owner decision 33): those tasks are in § Deferred; the classification stands as
+  the record of what audio_analysis and triage hold.
 - [ ] **Step 4:** `members.yaml`: per group, per member, the configuration that reproduces it (`task`, `params`,
   `backend`, `model`), the 1.x call it replaces, its reference mark and the sha256 of its source file at that mark.
 - [ ] **Step 5 (one commit, owner decision 10 with C-1; runs once Task 3 has merged, before any Phase 4 parity run
@@ -1860,7 +1853,7 @@ owner decision 15. **Depends on:** Task 0. The run config's `identity` section g
 - [ ] **Step 5:** review, compact, commit `feat(core): batched worker calls, workers per device, batch invariance`; CI
   green; merge; register R-327, R-328 closed; R-257, R-258 closed or re-pointed to F5, F6.
 
-### Task 8: Dataset profiles, the protocol view, and the P-12 check
+### Task 8: Dataset profiles and the P-12 check
 
 **Model:** opus implements (keying); fresh opus reviews. **Tier:** logic, contract. **Implements:** design §4.6, P-12,
 I-1, UX-11, UX-26; rulings P4-5, P4-6. **Depends on:** Task 7.
@@ -1874,56 +1867,55 @@ I-1, UX-11, UX-26; rulings P4-5, P4-6. **Depends on:** Task 7.
   `entities: Mapping[str, EntitySpec]` (`EntitySpec{source: str, level: int}`), `sidecar: Mapping[str, str]` (canonical
   field → sidecar key path), `views: Mapping[str, ViewSpec]` (`ViewSpec{suffix: str, kind: str, layout: SeriesLayout |
   None}`: how a record's file becomes a typed input), with `SeriesLayout(Frozen)` defined here (`time_column: str |
-  None`, `columns: Mapping[str, ChannelInfo]`, `rate: float | None`, `clock_id: str`; Task 10's reader consumes it), `tasks: Mapping[str, TaskProtocol]`,
-  `lexicons: Mapping[str, ArtifactRef]`, `cohort: Mapping[str, JsonValue]`, `fitted: Mapping[str, float | None]` (`None`
-  = unfitted), `artifacts: Mapping[str, ArtifactRef]`.
-- `TaskProtocol(Formatted)`: `kind: str`, `expected_text_field: str | None`, `lexicon: str | None`, `categories:
-  tuple[str, ...]`, `traits: Mapping[str, JsonValue]`. Field names are fixed here, from the 1.x stack's task list at `T`
-  (#627), renamed where a 2.x name exists; Task 1 Step 4 diffs them on merge.
-- **The protocol view:** the adapter adds a record view `protocol` = `DatasetProfile.protocol_of(record)` (a
-  `TaskProtocol`, or `Absent(content, out-of-protocol)`), whose input identity is `content_identity` of the `TaskProtocol`;
-  a task takes it as an ordinary input port.
+  None`, `columns: Mapping[str, ChannelInfo]`, `rate: float | None`, `clock_id: str`; Task 10's reader consumes it),
+  `fitted: Mapping[str, float | None]` (`None` = unfitted), `artifacts: Mapping[str, ArtifactRef]`.
+- Not in Phase 4 (owner decision 33): `TaskProtocol`, the `protocol` record view, `lexicons` and `cohort` land with
+  their first reader, in a later `dataset-profile` version; Task 2's `out-of-protocol` cause has no reader until then.
 - A task declares `profile_slices=("dataset.fitted.<group>", ...)`; the slice is in its key (I-1). A declared slice
   holding `None` makes that node `Absent(content, unfitted)` for every record at plan time, compiled as a constant
   (Task 6a), recorded in the plan and listed by `explain`.
 - `check_dataset_coupling.py`: (a) structural (AST, all of `packages/*/src`): no subscript or attribute read of a
   record's `entities` or `sidecar` with a literal key in task or pipeline modules; dataset facts reach code only as
-  declared slices or the `protocol` view; (b) a deny-list of profile names, task ids and sidecar key paths (not entity
-  sources, not `kind` values) from the fixture profiles in CI and from any profile passed with `--profile` (the B2AI one
-  on ORCD and in b2aiprep's CI).
+  declared slices; (b) a deny-list of profile names and sidecar key paths (not entity sources) from the fixture
+  profiles in CI and from any profile passed with `--profile`.
 
 - [ ] **Step 1: Failing tests:** `test_threshold_change_rekeys_only_its_readers`,
-  `test_sidecar_mapping_change_rekeys_only_readers`, `test_protocol_entry_change_rekeys_only_that_tasks_records`,
-  `test_unfitted_slice_plans_absent_without_job`, `test_record_outside_protocol_is_out_of_protocol_absent`,
+  `test_sidecar_mapping_change_rekeys_only_readers`, `test_unfitted_slice_plans_absent_without_job`,
   `test_undeclared_slice_read_raises`, `test_coupling_check_flags_literal_sidecar_read`,
-  `test_coupling_check_flags_profile_task_id`, `test_coupling_check_clean_on_packages`.
+  `test_coupling_check_flags_profile_sidecar_key`, `test_coupling_check_clean_on_packages`.
 - [ ] **Step 2: Implement; run** the three test files with `-m "logic or contract"`.
-- [ ] **Step 3:** review, compact, commit `feat(core): dataset profiles, the protocol view and the coupling check`;
+- [ ] **Step 3:** review, compact, commit `feat(core): dataset profiles and the coupling check`;
   push; CI green. Spec: ADR-006 row `dataset-profile@1.0`; P-12's check names the script.
 
 ### Task 9: Full dataset adapters
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** design §4.6 (adapters), P-11,
-I-7, H-6; R-281. **Depends on:** Task 8.
+P-12 (the two exit profiles), I-7, H-6; R-281. **Depends on:** Task 8.
 
 **Files:** modify `kernel/dataset.py`, `runtime/bids.py`, `runtime/datasets.py`; tests `runtime/{bids,datasets}_test.py`,
-`runtime/bids_tree_fixture.py`.
+`runtime/bids_tree_fixture.py`; create `tests/fixtures/profiles/{adult-speech-fixture,synthetic-cohort}/`,
+`testing/synth_cohort.py` (moved here from Task 24 Steps 2-3 by owner decision 33).
 
 **Interfaces:**
 - `IgnoredReason = Literal["outside-grammar", "derivative", "symlink-out-of-root", "entity-mismatch", "caseless-collision",
   "unreadable"]`; `BidsDataset.ignored: Mapping[IgnoredReason, tuple[str, ...]]`.
 - `bids_dataset(root, *, profile: DatasetProfile | None = None, datatype=None, suffix=None, extensions=(".wav", ".flac"))`:
   `fullmatch` names; a filename entity equals its directory's; sidecar fields through `profile.sidecar`; entities,
-  levels and views from the profile (BIDS defaults without one); the `protocol` view when the profile has `tasks`.
+  levels and views from the profile (BIDS defaults without one).
 - `Dataset.groups(by: str) -> Iterator[tuple[str, Dataset]]` (sorted, closed under `by`, I-7);
   `Dataset.layers() -> Mapping[str, Dataset]` (BIDS `derivatives/<pipeline>/` as annotation layers, never raw records).
 - `datasets.from_frame(frame, *, id_column="id")`, `datasets.from_hf(dataset, *, columns: Mapping[str, str])`,
   `datasets.from_mapping(mapping)`; pandas and `datasets` imported lazily.
+- **The two P-12 exit profiles** (neutral names): `adult-speech-fixture` for the public LibriSpeech BIDS fixture
+  (BIDS entities, its sidecar mapping, views), and `synthetic-cohort` with another entity scheme (`participant`,
+  `visit`, `activity`) and `fitted` values `null`; `testing/synth_cohort.py` synthesises its recordings (tones, noise,
+  a two-voice mix) as an in-memory dataset and as a BIDS-like tree.
 
 - [ ] **Step 1: Failing tests:** `test_every_requested_file_is_record_or_ignored`, `test_fullmatch_names`,
   `test_filename_entity_must_equal_directory`, `test_derivatives_never_raw_records`, `test_layers_expose_derivatives`,
-  `test_groups_closed_under_level`, `test_sidecar_read_through_profile_mapping`, `test_protocol_view_bound_per_record`,
-  `test_same_pipeline_runs_on_bids_and_frame` (P-11).
+  `test_groups_closed_under_level`, `test_sidecar_read_through_profile_mapping`,
+  `test_same_pipeline_runs_on_bids_and_frame` (P-11), `test_both_fixture_profiles_load`,
+  `test_synthetic_has_disjoint_entities`, `test_coupling_check_clean_with_both_profiles`.
 - [ ] **Step 2–3:** implement; run `runtime/bids_test.py runtime/datasets_test.py`; review, compact, commit
   `feat(core): full BIDS, frame, HF and mapping datasets`; push; CI green. R-281 closed.
 
@@ -2041,9 +2033,10 @@ span algebra, QC as measures, statistics over windows); merge C-4. **Depends on:
 - `signal.regularize`: an irregular group → regular at `rate`; gaps beyond `max_gap_s` are `Intervals`, never zero.
   `impute` and `regularize` outputs are declared `like=` their series input.
 - `signal.detect_peaks`: series → `Events` with amplitude and prominence; Params `profile: str | None` (default by
-  channel `type`; profiles in `signal/data/peak_profiles/{speech_syllable,cough_onset,breath,accel_step,ecg_rpeak}.yaml`
-  with band, refractory period, prominence and rate prior); a value a dataset must fit is `null` in the packaged profile
-  and read from `dataset.fitted.peaks.<profile>`.
+  channel `type`; profiles in `signal/data/peak_profiles/{accel_step,ecg_rpeak}.yaml` with band, refractory period,
+  prominence and rate prior; the `speech_syllable`, `cough_onset` and `breath` profiles had only triage readers and
+  are deferred with it, owner decision 33); a value a dataset must fit is `null` in the packaged profile and read from
+  `dataset.fitted.peaks.<profile>`.
 
 - [ ] **Step 1–3:** `test_synchronize_recovers_planted_offset_and_drift`, `test_impute_records_what_was_imputed`,
   `test_regularize_never_zero_fills`, `test_detect_peaks_profile_by_channel_type`, `test_unfitted_peak_value_is_absent`,
@@ -2052,8 +2045,8 @@ span algebra, QC as measures, statistics over windows); merge C-4. **Depends on:
 ### Task 12c: Environment grouping mechanism (P-24)
 
 **Model:** sonnet implements; opus reviews (env identity). **Tier:** logic, contract. **Implements:** design §4.11,
-P-24, owner decision 3 (mechanism early). **Depends on:** Task 0b. Every task that adds an env (13, 14, 16-19, 27d,
-29b) uses it.
+P-24, owner decision 3 (mechanism early). **Depends on:** Task 0b. Every task that adds an env (13, 14, 16-19) uses
+it.
 
 **Files:** `data/env_grouping.yaml` (`env-grouping@1`) becomes an input of `scripts/lock_envs.py` (one lock per group);
 `runtime/envs.py` resolves a backend's env to its group's; each backend's recorded execution context names the group
@@ -2082,8 +2075,9 @@ float] | None` (None = derived per recording, as 1.x `derive_f0_range`), `win_le
 choice.
 
 - [ ] **Step 1–3:** contract tests; `test_praat_known_tone_f0`, `test_egemaps_columns_stable`,
-  `test_feature_not_offered_by_backend_refused`; `test_member_<name>_parity` per C-5 member (at the Task 1 mark; the
-  triage `voice_phonation_pitch` member at `T`; `measure_phonation` is Task 27a's composition) on the LibriSpeech fixture (ORCD); `test_batch_invariant_praat`,
+  `test_feature_not_offered_by_backend_refused`; `test_member_<name>_parity` per C-5 member owned
+  here (at the Task 1 mark; the triage member `voice_phonation_pitch` is deferred, owner decision 33) on the
+  LibriSpeech fixture (ORCD); `test_batch_invariant_praat`,
   `test_batch_invariant_opensmile`; `test_defaults_declared_per_member`; review, commit, CI green; C-5 closed.
 
 ### Task 14: C-1 completed: SSL embeddings as a backend of `audio.embeddings`
@@ -2106,7 +2100,7 @@ speechbrain outputs stay byte-equal, so no key changes).
 ### Task 15: explore_conversation and health_measurements as pipelines
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD). **Implements:** design §6.2,
-P-9, P-11. **Depends on:** Tasks 5, 9, 11a, 12a, 13, 14.
+P-9, P-11. **Depends on:** Tasks 4b-4, 5, 9, 11a, 12a, 13, 14.
 
 **Files:** `pipelines/explore_conversation.py`, `pipelines/health_measurements.py`, written from the 1.x modules
 (not moved; tutorials import them); tests `packages/senselab/tests/pipelines/`.
@@ -2117,59 +2111,61 @@ the run config (`run.pipelines.<name>`):
   `map` → `audio.speech_to_text`, `audio.embeddings` (speaker model; and SSL model, a second node of the same task),
   `audio.voice_features` → `gather` per record → `signal.place` (transcripts and feature intervals back on the
   recording's clock). Every edge validates through `like=` (an `Audio` in, `Audio` elements out).
+- explore_conversation's per-turn chain (`signal.crop` element → `audio.speech_to_text`, `audio.embeddings`,
+  `audio.voice_features`) is its own builder, `turn_pipeline(config) -> Pipeline`, nested by `build` (Task 31 Step 3
+  runs it alone and nested).
 - health_measurements: `audio.voice_features(praat)` per record, then `signal.summarize` with `over=` the dataset's
-  top grouping level.
+  top grouping level (Task 31 Step 2's exit pipeline).
 
-- [ ] **Step 1–3:** `test_explore_conversation_graph_validates`, `test_health_measurements_graph_validates`, both
-  end to end on the fake stack (logic); usecase on a two-speaker mix of two LibriSpeech fixture utterances and on the
+- [ ] **Step 1–3:** `test_explore_conversation_graph_validates`, `test_health_measurements_graph_validates`,
+  `test_turn_pipeline_nested_keys_equal_standalone`, each end to end on the fake stack (logic); usecase on a two-speaker mix of two LibriSpeech fixture utterances and on the
   LibriSpeech BIDS fixture (ORCD, CPU and H100): every node completes; outputs compared to the 1.x workflow on the same
   inputs under run-config thresholds; review, commit, CI green; ledger rows.
 
-### Task 16: Merge C-6: `audio.classify` (scores) and the label tasks
+### Task 16: Merge C-6: `audio.classify` (scores) and `labels.membership`
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** merge C-6.
 **Depends on:** Tasks 0b, 1b, 12c.
 
-**Files:** written from 1.x `classification/` and triage `label_membership.py`, `classifier_ontology.py` at `T` (not
-moved): `audio/tasks/classify/{transformers,transformers_backend,yamnet,yamnet_backend}.py`, `audio/tasks/classify/
-data/yamnet_class_names.json`, `labels/{membership,ontology}.py`, `labels/data/ontologies/`; YAMNet env (TensorFlow);
-catalogue pinned by commit.
+**Files:** written from 1.x `classification/` (with `label_scores.py` and `level_probe.py`; not moved):
+`audio/tasks/classify/{transformers,transformers_backend,yamnet,yamnet_backend}.py`, `audio/tasks/classify/
+data/yamnet_class_names.json`, `labels/membership.py`; YAMNet env (TensorFlow); catalogue pinned by commit.
+`labels.ontology` (C-18) and `labels/data/ontologies/` leave Phase 4 (owner decision 33): its AudioSet source
+categories are a Phase 5 task, its triage members are deferred.
 
 **Interfaces:**
 - `audio.classify` (`Audio` → `Intervals` with every label's score per window); Params `win_length_s`, `hop_length_s`;
   backends `transformers` (AST and emotion models by `model`, host) and `yamnet` (tf, isolated). Scene and emotion
   recognition are model choices.
-- `labels.membership` (`Intervals` of scores → `Intervals` of member labels); Params `top_k: int | None`, `floor: float |
-  None`. Host task; changing it never reruns the model.
-- `labels.ontology` (`Intervals` → `Intervals` with labels mapped); Params `map: str` (a file in `labels/data/
-  ontologies/`).
+- `labels.membership` (`Intervals` of scores → `Intervals` of the top labels per window); Params `top_k: int = 1`
+  (from the kept members `top_label` and `top_k_labels`; the triage member's `floor` is not a parameter). Host task;
+  changing it never reruns the model.
 
 - [ ] **Step 1–3:** contract tests; `test_member_<name>_parity` per C-6 member (1.x `classify_audios` with AST, YAMNet
-  and an emotion model at the Task 1 mark; triage label membership and ontology at `T`) on the fixture (ORCD);
+  and an emotion model at the Task 1 mark; `top_label` and `top_k_labels` for C-17) on the fixture (ORCD);
   `test_membership_change_does_not_rekey_classify`; `test_batch_invariant_ast`, `test_batch_invariant_yamnet`;
-  `test_defaults_declared_per_member`; review, commit, CI green; C-6 closed.
+  `test_defaults_declared_per_member`; review, commit, CI green; C-6 closed (its Phase 5 members aside).
 
 ### Task 17: Speech enhancement (SepFormer)
 
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD H100). **Implements:**
-audio_analysis's enhanced pass. **Depends on:** Tasks 0b, 1b, 12c.
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD H100). **Implements:** C-24 (1.x
+`speech_enhancement`), 1.x `scene_quality/brouhaha.py`; general backends (owner decision 33). **Depends on:** Tasks
+0b, 1b, 12c.
 
 **Files:** `audio/tasks/enhancement/{speechbrain,speechbrain_backend}.py` written from 1.x `speech_enhancement/` (not
 moved), in the speechbrain env group.
 
-**Interfaces:** `audio.enhance` (`Audio` → outputs `enhanced: Audio` and `residual: Audio`, both the input's rate and
-length; the residual is input minus enhanced); backend `sepformer`. Both ports exist from version 1, so the triage
-residual readers (Tasks 27a, 27c) add no version. Task 17 also ports Brouhaha as `audio.scene_quality` (`Audio` →
-`Intervals` of per-frame VAD, SNR and C50; backend `brouhaha`, isolated), a 1.x audio_analysis default model
-(controller ruling, 2026-11-28).
+**Interfaces:** `audio.enhance` (`Audio` → `Audio`, the input's rate and length); backend `sepformer`. The `residual`
+port had only triage readers and is not declared (owner decision 33). Task 17 also ports Brouhaha as
+`audio.scene_quality` (`Audio` → `Intervals` of per-frame VAD, SNR and C50; backend `brouhaha`, isolated).
 
-- [ ] **Step 1–3:** contract tests (length and rate preserved; `test_residual_plus_enhanced_is_input`); ORCD parity against 1.x on the fixture;
+- [ ] **Step 1–3:** contract tests (length and rate preserved); ORCD parity against 1.x on the fixture;
   `test_batch_invariant_sepformer`; review, commit, CI green, ledger rows.
 
 ### Task 18: The NeMo stack: Sortformer and Canary-Qwen (C-7)
 
 **Model:** sonnet implements; opus reviews (env and license). **Tier:** contract, env (ORCD H100). **Implements:**
-audio_analysis's second diarizer and second ASR; P-8; C-7 (a model or stack is a backend, never a task). **Depends
+a diarization backend and an ASR backend (general backends, owner decision 33); P-8; C-7 (a model or stack is a backend, never a task). **Depends
 on:** Tasks 0b, 1b, 12c.
 
 **Files:** env group `nemo` (lock excludes the quarantined `lightning` 2.6.2 and 2.6.3); backends of `audio.diarize`
@@ -2180,39 +2176,348 @@ the 1.x subprocess workers; catalogue, env and model license records.
   for Sortformer, WER and word times for Canary-Qwen) under run-config thresholds; `test_batch_invariant_sortformer`,
   `test_batch_invariant_canary_qwen`; review, commit, CI green, ledger rows.
 
-### Task 19: Qwen3-ASR and `audio.align` (Qwen3 aligner, MMS) (C-7)
+### Task 19: Qwen3-ASR and `audio.align` (Qwen3 aligner, MMS, pasketti-phonetic) (C-7)
 
-**Model:** sonnet implements; opus reviews. **Tier:** contract, env (ORCD H100). **Implements:** audio_analysis's third
-ASR and its alignment stage; C-7. **Depends on:** Tasks 0b, 1b, 12c.
+**Model:** sonnet implements; opus reviews. **Tier:** contract, env (ORCD H100). **Implements:** an ASR backend and
+`audio.align` (general backends, owner decision 33); the two child-speech models the owner asked for on 2026-12-12;
+C-7, C-23. **Depends on:** Tasks 0b, 1b, 4b-4, 12c.
 
 **Files:** env group `qwen-asr`; backends `speech_to_text/qwen_asr*.py`; task `audio.align` in
-`audio/tasks/forced_alignment/` with backends `qwen-aligner` (qwen-asr group) and `mms` (transformers, host, the
-per-language adapter pinned by commit). Whether `audio.align` runs after a recognizer with native word times is a run
-config choice, not a second path.
+`audio/tasks/forced_alignment/` with backends `qwen-aligner` (qwen-asr group), `mms` (transformers, host, the
+per-language adapter pinned by commit) and `pasketti-phonetic`. Whether `audio.align` runs after a recognizer with
+native word times is a run config choice, not a second path. Catalogue entries for both child-speech models, pinned by
+commit, each with its `bigcode-openrail-m` license record.
 
-**Interfaces:** `audio.align` (`Audio` + `Transcript` → `Transcript` with word spans); Params `language: Language |
-None`.
+**Interfaces:**
+- `audio.align` (`Audio` + `Transcript` → `Transcript` with word spans); Params `language: Language | None`.
+- `drivendata/pasketti-word`, a Qwen3-ASR fine-tune for child speech, is a model of the `qwen-asr` backend of
+  `audio.speech_to_text`, run through `qwen_asr` with vLLM (GPU); a catalogue entry, not a backend.
+- `drivendata/pasketti-phonetic`, WavLM-Large with a CTC head, is the phoneme recognition and alignment backend
+  `pasketti-phonetic` of `audio.align`: IPA phones and word boundaries on its 20 ms frame grid, so the output carries
+  `time_step_ns` from the model's conv strides (Task 4b-4). It runs in fp32 only; the backend declares no other
+  dtype.
 
 - [ ] **Step 1–3:** contract tests; ORCD parity against 1.x for Qwen3-ASR and both aligners (word boundary error under
-  run-config thresholds); `test_batch_invariant_qwen_asr`, `test_batch_invariant_qwen_aligner`,
-  `test_batch_invariant_mms`; review, commit, CI green, ledger rows.
+  run-config thresholds); `test_pasketti_phonetic_time_step_from_conv_strides`,
+  `test_pasketti_phonetic_refuses_non_fp32`; ORCD: `pasketti-word` and `pasketti-phonetic` on the fixture (WER, word
+  boundary error) recorded; `test_batch_invariant_qwen_asr`, `test_batch_invariant_qwen_aligner`,
+  `test_batch_invariant_mms`, `test_batch_invariant_pasketti_phonetic`; review, commit, CI green, ledger rows.
 
 ### Task 19b: Merge C-11: voice activity as pipelines
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** merge C-11: the 1.x
-`detect_human_voice_activity_in_audios`, audio_analysis's energy confidence track and the energy detector become
-compositions, not a task. **Depends on:** Tasks 5, 12a.
+`detect_human_voice_activity_in_audios` becomes a composition, not a task. **Depends on:** Tasks 5, 12a.
 
-**Files:** `pipelines/voice_activity.py`: `build(config) -> Pipeline`, branching in Python on the run config's
-`strategy` (configuration known at build time, so not a route): `diarization` = `audio.diarize` →
-`signal.spans(union)`; `energy` = `signal.envelope` → `signal.activity` (profile in `data/`). No `audio.voice_activity`
-task.
+**Files:** `pipelines/voice_activity.py`: `build(config) -> Pipeline` = `audio.diarize` → `signal.spans(union)`. No
+`strategy` parameter: the energy composition had only audio_analysis members and is not migrated (owner decision 33;
+it is `signal.envelope` → `signal.activity`, both 2.x tasks). No `audio.voice_activity` task.
 
 - [ ] **Step 1–3:** `test_member_<name>_parity` per C-11 member on the fixture (ORCD for the diarization strategy);
   `test_diarization_vad_reuses_pipeline_diarize` (inside a larger pipeline, diarization runs once);
   `test_defaults_declared_per_member`; review, commit, CI green; C-11 closed.
 
-### Task 20a: Merge C-8: `audio.word_consensus`
+### Task 20c: Merge C-10: speaker enrollment and similarity
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** merge C-10.
+**Depends on:** Task 14.
+
+**Interfaces:** `audio.speaker_enrollment` (`list[Embedding]` (+ `Intervals`) → `Embedding`, run `over=` a grouping
+key); Params derived from the kept member `estimate_speaker_embedding` only (owner decision 33; the triage
+`enroll_session` and `enroll_participant` are deferred). `audio.speaker_similarity`
+(`Embedding` × `Embedding` → `Annotation` with a score); Params `measure: Literal["cosine", "centred_cosine"]`.
+
+- [ ] **Step 1–3:** `test_member_<name>_parity` per member (1.x `estimate_speaker_embedding_from_audios`,
+  `speaker_verification`, `centred_cosine_similarity`);
+  `test_enrollment_vector_from_n_recordings`; `test_defaults_declared_per_member`; contract tests; review, commit, CI
+  green; C-10 closed.
+
+### Task 29a: Merge C-12: `audio.redact`
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** merge C-12. **Depends on:**
+Task 1b.
+
+**Interfaces:** `audio.redact` (`Audio` + `TextSpans` + `Transcript` → `Audio` with `Intervals` masked); Params
+`pad_s` (1.x `padding_ms`; padded spans that overlap merge), `fill: Literal["silence", "bleep"]`, `bleep_hz: float |
+None`, each from the 1.x `plan_redactions` and `apply_redactions` (no parameter of a deferred member, owner decision
+33). The 1.x `detect_pii_in_audios` becomes the `speech_pii` pipeline (Task 29c, deferred with video),
+not a task.
+
+- [ ] **Step 1–3:** `test_member_<name>_parity` per member (1.x `plan_redactions`/`apply_redactions` at the Task 1
+  mark); `test_defaults_declared_per_member`; contract tests; review, commit, CI green;
+  C-12 closed.
+
+### Task 30: Environment grouping and identity-noise measurements
+
+**Model:** sonnet implements (ORCD submission); opus reviews. **Tier:** env (ORCD). **Implements:** owner decision 3
+(measurement late); the `close` precisions rederived over every shipped backend. **Depends on:** Tasks 4b-3,
+13-19.
+
+- [ ] **Step 1 (ORCD):** `scripts/env_grouping.py` over every lock; env count and per-worker resident memory of
+  explore_conversation and of one run of every shipped backend, with the grouping and with one env per backend, on one
+  H100 node. Must show fewer envs and
+  every member's parity test passing in its group env. The numbers go into `env_grouping.yaml`'s derivation.
+- [ ] **Step 2 (ORCD, H100 and a CPU partition):** `benchmarks/identity/noise.py` rerun over every shipped backend
+  (the Phase 4 types included: enhanced audio, NeMo, Qwen and pasketti outputs, the new signal and label types): which types
+  still differ across hardware, and whether any difference exceeds its `comparison.yaml` tolerance. Must show the
+  table; a type over its tolerance is flagged to the owner.
+- [ ] **Step 3:** commit; spec: design §4.11 measured line.
+
+### Task 31: Phase 4 exit checks
+
+**Model:** sonnet implements; opus reviews; the P-1 check uses a fresh sonnet agent with no repository access.
+**Tier:** all. **Depends on:** Tasks 0-30 outside § Deferred. The identity checks read `st/data/golden_records.json`; caches written before Task 4d-2 are refused (`senselab-identity@4`) and recomputed once.
+
+- [ ] **Step 1 (quick gate):** `2x-tests` green at the head of `2x/phase-4`, `core-pydra` included. Not part of the
+  heavy evidence (owner decision 13).
+- [ ] **Step 2 (P-12, ORCD CPU; owner decision 33: no B2AI):** `health_measurements.build()` planned and run on the
+  public LibriSpeech BIDS fixture under `adult-speech-fixture` and on the synthetic cohort under `synthetic-cohort`
+  (Task 9), changing only the dataset profile; its `signal.summarize` groups by each profile's top grouping level: the
+  two graph digests are equal; every node of every record completes or is a typed `Absent`; each typed content fault
+  is a failure, explained per element in the evidence; `check_dataset_coupling.py` with both profiles finds nothing in
+  `packages/`. The unfitted-threshold clause is met by Task 8's `test_unfitted_slice_plans_absent_without_job`, since
+  no kept pipeline reads a fitted slice. Must show 0 unexplained failed elements on both runs.
+- [ ] **Step 3 (P-9):** explore_conversation's `turn_pipeline(config)` (Task 15) run standalone on a turn, then
+  nested in `explore_conversation.build()` on the recording holding it: the run's events show every inner node of the nested run served from the store (keys computed at
+  run time). `explain` after the standalone run counts every inner node as a reuse on a host session and reports
+  `deferred` on a remote one (Task 5's one rule).
+- [ ] **Step 4 (P-26):** `signal.spectrum` and `signal.activity` as one task object on the LibriSpeech fixture and on
+  the manifest's public accelerometry recording read through `open_series`; a planted tone's band power on synthetic
+  accelerometry matches its known value under run-config thresholds.
+- [ ] **Step 5 (P-10, P-5, ORCD):** `explore_conversation` over 1000 LibriSpeech records planned under `laptop` and
+  `orcd`: one plan hash, placement-only diff (the plan hash covers graph, manifest, pins, profile slices and the
+  identity policy, none of which needs a run; job keys below the roots are `deferred` in both); interrupted at a third
+  and resumed: the resume's events show executions = elements with no committed result, everything else served, no ref
+  resolution. Cross-hardware: the same 100 records run on an H100 node and on a CPU node under `close`: each node's
+  port identities are compared across the two runs (same precision → same digest), the equality rate is recorded per
+  type, and a CPU rerun after the H100 run (reuse policy `equivalent`, `verify: 0`, the diarizer forced to recompute)
+  serves every job whose input digests came out equal; the types Task 4b-3 Step 0 flagged are listed in advance as
+  expected reruns. Then Task 6b's `test_resume_takes_recorded_branch` and Task 6c's
+  `test_resume_replays_loop_rounds_from_store` run on the ORCD warm pool; the evidence states that routes and loops
+  have no shipped Phase 4 pipeline yet.
+- [ ] **Step 5b (batching, ORCD H100):** on Step 5's run, model loads per residency (must equal the residency count)
+  and per-item time at the probed batch against batch 1, recorded.
+- [ ] **Step 5c (content cutoffs, evidence):** on the Step 2 and Step 5 runs, count per node the jobs whose inputs were
+  served because a recomputed upstream gave digests equal under the policy (cutoffs); recorded as evidence.
+- [ ] **Step 6 (the heavy run, ORCD, CPU and H100, at the head):** the full packages suite, every tier, serial; env
+  builds for every shipped lock and group; R-306's provenance read and write cost at 10× Step 5's size, recorded.
+- [ ] **Step 7 (P-1):** the fresh agent receives only `sl.describe()` output and a dataset path, composes a two-node
+  pipeline as `graph@2.0` JSON, `sl.validate` returns no issue and `sl.plan(...).run()` runs it.
+- [ ] **Step 7b (P-37):** every `consolidation.md` group whose members Phase 4 ported is closed with parity evidence
+  per member; the open-group count is below Task 1b's; every remaining open group names a Phase 5 task or is
+  `deferred (triage)`; a `not migrated` group is neither open nor closed (owner decision 33).
+- [ ] **Step 8:** Task 1 again (P-39). Every evidence line names its reference mark; a provisional mark is a named
+  open PR head (#649, #660). `T` and `2x/alpha-stack-ref` are retired (owner decision 33): no exit evidence names
+  them. Every pydra follow-up below is merged into the pinned integration branch or
+  carried by a register row naming its owner. The evidence records the pinned pydra commit and the release form
+  (owner decisions 27-29): the vendored copy `senselab_core/vendor/pydra/`, whose `SOURCE.json` the evidence quotes.
+- [ ] **Step 9:** evidence in `reviews/phase4-exit-evidence.md` on `2x/phase-4-spec`, one line per step `<sha> <job
+  id> <summary> <reference mark>`.
+
+### Task 32: Phase 4 docs and spec pass
+
+**Model:** sonnet implements; opus reviews. **Tier:** contract (docs build). **Depends on:** Task 31.
+
+- [ ] **Step 1 (pages):** reference pages for pipelines, `graph@2.0`, datasets and dataset profiles, `sl.signal`,
+  generated from the code; example pages on public data (explore_conversation on LibriSpeech, the accelerometry
+  spectrum); the status page gains pipeline, dataset-profile and signal rows; README states what 2.x now
+  delivers; a docs line on seeding `numpy-sinc` equivalence evidence with `verify` (R-270, N-8).
+- [ ] **Step 2 (spec):** design §4.5, §4.6, §4.11, §4.15, §6.2 (Phase 4 done), §6.4; ADR-001, 002, 005, 006, 010
+  amendments dated; `testing.md` (usecase tier populated); `execution.md` (batched calls, workers per device).
+- **Step 3 (deferred with triage, owner decision 33):** the dated review of the triage decision layer against
+  `roadmap.md` (ADR-009, P-36), `reviews/phase4-flywheel-review.md`, moves to the triage rebuild.
+
+### Task 33: Phase 4 exit adversarial round (P-35)
+
+**Model:** opus lead, effort high, with up to 5 sonnet subagents; claims verified by haiku (P-40). **Tier:**
+read-only. **Depends on:** Task 32.
+
+- [ ] **Step 1:** brief the lead with the Phase 4 surfaces: `Absent` and the reuse rule, `graph@2.0` and `validate`,
+  the builder, element identity and the registered hashes, the compiler (nesting, element splits, groups, routes,
+  loops, absence), resume of routed and looped runs, the reuse walker, the loader, dataset profiles and unfitted values,
+  the coupling check, the adapters and the two fixture profiles, the series reader, `sl.signal`, every ported backend
+  (the child-speech models included) and pipeline, the env grouping, every C-n merge, batch invariance. Not the
+  deferred or not-migrated surfaces (§ Deferred). Goal: inputs, races and misuse that break ADR-001, 002,
+  005, 006, 009, 010 or the Phase 4 exit; plus the P-37 duplicate pass over `packages/` (two tasks that differ only by
+  configuration is a finding) and a check that no merged task's default differs from a member's without its row saying
+  so.
+- [ ] **Step 2:** findings become register rows from the next free id, lens `EXT4`; saved under
+  `reviews/phase4-exit-adversarial/`; commit on `2x/phase-4-spec`.
+
+### Task 34: Phase 4 exit fix round
+
+**Model:** per finding from the roster; each fix reviewed by a different model. **Depends on:** Task 33.
+
+- [ ] **Step 1:** fix blocking and important findings by an architectural change (P-35); nits to the exit register.
+  A finding on a deferred or not-migrated surface goes to the register, not to a Phase 4 fix.
+- [ ] **Step 2:** CI green; rerun the affected Task 31 steps at the new head.
+- [ ] **Step 3:** `STATE.md`: Phase 4 done, head SHA, evidence by SHA; merge `2x/phase-4` into `2.x`.
+
+## Deferred and not migrated (owner decision 33, 2026-12-12)
+
+No task above depends on a task in this section. The tasks below keep their text as planned before 2026-12-12, so
+their parity marks still name `T`, which is retired; when one returns it is re-planned from its new source.
+
+### Not migrated: audio_analysis (Tasks 21, 22a, 22b, 23)
+
+audio_analysis is the older workflow and is not migrated to 2.x. Tasks 21 (the L1 votes), 22a (the fold), 22b (the
+analysis pipeline) and 23 (the adaptive loop) are removed; their groups C-28..C-30, C-32..C-37 and C-47 are `not
+migrated` in `consolidation.md`, and the module table is in `migration-ledger.md`. Its general computations are not
+lost: they are the Phase 5 additions below (`audio.loudness`, `audio.normalize_loudness`, `audio.noise_floor`,
+`audio.speaker_change`, `text.phonemize`, the AudioSet source categories of `labels.ontology`,
+`audio.enhancement_leakage`); every other computation in it duplicates a 2.x task or is the workflow's glue.
+
+### Deferred: triage (rebuilt off the updated triage stack)
+
+Triage will be rebuilt later off the triage stack being updated to separate dataset config, not ported from `T`.
+Groups with triage members deferred here: C-3, C-5, C-8, C-9, C-10, C-14, C-16, C-17, C-18, C-21, C-25, C-48 (the
+members are listed in `consolidation.md`); the peak profiles `speech_syllable`, `cough_onset` and `breath` (Task 12b);
+`audio.enhance`'s `residual` port (Task 17); `TaskProtocol`, the `protocol` view, `lexicons`, `cohort` and the
+`out-of-protocol` cause (Task 8).
+
+#### Task 24 Step 1: the `b2ai-voice` profile
+
+Deferred with triage. Steps 2-3 (the `synthetic-cohort` fixture) moved to Task 9.
+
+- [ ] **Step 1 (cross-repo deliverable):** a b2aiprep PR, authorised by the owner, adds the `b2ai-voice` profile
+  (`dataset-profile@1.0`): entities, sidecar mapping (per-recording stimulus text and speech type), views, the task
+  protocol from the 1.x profile's task list at `T` (48 entries), lexicons, cohort conditions and every fitted value with
+  the run it came from. senselab ships none of it; its tests use `tests/fixtures/profiles/adult-speech-fixture/`
+  (neutral names).
+
+#### Task 25a: Triage signal-level measures: admit checks and background
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `nodes/admit.py`,
+`nodes/background.py`. **Depends on:** Tasks 12b, 20b, 24.
+
+**Files:** `audio/tasks/triage/` profiles only: admit checks are `signal.qc` profiles (`signal/data/qc.yaml` entries
+for decode, all-zero, constant and changing-bytes); background wiring is `audio.background_floor` with values from the
+profile's `fitted` section (#628's split of method and numbers).
+
+- [ ] **Step 1–3:** parity against the 1.x modules at `T` on the fixture profile; synthetic profile: every check runs
+  or is `Absent(content, unfitted)`; review, commit, CI green, ledger rows.
+
+#### Task 25b: Triage signal-level measures: airway
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `breath_pattern.py`,
+`cough_pattern.py`, `nodes/airway_task.py` (measurement part). **Depends on:** Task 25a.
+
+**Interfaces:** cough onsets are `signal.detect_peaks` (`cough_onset` profile) over `signal.envelope` of
+`signal.filter` (band from the profile); breath bursts are `audio.breath_bursts` (`Audio` → `Intervals`: coherent
+broadband rises split by voicing, with flatness tests; not a peak profile, Task 1b adjudication); the breath train is
+`signal.spans` over the bursts.
+
+- [ ] **Step 1–3:** parity at `T` on the fixture profile; `test_unfitted_cough_rise_is_absent_on_synthetic`; review,
+  commit, CI green, ledger rows.
+
+#### Task 26a: Triage protocol measures: extent, events, content
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `task_extent.py`,
+`task_events.py`, `task_content.py`. **Depends on:** Tasks 20a, 25b.
+
+**Interfaces:** `audio.task_extent(transcript: Transcript, events: Intervals, protocol: TaskProtocol) -> Intervals`;
+`audio.task_events(audio: Audio, floor: Intervals, protocol: TaskProtocol) -> Intervals`;
+`audio.task_content(transcript: Transcript, events: Intervals, protocol: TaskProtocol) -> Intervals`. `protocol` is the
+record's bound view (Task 8).
+
+- [ ] **Step 1–3:** parity at `T` on the fixture profile; synthetic: runs or `out-of-protocol`; contract tests;
+  review, commit, CI green, ledger rows.
+
+#### Task 26b: Triage transcript measures
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `stimulus.py`,
+`task_lexicon.py`, `task_speech.py`, `residue.py`, `finding_placement.py`, `task_audio.py`. **Depends on:** Task 26a.
+
+**Interfaces:** `audio.stimulus_alignment(transcript, protocol) -> Intervals`; `text.task_lexicon(protocol) ->
+TextSpans`; `audio.task_speech(transcript, extent, protocol) -> Intervals`; `text.residue(transcript, protocol) ->
+TextSpans`; `audio.finding_placement(findings: Intervals, transcript) -> Intervals`; `task_audio` is `signal.crop` over
+the extent (no task).
+
+- [ ] **Step 1–3:** parity at `T` per task; synthetic runs or is typed-absent; contract tests; review, commit, CI
+  green, ledger rows.
+
+#### Task 27a: Triage voice measures: speaker share and phonation
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `speaker_share.py`,
+`voice_phonation.py` (over `audio.voice_features`, C-5). **Depends on:** Tasks 13, 17, 26b.
+
+**Interfaces:** `audio.speaker_share(turns: Intervals, extent: Intervals) -> Intervals`; phonation attempt is
+`audio.voice_features(features=("f0", "hnr", "cpp"), output="track")` over the input and `audio.enhance`'s `enhanced` and `residual` ports,
+then `signal.activity` for phonation continuity (disordered phonation is measured, not flagged).
+
+- [ ] **Step 1–3:** parity at `T`; synthetic runs or is typed-absent; review, commit, CI green, ledger rows.
+
+#### Task 27b: Triage syllable-train measures
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `nodes/ddk.py`,
+`ddk_task.py` (measurement part). **Depends on:** Task 27a.
+
+**Interfaces:** syllable events are `signal.detect_peaks(profile="speech_syllable")` over `signal.envelope`; rate and
+regularity are `audio.event_rhythm(events: Events, extent: Intervals) -> Intervals` (inter-event interval statistics).
+
+- [ ] **Step 1–3:** parity at `T`; synthetic runs or is typed-absent; review, commit, CI green, ledger rows.
+
+#### Task 27c: Triage classifier measures
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** triage rows
+`nodes/taxonomy.py`, `background_speech.py`. **Depends on:** Tasks 16, 17, 27b.
+
+**Interfaces:** taxonomy is `labels.ontology` over `audio.classify` scores, consolidated by `labels.consolidate(scores:
+list[Intervals]) -> Intervals` (`collect` from the classifier nodes); background speech is `audio.classify(yamnet)` on
+`audio.enhance`'s `residual` port, then `labels.membership`.
+
+- [ ] **Step 1–3:** parity at `T`; review, commit, CI green, ledger rows.
+
+#### Task 27d: Triage quality measures and SQUIM
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD H100). **Implements:** triage rows
+`quality_join.py`, `task_squim.py`, `nodes/quality.py` (measurement part). **Depends on:** Task 27c.
+
+**Interfaces:** `audio.quality_join(floor: Intervals, extent: Intervals) -> Intervals`; `audio.speech_quality` (`Audio` +
+`Intervals` → `Intervals` with STOI, PESQ, SI-SDR estimates per window; C-25), backend `squim` (torchaudio, env group per
+Task 12c).
+
+- [ ] **Step 1–3:** parity at `T`; `test_batch_invariant_squim`; contract tests; review, commit, CI green, ledger rows.
+
+#### Task 28: The voice measurement pipeline (the exit pipeline)
+
+Deferred with triage (owner decision 33).
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD). **Implements:** design §6.2
+Phase 4 exit, P-12. **Depends on:** Tasks 6b, 27d.
+
+**Files:** `labels/protocol.py` (`labels.protocol_kind(protocol: TaskProtocol) -> bool`, Params `kind: str`, one
+parameterised predicate task); `pipelines/voice_measurements.py`: `build(config) -> Pipeline`, the triage measurement
+chain (admit QC → background → diarize, ASR ×n → word consensus → extent and events → voice, airway and syllable
+measures → quality → PII), with one ordered-case route on protocol kind (one case per kind the run config lists),
+nothing dataset-specific in code.
+
+- [ ] **Step 1–3:** Task 8's check on this module; fake-stack end-to-end on both fixture profiles (logic); review,
+  commit, CI green; ledger: triage `pipeline` rows the chain covers.
+
+### Deferred: Tasks 20a and 20b
+
+Their general members are Phase 5 tasks (C-8's `fuse_word_streams` as `audio.word_consensus`; C-9's per-band floor as
+`audio.noise_floor`); their triage members are deferred with triage and their audio_analysis members are not migrated.
+
+#### Task 20a: Merge C-8: `audio.word_consensus`
+
+Deferred (owner decision 33).
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** merge C-8. **Depends on:** Task
 1b.
@@ -2226,7 +2531,9 @@ confidence); Params `grouping: Literal["sequence", "time"]`, `similarity: Litera
   Task 1 mark; triage `consensus`, `word_arbitration` at `T`) on recorded fixture hypotheses;
   `test_defaults_declared_per_member`; contract tests; review, commit, CI green; C-8 closed.
 
-### Task 20b: Merge C-9: `audio.background_floor`
+#### Task 20b: Merge C-9: `audio.background_floor`
+
+Deferred (owner decision 33).
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** merge C-9. **Depends on:** Task
 12a.
@@ -2241,236 +2548,25 @@ run `over=` the session key; C-48), since a replacement never calls another task
   `test_background_floor_on_planted_hum_and_noise`; `test_defaults_declared_per_member`; contract tests; review, commit,
   CI green; C-9 closed.
 
-### Task 20c: Merge C-10: speaker enrollment and similarity
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** merge C-10.
-**Depends on:** Task 14.
-
-**Interfaces:** `audio.speaker_enrollment` (`list[Embedding]` (+ `Intervals`) → `Embedding`, run `over=` the
-participant key); Params `aggregate: Literal["mean", "medoid"]`, `min_speech_s`. `audio.speaker_similarity`
-(`Embedding` × `Embedding` → `Annotation` with a score); Params `measure: Literal["cosine", "centred_cosine"]`.
-
-- [ ] **Step 1–3:** `test_member_<name>_parity` per member (1.x `estimate_speaker_embedding_from_audios`,
-  `speaker_verification`, `centred_cosine_similarity`, audio_analysis `speaker_identity`; triage `enrollment` at `T`);
-  `test_enrollment_vector_from_n_recordings`; `test_defaults_declared_per_member`; contract tests; review, commit, CI
-  green; C-10 closed.
-
-### Task 21: audio_analysis L1: one vote task per axis
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** audio_analysis `doc.md` (one
-grid, four axes, one voter per model), Task 1b's L1 row group. **Depends on:** Tasks 19b, 20a-20c.
-
-**Files:** written from the `task`-classed L1 modules (not moved); `audio/tasks/uncertainty/{grid,votes}.py`: one grid
-engine (a library function, not a task) and four tasks; the grid (0.1 s window and hop) and each axis's parameters in
-the run config with derivations from `doc.md`.
-
-**Interfaces** (each → `Intervals` on the run-config grid with `uncertainty`, `epistemic_uncertainty`, `confidence`,
-`variability` and the voter in `producer`; a bucket no evidence reaches has no row, never `0.0`):
-- `audio.uncertainty.speech_presence(activity: list[Intervals], words: list[Transcript])`;
-- `audio.uncertainty.speaker(turns: list[Intervals], embeddings: list[Embedding])`;
-- `audio.uncertainty.asr(consensus: Transcript, hypotheses: list[Transcript])`;
-- `audio.uncertainty.background_mask(scene: list[Intervals], floor: Intervals, words: list[Transcript])`.
-
-Every `list[...]` port above is fed by `collect` edges, one per voter node, in run-config voter order.
-- `audio.loudness(audio: Audio) -> Intervals` (C-27), Params `measures`, `hop_s`;
-- `audio.uncertainty.speaker_count(turns: list[Intervals]) -> Intervals` (C-28), a count posterior per bucket;
-- `audio.speaker_harmonize(turns: list[Intervals], embeddings: list[Embedding] | None) -> Intervals` (C-29), Params
-  `method: Literal["overlap", "centroid", "cluster", "spans"]`, each model's labels mapped to common ids;
-- `audio.speaker_clusters(embeddings: list[Embedding]) -> Intervals` (C-30), window cluster ids;
-- `audio.speaker_change(embeddings: list[Embedding]) -> Intervals` (C-31), Params `lag_s`;
-- `audio.uncertainty.background_mask` above is C-37's replacement; `audio.uncertainty.speech_presence` takes the
-  audio_analysis speech-presence evidence (moved from C-11).
-
-- [ ] **Step 1–3:** `test_every_axis_on_one_grid`, `test_no_vote_where_no_evidence`,
-  `test_votes_match_1x_on_fixture` (per axis, recorded 1.x outputs under thresholds); contract tests; review, commit,
-  CI green.
-
-### Task 22a: audio_analysis L2: the fold
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** `fuse.py`, `reliability.py`,
-`support.py`, `aggregators.py` as Task 1b's L2 row group. **Depends on:** Task 21.
-
-**Interfaces:** `audio.uncertainty.fold(votes: list[Intervals]` (`collect` from the vote nodes), stability: list[Intervals] | None, support:
-list[Intervals] | None) -> Intervals` per axis with `triage_score`; Params `aggregator: Literal["min", "mean", ...]`
-from the run config (C-33). Also:
-- `audio.uncertainty.support(votes: list[Intervals], pool: Annotation) -> Intervals` (C-35), corroboration per bucket;
-- `audio.uncertainty.evidence_pool(votes: list[Intervals]) -> Annotation` (C-47), the independent presence voters;
-- `audio.uncertainty.scene_degradation(quality: Intervals) -> Intervals` (C-36), Params `measures`, anchors from the
-  calibration profile; `MIN_EVIDENCE_WEIGHT` moves to `data/` (R-330).
-
-- [ ] **Step 1–3:** `test_fold_aggregator_from_run_config`, `test_unmeasured_factor_carries_full_weight`,
-  `test_fold_matches_1x_on_fixture`; contract tests; review, commit, CI green.
-
-### Task 22b: The analysis pipeline (one pass nested twice)
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD H100). **Implements:** P-9; the
-port of `scripts/analyze_audio.py`'s run. **Depends on:** Tasks 5, 14, 16, 17, 18, 19, 22a.
-
-**Files:** `pipelines/audio_analysis.py`: `pass_pipeline(config) -> Pipeline` (diarizers, ASRs, `audio.word_consensus`,
-embeddings, `audio.classify`, alignment, background floor, the four vote tasks) and `build(config) -> Pipeline` (the
-pass on raw audio, the same pass on `audio.enhance`'s output, then the fold over both). Built on the fake stack first,
-so backends arrive as configuration. It adds `audio.speaker_presence(turns: Intervals, bindings: Intervals) ->
-Intervals` (C-32), presence per fused speaker on the grid.
-
-- [ ] **Step 1–3:** `test_pass_nested_twice_keys_equal_standalone`, fake-stack end-to-end run (logic); ORCD usecase on
-  the public fixture against `scripts/analyze_audio.py` at the Task 1 mark: every axis row equal under thresholds;
-  review, commit, CI green; ledger rows.
-
-### Task 23: The adaptive loop as `p.loop`
-
-**Model:** opus implements (loop semantics); fresh opus reviews. **Tier:** logic, contract, usecase (ORCD).
-**Implements:** audio_analysis `adaptive/` as a loop whose rounds are recorded (design §4.5; owner answer: `p.loop`
-when a use case needs it). **Depends on:** Tasks 6c, 22b.
-
-**Files:** `pipelines/adaptive.py`: `build(config) -> Pipeline` whose body reads the previous round's fold, picks
-interventions (`audio.uncertainty.interventions`, a task), runs them through routes, refolds and outputs `done: bool`
-from `audio.uncertainty.converged` (a task holding the policy's fixed-point rule; C-34: `(previous: Intervals,
-current: Intervals) -> Annotation` with `converged` and `stopped`); `max_rounds` from the run config. Per-bucket
-status transitions belong to `audio.uncertainty.interventions`.
-
-- [ ] **Step 1–3:** `test_round_k_reads_round_k_minus_1_fold`, `test_loop_converges_on_fixture_policy`,
-  `test_resume_mid_loop_replays_rounds`; ORCD usecase against `scripts/adaptive_loop.py` on the fixture (same rounds,
-  same interventions); review, commit, CI green; the policy digest moves to a registered tag (ledger "Untagged
-  digests").
-
-### Task 24: Triage: the b2ai-voice and synthetic profiles
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** design §6.2 (B2AI coupling in a
-`b2ai-voice` dataset profile and task protocol), P-12; owner decision 1. **Depends on:** Tasks 1, 8.
-
-- [ ] **Step 1 (cross-repo deliverable):** a b2aiprep PR, authorised by the owner, adds the `b2ai-voice` profile
-  (`dataset-profile@1.0`): entities, sidecar mapping (per-recording stimulus text and speech type), views, the task
-  protocol from the 1.x profile's task list at `T` (48 entries), lexicons, cohort conditions and every fitted value with
-  the run it came from. senselab ships none of it; its tests use `tests/fixtures/profiles/adult-speech-fixture/`
-  (neutral names).
-- [ ] **Step 2:** `tests/fixtures/profiles/synthetic-cohort/` and `testing/synth_cohort.py`: another entity scheme
-  (`participant`, `visit`, `activity`), another task protocol (four families with other ids), `fitted` values `null`;
-  recordings synthesised (tones, noise, a two-voice mix) as an in-memory dataset and as a BIDS-like tree.
-- [ ] **Step 3:** `test_both_fixture_profiles_load`, `test_synthetic_has_disjoint_task_ids_and_entities`,
-  `test_coupling_check_clean_with_both_profiles`; review, commit, CI green.
-
-### Task 25a: Triage signal-level measures: admit checks and background
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `nodes/admit.py`,
-`nodes/background.py`. **Depends on:** Tasks 12b, 20b, 24.
-
-**Files:** `audio/tasks/triage/` profiles only: admit checks are `signal.qc` profiles (`signal/data/qc.yaml` entries
-for decode, all-zero, constant and changing-bytes); background wiring is `audio.background_floor` with values from the
-profile's `fitted` section (#628's split of method and numbers).
-
-- [ ] **Step 1–3:** parity against the 1.x modules at `T` on the fixture profile; synthetic profile: every check runs
-  or is `Absent(content, unfitted)`; review, commit, CI green, ledger rows.
-
-### Task 25b: Triage signal-level measures: airway
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `breath_pattern.py`,
-`cough_pattern.py`, `nodes/airway_task.py` (measurement part). **Depends on:** Task 25a.
-
-**Interfaces:** cough onsets are `signal.detect_peaks` (`cough_onset` profile) over `signal.envelope` of
-`signal.filter` (band from the profile); breath bursts are `audio.breath_bursts` (`Audio` → `Intervals`: coherent
-broadband rises split by voicing, with flatness tests; not a peak profile, Task 1b adjudication); the breath train is
-`signal.spans` over the bursts.
-
-- [ ] **Step 1–3:** parity at `T` on the fixture profile; `test_unfitted_cough_rise_is_absent_on_synthetic`; review,
-  commit, CI green, ledger rows.
-
-### Task 26a: Triage protocol measures: extent, events, content
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `task_extent.py`,
-`task_events.py`, `task_content.py`. **Depends on:** Tasks 20a, 25b.
-
-**Interfaces:** `audio.task_extent(transcript: Transcript, events: Intervals, protocol: TaskProtocol) -> Intervals`;
-`audio.task_events(audio: Audio, floor: Intervals, protocol: TaskProtocol) -> Intervals`;
-`audio.task_content(transcript: Transcript, events: Intervals, protocol: TaskProtocol) -> Intervals`. `protocol` is the
-record's bound view (Task 8).
-
-- [ ] **Step 1–3:** parity at `T` on the fixture profile; synthetic: runs or `out-of-protocol`; contract tests;
-  review, commit, CI green, ledger rows.
-
-### Task 26b: Triage transcript measures
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `stimulus.py`,
-`task_lexicon.py`, `task_speech.py`, `residue.py`, `finding_placement.py`, `task_audio.py`. **Depends on:** Task 26a.
-
-**Interfaces:** `audio.stimulus_alignment(transcript, protocol) -> Intervals`; `text.task_lexicon(protocol) ->
-TextSpans`; `audio.task_speech(transcript, extent, protocol) -> Intervals`; `text.residue(transcript, protocol) ->
-TextSpans`; `audio.finding_placement(findings: Intervals, transcript) -> Intervals`; `task_audio` is `signal.crop` over
-the extent (no task).
-
-- [ ] **Step 1–3:** parity at `T` per task; synthetic runs or is typed-absent; contract tests; review, commit, CI
-  green, ledger rows.
-
-### Task 27a: Triage voice measures: speaker share and phonation
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `speaker_share.py`,
-`voice_phonation.py` (over `audio.voice_features`, C-5). **Depends on:** Tasks 13, 17, 26b.
-
-**Interfaces:** `audio.speaker_share(turns: Intervals, extent: Intervals) -> Intervals`; phonation attempt is
-`audio.voice_features(features=("f0", "hnr", "cpp"), output="track")` over the input and `audio.enhance`'s `enhanced` and `residual` ports,
-then `signal.activity` for phonation continuity (disordered phonation is measured, not flagged).
-
-- [ ] **Step 1–3:** parity at `T`; synthetic runs or is typed-absent; review, commit, CI green, ledger rows.
-
-### Task 27b: Triage syllable-train measures
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** triage rows `nodes/ddk.py`,
-`ddk_task.py` (measurement part). **Depends on:** Task 27a.
-
-**Interfaces:** syllable events are `signal.detect_peaks(profile="speech_syllable")` over `signal.envelope`; rate and
-regularity are `audio.event_rhythm(events: Events, extent: Intervals) -> Intervals` (inter-event interval statistics).
-
-- [ ] **Step 1–3:** parity at `T`; synthetic runs or is typed-absent; review, commit, CI green, ledger rows.
-
-### Task 27c: Triage classifier measures
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD). **Implements:** triage rows
-`nodes/taxonomy.py`, `background_speech.py`. **Depends on:** Tasks 16, 17, 27b.
-
-**Interfaces:** taxonomy is `labels.ontology` over `audio.classify` scores, consolidated by `labels.consolidate(scores:
-list[Intervals]) -> Intervals` (`collect` from the classifier nodes); background speech is `audio.classify(yamnet)` on
-`audio.enhance`'s `residual` port, then `labels.membership`.
-
-- [ ] **Step 1–3:** parity at `T`; review, commit, CI green, ledger rows.
-
-### Task 27d: Triage quality measures and SQUIM
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD H100). **Implements:** triage rows
-`quality_join.py`, `task_squim.py`, `nodes/quality.py` (measurement part). **Depends on:** Task 27c.
-
-**Interfaces:** `audio.quality_join(floor: Intervals, extent: Intervals) -> Intervals`; `audio.speech_quality` (`Audio` +
-`Intervals` → `Intervals` with STOI, PESQ, SI-SDR estimates per window; C-25), backend `squim` (torchaudio, env group per
-Task 12c).
-
-- [ ] **Step 1–3:** parity at `T`; `test_batch_invariant_squim`; contract tests; review, commit, CI green, ledger rows.
-
-### Task 28: The voice measurement pipeline (the exit pipeline)
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD). **Implements:** design §6.2
-Phase 4 exit, P-12. **Depends on:** Tasks 6b, 27d.
-
-**Files:** `labels/protocol.py` (`labels.protocol_kind(protocol: TaskProtocol) -> bool`, Params `kind: str`, one
-parameterised predicate task); `pipelines/voice_measurements.py`: `build(config) -> Pipeline`, the triage measurement
-chain (admit QC → background → diarize, ASR ×n → word consensus → extent and events → voice, airway and syllable
-measures → quality → PII), with one ordered-case route on protocol kind (one case per kind the run config lists),
-nothing dataset-specific in code.
-
-- [ ] **Step 1–3:** Task 8's check on this module; fake-stack end-to-end on both fixture profiles (logic); review,
-  commit, CI green; ledger: triage `pipeline` rows the chain covers.
-
-### Task 29a: Merge C-12: `audio.redact`
-
-**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** merge C-12. **Depends on:**
-Task 1b.
-
-**Interfaces:** `audio.redact` (`Audio` + `TextSpans` + `Transcript` → `Audio` with `Intervals` masked); Params
-`pad_s`, `merge_gap_s`, `mask: Literal["silence", "tone", "noise"]`. The 1.x `detect_pii_in_audios` becomes the
-`speech_pii` pipeline (Task 29c), not a task.
-
-- [ ] **Step 1–3:** `test_member_<name>_parity` per member (1.x `plan_redactions`/`apply_redactions` at the Task 1
-  mark; triage `nodes/redact` at `T`); `test_defaults_declared_per_member`; contract tests; review, commit, CI green;
-  C-12 closed.
-
-### Task 29b: `Video` and `multimodal.demux`
+### Deferred (owner, 2026-12-12): video, revisit later
+
+Tasks 29b, 29c and 29d-29h, the `Video` kernel type, `multimodal.*`, the `ffmpeg` and PyAV envs and the cross-modal
+`speech_pii` pipeline (with R-268) leave Phase 4. The open 1.x PRs #625, #636 and #646 stay unported. Open questions
+for the owner, kept for the revisit:
+
+1. A scored `intervals@3` (a score column): needed for `metrics.interval_detection(measure="map")` and a window-vote
+   score in `signal.merge_windows` (ruling P4-17).
+2. The default `video.embeddings` model: the V-JEPA 2 models of #646.
+3. The Qwen3-Omni license record for `video.localize_events`.
+4. The GPL-2.0-or-later `ffmpeg` build with libx264 that `video.standardize` needs.
+5. Model input targets (`input:` catalogue section): only entries read from a processor config at the pinned commit
+   are carried; the rest of #625's input specs are unverified.
+6. #636's metrics left for later (per-label presence, repeat-count error, variant confusion, the shuffled floors).
+7. Scope of the other video work: #591, #593, pose estimation and target speaker extraction.
+
+#### Task 29b: `Video` and `multimodal.demux`
+
+Deferred (owner, 2026-12-12): revisit later.
 
 **Model:** sonnet implements; opus reviews (ADR-005). **Tier:** logic, contract, env (ORCD). **Implements:** design
 §4.11 (bridges in `sl.multimodal`), owner decision 5. **Depends on:** Task 12c.
@@ -2482,7 +2578,9 @@ Task 1b.
 - [ ] **Step 1–3:** `test_demux_audio_shares_video_clock`, `test_video_stamp_detects_rewrite`, contract tests;
   `test_batch_invariant_pyav`; review, commit, CI green; spec ADR-005 amendment.
 
-### Task 29d: Merge C-49: `video.standardize`
+#### Task 29d: Merge C-49: `video.standardize`
+
+Deferred (owner, 2026-12-12): revisit later.
 
 **Model:** sonnet implements; opus reviews (ADR-005, ADR-009). **Tier:** logic, contract, env (ORCD CPU and typed
 L40S). **Implements:** merge C-49; alpha PR #625's behaviour. **Depends on:** Tasks 0b, 12c, 29b.
@@ -2530,7 +2628,9 @@ its derivation in `config-derivations.md`); the `ffmpeg` env lock and license re
   equal digests for every synthetic clip; spec: ADR-005 and ADR-009 amendments, `consolidation.md` C-49 row, ledger
   row (provisional mark #625's head; Task 1 reconciles on merge). C-49 closed.
 
-### Task 29e: `signal.windows` and `signal.crop` over a `Video`
+#### Task 29e: `signal.windows` and `signal.crop` over a `Video`
+
+Deferred (owner, 2026-12-12): revisit later.
 
 **Model:** sonnet implements; opus reviews (ADR-002, ADR-005). **Tier:** logic, contract, env. **Implements:** C-14
 and C-21 extended to `FrameSequence`, so a video is cut into clips by the same two tasks as a series (P-26, P-37).
@@ -2556,7 +2656,9 @@ reader used inside workers), tests under `packages/senselab/tests/signal/`.
 - [ ] **Step 2–3:** implement; run the touched files; record the cost of the frame digest per minute of 720p30 video
   in `config-derivations.md`; review, compact, commit; push; CI green.
 
-### Task 29f: Merge C-50: `video.embeddings`
+#### Task 29f: Merge C-50: `video.embeddings`
+
+Deferred (owner, 2026-12-12): revisit later.
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD H100). **Implements:** merge C-50;
 alpha PR #646's behaviour. **Depends on:** Tasks 0b, 12c, 14, 29e.
@@ -2590,7 +2692,9 @@ V-JEPA 2 ViT-g processor config.
   public CC-licensed clip (docs.md fixture policy); peak GPU memory recorded. Must show parity within the packaged
   `embedding` tolerance; spec: `consolidation.md` C-50 row, ledger row (provisional mark #646's head). C-50 closed.
 
-### Task 29g: Merge C-51, C-52: `metrics.interval_detection` and `metrics.event_detection`
+#### Task 29g: Merge C-51, C-52: `metrics.interval_detection` and `metrics.event_detection`
+
+Deferred (owner, 2026-12-12): revisit later.
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** merges C-51 and C-52; alpha PR
 #636's metrics half. **Depends on:** Tasks 1b, 4b-4.
@@ -2619,7 +2723,9 @@ derivation); tests under `packages/senselab/tests/metrics/`.
 - [ ] **Step 2–3:** implement; run `packages/senselab/tests/metrics`; review, compact, commit; push; CI green;
   `consolidation.md` C-51, C-52 rows.
 
-### Task 29h: Merge C-53, C-54: `video.localize_events`, `signal.merge_windows`, the `localize_events` pipeline
+#### Task 29h: Merge C-53, C-54: `video.localize_events`, `signal.merge_windows`, the `localize_events` pipeline
+
+Deferred (owner, 2026-12-12): revisit later.
 
 **Model:** opus implements; opus reviews (prompt and reply validation are identity-relevant). **Tier:** logic,
 contract, env, usecase (ORCD typed H200). **Implements:** merges C-53 and C-54; alpha PR #636's localization half.
@@ -2674,7 +2780,9 @@ Qwen3-Omni, pinned by commit with its license record.
   condition below its 1.x count is reported to the owner; spec: `consolidation.md` C-53, C-54 rows, ledger row
   (provisional mark #636's head). C-53, C-54 closed.
 
-### Task 29c: The cross-modal pipeline `speech_pii`; R-268
+#### Task 29c: The cross-modal pipeline `speech_pii`; R-268
+
+Deferred (owner, 2026-12-12): revisit later.
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD H100). **Implements:** P-24's
 check (no conversion code between nodes), design §6.4 (one cross-modal bridge), R-268. **Depends on:** Tasks 5, 6a,
@@ -2690,107 +2798,21 @@ measurement supports.
   CC-licensed clip (docs.md fixture policy); ORCD peak GPU memory of `text.pii_spans` recorded (must show ≤ 40 GiB on
   H100 for the transformers path, or the profile routes to vllm); review, commit, CI green; R-268 closed.
 
-### Task 30: Environment grouping and identity-noise measurements
+### Phase 5 additions (owner decision 33)
 
-**Model:** sonnet implements (ORCD submission); opus reviews. **Tier:** env (ORCD). **Implements:** owner decision 3
-(measurement late); the `close` precisions rederived over every shipped backend. **Depends on:** Tasks 4b-3, 13-19,
-27d, 29b, 29d, 29f, 29h.
+General tasks taken out of the deferred and not-migrated work, added to Phase 5's remaining tasks:
 
-- [ ] **Step 1 (ORCD):** `scripts/env_grouping.py` over every lock; env count and per-worker resident memory of the
-  audio_analysis pipeline with the grouping and with one env per backend, on one H100 node. Must show fewer envs and
-  every member's parity test passing in its group env. The numbers go into `env_grouping.yaml`'s derivation.
-- [ ] **Step 2 (ORCD, H100 and a CPU partition):** `benchmarks/identity/noise.py` rerun over every shipped backend
-  (the Phase 4 types included: enhanced audio, NeMo and Qwen outputs, the new signal and label types): which types
-  still differ across hardware, and whether any difference exceeds its `comparison.yaml` tolerance. Must show the
-  table; a type over its tolerance is flagged to the owner.
-- [ ] **Step 3:** commit; spec: design §4.11 measured line.
-
-### Task 31: Phase 4 exit checks
-
-**Model:** sonnet implements; opus reviews; the P-1 check uses a fresh sonnet agent with no repository access.
-**Tier:** all. **Depends on:** Tasks 0-30. The identity checks read `st/data/golden_records.json`; caches written before Task 4d-2 are refused (`senselab-identity@4`) and recomputed once.
-
-- [ ] **Step 1 (quick gate):** `2x-tests` green at the head of `2x/phase-4`, `core-pydra` included. Not part of the
-  heavy evidence (owner decision 13).
-- [ ] **Step 2 (P-12, ORCD H100):** a manifest of 200 B2AI recordings across every task family, its hash fixed before
-  the run; `voice_measurements.build()` planned and run on it under `$B2AI_PROFILE` (its digest recorded), and on the
-  synthetic cohort under `synthetic-cohort`, changing only the dataset profile: the two graph digests are equal; every
-  node of every record completes or is a typed `Absent`; each typed content fault is a failure, explained per element
-  in the evidence; the synthetic run's unfitted values yield `Absent(content, unfitted)` with no job formed;
-  `check_dataset_coupling.py --profile $B2AI_PROFILE` finds nothing in `packages/`. Must show 0 unexplained failed
-  elements on both runs.
-- [ ] **Step 3 (P-9):** the audio_analysis pass pipeline run standalone, then nested in `audio_analysis.build()` on
-  the same inputs: the run's events show every inner node of the nested run served from the store (keys computed at
-  run time). `explain` after the standalone run counts every inner node as a reuse on a host session and reports
-  `deferred` on a remote one (Task 5's one rule).
-- [ ] **Step 4 (P-26):** `signal.spectrum` and `signal.activity` as one task object on the LibriSpeech fixture and on
-  the manifest's public accelerometry recording read through `open_series`; a planted tone's band power on synthetic
-  accelerometry matches its known value under run-config thresholds.
-- [ ] **Step 5 (P-10, P-5, ORCD):** `explore_conversation` over 1000 LibriSpeech records planned under `laptop` and
-  `orcd`: one plan hash, placement-only diff (the plan hash covers graph, manifest, pins, profile slices and the
-  identity policy, none of which needs a run; job keys below the roots are `deferred` in both); interrupted at a third
-  and resumed: the resume's events show executions = elements with no committed result, everything else served, no ref
-  resolution. Cross-hardware: the same 100 records run on an H100 node and on a CPU node under `close`: each node's
-  port identities are compared across the two runs (same precision → same digest), the equality rate is recorded per
-  type, and a CPU rerun after the H100 run (reuse policy `equivalent`, `verify: 0`, the diarizer forced to recompute)
-  serves every job whose input digests came out equal; the types Task 4b-3 Step 0 flagged are listed in advance as
-  expected reruns. Then `pipelines/adaptive.py` on the fixture interrupted mid-loop and resumed: routes and rounds
-  replayed from the store.
-- [ ] **Step 5b (batching, ORCD H100):** on Step 5's run, model loads per residency (must equal the residency count)
-  and per-item time at the probed batch against batch 1, recorded.
-- [ ] **Step 5c (content cutoffs, evidence):** on the Step 2 and Step 5 runs, count per node the jobs whose inputs were
-  served because a recomputed upstream gave digests equal under the policy (cutoffs); recorded as evidence.
-- [ ] **Step 6 (the heavy run, ORCD, CPU and H100, at the head):** the full packages suite, every tier, serial; env
-  builds for every shipped lock and group; R-306's provenance read and write cost at 10× Step 5's size, recorded.
-- [ ] **Step 7 (P-1):** the fresh agent receives only `sl.describe()` output and a dataset path, composes a two-node
-  pipeline as `graph@2.0` JSON, `sl.validate` returns no issue and `sl.plan(...).run()` runs it.
-- [ ] **Step 7b (P-37):** every `consolidation.md` group whose members Phase 4 ported is closed with parity evidence
-  per member; the open-group count is below Task 1b's; every remaining open group names a Phase 5 task.
-- [ ] **Step 8:** Task 1 again (P-39). Every evidence line names its reference mark; a triage mark still at `T` is
-  recorded as provisional with the open stack PRs, and Task 1 Step 4 carries it after the exit (owner decision 2: the
-  exit does not chain on the stack). Every pydra follow-up below is merged into the pinned integration branch or
-  carried by a register row naming its owner. The evidence records the pinned pydra commit and the release form
-  (owner decisions 27-29): the vendored copy `senselab_core/vendor/pydra/`, whose `SOURCE.json` the evidence quotes.
-- [ ] **Step 9:** evidence in `reviews/phase4-exit-evidence.md` on `2x/phase-4-spec`, one line per step `<sha> <job
-  id> <summary> <reference mark>`.
-
-### Task 32: Phase 4 docs and spec pass
-
-**Model:** sonnet implements; opus reviews. **Tier:** contract (docs build). **Depends on:** Task 31.
-
-- [ ] **Step 1 (pages):** reference pages for pipelines, `graph@2.0`, datasets and dataset profiles, `sl.signal`,
-  generated from the code; example pages on public data (explore_conversation on LibriSpeech, the speech-PII clip, the
-  accelerometry spectrum); the status page gains pipeline, dataset-profile and signal rows; README states what 2.x now
-  delivers; a docs line on seeding `numpy-sinc` equivalence evidence with `verify` (R-270, N-8).
-- [ ] **Step 2 (spec):** design §4.5, §4.6, §4.11, §4.15, §6.2 (Phase 4 done), §6.4; ADR-001, 002, 005, 006, 010
-  amendments dated; `testing.md` (usecase tier populated); `execution.md` (batched calls, workers per device).
-- [ ] **Step 3 (spec):** the dated review of the triage decision layer against `roadmap.md` (ADR-009, P-36):
-  `reviews/phase4-flywheel-review.md`, one line per decision-layer module: still needed by a running 1.x campaign, or
-  superseded; owner sign-off requested.
-
-### Task 33: Phase 4 exit adversarial round (P-35)
-
-**Model:** opus lead, effort high, with up to 5 sonnet subagents; claims verified by haiku (P-40). **Tier:**
-read-only. **Depends on:** Task 32.
-
-- [ ] **Step 1:** brief the lead with the Phase 4 surfaces: `Absent` and the reuse rule, `graph@2.0` and `validate`,
-  the builder, element identity and the registered hashes, the compiler (nesting, element splits, groups, routes,
-  loops, absence), resume of routed and looped runs, the reuse walker, the loader, dataset profiles, the protocol view
-  and unfitted values, the coupling check, the adapters, the series reader, `sl.signal`, every ported backend and
-  pipeline, the env grouping, every C-n merge, batch invariance. Goal: inputs, races and misuse that break ADR-001, 002,
-  005, 006, 009, 010 or the Phase 4 exit; plus the P-37 duplicate pass over `packages/` (two tasks that differ only by
-  configuration is a finding) and a check that no merged task's default differs from a member's without its row saying
-  so.
-- [ ] **Step 2:** findings become register rows from the next free id, lens `EXT4`; saved under
-  `reviews/phase4-exit-adversarial/`; commit on `2x/phase-4-spec`.
-
-### Task 34: Phase 4 exit fix round
-
-**Model:** per finding from the roster; each fix reviewed by a different model. **Depends on:** Task 33.
-
-- [ ] **Step 1:** fix blocking and important findings by an architectural change (P-35); nits to the exit register.
-- [ ] **Step 2:** CI green; rerun the affected Task 31 steps at the new head.
-- [ ] **Step 3:** `STATE.md`: Phase 4 done, head SHA, evidence by SHA; merge `2x/phase-4` into `2.x`.
+| Task | Input → output | From |
+|---|---|---|
+| `audio.word_consensus` | `list[Transcript]` (`collect`) → `Transcript` with per-word agreement | 1.x `fuse_word_streams` (C-8) |
+| `audio.loudness` | `Audio` → `Intervals` of short-term LUFS, with integrated LUFS, loudness range and true peak | audio_analysis `lufs_track`, `level.py` (C-27) |
+| `audio.speech_quality`, backend `squim` | `Audio` (+ `Intervals`) → `Intervals` of STOI, PESQ, SI-SDR estimates | 1.x `torchaudio_squim.py` (C-25) |
+| `audio.normalize_loudness` | `Audio` → `Audio` at `target_lufs` under a true-peak ceiling | audio_analysis `level.py` gain functions |
+| `audio.noise_floor` | `Audio` (+ exclusion `Intervals`) → `Intervals` of per-band floor dB and stationary tonal sources | audio_analysis `noise_floor.py` (C-9) |
+| `audio.speaker_change` | windowed `Embedding`s → `Intervals` of adjacent-window distance; change points by `signal.detect_peaks` | audio_analysis `identity_repair.py`, `joint.py` (C-31) |
+| `text.phonemize` | `Transcript` → `Transcript` of phones per word (backend `g2p_en`) | audio_analysis `harvesters.py` |
+| `labels.ontology`, AudioSet source categories | `Intervals` of `audio.classify` scores → `Intervals` of mass per category | audio_analysis `sound_sources.py` (C-18) |
+| `audio.enhancement_leakage` | `Audio` + enhanced `Audio` → `Intervals` of suppression depth and leakage margin dB | audio_analysis `foreground.py` |
 
 ---
 
@@ -2809,7 +2831,7 @@ Loops are pydra's `workflow.loop`. senselab requires of them, each pinned by a T
 | L7 | `until` and route gates are read as `bool` or `Absent` in the coordinator | senselab: typed `bool` outputs filled from the stored result's `scalars` (Task 4c) |
 
 senselab writes no convergence mechanics; a pipeline's convergence rule is a declared task whose `bool` output is the
-body's `until` (Task 23).
+body's `until` (its first planned user, Task 23, is not migrated; owner decision 33).
 
 ## pydra follow-ups
 
@@ -2880,6 +2902,9 @@ the vendored copy is never edited.
 
 ## Consolidation groups (initial, for Task 1b)
 
+Amended 2026-12-12 (owner decision 33): owners of deferred and not-migrated members are rewritten in
+`consolidation.md`; the owners below are the planning record.
+
 Amended 2026-11-29 (Task 1b review): task modules live under `<namespace>/tasks/` (`signal/tasks/`,
 `metrics/tasks/`), so a namespace package's attribute is always its generated task, never a module.
 
@@ -2929,13 +2954,13 @@ replacement is a new task name or version, so every key of every member changes 
 | R-258 | Mixed content and OOM request split by neither executor | As R-257: Task 0b states the rule and tests it; closed, or F6 |
 | R-264 | Item cost grows per job | Task 0 Step 5 re-measures; closed, or F9; R-304 keeps the GPU half |
 | R-267 | No expected start for a queued worker | Deferred to Phase 5 (owner decision 7): F10 in pydra, then `senselab status` |
-| R-268 | `pii_spans` transformers dequantises to 58 GiB | Task 29c |
+| R-268 | `pii_spans` transformers dequantises to 58 GiB | Task 29c, deferred with video (owner decision 33) |
 | R-270 | Float output identities differ across CPU architectures | Closed under N-8 (owner decision 7); docs line in Task 32 |
 | R-271 | `bounds.pool-slurm` has no wall bound | Task 31: each run's bound is the plan's full work (every root job plus every `deferred` job counted as executing, at its placed class's estimate) times the profile's margin, an upper bound since hits can only shorten it; cancel-by-prefix documented |
 
 Also scheduled: R-208 → Task 4c; R-281 → Task 9; R-282 → Task 7; R-305 → Task 5; R-306 → Task 31 Step 6; R-320 →
 Task 7; R-327, R-328 → Task 0b. R-113 (the nightly) is not on the exit's path (owner decision 13). R-303, R-304 stay
-"after the Phase 3 exit"; R-297 stays Phase 5; R-265 is resolved by the `usecase` tests of Tasks 15, 22b, 23, 29c.
+"after the Phase 3 exit"; R-297 stays Phase 5; R-265 is resolved by the `usecase` tests of Tasks 15, 17-19 and 31 Step 2.
 
 ## Open 1.x work (alpha, 2026-11-28)
 
@@ -2944,11 +2969,11 @@ behaviour that a Phase 4 parity step compares against. No Phase 4 task waits on 
 
 | PR | What | Phase 4 handling | Phase 4 waits? | Moves the reference |
 |---|---|---|---|---|
-| The triage stack on #607: #607 (design), #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642 | dataset profiles for triage: identity once, profiles supply B2AI data, tasks as data, method vs numbers, B2AI modules to b2aiprep (#639), drivers into the package (#642) | Ported from the stack top at `T` (Task 1 Step 3): profile shape and protocol (Tasks 8, 24), triage members of merges (13, 16, 20a-20c, 29a), measurement tasks (25a-27d), the pipeline (28). Decision layer stays on 1.x. Reconciled on merge (Task 1 Step 4) | No (owner decision 2) | Yes, heavily (triage, scripts) |
+| The triage stack on #607: #607 (design), #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642 | dataset profiles for triage: identity once, profiles supply B2AI data, tasks as data, method vs numbers, B2AI modules to b2aiprep (#639), drivers into the package (#642) | Not ported in Phase 4 (owner decision 33): triage is rebuilt later off this stack once it separates dataset config; `T` is retired | No | Not for Phase 4 (no Phase 4 member reads triage) |
 | #660 | `resample_audios` computes in float64; results record their environment | Carried by `signal.resample`@3 (float64 sum, float32 out); C-20's reference is its head `87401965`, a provisional mark pinned like `T`; Task 1 reconciles on merge | No | Yes (`audio/tasks/preprocessing`, `utils/provenance`) |
 | #649 | `ssl_embeddings` uses the encoder of encoder-decoder models | Ported in Task 14 from the PR head; reconciled on merge | No | Yes (`audio/tasks/ssl_embeddings`) |
 | #641 | ppgs venv pins `espnet<202609` | Left on 1.x; Phase 5 ports ppgs with the pin | No | Yes (venv lock; outputs bit-identical per the PR) |
-| #646, #636, #625 | video `ssl_embeddings`, `event_localization`, `standardize_encoding` | Amended 2026-12-12: ported from the PR heads `5807154f`, `7dbff3ae`, `4e2a8237` (provisional marks) in Tasks 29f, 29g-29h, 29d; reconciled on merge. Task 29b does not depend on #625 | No | Yes (`video/tasks`) |
+| #646, #636, #625 | video `ssl_embeddings`, `event_localization`, `standardize_encoding` | Deferred with video (owner, 2026-12-12): Tasks 29d-29h, planned from the PR heads `5807154f`, `7dbff3ae`, `4e2a8237`, are in § Deferred | No | Not for Phase 4 |
 | #645 | evaluation; an `events` data structure | Left on 1.x; `events` superseded by kernel `Events`/`Intervals` | No | Yes (`utils/evaluation`) |
 | #643 | schedules the 2.x nightly from the default branch | Not a port; not on the exit's path (owner decision 13) | No | No |
 | #640, #622, #623 | CLAUDE.md; dependabot bumps of the 1.x lock | None; the 2.x line keeps its own `uv.lock` | No | Possibly (1.x dependency versions; Task 1 notes any parity step affected) |
@@ -2957,13 +2982,13 @@ PRs #524, #236 and #207 target other branches and are outside Phase 4's referenc
 
 ## Self-review notes
 
-- **Spec coverage, design §6.2 Phase 4.** `Pipeline` with ports, nesting, routing, loops, `Absent` → Tasks 2-6c.
-  Full dataset adapters and profiles → 8, 9, 24. Merged config loader → 7. Generic `sl.signal` tier → 10-12b. Env
-  grouping → 12c, 30. audio_analysis → 16-23; explore_conversation and health_measurements → 13-15. One cross-modal
-  pipeline → 29a-29c. Triage measurement tasks in a `b2ai-voice` profile → 24-28; decision layer reviewed → 32 Step 3.
-- **Exit criteria.** Two profiles changing only the profile, another entity scheme and protocol, unfitted → typed
-  `Absent`, every node runs or is typed-absent, static check → 31 Step 2 (built by 8, 24, 28). Pipelines nest unchanged
-  → 5, 22b, 31 Step 3. One generic task on audio and accelerometry → 11c, 31 Step 4.
+- **Spec coverage, design §6.2 Phase 4 (as amended by owner decision 33).** `Pipeline` with ports, nesting, routing,
+  loops, `Absent` → Tasks 2-6c. Full dataset adapters and profiles → 8, 9. Merged config loader → 7. Generic
+  `sl.signal` tier → 10-12b. Env grouping → 12c, 30. explore_conversation and health_measurements → 13-15. General
+  backends → 16-19. audio_analysis not migrated; triage, video and the cross-modal pipeline → § Deferred.
+- **Exit criteria.** Two profiles changing only the profile, another entity scheme, every node runs or is
+  typed-absent, static check → 31 Step 2 (built by 8, 9, 15); unfitted → typed `Absent` → Task 8. Pipelines nest
+  unchanged → 5, 15, 31 Step 3. One generic task on audio and accelerometry → 11c, 31 Step 4.
 - **Architect pre-flight.** B-1 → 4b, 11a (`signal.crop`), 15. B-2 → 5, 6c. B-3 → § Loop requirements L3, 4b, 6c. B-4,
   B-5 → Task 1 Steps 3-4, provisional mark `T`, no wait. B-6 → Global Constraints (ports rewrite) and every port task.
   I-1 → 1b Step 3. I-2 → 13, 16, 19b, 21. I-3, I-11 → 11a-c, 6a-c, 22a-b, 25a-27d, 29a-c, `signal.summarize`. I-4 →
@@ -3040,11 +3065,13 @@ only through its task's dated amendment (ADR-000).
 Recorded as given; each is applied in the tasks named.
 
 1. **`b2ai-voice` profile:** a user file supplied by b2aiprep through an owner-authorised PR; senselab ships only
-   neutral fixtures; the exit evidence records the profile's digest (Tasks 24, 31).
+   neutral fixtures; the exit evidence records the profile's digest (Tasks 24, 31). Superseded by decision 33: deferred
+   with triage, and the exit runs without B2AI.
 2. **Triage stack:** no hard wait; port from the stack top at a pinned SHA `T`, reconcile on merge; the exit does not
-   chain on it (Task 1 Steps 3-4, Task 31 Step 8).
+   chain on it (Task 1 Steps 3-4, Task 31 Step 8). Superseded by decision 33: triage is not ported from `T`.
 3. **Env grouping:** adopted in Phase 4; mechanism early (Task 12c), measurement late (Task 30); design §6.4 amended.
-4. **audio_analysis backends:** every 1.x default model (Tasks 16-19).
+4. **General audio backends:** every 1.x default model of these tasks (Tasks 16-19), ported as general backends, not
+   as audio_analysis's (reworded by decision 33).
 5. **Cross-modal pipeline:** video → audio → text PII (Tasks 29a-29c).
 6. **Time-series foundation-model embeddings:** deferred to Phase 5; recorded in `consolidation.md` as future
    `signal.embeddings` backends (Task 1b).
@@ -3122,3 +3149,15 @@ Task 30 Step 2): any type whose cross-hardware difference exceeds its `compariso
     `integration/senselab-r*` commit of the fork, and records name `senselab_core.vendor.pydra.*` (Task 4d-1c).
 32. **The engine context records pydra at its commit plus its dependency closure**, through pydra's own
     engine-identity hook (G-8, in r7), and is unknown beside another pydra (Task 4d-1c).
+
+## Owner decision 33 (2026-12-12)
+
+33. **Phase 4 ports general, non-duplicate tasks.** audio_analysis is not migrated; its general computations are
+    Phase 5 tasks (§ Deferred, Phase 5 additions). Triage is rebuilt later off the triage stack being updated to
+    separate dataset config, not ported from `T`; `T` and `2x/alpha-stack-ref` are retired. Video (Tasks 29b-29h) is
+    deferred, to be revisited later. Tasks 16-19 stay as general backends, and Task 19 gains the two child-speech
+    models. Word consensus, `audio.loudness` and `audio.speech_quality` with `squim` move to Phase 5. Tasks 13, 16,
+    17, 19b, 20c, 29a and 12b keep only their general members, and 20a and 20b are deferred; no `Params` value exists
+    only for a deferred member. The P-12 exit runs on the public fixture and the synthetic cohort, with no B2AI;
+    `TaskProtocol`, lexicons and cohort land with their first reader. Recorded in `owner-requests.md`; decisions 1 and
+    2 are superseded and decision 4 is reworded.

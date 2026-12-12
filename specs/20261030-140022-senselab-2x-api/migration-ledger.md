@@ -18,7 +18,7 @@ P-39 reconciliation at Phase 4 start (2026-11-28): `origin/alpha` is `c4bb902b`,
 | `src/senselab/audio/tasks/` | on alpha | `c4bb902b` | `3300d8c9` (`speech_to_text/api.py`, `doc.md`: pasketti-word added to `_QWEN_ASR_PREFIXES`) -> none; speech_to_text/Qwen not ported. `c4bb902b` (`preprocessing/preprocessing.py`: `resample_audios` uses a Kaiser sinc) -> already ported: `packages/senselab/src/senselab/signal/resample.py` is Kaiser-windowed (80 dB vs 100 dB) |
 | `src/senselab/video/tasks/`, `src/senselab/text/tasks/` | on alpha | `c4bb902b` | — (no change under this area since `19834fdd`) |
 | `src/senselab/audio/workflows/audio_analysis/` | on alpha | `c4bb902b` | `3300d8c9` (`stages.py` `stage_asr`: pasketti-word takes the Qwen native-timestamps opt-out) -> none; audio_analysis is not ported |
-| `src/senselab/audio/workflows/triage/` | on alpha | `c4bb902b`; provisional `T` = `90ddfe50` | `ef423730` (placeholder in `data/breath_pattern.yaml`, a comment only) → none; triage is not ported |
+| `src/senselab/audio/workflows/triage/` | on alpha | `c4bb902b` (the provisional `T` = `90ddfe50` is retired, owner decision 33) | `ef423730` (placeholder in `data/breath_pattern.yaml`, a comment only) → none; triage is not ported |
 | `src/senselab/utils/` | on alpha | `c4bb902b` | `d9556367` (`reproduce/sandbox.py`: sweep skips unreachable mounts) -> none; `utils/reproduce` is not ported. `c4bb902b` (`cached_inference.py` `CACHE_SCHEMA_VERSION` 26 -> 27) -> none; 2.x caches by content identity, not this constant |
 | `scripts/` (1.x scripts), `tutorials/` | on alpha | `c4bb902b` | `666fd4e0`, `781a9af0`, `3eac1c48`, `597bb7fb` (new `scripts/check_local_paths.py` and its `local-paths` hook) → kept as merged, passing on the 2.x tree; `ef423730`, `033e47c5`, `7b8fa8fd` (`scripts/triage_review_serve.py` placeholder) → none, 1.x script only |
 
@@ -115,11 +115,11 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 
 | PR | Area | Handling |
 |---|---|---|
-| the stack on #607 (#607, #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642) | `audio/workflows/triage/`, `scripts/` | ported from the stack top at a pinned SHA `T` (provisional mark, branch `2x/alpha-stack-ref`), no wait; reconciled when it merges (Phase 4 Task 1). Profile shape, triage members of merges, measurement tasks and pipeline ported; decision layer stays on 1.x; B2AI modules leave senselab (#639) |
+| the stack on #607 (#607, #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642) | `audio/workflows/triage/`, `scripts/` | not ported in Phase 4 (owner decision 33, 2026-12-12): triage is rebuilt later off this stack once it separates dataset config; `T` and `2x/alpha-stack-ref` are retired; decision layer stays on 1.x; B2AI modules leave senselab (#639) |
 | #660 | `audio/tasks/preprocessing/`, `utils/` | already carried by `signal.resample` |
 | #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head (Phase 4 Task 14); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
-| #646, #636, #625 | `video/tasks/` | ported from the PR heads (provisional marks) in Phase 4 Tasks 29d-29h (amended 2026-12-12); reconciled on merge |
+| #646, #636, #625 | `video/tasks/` | deferred with video (owner, 2026-12-12): not ported in Phase 4 |
 | #645 | `utils/evaluation/`, `utils/data_structures/events*` | left on 1.x; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
@@ -136,9 +136,10 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 
 ## Triage and audio_analysis: module classes (Phase 4 Task 1b)
 
-Triage is not migrated as a workflow (H-R48, H-R52), and neither is audio_analysis: their tasks and pipelines port
-like any other use case, and triage's decision layer is superseded by the flywheel (`roadmap.md`). Every module has
-one class, decided from its code; a module that mixes measurement with decision is classed by the part that ports
+Amended 2026-12-12 (owner decision 33): audio_analysis is not migrated, and triage is rebuilt later off the triage
+stack being updated to separate dataset config, so neither is ported in Phase 4 (§ Not migrated and deferred). The
+classes below are the record of what each workflow holds. Triage's decision layer is superseded by the flywheel
+(`roadmap.md`). Every module has one class, decided from its code; a module that mixes measurement with decision is classed by the part that ports
 and its reason names the rest:
 
 - **task**: written as a 2.x task (P3-31: rewritten, not moved), naming its group in
@@ -148,7 +149,7 @@ and its reason names the rest:
 - **drop**: superseded by the 2.x runtime (store, keys, loaders, provenance, kernel result types);
 - **decision layer**: superseded by the flywheel; stays on 1.x.
 
-The row groups the port tasks take: Task 21 the audio_analysis L1 `task` rows (C-27..C-31, C-37 and the four
+The row groups the port tasks were to take (all now not migrated or deferred): Task 21 the audio_analysis L1 `task` rows (C-27..C-31, C-37 and the four
 vote tasks), Task 22a the L2 rows (C-33, C-35, C-36, C-47, `aggregate.py`, `influence.py`, `reliability.py`,
 `global_summary.py`, `floors.py`), Task 22b the `pipeline` rows of audio_analysis and C-32, Task 23 the `adaptive/`
 `task` and `pipeline` rows (C-34 and its members of C-15, C-21, C-26, C-31, C-47); Tasks 25a-27d the
@@ -382,6 +383,29 @@ are wrappers of the `drivers/` modules, classed with them.
 | `support.py` | task | C-35, C-47 | cross-signal corroboration |
 | `types.py` | drop | - | workflow dataclasses, superseded by kernel result types |
 | `votes.py` | task | - | linking and scene coupling (Task 21) |
+
+### Not migrated and deferred (owner decision 33, 2026-12-12)
+
+**Not migrated: audio_analysis.** Phase 4 Tasks 21 (L1 votes), 22a (the fold), 22b (the analysis pipeline) and 23
+(the adaptive loop) are removed. Its members that duplicate a 2.x task or are the workflow's glue are not migrated:
+the whole of groups C-28, C-29, C-30, C-32, C-33, C-34, C-35, C-36, C-37 and C-47, and the audio_analysis members of
+C-1, C-2, C-3, C-4, C-8, C-11, C-15, C-17, C-18 (`target_labels_for`), C-21, C-23, C-26 and C-48
+(`consolidation.md` names each). Every module above classed `pipeline`, `drop`, `plot` or `decision layer`, and every
+`task` module not listed next, is not migrated. Its general computations are not lost; they become Phase 5 tasks:
+
+| Phase 5 task | From (audio_analysis at the Task 1 mark) |
+|---|---|
+| `audio.loudness` (C-27) | `acoustic.lufs_track`; `level.integrated_lufs`, `loudness_range_lu`, `true_peak_dbtp` |
+| `audio.normalize_loudness` | `level.normalization_gain_db`, `peak_limited_gain_db`, `apply_gain_db` |
+| `audio.noise_floor` (C-9) | `noise_floor.estimate_noise_floor`, `estimate_band_floor_db`, `third_octave_bands`, `estimate_recorder_floor_db`, `detect_stationary_sources` and helpers; `calibration.quantile_bias_correction_db` |
+| `audio.speaker_change` (C-31) | `adaptive/identity_repair.change_point_trajectory`, `joint.speaker_change_series` |
+| `text.phonemize` | `harvesters.g2p_phonemes`, `normalize_arpabet` |
+| `labels.ontology`, AudioSet source categories (C-18) | `sound_sources.py`; `l1_plot.scene_composition` |
+| `audio.enhancement_leakage` | `foreground.project_onto`, `suppression_depth_db`, `leakage_margin_db` |
+
+**Deferred: triage.** Phase 4 Tasks 24 Step 1 and 25a-28 are deferred until triage is rebuilt off the updated
+triage stack; every triage member in `consolidation.md` is `deferred (triage)`. Tasks 20a and 20b are deferred: their
+general members (`fuse_word_streams`, C-9's per-band floor) are Phase 5 tasks.
 
 ## Retired task names (Phase 4 Task 1b Step 5)
 

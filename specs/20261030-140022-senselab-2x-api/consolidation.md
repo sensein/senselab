@@ -69,6 +69,18 @@ packaged thresholds. Both members are `ported`; C-1 stays open for its other mem
 ceiling is 47. `test_member_speaker_embeddings_parity` and `test_member_resample_audios_parity` hold their
 configurations.
 
+**Not migrated and deferred (owner decision 33, 2026-12-12).** audio_analysis is not migrated and triage is rebuilt
+later off the updated triage stack, so neither is ported in Phase 4 and the provisional mark `T` is retired. An
+audio_analysis member is `not migrated` when its behaviour duplicates a 2.x task or is the workflow's glue (fold,
+votes, adaptive loop, uncertainty plumbing); the groups C-28..C-30, C-32..C-37 and C-47 hold only such members and are
+`not migrated` as a whole. The workflow's general computations become Phase 5 tasks: `audio.loudness` (C-27),
+`audio.noise_floor` (C-9), `audio.speaker_change` (C-31), the AudioSet source categories of `labels.ontology` (C-18),
+and, outside any group, `audio.normalize_loudness`, `text.phonemize` and `audio.enhancement_leakage`
+(`plans/phase-4.md` § Deferred). Every `T` member is `deferred (triage)`. Phase 5 general tasks also take C-8's
+`fuse_word_streams` and C-25's `squim`. Task references below to Tasks 20a, 20b, 21-28 and 29b-29h name work that is
+deferred or not migrated. `members.yaml` and the inventory test follow in the code branch: a `not migrated` group
+counts as neither open nor closed.
+
 ## Groups
 
 | Id | Replacement | `Params` and backends | Owner | Members | Status | Note |
@@ -80,8 +92,8 @@ configurations.
 | C-5 | `audio.voice_features`@1 | `features`, `output`, `f0_range_hz`, `win_length_s`, `hop_length_s`; backends `praat`, `opensmile` (13), `torchaudio` (Phase 5) | 13 | 20 | open |  |
 | C-6 | `audio.classify`@1 | `win_length_s`, `hop_length_s`; backends `transformers`, `yamnet` (16), `emotion2vec`, `hear` (Phase 5) | 16 | 5 | open | label tasks split to C-17, C-18 |
 | C-7 | `audio.speech_to_text`@1 | `language`, `timestamps`; backends `transformers`, `crisperwhisper` (Phase 3), `canary-qwen` (18), `qwen-asr` (19), `granite`, `nemo` (Phase 5) | 1b, 18, 19 | 6 | open | diarization and alignment split to C-22, C-23 |
-| C-8 | `audio.word_consensus`@1 | `grouping`, `similarity`, `timing`, `calibrator`; backend `numpy` | 20a | 6 | open |  |
-| C-9 | `audio.background_floor`@1 | `scope` (`recording`, `residual`), `exclude`; outputs floor level, hum frequency and power, impulse events; bounds in `data/`; backend `numpy` | 20b | 6 | open |  |
+| C-8 | `audio.word_consensus`@1 | `grouping`, `similarity`, `timing`, `calibrator`; backend `numpy` | Phase 5 | 6 | open | `fuse_word_streams` is a Phase 5 general task (owner decision 33); the audio_analysis members are not migrated, the triage members deferred |
+| C-9 | `audio.noise_floor`@1 | per-band (third-octave) bias-corrected floor and stationary tonal sources; backend `numpy` | Phase 5 | 6 | open | owner decision 33: the general members become `audio.noise_floor` in Phase 5; `scope="residual"`, hum and impulses were triage's and are deferred with it |
 | C-10 | `audio.speaker_enrollment`@1 | `aggregate`, `min_speech_s`; runs `over=` the participant key; backend `numpy` | 20c | 3 | open | similarity split to C-19 |
 | C-11 | `pipelines/voice_activity.py` | a composition, no task: `strategy` (`diarization`, `energy`) | 19b | 4 | open |  |
 | C-12 | `audio.redact`@1 | `fill`, `padding_s`; backend `numpy`; `speech_pii` is a pipeline (29c) | 29a | 1 | open |  |
@@ -90,26 +102,26 @@ configurations.
 | C-15 | `signal.activity`@1 | `on_level`, `off_level`, `relative`, `min_duration_s`, `min_gap_s`; backend `numpy` | 12a | 2 | open | split from C-4 |
 | C-16 | `signal.spans`@1 | `op`, `gap_s`, `duration_s`; backend `numpy` | 12a | 4 | open | split from C-4 |
 | C-17 | `labels.membership`@1 | `top_k`, `floor`; host | 16 | 4 | open | split from C-6 |
-| C-18 | `labels.ontology`@1 | `map` (a file in `labels/data/ontologies/`); host | 16 | 7 | open | split from C-6 |
+| C-18 | `labels.ontology`@1 | `map` (a file in `labels/data/ontologies/`); host | Phase 5 | 7 | open | split from C-6; owner decision 33: off Task 16; the AudioSet source-category members are a Phase 5 task, `target_labels_for` is not migrated, the triage members deferred |
 | C-19 | `audio.speaker_similarity`@1 | `measure` (`cosine`, `centred_cosine`); a score only, the 1.x threshold verdict is decision layer; host | 20c | 2 | open | split from C-10 |
 | C-20 | `signal.resample`@3 | `target_rate`; output `like="series"`, float32 samples; backend `numpy-sinc`@3 | 1b | 1 | closed | split from C-13; v2 declared with the rename (1b Step 5), v3 the kaiser_best kernel summed in float64; parity against 1.x #660's head `87401965` (ORCD job 31229543); the open ceiling is 47 |
 | C-21 | `signal.crop`@1 | `pad_s`; output `list[like=series]`; backend `numpy` | 11a | 4 | open | new |
 | C-22 | `audio.diarize`@1 | `num_speakers`, `min_speakers`, `max_speakers`; backends `pyannote` (Phase 3), `sortformer` (18), `diarizen`, `moss`, `vibevoice`, `child-adult` (Phase 5) | 1b, 18 | 6 | open | split from C-7 |
 | C-23 | `audio.align`@1 | `language`; backends `mms`, `qwen-aligner` (19), `wav2vec2` (Phase 5) | 19 | 3 | open | split from C-7 |
 | C-24 | `audio.enhance`@1 | outputs `enhanced`, `residual`; backends `sepformer` (17), `clearvoice`, `driftse` (Phase 5) | 17 | 3 | open | new |
-| C-25 | `audio.speech_quality`@1 | optional `reference: Audio`; windows from `signal.windows`; each backend declares its output columns and `supports` (`squim` objective and subjective heads, 27d; `speechscore` metric list, Phase 5) | 27d | 3 | open | new; the plan's `audio.squim` is this task with backend `squim` |
+| C-25 | `audio.speech_quality`@1 | optional `reference: Audio`; windows from `signal.windows`; each backend declares its output columns and `supports` (`squim` objective and subjective heads, 27d; `speechscore` metric list, Phase 5) | Phase 5 | 3 | open | new; the plan's `audio.squim` is this task with backend `squim`; owner decision 33: `squim` with the other backends in Phase 5 |
 | C-26 | `signal.detect_peaks`@1 | `profile` (peak profiles in `signal/data/peak_profiles/`; a profile states its threshold rule, prominence or mean + k·std with a floor, and its minimum separation); backend `numpy` | 12b | 2 | open | new |
-| C-27 | `audio.loudness`@1 | `measures` (`short_term_lufs`, `integrated_lufs`, `loudness_range_lu`, `true_peak_dbtp`), `hop_s`; backend `numpy` | 21 | 4 | open | new |
-| C-28 | `audio.uncertainty.speaker_count`@1 | count posterior from diarizer spans; grid from the run config | 21 | 3 | open | new |
-| C-29 | `audio.speaker_harmonize`@1 | `method` (`overlap`, `centroid`, `cluster`, `spans`); host | 21 | 4 | open | new |
-| C-30 | `audio.speaker_clusters`@1 | window clustering of embeddings; host | 21 | 2 | open | new |
-| C-31 | `audio.speaker_change`@1 | embedding distance between windows `lag_s` apart; host | 21 | 2 | open | new |
-| C-32 | `audio.speaker_presence`@1 | per fused speaker presence on the grid; host | 22b | 3 | open | new |
-| C-33 | `audio.uncertainty.fold`@1 | `aggregator` from the run config | 22a | 3 | open | new |
-| C-34 | `audio.uncertainty.converged`@1 | the policy's fixed-point rule; host | 23 | 3 | open | new |
-| C-35 | `audio.uncertainty.support`@1 | corroboration of speech claims by independent evidence; host | 22a | 4 | open | new |
-| C-36 | `audio.uncertainty.scene_degradation`@1 | `measures` (`snr`, `reverb`, `bandwidth`, `clip`); anchors from the calibration profile | 22a | 6 | open | new |
-| C-37 | `audio.uncertainty.background_mask`@1 | the Task 21 vote task | 21 | 1 | open | new |
+| C-27 | `audio.loudness`@1 | `measures` (`short_term_lufs`, `integrated_lufs`, `loudness_range_lu`, `true_peak_dbtp`), `hop_s`; backend `numpy` | Phase 5 | 4 | open | new; owner decision 33: a Phase 5 general task |
+| C-28 | `audio.uncertainty.speaker_count`@1 | count posterior from diarizer spans; grid from the run config | — | 3 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-29 | `audio.speaker_harmonize`@1 | `method` (`overlap`, `centroid`, `cluster`, `spans`); host | — | 4 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-30 | `audio.speaker_clusters`@1 | window clustering of embeddings; host | — | 2 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-31 | `audio.speaker_change`@1 | embedding distance between windows `lag_s` apart; host | Phase 5 | 2 | open | new; owner decision 33: speaker change detection, a Phase 5 general task |
+| C-32 | `audio.speaker_presence`@1 | per fused speaker presence on the grid; host | — | 3 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-33 | `audio.uncertainty.fold`@1 | `aggregator` from the run config | — | 3 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-34 | `audio.uncertainty.converged`@1 | the policy's fixed-point rule; host | — | 3 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-35 | `audio.uncertainty.support`@1 | corroboration of speech claims by independent evidence; host | — | 4 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-36 | `audio.uncertainty.scene_degradation`@1 | `measures` (`snr`, `reverb`, `bandwidth`, `clip`); anchors from the calibration profile | — | 6 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
+| C-37 | `audio.uncertainty.background_mask`@1 | the Task 21 vote task | — | 1 | not migrated | new; owner decision 33: audio_analysis glue, not migrated |
 | C-38 | `audio.phone_events`@1 | `method` (`argmax`, `interpolated`); host | Phase 5 | 2 | open | new |
 | C-39 | `metrics.wer`@1 | `measure` (`wer`, `mer`, `wil`, `wip`, `cer`) | Phase 5 | 6 | open | new; `wer` renamed in 1b Step 5 |
 | C-40 | `metrics.der`@1 | as registered | Phase 5 | 2 | open | new; `der` renamed in 1b Step 5 |
@@ -119,8 +131,8 @@ configurations.
 | C-44 | `audio.synthesize`@1 | backends `transformers`, `coqui`, `qwen-tts` | Phase 5 | 2 | open | new |
 | C-45 | `signal.spectrogram`@1 | `scale` (`linear`, `mel`, `mfcc`, `db`), `ref` (`one`, `max`), `floor_db`, `n_fft`, `hop_length`, `n_mels`; backend `torchaudio` | Phase 5 | 5 | open | new |
 | C-46 | `signal.segment`@1 | `method` (`rank_cut`, `pause_aware`), `max_segment_s`; backend `numpy` | Phase 5 | 2 | open | new (adjudication) |
-| C-47 | `audio.uncertainty.evidence_pool`@1 | the independent presence voters of a run; host | 22a | 2 | open | new (adjudication) |
-| C-48 | `audio.session_floor`@1 | per-recording C-9 outputs `over=` the session key; backend `numpy` | 20b | 3 | open | new (adjudication): the session scope the plan gave C-9 |
+| C-47 | `audio.uncertainty.evidence_pool`@1 | the independent presence voters of a run; host | — | 2 | not migrated | new (adjudication); owner decision 33: audio_analysis glue, not migrated |
+| C-48 | `audio.session_floor`@1 | per-recording C-9 outputs `over=` the session key; backend `numpy` | deferred (triage) | 3 | open | new (adjudication): the session scope the plan gave C-9; owner decision 33: the session floor is triage's; `cross_recording_baseline` is not migrated (a `signal.summarize` composition) |
 
 ## Members
 
@@ -133,7 +145,7 @@ configurations.
 | `extract_speaker_embeddings` | `audio/tasks/speaker_embeddings/api.py:32` | M | 1b | `model=None` | none |
 | `extract_ssl_embeddings` | `audio/tasks/ssl_embeddings/api.py:24` | M | 14 | `cache_dir=None` | none |
 | `extract_ssl_embeddings_s3prl` | `audio/tasks/ssl_embeddings/s3prl.py:1` | M | Phase 5 | none | none |
-| `adaptive_embed_windows` | `audio/workflows/audio_analysis/adaptive/backends.py:152` | M | 14 | none | none |
+| `adaptive_embed_windows` | `audio/workflows/audio_analysis/adaptive/backends.py:152` | M | not migrated | none | none |
 | `hear_embeddings` | `audio/tasks/health_acoustics/api.py:101` | M | Phase 5 | `model='hear'`, `hop_length=DEFAULT_EMBEDDING_HOP_SECONDS`, `batch_size=8` | `DEFAULT_EMBEDDING_HOP_SECONDS=1.0` |
 
 ### C-2: `signal.envelope`
@@ -144,7 +156,7 @@ configurations.
 | `analytic_envelope` | `audio/tasks/envelope/api.py:124` | M | 11b | none | none |
 | `envelope_dbfs` | `audio/tasks/envelope/api.py:145` | M | 11b | none | none |
 | `hilbert_envelope_dbfs` | `audio/tasks/envelope/api.py:167` | M | 11b | none | none |
-| `rms_dbfs_track` | `audio/workflows/audio_analysis/l1_plot.py:44` | M | 11b | `hop_s=0.02` | `DBFS_FLOOR=-100.0` |
+| `rms_dbfs_track` | `audio/workflows/audio_analysis/l1_plot.py:44` | M | not migrated | `hop_s=0.02` | `DBFS_FLOOR=-100.0` |
 
 ### C-3: `signal.spectrum`
 
@@ -156,8 +168,8 @@ configurations.
 | `band_profile` | `audio/tasks/band_profile/api.py:161` | M | 11c | none | none |
 | `gammatone_filterbank` | `audio/tasks/gammatone/api.py:28` | M | 11c | none | none |
 | `spectral_continuity` | `audio/tasks/spectral_continuity/api.py:10` | M | 11c | none | none |
-| `spectral_flatness` | `audio/workflows/audio_analysis/sources.py:134` | M | 11c | none | none |
-| `review_band_powers` | `audio/workflows/triage/review_page/spectrogram.py:35` | T | Phase 5 | none | none |
+| `spectral_flatness` | `audio/workflows/audio_analysis/sources.py:134` | M | not migrated | none | none |
+| `review_band_powers` | `audio/workflows/triage/review_page/spectrogram.py:35` | T | deferred (triage) | none | none |
 
 ### C-4: `signal.qc`
 
@@ -166,7 +178,7 @@ configurations.
 | `detect_clip_events` | `audio/tasks/clipping/api.py:78` | M | 12a | none | none |
 | `detect_disruptions` | `audio/tasks/disruptions/api.py:101` | M | 12a | none | none |
 | `disruption_extents` | `audio/tasks/disruptions/api.py:162` | M | 12a | none | none |
-| `level_clipped_fraction` | `audio/workflows/audio_analysis/level.py:209` | M | 12a | `threshold=0.9999` | none |
+| `level_clipped_fraction` | `audio/workflows/audio_analysis/level.py:209` | M | not migrated | `threshold=0.9999` | none |
 | `qc_proportion_silent` | `audio/tasks/quality_control/metrics.py:20` | M | Phase 5 | `silence_threshold=0.01` | none |
 | `qc_proportion_silence_at_beginning` | `audio/tasks/quality_control/metrics.py:38` | M | Phase 5 | `silence_threshold=0.01` | none |
 | `qc_proportion_silence_at_end` | `audio/tasks/quality_control/metrics.py:61` | M | Phase 5 | `silence_threshold=0.01` | none |
@@ -211,7 +223,7 @@ configurations.
 | `phonation_f0_track` | `audio/tasks/phonation/api.py:192` | M | 13 | none | none |
 | `phonation_formant_track` | `audio/tasks/phonation/api.py:241` | M | 13 | none | none |
 | `torchaudio_pitch` | `audio/tasks/features_extraction/torchaudio.py:230` | M | Phase 5 | `freq_low=80`, `freq_high=500` | `TORCHAUDIO_AVAILABLE=torchaudio_available()` |
-| `voice_phonation_pitch` | `audio/workflows/triage/voice_phonation.py:97` | T | 13 | none | none |
+| `voice_phonation_pitch` | `audio/workflows/triage/voice_phonation.py:97` | T | deferred (triage) | none | none |
 
 ### C-6: `audio.classify`
 
@@ -238,39 +250,39 @@ configurations.
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `fuse_word_streams` | `audio/tasks/speech_to_text_ensemble/api.py:210` | M | 20a | `weights=None`, `slot_overlap=0.3`, `slot_mid_tol_s=0.15`, `winner_margin=0.66`, `alternate_min_share=0.15`, `min_corroboration=MIN_CORROBORATION`, `speaker_at=None`, `calibrator=None`, `text_similarity=None`, `columns=None` | `MIN_CORROBORATION=MIN_EVIDENCE_WEIGHT` |
-| `fuse_consensus_words` | `audio/workflows/audio_analysis/asr.py:194` | M | 20a | `policy=None` | none |
-| `adaptive_fuse_words` | `audio/workflows/audio_analysis/adaptive/fusion.py:58` | M | 20a | `speaker_at=None`, `calibrator=None` | none |
-| `consensus_align_sources` | `audio/workflows/triage/consensus.py:443` | T | 20a | `duration_s=None` | `ALGORITHM='star_sequence_alignment'`, `SOURCE_ORDER='lexicographic_by_source_name'`, `TIME_FIT='…`, `CONSENSUS_VERSION=2`, `NORMALISATION='casefold; keep alphanumerics and …`, `ROUTINE='senselab.audio.workflows.triage.…` |
-| `consensus_arbitrate_time` | `audio/workflows/triage/consensus.py:720` | T | 20a | `off_limits=()`, `duration_s=None` | none |
-| `word_arbitration` | `audio/workflows/triage/word_arbitration.py:201` | T | 20a | `off_limits=()`, `duration_s=None` | none |
+| `fuse_word_streams` | `audio/tasks/speech_to_text_ensemble/api.py:210` | M | Phase 5 | `weights=None`, `slot_overlap=0.3`, `slot_mid_tol_s=0.15`, `winner_margin=0.66`, `alternate_min_share=0.15`, `min_corroboration=MIN_CORROBORATION`, `speaker_at=None`, `calibrator=None`, `text_similarity=None`, `columns=None` | `MIN_CORROBORATION=MIN_EVIDENCE_WEIGHT` |
+| `fuse_consensus_words` | `audio/workflows/audio_analysis/asr.py:194` | M | not migrated | `policy=None` | none |
+| `adaptive_fuse_words` | `audio/workflows/audio_analysis/adaptive/fusion.py:58` | M | not migrated | `speaker_at=None`, `calibrator=None` | none |
+| `consensus_align_sources` | `audio/workflows/triage/consensus.py:443` | T | deferred (triage) | `duration_s=None` | `ALGORITHM='star_sequence_alignment'`, `SOURCE_ORDER='lexicographic_by_source_name'`, `TIME_FIT='…`, `CONSENSUS_VERSION=2`, `NORMALISATION='casefold; keep alphanumerics and …`, `ROUTINE='senselab.audio.workflows.triage.…` |
+| `consensus_arbitrate_time` | `audio/workflows/triage/consensus.py:720` | T | deferred (triage) | `off_limits=()`, `duration_s=None` | none |
+| `word_arbitration` | `audio/workflows/triage/word_arbitration.py:201` | T | deferred (triage) | `off_limits=()`, `duration_s=None` | none |
 
 ### C-9: `audio.background_floor`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `global_floor_dbfs` | `audio/tasks/envelope/api.py:187` | M | 20b | none | none |
-| `estimate_noise_floor` | `audio/workflows/audio_analysis/noise_floor.py:257` | M | 20b | `target_active=None`, `profile=None`, `recorder_floor_db=None` | none |
-| `estimate_band_floor_db` | `audio/workflows/audio_analysis/noise_floor.py:134` | M | 20b | `quantile=0.1`, `max_iterations=3`, `event_exclusion_db=6.0`, `apply_bias_correction=True` | none |
-| `own_floor` | `audio/workflows/triage/background_model.py:638` | T | 20b | `p=None` | none |
-| `background_hum` | `audio/workflows/triage/background_model.py:429` | T | 20b | none | none |
-| `background_impulses` | `audio/workflows/triage/background_model.py:283` | T | 20b | none | none |
+| `global_floor_dbfs` | `audio/tasks/envelope/api.py:187` | M | Phase 5 | none | none |
+| `estimate_noise_floor` | `audio/workflows/audio_analysis/noise_floor.py:257` | M | Phase 5 | `target_active=None`, `profile=None`, `recorder_floor_db=None` | none |
+| `estimate_band_floor_db` | `audio/workflows/audio_analysis/noise_floor.py:134` | M | Phase 5 | `quantile=0.1`, `max_iterations=3`, `event_exclusion_db=6.0`, `apply_bias_correction=True` | none |
+| `own_floor` | `audio/workflows/triage/background_model.py:638` | T | deferred (triage) | `p=None` | none |
+| `background_hum` | `audio/workflows/triage/background_model.py:429` | T | deferred (triage) | none | none |
+| `background_impulses` | `audio/workflows/triage/background_model.py:283` | T | deferred (triage) | none | none |
 
 ### C-10: `audio.speaker_enrollment`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `estimate_speaker_embedding` | `audio/tasks/speaker_embeddings/api.py:142` | M | 20c | `model=None`, `window_s=PROFILE_WINDOW_S`, `hop_s=PROFILE_HOP_S`, `aggregator='spherical_mean'`, `reject_contamination=False`, `created_at=None`, `file_ids=None` | `PROFILE_WINDOW_S=2.0`, `PROFILE_HOP_S=1.0` |
-| `enroll_session` | `audio/workflows/triage/cohort_stage.py:1153` | T | 20c | `parameters=None` | `SCOPE_SESSION='session'` |
-| `enroll_participant` | `audio/workflows/triage/cohort_stage.py:1266` | T | 20c | `parameters=None` | `SCOPE_SESSION='session'`, `SCOPE_PARTICIPANT='participant'` |
+| `enroll_session` | `audio/workflows/triage/cohort_stage.py:1153` | T | deferred (triage) | `parameters=None` | `SCOPE_SESSION='session'` |
+| `enroll_participant` | `audio/workflows/triage/cohort_stage.py:1266` | T | deferred (triage) | `parameters=None` | `SCOPE_SESSION='session'`, `SCOPE_PARTICIPANT='participant'` |
 
 ### C-11: `pipelines/voice_activity.py`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `detect_voice_activity` | `audio/tasks/voice_activity_detection/api.py:27` | M | 19b | `model=None` | none |
-| `loudness_confidence_track` | `audio/workflows/audio_analysis/acoustic.py:105` | M | 19b | `hop_s=0.1` | none |
-| `adaptive_speech_posteriors` | `audio/workflows/audio_analysis/adaptive/backends.py:195` | M | 19b | none | none |
+| `loudness_confidence_track` | `audio/workflows/audio_analysis/acoustic.py:105` | M | not migrated | `hop_s=0.1` | none |
+| `adaptive_speech_posteriors` | `audio/workflows/audio_analysis/adaptive/backends.py:195` | M | not migrated | none | none |
 | `qc_voice_activity_detection` | `audio/tasks/quality_control/metrics.py:596` | M | Phase 5 | none | none |
 
 ### C-12: `audio.redact`
@@ -292,7 +304,7 @@ configurations.
 |---|---|---|---|---|---|
 | `window_starts` | `packages/senselab/src/senselab/audio/tasks/speaker_embeddings/windowing.py:22` | M | 11c | none | none |
 | `squim_plan_windows` | `audio/tasks/features_extraction/torchaudio_squim.py:53` | M | 11c | `short_tail='fold'` | `_EPS=1e-09` |
-| `task_squim_windows` | `audio/workflows/triage/task_squim.py:121` | T | 11c | none | none |
+| `task_squim_windows` | `audio/workflows/triage/task_squim.py:121` | T | deferred (triage) | none | none |
 | `hear_scan_windows` | `audio/tasks/health_acoustics/hear.py:619` | M | Phase 5 | none | `HEAR_WINDOW_SAMPLES=32000` |
 | `hear_centred_windows` | `audio/tasks/health_acoustics/hear.py:648` | M | Phase 5 | none | `HEAR_SAMPLING_RATE=16000`, `HEAR_WINDOW_SAMPLES=32000` |
 
@@ -301,7 +313,7 @@ configurations.
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `propose_spans` | `audio/tasks/spans/api.py:42` | M | 12a | none | none |
-| `adaptive_propose_regions` | `audio/workflows/audio_analysis/adaptive/regions.py:11` | M | 23 | none | none |
+| `adaptive_propose_regions` | `audio/workflows/audio_analysis/adaptive/regions.py:11` | M | not migrated | none | none |
 
 ### C-16: `signal.spans`
 
@@ -309,29 +321,29 @@ configurations.
 |---|---|---|---|---|---|
 | `group_extents_into_runs` | `audio/tasks/spans/api.py:223` | M | 12a | none | none |
 | `plan_redactions` | `audio/tasks/redaction/api.py:29` | M | 29a | none | none |
-| `speaker_share_merge` | `audio/workflows/triage/speaker_share.py:16` | T | 27a | none | none |
-| `speaker_share_subtract` | `audio/workflows/triage/speaker_share.py:34` | T | 27a | none | none |
+| `speaker_share_merge` | `audio/workflows/triage/speaker_share.py:16` | T | deferred (triage) | none | none |
+| `speaker_share_subtract` | `audio/workflows/triage/speaker_share.py:34` | T | deferred (triage) | none | none |
 
 ### C-17: `labels.membership`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `label_membership` | `audio/workflows/triage/label_membership.py:35` | T | 16 | none | none |
+| `label_membership` | `audio/workflows/triage/label_membership.py:35` | T | deferred (triage) | none | none |
 | `top_label` | `audio/tasks/classification/label_scores.py:50` | M | 16 | none | none |
 | `level_probe_top_k_labels` | `audio/tasks/classification/level_probe.py:71` | M | 16 | none | none |
-| `classification_window_top1` | `audio/workflows/audio_analysis/harvesters.py:366` | M | 16 | none | none |
+| `classification_window_top1` | `audio/workflows/audio_analysis/harvesters.py:366` | M | not migrated | none | none |
 
 ### C-18: `labels.ontology`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `load_classifier_ontology` | `audio/workflows/triage/classifier_ontology.py:112` | T | 16 | `path=None` | none |
-| `corroboration_sets` | `audio/workflows/triage/classifier_ontology.py:146` | T | 16 | `path=None` | none |
-| `source_category_map` | `audio/workflows/audio_analysis/sound_sources.py:59` | M | 16 | none | `_MAP_RESOURCE='audioset_source_map.json'` |
-| `harvest_source_categories` | `audio/workflows/audio_analysis/sound_sources.py:175` | M | 16 | none | `SOURCE_CATEGORIES=('speech', 'people', 'machine', '…` |
-| `window_label_mass` | `audio/workflows/audio_analysis/sound_sources.py:94` | M | 16 | none | none |
-| `scene_composition` | `audio/workflows/audio_analysis/l1_plot.py:107` | M | 16 | `hop_s=0.1`, `categories=None` | none |
-| `target_labels_for` | `audio/workflows/audio_analysis/background_mask.py:214` | M | 16 | none | `TARGET_EVENT_LABELS={'breath': ('Breathing', 'Wheeze', '…` |
+| `load_classifier_ontology` | `audio/workflows/triage/classifier_ontology.py:112` | T | deferred (triage) | `path=None` | none |
+| `corroboration_sets` | `audio/workflows/triage/classifier_ontology.py:146` | T | deferred (triage) | `path=None` | none |
+| `source_category_map` | `audio/workflows/audio_analysis/sound_sources.py:59` | M | Phase 5 | none | `_MAP_RESOURCE='audioset_source_map.json'` |
+| `harvest_source_categories` | `audio/workflows/audio_analysis/sound_sources.py:175` | M | Phase 5 | none | `SOURCE_CATEGORIES=('speech', 'people', 'machine', '…` |
+| `window_label_mass` | `audio/workflows/audio_analysis/sound_sources.py:94` | M | Phase 5 | none | none |
+| `scene_composition` | `audio/workflows/audio_analysis/l1_plot.py:107` | M | Phase 5 | `hop_s=0.1`, `categories=None` | none |
+| `target_labels_for` | `audio/workflows/audio_analysis/background_mask.py:214` | M | not migrated | none | `TARGET_EVENT_LABELS={'breath': ('Breathing', 'Wheeze', '…` |
 
 ### C-19: `audio.speaker_similarity`
 
@@ -352,8 +364,8 @@ configurations.
 |---|---|---|---|---|---|
 | `chunk_audios` | `audio/tasks/preprocessing/preprocessing.py:171` | M | 11a | none | none |
 | `extract_segments` | `audio/tasks/preprocessing/preprocessing.py:229` | M | 11a | none | none |
-| `adaptive_crop` | `audio/workflows/audio_analysis/adaptive/audio_io.py:104` | M | 23 | none | `TARGET_SR=16000` |
-| `task_audio_cut` | `audio/workflows/triage/task_audio.py:202` | T | 26b | none | none |
+| `adaptive_crop` | `audio/workflows/audio_analysis/adaptive/audio_io.py:104` | M | not migrated | none | `TARGET_SR=16000` |
+| `task_audio_cut` | `audio/workflows/triage/task_audio.py:202` | T | deferred (triage) | none | none |
 
 ### C-22: `audio.diarize`
 
@@ -371,7 +383,7 @@ configurations.
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `align_words_mms_fa` | `audio/tasks/forced_alignment/mms_fa.py:24` | M | 19 | `timeout_s=600.0` | `TARGET_SR=16000` |
-| `adaptive_consensus_align` | `audio/workflows/audio_analysis/adaptive/backends.py:285` | M | 19 | `timeout_s=600.0`, `backend='qwen'`, `aligner_model='Qwen/Qwen3-ForcedAligner-0.6B'` | none |
+| `adaptive_consensus_align` | `audio/workflows/audio_analysis/adaptive/backends.py:285` | M | not migrated | `timeout_s=600.0`, `backend='qwen'`, `aligner_model='Qwen/Qwen3-ForcedAligner-0.6B'` | none |
 | `align_transcriptions` | `audio/tasks/forced_alignment/forced_alignment.py:691` | M | Phase 5 | `levels_to_keep={'asr': False, 'word': False, 'char': …`, `aligner_model=None` | `_ALIGNER_CACHE={}` |
 
 ### C-24: `audio.enhance`
@@ -386,7 +398,7 @@ configurations.
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `squim_objective` | `audio/tasks/features_extraction/torchaudio_squim.py:137` | M | 27d | `window_s=DEFAULT_WINDOW_S`, `min_window_s=DEFAULT_MIN_WINDOW_S`, `start_s=None`, `end_s=None`, `floor_s=DEFAULT_FLOOR_S` | `TORCHAUDIO_AVAILABLE=torchaudio_available()`, `DEFAULT_WINDOW_S=10.0`, `DEFAULT_MIN_WINDOW_S=3.0`, `DEFAULT_FLOOR_S=0.0`, `OBJECTIVE_HEADS=('stoi', 'pesq', 'si_sdr')` |
+| `squim_objective` | `audio/tasks/features_extraction/torchaudio_squim.py:137` | M | Phase 5 | `window_s=DEFAULT_WINDOW_S`, `min_window_s=DEFAULT_MIN_WINDOW_S`, `start_s=None`, `end_s=None`, `floor_s=DEFAULT_FLOOR_S` | `TORCHAUDIO_AVAILABLE=torchaudio_available()`, `DEFAULT_WINDOW_S=10.0`, `DEFAULT_MIN_WINDOW_S=3.0`, `DEFAULT_FLOOR_S=0.0`, `OBJECTIVE_HEADS=('stoi', 'pesq', 'si_sdr')` |
 | `squim_subjective` | `audio/tasks/features_extraction/torchaudio_squim.py:229` | M | Phase 5 | none | `TORCHAUDIO_AVAILABLE=torchaudio_available()` |
 | `speechscore` | `audio/tasks/features_extraction/clearvoice_speechscore.py:257` | M | Phase 5 | `reference_audios=None`, `metrics=None`, `score_rate=16000`, `timeout_s=None` | `_WORKER_SCRIPT='\nimport json\nimport os\nimport sys\…` |
 
@@ -394,98 +406,98 @@ configurations.
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `detect_change_points` | `audio/workflows/audio_analysis/adaptive/identity_repair.py:81` | M | 23 | none | none |
+| `detect_change_points` | `audio/workflows/audio_analysis/adaptive/identity_repair.py:81` | M | not migrated | none | none |
 | `turn_taking_find_peaks` | `audio/tasks/turn_taking_projection/measures.py:186` | M | Phase 5 | none | none |
 
 ### C-27: `audio.loudness`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `lufs_track` | `audio/workflows/audio_analysis/acoustic.py:50` | M | 21 | `hop_s=0.1` | `LUFS_FLOOR=-90.0` |
-| `integrated_lufs` | `audio/workflows/audio_analysis/level.py:138` | M | 21 | none | none |
-| `loudness_range_lu` | `audio/workflows/audio_analysis/level.py:159` | M | 21 | none | `_LRA_ABS_GATE_LUFS=-70.0`, `_LRA_REL_GATE_LU=-20.0` |
-| `true_peak_dbtp` | `audio/workflows/audio_analysis/level.py:191` | M | 21 | none | `_TRUE_PEAK_OVERSAMPLE=4` |
+| `lufs_track` | `audio/workflows/audio_analysis/acoustic.py:50` | M | Phase 5 | `hop_s=0.1` | `LUFS_FLOOR=-90.0` |
+| `integrated_lufs` | `audio/workflows/audio_analysis/level.py:138` | M | Phase 5 | none | none |
+| `loudness_range_lu` | `audio/workflows/audio_analysis/level.py:159` | M | Phase 5 | none | `_LRA_ABS_GATE_LUFS=-70.0`, `_LRA_REL_GATE_LU=-20.0` |
+| `true_peak_dbtp` | `audio/workflows/audio_analysis/level.py:191` | M | Phase 5 | none | `_TRUE_PEAK_OVERSAMPLE=4` |
 
 ### C-28: `audio.uncertainty.speaker_count`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `occupancy_count_posterior` | `audio/workflows/audio_analysis/occupancy.py:185` | M | 21 | none | none |
-| `occupancy_count_posterior_in_window` | `audio/workflows/audio_analysis/occupancy.py:255` | M | 21 | `step=0.01` | none |
-| `speaker_count_posterior` | `audio/workflows/audio_analysis/speaker_identity.py:117` | M | 21 | `gates=None`, `multimodal_threshold=0.15` | none |
+| `occupancy_count_posterior` | `audio/workflows/audio_analysis/occupancy.py:185` | M | not migrated | none | none |
+| `occupancy_count_posterior_in_window` | `audio/workflows/audio_analysis/occupancy.py:255` | M | not migrated | `step=0.01` | none |
+| `speaker_count_posterior` | `audio/workflows/audio_analysis/speaker_identity.py:117` | M | not migrated | `gates=None`, `multimodal_threshold=0.15` | none |
 
 ### C-29: `audio.speaker_harmonize`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `harmonize_speaker_labels` | `audio/workflows/audio_analysis/harmonize.py:214` | M | 21 | `centroids=None`, `min_similarity=MIN_CENTROID_SIMILARITY` | `MIN_CENTROID_SIMILARITY=0.5` |
-| `harmonize_from_diarization` | `audio/workflows/audio_analysis/harmonize.py:309` | M | 21 | `per_window_embeddings=None`, `min_similarity=MIN_CENTROID_SIMILARITY` | `MIN_CENTROID_SIMILARITY=0.5` |
-| `assign_unified_clusters` | `audio/workflows/audio_analysis/clustering.py:86` | M | 21 | `cosine_threshold=0.5`, `cross_group_threshold=0.75` | `K=TypeVar('K')` |
-| `bind_labels` | `audio/workflows/audio_analysis/identity_binding.py:34` | M | 21 | none | none |
+| `harmonize_speaker_labels` | `audio/workflows/audio_analysis/harmonize.py:214` | M | not migrated | `centroids=None`, `min_similarity=MIN_CENTROID_SIMILARITY` | `MIN_CENTROID_SIMILARITY=0.5` |
+| `harmonize_from_diarization` | `audio/workflows/audio_analysis/harmonize.py:309` | M | not migrated | `per_window_embeddings=None`, `min_similarity=MIN_CENTROID_SIMILARITY` | `MIN_CENTROID_SIMILARITY=0.5` |
+| `assign_unified_clusters` | `audio/workflows/audio_analysis/clustering.py:86` | M | not migrated | `cosine_threshold=0.5`, `cross_group_threshold=0.75` | `K=TypeVar('K')` |
+| `bind_labels` | `audio/workflows/audio_analysis/identity_binding.py:34` | M | not migrated | none | none |
 
 ### C-30: `audio.speaker_clusters`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `cluster_pass_speakers` | `audio/workflows/audio_analysis/embeddings.py:97` | M | 21 | `n_clusters_max=6`, `min_windows_for_clustering=4`, `coherent_silhouette_threshold=0.1`, `failures=None`, `failure_key='embedding_clustering'`, `is_speech_per_window=None`, `algorithm='spectral'` | none |
-| `derive_window_clusters` | `audio/workflows/audio_analysis/speech_presence_link.py:377` | M | 21 | none | none |
+| `cluster_pass_speakers` | `audio/workflows/audio_analysis/embeddings.py:97` | M | not migrated | `n_clusters_max=6`, `min_windows_for_clustering=4`, `coherent_silhouette_threshold=0.1`, `failures=None`, `failure_key='embedding_clustering'`, `is_speech_per_window=None`, `algorithm='spectral'` | none |
+| `derive_window_clusters` | `audio/workflows/audio_analysis/speech_presence_link.py:377` | M | not migrated | none | none |
 
 ### C-31: `audio.speaker_change`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `speaker_change_series` | `audio/workflows/audio_analysis/joint.py:45` | M | 21 | none | none |
-| `change_point_trajectory` | `audio/workflows/audio_analysis/adaptive/identity_repair.py:53` | M | 23 | none | none |
+| `speaker_change_series` | `audio/workflows/audio_analysis/joint.py:45` | M | Phase 5 | none | none |
+| `change_point_trajectory` | `audio/workflows/audio_analysis/adaptive/identity_repair.py:53` | M | Phase 5 | none | none |
 
 ### C-32: `audio.speaker_presence`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `per_speaker_presence` | `audio/workflows/audio_analysis/identity_binding.py:98` | M | 22b | none | none |
-| `per_speaker_tracks` | `audio/workflows/audio_analysis/speaker.py:646` | M | 22b | `speaker_ids=None`, `silent_cluster_id=SILENT_CLUSTER_ID` | `SILENT_CLUSTER_ID='SIL'` |
-| `build_speech_presence_tracks` | `audio/workflows/audio_analysis/speaker_identity.py:616` | M | 22b | `round_index=0`, `resolution_kind='unresolved'` | none |
+| `per_speaker_presence` | `audio/workflows/audio_analysis/identity_binding.py:98` | M | not migrated | none | none |
+| `per_speaker_tracks` | `audio/workflows/audio_analysis/speaker.py:646` | M | not migrated | `speaker_ids=None`, `silent_cluster_id=SILENT_CLUSTER_ID` | `SILENT_CLUSTER_ID='SIL'` |
+| `build_speech_presence_tracks` | `audio/workflows/audio_analysis/speaker_identity.py:616` | M | not migrated | `round_index=0`, `resolution_kind='unresolved'` | none |
 
 ### C-33: `audio.uncertainty.fold`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `fuse_axis` | `audio/workflows/audio_analysis/fuse.py:317` | M | 22a | `aggregator='mean'`, `weight_basis=None`, `round_index=0` | none |
-| `fuse_rounds` | `audio/workflows/audio_analysis/fuse.py:1185` | M | 22a | `aggregator='mean'`, `weight_basis=None`, `mask_regions=()`, `speaker_claims=None`, `max_rounds=1`, `tolerance=0.001`, `speaker_assignment=None`, `untried_actions=None` | none |
-| `apply_aggregator` | `audio/workflows/audio_analysis/aggregators.py:25` | M | 22a | `weights=None` | `AGGREGATORS=('min', 'mean', 'harmonic_mean', '…` |
+| `fuse_axis` | `audio/workflows/audio_analysis/fuse.py:317` | M | not migrated | `aggregator='mean'`, `weight_basis=None`, `round_index=0` | none |
+| `fuse_rounds` | `audio/workflows/audio_analysis/fuse.py:1185` | M | not migrated | `aggregator='mean'`, `weight_basis=None`, `mask_regions=()`, `speaker_claims=None`, `max_rounds=1`, `tolerance=0.001`, `speaker_assignment=None`, `untried_actions=None` | none |
+| `apply_aggregator` | `audio/workflows/audio_analysis/aggregators.py:25` | M | not migrated | `weights=None` | `AGGREGATORS=('min', 'mean', 'harmonic_mean', '…` |
 
 ### C-34: `audio.uncertainty.converged`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `round_converged` | `audio/workflows/audio_analysis/rounds.py:101` | M | 23 | `tolerance=0.001`, `field='uncertainty'` | none |
-| `detect_non_convergence` | `audio/workflows/audio_analysis/rounds.py:160` | M | 23 | none | none |
-| `assess_convergence` | `audio/workflows/audio_analysis/rounds.py:250` | M | 23 | `tolerance=EPISTEMIC_TOLERANCE`, `max_rounds=DEFAULT_MAX_ROUNDS`, `cycle_window=DEFAULT_CYCLE_WINDOW` | `DEFAULT_MAX_ROUNDS=10`, `EPISTEMIC_TOLERANCE=0.001`, `DEFAULT_CYCLE_WINDOW=4` |
+| `round_converged` | `audio/workflows/audio_analysis/rounds.py:101` | M | not migrated | `tolerance=0.001`, `field='uncertainty'` | none |
+| `detect_non_convergence` | `audio/workflows/audio_analysis/rounds.py:160` | M | not migrated | none | none |
+| `assess_convergence` | `audio/workflows/audio_analysis/rounds.py:250` | M | not migrated | `tolerance=EPISTEMIC_TOLERANCE`, `max_rounds=DEFAULT_MAX_ROUNDS`, `cycle_window=DEFAULT_CYCLE_WINDOW` | `DEFAULT_MAX_ROUNDS=10`, `EPISTEMIC_TOLERANCE=0.001`, `DEFAULT_CYCLE_WINDOW=4` |
 
 ### C-35: `audio.uncertainty.support`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `bucket_corroboration` | `audio/workflows/audio_analysis/support.py:120` | M | 22a | none | none |
-| `signal_support` | `audio/workflows/audio_analysis/support.py:179` | M | 22a | `floor=SUPPORT_FLOOR` | `SUPPORT_FLOOR=MIN_EVIDENCE_WEIGHT` |
-| `corroboration_in_bucket` | `audio/workflows/audio_analysis/adaptive/corroboration.py:65` | M | 23 | none | none |
-| `corroboration_over_span` | `audio/workflows/audio_analysis/adaptive/corroboration.py:76` | M | 23 | none | none |
+| `bucket_corroboration` | `audio/workflows/audio_analysis/support.py:120` | M | not migrated | none | none |
+| `signal_support` | `audio/workflows/audio_analysis/support.py:179` | M | not migrated | `floor=SUPPORT_FLOOR` | `SUPPORT_FLOOR=MIN_EVIDENCE_WEIGHT` |
+| `corroboration_in_bucket` | `audio/workflows/audio_analysis/adaptive/corroboration.py:65` | M | not migrated | none | none |
+| `corroboration_over_span` | `audio/workflows/audio_analysis/adaptive/corroboration.py:76` | M | not migrated | none | none |
 
 ### C-36: `audio.uncertainty.scene_degradation`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `snr_degradation` | `audio/workflows/audio_analysis/degradation.py:66` | M | 22a | `clean_db=DEFAULT_ANCHORS['snr_clean_db']`, `floor_db=DEFAULT_ANCHORS['snr_floor_db']` | `DEFAULT_ANCHORS={'snr_clean_db': 25.0, 'snr_floor_db': …` |
-| `reverb_degradation` | `audio/workflows/audio_analysis/degradation.py:76` | M | 22a | `clean_db=DEFAULT_ANCHORS['c50_clean_db']`, `floor_db=DEFAULT_ANCHORS['c50_floor_db']` | `DEFAULT_ANCHORS={'snr_clean_db': 25.0, 'snr_floor_db': …` |
-| `bandwidth_degradation` | `audio/workflows/audio_analysis/degradation.py:86` | M | 22a | none | none |
-| `clip_degradation` | `audio/workflows/audio_analysis/degradation.py:110` | M | 22a | none | none |
-| `scene_degradation` | `audio/workflows/audio_analysis/degradation.py:129` | M | 22a | `calibration=None` | `DEFAULT_ANCHORS={'snr_clean_db': 25.0, 'snr_floor_db': …`, `SNR_PREFERENCE=('snr_brouhaha_db', '…` |
-| `linear_db_to_unit` | `audio/workflows/audio_analysis/calibration.py:62` | M | 22a | none | none |
+| `snr_degradation` | `audio/workflows/audio_analysis/degradation.py:66` | M | not migrated | `clean_db=DEFAULT_ANCHORS['snr_clean_db']`, `floor_db=DEFAULT_ANCHORS['snr_floor_db']` | `DEFAULT_ANCHORS={'snr_clean_db': 25.0, 'snr_floor_db': …` |
+| `reverb_degradation` | `audio/workflows/audio_analysis/degradation.py:76` | M | not migrated | `clean_db=DEFAULT_ANCHORS['c50_clean_db']`, `floor_db=DEFAULT_ANCHORS['c50_floor_db']` | `DEFAULT_ANCHORS={'snr_clean_db': 25.0, 'snr_floor_db': …` |
+| `bandwidth_degradation` | `audio/workflows/audio_analysis/degradation.py:86` | M | not migrated | none | none |
+| `clip_degradation` | `audio/workflows/audio_analysis/degradation.py:110` | M | not migrated | none | none |
+| `scene_degradation` | `audio/workflows/audio_analysis/degradation.py:129` | M | not migrated | `calibration=None` | `DEFAULT_ANCHORS={'snr_clean_db': 25.0, 'snr_floor_db': …`, `SNR_PREFERENCE=('snr_brouhaha_db', '…` |
+| `linear_db_to_unit` | `audio/workflows/audio_analysis/calibration.py:62` | M | not migrated | none | none |
 
 ### C-37: `audio.uncertainty.background_mask`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `build_mask` | `audio/workflows/audio_analysis/background_mask.py:267` | M | 21 | `long_window_s=10.24` | none |
+| `build_mask` | `audio/workflows/audio_analysis/background_mask.py:267` | M | not migrated | `long_window_s=10.24` | none |
 
 ### C-38: `audio.phone_events`
 
@@ -563,16 +575,16 @@ configurations.
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `evidence_signal_names` | `audio/workflows/audio_analysis/support.py:238` | M | 22a | none | `_FRAME_VOTER_PREFIX='frame_'`, `_ACOUSTIC_VOTER_PREFIX='acoustic_'` |
-| `independent_presence_pool` | `audio/workflows/audio_analysis/adaptive/corroboration.py:43` | M | 23 | none | none |
+| `evidence_signal_names` | `audio/workflows/audio_analysis/support.py:238` | M | not migrated | none | `_FRAME_VOTER_PREFIX='frame_'`, `_ACOUSTIC_VOTER_PREFIX='acoustic_'` |
+| `independent_presence_pool` | `audio/workflows/audio_analysis/adaptive/corroboration.py:43` | M | not migrated | none | none |
 
 ### C-48: `audio.session_floor`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
-| `session_floor_db` | `audio/workflows/triage/background_model.py:668` | T | 20b | `p=None` | none |
-| `session_background` | `audio/workflows/triage/session_background.py:197` | T | 20b | `p=None` | `NO_FOREGROUND='not applicable: no foreground'`, `NO_SPEECH_TASK='no qualifying speech task'`, `SPEECH_RESIDUAL_SOURCE='speech_residual'`, `FRAME_SETS=('whole', 'speech', 'non_speech')` |
-| `cross_recording_baseline` | `audio/workflows/audio_analysis/noise_floor.py:598` | M | 20b | none | none |
+| `session_floor_db` | `audio/workflows/triage/background_model.py:668` | T | deferred (triage) | `p=None` | none |
+| `session_background` | `audio/workflows/triage/session_background.py:197` | T | deferred (triage) | `p=None` | `NO_FOREGROUND='not applicable: no foreground'`, `NO_SPEECH_TASK='no qualifying speech task'`, `SPEECH_RESIDUAL_SOURCE='speech_residual'`, `FRAME_SETS=('whole', 'speech', 'non_speech')` |
+| `cross_recording_baseline` | `audio/workflows/audio_analysis/noise_floor.py:598` | M | not migrated | none | none |
 
 ## Candidates found distinct or not a task
 
@@ -590,8 +602,8 @@ for the reason given. A single-member task is ported by its owner as its own tas
 | `apply_convergence_marks` | `audio/workflows/audio_analysis/adaptive/convergence.py:20` | M | per-bucket status transitions under policy and budget, not the convergence test: part of `audio.uncertainty.interventions` (Task 23) |
 | `calibrate_cosine_uncertainty` | `audio/workflows/audio_analysis/embeddings.py:611` | M | reshapes a similarity into an uncertainty: its own task (Task 21) |
 | `collapse_to_speech_prob` | `audio/tasks/voice_activity_detection/frame_posteriors.py:58` | M | reshapes a model's frame output: its own task (Task 21) |
-| `estimate_recorder_floor_db` | `audio/workflows/audio_analysis/noise_floor.py:439` | M | the quietest of C-9's band floors: a reduction of C-9's output, its own task (Task 20b) |
-| `detect_stationary_sources` | `audio/workflows/audio_analysis/noise_floor.py:456` | M | detection over C-9's band-floor records: its own task (Task 20b) |
+| `estimate_recorder_floor_db` | `audio/workflows/audio_analysis/noise_floor.py:439` | M | the quietest of C-9's band floors: an output of `audio.noise_floor` (Phase 5, owner decision 33) |
+| `detect_stationary_sources` | `audio/workflows/audio_analysis/noise_floor.py:456` | M | detection over C-9's band-floor records: an output of `audio.noise_floor` (Phase 5, owner decision 33) |
 | `hum_of` (phonation) | `audio/workflows/triage/voice_phonation.py:223` | T | mains hum with the voice's f0 harmonics excluded: needs an f0 track input, so not C-9's hum (Task 27a) |
 | `find_bursts` | `audio/workflows/triage/breath_pattern.py:934` | T | coherent broadband rises split by voicing with flatness tests, not peak picking: `audio.breath_bursts` (Task 25b) |
 | `diarize_audios_with_child_adult` | `audio/tasks/speaker_diarization/child_adult.py:190` | M | child, adult and overlap role labels, not speaker identities: `audio.speaker_roles` (Phase 5) |
@@ -727,6 +739,9 @@ accepted, 14 rejected** of 50.
 - Members owned by Phase 5 keep their group open after its Phase 4 owner ports the rest: C-1 (`s3prl`, `hear`), C-4
   (QC metrics), C-5 (`torchaudio`), C-6 (`emotion2vec`, `hear`), C-7, C-22, C-23 (remaining backends), C-11 (QC VAD
   metric), C-14 (HeAR windows), C-24 (`clearvoice`, `driftse`), C-25 (`speechscore`, subjective).
+- 2026-12-12 (owner decision 33): Tasks 20a, 20b, 21, 22a, 22b, 23, 24 Step 1, 25a-28 and 29b-29h leave Phase 4.
+  Owners above are rewritten: `not migrated`, `deferred (triage)` or `Phase 5`; Task 16 keeps C-6 and C-17 only,
+  Task 17 drops the `residual` port, Task 19b keeps the diarization composition only.
 
 ## Runtime copies of pydra (Phase 4 Task 4d-10)
 

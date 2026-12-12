@@ -349,7 +349,7 @@ ds = ds.filter(task="reading-passage")
   | Profile | Holds |
   |---|---|
   | run config | model choices, thresholds, aggregators, `license_policy` |
-  | dataset profile | entities, sidecar field mapping, task protocol, lexicons, cohort conditions, references to fitted-profile artifacts |
+  | dataset profile | entities, sidecar field mapping, views, fitted values, references to fitted-profile artifacts; task protocol, lexicons and cohort conditions land with their first reader (owner decision 33) |
   | execution profile | hardware classes, substrate, partitions, roots, stack preferences, caps, policy limits, network policy |
 
 - **Profile slices.** A node reads only the profile slices it declares, and those slices are
@@ -865,19 +865,20 @@ Every phase ends with an adversarial round scoped to its new surfaces (P-35). Fi
   - the merged config loader;
   - the generic `sl.signal` tier;
   - adoption of the env grouping (P-24).
-- Port audio_analysis, explore_conversation and health_measurements. Add one cross-modal
-  pipeline.
-- **Triage is not ported as a workflow** (H-R52, ADR-009; [`roadmap.md`](roadmap.md)).
-  - Its measurement tasks and its pipelines port like any use case: task events, phonation, extents,
-    quality, PII. All B2AI coupling moves into a `b2ai-voice` dataset profile and task protocol.
-  - Its decision layer (routing, branches, verdicts, dataset-fitted thresholds) stays on 1.x for
-    running campaigns and is superseded by the flywheel (P-36); `migration-ledger.md` classifies each
-    module.
+- Port explore_conversation and health_measurements, and the general, non-duplicate audio tasks and
+  backends they and other 1.x users need (owner decision 33, 2026-12-12).
+- **audio_analysis is not migrated.** Its general computations become Phase 5 tasks; the rest
+  duplicates 2.x tasks or is the workflow's glue (`consolidation.md`, `migration-ledger.md`).
+- **Triage is not ported in Phase 4** (H-R48, H-R52 as amended; ADR-009; [`roadmap.md`](roadmap.md)).
+  It is rebuilt later off the triage stack being updated to separate dataset config. Its decision
+  layer stays on 1.x for running campaigns and is superseded by the flywheel (P-36).
+- Video and the cross-modal pipeline are deferred, to be revisited.
 - Exit:
-  - one pipeline composed from the ported tasks runs on two dataset profiles (B2AI and a constructed
-    synthetic dataset) by changing only the dataset profile (P-12):
-    - the synthetic dataset has a different entity scheme and task protocol;
-    - its unfitted thresholds yield a typed `Absent`;
+  - one pipeline composed from the ported tasks runs on two dataset profiles (the public fixture and
+    a constructed synthetic dataset) by changing only the dataset profile (P-12):
+    - the synthetic dataset has a different entity scheme;
+    - unfitted thresholds yield a typed `Absent` (shown by the planner's tests, since no ported
+      pipeline reads a fitted slice);
     - every node runs or is typed-absent;
     - a static check finds no dataset names, task ids or sidecar fields in pipeline code;
   - pipelines nest unchanged (P-9);
@@ -901,7 +902,7 @@ Every phase ends with an adversarial round scoped to its new surfaces (P-35). Fi
 | 1 | 3–4 | the worker floor and the handshake |
 | 2 | 6–8 | CUDA parity, vLLM |
 | 3 | 6–10 | plan-fragment pool, resume on NFS |
-| 4 | 8–12 | dataset adapters and porting triage's measurements as generic tasks (the full triage port is replaced by the flywheel, P-36) |
+| 4 | 8–12 | dataset adapters and the general audio backends (audio_analysis not migrated, triage rebuilt later; owner decision 33) |
 | 5 | 10–16 | about 30 tasks, MCP, tutorials |
 | pydra PRs | 4–8, in parallel | E1/E2 (the State refactor) |
 | fallback graph layer | 3–5, only if triggered | — |
@@ -947,7 +948,7 @@ Each cut keeps its interface or hook, and is added when a measurement or a use c
 - the run lifecycle and the single call shape (sections 4.2 and 4.7);
 - `fit` producing Profile artifacts (section 4.14);
 - the Phase 2 slice drawn from existing backends;
-- parity under the run config's thresholds (P3-46, amended 2026-11-10); triage measurements ported as tasks, with its decision layer left for the flywheel;
+- parity under the run config's thresholds (P3-46, amended 2026-11-10); triage rebuilt later off the updated triage stack, with its decision layer left for the flywheel (owner decision 33);
 - vLLM-omni and vLLM ASR as the only new integrations;
 - the pydra gate at the start of Phase 3, with its fallback (section 4.9);
 - the license CI gate equal to the run-time default (section 4.13);
@@ -970,8 +971,8 @@ Each cut keeps its interface or hook, and is added when a measurement or a use c
   (P-31..P-35).
 - **Flywheel.** Triage's iteration on fixed recordings from one dataset is the brittleness the
   flywheel is meant to remove. It is a post-2.x roadmap goal that informs, not forces
-  ([`roadmap.md`](roadmap.md), P-36). Phase 4 ports triage's measurements as tasks; its decision
-  layer is rebuilt later as the first flywheel application.
+  ([`roadmap.md`](roadmap.md), P-36). Triage is rebuilt after Phase 4 off the updated triage stack
+  (owner decision 33); its decision layer is rebuilt later as the first flywheel application.
 - **2026-10-30 follow-ups.**
   - vLLM-omni stays in 2.0: the cut was reverted, because P-8 names it and `VllmServer` already
     exists.
@@ -1010,3 +1011,4 @@ R-n in [`review-register.md`](review-register.md).
 - 2026-12-01: the §4.5 example runs on the built `Pipeline` builder: typed inputs, a crop to a list before the fan-out, `gather`, `cases` with ids, loops with a carry, `sl.packaged_pipelines` (Phase 4 Task 4); each `add` checks the candidate graph, O(n²) over a pipeline's nodes (R-331).
 - 2026-12-11: a time a model produced on its frame grid compares within N frames of that grid, not within an absolute time (owner ruling): `transcript@3`, `intervals@2` and `events@2` carry `time_step_ns`, and comparison.yaml's `{close: frames, frames: 1}` reads it; the `close` identity buckets by the same step (§4.1, §4.8; ADR-006 amendment 2026-12-11; Phase 4 Task 4b-4).
 - 2026-12-12: `close` is the default identity policy (Phase 4 Task 4b-4 Step 4); a frame tolerance is a hashed run-config threshold, `thresholds.<type>.frames`, 0 under an exact config (P2-95; ADR-006 amendment 2026-12-12).
+- 2026-12-12: Phase 4 ports general, non-duplicate tasks: audio_analysis is not migrated, triage is rebuilt later off the updated triage stack (H-R52 amended), video and the cross-modal pipeline are deferred, and the P-12 exit runs on the public fixture and a synthetic cohort without B2AI (owner decision 33; §4.6, §6.2, §6.3, §7, §8).

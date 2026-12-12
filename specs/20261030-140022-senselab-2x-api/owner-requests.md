@@ -67,3 +67,21 @@ The authority for the full review. Quoted as the owner wrote them; nothing parap
 58. "regarding atomicity, isn't a mkdir inside a cache directory atomic across filesystems? and couldn't two directories be sufficient to maintain a heartbeat with mkdir + rmdir?" — "yes, amend" (ADR-003 amended 2026-11-03).
 59. "the heartbeat setting should be in pydra, right?" (P3-53: pydra owns the job-lease heartbeat; senselab configures it.)
 60. "let's review the intent of hashing in pydra, and the circumstances under which a function hash should change. ... hashing is intended to say no need to rerun this because the steps/algorithm underneath this function did not change. a comment change is not a code change. a user may or may not care if scipy/numpy version has changed depending on how strict they want to be about reproducibility." Decided after a principal review: adopt its design (code part of the key by `code_hash` tier `function`/`module`/`user`, default `user`, user code inferred from install paths with an override; environment, interpreter and package versions recorded and compared by `reuse`, default `consistent`; `version=` replaces the code part only; PR #906 trimmed to closure hashing; four follow-up PRs).
+
+## 2026-12-12 (Phase 4 scope)
+
+Owner decision 33, in plain wording (the plan's decision numbering, `plans/phase-4.md`):
+
+- Phase 4 brings only general, non-duplicate tasks that are relevant.
+- audio_analysis is the older, poorly constructed workflow and is not migrated to 2.x. Its reusable tasks for audio
+  and speech analysis are kept: they become Phase 5 tasks; the rest is not migrated.
+- Triage is rebuilt later off the triage stack being updated to separate dataset config, not ported from the pinned
+  stack SHA. The provisional mark and its reference branch are retired.
+- Video is deferred, to be revisited later; focus on audio for now.
+- The classification, enhancement, diarization and ASR backends of Tasks 16-19 stay in Phase 4 as general backends.
+  Task 19 adds two child-speech models: `drivendata/pasketti-word` (a Qwen3-ASR fine-tune run through `qwen_asr` with
+  vLLM) and `drivendata/pasketti-phonetic` (WavLM-Large CTC for IPA phones and word boundaries on 20 ms frames, run in
+  fp32), both under `bigcode-openrail-m`.
+- Word consensus, loudness and SQUIM speech quality move to Phase 5 as general tasks.
+- The P-12 exit runs on the public fixture and the synthetic cohort only, without B2AI. Task protocols, lexicons and
+  cohort land with their first reader.
