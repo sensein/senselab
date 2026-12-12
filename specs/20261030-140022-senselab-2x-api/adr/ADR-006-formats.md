@@ -851,3 +851,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `senselab-vocab@2.1` (minor, additive): `senselab:LoopEnd`, `senselab:element`, `senselab:rounds`,
   `senselab:stopped` (ADR-010 amendment of this date).
 - `Output.loops` gives each loop's `LoopEnd` for the record. Keys and checksums do not change.
+
+## Amendment 2026-12-11: relative buckets without a logarithm (Phase 4 Task 4b-3)
+
+- A `Grid` bucket above its seam is read from the float's `frexp` exponent and mantissa: each binary octave is cut
+  into `N` equal parts, `N` the least power of two with `1 / N <= r`. Every step is exact, so every host gives one
+  index; the bucket is no wider than `r * |x|`.
+- On a grid with no `relative`, a value above `step / RELATIVE_FLOOR`, where no bucket is within `atol`, is hashed
+  exact (`{"exact": value}` in the canonical form) rather than bucketed.
+- `close` digests change; `bytes` digests and every exact key do not. Stored port identities carry no form version,
+  so the store identity is `senselab-identity@8`; a results root of `@7` is refused with `StoreIdentityMismatch`.

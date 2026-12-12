@@ -48,11 +48,12 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import fragments, runner
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, UpstreamRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
-from senselab_core.runtime.execution.nodes import plan_keys, plan_nodes
+from senselab_core.runtime.execution.nodes import input_refs, plan_keys, plan_nodes
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire, decoded, port_identities
 from senselab_core.runtime.execution.plan_walk import StoreCounts
 from senselab_core.runtime.execution.portable import JOB, read_outputs
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity, policy_record
+from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.explain import store_lines
 from senselab_core.runtime.identity_policies import (
     identity_policy,
@@ -161,8 +162,10 @@ def test_source_only_job_has_one_key_under_every_policy(tmp_path: Path) -> None:
     )
     exact, _ = _plan(graph, rows)
     quantised = dataclasses.replace(exact, config=_config("close"))
-    keys = plan_keys(exact)
-    assert {n for n, _ in keys} == {"h", "e"} and keys == plan_keys(quantised)
+    keys = plan_keys(exact, input_refs(exact, bind_sources(exact)))
+    assert {n for n, _ in keys} == {"h", "e"} and keys == plan_keys(
+        quantised, input_refs(quantised, bind_sources(exact))
+    )
 
 
 ANCHOR_SEED = 4  # invariant: any seed; the anchors only have to differ from each other and the identity clock
@@ -287,7 +290,7 @@ def test_source_through_upstream_port_has_exact_slice(tmp_path: Path) -> None:
 def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised() -> None:
     """A node reading an upstream node awaits its results; an error forming a graph-input node is not swallowed."""
     placed, values = _plan(_graph(CHAIN, CHAIN_EDGES, text="list[json]"), [{"text": "x~1"}])
-    assert set(plan_nodes(placed)) == {"a"} and fragments.awaiting(placed) == ["b"]
+    assert set(plan_nodes(placed, input_refs(placed, values))) == {"a"} and fragments.awaiting(placed) == ["b"]
     graph = _graph([("a", STEM), ("c", READ)], [("input.text", "a.text", "map"), ("input.both", "c.value", "plain")])
     graph = graph.model_copy(update={"inputs": {"text": "list[json]", "both": "json"}})
     records = [Record(id=f"r{i}", inputs={"text": ValueInput(value=t)}) for i, t in enumerate(("x~1", "y~1"))]
@@ -297,7 +300,7 @@ def test_keyless_nodes_are_found_by_structure_and_a_malformed_node_is_raised() -
     rows[1] = rows[1].model_copy(update={"inputs": {**rows[1].inputs, "both": other}})
     malformed = dataclasses.replace(broadcast, manifest=broadcast.manifest.model_copy(update={"rows": tuple(rows)}))
     with pytest.raises(ValueError, match="an unmapped node reads one value of each input"):
-        plan_nodes(malformed)
+        plan_nodes(malformed, input_refs(malformed, {**bind_sources(broadcast), other: "other"}))
 
 
 @pytest.mark.logic

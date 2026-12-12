@@ -21,7 +21,7 @@ from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths, job_node, own_outputs
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment, waits
-from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs
+from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_refs
 from senselab_core.runtime.execution.outcomes import stored_ref, summary_of
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
@@ -126,6 +126,7 @@ class _Walk:
     ) -> None:
         self.placed, self.values, self.store, self.work, self.run = placed, values, store, work, run
         self.profile, self.envs = profile, envs
+        self.graph_inputs = input_refs(placed, values)
         self.grid = BucketGrid.load_default()
         self.entries: dict[EntryAddress, ResultRef] = {}
         self.readers: dict[str, bool] = {}
@@ -236,7 +237,9 @@ class _Walk:
         self._ask_each([(n, e, j) for n, e, j in handed if n is not None])
         for node, element, job in handed:
             if node is None:
-                self.graph.complete(job, graph_result(self.graph.store, job, own_outputs(self.placed, job.task)))
+                self.graph.complete(
+                    job, graph_result(self.graph.store, job, own_outputs(self.placed, job.task, self.graph_inputs))
+                )
                 moved = True
             else:
                 moved = self._chase(node, element, job) or moved
@@ -408,7 +411,11 @@ def store_counts(  # noqa: PLR0913 - the plan and its values, the store and run,
         ):
             walk.submitter = on_store
             walk.graph = graph = GraphRunner(
-                compile_plan(placed), held, on_error="raise_at_end", lookup_before_dispatch=False, submitter=on_graph
+                compile_plan(placed, walk.graph_inputs),
+                held,
+                on_error="raise_at_end",
+                lookup_before_dispatch=False,
+                submitter=on_graph,
             )
             try:
                 while True:

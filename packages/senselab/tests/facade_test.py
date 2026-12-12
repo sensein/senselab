@@ -125,6 +125,28 @@ def test_use_sets_the_session_default_and_restores_it() -> None:
 
 
 @pytest.mark.logic
+def test_use_identity_policy_puts_the_policy_in_the_run_config() -> None:
+    """`sl.use(identity_policy=...)` selects a packaged or registered policy; its document is in `config_hash`."""
+    document = {"embedding@1": {"canonical": "quantised"}}
+    sl.register_identity_policy("facade-mine", document)
+    try:
+        sl.register_identity_policy("facade-mine", document)
+        with pytest.raises(ValueError, match="already registered"):
+            sl.register_identity_policy("facade-mine", {"audio@3": {"canonical": "quantised"}})
+        with sl.use(identity_policy="close") as packaged_close:
+            assert packaged_close.config is not None and packaged_close.config.identity_policy.name == "close"
+        with sl.use(identity_policy="facade-mine") as mine:
+            assert mine.config is not None and mine.config.identity_policy.name == "facade-mine"
+            assert dict(mine.config.config.identity.policies) == {"facade-mine": document}
+            assert mine.config.config_hash != packaged_close.config.config_hash
+    finally:
+        sl.unregister_identity_policy("facade-mine")
+    with pytest.raises(ValueError, match="no identity policy"):
+        sl.unregister_identity_policy("facade-mine")
+    assert session().config is None
+
+
+@pytest.mark.logic
 def test_sl_dataset_bids_builds_bids_dataset(tmp_path: Path) -> None:
     """`sl.Dataset.bids(root)` is the BIDS dataset of `bids_dataset(root)`, and `sl.Dataset` is not instantiable."""
     from senselab_core.runtime.bids import BidsDataset, bids_dataset  # noqa: PLC0415

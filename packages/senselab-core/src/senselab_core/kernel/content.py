@@ -13,11 +13,10 @@ from senselab_core.kernel.identity import (
     IdentityPolicy,
     InputIdentity,
     TypeHasher,
-    bucket,
-    buckets,
     field_pattern,
     index_free,
     policy_slice,
+    quantised,
 )
 from senselab_core.kernel.signals import PlainText, Recording, RegularGroup, group_content
 from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
@@ -82,7 +81,7 @@ def _canonical(
     grid = hasher.grid(path) if _is_number(node) else None
     if grid is None:
         return node
-    return buckets(node, grid) if isinstance(node, numpy.ndarray) else bucket(node, grid)  # type: ignore[arg-type]
+    return quantised(node, grid)
 
 
 def canonical_form(value: object, hasher: TypeHasher = EXACT) -> object:

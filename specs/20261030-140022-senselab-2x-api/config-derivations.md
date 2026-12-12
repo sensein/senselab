@@ -589,6 +589,36 @@ measured.
 
 stale_after_s 0.4 and renew_fraction 0.25: the serve lease goes stale in 0.4 s and is beaten every 0.1 s, as the queue tests' lease; peer_lifetime_s 60: a stand-in peer process sleeps for a minute and is killed by its test, so it outlives any test of this file. Not measured.
 
+## benchmarks/identity/noise.yaml
+
+### manifest
+
+`librispeech-test-clean`, the utterances Phase 3's `stt` exit step read (`benchmarks/exit/exit.yaml`): real read speech, so the speech-to-text, embedding and diarization backends make the decisions whose numerics can differ across hardware.
+
+### items
+
+8 utterances, first in archive order: two runs per backend class fit one job's time, and eight outputs per type give a fraction equal under `close` in steps of 1/8. Not a sample size for a rate; a type that differs on one of eight is flagged all the same.
+
+### texts
+
+Three synthetic sentences carrying a name, a phone number, an address and a card number, the categories the packaged PII profile names. No real person; written for this table.
+
+### target_rate
+
+8000 Hz, the `resample` exit step's target, half of LibriSpeech's 16 kHz, so every utterance is resampled.
+
+### seed
+
+7, any seed: the stored-bytes row needs one fixed value set that both hosts hash, not a particular one.
+
+### edges_per_grid
+
+256 bucket edges per `close` grid, half in the linear region and half above the seam, each read as the two adjacent floats whose buckets differ. A host whose arithmetic moved any edge changes that grid's digest; a value away from an edge never would.
+
+### decades
+
+12 decades above the seam: past the largest values the shipped backends give for every relative grid (`metric@2`, `annotation@1.value`, `events@1.value`, `timemap@1.drift_ppm`, whose seam is 0.001).
+
 ## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml
 
 ### content

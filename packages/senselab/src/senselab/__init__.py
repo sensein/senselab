@@ -5,7 +5,15 @@ from senselab_core.runtime.call import packaged
 
 from senselab import audio, metrics, signal, text
 from senselab._api.describe import describe, models, packaged_pipelines, tasks, validate
-from senselab._api.facade import Dataset, plan, resume, run, use
+from senselab._api.facade import (
+    Dataset,
+    plan,
+    register_identity_policy,
+    resume,
+    run,
+    unregister_identity_policy,
+    use,
+)
 
 __all__ = [
     "Dataset",
@@ -16,11 +24,13 @@ __all__ = [
     "models",
     "packaged_pipelines",
     "plan",
+    "register_identity_policy",
     "resume",
     "run",
     "signal",
     "tasks",
     "text",
+    "unregister_identity_policy",
     "use",
     "validate",
 ]

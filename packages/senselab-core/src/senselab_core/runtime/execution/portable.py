@@ -339,7 +339,7 @@ _PYDRA = PydraIdentityV2()
 """pydra's store identity, whose key and key check senselab's identity takes."""
 
 
-IDENTITY = "senselab-identity@7"
+IDENTITY = "senselab-identity@8"
 """The store identity senselab writes and reads; a store of any other is refused (`StoreIdentityMismatch`)."""
 
 
@@ -349,7 +349,7 @@ class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra
 
 @dataclass(frozen=True)
 class SenselabIdentity:
-    """`senselab-identity@7`: the key is the compiled node job's record, the slot its context's `context@5` fingerprint.
+    """`senselab-identity@8`: the key is the compiled node job's record, the slot its context's `context@5` fingerprint.
 
     The record is pydra's key of the job (`PydraIdentityV2.key`): its compiled node's record, plus `absent`, its
     absence triples in pydra's form, when it has any; its checksum is pydra's `record_checksum` of the record plus the

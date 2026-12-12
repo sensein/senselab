@@ -21,6 +21,7 @@ from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.call import RunConfig, bind_input
+from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
@@ -31,6 +32,7 @@ from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.portable import stored_port
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
 from senselab_core.runtime.execution.warm import read_held
+from senselab_core.runtime.keys import graph_input_identity
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
@@ -54,7 +56,11 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _plan(
-    nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str, str]], port: str, rows: Sequence[str]
+    nodes: Sequence[tuple[str, TaskSpec]],
+    edges: Sequence[tuple[str, str, str]],
+    port: str,
+    rows: Sequence[str],
+    config: RunConfig | None = None,
 ) -> tuple[Plan, dict[str, object]]:
     graph = Graph(
         inputs={port: "list[json]"},
@@ -62,13 +68,13 @@ def _plan(
         edges=tuple(Edge(source=s, target=t, kind=k) for s, t, k in edges),
     )
     records = RecordSet([Record(id=f"r{i}", inputs={port: ValueInput(value=v)}) for i, v in enumerate(rows)])
-    placed = plan(graph, records, config=RunConfig(), execution=POOL_PROFILE)
+    placed = plan(graph, records, config=config or RunConfig(), execution=POOL_PROFILE)
     return placed, {bind_input("x", "json", v)[0]: v for v in rows}
 
 
-def _segments(rows: Sequence[str]) -> tuple[Plan, dict[str, object]]:
+def _segments(rows: Sequence[str], config: RunConfig | None = None) -> tuple[Plan, dict[str, object]]:
     edges = [("input.spans", "split.spans", "map"), ("split.segments", "hear.audio", "map")]
-    return _plan([("split", SPLIT), ("hear", HEAR)], edges, "spans", rows)
+    return _plan([("split", SPLIT), ("hear", HEAR)], edges, "spans", rows, config)
 
 
 def _run(
@@ -104,17 +110,17 @@ def _terminal(events: Sequence[Any], node: str) -> dict[tuple[int, ...], tuple[s
 
 
 @pytest.mark.contract
-def test_element_identity_equals_graph_input_identity(tmp_path: Path) -> None:
-    """Each element is keyed by the identity the same value has as a graph input (packaged `bytes` policy).
-
-    The `close` case lands when graph inputs are keyed by the policy.
-    """
-    placed, values = _segments(["a,b"])
+@pytest.mark.parametrize("policy", ["bytes", "close"])
+def test_element_identity_equals_graph_input_identity(policy: str, tmp_path: Path) -> None:
+    """Each element is keyed by the reference the same value has as a graph input, under each packaged policy."""
+    config = RunConfig(config=RunConfigFile.load({"identity": {"policy": policy}}))
+    placed, values = _segments(["a,b"], config)
     outcome, _ = _run(placed, values, tmp_path)
     [split] = outcome.results["split"]
-    expected = tuple(bind_input("x", "Audio", segment(letter, i))[0] for i, letter in enumerate("ab"))
-    assert outcome.done and split.element_identities == {"segments": expected}
-    assert len(split.element_hashers["segments"]) == len(expected)
+    held = [segment(letter, i) for i, letter in enumerate("ab")]
+    refs = [graph_input_identity(bind_input("x", "Audio", v)[0], v, config.identity_policy) for v in held]
+    assert outcome.done and split.element_identities == {"segments": tuple(r.input_identity for r in refs)}
+    assert split.element_hashers == {"segments": tuple(r.input_hasher for r in refs)}
 
 
 @pytest.mark.contract

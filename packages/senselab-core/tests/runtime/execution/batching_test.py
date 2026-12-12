@@ -138,14 +138,19 @@ def test_plan_keys_a_bucketed_node_on_graph_inputs_only(tmp_path: Path) -> None:
     rows = [Record(id=f"r{i}", inputs={"audio": ValueInput(value=str(p))}) for i, p in enumerate(paths)]
     profile = ExecutionProfile.load("laptop", {"stack_preferences": {AUDIO_TASK.name: ["bucketed"]}})
     placed = plan(graph, RecordSet(rows), config=RunConfig(), execution=profile)
-    plan_keys = pytest.importorskip("senselab_core.runtime.execution.nodes").plan_keys
-    keys = plan_keys(placed)
+    nodes = pytest.importorskip("senselab_core.runtime.execution.nodes")
+    refs = nodes.input_refs(placed, pytest.importorskip("senselab_core.runtime.execution.run").bind_sources(placed))
+    keys = nodes.plan_keys(placed, refs)
     assert {n for n, _ in keys} == {"pass", "direct"}
     assert keys[("direct", (0,))] != keys[("direct", (1,))]
     first, second = placed.manifest.rows
     held = (first, second.model_copy(update={"inputs": first.inputs}))
     same = replace(placed, manifest=placed.manifest.model_copy(update={"rows": held}))
-    assert plan_keys(same)[("direct", (0,))] == plan_keys(same)[("direct", (1,))] == keys[("direct", (0,))]
+    assert (
+        nodes.plan_keys(same, refs)[("direct", (0,))]
+        == nodes.plan_keys(same, refs)[("direct", (1,))]
+        == keys[("direct", (0,))]
+    )
 
 
 @pytest.mark.logic

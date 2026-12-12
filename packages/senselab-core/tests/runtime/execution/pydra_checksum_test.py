@@ -71,7 +71,7 @@ from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.nodes import (
     NodeInputs,
     checksum_of,
-    graph_input,
+    input_refs,
     node_class,
     node_inputs,
     plan_config,
@@ -87,6 +87,7 @@ from senselab_core.runtime.execution.records import (
     add_plan_entity,
     policy_record,
 )
+from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.identity_policies import (
     config_policy,
     identity_policy,
@@ -128,6 +129,11 @@ def _chain(text: str = "x~1", policy: str | None = None) -> Plan:
     return placed
 
 
+def _keys(placed: Plan) -> dict[tuple[str, tuple[int, ...]], str]:
+    """Return the plan-time checksums of `placed`, its graph inputs bound from their sources."""
+    return plan_keys(placed, input_refs(placed, bind_sources(placed)))
+
+
 def _given(placed: Plan, node: str, lock: str = LOCKS[0]) -> NodeInputs:
     use_lock(lock)
     return node_inputs(placed, node, plan_config(placed).identity_policy)
@@ -136,7 +142,7 @@ def _given(placed: Plan, node: str, lock: str = LOCKS[0]) -> NodeInputs:
 def _stem(placed: Plan, given: NodeInputs | None = None) -> Any:  # noqa: ANN401 - a pydra task
     """Return the task of node `a` of a chain plan, reading its one record's text."""
     given = given if given is not None else _given(placed, "a")
-    text = graph_input(placed.manifest.rows[0].inputs["text"])
+    text = input_refs(placed, bind_sources(placed))[placed.manifest.rows[0].inputs["text"]]
     return node_class(placed, "a", given)(**given.given(), in_text=text)
 
 
@@ -291,8 +297,8 @@ def test_context_and_keyed_policies_never_serve_each_other(tmp_path: Path) -> No
 @pytest.mark.logic
 def test_policies_of_one_environment_mode_share_all_exact_entries() -> None:
     """Two policies of one environment mode give an all-exact job one checksum; `close` quantises no `json`."""
-    assert plan_keys(_chain(policy="bytes")) == plan_keys(_chain(policy=RENAMED.name))
-    assert plan_keys(_chain(policy="bytes")) == plan_keys(_chain(policy="close"))
+    assert _keys(_chain(policy="bytes")) == _keys(_chain(policy=RENAMED.name))
+    assert _keys(_chain(policy="bytes")) == _keys(_chain(policy="close"))
 
 
 @pytest.mark.logic
@@ -391,7 +397,7 @@ def test_policy_change_for_unread_type_does_not_rekey() -> None:
     audio = IdentityPolicy(name="checksum-audio", types={"audio@3": FAKE_CLOSE.types["embedding@1"]})
     register_identity_policy(audio)
     try:
-        assert plan_keys(_chain(policy=audio.name)) == plan_keys(_chain())
+        assert _keys(_chain(policy=audio.name)) == _keys(_chain())
     finally:
         unregister_identity_policy(audio.name)
 
@@ -462,11 +468,11 @@ def test_absence_suffix_is_pydras() -> None:
 
 
 @pytest.mark.logic
-def test_store_of_identity_6_is_refused(tmp_path: Path) -> None:
-    """A results root written as `senselab-identity@6` is refused, naming both identities."""
+def test_store_of_identity_7_is_refused(tmp_path: Path) -> None:
+    """A results root written as `senselab-identity@7` is refused, naming both identities."""
     portable.open_store(tmp_path / "store", tmp_path / "work")
-    relabel_store(tmp_path / "store", "senselab-identity@6")
-    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@6.*senselab-identity@7"):
+    relabel_store(tmp_path / "store", "senselab-identity@7")
+    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@7.*senselab-identity@8"):
         portable.open_store(tmp_path / "store", tmp_path / "work")
 
 
@@ -591,9 +597,10 @@ def _named(edges: list[tuple[str, str, str]], **inputs: str) -> Plan:
 def test_a_port_named_like_a_node_input_keeps_the_node_input() -> None:
     """Ports named `call` and `environment` are inputs of their own; the node's call is still keyed, on both paths."""
     fed = _named([("input.c", "n.call", "map"), ("input.e", "n.environment", "map")], c="list[json]", e="list[json]")
-    [checksum] = plan_keys(fed).values()
+    [checksum] = _keys(fed).values()
     given = _given(fed, "n")
-    refs = {f"in_{p}": graph_input(fed.manifest.rows[0].inputs[k]) for p, k in (("call", "c"), ("environment", "e"))}
+    held = input_refs(fed, bind_sources(fed))
+    refs = {f"in_{p}": held[fed.manifest.rows[0].inputs[k]] for p, k in (("call", "c"), ("environment", "e"))}
     record = task_record(node_class(fed, "n", given)(**given.given(), **refs))
     assert record_checksum(record) == checksum and record["inputs"]["call"].startswith("senselab_call@1:")
     assert record["inputs"]["in_call"].startswith("senselab_content@1:") and "environment" not in record["inputs"]
@@ -675,8 +682,8 @@ def test_a_keyed_lock_mismatch_fails_only_its_node(tmp_path: Path) -> None:
 def test_compiling_a_keyed_plan_opens_no_env() -> None:
     """Under `keyed`, compiling a plan and keying its jobs read the lock file and open, so build, no env."""
     placed = _chain(policy=KEYED.name)
-    compile_plan(placed)
-    plan_keys(placed)
+    compile_plan(placed, input_refs(placed, bind_sources(placed)))
+    _keys(placed)
     assert OPENED == []
 
 

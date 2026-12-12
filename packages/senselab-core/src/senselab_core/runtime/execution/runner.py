@@ -80,6 +80,7 @@ from senselab_core.runtime.execution.nodes import (
     ENVIRONMENT,
     KeyedLockUnreadable,
     NodeOutputs,
+    input_refs,
     plan_config,
     plan_keys,
     port_input,
@@ -494,6 +495,7 @@ class _Driver:
     ) -> None:
         """Run `placed` on `session`'s pool under `run`, its graph inputs `values`, logging to `events`."""
         self.placed, self.values, self.session, self.run = placed, values, session, run
+        self.graph_inputs = input_refs(placed, values)
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
         self.inputs = HeldInputs(store.cache_root / "inputs")
         self.no_progress_s = no_progress_s
@@ -684,7 +686,9 @@ class _Driver:
         for job in jobs:
             node, element = _senselab(job)
             if node is None:
-                graph.complete(job, graph_result(self.store, job, own_outputs(self.placed, job.task)))
+                graph.complete(
+                    job, graph_result(self.store, job, own_outputs(self.placed, job.task, self.graph_inputs))
+                )
             elif self._stopped():
                 self._withdraw(graph, node, element, job)
             else:
@@ -1099,10 +1103,10 @@ class PydraRunner:
         driver = _Driver(
             placed, values, session, plan_config(placed), store, events, cancel, pool.cancel_check_s, pool.no_progress_s
         )
-        keys = plan_keys(placed)
+        keys = plan_keys(placed, driver.graph_inputs)
         for node, element in _record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
-        driver.drive(compile_plan(placed))
+        driver.drive(compile_plan(placed, driver.graph_inputs))
         return _outcome(placed, driver)
 
 

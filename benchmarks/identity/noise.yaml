@@ -1,0 +1,20 @@
+# The cross-hardware noise table of Task 4b-3 Step 0. Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, section benchmarks/identity/noise.yaml.
+# The format.
+format: identity-noise@1.0
+# The LibriSpeech test-clean utterances every audio backend reads, laid by the scale ladder's BIDS tree.
+manifest: librispeech-test-clean
+# How many utterances, first in archive order.
+items: 8
+# The texts every text backend reads; synthetic, no real person.
+texts:
+- Call Dana Reyes at 555-0142 before Friday.
+- The parcel for Omar Lind goes to 12 Elm Row, Springfield.
+- Card 4000 0000 0000 0002 was charged on 3 March.
+# The rate `signal.resample` converts every utterance to, in Hz.
+target_rate: 8000
+# The seed of the values whose `close` digests are computed on each host (the stored-bytes row).
+seed: 7
+# How many bucket edges per close grid, each read as the two floats either side of it.
+edges_per_grid: 256
+# How many decades above the seam the relative-region edges reach.
+decades: 12

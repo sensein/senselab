@@ -464,7 +464,7 @@ def field_pattern(text: str) -> re.Pattern[str]:
     return re.compile(".*".join(map(re.escape, text.split("*"))))
 
 
-RELATIVE_FLOOR: Final = 2.0**-40  # invariant: below it a float64 log cannot resolve one relative bucket
+RELATIVE_FLOOR: Final = 2.0**-40  # invariant: keeps relative indices below 2**53 for every float64
 BLOCK: Final = 2**16  # invariant: elements bucketed per pass, so temporaries do not grow with the array
 NAN_BUCKET: Final = INT64_MIN
 POSITIVE_INFINITY_BUCKET: Final = INT64_MAX
@@ -474,11 +474,14 @@ NEGATIVE_INFINITY_BUCKET: Final = INT64_MIN + 1
 class Grid(Frozen):
     """A tolerance as a precision: `step` is `np.allclose`'s `atol`, `relative` its `rtol`.
 
-    A float `x` has bucket index `floor(x / step)` while `|x| <= seam`, and `sign(x) * (S + floor(log(|x| * r / step)
-    / log(1 + r)))` above, with `r = max(relative, RELATIVE_FLOOR)`, `seam = step / r` and `S = floor(1 / r) + 1`.
-    Indices are below `2**53` in magnitude; `NAN_BUCKET` and the two infinity buckets lie outside them. `-0.0` is
-    `0.0`. An integer `x` under a grid whose `relative` is 0 and whose `step` is a whole number has bucket index
-    `(x + step // 2) // step`, so a bucket is centred on each multiple of `step`.
+    A float `x` has bucket index `floor(x / step)` while `|x| <= seam`, with `r = max(relative, RELATIVE_FLOOR)` and
+    `seam = step / r`. Above it, with `|x| = m * 2**e` (`frexp`, `m` in [0.5, 1)), each binary octave is cut into `N`
+    equal parts, `N` the least power of two with `1 / N <= r`: the index is `sign(x) * (S + (e - e0) * N + j - j0)`,
+    `j = floor((m - 0.5) * 2N)`, `(e0, j0)` the seam's and `S = floor(seam / step) + 1`. Every step is exact, so every
+    host gives one index, and a relative bucket is no wider than `r * |x|`. Indices are below `2**53` in magnitude;
+    `NAN_BUCKET` and the two infinity buckets lie outside them. `-0.0` is `0.0`. An integer `x` under a grid whose
+    `relative` is 0 and whose `step` is a whole number has bucket index `(x + step // 2) // step`, so a bucket is
+    centred on each multiple of `step`.
     """
 
     step: Annotated[FiniteFloat, Field(ge=sys.float_info.min)]
@@ -492,22 +495,67 @@ def _integer_buckets(a: numpy.ndarray, step: int) -> numpy.ndarray:
     return out
 
 
+def _integer_rule(a: numpy.ndarray, grid: Grid) -> bool:
+    """Whether `a` is bucketed by the integer rule: integers, a grid of no `relative` and a whole `step`."""
+    return a.dtype.kind == "i" and grid.relative == 0 and grid.step.is_integer() and grid.step <= INT64_MAX
+
+
+def _octave_parts(relative: float) -> int:
+    """Return the least power of two `N` with `1 / N <= max(relative, RELATIVE_FLOOR)`."""
+    _, exponent = math.frexp(max(relative, RELATIVE_FLOOR))
+    return int(2 ** max(1 - exponent, 0))
+
+
+def _octave_index(magnitude: numpy.ndarray, parts: int) -> numpy.ndarray:
+    mantissa, exponent = numpy.frexp(magnitude)
+    part = numpy.floor((mantissa - 0.5) * (2 * parts)).astype(numpy.int64)
+    out: numpy.ndarray = exponent.astype(numpy.int64) * parts + part
+    return out
+
+
 def _float_buckets(a: numpy.ndarray, grid: Grid) -> numpy.ndarray:
     x = a.astype(numpy.float64)
-    rel = max(grid.relative, RELATIVE_FLOOR)
-    seam_index = math.floor(1 / rel) + 1
+    seam = grid.step / max(grid.relative, RELATIVE_FLOOR)
     finite = numpy.isfinite(x)
     magnitude = numpy.abs(numpy.where(finite, x, 0.0))
-    linear = magnitude <= grid.step / rel
+    linear = magnitude <= seam
     with numpy.errstate(all="ignore"):
         low = numpy.floor(numpy.where(linear, x, 0.0) / grid.step)
-        scaled = numpy.log(numpy.where(linear, 1.0, magnitude)) + (math.log(rel) - math.log(grid.step))
-        high = numpy.sign(x) * (seam_index + numpy.floor(scaled / math.log1p(rel)))
-    out = numpy.where(finite, numpy.where(linear, low, high), 0.0).astype(numpy.int64)
+    out = numpy.where(finite & linear, low, 0.0).astype(numpy.int64)
+    above = finite & ~linear
+    if above.any():
+        parts = _octave_parts(grid.relative)
+        start = math.floor(seam / grid.step) + 1 - int(_octave_index(numpy.array([seam]), parts)[0])
+        index = start + _octave_index(magnitude[above], parts)
+        out[above] = numpy.sign(x[above]).astype(numpy.int64) * index
     out[numpy.isnan(x)] = NAN_BUCKET
     out[numpy.isposinf(x)] = POSITIVE_INFINITY_BUCKET
     out[numpy.isneginf(x)] = NEGATIVE_INFINITY_BUCKET
     return out
+
+
+def resolves(values: object, grid: Grid) -> bool:
+    """Whether every finite element of `values` lies where its bucket is no wider than `atol + rtol * |x|`.
+
+    A grid whose `relative` is at least `RELATIVE_FLOOR`, and the integer rule, resolve every value; any other grid
+    resolves values up to its seam, `step / RELATIVE_FLOOR`.
+    """
+    a = numpy.asarray(values)
+    if grid.relative >= RELATIVE_FLOOR or _integer_rule(a, grid):
+        return True
+    magnitude = numpy.abs(a.astype(numpy.float64))
+    return bool((~numpy.isfinite(magnitude) | (magnitude <= grid.step / RELATIVE_FLOOR)).all())
+
+
+def quantised(values: object, grid: Grid) -> object:
+    """Return a number's or array's quantised form under `grid`: its bucket indices, or `{"exact": values}`.
+
+    The exact form is taken when `values` does not resolve (`resolves`), so a value no bucket holds within the
+    tolerance is compared exactly.
+    """
+    if not resolves(values, grid):
+        return {"exact": values}
+    return buckets(values, grid) if isinstance(values, numpy.ndarray) else bucket(values, grid)  # type: ignore[arg-type]
 
 
 def buckets(values: object, grid: Grid) -> numpy.ndarray:
@@ -516,7 +564,7 @@ def buckets(values: object, grid: Grid) -> numpy.ndarray:
     Elements are bucketed `BLOCK` at a time, so the temporaries are bounded by `BLOCK` whatever the length.
     """
     a = numpy.asarray(values)
-    whole = a.dtype.kind == "i" and grid.relative == 0 and grid.step.is_integer() and grid.step <= INT64_MAX
+    whole = _integer_rule(a, grid)
     flat = a.reshape(-1)
     out = numpy.empty(flat.shape, dtype=numpy.int64)
     for start in range(0, flat.size, BLOCK):
@@ -528,6 +576,18 @@ def buckets(values: object, grid: Grid) -> numpy.ndarray:
 def bucket(value: int | float | numpy.number[Any], grid: Grid) -> int:
     """Return the bucket index of one number under `grid`, as a Python int; an int takes the integer rule."""
     return int(buckets(value, grid))
+
+
+def bucket_edge(grid: Grid, near: float) -> tuple[float, float]:
+    """Return the adjacent floats `below < above`, at or above finite `near`, whose buckets under `grid` differ."""
+    gap = max(abs(math.ulp(near)), sys.float_info.min)
+    while bucket(near + gap, grid) == bucket(near, grid):
+        gap *= 2
+    low, high = near, near + gap
+    while math.nextafter(low, math.inf) != high:
+        middle = low + (high - low) / 2
+        low, high = (middle, high) if bucket(middle, grid) == bucket(low, grid) else (low, middle)
+    return low, high
 
 
 class TypeHasher(Frozen):
