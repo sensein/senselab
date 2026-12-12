@@ -1,7 +1,6 @@
 """Batched pool calls: the class a job is submitted through, its outputs, its run facts and pydra's bisection."""
 
 import contextlib
-import functools
 import json
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -11,14 +10,16 @@ import pytest
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.kernel.declare import Registry
 from senselab_core.runtime.catalogue import BatchEvidence, Catalogue
-from senselab_core.runtime.execution import portable, warm
+from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.nodes import node_class, node_inputs, plan_config
+from senselab_core.runtime.execution.portable import JOB
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import POOL_PROFILE, entry_contexts, served
 from senselab_core.vendor.pydra.utils.identity import task_record
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
+from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
 
 TASK = scoring("warm_batch_test.score")
 BACKEND = "backends.batch_backend_fixture"
@@ -62,8 +63,27 @@ def planted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
     for name, file in (("LOADS", "loads"), ("SIZES", "sizes"), ("OOM_LOADS", "oom")):
         monkeypatch.setenv(f"SENSELAB_TEST_{name}", str(tmp_path / file))
-    monkeypatch.setattr(warm, "MeasuredFit", functools.partial(MeasuredFit, batch=BATCH))
+    init = MeasuredFit.__init__
+
+    def declared(fit: MeasuredFit, calibration: Any, headroom: float, batch: int | None = None) -> None:  # noqa: ANN401
+        init(fit, calibration, headroom, BATCH)
+
+    monkeypatch.setattr(MeasuredFit, "__init__", declared)
     return tmp_path
+
+
+@pytest.fixture
+def submitted(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Every pool job submitted to a pool, in order."""
+    jobs: list[Any] = []
+    original = WarmPool.submit
+
+    def recorded(pool: WarmPool, given: Sequence[Any]) -> object:
+        jobs.extend(given)
+        return original(pool, given)
+
+    monkeypatch.setattr(WarmPool, "submit", recorded)
+    return jobs
 
 
 def _lines(path: Path) -> list[str]:
@@ -78,24 +98,16 @@ def _run(
     catalogue: Catalogue | None = EVIDENCE,
     found: Registry | None = None,
     profile: ExecutionProfile = POOL_PROFILE,
-) -> Iterator[tuple[Any, list[object]]]:
-    """Run `texts` through the fixture backend on a served session; yield the run and the pool jobs it submitted."""
-    submitted: list[object] = []
+) -> Iterator[Any]:
+    """Run `texts` through the fixture backend on a served session; yield the run, its session still open."""
     found = found or registry(TASK, worker=BACKEND)
     with packaged(found, tmp_path / "cache", catalogue), served(tmp_path, profile) as (session, pool):
         if profile is TWO_CLASSES:
             pool.serve("cpu:big")
-        submit = session.pool.submit
-
-        def recorded(jobs: list[object]) -> object:
-            submitted.extend(jobs)
-            return submit(jobs)
-
-        session.pool.submit = recorded
         placed, values = planned(TASK, profile, list(texts))
         run = start(placed, session, values=values)
         assert run.wait(timeout=180).done
-        yield run, submitted
+        yield run
 
 
 def _batched(jobs: list[object]) -> set[bool]:
@@ -112,30 +124,28 @@ def _kinds(run: Any) -> list[str]:  # noqa: ANN401 - a Run
 
 
 @pytest.mark.contract
-def test_invariant_backend_submits_batched_class(tmp_path: Path, planted: Path) -> None:
+def test_invariant_backend_submits_batched_class(tmp_path: Path, planted: Path, submitted: list[Any]) -> None:
     """A batch-invariant backend with a batch-invariance run is submitted through the batched class and batched."""
-    with _run(tmp_path, [f"t{i}" for i in range(BATCH)]) as (run, submitted):
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)]) as run:
         assert _batched(submitted) == {True}
         assert sorted(_values(run).values()) == sorted(f"t{i}" for i in range(BATCH))
     assert max(map(int, _lines(planted / "sizes"))) > 1
 
 
 @pytest.mark.contract
-def test_keyed_backend_one_job_per_request(tmp_path: Path, planted: Path) -> None:
+def test_keyed_backend_one_job_per_request(tmp_path: Path, planted: Path, submitted: list[Any]) -> None:
     """A backend keyed by length bucket goes through the unbatched class, one job per request, despite its evidence."""
-    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], found=_keyed(registry(TASK, worker=BACKEND))) as (
-        run,
-        submitted,
-    ):
+    found = _keyed(registry(TASK, worker=BACKEND))
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], found=found) as run:
         assert _batched(submitted) == {False}
         assert sorted(_values(run).values()) == sorted(f"t{i}" for i in range(BATCH))
     assert set(_lines(planted / "sizes")) == {"1"}
 
 
 @pytest.mark.contract
-def test_backend_without_invariance_evidence_unbatched(tmp_path: Path, planted: Path) -> None:
+def test_backend_without_invariance_evidence_unbatched(tmp_path: Path, planted: Path, submitted: list[Any]) -> None:
     """A batch-invariant backend with no batch-invariance run goes through the unbatched class, one job per request."""
-    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], catalogue=None) as (run, submitted):
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], catalogue=None):
         assert _batched(submitted) == {False}
     assert set(_lines(planted / "sizes")) == {"1"}
 
@@ -144,9 +154,9 @@ def test_backend_without_invariance_evidence_unbatched(tmp_path: Path, planted: 
 def test_batched_outputs_equal_single_outputs(tmp_path: Path, planted: Path) -> None:
     """64 jobs give the same outputs, in record order, batched as one at a time."""
     texts = [f"t{i}" for i in range(64)]
-    with _run(tmp_path / "single", texts, catalogue=None) as (run, _):
+    with _run(tmp_path / "single", texts, catalogue=None) as run:
         single = _values(run)
-    with _run(tmp_path / "batched", texts) as (run, _):
+    with _run(tmp_path / "batched", texts) as run:
         batched = _values(run)
     assert batched == single
     assert sorted(batched.values()) == sorted(texts)
@@ -157,7 +167,7 @@ def test_batched_outputs_equal_single_outputs(tmp_path: Path, planted: Path) -> 
 def test_resource_fault_at_load_not_bisected(tmp_path: Path, planted: Path) -> None:
     """A batched call whose load runs out of memory is not split: one load fails, the big class loads once."""
     (planted / "oom").write_text("1")
-    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], profile=TWO_CLASSES) as (run, _):
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], profile=TWO_CLASSES) as run:
         assert sorted(_values(run).values()) == sorted(f"t{i}" for i in range(BATCH))
     assert len(_lines(planted / "loads")) == 2
 
@@ -165,27 +175,21 @@ def test_resource_fault_at_load_not_bisected(tmp_path: Path, planted: Path) -> N
 @pytest.mark.contract
 def test_mixed_content_and_oom_request_resends_resource_items(tmp_path: Path, planted: Path) -> None:
     """A request where one item is a content fault and the rest ran out of memory resends the rest without it."""
-    with _run(tmp_path, ["fail", "a", "b", "c"]) as (run, _):
+    with _run(tmp_path, ["fail", "a", "b", "c"]) as run:
         assert _kinds(run) == ["failed", "finished", "finished", "finished"]
         assert sorted(v for _, g in run.results() if (v := getattr(g, "outputs", {}).get("value"))) == ["a", "b", "c"]
     assert max(map(int, _lines(planted / "sizes"))) > 1
 
 
 @pytest.mark.contract
-def test_batched_call_notes_run_facts_per_job(tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A batched call notes each job's run facts under its own checksum, once per job."""
-    noted: list[str] = []
-    note = portable.ran
-
-    def recorded(checksum: str, *args: object) -> None:
-        noted.append(checksum)
-        note(checksum, *args)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(warm, "ran", recorded)
-    with _run(tmp_path, [f"t{i}" for i in range(BATCH)]) as (_, submitted):
-        assert sorted(noted) == sorted(j.checksum for j in submitted)  # type: ignore[attr-defined]
-    assert len(set(noted)) == BATCH
-    assert max(map(int, _lines(planted / "sizes"))) > 1
+def test_batched_call_notes_run_facts_per_job(tmp_path: Path, planted: Path) -> None:
+    """Each job of a batched call has its own entry, its context holding its own run facts and its place in the call."""
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)]) as run:
+        contexts = entry_contexts(run)
+    outputs = {c[JOB]["output"] for c in contexts}
+    assert len(contexts) == BATCH and len(outputs) == BATCH and None not in outputs
+    batches = [c["pool"]["batch"] for c in contexts]
+    assert all(b["batched"] for b in batches) and max(b["size"] for b in batches) > 1
 
 
 @pytest.mark.logic

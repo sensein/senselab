@@ -94,7 +94,7 @@ from senselab_core.kernel.time import Span, TimeAnchor, TimeMap
 from senselab_core.runtime import audio_io
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.calibration import RunCalibration
-from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
+from senselab_core.runtime.catalogue import BatchEvidence, Catalogue, CatalogueEntry
 from senselab_core.runtime.compare import Difference, IdentitySection, RunConfigFile, Threshold, Thresholds
 from senselab_core.runtime.envs import EnvRecord
 from senselab_core.runtime.equivalence import EquivalenceEvidence, EvidenceSide
@@ -888,6 +888,32 @@ def _register_text_and_scoring_samples(span: Span) -> None:
     )
 
 
+def _register_catalogue_samples() -> None:
+    register_samples(
+        CatalogueEntry,
+        lambda: [_catalogue_entry(), _catalogue_entry("org/n", _SHA)],
+        invalid_updates=[{"revision": "main"}, {"tasks": ("",)}, {"default_for": ("other",)}],
+    )
+    register_samples(
+        BatchEvidence,
+        lambda: [BatchEvidence(sha=_COMMIT, job="1"), BatchEvidence(sha="b" * 40, job="2")],
+        invalid_updates=[{"sha": "main"}, {"job": ""}],
+    )
+    register_samples(
+        Catalogue,
+        lambda: [
+            Catalogue(entries=(_catalogue_entry(),)),
+            Catalogue(
+                entries=(_catalogue_entry("org/n"),), batch_invariance={"b": BatchEvidence(sha=_COMMIT, job="1")}
+            ),
+        ],
+        invalid_updates=[
+            {"entries": (_catalogue_entry(), _catalogue_entry())},
+            {"format": "catalogue@3.0"},
+        ],
+    )
+
+
 def _register_runtime_samples() -> None:
     register_samples(
         DataFile,
@@ -903,22 +929,7 @@ def _register_runtime_samples() -> None:
             {"name": "a/b"},
         ],
     )
-    register_samples(
-        CatalogueEntry,
-        lambda: [_catalogue_entry(), _catalogue_entry("org/n", _SHA)],
-        invalid_updates=[{"revision": "main"}, {"tasks": ("",)}, {"default_for": ("other",)}],
-    )
-    register_samples(
-        Catalogue,
-        lambda: [
-            Catalogue(entries=(_catalogue_entry(),)),
-            Catalogue(entries=(_catalogue_entry("org/n"),)),
-        ],
-        invalid_updates=[
-            {"entries": (_catalogue_entry(), _catalogue_entry())},
-            {"format": "catalogue@3.0"},
-        ],
-    )
+    _register_catalogue_samples()
     register_samples(
         StorePolicy,
         lambda: [

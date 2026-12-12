@@ -77,7 +77,7 @@ def test_bucket_keyed_twin_is_served_by_the_driver(tmp_path: Path, submitted: li
     outcome, _ = _run(placed, {placed.manifest.rows[0].inputs["spans"]: "a,b,a"}, tmp_path)
     keys = {r.key_digest for r in outcome.results["hear"]}
     assert outcome.done and len(outcome.results["hear"]) == len("aba") and len(keys) == len("ab")
-    assert len([n for n in submitted if n.startswith("hear-")]) == len(keys)
+    assert submitted.count("hear") == len(keys)
 
 
 def test_job_has_one_key_digest_in_its_events(tmp_path: Path) -> None:
