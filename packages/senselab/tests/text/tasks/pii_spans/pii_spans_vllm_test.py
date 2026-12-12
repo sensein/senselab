@@ -108,9 +108,12 @@ def _starts(root: Path) -> int:
 
 
 @pytest.fixture(autouse=True)
-def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`)."""
-    hide_host_gpus(monkeypatch, tmp_path / "host-bin")
+def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`).
+
+    A test marked `gpu` keeps the host's cards.
+    """
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node)
 
 
 @pytest.fixture
