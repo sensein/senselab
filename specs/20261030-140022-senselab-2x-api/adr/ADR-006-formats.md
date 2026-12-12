@@ -1001,3 +1001,17 @@ Task 5. The previous majors are retired and refused with the format named; no re
 - `senselab-vocab@2.1` (minor, additive): `senselab:LoopEnd`, `senselab:element`, `senselab:rounds`,
   `senselab:stopped` (ADR-010 amendment of this date).
 - `Output.loops` gives each loop's `LoopEnd` for the record. Keys and checksums do not change.
+
+## Amendment 2026-12-11: times on a model grid carry their step (Phase 4 Task 4b-4)
+
+| Name | Kind | Change |
+|---|---|---|
+| `transcript@3.0` | data format | Replaces `@2.0`: `Transcript` adds `time_step_ns`, a positive integer ns, required when a span is timed. Non-additive (a `@2` reader would ignore the step a frame tolerance reads), so a major. `transcript@2` is retired and refused with `WireFormatRetired`. |
+| `intervals@2.0` | data format | Replaces `@1.0`: `Intervals` adds a required `time_step_ns`. `intervals@1` is retired. |
+| `events@2.0` | data format | Replaces `@1.0`: `Events` adds a required `time_step_ns`. `events@1` is retired. |
+| `comparison@1.0` | data format | Gains the rule kind `{close: frames, frames: <n>}`, as `ignored` was added (amendment 2026-11-28): within `n` steps of the value's own `time_step_ns`. Its keys become `transcript@3`, `intervals@2` and `events@2`, each with `time_step_ns: exact`; their span and turn columns compare under `frames: 1`. `extent.*` keeps `time_ns`. |
+| `identity-policies@2.0` | data format | Unchanged format; its `close` keys become `transcript@3`, `intervals@2` and `events@2`. A `frames` rule is a `FrameGrid` precision, resolved per value to `Grid(step=n * time_step_ns, relative=0)`. |
+| `senselab-identity@8` | store identity | Unchanged. The hasher of every type whose comparison did not change dumps as before (`test_canonical_form_and_packaged_hashers_are_pinned` holds), so no stored `close` identity moves. The changed types have new tags, and the `transformers`, `crisperwhisper` and `pyannote` backends version `2`, so their keys are new and no old entry is reached. |
+
+A value written by hand states the resolution its times were written at (1 ns for times rounded from seconds);
+migrating a stored value is recomputing it (`migration-ledger.md#retired-wire-formats`).

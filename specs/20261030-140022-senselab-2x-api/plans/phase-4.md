@@ -256,7 +256,7 @@ benchmarks/manifests/accelerometry.yaml   # the public accelerometry recording  
 ```
 
 **Execution order** (dependencies are authoritative): 0 → 1 → 1b (Steps 1-4) · 0 → 7 → 0b · 2 → 3 → 1b Step 5 · 3 →
-4 → 4b-1 → 4b-2 (also 7) → 4c → 5 → 6a → 6b → 6c · 4b-2 → 4b-3 (before 15) · 7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) ·
+4 → 4b-1 → 4b-2 (also 7) → 4c → 5 → 6a → 6b → 6c · 4b-2 → 4b-3 → 4b-4 (before 15) · 7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) ·
 13 (1b, 12c), 14 (1b, 11c, 12c) → 15 (5, 9, 11a, 12a) · 16, 17, 18, 19 (0b, 1b, 12c) · 19b (5, 12a) · 20a, 20b (12a),
 20c (14) → 21 (19b) → 22a → 22b (5, 14, 16, 17, 18, 19) → 23 (6c) · 24 (8, 1) → 25a (12b, 20b) → 25b → 26a (20a) → 26b
 → 27a (13, 17) → 27b → 27c (16, 17) → 27d → 28 (6b) · 29a (1b) → 29b (12c) → 29c (5, 6a) · 30 (13-19, 29b) · 31 → 32
@@ -643,6 +643,54 @@ tests `runtime/execution/close_policy_test.py`.
 - [ ] **Step 2: Implement; run** `uv run --no-sync pytest packages/senselab-core/tests/runtime/execution/close_policy_test.py -m "logic or contract"` (CI `core-pydra`).
 - [ ] **Step 3:** review, compact, commit `feat(core): the close identity policy`; push; CI green; the default policy
   becomes `close`.
+
+### Task 4b-4: Time tolerance in frames, then the default flip to `close`
+
+**Model:** opus implements; fresh opus reviews. **Tier:** logic, contract, env, ORCD. **Implements:** the owner ruling
+of 2026-12-11: a time produced on a model's frame grid is compared to within N frames of that model, not to within an
+absolute time. **Depends on:** Task 4b-3 (its Step 0 flagged `transcript@2`: word edges 20 ms apart across hardware,
+one Whisper frame, against the 1 ms `time_ns` bound). Lands before Task 15.
+
+**Files:** `kernel/results.py`, `kernel/time.py`, `kernel/identity.py` (`FrameGrid`, `TIME_STEP_FIELD`),
+`kernel/content.py`, `kernel/wire.py`, `runtime/compare.py`, `runtime/identity_policies.py`,
+`runtime/data/comparison.yaml`, `runtime/data/identity_policies.yaml`, the `transformers`, `crisperwhisper` and
+`pyannote` backends, `benchmarks/identity/noise.py`, `config-derivations.md`, `migration-ledger.md`.
+
+**Interfaces:**
+- **The step.** `transcript@3`, `intervals@2` and `events@2` carry `time_step_ns: TimeStep` (a positive integer ns,
+  compared exact): the step of the model grid their times lie on, or the resolution a person wrote them at. A
+  transcript with a timed span states one; an untimed transcript may not. `transcript@2`, `intervals@1` and
+  `events@1` are retired (`WireFormatRetired`). A time not on a model grid (a transcript's `extent`, an annotation
+  span, a time map, a recording's timestamps) keeps `time_ns`.
+- **Frame tolerance.** `comparison.yaml` gains the rule `{close: frames, frames: <n>}`: within `n` steps of the
+  `time_step_ns` of the value holding the field (`atol` `n * time_step_ns`, `rtol` 0). `n = 1` for every span and turn
+  column (derivation in `config-derivations.md`). A run config's thresholds do not change it.
+- **Identity.** A `frames` rule becomes a `FrameGrid(frames=n)` precision of the `close` hasher; `TypeHasher.grid(path,
+  time_step_ns)` resolves it per value to `Grid(step=n * time_step_ns, relative=0)`, so an integer time takes the
+  integer rule (buckets centred on multiples of the step, bit-identical on every host, no logarithm). No bucket is
+  wider than the tolerance; the step is hashed exact, so values on two grids never share an identity. The hasher
+  digest holds `n`, not the step, so `policy_slice` and the hasher digests of every other type are unchanged.
+- **Backends.** Each fills the step from its model: `transformers` from the loaded pipeline (`chunk_length /
+  max_source_positions`, its `time_precision`), `crisperwhisper` from the pinned snapshot's `preprocessor_config.json`
+  and `config.json`, `pyannote` from the segmentation model's frame step (`receptive_field_size(2) -
+  receptive_field_size(1)` at `hparams.sample_rate`). Stubs declare the same geometry; env tests check it on the
+  pinned models. Backend versions bump to `2`.
+- **Noise tool.** File-backed samples leave the stored-bytes row (libsndfile's PEAK chunk stamps each write); frame
+  grids leave the edge row (integer buckets); the bucket-edge pairs stay. `differences` reads a frame tolerance at the
+  value's step.
+
+- [ ] **Step 1: Failing tests:** `test_transcript_spans_within_a_frame_hit_under_close`,
+  `test_transcript_spans_more_than_a_frame_apart_miss`, `test_two_time_steps_never_hit`,
+  `test_a_frame_bucket_is_never_wider_than_its_tolerance`, `test_a_frames_rule_is_within_frames_of_the_values_own_step`,
+  `test_times_on_a_model_grid_declare_a_positive_integer_step`, each backend's
+  `test_every_transcript_states_the_models_timestamp_step` / `test_turns_state_the_segmentation_models_frame_step` and
+  its env test on the pinned model, `test_file_backed_samples_are_not_in_the_stored_row`,
+  `test_a_transcript_is_flagged_only_beyond_one_frame`.
+- [ ] **Step 2: Implement; run** the touched files, `-m "logic or contract"`.
+- [ ] **Step 3 (ORCD, H100 and a CPU partition):** Task 4b-3's Step 0 again at this task's head (fresh clone, the
+  canonical site profile, `SENSELAB_CACHE` in the campaign). Must show the table with no type over its tolerance.
+- [ ] **Step 4:** when Step 3 shows no type over its tolerance, the default policy becomes `close` (Task 4b-3's Step 3);
+  a type still over is reported to the owner and the default stays `bytes`.
 
 ### Task 4c: Element splits, result scalars, and the one-element read (R-208)
 
