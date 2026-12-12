@@ -30,7 +30,12 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
     special_token_ids,
     word_confidences,
 )
-from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
+from senselab.audio.tasks.speech_to_text.whisper_frontend import (
+    CHUNK_LENGTH_S,
+    MAX_SOURCE_POSITIONS,
+    MIN_INPUT_NS,
+    time_step_ns,
+)
 from senselab.item_faults import (
     clamp_ns,
     init_model,
@@ -58,7 +63,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="1",
+    version="2",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -76,10 +81,11 @@ class Transformers:
 
 @dataclass(frozen=True)
 class State:
-    """A loaded backend: the pipeline and the sampling rate it takes."""
+    """A loaded backend: the pipeline, the sampling rate it takes and the step of its timestamps in ns."""
 
     pipe: Any
     sampling_rate: int
+    time_step_ns: int
 
 
 class StubPipeline:
@@ -87,8 +93,18 @@ class StubPipeline:
 
     class _Extractor:
         sampling_rate = EXPECTED_RATE
+        chunk_length = CHUNK_LENGTH_S
+
+    class _Model:
+        class config:  # noqa: N801 - the attribute a transformers model holds its config under
+            max_source_positions = MAX_SOURCE_POSITIONS
+
+        @staticmethod
+        def parameters() -> tuple[()]:
+            return ()
 
     feature_extractor = _Extractor()
+    model = _Model()
 
     def __call__(self, inputs: Sequence[Mapping[str, Any]], **kwargs: Any) -> list[dict[str, Any]]:  # noqa: ANN401
         """Return one `{"text", "chunks"}` per input, as the transformers ASR pipeline does."""
@@ -103,6 +119,11 @@ class StubPipeline:
         step = seconds / len(texts)
         chunks = [{"text": t, "timestamp": (i * step, (i + 1) * step)} for i, t in enumerate(texts)]
         return {"text": "".join(texts), "chunks": chunks}
+
+
+def pipeline_time_step_ns(pipe: Any) -> int:  # noqa: ANN401 - a transformers ASR pipeline or the stub
+    """Return the step of `pipe`'s timestamps in ns, read as the pipeline reads its `time_precision`."""
+    return time_step_ns(pipe.feature_extractor.chunk_length, pipe.model.config.max_source_positions)
 
 
 def state_bytes(state: State) -> int:
@@ -124,7 +145,8 @@ def load(init: dict[str, Any]) -> State:
     """
     model = init_model(init, _INIT_KEYS, "transformers")
     if model is None:
-        return State(StubPipeline(), EXPECTED_RATE)
+        stub = StubPipeline()
+        return State(stub, EXPECTED_RATE, pipeline_time_step_ns(stub))
     from transformers import pipeline  # noqa: PLC0415 - the framework loads in `load` only
 
     pipe = pipeline(
@@ -134,11 +156,11 @@ def load(init: dict[str, Any]) -> State:
         device=init.get("device", "cpu"),
     )
     extractor: Any = pipe.feature_extractor
-    return State(pipe, int(extractor.sampling_rate))
+    return State(pipe, int(extractor.sampling_rate), pipeline_time_step_ns(pipe))
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@2.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
     Items that pass the checks run in one pipeline call, of the placed batch or of `batch_size` windows when given.
     If it raises a content or unclassified fault, each runs alone so a fault stays with its item; a resource-class
@@ -208,7 +230,14 @@ def _transcribe(
     return [
         wire_form(
             transcript(
-                out, task.timestamps, p.clock_id, p.duration_ns, _block(blocks, len(prepared), i), decode, special_ids
+                out,
+                task.timestamps,
+                p.clock_id,
+                p.duration_ns,
+                _block(blocks, len(prepared), i),
+                decode,
+                special_ids,
+                time_step_ns=state.time_step_ns,
             )
         )
         for i, (p, out) in enumerate(zip(prepared, outputs))
@@ -238,15 +267,18 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     block: dict[str, Any] | None = None,
     decode: Callable[[int], str] | None = None,
     special_token_ids: set[int] | None = None,
+    *,
+    time_step_ns: int,
 ) -> Transcript:
-    """Return the `Transcript` of one pipeline output at the `timestamps` level.
+    """Return the `Transcript` of one pipeline output at the `timestamps` level, its times on a `time_step_ns` grid.
 
     `word` gives one segment dividing into words, `segment` one node per timed chunk, `none` one untimed segment; an
     empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the transcript carries
     `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when the captured tokens
     divide into exactly the pipeline's words, and none otherwise.
     """
-    over = functools.partial(Transcript, extent=Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id))
+    extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
+    over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns)
     text = str(output.get("text", "")).strip()
     if not text:
         return over(segments=())

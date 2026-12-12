@@ -28,6 +28,7 @@ from types import ModuleType
 from typing import Any
 
 import numpy
+from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, SEGMENTATION_STEP_SAMPLES, frame_step_ns
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import (
     PARITY_COMPARISON_FORMAT,
@@ -61,6 +62,8 @@ ARRAYS = "arrays"
 ARRAY_REF = "npy@1:"
 RESAMPLE_BACKEND = "numpy-sinc"
 REGULAR_GROUP = "regular-group@3.0"
+TURN_STEP_NS = frame_step_ns(SEGMENTATION_STEP_SAMPLES, EXPECTED_RATE)
+"""The frame step of 1.x's pyannote turns: its segmentation model is the SincNet the `pyannote` backend runs."""
 
 
 class ParityError(ValueError):
@@ -235,6 +238,7 @@ def _turns(lines: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             "start_ns": [s for s, _, _ in turns],
             "end_ns": [max(s, e) for s, e, _ in turns],
             "label": [label for _, _, label in turns],
+            "time_step_ns": TURN_STEP_NS,
         }
     }
 

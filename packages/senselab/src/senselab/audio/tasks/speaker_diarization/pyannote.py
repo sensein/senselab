@@ -1,7 +1,7 @@
 """Worker of backend `pyannote` of `audio.diarize`: the pyannote.audio diarization pipeline, one turn table per item.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one
-`intervals@1.0` wire form of speaker turns, or one typed fault, per item. Imports are stdlib, numpy and
+`intervals@2.0` wire form of speaker turns, or one typed fault, per item. Imports are stdlib, numpy and
 `senselab_worker`; `torch` and the library load when the pipeline is built. A gated model reads `HF_TOKEN` from the
 environment.
 """
@@ -10,6 +10,7 @@ import hashlib
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any
 
 import numpy
@@ -26,12 +27,21 @@ _HINTS = ("num_speakers", "min_speakers", "max_speakers")
 _BACKEND_PARAMS = ("exclusive",)
 SEGMENTATION_RECEPTIVE_FIELD_SAMPLES = 991
 MIN_INPUT_NS = SEGMENTATION_RECEPTIVE_FIELD_SAMPLES * NS_PER_S // EXPECTED_RATE
+SEGMENTATION_STEP_SAMPLES = 270
+"""The segmentation model's frame step in samples, the stub's: its SincNet strides, 10 * 3 * 3 * 3."""
 
 Turns = list[tuple[str, float, float]]
 
 
+def frame_step_ns(step_samples: int, rate: int) -> int:
+    """Return a frame step of `step_samples` at `rate` Hz in ns, to the nearest ns."""
+    return round(Fraction(step_samples * NS_PER_S, rate))
+
+
 class StubModel:
     """The fake stack's model: one speaker per equal share of the audio, derived from its samples."""
+
+    time_step_ns = frame_step_ns(SEGMENTATION_STEP_SAMPLES, EXPECTED_RATE)
 
     def diarize(self, samples: numpy.ndarray, hints: Mapping[str, int | None], exclusive: bool) -> Turns:  # noqa: ARG002
         """Return `hints["num_speakers"]` (default 2) consecutive turns over `samples`, none for empty audio."""
@@ -60,6 +70,9 @@ class Pipeline:
         if pipeline is None:
             raise ValueError(f"no pipeline for model {model['id']}")
         self.pipeline = pipeline.to(torch.device(device))
+        segmentation = pipeline._segmentation.model  # noqa: SLF001 - the pipeline's frames are its segmentation's
+        step = segmentation.receptive_field_size(num_frames=2) - segmentation.receptive_field_size(num_frames=1)
+        self.time_step_ns = frame_step_ns(step, int(segmentation.hparams.sample_rate))
 
     def diarize(self, samples: numpy.ndarray, hints: Mapping[str, int | None], exclusive: bool) -> Turns:
         """Return the turns of `samples`: the exclusive partition, or the overlapping view when `exclusive` is false."""
@@ -94,7 +107,7 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"turns": <intervals@1.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"turns": <intervals@2.0 wire form>}}` per item, or its typed fault.
 
     `params` holds the task's `num_speakers`, `min_speakers` and `max_speakers` and `backend_params` (`exclusive`).
 
@@ -113,22 +126,29 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "pyannote", MIN_INPUT_NS)
             turns = state.model.diarize(samples, hints, exclusive)
             results.append(
-                {"outputs": {"turns": intervals(turns, clock_id, round(samples.size / EXPECTED_RATE * NS_PER_S))}}
+                {
+                    "outputs": {
+                        "turns": intervals(
+                            turns, clock_id, round(samples.size / EXPECTED_RATE * NS_PER_S), state.model.time_step_ns
+                        )
+                    }
+                }
             )
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results
 
 
-def intervals(turns: Turns, clock_id: str, duration_ns: int) -> dict[str, Any]:
-    """Return the `intervals@1.0` wire form of `turns`, by start; times are integer ns clamped to `duration_ns`."""
+def intervals(turns: Turns, clock_id: str, duration_ns: int, step_ns: int) -> dict[str, Any]:
+    """Return the `intervals@2.0` wire form of `turns` on a `step_ns` grid, by start, times clamped to `duration_ns`."""
     ordered = sorted(turns, key=lambda turn: (turn[1], turn[2], turn[0]))
     start = [min(duration_ns, max(0, round(s * NS_PER_S))) for _, s, _ in ordered]
     end = [min(duration_ns, max(b, round(e * NS_PER_S))) for b, (_, _, e) in zip(start, ordered)]
     return {
-        "format": "intervals@1.0",
+        "format": "intervals@2.0",
         "start_ns": numpy.array(start, dtype=numpy.int64),
         "end_ns": numpy.array(end, dtype=numpy.int64),
         "label": numpy.array([label for label, _, _ in ordered], dtype=str),
         "clock_id": clock_id,
+        "time_step_ns": step_ns,
     }

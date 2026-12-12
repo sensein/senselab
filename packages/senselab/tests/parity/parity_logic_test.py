@@ -82,16 +82,17 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
     assert str(stale) in str(raised.value)
     assert {i.id for i in ref.items} == set(ids)
     fields = ref.items[0].fields
-    assert fields["transcript.segments[0].text"] == '"hello"' and fields["transcript.format"] == '"transcript@2.0"'
+    assert fields["transcript.segments[0].text"] == '"hello"' and fields["transcript.format"] == '"transcript@3.0"'
     assert fields["transcript.segments[0].confidence"][0] == pytest.approx(0.9048374, abs=1e-6)
     turns = par.convert(dia, task="audio.diarize", **kwargs).items[0].fields
     assert turns == flatten(
         {
             "turns": {
-                "format": "intervals@1.0",
+                "format": "intervals@2.0",
                 "start_ns": [0, 1_000_000_000],
                 "end_ns": [500_000_000, 2_000_000_000],
                 "label": ["A", "B"],
+                "time_step_ns": par.TURN_STEP_NS,
             }
         }
     )
@@ -189,11 +190,11 @@ def test_reference_producer_imports_no_2x() -> None:
 
 @pytest.mark.logic
 def test_diarization_labels_compared_under_best_mapping() -> None:
-    """A speaker-label permutation alone is no mismatch; a turn moved in time or a merged speaker is."""
+    """A speaker-label permutation alone is no mismatch; a turn moved by more than a frame or a merged speaker is."""
 
     def turns(start: list[int], end: list[int], label: list[str]) -> dict[str, Any]:
         flat: dict[str, Any] = flatten(
-            {"turns": {"format": "intervals@1.0", "start_ns": start, "end_ns": end, "label": label}}
+            {"turns": {"format": "intervals@2.0", "start_ns": start, "end_ns": end, "label": label, "time_step_ns": 1}}
         )
         return flat
 
@@ -203,7 +204,7 @@ def test_diarization_labels_compared_under_best_mapping() -> None:
     assert par.compare(ref, swapped, profile) == []
     merged = turns([0, 10, 20], [10, 20, 30], ["SPEAKER_00", "SPEAKER_00", "SPEAKER_00"])
     assert any("label[1]" in f for f in par.compare(ref, merged, profile))
-    shifted = turns([0, 10, 20], [10, 20, 31], ["SPEAKER_01", "SPEAKER_00", "SPEAKER_01"])
+    shifted = turns([0, 10, 20], [10, 20, 32], ["SPEAKER_01", "SPEAKER_00", "SPEAKER_01"])
     assert any("end_ns" in f for f in par.compare(ref, shifted, profile))
 
 
@@ -232,7 +233,15 @@ def test_diarization_speaker_without_counterpart_is_a_mismatch() -> None:
 
     def turns(label: list[str]) -> dict[str, Any]:
         flat: dict[str, Any] = flatten(
-            {"turns": {"format": "intervals@1.0", "start_ns": [0, 10], "end_ns": [10, 20], "label": label}}
+            {
+                "turns": {
+                    "format": "intervals@2.0",
+                    "start_ns": [0, 10],
+                    "end_ns": [10, 20],
+                    "label": label,
+                    "time_step_ns": 1,
+                }
+            }
         )
         return flat
 
