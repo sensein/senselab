@@ -158,3 +158,11 @@ def test_file_backed_samples_are_not_in_the_stored_row() -> None:
             kept.append(f"{tag}:sample-{i}" in stored)
             assert (f"{tag}:sample-{i}" in stored) is (source_identity(value) is None), (tag, i)
     assert any(kept) and not all(kept)
+
+
+def test_the_table_names_reuse_as_the_digest_share_and_a_one_frame_move_as_a_miss() -> None:
+    """The header calls the `close` column reuse's digest share; the table says a one-frame move misses."""
+    noise = _module()
+    lines = noise.table(_document(noise, [], {}), _document(noise, [], {}))
+    assert "close digest share (reuse)" in lines[0]
+    assert any("within tolerance for comparison but a miss for reuse, never a wrong hit" in line for line in lines)

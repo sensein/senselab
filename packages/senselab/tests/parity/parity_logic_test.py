@@ -51,7 +51,10 @@ def _records(directory: Path, task: str, ids: list[str], record: dict[str, Any],
 
 
 THRESHOLDS = RunConfigFile.load({"thresholds": {"embedding": {"rtol": 0.0, "atol": 0.25}}}).thresholds
-EXACT = Thresholds(by_name={n: Threshold(rtol=0.0, atol=0.0) for n in THRESHOLDS.by_name})
+EXACT = Thresholds(
+    by_name={n: Threshold(rtol=0.0, atol=0.0) for n in THRESHOLDS.by_name},
+    frames=dict.fromkeys(THRESHOLDS.frames, 0),
+)
 
 
 @pytest.mark.logic
@@ -190,7 +193,7 @@ def test_reference_producer_imports_no_2x() -> None:
 
 @pytest.mark.logic
 def test_diarization_labels_compared_under_best_mapping() -> None:
-    """A speaker-label permutation alone is no mismatch; a turn moved by more than a frame or a merged speaker is."""
+    """A speaker-label permutation alone is no mismatch; a turn moved in time or a merged speaker is."""
 
     def turns(start: list[int], end: list[int], label: list[str]) -> dict[str, Any]:
         flat: dict[str, Any] = flatten(
@@ -204,7 +207,7 @@ def test_diarization_labels_compared_under_best_mapping() -> None:
     assert par.compare(ref, swapped, profile) == []
     merged = turns([0, 10, 20], [10, 20, 30], ["SPEAKER_00", "SPEAKER_00", "SPEAKER_00"])
     assert any("label[1]" in f for f in par.compare(ref, merged, profile))
-    shifted = turns([0, 10, 20], [10, 20, 32], ["SPEAKER_01", "SPEAKER_00", "SPEAKER_01"])
+    shifted = turns([0, 10, 20], [10, 20, 31], ["SPEAKER_01", "SPEAKER_00", "SPEAKER_01"])
     assert any("end_ns" in f for f in par.compare(ref, shifted, profile))
 
 
@@ -284,7 +287,11 @@ def test_a_parity_decision_records_the_thresholds_of_its_run_config(tmp_path: Pa
     mine = par.decide(outputs, reference, RunConfigFile.load(config).thresholds)
     assert not packaged.agree and packaged.thresholds == RunConfigFile.load().thresholds.canonical_digest()
     assert mine.agree and mine.thresholds == RunConfigFile.load(config).thresholds.canonical_digest()
-    assert mine.format == "parity-comparison@1.0" and mine.against == "reference"
+    assert mine.format == "parity-comparison@1.1" and mine.against == "reference"
+    framed = ("events@2", "intervals@2", "transcript@3")
+    assert mine.frames == dict.fromkeys(framed, 1) and par.decide(outputs, reference, EXACT).frames == dict.fromkeys(
+        framed, 0
+    )
 
 
 @pytest.mark.logic

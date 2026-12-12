@@ -204,8 +204,8 @@ def test_identity_section_merges_user_policies_into_config_hash(tmp_path: Path) 
     assert packaged.document["identity"] == {"policy": "bytes"}
     own = {"identity": {"policy": "mine", "policies": {"mine": {"audio@3": {"canonical": "exact"}}}}}
     chosen = load_profile("run", "default:1", overrides=own)
-    close = load_profile("run", "default:1", overrides={"identity": {"policy": "close"}})
-    assert len({packaged.digest(), chosen.digest(), close.digest()}) == 3
+    exact = load_profile("run", "default:1", overrides={"identity": {"policy": "close"}})
+    assert len({packaged.digest(), chosen.digest(), exact.digest()}) == 3
     hashes = {RunConfigFile.load(o).config_hash for o in ({}, own, {"identity": {"policy": "close"}})}
     assert len(hashes) == 3
     assert config_policy(RunConfigFile.load(own)).name == "mine"
@@ -278,6 +278,7 @@ def test_the_run_config_hash_is_the_identity_of_the_validated_config() -> None:
         {"calibration": {"trust": None}},
         {"identity": {"policies": {}}},
         {"identity": {"policy": "bytes"}},
+        {"thresholds": {"transcript@3": {"frames": 1}}},
     )
     for override in same:
         assert RunConfigFile.load(override).config_hash == packaged.config_hash
@@ -285,6 +286,7 @@ def test_the_run_config_hash_is_the_identity_of_the_validated_config() -> None:
         {"calibration": {"trust": "own"}},
         {"identity": {"policy": "close"}},
         {"thresholds": {"embedding": {"atol": 3}}},
+        {"thresholds": {"transcript@3": {"frames": 0}}},
     )
     hashes = {RunConfigFile.load(override).config_hash for override in differs}
     assert len(hashes | {packaged.config_hash}) == len(differs) + 1

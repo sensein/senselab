@@ -93,9 +93,10 @@ class Embedding(Formatted):
 
 
 class Intervals(Formatted):
-    """Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, on a grid of `time_step_ns`.
+    """Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.
 
-    `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at.
+    `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;
+    a time need not be a multiple of it.
     """
 
     format: FormatTag = "intervals@2.0"
@@ -116,9 +117,10 @@ class Intervals(Formatted):
 
 
 class Events(Formatted):
-    """Columnar labelled instants `time_ns[i]` on `clock_id`, on a grid of `time_step_ns`, with an optional `value`.
+    """Columnar labelled instants `time_ns[i]` on `clock_id`, at a resolution of `time_step_ns`, with optional `value`.
 
-    `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at.
+    `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;
+    a time need not be a multiple of it.
     """
 
     format: FormatTag = "events@2.0"
@@ -175,8 +177,9 @@ class TranscriptNode(Frozen):
 class Transcript(Formatted):
     """A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.
 
-    Every span lies inside `extent`, on its clock, and on a grid of `time_step_ns`: the frame step of the model that
-    produced the times, or the resolution a person wrote them at. A transcript with no span may declare neither.
+    Every span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that
+    produced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript
+    with no span may declare neither.
     """
 
     format: FormatTag = "transcript@3.0"

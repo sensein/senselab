@@ -4,8 +4,8 @@
 `noise.yaml` on this host and writes, per output port, its wire form and its `bytes` and `close` identities, and the
 `close` digests of a seeded set of values (`stored`). `noise.py table A B` reads two such files, one per hardware class,
 and prints per kernel type whether outputs differ under `bytes`, the largest difference per field against its
-tolerance, and the fraction equal under `close`; a type over its tolerance is marked `FLAG`. The last row compares the
-`stored` digests.
+tolerance, and the fraction equal under `close` (the share reuse gets); a type over its tolerance is marked `FLAG`.
+The last row compares the `stored` digests.
 """
 
 import argparse
@@ -264,7 +264,7 @@ def table(left: Mapping[str, Any], right: Mapping[str, Any]) -> list[str]:
         for field, gap in largest.items():
             row["fields"][field] = max(row["fields"].get(field, 0.0), gap)
     lines = [
-        "| type | outputs | differ under bytes | equal under close | largest difference per field | flag |",
+        "| type | outputs | differ under bytes | close digest share (reuse) | largest difference per field | flag |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for tag, row in sorted(rows.items()):
@@ -286,6 +286,10 @@ def table(left: Mapping[str, Any], right: Mapping[str, Any]) -> list[str]:
     share = f"{same / len(keys):.3f}" if keys else "none"
     flag = "" if keys and same == len(keys) else "FLAG"
     lines.append(f"| stored bytes, close digests (relative region included) | {len(keys)} | | {share} | | {flag} |")
+    lines.append(
+        "FLAG marks a type over its comparison tolerance. A time shifted by one frame is within tolerance for"
+        " comparison but a miss for reuse, never a wrong hit."
+    )
     return lines
 
 

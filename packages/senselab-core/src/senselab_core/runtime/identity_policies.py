@@ -5,9 +5,9 @@ hasher is `exact` or `quantised`, and under `environment` where each backend's e
 by backend name or `*`); a run config's `identity` section chooses one, may define more and may set `environment`
 over the chosen policy's (`config_policy`). A `quantised` type takes its precision from that type's `close` fields in
 `runtime/data/comparison.yaml` at the run config's thresholds: a field's `atol` is the grid's `step` and its `rtol`
-the grid's `relative`; a field whose `atol` is 0 is kept exact; a `frames` field is a `FrameGrid` of its frames. A
-policy is built when it is asked for, so one that cannot be built blocks no other. `register_identity_policy` adds a
-user's policy, user types included.
+the grid's `relative`; a field whose `atol` is 0 is kept exact; a `frames` field is a `FrameGrid` of the type's
+`frames_of`, kept exact at 0. A policy is built when it is asked for, so one that cannot be built blocks no other.
+`register_identity_policy` adds a user's policy, user types included.
 """
 
 import functools
@@ -18,7 +18,7 @@ from typing import Any
 from senselab_core.kernel.formats import IDENTITY_POLICIES_FORMAT
 from senselab_core.kernel.identity import ANY_BACKEND, FrameGrid, Grid, IdentityPolicy, ReusePolicy, TypeHasher
 from senselab_core.kernel.wire import TYPE_TAGS
-from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, Thresholds, TypeComparison
+from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, Thresholds, TypeComparison, frames_of
 from senselab_core.runtime.config import load_yaml
 
 _ENTRY_KEYS = frozenset({"canonical"})
@@ -32,13 +32,16 @@ class IdentityPolicyError(ValueError):
     """An identity policy table that is malformed, or a policy that cannot be registered or found."""
 
 
-def _precision(comparison: TypeComparison, thresholds: Thresholds) -> dict[str, Grid | FrameGrid]:
+def _precision(
+    tag: str, comparison: TypeComparison, comparisons: Mapping[str, TypeComparison], thresholds: Thresholds
+) -> dict[str, Grid | FrameGrid]:
     found: dict[str, Grid | FrameGrid] = {}
     for pattern, rule in comparison.fields:
         if rule.kind != "close":
             continue
         if rule.frames is not None:
-            found[pattern] = FrameGrid(frames=rule.frames)
+            if frames := frames_of(thresholds, tag, comparisons):
+                found[pattern] = FrameGrid(frames=frames)
         elif (bound := thresholds.by_name[str(rule.threshold)]).atol > 0:
             found[pattern] = Grid(step=bound.atol, relative=bound.rtol)
     return found
@@ -61,7 +64,7 @@ def _hasher(
         raise IdentityPolicyError(
             f"{IDENTITY_POLICIES_FORMAT} {where}: {tag} has no close field in the comparison table"
         )
-    precision = _precision(comparison, t)
+    precision = _precision(tag, comparison, comparisons, t)
     return TypeHasher(canonical="quantised", precision=precision) if precision else TypeHasher()
 
 

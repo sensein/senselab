@@ -396,6 +396,8 @@ samples: A signal sample. Resampled series did not differ across repeat and batc
 
 value: Any other number a kernel type holds: a metric or annotation value, an uncertainty or a clock drift. Nothing was measured for these; the bound is agreement to six significant digits.
 
+`<type>.frames` (`transcript@3`, `intervals@2`, `events@2`): not written here, so each takes comparison.yaml's `frames: 1`; the derivation is under that file's `### types`. An exact run config sets each to 0.
+
 ### identity
 
 `policy` is `bytes`: every input is keyed on its exact content, the one rule that needs no measurement. `close` becomes the default only when the cross-hardware noise run (`benchmarks/identity/noise.py`) shows which types still differ across hardware under `bytes`. A user's own policies go under `identity.policies` and are chosen by name here; they are part of the run config's hash, so a run under another policy is another run.
@@ -408,8 +410,9 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
-A frame tolerance (`{close: frames, frames: n}` in comparison.yaml) becomes a `FrameGrid` of `n` frames, resolved
-per value to the `Grid` of step `n * time_step_ns` and `relative` 0. A time is an integer, so it takes the integer
+A frame tolerance (`{close: frames, frames: n}` in comparison.yaml, or the run config's `thresholds.<type>.frames`)
+becomes a `FrameGrid` of `n` frames, resolved per value to the `Grid` of step `n * time_step_ns` and `relative` 0;
+`n = 0` keeps the times exact. A time is an integer, so it takes the integer
 rule: buckets are centred on multiples of the step, two times in one bucket are less than the tolerance apart, and
 no bucket is wider than it. The step is a field of the value, hashed exact, so two values on different grids never
 share an identity.
@@ -423,8 +426,20 @@ spans of `transcript@3`, the columns of `intervals@2` and `events@2` (owner ruli
 cross-hardware run (Step 0 at d3bd637b4; GPU job 32635062, CPU job 32635064) found one of eight Whisper
 transcripts whose word edges moved by 20 ms between an H100 and a CPU node: one Whisper frame, twenty times the 1 ms
 `time_ns` bound. The model cannot place an edge finer than one frame, so a difference of one frame is the smallest
-difference it can produce, and two frames is a different edge. `n = 1` is therefore the least tolerance that
-admits the measured noise. A time that is not on a model grid (a transcript's `extent`, an annotation span, a time
+difference it can produce, and two frames is a different edge. `n = 1` admits that one-frame move in the comparison.
+Identity does not absorb it: buckets are one frame wide, so two times exactly one frame apart always fall in two
+buckets, and under `close` such a value is a miss for reuse, never a wrong hit. The owner accepted these misses on
+2026-12-11 and chose `n = 1`; `n = 2` would make a one-frame move hit about half the time, at twice the tolerance.
+
+`n` is a run-config threshold, `thresholds.<type>.frames`, defaulting to comparison.yaml's: it is in `config_hash`,
+and an exact run config sets it to 0 (P2-95), so an exact comparison is exact. A comparison and a parity decision
+record the frames each type was judged within.
+
+`time_step_ns` is a resolution, not a lattice: a time need not be a multiple of it. CrisperWhisper (2.0.1,
+`split_interword_gaps`, `max_gap_s=0.1`) moves both edges of every gap shorter than 100 ms to the gap's midpoint,
+so an edge after a gap of an odd number of frames lies at `k * 20 ms + 10 ms`, exactly between two bucket centres,
+and its forced alignment spaces words at any millisecond. pyannote's turn edges are frame middles, a fixed phase of
+the step. No bucketing that assumes times are multiples of the step is used; such a time costs misses only. A time that is not on a model grid (a transcript's `extent`, an annotation span, a time
 map) keeps `time_ns`.
 
 The step a backend writes is read from its model, never written as a literal:

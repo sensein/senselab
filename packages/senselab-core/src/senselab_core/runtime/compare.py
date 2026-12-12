@@ -12,13 +12,13 @@ import json
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 
 import numpy
-from pydantic import Field, field_serializer, field_validator
+from pydantic import AfterValidator, Field, PlainSerializer, Strict, field_serializer, field_validator
 
 from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
 from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted
@@ -105,9 +105,16 @@ class UnknownThreshold(ValueError):
 
 
 class Thresholds(Frozen):
-    """The named thresholds a comparison reads; `canonical_digest` is what a verify or parity decision records."""
+    """The named thresholds a comparison reads; `canonical_digest` is what a verify or parity decision records.
+
+    `frames` holds, by kernel type `<name>@<major>`, the frames a type with a frames rule is judged within (0 is
+    exact); a type it does not hold takes its comparison's (`frames_of`).
+    """
 
     by_name: Mapping[str, Threshold]
+    frames: Annotated[
+        Mapping[str, Annotated[int, Strict(), Field(ge=0)]], AfterValidator(FrozenMapping), PlainSerializer(dict)
+    ] = FrozenMapping({})
 
 
 class IdentitySection(Frozen):
@@ -143,18 +150,24 @@ class RunConfigFile(Formatted):
     @field_validator("thresholds", mode="before")
     @classmethod
     def _by_name(cls, value: object) -> object:
-        return {"by_name": value} if isinstance(value, Mapping) else value
+        if not isinstance(value, Mapping):
+            return value
+        framed = frame_defaults(COMPARISONS)
+        given = {t: b[FRAMES] for t, b in value.items() if t in framed and isinstance(b, Mapping) and FRAMES in b}
+        return {"by_name": {n: b for n, b in value.items() if n not in framed}, "frames": framed | given}
 
     @field_serializer("thresholds")
-    def _as_written(self, value: Thresholds) -> dict[str, dict[str, float]]:
-        return {name: bound.model_dump() for name, bound in value.by_name.items()}
+    def _as_written(self, value: Thresholds) -> dict[str, dict[str, Any]]:
+        named = {name: bound.model_dump() for name, bound in value.by_name.items()}
+        return named | {t: {FRAMES: n} for t, n in value.frames.items()}
 
     @classmethod
     def load(cls, override: Mapping[str, Any] | Path | None = None) -> "RunConfigFile":
         """Return the run config `override` names (a run config mapping or YAML file) over the packaged one.
 
-        A threshold of `override` may set `rtol`, `atol` or both; `calibration` may set `trust`; `identity` may set
-        `policy`, `policies` and `environment`.
+        A threshold of `override` may set `rtol`, `atol` or both, and a kernel type with a frames rule its `frames`
+        (default its comparison's); `calibration` may set `trust`; `identity` may set `policy`, `policies` and
+        `environment`.
 
         Raises:
             UnknownThreshold: a key, threshold, calibration or identity key the packaged run config lacks.
@@ -168,9 +181,11 @@ class RunConfigFile(Formatted):
         loaded = load_profile("run", source, overrides=None if isinstance(override, Path) else override)
         merged: dict[str, Any] = thawed(loaded.document)
         _known("run config key", merged, cls.model_fields)
-        _known("threshold", merged.get("thresholds"), _packaged_thresholds())
+        framed = frame_defaults(COMPARISONS)
+        _known("threshold", merged.get("thresholds"), (*_packaged_thresholds(), *framed))
         for name, bound in (merged["thresholds"] if isinstance(merged.get("thresholds"), Mapping) else {}).items():
-            _known(f"key of threshold {name!r}", bound, Threshold.model_fields)
+            fields = (FRAMES,) if name in framed else tuple(Threshold.model_fields)
+            _known(f"key of threshold {name!r}", bound, fields)
         _known("calibration key", merged.get("calibration"), RunCalibration.model_fields)
         _known("identity key", merged.get("identity"), IdentitySection.model_fields)
         return cls.model_validate(merged)
@@ -269,11 +284,29 @@ def parse_comparisons(text: str) -> Mapping[str, TypeComparison]:
         labels = entry.get("match_labels")
         if labels is not None and (not isinstance(labels, dict) or set(labels) != {"label", "start", "end"}):
             raise ValueError(f"{COMPARISON_FORMAT} type {name}: match_labels names 'label', 'start' and 'end'")
+        if len({r.get(FRAMES) for r in entry["fields"].values() if isinstance(r, dict) and FRAMES in r}) > 1:
+            raise ValueError(f"{COMPARISON_FORMAT} type {name}: every frames rule of a type has one `frames`")
         out[str(name)] = TypeComparison(
             fields=tuple((str(p), _rule(f"{name}.{p}", r)) for p, r in entry["fields"].items()),
             match_labels=None if labels is None else (labels["label"], labels["start"], labels["end"]),
         )
     return out
+
+
+def frame_defaults(comparisons: Mapping[str, "TypeComparison"]) -> dict[str, int]:
+    """Return each kernel type's `frames`, by `<name>@<major>`, for the types with a frames rule."""
+    return {t: f for t, c in sorted(comparisons.items()) for f in {r.frames for _, r in c.fields if r.frames}}
+
+
+def frames_of(thresholds: Thresholds, tag: str, comparisons: Mapping[str, "TypeComparison"] | None = None) -> int:
+    """Return the frames type `tag` is judged within: `thresholds.frames`, else its comparison's `frames`.
+
+    Raises:
+        KeyError: `tag` has no frames rule.
+    """
+    if tag in thresholds.frames:
+        return thresholds.frames[tag]
+    return frame_defaults(COMPARISONS if comparisons is None else comparisons)[tag]
 
 
 COMPARISONS: Mapping[str, TypeComparison] = parse_comparisons(
@@ -479,11 +512,16 @@ class Difference(Frozen):
 
 @dataclass(frozen=True)
 class Comparison:
-    """Whether two outputs agree, the leaves that differ, and the digest of the thresholds that judged them."""
+    """Whether two outputs agree, the leaves that differ, and the thresholds that judged them.
+
+    `thresholds` is their digest; `frames` the frames each kernel type with a frames rule in the outputs was judged
+    within.
+    """
 
     agree: bool
     differences: tuple[Difference, ...]
     thresholds: str
+    frames: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def paths(self) -> tuple[str, ...]:
@@ -557,10 +595,15 @@ def _close(a: Value, b: Value, bound: Threshold) -> str | None:
     )
 
 
-def _bound(
-    rule: Rule, owner: str | None, expected: Mapping[str, Value], actual: Mapping[str, Value], thresholds: Thresholds
+def _bound(  # noqa: PLR0913 - the rule, where its value lies and is of what type, both sides, the thresholds
+    rule: Rule,
+    owner: str | None,
+    tag: str | None,
+    expected: Mapping[str, Value],
+    actual: Mapping[str, Value],
+    thresholds: Thresholds,
 ) -> Threshold | None:
-    """Return the bound a rule judges by: its named threshold, or `frames` steps of its value's `time_step_ns`.
+    """Return the bound a rule judges by: its named threshold, or `frames_of` steps of its value's `time_step_ns`.
 
     A frame rule reads the expected side's step, else the actual side's; two steps differ as their own exact leaf.
 
@@ -573,7 +616,7 @@ def _bound(
     step = expected.get(where) or actual.get(where)
     if not isinstance(step, list) or len(step) != 1 or step[0] is None:
         raise ValueError(f"a {FRAMES} rule reads {where!r}, which the value does not hold as one number")
-    return Threshold(rtol=0.0, atol=rule.frames * step[0])
+    return Threshold(rtol=0.0, atol=frames_of(thresholds, str(tag)) * step[0])
 
 
 def _judge(path: str, a: Value | None, b: Value | None, rule: Rule, bound: Threshold | None) -> Difference | None:
@@ -653,8 +696,10 @@ def compare_fields(
     table = COMPARISONS if comparisons is None else comparisons
     digest = thresholds.canonical_digest()
     typed = typed_values(expected, table) | typed_values(actual, table)
+    framed = frame_defaults(table)
+    frames = {t: frames_of(thresholds, t, table) for t in sorted(set(typed.values())) if t in framed}
     if expected == actual:
-        return Comparison(agree=True, differences=(), thresholds=digest)
+        return Comparison(agree=True, differences=(), thresholds=digest, frames=frames)
     actual = relabel(expected, actual, table)
     prefixes = sorted(typed, key=len, reverse=True)
     paths = sorted(expected.keys() | actual.keys())
@@ -683,11 +728,11 @@ def compare_fields(
         a, b = expected.get(path), actual.get(path)
         if a is not None and a == b:
             continue
-        bound = _bound(rules[path], owners[path], expected, actual, thresholds)
+        bound = _bound(rules[path], owners[path], typed.get(owners[path] or ""), expected, actual, thresholds)
         if (difference := _judge(path, a, b, rules[path], bound)) is not None:
             found.append(difference)
     found.sort(key=lambda d: d.path)
-    return Comparison(agree=not found, differences=tuple(found), thresholds=digest)
+    return Comparison(agree=not found, differences=tuple(found), thresholds=digest, frames=frames)
 
 
 def compare(
@@ -710,7 +755,7 @@ def compare(
         typed_values(side, comparisons)
     try:
         if value_digest("output", dict(expected)) == value_digest("output", dict(actual)):
-            return Comparison(agree=True, differences=(), thresholds=thresholds.canonical_digest())
+            return compare_fields(leaves[0], leaves[0], thresholds, comparisons)
     except ValueError:
         pass
     return compare_fields(*leaves, thresholds, comparisons)

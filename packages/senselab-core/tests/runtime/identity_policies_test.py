@@ -289,3 +289,12 @@ so a change here goes with a bump of the store identity (`portable.IDENTITY`).""
 def test_canonical_form_and_packaged_hashers_are_pinned(policy: str, value: str) -> None:
     """Each fixed value keeps its identity under each packaged policy."""
     assert content_identity(GOLDEN_VALUES[value](), identity_policy(policy)).identity == GOLDEN[(policy, value)]
+
+
+def test_a_run_configs_frames_set_the_close_grid_and_zero_keeps_times_exact() -> None:
+    """`thresholds.<type>.frames` is the `FrameGrid` of the type's frame fields; 0 leaves them exact."""
+    for frames in (0, 2):
+        thresholds = RunConfigFile.load({"thresholds": {"transcript@3": {"frames": frames}}}).thresholds
+        hasher = identity_policies.identity_policy("close", thresholds).hasher("transcript@3")
+        held = {p: g for p, g in hasher.precision.items() if isinstance(g, FrameGrid)}
+        assert held == ({} if frames == 0 else {p: FrameGrid(frames=frames) for p in held}) and (frames == 0 or held)

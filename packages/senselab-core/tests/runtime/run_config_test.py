@@ -20,7 +20,7 @@ CLUSTER = (
 def test_one_run_config_file_validates_thresholds_and_calibration(tmp_path: Path) -> None:
     """A run config file's `calibration.trust` reaches `RunCalibration.apply`; its thresholds merge over packaged."""
     config = tmp_path / "run.yaml"
-    config.write_text("format: run-config@2.2\nthresholds:\n  embedding:\n    atol: 2\ncalibration:\n  trust: own\n")
+    config.write_text("format: run-config@2.3\nthresholds:\n  embedding:\n    atol: 2\ncalibration:\n  trust: own\n")
     loaded = RunConfigFile.load(config)
     assert loaded.calibration == RunCalibration(trust="own")
     assert loaded.calibration.apply(ExecutionProfile.load(CLUSTER).calibration).trust == "own"
@@ -32,11 +32,11 @@ def test_one_run_config_file_validates_thresholds_and_calibration(tmp_path: Path
         RunConfigFile.load({"calibrations": {}})
     with pytest.raises(ValueError, match="trust"):
         RunConfigFile.load({"calibration": {"trust": "all"}})
-    assert RunConfigFile.load().format == RUN_CONFIG_FORMAT == "run-config@2.2"
+    assert RunConfigFile.load().format == RUN_CONFIG_FORMAT == "run-config@2.3"
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("tag", ["run-config@2.0", "run-config@2.2", "run-config@2.9"])
+@pytest.mark.parametrize("tag", ["run-config@2.0", "run-config@2.3", "run-config@2.9"])
 def test_a_run_config_of_the_major_reads_at_any_minor(tag: str) -> None:
     """Every minor of the major is read, a later one included."""
     assert RunConfigFile.load({"format": tag}).calibration == RunCalibration()
@@ -46,9 +46,9 @@ def test_a_run_config_of_the_major_reads_at_any_minor(tag: str) -> None:
 @pytest.mark.parametrize(
     ("bad", "match"),
     [
-        ("run-config@1.0", "reads run-config@2.2 and its minor versions, got run-config@1.0"),
-        ("run-config@3.0", "reads run-config@2.2 and its minor versions, got run-config@3.0"),
-        ("thresholds@2.0", "reads run-config@2.2 and its minor versions, got thresholds@2.0"),
+        ("run-config@1.0", "reads run-config@2.3 and its minor versions, got run-config@1.0"),
+        ("run-config@3.0", "reads run-config@2.3 and its minor versions, got run-config@3.0"),
+        ("thresholds@2.0", "reads run-config@2.3 and its minor versions, got thresholds@2.0"),
         (7, "format\n  Input should be a valid string"),
     ],
 )

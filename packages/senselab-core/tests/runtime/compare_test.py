@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
+from senselab_core.kernel._base import thawed
 from senselab_core.kernel.identity import TIME_STEP_FIELD, index_free
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
@@ -397,3 +398,41 @@ def test_a_malformed_frames_rule_is_refused(raw: dict[str, object]) -> None:
     text = json.dumps({"format": "comparison@1.0", "types": {"t@1": {"fields": {"x": raw}}}})
     with pytest.raises(ValueError, match="frames"):
         parse_comparisons(text)
+
+
+def _moved(frames: float) -> tuple[Fields, Fields]:
+    """A timed transcript and the same with its span end moved by `frames` steps."""
+    moved: Fields = {**_node(True), "t.segments[0].span.end_ns": [5_000_000.0 + frames * STEP_NS]}
+    return _node(True), moved
+
+
+@pytest.mark.logic
+def test_a_run_config_sets_a_types_frames_and_zero_is_exact() -> None:
+    """`thresholds.<type>.frames` defaults to comparison.yaml's, is in the config hash, and 0 compares exact."""
+    packaged = RunConfigFile.load()
+    assert packaged.thresholds.frames["transcript@3"] == 1 and "transcript@3" not in packaged.thresholds.by_name
+    exact, wide = (RunConfigFile.load({"thresholds": {"transcript@3": {"frames": n}}}) for n in (0, 2))
+    assert len({packaged.config_hash, exact.config_hash, wide.config_hash}) == 3
+    for config in (packaged, exact):
+        assert RunConfigFile.load(thawed(config.model_dump(mode="json"))).config_hash == config.config_hash
+    assert compare_fields(*_moved(1), packaged.thresholds).agree
+    assert not compare_fields(*_moved(1e-6), exact.thresholds).agree
+    assert compare_fields(*_moved(2), wide.thresholds).agree
+    assert not compare_fields(*_moved(3), wide.thresholds).agree
+    assert compare_fields(*_moved(1), packaged.thresholds).frames == {"transcript@3": 1}
+    assert compare_fields(*_moved(1), exact.thresholds).frames == {"transcript@3": 0}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("override", "match"),
+    [
+        ({"thresholds": {"transcript@9": {"frames": 1}}}, "unknown threshold 'transcript@9'"),
+        ({"thresholds": {"transcript@3": {"atol": 1.0}}}, "unknown key of threshold 'transcript@3'"),
+        ({"thresholds": {"time_ns": {"frames": 1}}}, "unknown key of threshold 'time_ns'"),
+    ],
+)
+def test_a_frames_threshold_names_a_type_with_a_frames_rule(override: dict[str, Any], match: str) -> None:
+    """Only a kernel type that has a frames rule takes `frames`, and it takes nothing else."""
+    with pytest.raises(UnknownThreshold, match=match):
+        RunConfigFile.load(override)
