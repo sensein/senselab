@@ -88,12 +88,12 @@ def host_env(backend: BackendSpec, profile: ExecutionProfile, device: str) -> En
 
 
 @contextlib.contextmanager
-def packaged(found: Registry, cache: Path) -> Iterator[None]:
-    """Use `found` with no catalogue, every env this interpreter under an MIT lock, and `SENSELAB_CACHE` at `cache`."""
+def packaged(found: Registry, cache: Path, catalogue: Catalogue | None = None) -> Iterator[None]:
+    """Use `found` and `catalogue` (empty when None), every env this interpreter, MIT-locked, the cache `cache`."""
     previous_cache = os.environ.get("SENSELAB_CACHE")
     os.environ["SENSELAB_CACHE"] = str(cache)
     mit = license_record("MIT", source="lock", verified={"date": "2026-11-06", "how": "pep639"}, gated=False)
-    catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+    catalogue = catalogue or Catalogue.load("format: catalogue@2.0\nentries: []\n")
     previous = use_packaged(Packaged(catalogue, host_env, found, lambda _: {"p": mit}))
     try:
         yield

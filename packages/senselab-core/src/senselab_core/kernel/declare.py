@@ -547,6 +547,12 @@ class Registry:
             raise UnknownTask(f"no task {task!r} is declared; declared: {sorted(self._tasks)}") from None
 
 
+def backend_label(registry: "Registry", backend: BackendSpec) -> str:
+    """Return the name `backend` is known by in `registry`: its own, or `<task>/<backend>` when tasks share the name."""
+    shared = sum(b.name == backend.name for t in registry.tasks() for b in registry.backends(t.name)) > 1
+    return f"{backend.task}/{backend.name}" if shared else backend.name
+
+
 def _same(a: object, b: object) -> bool:
     """Whether `a` and `b` are the same value of the same type (so `1`, `1.0` and `True` differ)."""
     return type(a) is type(b) and a == b

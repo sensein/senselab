@@ -29,8 +29,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any, Final, TypeVar
@@ -43,14 +43,23 @@ from senselab_worker.faults import FaultClass
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
-from senselab_core.kernel.declare import OUTPUT_AFFECTING, BackendSpec, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import (
+    OUTPUT_AFFECTING,
+    BackendSpec,
+    Registry,
+    TaskParams,
+    TaskSpec,
+    backend_label,
+)
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare
 from senselab_core.runtime.keys import SINGLE, Call, Placement, call_identity_of, fixed_formation, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
 
@@ -231,17 +240,96 @@ def contract_cases(
 
     Each `key_independent_of_hash_seed` interpreter may take `hash_seed_timeout_s` seconds.
     """
-    names = Counter(b.name for t in registry.tasks() for b in registry.backends(t.name))
     cases: list[tuple[str, Case]] = []
     for task in registry.tasks():
         cases += [(f"{task.name}::{case}", functools.partial(fn, task)) for case, fn in _task_cases(task)]
         for backend in registry.backends(task.name):
-            label = backend.name if names[backend.name] == 1 else f"{task.name}/{backend.name}"
             cases += [
-                (f"{label}::{case}", functools.partial(fn, task, backend))
+                (f"{backend_label(registry, backend)}::{case}", functools.partial(fn, task, backend))
                 for case, fn in _backend_cases(backend, key_builder, hash_seed_timeout_s, lock_records)
             ]
     return cases
+
+
+Start = Callable[[TaskSpec, BackendSpec], AbstractContextManager[Any]]
+"""Starts a worker of a backend for a task and stops it on exit: what `batch_invariance_cases` runs requests on."""
+
+LENGTH_CYCLE: Final = 4  # invariant: item i's audio is (1 + i % 4) contract lengths, so every batch mixes lengths
+"""How many audio lengths the items of a batch-invariance case cycle through."""
+
+
+def probed_sizes(profile: ExecutionProfile) -> tuple[int, ...]:
+    """Return the batch sizes pydra's probe tries under `profile`: each power of two from 2 to its `quantum_items`."""
+    return tuple(2**k for k in range(1, profile.pool.quantum_items.bit_length()))
+
+
+def batch_invariance_cases(
+    registry: Registry, *, sizes: Sequence[int], start: Start, thresholds: Thresholds | None = None
+) -> list[tuple[str, Case]]:
+    """Return `test_batch_invariant_<backend>` for every backend in `registry`, with its case.
+
+    The case starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
+    runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`), and requires every item's
+    batched result to agree with its result alone under `thresholds` (the packaged run config's when None): outputs
+    by `compare`, a failure by its fault class.
+    """
+    return [
+        (
+            f"test_batch_invariant_{backend_label(registry, backend)}",
+            functools.partial(_batch_invariant, task, backend, tuple(sizes), start, thresholds),
+        )
+        for task in registry.tasks()
+        for backend in registry.backends(task.name)
+    ]
+
+
+def started_by(workers: Callable[[str, str], Any]) -> Start:
+    """Return the `Start` of `workers(task, backend)` (`RealWorkers`), which stops each worker at its next start."""
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        yield workers(task.name, backend.name)
+
+    return start
+
+
+def _batch_items(task: TaskSpec, count: int) -> list[dict[str, Any]]:
+    missing = sorted(set(task.inputs.values()) - set(WIRE_INPUTS))
+    assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
+
+    def value(i: int, port: str, kind: str) -> object:
+        if kind == "Audio":
+            return _audio(f"i{i}", port, AUDIO_FRAMES * (1 + i % LENGTH_CYCLE))
+        return WIRE_INPUTS[kind](f"i{i}", port)
+
+    return [
+        {"id": f"i{i}", "inputs": {port: value(i, port, kind) for port, kind in task.inputs.items()}}
+        for i in range(count)
+    ]
+
+
+def _batch_invariant(
+    task: TaskSpec,
+    backend: BackendSpec,
+    sizes: tuple[int, ...],
+    start: Start,
+    thresholds: Thresholds | None,
+) -> None:
+    items = _batch_items(task, max(sizes))
+    params = probe_params(task).model_dump(mode="json")
+    bounds = thresholds if thresholds is not None else RunConfigFile.load().thresholds
+    with start(task, backend) as worker:
+        alone = [worker.run([item], params)[0] for item in items]
+        for size in sizes:
+            batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
+            for item, one, many in zip(items, alone, batched, strict=True):
+                where = f"item {item['id']} in a batch of {size}"
+                if "error" in one or "error" in many:
+                    faults = [r.get("error", {}).get("fault") for r in (one, many)]
+                    assert faults[0] == faults[1], f"{where} failed otherwise than alone: {faults}"
+                    continue
+                found = compare(one["outputs"], many["outputs"], bounds)
+                assert found.agree, f"{where} differs from its result alone at {found.paths}"
 
 
 PROBE_KEY = "contract_probe"

@@ -71,7 +71,9 @@ from senselab_core.runtime.execution.executor import (
     RunCancelled,
 )
 from senselab_core.runtime.execution.fragments import (
+    UNIT_KINDS,
     fragment_jobs,
+    job_units,
     node_fragment,
     upstream_ref,
 )
@@ -769,7 +771,7 @@ class _Driver:
             if hit is not None:
                 self._given(graph, batch, hit)
                 continue
-            pool_job = self.session.job(job, carry, loader, f"{batch.node}-{carry.key_digest[-12:]}")
+            pool_job = self.session.job(job, carry, loader, batch.node)
             hit = None if batch.served else self._found(pool_job, carry)
             if hit is not None:
                 self._given(graph, batch, hit)
@@ -1031,6 +1033,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             work=session.work,
             inputs={port: inputs(job.call.inputs[port], value) for port, value in job.values.items()},
             lookup=lookup,
+            units=next((u for kind in UNIT_KINDS if (u := job_units(job, kind)) is not None), None),
         )
         made.append((carry, Loader(backend, env, call.model, keyed.device, profile, expected)))
     return made

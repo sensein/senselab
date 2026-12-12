@@ -113,6 +113,18 @@ def run_node(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the nod
     return call_node(inputs["worker"], inputs["carried"])
 
 
+def run_nodes(**inputs: Any) -> list[object]:  # noqa: ANN401 - each input a list over the jobs, `worker` shared
+    """Run compiled nodes' jobs as one batched call in their pool worker (`warm.call_nodes`)."""
+    from senselab_core.runtime.execution.warm import call_nodes  # noqa: PLC0415 - warm imports this module
+
+    return call_nodes(inputs["worker"], inputs["carried"])
+
+
+def node_units(carried: object) -> float | None:
+    """Return a job's size in its own units, as its pool job's `JobCarry` records it; None for the graph's job."""
+    return typing.cast(float | None, getattr(carried, "units", None))
+
+
 def record_row(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the records class's
     """Stand in for the records node's function, whose result the runner gives itself."""
     raise RuntimeError(f"the records node is given its row by the runner, not called; got {sorted(inputs)}")
@@ -299,7 +311,9 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
 def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN401 - a pydra task class
     """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are.
 
-    Each port input takes an `Absent` in the mode its task declares for the port (`TaskSpec.absent`).
+    Each port input takes an `Absent` in the mode its task declares for the port (`TaskSpec.absent`). The class
+    declares its batched call (`run_nodes`) and each job's units (`node_units`); `senselab_unbatched` is the class
+    without them, which a job is submitted through when its backend is not batched (`warm.batched`).
     """
     register_identity_digests()
     spec = packaged().registry.spec({n.id: n for n in placed.graph.nodes}[node].task)
@@ -314,15 +328,21 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
         inputs[ENVIRONMENT] = EnvLock
     if given.absent is not None:
         inputs[ABSENT_AT_PLAN] = Any
-    cls = python.define(
-        run_node,
-        version=NODE_VERSION,
-        code_hash=CODE_HASH,
-        inputs=inputs,
-        outputs=NodeOutputs.of(spec).declared(),
-        name=NODE_NAME,
-    )
-    cls.senselab_node = node
+
+    def define(**batching: Any) -> Any:  # noqa: ANN401 - `define` mutates the inputs it is given, so each takes a copy
+        return python.define(
+            run_node,
+            version=NODE_VERSION,
+            code_hash=CODE_HASH,
+            inputs=dict(inputs),
+            outputs=NodeOutputs.of(spec).declared(),
+            name=NODE_NAME,
+            **batching,
+        )
+
+    cls = define(batched=run_nodes, units=node_units)
+    cls.senselab_unbatched = define()
+    cls.senselab_node = cls.senselab_unbatched.senselab_node = node
     return cls
 
 

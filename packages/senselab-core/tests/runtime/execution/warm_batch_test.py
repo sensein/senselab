@@ -1,0 +1,209 @@
+"""Batched pool calls: the class a job is submitted through, its outputs, its run facts and pydra's bisection."""
+
+import contextlib
+import functools
+import json
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pool_stack_fixture import packaged, planned, registry, scoring
+from senselab_core.kernel.declare import Registry
+from senselab_core.runtime.catalogue import BatchEvidence, Catalogue
+from senselab_core.runtime.execution import portable, warm
+from senselab_core.runtime.execution.events import read_events
+from senselab_core.runtime.execution.nodes import node_class, node_inputs, plan_config
+from senselab_core.runtime.execution.run import start
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.vendor.pydra.utils.identity import task_record
+from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
+
+TASK = scoring("warm_batch_test.score")
+BACKEND = "backends.batch_backend_fixture"
+BATCH = POOL_PROFILE.pool.quantum_items
+"""The batch every batched call here is declared, the most one ticket of `POOL_PROFILE` holds."""
+EVIDENCE = Catalogue.model_validate({"entries": [], "batch_invariance": {"dsp": BatchEvidence(sha="e" * 40, job="1")}})
+"""A catalogue holding a batch-invariance run of the backend `dsp`."""
+TWO_CLASSES = ExecutionProfile.load(
+    "laptop",
+    {
+        "devices": ["cpu"],
+        "resource_classes": {
+            "cpu": {"device": "cpu", "mem_bytes": 2**30, "max_workers": 1},
+            "cpu:big": {"device": "cpu", "mem_bytes": 2**31, "max_workers": 1},
+        },
+        "pool": {"poll_s": 0.05, "quantum_items": BATCH, "quantum_s": 60, "idle_polls": 60},
+        "lease": {"stale_after_s": 4.0, "renew_fraction": 0.2, "attribute_delay_s": 0, "wait_s": 10.0},
+        "faults": {"infrastructure_replacements": 2},
+    },
+)
+"""A small and a big CPU class, the small one first in the ladder."""
+
+
+def _keyed(found: Registry) -> Registry:
+    """Return `found` with its backend keyed by length bucket (formation `keyed`, I-3)."""
+    keyed = Registry()
+    for task in found.tasks():
+        keyed.add_task(task)
+        for backend in found.backends(task.name):
+            keyed.add_backend(
+                backend.model_copy(update={"batch_invariant": False, "output_affecting": ("batch_formation",)})
+            )
+    return keyed
+
+
+@pytest.fixture
+def planted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the fixture backend's loads, request sizes and planted load faults at files under `tmp_path`.
+
+    Every batched call is declared `BATCH` jobs (pydra's `MeasuredFit` with a site batch), so no measurement decides.
+    """
+    for name, file in (("LOADS", "loads"), ("SIZES", "sizes"), ("OOM_LOADS", "oom")):
+        monkeypatch.setenv(f"SENSELAB_TEST_{name}", str(tmp_path / file))
+    monkeypatch.setattr(warm, "MeasuredFit", functools.partial(MeasuredFit, batch=BATCH))
+    return tmp_path
+
+
+def _lines(path: Path) -> list[str]:
+    return path.read_text().split() if path.exists() else []
+
+
+@contextlib.contextmanager
+def _run(
+    tmp_path: Path,
+    texts: Sequence[str],
+    *,
+    catalogue: Catalogue | None = EVIDENCE,
+    found: Registry | None = None,
+    profile: ExecutionProfile = POOL_PROFILE,
+) -> Iterator[tuple[Any, list[object]]]:
+    """Run `texts` through the fixture backend on a served session; yield the run and the pool jobs it submitted."""
+    submitted: list[object] = []
+    found = found or registry(TASK, worker=BACKEND)
+    with packaged(found, tmp_path / "cache", catalogue), served(tmp_path, profile) as (session, pool):
+        if profile is TWO_CLASSES:
+            pool.serve("cpu:big")
+        submit = session.pool.submit
+
+        def recorded(jobs: list[object]) -> object:
+            submitted.extend(jobs)
+            return submit(jobs)
+
+        session.pool.submit = recorded
+        placed, values = planned(TASK, profile, list(texts))
+        run = start(placed, session, values=values)
+        assert run.wait(timeout=180).done
+        yield run, submitted
+
+
+def _batched(jobs: list[object]) -> set[bool]:
+    return {type(j.task)._batched is not None for j in jobs}  # type: ignore[attr-defined]
+
+
+def _values(run: Any) -> dict[str, str]:  # noqa: ANN401 - a Run
+    """Return each record's `value`, by record."""
+    return {str(record): str(given.outputs["value"]) for record, given in run.results()}
+
+
+def _kinds(run: Any) -> list[str]:  # noqa: ANN401 - a Run
+    return sorted(e.kind for e in read_events(run.run_dir) if e.kind in {"finished", "cache_hit", "failed"})
+
+
+@pytest.mark.contract
+def test_invariant_backend_submits_batched_class(tmp_path: Path, planted: Path) -> None:
+    """A batch-invariant backend with a batch-invariance run is submitted through the batched class and batched."""
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)]) as (run, submitted):
+        assert _batched(submitted) == {True}
+        assert sorted(_values(run).values()) == sorted(f"t{i}" for i in range(BATCH))
+    assert max(map(int, _lines(planted / "sizes"))) > 1
+
+
+@pytest.mark.contract
+def test_keyed_backend_one_job_per_request(tmp_path: Path, planted: Path) -> None:
+    """A backend keyed by length bucket goes through the unbatched class, one job per request, despite its evidence."""
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], found=_keyed(registry(TASK, worker=BACKEND))) as (
+        run,
+        submitted,
+    ):
+        assert _batched(submitted) == {False}
+        assert sorted(_values(run).values()) == sorted(f"t{i}" for i in range(BATCH))
+    assert set(_lines(planted / "sizes")) == {"1"}
+
+
+@pytest.mark.contract
+def test_backend_without_invariance_evidence_unbatched(tmp_path: Path, planted: Path) -> None:
+    """A batch-invariant backend with no batch-invariance run goes through the unbatched class, one job per request."""
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], catalogue=None) as (run, submitted):
+        assert _batched(submitted) == {False}
+    assert set(_lines(planted / "sizes")) == {"1"}
+
+
+@pytest.mark.contract
+def test_batched_outputs_equal_single_outputs(tmp_path: Path, planted: Path) -> None:
+    """64 jobs give the same outputs, in record order, batched as one at a time."""
+    texts = [f"t{i}" for i in range(64)]
+    with _run(tmp_path / "single", texts, catalogue=None) as (run, _):
+        single = _values(run)
+    with _run(tmp_path / "batched", texts) as (run, _):
+        batched = _values(run)
+    assert batched == single
+    assert sorted(batched.values()) == sorted(texts)
+    assert max(map(int, _lines(planted / "sizes"))) > 1
+
+
+@pytest.mark.contract
+def test_resource_fault_at_load_not_bisected(tmp_path: Path, planted: Path) -> None:
+    """A batched call whose load runs out of memory is not split: one load fails, the big class loads once."""
+    (planted / "oom").write_text("1")
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)], profile=TWO_CLASSES) as (run, _):
+        assert sorted(_values(run).values()) == sorted(f"t{i}" for i in range(BATCH))
+    assert len(_lines(planted / "loads")) == 2
+
+
+@pytest.mark.contract
+def test_mixed_content_and_oom_request_resends_resource_items(tmp_path: Path, planted: Path) -> None:
+    """A request where one item is a content fault and the rest ran out of memory resends the rest without it."""
+    with _run(tmp_path, ["fail", "a", "b", "c"]) as (run, _):
+        assert _kinds(run) == ["failed", "finished", "finished", "finished"]
+        assert sorted(v for _, g in run.results() if (v := getattr(g, "outputs", {}).get("value"))) == ["a", "b", "c"]
+    assert max(map(int, _lines(planted / "sizes"))) > 1
+
+
+@pytest.mark.contract
+def test_batched_call_notes_run_facts_per_job(tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A batched call notes each job's run facts under its own checksum, once per job."""
+    noted: list[str] = []
+    note = portable.ran
+
+    def recorded(checksum: str, *args: object) -> None:
+        noted.append(checksum)
+        note(checksum, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(warm, "ran", recorded)
+    with _run(tmp_path, [f"t{i}" for i in range(BATCH)]) as (_, submitted):
+        assert sorted(noted) == sorted(j.checksum for j in submitted)  # type: ignore[attr-defined]
+    assert len(set(noted)) == BATCH
+    assert max(map(int, _lines(planted / "sizes"))) > 1
+
+
+@pytest.mark.logic
+def test_workers_per_device_reaches_worker_class() -> None:
+    """A resource class's `workers_per_device` is its pydra worker class's."""
+    profile = ExecutionProfile.load("laptop", {"resource_classes": {"cpu": {"workers_per_device": 3}}})
+    [cpu] = [c for c in warm.worker_classes(profile) if c.name == "cpu"]
+    assert cpu.workers_per_device == 3
+
+
+@pytest.mark.logic
+def test_batched_node_record_holds_no_py_digest(tmp_path: Path) -> None:
+    """The compiled node's class declares its batched call; its record names it by code digest, never `py@1`."""
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache", EVIDENCE):
+        placed, _ = planned(TASK, POOL_PROFILE, ["a"])
+        given = node_inputs(placed, "a", plan_config(placed).identity_policy)
+        cls = node_class(placed, "a", given)
+    assert cls._batched is not None and cls.senselab_unbatched._batched is None
+    record = task_record(cls(**given.given(), in_text=None))
+    assert record["task"]["batched"].startswith("code@1:")
+    assert "py@1:" not in json.dumps(record)

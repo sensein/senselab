@@ -1,27 +1,38 @@
 """Generated contract tests over the registry (testing.md §3), and checks that each contract can fail."""
 
+import contextlib
 import hashlib
 import os
 import subprocess
 import sys
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import senselab_core.runtime.fake_backend  # noqa: F401  registers fake.echo and its backend
 from pydantic import BaseModel, ConfigDict
 from senselab_core.kernel import declare
-from senselab_core.kernel.declare import REGISTRY, BackendParams, BackendSpec, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import (
+    REGISTRY,
+    BackendParams,
+    BackendSpec,
+    Registry,
+    TaskParams,
+    TaskSpec,
+    backend_label,
+)
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
-from senselab_core.runtime.fake_backend import FAKE
+from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.worker_client import WorkerFatal
-from senselab_core.testing.contracts import PLACEMENT_ONLY, contract_cases
+from senselab_core.testing.contracts import PLACEMENT_ONLY, batch_invariance_cases, contract_cases
+from senselab_worker.fake import FakeFaults
 
 
 @pytest.mark.contract
@@ -399,3 +410,29 @@ def test_hash_seed_case_needs_importable_declarations() -> None:
 
     with pytest.raises(AssertionError, match="module level"):
         _case(_registry({"params": Local}), "fake::key_independent_of_hash_seed")()
+
+
+def _fake_worker(faults: FakeFaults) -> Callable[[TaskSpec, BackendSpec], Any]:
+    """Return a `start` of the fake worker whose every request also injects `faults`."""
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:  # noqa: ARG001 - the fake serves every backend
+        with fake_worker() as worker:
+            yield SimpleNamespace(run=lambda items, params: worker.run(items, {**params, **fault_param(faults)}))
+
+    return start
+
+
+@pytest.mark.contract
+def test_generator_emits_batch_invariance_per_backend() -> None:
+    """Every backend gets `test_batch_invariant_<backend>`; it passes an invariant worker and fails a coupled one."""
+    registry = _registry({})
+    sizes = (2, 4)
+    labels = [backend_label(registry, b) for t in registry.tasks() for b in registry.backends(t.name)]
+    cases = batch_invariance_cases(registry, sizes=sizes, start=_fake_worker(FakeFaults()))
+    assert [name for name, _ in cases] == [f"test_batch_invariant_{label}" for label in labels]
+    [(_, invariant)] = cases
+    invariant()
+    [(_, coupled)] = batch_invariance_cases(registry, sizes=sizes, start=_fake_worker(FakeFaults(batch_coupled=True)))
+    with pytest.raises(AssertionError, match="batch of 2"):
+        coupled()

@@ -8,12 +8,12 @@ YAML text or a `Path`; the packaged catalogue belongs to `senselab`.
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import field_validator, model_validator
+from pydantic import AfterValidator, Field, PlainSerializer, field_validator, model_validator
 from senselab_worker.digest import COMMIT_HEX, SHA256_HEX
 
-from senselab_core.kernel._base import Frozen, NonEmptyStr, ignoring_unknown_fields
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, ignoring_unknown_fields
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.formats import (
     CATALOGUE_FORMAT,
@@ -99,11 +99,21 @@ class CatalogueEntry(Frozen):
         return self
 
 
+class BatchEvidence(Frozen):
+    """A backend's passing batch-invariance run: the commit it ran at and its job."""
+
+    sha: str = Field(pattern=f"^{COMMIT_HEX.pattern}$")
+    job: NonEmptyStr
+
+
 class Catalogue(Formatted):
-    """The entries, in file order."""
+    """The entries, in file order, and each backend's batch-invariance run by its label (`declare.backend_label`)."""
 
     format: FormatTag = CATALOGUE_FORMAT
     entries: tuple[CatalogueEntry, ...]
+    batch_invariance: Annotated[Mapping[str, BatchEvidence], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({})
+    )
 
     @model_validator(mode="after")
     def _check_catalogue(self) -> "Catalogue":
