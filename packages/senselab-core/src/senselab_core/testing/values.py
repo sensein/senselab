@@ -465,6 +465,7 @@ def _identity_derived(factory: Factory) -> None:
 _RATE = 8_000
 _COMMIT = "0" * 40
 _SHA = "a" * 64
+_STEP_NS = 5  # invariant: a model grid step every sample time lies on
 
 
 _HELD: list[tempfile.TemporaryDirectory[str]] = []
@@ -681,18 +682,28 @@ def _register_kernel_samples() -> None:
     register_samples(
         Intervals,
         lambda: [
-            Intervals(start_ns=ns, end_ns=ns + 5, label=labels, clock_id="c"),
-            Intervals(start_ns=ns, end_ns=ns + 5, label=numpy.array([1, 2, 3]), clock_id="c"),
+            Intervals(start_ns=ns, end_ns=ns + 5, label=labels, clock_id="c", time_step_ns=_STEP_NS),
+            Intervals(start_ns=ns, end_ns=ns + 5, label=numpy.array([1, 2, 3]), clock_id="c", time_step_ns=1),
         ],
-        invalid_updates=[{"end_ns": ns - 1}, {"label": numpy.array(["a"])}, {"label": numpy.array([1, None])}],
+        invalid_updates=[
+            {"end_ns": ns - 1},
+            {"label": numpy.array(["a"])},
+            {"label": numpy.array([1, None])},
+            {"time_step_ns": 0},
+            {"time_step_ns": 5.0},
+        ],
     )
     register_samples(
         Events,
         lambda: [
-            Events(time_ns=ns, label=labels, value=numpy.array([0.5, 1.5, 2.5]), clock_id="c"),
-            Events(time_ns=ns, label=labels, value=None, clock_id="c"),
+            Events(time_ns=ns, label=labels, value=numpy.array([0.5, 1.5, 2.5]), clock_id="c", time_step_ns=_STEP_NS),
+            Events(time_ns=ns, label=labels, value=None, clock_id="c", time_step_ns=_STEP_NS),
         ],
-        invalid_updates=[{"label": numpy.array(["a"])}, {"value": numpy.array([True, False, True])}],
+        invalid_updates=[
+            {"label": numpy.array(["a"])},
+            {"value": numpy.array([True, False, True])},
+            {"time_step_ns": -1},
+        ],
     )
     _register_text_and_scoring_samples(span)
     register_samples(
@@ -842,6 +853,7 @@ def _register_text_and_scoring_samples(span: Span) -> None:
             Transcript(
                 segments=(TranscriptNode(text="call", span=span, children=(word,)),),
                 extent=span,
+                time_step_ns=_STEP_NS,
             ),
             Transcript(segments=[]),
         ],
@@ -849,6 +861,7 @@ def _register_text_and_scoring_samples(span: Span) -> None:
             {"segments": (word, other_clock)},
             {"segments": [1]},
             {"extent": {"start_ns": 0.5, "end_ns": 1, "clock_id": "c"}},
+            {"time_step_ns": 0},
         ],
     )
     register_samples(
@@ -1059,8 +1072,11 @@ def _register_run_config_samples() -> None:
     register_samples(Threshold, lambda: bounds, invalid_updates=[{"rtol": -1.0}, {"atol": float("inf")}])
     register_samples(
         Thresholds,
-        lambda: [Thresholds(by_name={"a": bounds[0]}), Thresholds(by_name={"a": bounds[0], "b": bounds[1]})],
-        invalid_updates=[{"by_name": {"a": 1}}],
+        lambda: [
+            Thresholds(by_name={"a": bounds[0]}),
+            Thresholds(by_name={"a": bounds[0], "b": bounds[1]}, frames={"t@1": 0, "u@2": 2}),
+        ],
+        invalid_updates=[{"by_name": {"a": 1}}, {"frames": {"t@1": -1}}, {"frames": {"t@1": 1.5}}],
     )
     own = IdentitySection(policy="mine", policies={"mine": {"audio@3": {"canonical": "exact"}}})
     register_samples(

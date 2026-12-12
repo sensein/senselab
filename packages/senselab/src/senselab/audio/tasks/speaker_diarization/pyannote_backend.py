@@ -22,7 +22,7 @@ class PyannoteParams(BackendParams):
 @backend(
     task="audio.diarize",
     name="pyannote",
-    version="1",
+    version="2",
     stack="pyannote",
     env=Env.isolated("pyannote"),
     models=(MODEL_ID,),

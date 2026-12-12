@@ -49,6 +49,9 @@ RETIRED_WIRE_FORMATS = frozenset(
         "regular-group@2",
         "metric@1",
         "transcript@1",
+        "transcript@2",
+        "intervals@1",
+        "events@1",
     }
 )
 """Wire formats 2.x no longer reads, as `<name>@<major>`."""

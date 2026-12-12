@@ -321,6 +321,11 @@ ratio. A stored metric output is recomputed. A `benchmark-result@1` `result.json
 `transcript@1` is retired likewise (Phase 3 Task 4a): `Transcript` of `transcript@2` declares the extent its spans lie
 within. A stored transcript output is recomputed; a hand-built timed transcript gains an `extent`.
 
+`transcript@2`, `intervals@1` and `events@1` are retired likewise (Phase 4 Task 4b-4): `transcript@3`, `intervals@2`
+and `events@2` carry `time_step_ns`, the step of the model grid their times lie on, which a frame tolerance reads. A
+stored output is recomputed; a hand-built value states the resolution its times were written at (1 ns for times
+rounded from seconds), and a timed transcript gains a step as it gained an extent.
+
 - `pii-review-vllm` lock (1.x `redaction_review_vllm`): not ported; superseded by `Env.server("vllm-server")` (Task 17b).
 
 ## Retired store formats

@@ -1,5 +1,6 @@
 """The packaged `close` identity policy: precisions from the comparison tolerances, graph inputs keyed under it."""
 
+import functools
 import random
 from collections.abc import Mapping
 from pathlib import Path
@@ -25,6 +26,8 @@ from senselab_core.kernel.identity import (
     EXACT,
     EXACT_SLICE,
     RELATIVE_FLOOR,
+    TIME_STEP_FIELD,
+    FrameGrid,
     Grid,
     IdentityPolicy,
     TypeHasher,
@@ -32,10 +35,11 @@ from senselab_core.kernel.identity import (
     bucket_edge,
     quantised,
 )
-from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.results import Embedding, Transcript, TranscriptNode
+from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import WIRE_FORMATS, from_wire_form, type_tag, wire_form
 from senselab_core.runtime.call import RunConfig, TaskCall
-from senselab_core.runtime.compare import COMPARISONS, RunConfigFile
+from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, compare_fields, flatten
 from senselab_core.runtime.execution.executor import EntryAddress, PortRef
 from senselab_core.runtime.execution.nodes import (
     checksum_of,
@@ -93,15 +97,19 @@ def _nudged(value: object, grid: Grid) -> object:
     return out if isinstance(value, numpy.ndarray) else out.item()
 
 
-def _noisy(node: object, hasher: TypeHasher, path: str = "") -> object:
-    """Return wire form `node` with each leaf `hasher` quantises nudged within its bucket, and no derived identity."""
+def _noisy(node: object, hasher: TypeHasher, path: str = "", step: int | None = None) -> object:
+    """Return wire form `node` with each leaf `hasher` quantises nudged within its bucket, and no derived identity.
+
+    A frame precision is taken at the root's own `time_step_ns`.
+    """
     if isinstance(node, Mapping):
+        step = node.get(TIME_STEP_FIELD, step) if not path else step
         children = ((k, v, f"{path}.{k}" if path else str(k)) for k, v in node.items())
-        return {k: _noisy(v, hasher, p) for k, v, p in children if p != "identity"}
+        return {k: _noisy(v, hasher, p, step) for k, v, p in children if p != "identity"}
     if isinstance(node, list | tuple):
-        return [_noisy(v, hasher, f"{path}[{i}]") for i, v in enumerate(node)]
+        return [_noisy(v, hasher, f"{path}[{i}]", step) for i, v in enumerate(node)]
     numeric = isinstance(node, numpy.ndarray | int | float) and not isinstance(node, bool)
-    grid = hasher.grid(path) if numeric else None
+    grid = hasher.grid(path, step) if numeric else None
     return node if grid is None else _nudged(node, grid)
 
 
@@ -143,6 +151,7 @@ def _draw(rng: random.Random, grid: Grid) -> float:
 def test_boundary_value_misses_never_wrong_hit(tmp_path: Path) -> None:
     """A value just across a bucket edge misses and reruns; values farther apart than the precision never share one."""
     grid = identity_policy(CLOSE).hasher("embedding@1").precision["vector"]
+    assert isinstance(grid, Grid)
     below, above = bucket_edge(grid, VECTOR)
     graph = _graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]")
     placed, values = _plan(graph, [{"number": repr(below)}], _config(CLOSE))
@@ -154,6 +163,8 @@ def test_boundary_value_misses_never_wrong_hit(tmp_path: Path) -> None:
     rng = random.Random(PROPERTY_SEED)
     for tag, hasher in identity_policy(CLOSE).types.items():
         for field, held in hasher.precision.items():
+            if isinstance(held, FrameGrid):
+                continue
             for _ in range(PROPERTY_PAIRS):
                 a = _draw(rng, held)
                 b = a + rng.choice((-1, 1)) * (held.step + held.relative * abs(a)) * rng.uniform(2.0, 8.0)
@@ -228,7 +239,10 @@ def test_user_registered_policy_changes_keys() -> None:
 
 @pytest.mark.logic
 def test_close_precisions_come_from_comparison_tolerances() -> None:
-    """Each `close` hasher's grids are its type's close fields at the run config's thresholds, `atol` as the step."""
+    """Each `close` hasher's grids are its type's close fields at the run config's thresholds, `atol` as the step.
+
+    A `frames` field is a `FrameGrid` of its frames, whatever the thresholds.
+    """
     for thresholds in (
         RunConfigFile.load().thresholds,
         RunConfigFile.load({"thresholds": {"time_ns": {"atol": 5e6}}}).thresholds,
@@ -236,12 +250,15 @@ def test_close_precisions_come_from_comparison_tolerances() -> None:
         close = identity_policy(CLOSE, thresholds)
         for tag, hasher in close.types.items():
             expected = {
-                pattern: Grid(
+                pattern: FrameGrid(frames=rule.frames)
+                if rule.frames is not None
+                else Grid(
                     step=thresholds.by_name[str(rule.threshold)].atol,
                     relative=thresholds.by_name[str(rule.threshold)].rtol,
                 )
                 for pattern, rule in COMPARISONS[tag].fields
-                if rule.kind == "close" and thresholds.by_name[str(rule.threshold)].atol > 0
+                if rule.kind == "close"
+                and (rule.frames is not None or thresholds.by_name[str(rule.threshold)].atol > 0)
             }
             assert dict(hasher.precision) == expected and expected, tag
 
@@ -257,3 +274,87 @@ def test_bytewise_stable_type_is_exact_under_close() -> None:
         for value in samples_of(_type_of(tag)):
             assert content_identity(value, close) == content_identity(value, identity_policy("bytes"))
             assert content_identity(value, close).hasher == EXACT_SLICE
+
+
+FRAME_NS = 20_000_000  # invariant: one Whisper frame; any positive model step serves
+WORDS = 6  # invariant: a few words, so a transcript holds several spans
+
+
+def _transcript(starts: list[int], step: int = FRAME_NS) -> Transcript:
+    """Return a timed transcript whose words start at `starts` and last one frame each, on a model grid of `step`."""
+    span = functools.partial(Span, clock_id="c")
+    words = tuple(
+        TranscriptNode(text=f"w{i}", span=span(start_ns=s, end_ns=s + FRAME_NS)) for i, s in enumerate(starts)
+    )
+    whole = span(start_ns=starts[0], end_ns=starts[-1] + FRAME_NS)
+    return Transcript(
+        segments=(TranscriptNode(text="words", span=whole, children=words),),
+        extent=span(start_ns=0, end_ns=(WORDS + 3) * FRAME_NS),
+        time_step_ns=step,
+    )
+
+
+def _on_grid() -> list[int]:
+    return [FRAME_NS * (k + 1) for k in range(WORDS)]
+
+
+def _agree(a: Transcript, b: Transcript) -> bool:
+    expected, actual = (flatten({"t": wire_form(v)}) for v in (a, b))
+    return compare_fields(expected, actual, RunConfigFile.load().thresholds).agree
+
+
+@pytest.mark.contract
+def test_transcript_spans_within_a_frame_hit_under_close() -> None:
+    """Word spans moved by less than half a frame off their model grid keep the `close` identity and the key."""
+    close = identity_policy(CLOSE)
+    placed, _ = _plan(_graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]"), [{"number": "1"}], _config(CLOSE))
+    held = _transcript(_on_grid())
+    rng = random.Random(PROPERTY_SEED)
+    for _ in range(PROPERTY_PAIRS // 100):
+        moved = _transcript([s + rng.randrange(-(FRAME_NS // 2) + 1, FRAME_NS // 2) for s in _on_grid()])
+        assert input_identity(moved) != input_identity(held) and _agree(held, moved)
+        near = content_identity(moved, close)
+        assert near == content_identity(held, close) and near.hasher != EXACT_SLICE
+        assert _downstream_key(placed, near, "1") == _downstream_key(placed, content_identity(held, close), "2")
+
+
+@pytest.mark.logic
+def test_transcript_spans_more_than_a_frame_apart_miss() -> None:
+    """A word span moved by more than one frame differs under `close` and under the comparison."""
+    close = identity_policy(CLOSE)
+    held = _transcript(_on_grid())
+    rng = random.Random(PROPERTY_SEED)
+    for _ in range(PROPERTY_PAIRS // 100):
+        shift = rng.choice((-1, 1)) * rng.randrange(FRAME_NS + 1, FRAME_NS * 3 // 2)
+        moved = _transcript([s + (shift if i == 1 else 0) for i, s in enumerate(_on_grid())])
+        assert content_identity(moved, close) != content_identity(held, close) and not _agree(held, moved)
+
+
+@pytest.mark.logic
+def test_two_time_steps_never_hit() -> None:
+    """Equal spans on two model grids differ under `close` and under the comparison: the step compares exact."""
+    close = identity_policy(CLOSE)
+    held, other = _transcript(_on_grid()), _transcript(_on_grid(), step=FRAME_NS // 2)
+    assert content_identity(held, close) != content_identity(other, close) and not _agree(held, other)
+
+
+@pytest.mark.logic
+def test_a_frame_bucket_is_never_wider_than_its_tolerance() -> None:
+    """Under a frame grid two times `frames * time_step_ns` or more apart never share a bucket, for any step."""
+    rng = random.Random(PROPERTY_SEED)
+    framed = [
+        (tag, field, held)
+        for tag, hasher in identity_policy(CLOSE).types.items()
+        for field, held in hasher.precision.items()
+        if isinstance(held, FrameGrid)
+    ]
+    assert framed
+    for tag, field, held in framed:
+        hasher = identity_policy(CLOSE).hasher(tag)
+        for _ in range(PROPERTY_PAIRS):
+            step = rng.randrange(1, 10 * FRAME_NS)
+            grid = hasher.grid(field, step)
+            assert grid == Grid(step=held.frames * step, relative=0), (tag, field)
+            a = rng.randrange(-(2**62), 2**62)
+            b = a + rng.choice((-1, 1)) * rng.randrange(held.frames * step, 4 * held.frames * step)
+            assert bucket(a, grid) != bucket(b, grid), (tag, field, step, a, b)

@@ -136,11 +136,14 @@ def _digits(item: str, port: str) -> int:
     return int(identity_digest("contract-probe@1", [item, port])[:4], 16)
 
 
+CONTRACT_STEP_NS = 1  # invariant: a nanosecond grid holds any time a contract value carries
+
+
 def _transcript(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of a one-segment transcript, its last word set by the item and port."""
     span = Span(start_ns=0, end_ns=1_000_000_000, clock_id="contract-clock")
     node = TranscriptNode(text=f"{item} spoke twice then {_digits(item, port) % 7}", span=span)
-    return wire_form(Transcript(segments=(node,), extent=span))
+    return wire_form(Transcript(segments=(node,), extent=span, time_step_ns=CONTRACT_STEP_NS))
 
 
 def _intervals(item: str, port: str) -> dict[str, Any]:
@@ -152,6 +155,7 @@ def _intervals(item: str, port: str) -> dict[str, Any]:
             end_ns=[cut, 1_000_000_000],
             label=numpy.array(["spk0", "spk1"]),
             clock_id="contract-clock",
+            time_step_ns=CONTRACT_STEP_NS,
         )
     )
 

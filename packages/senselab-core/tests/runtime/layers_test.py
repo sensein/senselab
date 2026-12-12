@@ -201,12 +201,12 @@ def test_unknown_packaged_profile_and_malformed_ref_are_refused() -> None:
 def test_identity_section_merges_user_policies_into_config_hash(tmp_path: Path) -> None:
     """The chosen policy and a user's policy bodies are run-config keys: each changes the hash and builds the policy."""
     packaged = load_profile("run", "default:1")
-    assert packaged.document["identity"] == {"policy": "bytes"}
+    assert packaged.document["identity"] == {"policy": "close"}
     own = {"identity": {"policy": "mine", "policies": {"mine": {"audio@3": {"canonical": "exact"}}}}}
     chosen = load_profile("run", "default:1", overrides=own)
-    close = load_profile("run", "default:1", overrides={"identity": {"policy": "close"}})
-    assert len({packaged.digest(), chosen.digest(), close.digest()}) == 3
-    hashes = {RunConfigFile.load(o).config_hash for o in ({}, own, {"identity": {"policy": "close"}})}
+    exact = load_profile("run", "default:1", overrides={"identity": {"policy": "bytes"}})
+    assert len({packaged.digest(), chosen.digest(), exact.digest()}) == 3
+    hashes = {RunConfigFile.load(o).config_hash for o in ({}, own, {"identity": {"policy": "bytes"}})}
     assert len(hashes) == 3
     assert config_policy(RunConfigFile.load(own)).name == "mine"
     assert config_policy(RunConfigFile.load({"identity": {"policy": "close"}})).name == "close"
@@ -277,14 +277,16 @@ def test_the_run_config_hash_is_the_identity_of_the_validated_config() -> None:
         {"calibration": {}},
         {"calibration": {"trust": None}},
         {"identity": {"policies": {}}},
-        {"identity": {"policy": "bytes"}},
+        {"identity": {"policy": "close"}},
+        {"thresholds": {"transcript@3": {"frames": 1}}},
     )
     for override in same:
         assert RunConfigFile.load(override).config_hash == packaged.config_hash
     differs: tuple[dict[str, Any], ...] = (
         {"calibration": {"trust": "own"}},
-        {"identity": {"policy": "close"}},
+        {"identity": {"policy": "bytes"}},
         {"thresholds": {"embedding": {"atol": 3}}},
+        {"thresholds": {"transcript@3": {"frames": 0}}},
     )
     hashes = {RunConfigFile.load(override).config_hash for override in differs}
     assert len(hashes | {packaged.config_hash}) == len(differs) + 1
@@ -300,9 +302,9 @@ def test_the_run_config_hash_follows_the_model_however_it_is_built() -> None:
         thresholds=packaged.thresholds, calibration=packaged.calibration, identity=packaged.identity
     )
     assert rebuilt.config_hash == packaged.config_hash
-    copied = packaged.model_copy(update={"identity": IdentitySection(policy="close")})
+    copied = packaged.model_copy(update={"identity": IdentitySection(policy="bytes")})
     assert copied.config_hash != packaged.config_hash
-    assert copied.config_hash == RunConfigFile.load({"identity": {"policy": "close"}}).config_hash
+    assert copied.config_hash == RunConfigFile.load({"identity": {"policy": "bytes"}}).config_hash
 
 
 @pytest.mark.logic
@@ -335,7 +337,7 @@ def test_a_run_whose_identity_policy_cannot_be_built_is_refused_at_construction(
     """The run is refused when it is built, not when its first key is."""
     with pytest.raises(IdentityPolicyError, match="no identity policy 'nope'"):
         RunConfig(config=RunConfigFile.load({"identity": {"policy": "nope"}}))
-    assert RunConfig().identity_policy.name == "bytes"
+    assert RunConfig().identity_policy.name == "close"
 
 
 @pytest.mark.logic

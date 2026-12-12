@@ -33,6 +33,9 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
 PARAMS: dict[str, Any] = {"language": None, "timestamps": "word", "backend_params": {}}
 WHISPER = "openai/whisper-large-v3-turbo"
+WHISPER_FRAME_NS = 20_000_000  # invariant: a Whisper's timestamp step, 30 s over 1500 encoder positions
+PINNED_PREPROCESSOR = {"chunk_length": 30}  # invariant: the pinned model's preprocessor_config.json field
+PINNED_CONFIG = {"max_source_positions": 1500}  # invariant: the pinned model's config.json field
 
 
 def _tone(seconds: float = 1.0, rate: int = 16000, channels: int = 1, gain: float = 0.3) -> Audio:
@@ -53,7 +56,7 @@ def _run(items: list[dict[str, Any]], engine: str = "transformers", faults: dict
 
 @pytest.mark.contract
 def test_two_engines_one_output_schema() -> None:
-    """Both engines answer the same `transcript@2.0` shape on the audio's own clock."""
+    """Both engines answer the same `transcript@3.0` shape on the audio's own clock."""
     audio = _tone()
     wires = {e: _run([_item("a", audio)], e)[0]["outputs"]["transcript"] for e in cw.ENGINES}
     for wired in wires.values():
@@ -102,12 +105,12 @@ def test_unknown_engine_or_backend_param_is_refused(backend_params: dict[str, An
 def test_timestamp_levels() -> None:
     """`word` has children, `segment` one spanned segment, `none` one untimed segment."""
     decoded = cw.Decoded([("[UM]", 0.0, 0.4), ("hi", 0.4, 2.0)], [0.5, None], 0.9)
-    word = cw.transcript(decoded, "word", "c", 1_000_000_000)["segments"][0]
+    word = cw.transcript(decoded, "word", "c", 1_000_000_000, WHISPER_FRAME_NS)["segments"][0]
     assert [c["text"] for c in word["children"]] == ["[UM]", "hi"] and word["children"][1]["span"]["end_ns"] == 10**9
     assert word["children"][0]["confidence"] == 0.5 and word["confidence"] == 0.9
-    assert cw.transcript(decoded, "segment", "c", 10**9)["segments"][0]["children"] == []
-    assert cw.transcript(decoded, "none", "c", 10**9)["segments"][0]["span"] is None
-    assert cw.transcript(cw.Decoded([], [], None), "word", "c", 10**9)["segments"] == []
+    assert cw.transcript(decoded, "segment", "c", 10**9, WHISPER_FRAME_NS)["segments"][0]["children"] == []
+    assert cw.transcript(decoded, "none", "c", 10**9, WHISPER_FRAME_NS)["segments"][0]["span"] is None
+    assert cw.transcript(cw.Decoded([], [], None), "word", "c", 10**9, WHISPER_FRAME_NS)["segments"] == []
 
 
 @pytest.mark.logic
@@ -296,3 +299,26 @@ def test_confidence_off_and_on_never_share_a_logical_key() -> None:
         return call_identity_of(call, placement).digest()
 
     assert digest(True) != digest(False)
+
+
+@pytest.mark.logic
+def test_every_transcript_states_the_models_timestamp_step(tmp_path: Path) -> None:
+    """The step is read from a snapshot's configs; the pinned model's is one Whisper frame, and the stub's too."""
+    (tmp_path / "preprocessor_config.json").write_text(json.dumps(PINNED_PREPROCESSOR), "utf-8")
+    (tmp_path / "config.json").write_text(json.dumps(PINNED_CONFIG), "utf-8")
+    assert cw.snapshot_time_step_ns(tmp_path) == WHISPER_FRAME_NS
+    for engine in ("ct2", "transformers"):
+        for level in ("word", "segment", "none"):
+            state = cw.load({"stub": True, "device": "cpu"})
+            params = {**PARAMS, "timestamps": level, "backend_params": {"engine": engine}}
+            [result] = cw.handle(state, [_item("a", _tone())], params)
+            assert result["outputs"]["transcript"]["time_step_ns"] == WHISPER_FRAME_NS
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_time_step_is_the_loaded_models_timestamp_step(real_worker: RealWorkers) -> None:
+    """On the pinned model, in its env, every transcript states one Whisper frame as its step."""
+    worker = real_worker("audio.speech_to_text", "crisperwhisper")
+    [result] = worker.run([_item("a", _tone(2.0))], PARAMS)
+    assert result["outputs"]["transcript"]["time_step_ns"] == WHISPER_FRAME_NS

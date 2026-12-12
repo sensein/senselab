@@ -51,7 +51,10 @@ def _records(directory: Path, task: str, ids: list[str], record: dict[str, Any],
 
 
 THRESHOLDS = RunConfigFile.load({"thresholds": {"embedding": {"rtol": 0.0, "atol": 0.25}}}).thresholds
-EXACT = Thresholds(by_name={n: Threshold(rtol=0.0, atol=0.0) for n in THRESHOLDS.by_name})
+EXACT = Thresholds(
+    by_name={n: Threshold(rtol=0.0, atol=0.0) for n in THRESHOLDS.by_name},
+    frames=dict.fromkeys(THRESHOLDS.frames, 0),
+)
 
 
 @pytest.mark.logic
@@ -82,16 +85,17 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
     assert str(stale) in str(raised.value)
     assert {i.id for i in ref.items} == set(ids)
     fields = ref.items[0].fields
-    assert fields["transcript.segments[0].text"] == '"hello"' and fields["transcript.format"] == '"transcript@2.0"'
+    assert fields["transcript.segments[0].text"] == '"hello"' and fields["transcript.format"] == '"transcript@3.0"'
     assert fields["transcript.segments[0].confidence"][0] == pytest.approx(0.9048374, abs=1e-6)
     turns = par.convert(dia, task="audio.diarize", **kwargs).items[0].fields
     assert turns == flatten(
         {
             "turns": {
-                "format": "intervals@1.0",
+                "format": "intervals@2.0",
                 "start_ns": [0, 1_000_000_000],
                 "end_ns": [500_000_000, 2_000_000_000],
                 "label": ["A", "B"],
+                "time_step_ns": par.TURN_STEP_NS,
             }
         }
     )
@@ -193,7 +197,7 @@ def test_diarization_labels_compared_under_best_mapping() -> None:
 
     def turns(start: list[int], end: list[int], label: list[str]) -> dict[str, Any]:
         flat: dict[str, Any] = flatten(
-            {"turns": {"format": "intervals@1.0", "start_ns": start, "end_ns": end, "label": label}}
+            {"turns": {"format": "intervals@2.0", "start_ns": start, "end_ns": end, "label": label, "time_step_ns": 1}}
         )
         return flat
 
@@ -232,7 +236,15 @@ def test_diarization_speaker_without_counterpart_is_a_mismatch() -> None:
 
     def turns(label: list[str]) -> dict[str, Any]:
         flat: dict[str, Any] = flatten(
-            {"turns": {"format": "intervals@1.0", "start_ns": [0, 10], "end_ns": [10, 20], "label": label}}
+            {
+                "turns": {
+                    "format": "intervals@2.0",
+                    "start_ns": [0, 10],
+                    "end_ns": [10, 20],
+                    "label": label,
+                    "time_step_ns": 1,
+                }
+            }
         )
         return flat
 
@@ -275,7 +287,11 @@ def test_a_parity_decision_records_the_thresholds_of_its_run_config(tmp_path: Pa
     mine = par.decide(outputs, reference, RunConfigFile.load(config).thresholds)
     assert not packaged.agree and packaged.thresholds == RunConfigFile.load().thresholds.canonical_digest()
     assert mine.agree and mine.thresholds == RunConfigFile.load(config).thresholds.canonical_digest()
-    assert mine.format == "parity-comparison@1.0" and mine.against == "reference"
+    assert mine.format == "parity-comparison@1.1" and mine.against == "reference"
+    framed = ("events@2", "intervals@2", "transcript@3")
+    assert mine.frames == dict.fromkeys(framed, 1) and par.decide(outputs, reference, EXACT).frames == dict.fromkeys(
+        framed, 0
+    )
 
 
 @pytest.mark.logic

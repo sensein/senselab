@@ -97,7 +97,7 @@ def test_cli_items_run_compare_end_to_end(tmp_path: Path) -> None:
     _cli("benchmarks/parity_reference.py", "compare", outputs, "--config", config, "--out", decided)
     record: dict[str, Any] = json.loads(decided.read_text("utf-8"))
     run_config = importlib.import_module("senselab_core.runtime.compare").RunConfigFile
-    assert record["format"] == "parity-comparison@1.0" and record["against"] == "batch"
+    assert record["format"] == "parity-comparison@1.1" and record["against"] == "batch"
     assert record["mismatches"] == {}
     assert (
         record["thresholds"]

@@ -470,6 +470,7 @@ def _turns(*rows: tuple[str, float, float]) -> Intervals:
         end_ns=[round(e * 1e9) for _, _, e in rows],
         label=numpy.array([lab for lab, _, _ in rows]),
         clock_id="c",
+        time_step_ns=harness.REFERENCE_STEP_NS,
     )
 
 

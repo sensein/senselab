@@ -396,9 +396,11 @@ samples: A signal sample. Resampled series did not differ across repeat and batc
 
 value: Any other number a kernel type holds: a metric or annotation value, an uncertainty or a clock drift. Nothing was measured for these; the bound is agreement to six significant digits.
 
+`<type>.frames` (`transcript@3`, `intervals@2`, `events@2`): not written here, so each takes comparison.yaml's `frames: 1`; the derivation is under that file's `### types`. An exact run config sets each to 0.
+
 ### identity
 
-`policy` is `bytes`: every input is keyed on its exact content, the one rule that needs no measurement. `close` becomes the default only when the cross-hardware noise run (`benchmarks/identity/noise.py`) shows which types still differ across hardware under `bytes`. A user's own policies go under `identity.policies` and are chosen by name here; they are part of the run config's hash, so a run under another policy is another run.
+`policy` is `close`: each type that comparison.yaml gives a `close` field is keyed on its content at that precision, so a value recomputed on other hardware within its tolerance is reused. It became the default when the cross-hardware noise run (`benchmarks/identity/noise.py`, Task 4b-4 Step 3 at c44ba519a; GPU job 32720502 on one H100, CPU job 32720505 on a CPU node, one run each on a shared cluster) showed no type over its tolerance. Its digest-share column is what reuse gets: 1.000 for `intervals@2`, `metric@2` and `regular-group@3`, 0.875 for `transcript@3`, whose one differing transcript moved word edges by one 20 ms frame, and 0.000 for `embedding@1`, whose 192 components each risk a 0.1 bucket edge (largest difference 0.034). A difference within tolerance that crosses a bucket edge is a miss, never a wrong hit (owner ruling 2026-12-11). `bytes` stays one setting away. A user's own policies go under `identity.policies` and are chosen by name here; they are part of the run config's hash, so a run under another policy is another run.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/identity_policies.yaml
 
@@ -407,6 +409,53 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 `bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
+
+A frame tolerance (`{close: frames, frames: n}` in comparison.yaml, or the run config's `thresholds.<type>.frames`)
+becomes a `FrameGrid` of `n` frames, resolved per value to the `Grid` of step `n * time_step_ns` and `relative` 0;
+`n = 0` keeps the times exact. A time is an integer, so it takes the integer
+rule: buckets are centred on multiples of the step, two times in one bucket are less than the tolerance apart, and
+no bucket is wider than it. The step is a field of the value, hashed exact, so two values on different grids never
+share an identity.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml
+
+### types
+
+A time a model produced on its frame grid compares within `frames: 1` of that grid's step (`time_step_ns`): the
+spans of `transcript@3`, the columns of `intervals@2` and `events@2` (owner ruling of 2026-12-11). Task 4b-3's
+cross-hardware run (Step 0 at d3bd637b4; GPU job 32635062, CPU job 32635064) found one of eight Whisper
+transcripts whose word edges moved by 20 ms between an H100 and a CPU node: one Whisper frame, twenty times the 1 ms
+`time_ns` bound. The model cannot place an edge finer than one frame, so a difference of one frame is the smallest
+difference it can produce, and two frames is a different edge. `n = 1` admits that one-frame move in the comparison.
+Identity does not absorb it: buckets are one frame wide, so two times exactly one frame apart always fall in two
+buckets, and under `close` such a value is a miss for reuse, never a wrong hit. The owner accepted these misses on
+2026-12-11 and chose `n = 1`; `n = 2` would make a one-frame move hit about half the time, at twice the tolerance.
+
+`n` is a run-config threshold, `thresholds.<type>.frames`, defaulting to comparison.yaml's: it is in `config_hash`,
+and an exact run config sets it to 0 (P2-95), so an exact comparison is exact. A comparison and a parity decision
+record the frames each type was judged within.
+
+`time_step_ns` is a resolution, not a lattice: a time need not be a multiple of it. CrisperWhisper (2.0.1,
+`split_interword_gaps`, `max_gap_s=0.1`) moves both edges of every gap shorter than 100 ms to the gap's midpoint,
+so an edge after a gap of an odd number of frames lies at `k * 20 ms + 10 ms`, exactly between two bucket centres,
+and its forced alignment spaces words at any millisecond. pyannote's turn edges are frame middles, a fixed phase of
+the step. No bucketing that assumes times are multiples of the step is used; such a time costs misses only. A time that is not on a model grid (a transcript's `extent`, an annotation span, a time
+map) keeps `time_ns`.
+
+The step a backend writes is read from its model, never written as a literal:
+
+- **Whisper** (`transformers`, `crisperwhisper`): `chunk_length / max_source_positions`, the transformers ASR
+  pipeline's own `time_precision`. At the pinned commits both models state `chunk_length: 30`
+  (preprocessor_config.json) and `max_source_positions: 1500` (config.json), so the step is 20 ms. `transformers`
+  reads both from the loaded pipeline, `crisperwhisper` from the pinned snapshot's two files; the stubs declare the
+  same geometry (`whisper_frontend.CHUNK_LENGTH_S`, `MAX_SOURCE_POSITIONS`).
+- **pyannote** (`pyannote`): the segmentation model's frame step, `receptive_field_size(2) - receptive_field_size(1)`
+  samples at `hparams.sample_rate`, read from the loaded pipeline. The pinned
+  `pyannote/speaker-diarization-community-1` ships its segmentation as a checkpoint with no config file; its SincNet
+  front end strides 10, 3, 3 and 3 samples, so the step is 270 samples at 16 kHz, 16.875 ms. The stub declares
+  that (`SEGMENTATION_STEP_SAMPLES`), and an env test checks it against the loaded model.
+
+No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
 
 ## benchmarks/data/equivalence.yaml
 

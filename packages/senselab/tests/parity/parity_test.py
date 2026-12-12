@@ -4,7 +4,7 @@
 (2.x, one per backend, stack and device; a backend the node could not place is `not_placeable` and counts as not run
 there, never as a pass). Outputs are compared by kernel type under the thresholds of the run config
 at `$SENSELAB_PARITY_CONFIG`, merged over the packaged one as `parity_reference.py compare --config` merges it; each
-decision against the 1.x reference and each batch-invariance decision is written as a `parity-comparison@1.0` record
+decision against the 1.x reference and each batch-invariance decision is written as a `parity-comparison@1.1` record
 under `comparisons/`, carrying the thresholds' digest. A failure is a finding.
 """
 

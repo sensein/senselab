@@ -3,6 +3,9 @@ format: invariants@1.0
 # invariants: declared `NAME: Final = ...  # invariant: <why>`; each entry's reason says why it cannot vary.
 # pending: fixed parameters still in code; each names the register entry that moves it to config. None is pending.
 invariants:
+- path: packages/senselab/src/senselab/audio/tasks/speech_to_text/whisper_frontend.py
+  name: CHUNK_LENGTH_S
+  reason: The stubs declare a Whisper's 30 s window; a real backend reads its model's own `chunk_length`.
 - path: packages/senselab-core/src/senselab_core/runtime/bep028.py
   name: LABELS_MODE
   reason: The label map holds participant identifiers; owner-only access does not vary by site.

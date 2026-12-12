@@ -26,6 +26,7 @@ from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 LOCK_RECORDS = packaged_lock_records("senselab")
 
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
+SINCNET_STEP_NS = 16_875_000  # invariant: 270 samples at 16 kHz, SincNet's strides 10 * 3 * 3 * 3
 PARAMS: dict[str, Any] = {"num_speakers": None, "min_speakers": None, "max_speakers": None, "backend_params": {}}
 
 
@@ -52,7 +53,7 @@ def _run(items: list[dict[str, Any]], faults: dict[str, Any] | None = None, **pa
 
 @pytest.mark.contract
 def test_turns_are_intervals_on_the_audios_clock() -> None:
-    """The output round-trips as `intervals@1.0`, ordered, inside the audio, labelled by speaker."""
+    """The output round-trips as `intervals@2.0`, ordered, inside the audio, labelled by speaker."""
     audio = _tone(2.0)
     wired = _run([_item("a", audio)])[0]["outputs"]["turns"]
     out = from_wire_form(wired)
@@ -66,13 +67,13 @@ def test_speaker_hint_sets_the_count_and_unset_hints_are_not_passed() -> None:
     """`num_speakers` reaches the model; silence-length audio gives an empty table, not a fault."""
     wired = _run([_item("a", _tone(3.0))], num_speakers=3)[0]["outputs"]["turns"]
     assert len(wired["label"]) == 3
-    assert pa.intervals([], "c", 0)["label"].size == 0
+    assert pa.intervals([], "c", 0, SINCNET_STEP_NS)["label"].size == 0
 
 
 @pytest.mark.logic
 def test_turns_are_clamped_and_ordered() -> None:
     """Out-of-range and unordered turns become ordered integer ns inside `[0, duration]`."""
-    wired = pa.intervals([("B", 0.5, 9.0), ("A", -1.0, 0.25)], "c", 1_000_000_000)
+    wired = pa.intervals([("B", 0.5, 9.0), ("A", -1.0, 0.25)], "c", 1_000_000_000, SINCNET_STEP_NS)
     assert list(wired["label"]) == ["A", "B"]
     assert list(wired["start_ns"]) == [0, 500_000_000] and list(wired["end_ns"]) == [250_000_000, 1_000_000_000]
 
@@ -197,3 +198,35 @@ def test_declared_minimum_is_the_loaded_models_receptive_field(real_worker: Real
         [python, "-c", code, entry.id, entry.revision], capture_output=True, text=True, check=True, timeout=1200
     )
     assert int(done.stdout.split()[-1]) == pa.SEGMENTATION_RECEPTIVE_FIELD_SAMPLES
+
+
+@pytest.mark.logic
+def test_turns_state_the_segmentation_models_frame_step() -> None:
+    """Turns carry the step of the segmentation model's frames, `SEGMENTATION_STEP_SAMPLES` at the model's rate."""
+    [result] = _run([_item("a", _tone(2.0))])
+    turns = from_wire_form(result["outputs"]["turns"])
+    assert isinstance(turns, Intervals)
+    assert turns.time_step_ns == pa.frame_step_ns(pa.SEGMENTATION_STEP_SAMPLES, pa.EXPECTED_RATE) == SINCNET_STEP_NS
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_declared_frame_step_is_the_loaded_models(real_worker: RealWorkers) -> None:
+    """In the backend's env the segmentation model's frame step is `SEGMENTATION_STEP_SAMPLES`, and turns carry it."""
+    (spec,) = REGISTRY.backends("audio.diarize")
+    entry = CATALOGUE.entry(pa.MODEL_ID)
+    python = packaged().open_env(spec, real_worker.profile, real_worker.device).python
+    code = (
+        "import os, sys\n"
+        "from pyannote.audio import Pipeline\n"
+        "p = Pipeline.from_pretrained(sys.argv[1], revision=sys.argv[2], token=os.environ.get('HF_TOKEN'))\n"
+        "m = p._segmentation.model\n"
+        "print(m.receptive_field_size(num_frames=2) - m.receptive_field_size(num_frames=1), m.hparams.sample_rate)\n"
+    )
+    done = subprocess.run(
+        [python, "-c", code, entry.id, entry.revision], capture_output=True, text=True, check=True, timeout=1200
+    )
+    step, rate = (int(x) for x in done.stdout.split()[-2:])
+    assert (step, rate) == (pa.SEGMENTATION_STEP_SAMPLES, pa.EXPECTED_RATE)
+    [result] = real_worker("audio.diarize", "pyannote").run([_item("a", _tone(3.0))], PARAMS)
+    assert result["outputs"]["turns"]["time_step_ns"] == pa.frame_step_ns(step, rate)

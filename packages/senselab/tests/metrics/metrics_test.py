@@ -16,6 +16,7 @@ from senselab_core.testing.contracts import contract_cases
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 CLOCK = "clock"
+STEP_NS = 1  # invariant: turns written in seconds and rounded to whole ns lie on a 1 ns grid
 
 
 def _score(module: Any, inputs: dict[str, Any], params: dict[str, Any] | None = None) -> Metric:  # noqa: ANN401
@@ -43,6 +44,7 @@ def turns(*rows: tuple[str, float, float]) -> Intervals:
         end_ns=[round(e * 1e9) for _, _, e in rows],
         label=numpy.array([lab for lab, _, _ in rows]),
         clock_id=CLOCK,
+        time_step_ns=STEP_NS,
     )
 
 
@@ -215,7 +217,9 @@ def test_eer_is_invariant_to_a_monotone_rescoring() -> None:
             der,
             {
                 "reference": turns(("A", 0, 1)),
-                "hypothesis": Intervals(start_ns=[0], end_ns=[1], label=numpy.array(["x"]), clock_id="other"),
+                "hypothesis": Intervals(
+                    start_ns=[0], end_ns=[1], label=numpy.array(["x"]), clock_id="other", time_step_ns=STEP_NS
+                ),
             },
             {},
         ),

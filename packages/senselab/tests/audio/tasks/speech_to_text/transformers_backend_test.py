@@ -3,6 +3,7 @@
 import gc
 import importlib
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -31,6 +32,9 @@ PIPE_OUT = {
     "chunks": [{"text": " hello", "timestamp": (0.0, 0.5)}, {"text": " there.", "timestamp": (0.5, None)}],
 }
 PARAMS: dict[str, Any] = {"language": None, "timestamps": "word", "backend_params": {}}
+WHISPER_FRAME_NS = 20_000_000  # invariant: the pipeline's `time_precision` of a Whisper, 30 s over 1500 positions
+PINNED_CHUNK_LENGTH = 30  # invariant: `chunk_length` of the pinned model's preprocessor_config.json
+PINNED_MAX_SOURCE_POSITIONS = 1500  # invariant: `max_source_positions` of the pinned model's config.json
 
 
 def _bounds(node: Any) -> tuple[int, int, str]:  # noqa: ANN401 - a TranscriptNode
@@ -53,7 +57,7 @@ def _run(items: list[dict[str, Any]], params: dict[str, Any] = PARAMS, faults: d
 @pytest.mark.logic
 def test_word_transcript_has_integer_ns_spans_and_children() -> None:
     """A word transcript is one segment over its words, spans in integer ns on the audio's clock."""
-    t = hf.transcript(PIPE_OUT, "word", CLOCK, 1_000_000_000)
+    t = hf.transcript(PIPE_OUT, "word", CLOCK, 1_000_000_000, time_step_ns=WHISPER_FRAME_NS)
     (segment,) = t.segments
     assert segment.text == "hello there." and [w.text for w in segment.children] == ["hello", "there."]
     assert _bounds(segment) == (0, 1_000_000_000, CLOCK)
@@ -64,18 +68,20 @@ def test_word_transcript_has_integer_ns_spans_and_children() -> None:
 @pytest.mark.logic
 def test_segment_and_none_levels() -> None:
     """`segment` keeps timed chunks without children; `none` is one untimed segment; empty text has no segment."""
-    seg = hf.transcript(PIPE_OUT, "segment", CLOCK, 10**9)
+    seg = hf.transcript(PIPE_OUT, "segment", CLOCK, 10**9, time_step_ns=WHISPER_FRAME_NS)
     assert [s.text for s in seg.segments] == ["hello", "there."] and all(not s.children for s in seg.segments)
-    (plain,) = hf.transcript(PIPE_OUT, "none", CLOCK, 10**9).segments
+    (plain,) = hf.transcript(PIPE_OUT, "none", CLOCK, 10**9, time_step_ns=WHISPER_FRAME_NS).segments
     assert plain.span is None and plain.text == "hello there."
-    assert hf.transcript({"text": "  ", "chunks": []}, "word", CLOCK, 10**9).segments == ()
+    assert (
+        hf.transcript({"text": "  ", "chunks": []}, "word", CLOCK, 10**9, time_step_ns=WHISPER_FRAME_NS).segments == ()
+    )
 
 
 @pytest.mark.logic
 def test_negative_and_inverted_timestamps_are_clamped() -> None:
     """A tiny negative start is 0 and an end before its start is its start."""
     out = {"text": "a", "chunks": [{"text": "a", "timestamp": (-0.02, -0.5)}]}
-    (word,) = hf.transcript(out, "word", CLOCK, 10**9).segments[0].children
+    (word,) = hf.transcript(out, "word", CLOCK, 10**9, time_step_ns=WHISPER_FRAME_NS).segments[0].children
     assert _bounds(word)[:2] == (0, 0)
 
 
@@ -90,11 +96,11 @@ def test_word_confidence_is_joint_token_probability_when_words_align() -> None:
     }
     got = word_confidences(block["tokens"], block["token_logprob"], pieces.__getitem__)
     assert got == pytest.approx([numpy.exp(-1.0), numpy.exp(-2.0)])
-    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, block, pieces.__getitem__, None)
+    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, block, pieces.__getitem__, None, time_step_ns=WHISPER_FRAME_NS)
     assert [w.confidence for w in t.segments[0].children] == pytest.approx(got)
     assert t.segments[0].confidence == pytest.approx(numpy.exp(-0.75))
     short = {**block, "tokens": [1, 2], "token_logprob": [-0.5, -0.5]}
-    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, short, pieces.__getitem__, None)
+    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, short, pieces.__getitem__, None, time_step_ns=WHISPER_FRAME_NS)
     assert [w.confidence for w in t.segments[0].children] == [None, None]
 
 
@@ -176,7 +182,7 @@ def test_a_pipeline_failure_is_isolated_by_rerunning_items_alone() -> None:
                 raise RuntimeError("bad window")
             return hf.StubPipeline()(inputs, **kwargs)
 
-    state = hf.State(Picky(), 16000)
+    state = hf.State(Picky(), 16000, WHISPER_FRAME_NS)
     items = [{"id": i, "inputs": {"audio": _audio(n)}} for i, n in (("a", 1600), ("b", 1700), ("c", 1800))]
     out = hf.handle(state, items, PARAMS)
     assert "outputs" in out[0] and "outputs" in out[2]
@@ -207,7 +213,7 @@ def _three() -> list[dict[str, Any]]:
 def test_the_placed_batch_is_the_pipeline_batch() -> None:
     """A request of three items is one pipeline call of batch three."""
     pipe = _Recording()
-    out = hf.handle(hf.State(pipe, 16000), _three(), PARAMS)
+    out = hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), _three(), PARAMS)
     assert pipe.batch_sizes == [3] and all("outputs" in o for o in out)
 
 
@@ -216,7 +222,7 @@ def test_the_placed_batch_is_the_pipeline_batch() -> None:
 def test_a_declared_batch_size_passes_to_the_pipeline_unchanged(cap: int, expected: int) -> None:
     """An explicit `batch_size` counts windows and reaches the pipeline as given, whatever the item count."""
     pipe = _Recording()
-    hf.handle(hf.State(pipe, 16000), _three(), {**PARAMS, "backend_params": {"batch_size": cap}})
+    hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), _three(), {**PARAMS, "backend_params": {"batch_size": cap}})
     assert pipe.batch_sizes == [expected]
 
 
@@ -225,8 +231,13 @@ def test_a_batched_resource_fault_reaches_the_pool_through_call_handle() -> None
     """A torch-style out of memory in the batched call is a resource failure of the request, not per-item ok."""
     torch_oom = type("OutOfMemoryError", (RuntimeError,), {})("CUDA out of memory")
     pipe = _Recording(torch_oom)
-    state: object = hf.State(pipe, 16000)
-    out = call_handle(lambda _, items, params: hf.handle(hf.State(pipe, 16000), items, params), state, _three(), PARAMS)
+    state: object = hf.State(pipe, 16000, WHISPER_FRAME_NS)
+    out = call_handle(
+        lambda _, items, params: hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), items, params),
+        state,
+        _three(),
+        PARAMS,
+    )
     assert pipe.batch_sizes == [3]
     assert [error_record(o["error"])["fault"] for o in out] == ["resource"] * 3
 
@@ -237,7 +248,7 @@ def test_every_resource_class_fault_propagates_from_handle(error: BaseException)
     """The worker's classification decides: a resource-class exception is not re-run per item."""
     pipe = _Recording(error)
     with pytest.raises(type(error)):
-        hf.handle(hf.State(pipe, 16000), _three(), PARAMS)
+        hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), _three(), PARAMS)
     assert pipe.batch_sizes == [3]
 
 
@@ -378,7 +389,7 @@ def test_torch_extra_is_the_backends_requirements() -> None:
 def test_a_chunk_ending_past_the_audio_is_clamped_to_its_extent() -> None:
     """A pipeline chunk (1.0 s, 9.0 s) of a 2 s recording ends at 2 s, as the other backend's spans do."""
     out = {"text": "late", "chunks": [{"text": "late", "timestamp": (1.0, 9.0)}]}
-    (word,) = hf.transcript(out, "word", CLOCK, 2 * 10**9).segments[0].children
+    (word,) = hf.transcript(out, "word", CLOCK, 2 * 10**9, time_step_ns=WHISPER_FRAME_NS).segments[0].children
     assert (getattr(word.span, "start_ns"), getattr(word.span, "end_ns")) == (10**9, 2 * 10**9)
 
 
@@ -389,3 +400,30 @@ def test_the_backend_takes_the_wire_form_of_audio_too() -> None:
     [kernel] = _run([{"id": "a", "inputs": {"audio": audio}}])
     [wire] = _run([{"id": "a", "inputs": {"audio": wire_form(audio)}}])
     assert kernel == wire
+
+
+@pytest.mark.logic
+def test_every_transcript_states_the_models_timestamp_step() -> None:
+    """The step is read as the pipeline reads `time_precision`; the stub's is Whisper's, and every level carries it."""
+    state = hf.load({"stub": True, "device": "cpu"})
+    assert state.time_step_ns == hf.pipeline_time_step_ns(state.pipe) == WHISPER_FRAME_NS
+    for level in ("word", "segment", "none"):
+        [result] = _run([{"id": "a", "inputs": {"audio": _audio()}}], {**PARAMS, "timestamps": level})
+        assert result["outputs"]["transcript"]["time_step_ns"] == WHISPER_FRAME_NS
+
+
+@pytest.mark.logic
+def test_the_step_of_the_pinned_models_config_is_one_whisper_frame() -> None:
+    """The pinned model's `chunk_length` over its `max_source_positions` is one 20 ms frame."""
+    pipe = SimpleNamespace(
+        feature_extractor=SimpleNamespace(chunk_length=PINNED_CHUNK_LENGTH),
+        model=SimpleNamespace(config=SimpleNamespace(max_source_positions=PINNED_MAX_SOURCE_POSITIONS)),
+    )
+    assert hf.pipeline_time_step_ns(pipe) == WHISPER_FRAME_NS
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_time_step_is_the_loaded_models_timestamp_precision(real_state: Any) -> None:  # noqa: ANN401
+    """On the pinned model the step is its processor's window over its encoder positions: one 20 ms frame."""
+    assert real_state.time_step_ns == WHISPER_FRAME_NS

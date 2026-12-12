@@ -488,6 +488,29 @@ class Grid(Frozen):
     relative: Annotated[FiniteFloat, Field(ge=0)]
 
 
+TIME_STEP_FIELD: Final = "time_step_ns"
+"""The field of a kernel value holding the step, in ns, of the model grid its times lie on."""
+
+
+class FrameGrid(Frozen):
+    """A tolerance of `frames` steps of the value's own model grid: the `Grid` of step `frames * time_step_ns`."""
+
+    frames: Annotated[int, Strict(), Field(ge=1)]
+
+    def at(self, time_step_ns: int) -> Grid:
+        """Return the grid of `frames * time_step_ns`, `relative` 0, so an integer time takes the integer rule.
+
+        Raises:
+            ValueError: if the step is not a positive integer, or the product is not exact as a float64.
+        """
+        if isinstance(time_step_ns, bool) or not isinstance(time_step_ns, int) or time_step_ns < 1:
+            raise ValueError(f"a frame grid needs a positive integer {TIME_STEP_FIELD}, got {time_step_ns!r}")
+        width = self.frames * time_step_ns
+        if float(width) != width:
+            raise ValueError(f"a frame grid of {width} ns is not exact as a float64 step")
+        return Grid(step=width, relative=0)
+
+
 def _integer_buckets(a: numpy.ndarray, step: int) -> numpy.ndarray:
     size = numpy.int64(step)
     whole, rest = numpy.divmod(a.astype(numpy.int64), size)
@@ -594,14 +617,16 @@ class TypeHasher(Frozen):
     """How one kernel type is canonicalised before it is hashed.
 
     `exact` keeps every leaf as it is; `quantised` replaces a numeric leaf whose index-free path matches a key of
-    `precision` by its bucket index under that key's `Grid` (the pattern with the most literal characters wins, then
-    the first in sorted order). A field path is dotted below the type's own `format` leaf, a list index written `[n]`
-    and matched as `[*]`; `*` matches any characters. What a type is not made of (`Frozen.identity_ignore`) is left
-    out under every hasher.
+    `precision` by its bucket index under that key's `Grid`, or under a `FrameGrid` at the value's own
+    `time_step_ns` (the pattern with the most literal characters wins, then the first in sorted order). A field path
+    is dotted below the type's own `format` leaf, a list index written `[n]` and matched as `[*]`; `*` matches any
+    characters. What a type is not made of (`Frozen.identity_ignore`) is left out under every hasher.
     """
 
     canonical: Literal["exact", "quantised"] = "exact"
-    precision: Annotated[Mapping[str, Grid], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
+    precision: Annotated[Mapping[str, Grid | FrameGrid], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({})
+    )
 
     @model_validator(mode="after")
     def _precision_matches_canonical(self) -> "TypeHasher":
@@ -609,11 +634,20 @@ class TypeHasher(Frozen):
             raise ValueError(f"a {self.canonical} hasher {'has no' if self.precision else 'needs a'} precision")
         return self
 
-    def grid(self, path: str) -> Grid | None:
-        """Return the grid of the leaf at `path`, or None when it is kept exact."""
+    def grid(self, path: str, time_step_ns: int | None = None) -> Grid | None:
+        """Return the grid of the leaf at `path` in a value of model step `time_step_ns`, None when it is kept exact.
+
+        A `FrameGrid` leaf of a value with no step is kept exact.
+
+        Raises:
+            ValueError: as `FrameGrid.at`.
+        """
         free = index_free(path)
         hits = [p for p in self.precision if field_pattern(p).fullmatch(free)]
-        return self.precision[min(hits, key=lambda p: (-len(p.replace("*", "")), p))] if hits else None
+        held = self.precision[min(hits, key=lambda p: (-len(p.replace("*", "")), p))] if hits else None
+        if not isinstance(held, FrameGrid):
+            return held
+        return None if time_step_ns is None else held.at(time_step_ns)
 
 
 EXACT = TypeHasher()

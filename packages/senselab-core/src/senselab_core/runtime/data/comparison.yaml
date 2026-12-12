@@ -1,7 +1,8 @@
 format: comparison@1.0
 # How each field of a kernel type's wire form compares, by the type's `<name>@<major>`. A field is `exact` (equal
-# values) or `{close: <threshold>}`, numpy `isclose` within the run config's threshold of that name. Field patterns
-# are index-free paths below the type's own `format` leaf, `*` matching any characters; the first match wins.
+# values), `{close: <threshold>}` (numpy `isclose` within the run config's threshold of that name) or
+# `{close: frames, frames: <n>}` (within `n` steps of the value's own `time_step_ns`, its model's frame grid). Field
+# patterns are index-free paths below the type's own `format` leaf, `*` matching any characters; the first match wins.
 # `optional` marks the parent of an optional nested value (`span: Span | None`): absent it is one `[None]` leaf that
 # agrees with itself and differs from the value's leaves. `match_labels` names the label, start and end columns
 # compared under the optimal one-to-one label map. An `ignored` field is provenance and is never judged.
@@ -37,19 +38,21 @@ types:
       format: exact
       vector: {close: embedding}
       space: exact
-  events@1:
+  events@2:
     fields:
       format: exact
-      time_ns: {close: time_ns}
+      time_step_ns: exact
+      time_ns: {close: frames, frames: 1}
       label*: exact
       value: {close: value}
       clock_id: exact
-  intervals@1:
+  intervals@2:
     match_labels: {label: label, start: start_ns, end: end_ns}
     fields:
       format: exact
-      start_ns: {close: time_ns}
-      end_ns: {close: time_ns}
+      time_step_ns: exact
+      start_ns: {close: frames, frames: 1}
+      end_ns: {close: frames, frames: 1}
       label*: exact
       clock_id: exact
   metric@2:
@@ -91,9 +94,10 @@ types:
       offset_ns: {close: time_ns}
       drift_ppm: {close: value}
       uncertainty_ns: {close: time_ns}
-  transcript@2:
+  transcript@3:
     fields:
       format: exact
+      time_step_ns: exact
       extent: optional
       extent.start_ns: {close: time_ns}
       extent.end_ns: {close: time_ns}
@@ -101,8 +105,8 @@ types:
       '*text': exact
       '*confidence': {close: probability}
       '*span': optional
-      '*span.start_ns': {close: time_ns}
-      '*span.end_ns': {close: time_ns}
+      '*span.start_ns': {close: frames, frames: 1}
+      '*span.end_ns': {close: frames, frames: 1}
       '*span.clock_id': exact
       '*children': exact
       segments: exact
