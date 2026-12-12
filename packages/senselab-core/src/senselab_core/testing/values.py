@@ -1072,8 +1072,11 @@ def _register_run_config_samples() -> None:
     register_samples(Threshold, lambda: bounds, invalid_updates=[{"rtol": -1.0}, {"atol": float("inf")}])
     register_samples(
         Thresholds,
-        lambda: [Thresholds(by_name={"a": bounds[0]}), Thresholds(by_name={"a": bounds[0], "b": bounds[1]})],
-        invalid_updates=[{"by_name": {"a": 1}}],
+        lambda: [
+            Thresholds(by_name={"a": bounds[0]}),
+            Thresholds(by_name={"a": bounds[0], "b": bounds[1]}, frames={"t@1": 0, "u@2": 2}),
+        ],
+        invalid_updates=[{"by_name": {"a": 1}}, {"frames": {"t@1": -1}}, {"frames": {"t@1": 1.5}}],
     )
     own = IdentitySection(policy="mine", policies={"mine": {"audio@3": {"canonical": "exact"}}})
     register_samples(

@@ -13,6 +13,7 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig, bind_input
+from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import (
     EntryAddress,
@@ -27,7 +28,9 @@ from senselab_core.runtime.execution.job import read_inputs
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port
 from senselab_core.runtime.planner import Plan, plan
 
-POLICY = RunConfig().identity_policy
+BYTES = RunConfig(config=RunConfigFile.load({"identity": {"policy": "bytes"}}))
+"""The run config the split's exact element identities were recorded under."""
+POLICY = BYTES.identity_policy
 LETTERS = "abc"
 CHECKSUM = "python-" + "1" * 64
 ENTRY = EntryAddress(checksum=CHECKSUM, fingerprint="4" * 64)
@@ -56,7 +59,7 @@ def _placed() -> Plan:
         ),
     )
     records = RecordSet([Record(id="r0", inputs={"spans": ValueInput(value=",".join(LETTERS))})])
-    return plan(graph, records, config=RunConfig())
+    return plan(graph, records, config=BYTES)
 
 
 def _split_result(placed: Plan) -> ResultRef:

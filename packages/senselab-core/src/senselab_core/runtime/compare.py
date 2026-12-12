@@ -152,9 +152,8 @@ class RunConfigFile(Formatted):
     def _by_name(cls, value: object) -> object:
         if not isinstance(value, Mapping):
             return value
-        framed = frame_defaults(COMPARISONS)
-        given = {t: b[FRAMES] for t, b in value.items() if t in framed and isinstance(b, Mapping) and FRAMES in b}
-        return {"by_name": {n: b for n, b in value.items() if n not in framed}, "frames": framed | given}
+        given = {t: b[FRAMES] for t, b in value.items() if isinstance(b, Mapping) and FRAMES in b}
+        return {"by_name": {n: b for n, b in value.items() if n not in given}, "frames": given}
 
     @field_serializer("thresholds")
     def _as_written(self, value: Thresholds) -> dict[str, dict[str, Any]]:
@@ -186,6 +185,8 @@ class RunConfigFile(Formatted):
         for name, bound in (merged["thresholds"] if isinstance(merged.get("thresholds"), Mapping) else {}).items():
             fields = (FRAMES,) if name in framed else tuple(Threshold.model_fields)
             _known(f"key of threshold {name!r}", bound, fields)
+        if isinstance(merged.get("thresholds"), Mapping):
+            merged["thresholds"] = {t: {FRAMES: n} for t, n in framed.items()} | dict(merged["thresholds"])
         _known("calibration key", merged.get("calibration"), RunCalibration.model_fields)
         _known("identity key", merged.get("identity"), IdentitySection.model_fields)
         return cls.model_validate(merged)
