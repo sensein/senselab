@@ -13,9 +13,9 @@ policies:
       canonical: quantised
     embedding@1:
       canonical: quantised
-    events@1:
+    events@2:
       canonical: quantised
-    intervals@1:
+    intervals@2:
       canonical: quantised
     metric@2:
       canonical: quantised
@@ -27,7 +27,7 @@ policies:
       canonical: quantised
     timemap@1:
       canonical: quantised
-    transcript@2:
+    transcript@3:
       canonical: quantised
     trials@1:
       canonical: quantised

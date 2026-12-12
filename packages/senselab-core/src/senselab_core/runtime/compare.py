@@ -22,13 +22,15 @@ from pydantic import Field, field_serializer, field_validator
 
 from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
 from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted
-from senselab_core.kernel.identity import field_pattern, index_free
+from senselab_core.kernel.identity import TIME_STEP_FIELD, field_pattern, index_free
 from senselab_core.kernel.wire import TYPE_TAGS
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.layers import BASE_PROFILE, JsonDocument, load_profile
 
 COMPARISON_FORMAT = "comparison@1.0"
+FRAMES = "frames"
+"""The `close` of a rule within a number of steps of the value's own `time_step_ns`, and the key giving that number."""
 
 Value = list[float | None] | str
 """One output leaf: numbers as a float list, a None where a value is absent, or anything else as its JSON."""
@@ -202,6 +204,9 @@ def _known(what: str, given: object, known: Iterable[str]) -> None:
 class Rule:
     """How one field compares: `exact`, `close` within the threshold named `threshold`, `optional` or `ignored`.
 
+    A `close` rule with `frames` (its `threshold` then `FRAMES`) is within `frames` steps of the `time_step_ns` of the
+    kernel value holding the field: `atol` `frames * time_step_ns`, `rtol` 0.
+
     `optional` marks the parent of an optional nested value (`span: Span | None`): absent it is one `[None]` leaf,
     present it is the leaves below it, so None against None agrees and None against a value differs at the parent.
     `ignored` marks provenance a value carries and is not made of (`Absent.source`): it is never judged.
@@ -209,6 +214,7 @@ class Rule:
 
     kind: Literal["exact", "close", "optional", "ignored"]
     threshold: str | None = None
+    frames: int | None = None
 
 
 @dataclass(frozen=True)
@@ -231,10 +237,15 @@ def _rule(where: str, raw: object) -> Rule:
         return Rule("optional")
     if raw == "ignored":
         return Rule("ignored")
-    if isinstance(raw, Mapping) and set(raw) == {"close"} and isinstance(raw["close"], str) and raw["close"]:
+    if isinstance(raw, Mapping) and raw.get("close") == FRAMES:
+        n = raw.get(FRAMES)
+        if set(raw) == {"close", FRAMES} and isinstance(n, int) and not isinstance(n, bool) and n >= 1:
+            return Rule("close", FRAMES, n)
+    elif isinstance(raw, Mapping) and set(raw) == {"close"} and isinstance(raw["close"], str) and raw["close"]:
         return Rule("close", raw["close"])
     raise ValueError(
-        f"{COMPARISON_FORMAT} {where}: a rule is 'exact', 'optional', 'ignored' or {{close: <threshold>}}, got {raw!r}"
+        f"{COMPARISON_FORMAT} {where}: a rule is 'exact', 'optional', 'ignored', {{close: <threshold>}} or"
+        f" {{close: frames, frames: <n >= 1>}}, got {raw!r}"
     )
 
 
@@ -546,7 +557,26 @@ def _close(a: Value, b: Value, bound: Threshold) -> str | None:
     )
 
 
-def _judge(path: str, a: Value | None, b: Value | None, rule: Rule, thresholds: Thresholds) -> Difference | None:
+def _bound(
+    rule: Rule, owner: str | None, expected: Mapping[str, Value], actual: Mapping[str, Value], thresholds: Thresholds
+) -> Threshold | None:
+    """Return the bound a rule judges by: its named threshold, or `frames` steps of its value's `time_step_ns`.
+
+    A frame rule reads the expected side's step, else the actual side's; two steps differ as their own exact leaf.
+
+    Raises:
+        ValueError: a frame rule whose value holds no `time_step_ns`.
+    """
+    if rule.frames is None:
+        return thresholds.by_name[rule.threshold] if rule.threshold is not None else None
+    where = f"{owner}.{TIME_STEP_FIELD}" if owner else TIME_STEP_FIELD
+    step = expected.get(where) or actual.get(where)
+    if not isinstance(step, list) or len(step) != 1 or step[0] is None:
+        raise ValueError(f"a {FRAMES} rule reads {where!r}, which the value does not hold as one number")
+    return Threshold(rtol=0.0, atol=rule.frames * step[0])
+
+
+def _judge(path: str, a: Value | None, b: Value | None, rule: Rule, bound: Threshold | None) -> Difference | None:
     if a is None or b is None:
         return Difference(
             path=path,
@@ -559,7 +589,6 @@ def _judge(path: str, a: Value | None, b: Value | None, rule: Rule, thresholds: 
             relative=None,
             detail="present on one side only",
         )
-    bound = thresholds.by_name[rule.threshold] if rule.threshold is not None else None
     why = _close(a, b, bound) if bound is not None else _exact(a, b)
     if why is None:
         return None
@@ -619,6 +648,7 @@ def compare_fields(
         UndeclaredComparison: a kernel value's type has no entry in `comparisons`, or a leaf that differs lies under
             a type that declares no rule for its path.
         KeyError: a rule names a threshold `thresholds` lacks.
+        ValueError: a frame rule's value holds no `time_step_ns`.
     """
     table = COMPARISONS if comparisons is None else comparisons
     digest = thresholds.canonical_digest()
@@ -653,7 +683,8 @@ def compare_fields(
         a, b = expected.get(path), actual.get(path)
         if a is not None and a == b:
             continue
-        if (difference := _judge(path, a, b, rules[path], thresholds)) is not None:
+        bound = _bound(rules[path], owners[path], expected, actual, thresholds)
+        if (difference := _judge(path, a, b, rules[path], bound)) is not None:
             found.append(difference)
     found.sort(key=lambda d: d.path)
     return Comparison(agree=not found, differences=tuple(found), thresholds=digest)

@@ -20,6 +20,9 @@ from senselab_core.kernel._base import (
 )
 from senselab_core.kernel.formats import FormatTag, Formatted
 
+TimeStep = Annotated[Nanoseconds, Field(gt=0)]
+"""The step, in ns, of the model frame grid a value's times lie on; it is the unit of a `frames` tolerance."""
+
 
 class TimeAnchor(Frozen):
     """Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known."""

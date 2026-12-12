@@ -182,7 +182,9 @@ def _passed(audio: Audio) -> dict[str, object]:
 
 def _spanned(audio: Audio) -> dict[str, object]:
     end = audio.frames * 10**9 // int(audio.sampling_rate)
-    return {"spans": Intervals(start_ns=[0], end_ns=[end], label=["speech"], clock_id=audio.anchor.clock_id)}
+    return {
+        "spans": Intervals(start_ns=[0], end_ns=[end], label=["speech"], clock_id=audio.anchor.clock_id, time_step_ns=1)
+    }
 
 
 @pytest.mark.contract

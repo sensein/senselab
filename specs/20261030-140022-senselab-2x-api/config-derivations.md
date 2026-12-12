@@ -408,6 +408,40 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
+A frame tolerance (`{close: frames, frames: n}` in comparison.yaml) becomes a `FrameGrid` of `n` frames, resolved
+per value to the `Grid` of step `n * time_step_ns` and `relative` 0. A time is an integer, so it takes the integer
+rule: buckets are centred on multiples of the step, two times in one bucket are less than the tolerance apart, and
+no bucket is wider than it. The step is a field of the value, hashed exact, so two values on different grids never
+share an identity.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml
+
+### types
+
+A time a model produced on its frame grid compares within `frames: 1` of that grid's step (`time_step_ns`): the
+spans of `transcript@3`, the columns of `intervals@2` and `events@2` (owner ruling of 2026-12-11). Task 4b-3's
+cross-hardware run (Step 0 at d3bd637b4; GPU job 32635062, CPU job 32635064) found one of eight Whisper
+transcripts whose word edges moved by 20 ms between an H100 and a CPU node: one Whisper frame, twenty times the 1 ms
+`time_ns` bound. The model cannot place an edge finer than one frame, so a difference of one frame is the smallest
+difference it can produce, and two frames is a different edge. `n = 1` is therefore the least tolerance that
+admits the measured noise. A time that is not on a model grid (a transcript's `extent`, an annotation span, a time
+map) keeps `time_ns`.
+
+The step a backend writes is read from its model, never written as a literal:
+
+- **Whisper** (`transformers`, `crisperwhisper`): `chunk_length / max_source_positions`, the transformers ASR
+  pipeline's own `time_precision`. At the pinned commits both models state `chunk_length: 30`
+  (preprocessor_config.json) and `max_source_positions: 1500` (config.json), so the step is 20 ms. `transformers`
+  reads both from the loaded pipeline, `crisperwhisper` from the pinned snapshot's two files; the stubs declare the
+  same geometry (`whisper_frontend.CHUNK_LENGTH_S`, `MAX_SOURCE_POSITIONS`).
+- **pyannote** (`pyannote`): the segmentation model's frame step, `receptive_field_size(2) - receptive_field_size(1)`
+  samples at `hparams.sample_rate`, read from the loaded pipeline. The pinned
+  `pyannote/speaker-diarization-community-1` ships its segmentation as a checkpoint with no config file; its SincNet
+  front end strides 10, 3, 3 and 3 samples, so the step is 270 samples at 16 kHz, 16.875 ms. The stub declares
+  that (`SEGMENTATION_STEP_SAMPLES`), and an env test checks it against the loaded model.
+
+No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
+
 ## benchmarks/data/equivalence.yaml
 
 ### backends

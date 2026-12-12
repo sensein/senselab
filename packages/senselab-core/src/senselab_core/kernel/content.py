@@ -9,6 +9,7 @@ from senselab_core.kernel._base import Frozen, value_digest
 from senselab_core.kernel.identity import (
     EXACT,
     EXACT_SLICE,
+    TIME_STEP_FIELD,
     ContentIdentity,
     IdentityPolicy,
     InputIdentity,
@@ -65,20 +66,26 @@ def _kernel_form(node: Frozen, hasher: TypeHasher, by_type: ByType | None) -> ob
     if not isinstance(node, _WIRE_TYPES):
         return {"value": node.canonical_digest()}
     own_hasher = hasher if by_type is None else by_type(node)
-    return _canonical(wire_form(node), "", own_hasher, type(node).identity_ignore, by_type)
+    step = getattr(node, TIME_STEP_FIELD, None)
+    return _canonical(wire_form(node), "", own_hasher, type(node).identity_ignore, by_type, step)
 
 
-def _canonical(
-    node: object, path: str, hasher: TypeHasher, ignore: tuple[str, ...], by_type: ByType | None = None
+def _canonical(  # noqa: PLR0913 - the node, its path, the hasher, what is ignored, the per-type hasher, the step
+    node: object,
+    path: str,
+    hasher: TypeHasher,
+    ignore: tuple[str, ...],
+    by_type: ByType | None = None,
+    step: int | None = None,
 ) -> object:
     if isinstance(node, Frozen):
         return _kernel_form(node, hasher, by_type)
     if isinstance(node, Mapping):
         children = ((str(k), v, f"{path}.{k}" if path else str(k)) for k, v in node.items())
-        return {k: _canonical(v, p, hasher, ignore, by_type) for k, v, p in children if not _ignored(p, ignore)}
+        return {k: _canonical(v, p, hasher, ignore, by_type, step) for k, v, p in children if not _ignored(p, ignore)}
     if isinstance(node, list | tuple):
-        return [_canonical(v, f"{path}[{i}]", hasher, ignore, by_type) for i, v in enumerate(node)]
-    grid = hasher.grid(path) if _is_number(node) else None
+        return [_canonical(v, f"{path}[{i}]", hasher, ignore, by_type, step) for i, v in enumerate(node)]
+    grid = hasher.grid(path, step) if _is_number(node) else None
     if grid is None:
         return node
     return quantised(node, grid)
@@ -89,7 +96,8 @@ def canonical_form(value: object, hasher: TypeHasher = EXACT) -> object:
 
     A kernel value is its wire form without what its type is not made of (`Frozen.identity_ignore`), also when it is
     held in a list or mapping; a file-backed one is its source identity, and one no port carries (no wire form) its
-    canonical digest. A leaf matching a precision of `hasher` is its bucket index.
+    canonical digest. A leaf matching a precision of `hasher` is its bucket index, a frame precision taken at the
+    value's own `time_step_ns`.
     """
     return _canonical(value, "", hasher, ())
 

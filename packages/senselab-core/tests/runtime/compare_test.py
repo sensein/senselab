@@ -8,15 +8,17 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab_core.kernel.identity import index_free
+from senselab_core.kernel.identity import TIME_STEP_FIELD, index_free
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.compare import (
     COMPARISONS,
     FLATTEN_VERSION,
+    FRAMES,
     Fields,
     NotWireForm,
+    Rule,
     RunConfigFile,
     Threshold,
     Thresholds,
@@ -26,12 +28,14 @@ from senselab_core.runtime.compare import (
     compare,
     compare_fields,
     flatten,
+    parse_comparisons,
     relabel,
 )
 from senselab_core.testing.values import samples_of
 
 ATOL = 0.5
-NAMES = sorted({r.threshold for t in COMPARISONS.values() for _, r in t.fields if r.threshold is not None})
+NAMES = sorted({r.threshold for t in COMPARISONS.values() for _, r in t.fields if r.frames is None and r.threshold})
+STEP_NS = 1_000_000  # invariant: a model grid of one millisecond, wider than every perturbation of a threshold test
 THRESHOLDS = Thresholds(by_name={n: Threshold(rtol=0.0, atol=ATOL) for n in NAMES})
 
 
@@ -54,6 +58,16 @@ def test_every_wire_format_declares_a_comparison() -> None:
             assert not undeclared, (tag, undeclared)
 
 
+def _bound_of(rule: Rule, reference: Fields) -> Threshold | None:
+    """Return the bound `rule` judges a leaf of `reference` by: its threshold, or its frames of the value's step."""
+    if rule.frames is None:
+        return None if rule.threshold is None else THRESHOLDS.by_name[rule.threshold]
+    held = reference[f"out.{TIME_STEP_FIELD}"]
+    assert isinstance(held, list) and held[0] is not None
+    step = held[0]
+    return Threshold(rtol=0.0, atol=rule.frames * step)
+
+
 def _perturbed(leaf: list[float | None], delta: float) -> list[float | None]:
     if not leaf:
         return [1.0]
@@ -65,6 +79,8 @@ def _perturbed(leaf: list[float | None], delta: float) -> list[float | None]:
 @pytest.mark.parametrize("tag", sorted(WIRE_FORMATS))
 def test_each_field_compares_by_its_declared_rule(tag: str) -> None:
     """Changing one leaf of a kernel value differs at exactly that path, judged by its type's rule and threshold.
+
+    A label a moved time leaves unmatched may differ too; a frame rule's bound is its frames of the value's step.
 
     A text leaf differs whatever its rule; a number within `atol` agrees under `close` and differs under `exact`;
     beyond it, both differ and the difference names the threshold and its bounds.
@@ -85,15 +101,17 @@ def test_each_field_compares_by_its_declared_rule(tag: str) -> None:
             found = compare_fields(reference, {**reference, path: json.dumps("changed")}, THRESHOLDS)
             assert [(d.path, d.rule) for d in found.differences] == [(path, rule.kind)], path
             continue
+        bound = _bound_of(rule, reference)
+        atol = ATOL if bound is None else bound.atol
         scale = max([1.0, *(abs(x) for x in leaf if x is not None)])
         if scale < 1e6 and leaf and leaf[0] is not None:
-            within = compare_fields(reference, {**reference, path: _perturbed(leaf, ATOL / 2)}, THRESHOLDS)
+            within = compare_fields(reference, {**reference, path: _perturbed(leaf, atol / 2)}, THRESHOLDS)
             assert within.agree is (rule.kind == "close"), path
-        beyond = compare_fields(reference, {**reference, path: _perturbed(leaf, scale * 1e-3 + 2 * ATOL)}, THRESHOLDS)
-        [difference] = beyond.differences
+        beyond = compare_fields(reference, {**reference, path: _perturbed(leaf, scale * 1e-3 + 2 * atol)}, THRESHOLDS)
+        [difference] = [d for d in beyond.differences if index_free(d.path).split("[")[0] not in labels]
         assert (difference.path, difference.rule, difference.threshold) == (path, rule.kind, rule.threshold)
         if rule.threshold is not None:
-            assert difference.bound == THRESHOLDS.by_name[rule.threshold]
+            assert difference.bound == bound
             assert difference.detail
 
 
@@ -171,7 +189,7 @@ def test_a_leaf_on_one_side_is_a_difference_and_an_undeclared_path_is_refused() 
 def _node(span: bool) -> Fields:
     timed = {"start_ns": 0, "end_ns": 5_000_000, "clock_id": "c"}
     node: dict[str, object] = {"text": "hi", "span": timed if span else None, "confidence": 0.5, "children": []}
-    return flatten({"t": {"format": "transcript@2.0", "segments": [node]}})
+    return flatten({"t": {"format": "transcript@3.0", "segments": [node], "time_step_ns": STEP_NS}})
 
 
 @pytest.mark.logic
@@ -191,14 +209,17 @@ def test_an_optional_parent_agrees_when_absent_on_both_sides_and_differs_against
     assert (reverse.expected, reverse.actual) == ("present", "absent")
     later: Fields = {**_node(True), "t.segments[0].span.end_ns": [9_000_000.0]}
     [moved] = compare_fields(_node(True), later, THRESHOLDS).differences
-    assert (moved.path, moved.rule, moved.threshold) == ("t.segments[0].span.end_ns", "close", "time_ns")
+    assert (moved.path, moved.rule, moved.threshold) == ("t.segments[0].span.end_ns", "close", FRAMES)
+    assert moved.bound == Threshold(rtol=0.0, atol=STEP_NS)
 
 
 def _turns(labels: list[str], ends: list[int] | None = None) -> Fields:
     """The flattened wire form of an `Intervals` output on port `spans`, one 10 ns turn per label by default."""
     starts = [10 * n for n in range(len(labels))]
     ends = ends or [s + 10 for s in starts]
-    spans = Intervals(start_ns=numpy.array(starts), end_ns=numpy.array(ends), label=numpy.array(labels), clock_id="c")
+    spans = Intervals(
+        start_ns=numpy.array(starts), end_ns=numpy.array(ends), label=numpy.array(labels), clock_id="c", time_step_ns=1
+    )
     return flatten({"spans": wire_form(spans, READER)})
 
 
@@ -342,3 +363,37 @@ def test_best_assignment_tie_break_is_pinned() -> None:
             expected = min(o for o in optima if sum(weights[r][c] for r, c in o) == best)
             assert best_assignment(weights) == expected
     assert best_assignment([[1.0, 1.0], [1.0, 1.0]]) == [(0, 0), (1, 1)]
+
+
+@pytest.mark.logic
+def test_a_frames_rule_is_within_frames_of_the_values_own_step() -> None:
+    """A frame rule's bound is `frames * time_step_ns` of the value holding the field, read per value."""
+    for step in (STEP_NS, 20 * STEP_NS):
+        timed: Fields = {**_node(True), "t.time_step_ns": [float(step)]}
+        within: Fields = {**timed, "t.segments[0].span.end_ns": [5_000_000.0 + step]}
+        beyond: Fields = {**timed, "t.segments[0].span.end_ns": [5_000_000.0 + step + 1]}
+        assert compare_fields(timed, within, THRESHOLDS).agree
+        [difference] = compare_fields(timed, beyond, THRESHOLDS).differences
+        assert difference.bound == Threshold(rtol=0.0, atol=step)
+
+
+@pytest.mark.logic
+def test_two_steps_differ_and_a_frames_rule_without_a_step_is_refused() -> None:
+    """The step compares exact; a frame rule over a value holding no step raises, naming where it read."""
+    other: Fields = {**_node(True), "t.time_step_ns": [2.0 * STEP_NS]}
+    assert compare_fields(_node(True), other, THRESHOLDS).paths == ("t.time_step_ns",)
+    stepless: Fields = {k: v for k, v in _node(True).items() if k != "t.time_step_ns"}
+    with pytest.raises(ValueError, match="t.time_step_ns"):
+        compare_fields(stepless, {**stepless, "t.segments[0].span.end_ns": [9_000_000.0]}, THRESHOLDS)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "raw",
+    [{"close": "frames"}, {"close": "frames", "frames": 0}, {"close": "frames", "frames": 1.5}, {"frames": 1}],
+)
+def test_a_malformed_frames_rule_is_refused(raw: dict[str, object]) -> None:
+    """A frame rule names a whole number of frames, at least 1, beside `close: frames`."""
+    text = json.dumps({"format": "comparison@1.0", "types": {"t@1": {"fields": {"x": raw}}}})
+    with pytest.raises(ValueError, match="frames"):
+        parse_comparisons(text)

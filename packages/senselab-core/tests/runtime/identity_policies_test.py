@@ -6,13 +6,13 @@ from pathlib import Path
 import numpy
 import pytest
 from senselab_core.kernel.content import content_identity, input_identity
-from senselab_core.kernel.identity import EXACT, Grid, IdentityPolicy, ReusePolicy, TypeHasher
+from senselab_core.kernel.identity import EXACT, FrameGrid, Grid, IdentityPolicy, ReusePolicy, TypeHasher
 from senselab_core.kernel.results import Embedding, Metric
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime import identity_policies
 from senselab_core.runtime.call import bind_input
-from senselab_core.runtime.compare import COMPARISONS, RunConfigFile, Threshold, Thresholds
+from senselab_core.runtime.compare import COMPARISONS, Rule, RunConfigFile, Threshold, Thresholds
 from senselab_core.runtime.config import ConfigError, load_yaml
 from senselab_core.runtime.identity_policies import (
     IdentityPolicyError,
@@ -27,6 +27,7 @@ from senselab_core.runtime.identity_policies import (
 pytestmark = pytest.mark.logic
 
 THRESHOLDS = RunConfigFile.load().thresholds
+FRAME_STEP_NS = 20_000_000  # invariant: any positive model step; one Whisper frame
 
 
 def _audio(samples: numpy.ndarray, clock: str | None = None) -> Audio:
@@ -74,20 +75,29 @@ def test_bytes_hashes_every_type_exact() -> None:
     assert all(bytes_policy.hasher(tag) == EXACT for tag in COMPARISONS)
 
 
+def _grid_of(rule: Rule) -> Grid | FrameGrid:
+    if rule.frames is not None:
+        return FrameGrid(frames=rule.frames)
+    bound = THRESHOLDS.by_name[str(rule.threshold)]
+    return Grid(step=bound.atol, relative=bound.rtol)
+
+
 def test_close_takes_each_precision_from_the_comparison_of_its_type() -> None:
-    """Each `close` field of a type's comparison is a precision of its `close` hasher: step `atol`, relative `rtol`."""
+    """Each `close` field of a type's comparison is a precision of its `close` hasher: step `atol`, relative `rtol`.
+
+    A `frames` field is a `FrameGrid` of its frames.
+    """
     close = packaged_policies(THRESHOLDS)["close"]
     for tag, comparison in COMPARISONS.items():
-        wanted = {p: r.threshold for p, r in comparison.fields if r.kind == "close"}
+        wanted = {p: r for p, r in comparison.fields if r.kind == "close"}
         hasher = close.hasher(tag)
         if not wanted:
             assert hasher.canonical == "exact"
             continue
         assert hasher.canonical == "quantised", tag
         assert set(hasher.precision) == set(wanted), tag
-        for pattern, name in wanted.items():
-            bound = THRESHOLDS.by_name[str(name)]
-            assert hasher.precision[pattern] == Grid(step=bound.atol, relative=bound.rtol), (tag, pattern)
+        for pattern, rule in wanted.items():
+            assert hasher.precision[pattern] == _grid_of(rule), (tag, pattern)
 
 
 def test_close_agrees_with_the_comparison_on_every_path_it_names() -> None:
@@ -99,8 +109,10 @@ def test_close_agrees_with_the_comparison_on_every_path_it_names() -> None:
                 continue
             path = pattern.replace("*", "x")
             assert comparison.rule(path) == rule, (tag, pattern)
-            bound = THRESHOLDS.by_name[str(rule.threshold)]
-            assert close.hasher(tag).grid(path) == Grid(step=bound.atol, relative=bound.rtol), (tag, pattern)
+            held = _grid_of(rule)
+            at = FRAME_STEP_NS if isinstance(held, FrameGrid) else None
+            want = held.at(FRAME_STEP_NS) if isinstance(held, FrameGrid) else held
+            assert close.hasher(tag).grid(path, at) == want, (tag, pattern)
 
 
 def test_close_audio_identity_ignores_bytes_identity_field() -> None:

@@ -51,6 +51,8 @@ SPLITS = ("calibration", "heldout")
 POOLED = "pooled:"
 SplitUnit = Literal["item", "speaker", "recording"]
 
+REFERENCE_STEP_NS = 1  # invariant: reference turns are float seconds rounded to whole ns, so their grid is 1 ns
+
 
 class _Once(logging.Filter):
     """Lets each distinct message through once."""
@@ -308,6 +310,7 @@ class VoxConverseDiarization(_PerItem):
             end_ns=[round(e * 1e9) for _, e, _ in item.reference],
             label=numpy.array([lab for _, _, lab in item.reference]),
             clock_id=hypothesis.clock_id,
+            time_step_ns=REFERENCE_STEP_NS,
         )
         return {"reference": reference, "hypothesis": hypothesis}
 
