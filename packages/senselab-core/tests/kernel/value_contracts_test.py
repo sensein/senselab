@@ -180,8 +180,8 @@ def test_multi_element_values_compare_and_hash() -> None:
         (_audio(), _audio()),
         (_audio().groups["audio"], _audio().groups["audio"]),
         (
-            Intervals(start_ns=ns, end_ns=ns + 5, label=numpy.array(["a", "b", "c"]), clock_id="c"),
-            Intervals(start_ns=ns, end_ns=ns + 5, label=numpy.array(["a", "b", "c"]), clock_id="c"),
+            Intervals(start_ns=ns, end_ns=ns + 5, label=numpy.array(["a", "b", "c"]), clock_id="c", time_step_ns=1),
+            Intervals(start_ns=ns, end_ns=ns + 5, label=numpy.array(["a", "b", "c"]), clock_id="c", time_step_ns=1),
         ),
         (Embedding(vector=numpy.array([1.0, 2.0]), space="s"), Embedding(vector=numpy.array([1.0, 2.0]), space="s")),
     ]
@@ -573,12 +573,12 @@ def test_labels_equal_by_value_are_one_value() -> None:
     """Label arrays of one set of strings are equal whatever width they were built at."""
     ns = numpy.array([0])
     by_width = [
-        Intervals(start_ns=ns, end_ns=ns + 1, label=numpy.array(["a"], dtype=dtype), clock_id="c")
+        Intervals(start_ns=ns, end_ns=ns + 1, label=numpy.array(["a"], dtype=dtype), clock_id="c", time_step_ns=1)
         for dtype in ("U1", "U3", "U9")
     ]
     assert by_width[0] == by_width[1] == by_width[2]
-    assert Events(time_ns=ns, label=numpy.array(["a\x00"]), value=None, clock_id="c") == Events(
-        time_ns=ns, label=numpy.array(["a"]), value=None, clock_id="c"
+    assert Events(time_ns=ns, label=numpy.array(["a\x00"]), value=None, clock_id="c", time_step_ns=1) == Events(
+        time_ns=ns, label=numpy.array(["a"]), value=None, clock_id="c", time_step_ns=1
     )
 
 
@@ -671,7 +671,10 @@ def test_audio_refuses_nan_of_either_sign_and_events_hold_one_nan() -> None:
         with pytest.raises(ValueError, match="NaN"):
             Audio.from_array(samples, RATE)
     ns = numpy.array([0, 1])
-    a, b = (Events(time_ns=ns, label=numpy.array(["a", "b"]), value=v, clock_id="c") for v in (nan, negative_nan))
+    a, b = (
+        Events(time_ns=ns, label=numpy.array(["a", "b"]), value=v, clock_id="c", time_step_ns=1)
+        for v in (nan, negative_nan)
+    )
     assert a == b and a.canonical_digest() == b.canonical_digest()
 
 

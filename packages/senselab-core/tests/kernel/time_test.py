@@ -144,15 +144,17 @@ def test_rebind_moves_every_clock_relative_field() -> None:
     words = Transcript(
         segments=(TranscriptNode(text="hi", span=Span(start_ns=1, end_ns=2, clock_id="a")),),
         extent=Span(start_ns=0, end_ns=5, clock_id="a"),
+        time_step_ns=1,
     )
-    intervals = Intervals(start_ns=[0, 5], end_ns=[5, 9], label=["x", "y"], clock_id="a")
-    events = Events(time_ns=[3], label=["e"], value=None, clock_id="a")
+    intervals = Intervals(start_ns=[0, 5], end_ns=[5, 9], label=["x", "y"], clock_id="a", time_step_ns=1)
+    events = Events(time_ns=[3], label=["e"], value=None, clock_id="a", time_step_ns=1)
     other = Span(start_ns=0, end_ns=1, clock_id="c")
     out = rebind((words, intervals, events, other), stored, reader, shift)
     assert out[0].segments[0].span == Span(start_ns=101, end_ns=102, clock_id="b")
     assert out[0].extent == Span(start_ns=100, end_ns=105, clock_id="b")
-    assert out[1] == Intervals(start_ns=[100, 105], end_ns=[105, 109], label=["x", "y"], clock_id="b")
-    assert out[2] == Events(time_ns=[103], label=["e"], value=None, clock_id="b") and out[3] is other
+    assert out[1] == Intervals(start_ns=[100, 105], end_ns=[105, 109], label=["x", "y"], clock_id="b", time_step_ns=1)
+    assert out[2] == Events(time_ns=[103], label=["e"], value=None, clock_id="b", time_step_ns=1)
+    assert out[3] is other and out[0].time_step_ns == 1
     assert rebind(stored, stored, reader, TimeMap(source="a", target="b", offset_ns=0)) == reader
     with pytest.raises(ValueError, match="keeps time"):
         rebind(stored, stored, reader, shift)

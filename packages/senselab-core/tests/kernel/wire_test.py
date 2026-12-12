@@ -116,13 +116,14 @@ def test_metric1_refused() -> None:
 
 
 @pytest.mark.logic
-def test_transcript1_refused() -> None:
-    """A `transcript@1` wire form, which declares no extent, is refused as retired; `transcript@2` is read."""
+@pytest.mark.parametrize("retired", ["transcript@1.0", "transcript@2.0", "intervals@1.0", "events@1.0"])
+def test_formats_before_the_time_step_refused(retired: str) -> None:
+    """Wire forms of `transcript@1` and `@2`, `intervals@1` and `events@1`, which declare no step, are refused."""
     node = TranscriptNode(text="hi", span=Span(start_ns=0, end_ns=5, clock_id="c"))
-    form = wire_form(Transcript(segments=(node,), extent=Span(start_ns=0, end_ns=5, clock_id="c")))
-    assert form["format"] == "transcript@2.0" and from_wire_form(form).model_dump() == form
+    form = wire_form(Transcript(segments=(node,), extent=Span(start_ns=0, end_ns=5, clock_id="c"), time_step_ns=1))
+    assert form["format"] == "transcript@3.0" and from_wire_form(form).model_dump() == form
     with pytest.raises(WireFormatRetired, match=WIRE_MIGRATION_STATEMENT):
-        from_wire_form({**form, "format": "transcript@1.0"})
+        from_wire_form({**form, "format": retired})
 
 
 @pytest.mark.logic

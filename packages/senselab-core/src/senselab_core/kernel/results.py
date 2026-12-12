@@ -21,7 +21,7 @@ from senselab_core.kernel._base import (
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.identity import TextIdentity
 from senselab_core.kernel.signals import Text
-from senselab_core.kernel.time import Span
+from senselab_core.kernel.time import Span, TimeStep
 
 
 def _finite_vector(v: object) -> numpy.ndarray:
@@ -93,15 +93,20 @@ class Embedding(Formatted):
 
 
 class Intervals(Formatted):
-    """Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`."""
+    """Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.
 
-    format: FormatTag = "intervals@1.0"
+    `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;
+    a time need not be a multiple of it.
+    """
+
+    format: FormatTag = "intervals@2.0"
     clock_fields: ClassVar[tuple[str, ...]] = ("start_ns", "end_ns")
 
     start_ns: NsArray
     end_ns: NsArray
     label: LabelArray
     clock_id: NonEmptyStr
+    time_step_ns: TimeStep
 
     @model_validator(mode="after")
     def _check_columns(self) -> "Intervals":
@@ -112,9 +117,13 @@ class Intervals(Formatted):
 
 
 class Events(Formatted):
-    """Columnar labelled instants `time_ns[i]` on `clock_id`, with an optional numeric `value` per event."""
+    """Columnar labelled instants `time_ns[i]` on `clock_id`, at a resolution of `time_step_ns`, with optional `value`.
 
-    format: FormatTag = "events@1.0"
+    `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;
+    a time need not be a multiple of it.
+    """
+
+    format: FormatTag = "events@2.0"
     clock_fields: ClassVar[tuple[str, ...]] = ("time_ns",)
 
     time_ns: NsArray
@@ -128,6 +137,7 @@ class Events(Formatted):
         | None
     )
     clock_id: NonEmptyStr
+    time_step_ns: TimeStep
 
     @model_validator(mode="after")
     def _check_columns(self) -> "Events":
@@ -167,19 +177,24 @@ class TranscriptNode(Frozen):
 class Transcript(Formatted):
     """A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.
 
-    Every span lies inside `extent`, on its clock; a transcript with no span may declare no extent.
+    Every span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that
+    produced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript
+    with no span may declare neither.
     """
 
-    format: FormatTag = "transcript@2.0"
+    format: FormatTag = "transcript@3.0"
 
     segments: tuple[TranscriptNode, ...]
     extent: Span | None = None
+    time_step_ns: TimeStep | None = None
 
     @model_validator(mode="after")
     def _spans_within_extent(self) -> "Transcript":
         spans = [n.span for s in self.segments for n in s.nodes() if n.span is not None]
         if spans and self.extent is None:
             raise ValueError("a transcript with timed spans declares its extent")
+        if spans and self.time_step_ns is None:
+            raise ValueError("a transcript with timed spans declares its time_step_ns")
         for span in spans:
             if self.extent is not None and span.clock_id != self.extent.clock_id:
                 raise ValueError(f"a span on clock {span.clock_id!r} in a transcript on clock {self.extent.clock_id!r}")

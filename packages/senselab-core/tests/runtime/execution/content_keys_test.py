@@ -121,7 +121,9 @@ def test_bytes_policy_never_served_close_result(tmp_path: Path) -> None:
     near, near_values = _plan(graph, [{"number": "0.5"}], close)
     again, _, near_events = _run(near, near_values, tmp_path / "near", results=store)
     assert _keys(again, "u") == _keys(first, "u") and _terminal(near_events, "u") == [("cache_hit", "exact")]
-    exact, _, events = _run(dataclasses.replace(placed, config=RunConfig()), values, tmp_path / "bytes", results=store)
+    exact, _, events = _run(
+        dataclasses.replace(placed, config=_config("bytes")), values, tmp_path / "bytes", results=store
+    )
     assert exact.done and _keys(exact, "e") == _keys(first, "e")
     assert _keys(exact, "u") != _keys(first, "u") and _terminal(events, "u") == [("finished", None)]
 
@@ -182,7 +184,9 @@ def _passed(audio: Audio) -> dict[str, object]:
 
 def _spanned(audio: Audio) -> dict[str, object]:
     end = audio.frames * 10**9 // int(audio.sampling_rate)
-    return {"spans": Intervals(start_ns=[0], end_ns=[end], label=["speech"], clock_id=audio.anchor.clock_id)}
+    return {
+        "spans": Intervals(start_ns=[0], end_ns=[end], label=["speech"], clock_id=audio.anchor.clock_id, time_step_ns=1)
+    }
 
 
 @pytest.mark.contract

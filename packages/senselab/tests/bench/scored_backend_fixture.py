@@ -12,5 +12,5 @@ def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -
     """Return, per item, a one-segment transcript wire form whose confidence scales with the forward's batch size."""
     confidence = params["step"] * params["backend_params"]["batch_size"]
     segment = {"text": "a", "confidence": confidence, "span": None, "children": []}
-    transcript = {"format": "transcript@2.0", "segments": [segment], "extent": None}
+    transcript = {"format": "transcript@3.0", "segments": [segment], "extent": None}
     return [{"outputs": {"transcript": transcript}} for _ in items]

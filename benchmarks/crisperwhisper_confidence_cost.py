@@ -9,7 +9,7 @@ each with `confidence` true and false after one warm-up decode. The times are th
 
 `--transcript --engine E --device D --out FILE` writes the transcript and diagnostics of one long-form item
 (`senselab_core.testing.librispeech.long_form`); `--compare A B` judges two such files
-by the packaged `transcript@2` comparison and run-config thresholds.
+by the packaged `transcript@3` comparison and run-config thresholds.
 """
 
 import argparse

@@ -9,7 +9,7 @@ Subcommands, in the order a campaign runs them:
 never run;
 `resample-items` and `resample-run` do the same for `signal.resample` over the audio of an `audio.embeddings` items
 file at `--target-rate`, the 1.x reference being `resample_audios`;
-`compare` writes `parity-comparison@1.0`: a run's outputs against the 1.x reference, or alone against one request,
+`compare` writes `parity-comparison@1.1`: a run's outputs against the 1.x reference, or alone against one request,
 by each kernel type's comparison (`runtime.compare`) under the thresholds of `--config`, a run config merged over the
 packaged one (`RunConfigFile.load`), whose digest the record carries. `packages/senselab/tests/parity` asserts the same.
 Calibration items are refused everywhere.
@@ -28,6 +28,7 @@ from types import ModuleType
 from typing import Any
 
 import numpy
+from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, SEGMENTATION_STEP_SAMPLES, frame_step_ns
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import (
     PARITY_COMPARISON_FORMAT,
@@ -38,6 +39,7 @@ from senselab_core.kernel.formats import (
 )
 from senselab_core.kernel.results import Embedding, Intervals, Transcript
 from senselab_core.runtime.compare import (
+    COMPARISONS,
     FLATTEN_VERSION,
     Fields,
     RunConfigFile,
@@ -45,6 +47,8 @@ from senselab_core.runtime.compare import (
     Value,
     compare_fields,
     flatten,
+    frame_defaults,
+    frames_of,
     index_free,
     stale_flatten,
 )
@@ -61,6 +65,8 @@ ARRAYS = "arrays"
 ARRAY_REF = "npy@1:"
 RESAMPLE_BACKEND = "numpy-sinc"
 REGULAR_GROUP = "regular-group@3.0"
+TURN_STEP_NS = frame_step_ns(SEGMENTATION_STEP_SAMPLES, EXPECTED_RATE)
+"""The frame step of 1.x's pyannote turns: its segmentation model is the SincNet the `pyannote` backend runs."""
 
 
 class ParityError(ValueError):
@@ -119,7 +125,8 @@ class ParityOutputs(Formatted):
 class ParityComparison(Formatted):
     """One parity decision: a run's differences per item `against` the 1.x `reference` or its alone `batch`.
 
-    `thresholds` is the canonical digest of the thresholds the decision was made under.
+    `thresholds` is the canonical digest of the thresholds the decision was made under, and `frames` the frames each
+    kernel type with a frames rule was judged within.
     """
 
     format: FormatTag = PARITY_COMPARISON_FORMAT
@@ -129,6 +136,7 @@ class ParityComparison(Formatted):
     device: NonEmptyStr
     against: NonEmptyStr
     thresholds: NonEmptyStr
+    frames: dict[str, int]
     mismatches: dict[str, list[str]]
 
     @property
@@ -235,6 +243,7 @@ def _turns(lines: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             "start_ns": [s for s, _, _ in turns],
             "end_ns": [max(s, e) for s, e, _ in turns],
             "label": [label for _, _, label in turns],
+            "time_step_ns": TURN_STEP_NS,
         }
     }
 
@@ -458,6 +467,7 @@ def decide(
         device=outputs.device,
         against=against,
         thresholds=thresholds.canonical_digest(),
+        frames={t: frames_of(thresholds, t) for t in frame_defaults(COMPARISONS)},
         mismatches=found,
     )
 

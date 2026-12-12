@@ -2,7 +2,7 @@
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds nothing; `handle`
 builds the engine `backend_params["engine"]` names (`ct2` or `transformers`) on first use and answers one
-`transcript@2.0` wire form, or one typed fault, per item. Imports are stdlib, numpy and `senselab_worker`; the library,
+`transcript@3.0` wire form, or one typed fault, per item. Imports are stdlib, numpy and `senselab_worker`; the library,
 `torch`, `soundfile` and `huggingface_hub` load inside the engine.
 """
 
@@ -10,6 +10,7 @@ import contextlib
 import functools
 import hashlib
 import importlib.metadata
+import json
 import math
 import os
 import shutil
@@ -25,7 +26,12 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
-from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
+from senselab.audio.tasks.speech_to_text.whisper_frontend import (
+    CHUNK_LENGTH_S,
+    MAX_SOURCE_POSITIONS,
+    MIN_INPUT_NS,
+    time_step_ns,
+)
 from senselab.item_faults import clamp_ns, init_model, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.crisperwhisper"
@@ -58,8 +64,17 @@ class Decoded:
     encode_reused: int = 0
 
 
+def snapshot_time_step_ns(snapshot: Path) -> int:
+    """Return the step of a Whisper snapshot's timestamps in ns, from its `chunk_length` and `max_source_positions`."""
+    processor = json.loads((snapshot / "preprocessor_config.json").read_text("utf-8"))
+    config = json.loads((snapshot / "config.json").read_text("utf-8"))
+    return time_step_ns(processor["chunk_length"], config["max_source_positions"])
+
+
 class StubModel:
     """The fake stack's model: deterministic words, evenly spaced over the audio, derived from its samples."""
+
+    time_step_ns = time_step_ns(CHUNK_LENGTH_S, MAX_SOURCE_POSITIONS)
 
     def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
         """Return three words spaced over `samples`; `language`, `max_new_tokens` and `confidence` are unused."""
@@ -95,7 +110,7 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@2.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
     `params` holds the task's `language` and `timestamps` and `backend_params` (`engine`, `max_new_tokens`,
     `confidence`).
@@ -118,7 +133,9 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "crisperwhisper", MIN_INPUT_NS)
             decoded = engine.transcribe(samples, language, tuning["max_new_tokens"], tuning["confidence"])
             duration_ns = round(samples.size / EXPECTED_RATE * NS_PER_S)
-            outputs: dict[str, Any] = {"transcript": transcript(decoded, timestamps, clock_id, duration_ns)}
+            outputs: dict[str, Any] = {
+                "transcript": transcript(decoded, timestamps, clock_id, duration_ns, engine.time_step_ns)
+            }
             if params.get(DIAGNOSTICS_KEY):
                 outputs["diagnostics"] = {
                     "windows": decoded.windows,
@@ -145,14 +162,14 @@ def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
     return tuning
 
 
-def transcript(decoded: Decoded, timestamps: str, clock_id: str, duration_ns: int) -> dict[str, Any]:
-    """Return the `transcript@2.0` wire form of `decoded` at the `timestamps` level.
+def transcript(decoded: Decoded, timestamps: str, clock_id: str, duration_ns: int, step_ns: int) -> dict[str, Any]:
+    """Return the `transcript@3.0` wire form of `decoded` at the `timestamps` level, its times on a `step_ns` grid.
 
     `word` gives one segment dividing into words, `segment` the same segment without words, `none` one untimed
     segment; no words give no segment. A word missing a time starts where the previous ended; spans are integer ns
     clamped to `duration_ns`.
     """
-    doc = functools.partial(_doc, extent=_span(0, duration_ns, clock_id))
+    doc = functools.partial(_doc, extent=_span(0, duration_ns, clock_id), step_ns=step_ns)
     text = " ".join(w for w, _, _ in decoded.words).strip()
     if not text:
         return doc([])
@@ -169,8 +186,8 @@ def transcript(decoded: Decoded, timestamps: str, clock_id: str, duration_ns: in
     return doc([_node(text, whole, mean, children if timestamps == "word" else [])])
 
 
-def _doc(segments: list[dict[str, Any]], *, extent: dict[str, Any]) -> dict[str, Any]:
-    return {"format": "transcript@2.0", "segments": segments, "extent": extent}
+def _doc(segments: list[dict[str, Any]], *, extent: dict[str, Any], step_ns: int) -> dict[str, Any]:
+    return {"format": "transcript@3.0", "segments": segments, "extent": extent, "time_step_ns": step_ns}
 
 
 def _span(start_ns: int, end_ns: int, clock_id: str) -> dict[str, Any]:
@@ -206,6 +223,7 @@ class Library:
             raise ValueError("the ct2 engine runs on cuda or cpu, not mps")
         compute = COMPUTE_TYPES[device]
         path = snapshot_download(str(model["id"]), revision=str(model["identity"]))
+        self.time_step_ns = snapshot_time_step_ns(Path(path))
         if engine == "ct2":
             path = _converted(path, str(model["identity"]), compute)
         if device == "mps":
