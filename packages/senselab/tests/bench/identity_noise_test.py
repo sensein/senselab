@@ -7,16 +7,18 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab_core.kernel.content import content_identity, input_identity
-from senselab_core.kernel.identity import buckets
-from senselab_core.kernel.results import Embedding
-from senselab_core.kernel.wire import wire_form
+from senselab_core.kernel.content import content_identity, input_identity, source_identity
+from senselab_core.kernel.identity import Grid, buckets
+from senselab_core.kernel.results import Embedding, Transcript, TranscriptNode
+from senselab_core.kernel.time import Span
+from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
 from senselab_core.runtime.identity_policies import identity_policy
 
 pytestmark = pytest.mark.logic
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "benchmarks" / "identity" / "noise.py"
+FRAME_NS = 20_000_000  # invariant: one Whisper frame, the step of the transcripts the table compares
 
 
 def _module() -> ModuleType:
@@ -77,7 +79,9 @@ def test_stored_digests_are_one_per_grid_and_sample_and_repeat() -> None:
     first, again = noise.stored_digests(config), noise.stored_digests(config)
     close = identity_policy("close")
     assert first == again
-    assert {f"{t}:{f}" for t, h in close.types.items() for f in h.precision} <= set(first)
+    assert {f"{t}:{f}" for t, h in close.types.items() for f, g in h.precision.items() if isinstance(g, Grid)} <= set(
+        first
+    )
 
 
 def test_stored_values_sit_at_bucket_edges_above_the_seam_too() -> None:
@@ -86,6 +90,8 @@ def test_stored_values_sit_at_bucket_edges_above_the_seam_too() -> None:
     config = noise.load_config()
     for hasher in identity_policy("close").types.values():
         for grid in hasher.precision.values():
+            if not isinstance(grid, Grid):
+                continue
             held = noise.edge_values(grid, int(config["seed"]), 16, float(config["decades"]))
             indices = buckets(held, grid).reshape(-1, 2)
             assert (indices[:, 1] == indices[:, 0] + 1).all()
@@ -108,3 +114,47 @@ def test_one_moved_stored_digest_flags_the_stored_row() -> None:
     lines = noise.table(_document(noise, [], stored), _document(noise, [], moved))
     [row] = [line for line in lines if "stored" in line]
     assert row.split(" | ")[1:2] == ["2"] and "0.500" in row and "FLAG" in row
+
+
+def _transcript_record(noise: Any, start_ns: int) -> dict[str, Any]:  # noqa: ANN401 - the module
+    span = Span(start_ns=start_ns, end_ns=start_ns + FRAME_NS, clock_id="c")
+    value = Transcript(
+        segments=(TranscriptNode(text="w", span=span),),
+        extent=Span(start_ns=0, end_ns=10 * FRAME_NS, clock_id="c"),
+        time_step_ns=FRAME_NS,
+    )
+    return {
+        "task": "audio.speech_to_text",
+        "backend": "b",
+        "fixture": "u1",
+        "port": "transcript",
+        "device": "cpu",
+        "type": "transcript@3",
+        "bytes": input_identity(value),
+        "close": content_identity(value, identity_policy("close")).identity,
+        "form": noise.encode(wire_form(value)),
+    }
+
+
+@pytest.mark.parametrize(("frames", "flagged"), [(1, False), (2, True)])
+def test_a_transcript_is_flagged_only_beyond_one_frame(frames: int, flagged: bool) -> None:  # noqa: FBT001
+    """Word spans one frame apart are within the transcript's tolerance; two frames apart are flagged."""
+    noise = _module()
+    left = _document(noise, [_transcript_record(noise, FRAME_NS)], {})
+    right = _document(noise, [_transcript_record(noise, FRAME_NS * (1 + frames))], {})
+    [row] = [line for line in noise.table(left, right) if line.startswith("| transcript@3")]
+    assert ("FLAG" in row) is flagged
+
+
+def test_file_backed_samples_are_not_in_the_stored_row() -> None:
+    """A sample read from a file has no stored digest: its bytes are written on each host afresh."""
+    noise = _module()
+    stored = noise.stored_digests(noise.load_config())
+    close = identity_policy("close")
+    kept = []
+    for tag in close.types:
+        [cls] = [c for c in WIRE_FORMATS.values() if type_tag(c) == tag]
+        for i, value in enumerate(noise._samples(cls.__name__)):  # noqa: SLF001 - the samples the row reads
+            kept.append(f"{tag}:sample-{i}" in stored)
+            assert (f"{tag}:sample-{i}" in stored) is (source_identity(value) is None), (tag, i)
+    assert any(kept) and not all(kept)

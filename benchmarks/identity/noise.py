@@ -21,8 +21,8 @@ from typing import Any
 
 import numpy
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.content import content_identity, input_identity
-from senselab_core.kernel.identity import RELATIVE_FLOOR, Grid, bucket_edge, buckets, index_free
+from senselab_core.kernel.content import content_identity, input_identity, source_identity
+from senselab_core.kernel.identity import RELATIVE_FLOOR, TIME_STEP_FIELD, Grid, bucket_edge, buckets, index_free
 from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
@@ -171,15 +171,22 @@ def cpu_features() -> dict[str, Any]:
 
 
 def stored_digests(config: Mapping[str, Any]) -> dict[str, str]:
-    """Return the `close` digest of each seeded value set: per grid its edge values' buckets, per type its samples."""
+    """Return the `close` digest of each seeded value set: per grid its edge values' buckets, per type its samples.
+
+    A frame grid's buckets are integer division at the value's own step, so its edges are left to the samples; a
+    file-backed sample is left out, as its bytes are written on each host afresh.
+    """
     close = identity_policy("close")
     found: dict[str, str] = {}
     for tag, hasher in sorted(close.types.items()):
         for field, grid in sorted(hasher.precision.items()):
+            if not isinstance(grid, Grid):
+                continue
             held = edge_values(grid, int(config["seed"]), int(config["edges_per_grid"]), float(config["decades"]))
             found[f"{tag}:{field}"] = hashlib.sha256(buckets(held, grid).astype("<i8").tobytes()).hexdigest()
         for i, value in enumerate(_samples(_type_of(tag).__name__)):
-            found[f"{tag}:sample-{i}"] = content_identity(value, close).identity
+            if source_identity(value) is None:
+                found[f"{tag}:sample-{i}"] = content_identity(value, close).identity
     return found
 
 
@@ -213,10 +220,13 @@ def _leaves(node: object, path: str = "") -> Iterator[tuple[str, object]]:
 def differences(left: object, right: object, tag: str) -> tuple[dict[str, float], bool, bool]:
     """Return the largest difference per numeric field, whether any exceeds its `close` tolerance, and structure.
 
-    The structure differs when the leaves' paths, a non-numeric leaf or an array's shape differ.
+    The structure differs when the leaves' paths, a non-numeric leaf or an array's shape differ. A frame tolerance is
+    taken at the left value's `time_step_ns`.
     """
     hasher = identity_policy("close").hasher(tag)
-    a, b = dict(_leaves(decode(left))), dict(_leaves(decode(right)))
+    left_form = decode(left)
+    step = left_form.get(TIME_STEP_FIELD) if isinstance(left_form, Mapping) else None
+    a, b = dict(_leaves(left_form)), dict(_leaves(decode(right)))
     largest: dict[str, float] = defaultdict(float)
     exceeds, structure = False, set(a) != set(b)
     for path in sorted(set(a) & set(b)):
@@ -227,7 +237,7 @@ def differences(left: object, right: object, tag: str) -> tuple[dict[str, float]
         gap = numpy.abs(x.astype(numpy.float64) - y.astype(numpy.float64))
         field = index_free(path)
         largest[field] = max(largest[field], float(gap.max(initial=0.0)))
-        grid = hasher.grid(path)
+        grid = hasher.grid(path, step)
         if grid is not None:
             exceeds = exceeds or bool((gap > grid.step + grid.relative * numpy.abs(y)).any())
         elif gap.any():
