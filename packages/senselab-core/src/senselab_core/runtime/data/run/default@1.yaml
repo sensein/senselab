@@ -25,4 +25,4 @@ thresholds:
     rtol: 1.0e-06
     atol: 1.0e-09
 identity:
-  policy: bytes
+  policy: close

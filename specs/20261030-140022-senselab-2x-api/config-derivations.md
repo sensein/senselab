@@ -400,7 +400,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### identity
 
-`policy` is `bytes`: every input is keyed on its exact content, the one rule that needs no measurement. `close` becomes the default only when the cross-hardware noise run (`benchmarks/identity/noise.py`) shows which types still differ across hardware under `bytes`. A user's own policies go under `identity.policies` and are chosen by name here; they are part of the run config's hash, so a run under another policy is another run.
+`policy` is `close`: each type that comparison.yaml gives a `close` field is keyed on its content at that precision, so a value recomputed on other hardware within its tolerance is reused. It became the default when the cross-hardware noise run (`benchmarks/identity/noise.py`, Task 4b-4 Step 3 at c44ba519a; GPU job 32720502 on one H100, CPU job 32720505 on a CPU node, one run each on a shared cluster) showed no type over its tolerance. Its digest-share column is what reuse gets: 1.000 for `intervals@2`, `metric@2` and `regular-group@3`, 0.875 for `transcript@3`, whose one differing transcript moved word edges by one 20 ms frame, and 0.000 for `embedding@1`, whose 192 components each risk a 0.1 bucket edge (largest difference 0.034). A difference within tolerance that crosses a bucket edge is a miss, never a wrong hit (owner ruling 2026-12-11). `bytes` stays one setting away. A user's own policies go under `identity.policies` and are chosen by name here; they are part of the run config's hash, so a run under another policy is another run.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/identity_policies.yaml
 
