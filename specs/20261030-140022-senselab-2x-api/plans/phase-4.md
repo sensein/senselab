@@ -186,7 +186,7 @@ written into code, data or specs (P-28).
 7. **A backend that is not batch-invariant is batched.** The probed batch size is not in the key and changes call by
    call, so a variant output would make what is stored depend on scheduling. Pinned by Task 0b's generated
    `test_batch_invariant_<backend>` (outputs at size 1 and each probed size equal under run-config thresholds), required
-   in every backend task (13, 14, 16, 17, 18, 19, 27d, 29b).
+   in every backend task (13, 14, 16, 17, 18, 19, 27d, 29b, 29d-29f, 29h).
 8. **A precision that does not fit the noise.** A precision finer than the real cross-hardware noise silently stops
    reuse (a miss, never a wrong hit); values farther apart than the precision must never share a digest; a key under one
    policy is served to another only when all its applied hashers are exact. Pinned in Task 4b-1 (`test_values_differing_beyond_precision_hash_apart`), Task
@@ -243,8 +243,13 @@ packages/senselab/src/senselab/
   audio/tasks/triage/              # triage measurement tasks                                    Tasks 25a-27d
   audio/tasks/redact/                                                                          Task 29a
   multimodal/demux.py                                                                          Task 29b
+  multimodal/frames.py             # the pyav frame reader and the one frame-sampling rule       Task 29e
+  video/tasks/standardize/, video/data/standardize.yaml                                       Task 29d
+  video/tasks/embeddings/                                                                      Task 29f
+  metrics/tasks/{interval_detection,event_detection}.py                                       Task 29g
+  video/tasks/localize_events/, signal/tasks/merge_windows.py, video/data/localize_events.yaml Task 29h
   pipelines/{explore_conversation,health_measurements,voice_activity,audio_analysis,adaptive,
-             voice_measurements,speech_pii}.py                                                 Tasks 15, 19b, 22b, 23, 28, 29c
+             voice_measurements,speech_pii,localize_events}.py                     Tasks 15, 19b, 22b, 23, 28, 29c, 29h
   data/catalogue.yaml, env_licenses.yaml, env_locks/, env_grouping.yaml
 packages/*/tests/...               # mirrors the above
 packages/senselab/tests/consolidation/members.yaml  # each former member's configuration and source digest  Task 1b
@@ -259,7 +264,8 @@ benchmarks/manifests/accelerometry.yaml   # the public accelerometry recording  
 4 → 4b-1 → 4b-2 (also 7) → 4c → 5 → 6a → 6b → 6c · 4b-2 → 4b-3 → 4b-4 (before 15) · 7 → 8 → 9, 10 · 10 → 11a → 11b → 11c → 12a → 12b · 12c (after 0b, before any new env) ·
 13 (1b, 12c), 14 (1b, 11c, 12c) → 15 (5, 9, 11a, 12a) · 16, 17, 18, 19 (0b, 1b, 12c) · 19b (5, 12a) · 20a, 20b (12a),
 20c (14) → 21 (19b) → 22a → 22b (5, 14, 16, 17, 18, 19) → 23 (6c) · 24 (8, 1) → 25a (12b, 20b) → 25b → 26a (20a) → 26b
-→ 27a (13, 17) → 27b → 27c (16, 17) → 27d → 28 (6b) · 29a (1b) → 29b (12c) → 29c (5, 6a) · 30 (13-19, 29b) · 31 → 32
+→ 27a (13, 17) → 27b → 27c (16, 17) → 27d → 28 (6b) · 29a (1b) → 29b (12c) → 29c (5, 6a) · 29b → 29d (0b) · 29b → 29e (11a, 11c) → 29f (14) · 29g (1b, 4b-4) · 29e → 29h
+(4b-4, 5, 12a, 29d, 29g) · 30 (13-19, 29b, 29d, 29f, 29h) · 31 → 32
 → 33 → 34. Nothing in the order waits on an unmerged 1.x PR.
 
 ---
@@ -2476,6 +2482,198 @@ Task 1b.
 - [ ] **Step 1–3:** `test_demux_audio_shares_video_clock`, `test_video_stamp_detects_rewrite`, contract tests;
   `test_batch_invariant_pyav`; review, commit, CI green; spec ADR-005 amendment.
 
+### Task 29d: Merge C-49: `video.standardize`
+
+**Model:** sonnet implements; opus reviews (ADR-005, ADR-009). **Tier:** logic, contract, env (ORCD CPU and typed
+L40S). **Implements:** merge C-49; alpha PR #625's behaviour. **Depends on:** Tasks 0b, 12c, 29b.
+
+**Files:** `video/tasks/standardize/{api,ffmpeg_backend}.py`, written from the 1.x
+`video/tasks/standardize_encoding/` at #625's head `4e2a8237` (not moved); `video/data/standardize.yaml` (the
+`archival` and `transient` profiles: preset, CRF, GOP rule, audio bitrate, thread count, check tolerances, each with
+its derivation in `config-derivations.md`); the `ffmpeg` env lock and license record; tests under
+`packages/senselab/tests/video/`.
+
+**Interfaces:**
+- `video.standardize` (`Video` → `Video`, `like=` its input), `@task(name="video.standardize", version="1",
+  kind="transform")`. Params `profile: Literal["archival", "transient"]`, `resolution: int | tuple[int, int] | None`,
+  `resolution_mode: Literal["fit", "pad", "crop", "stretch"]`, `resolution_multiple: int | None`, `fps: float | None`,
+  `audio_rate: int | None`, `audio_channels: int | None`; `None` keeps the source. The output is H.264 High, `yuv420p`,
+  AAC, `+faststart`, metadata stripped, native timestamps kept, no B-frames, a keyframe every `round(fps)` frames,
+  rotation applied, odd sizes cropped to even, first video and first audio stream only.
+- This is the first task whose output is an encoded file. The store keeps it as a content-addressed blob and the
+  output `Video` is stamped over it (spec: ADR-005 and ADR-009 amendments). A conforming source is remuxed (video
+  copy, audio-only re-encode when only audio differs); the mode is recorded in provenance.
+- Backends `libx264` (CPU, the reference; byte-reproducible for one ffmpeg build and thread count) and `nvenc` (GPU,
+  `devices=("cuda",)`; its `-cq` is not x264's CRF, so it serves `transient` only and refuses `archival` at plan time
+  through `supports`). Both run in the isolated `ffmpeg` env (a pixi env per design §4.4, ffmpeg and ffprobe built
+  with libx264; its license record is GPL-2.0-or-later). The 1.x `backend="auto"` is the execution profile's choice
+  (P-8), not a parameter.
+- The post-encode check (frame count, timestamps within one frame of the source, GOP pattern, no B-frames,
+  geometry, audio within tolerance) runs inside the task; a failing check is a `ContentFault` and leaves no output.
+  The 1.x error codes map to `ContentFault` and `Absent` causes (`no-video`, `no-frames`, `unreadable`).
+- Model input targets (1.x `ModelInputSpec`) become an optional `input:` section of a model's catalogue entry
+  (resolution, mode, multiple, fps, audio rate and channels, each with its source), read at plan time by a
+  pipeline that standardizes for a model. Only entries read from a processor config at the pinned commit are carried.
+- 1.x only: `cache_dir` and its key (the store does this), the `max_seconds` window (a `signal.crop` upstream, Task
+  29e), the benchmark script (its rows become `benchmarks/manifests/video_standardize.yaml`).
+
+- [ ] **Step 1: Failing tests:** `test_keyframes_every_round_fps_frames` (CFR 25, 30, 60, 29.97, 23.976),
+  `test_no_b_frames`, `test_vfr_timestamps_preserved`, `test_audio_copied_or_reencoded`, `test_rotation_applied`,
+  `test_odd_size_cropped_to_even`, `test_metadata_stripped`, `test_conforming_source_is_remuxed`,
+  `test_resolution_modes`, `test_fps_resampling_sets_gop`, `test_failed_check_leaves_no_output`,
+  `test_nvenc_refuses_archival_at_plan_time`, `test_output_video_stamped_over_store_blob`,
+  `test_catalogue_input_targets_from_processor_config`, `test_member_standardize_video_encoding_parity` (1.x at #625's
+  head, synthetic clips), `test_defaults_declared_per_member`, `test_batch_invariant_libx264`, contract tests.
+- [ ] **Step 2–3:** implement; run `packages/senselab/tests/video`; review, compact, commit; push; CI green.
+- [ ] **Step 4 (ORCD, two CPU partitions of different CPU models and a typed L40S; H100 and A100 have no NVENC):**
+  `libx264` output bytes equal across the two CPU models at one env lock, and `nvenc` passes the check. Must show
+  equal digests for every synthetic clip; spec: ADR-005 and ADR-009 amendments, `consolidation.md` C-49 row, ledger
+  row (provisional mark #625's head; Task 1 reconciles on merge). C-49 closed.
+
+### Task 29e: `signal.windows` and `signal.crop` over a `Video`
+
+**Model:** sonnet implements; opus reviews (ADR-002, ADR-005). **Tier:** logic, contract, env. **Implements:** C-14
+and C-21 extended to `FrameSequence`, so a video is cut into clips by the same two tasks as a series (P-26, P-37).
+**Depends on:** Tasks 11a, 11c, 29b.
+
+**Files:** `signal/tasks/{windows,crop}.py` (a `FrameSequence` input path), `multimodal/frames.py` (the pyav frame
+reader used inside workers), tests under `packages/senselab/tests/signal/`.
+
+**Interfaces:**
+- `signal.windows` accepts a `Video` and returns `Intervals` on the video's clock with `time_step_ns` its frame
+  duration (VFR: the median frame step); `align="frames"` puts window edges on frame times.
+- `signal.crop` accepts a `Video` and returns `list[Video]` (`like=` its input), one per interval: frames are not
+  decoded in the kernel. Each element's identity is its frames (P4-14): the digest of its decoded frames, computed in
+  the pyav worker on the `content_identity` grid, so a clip cropped from two containers with the same frames shares
+  one job. Its anchor is the parent clock and the span's start.
+- One frame-sampling rule, `frames.sample(times, fps)` (nearest earlier frame), used by every video backend (Tasks
+  29f, 29h); the 1.x `_resample_indices` of #646 is its parity reference.
+
+- [ ] **Step 1: Failing tests:** `test_video_windows_on_frame_times`, `test_video_windows_state_frame_step`,
+  `test_video_crop_keeps_class`, `test_video_crop_identity_is_its_frames`,
+  `test_equal_frames_from_two_containers_share_one_job`, `test_crop_then_place_round_trips_video_times`,
+  `test_frame_sampling_nearest_earlier`, `test_batch_invariant_pyav_crop`, contract tests.
+- [ ] **Step 2–3:** implement; run the touched files; record the cost of the frame digest per minute of 720p30 video
+  in `config-derivations.md`; review, compact, commit; push; CI green.
+
+### Task 29f: Merge C-50: `video.embeddings`
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env (ORCD H100). **Implements:** merge C-50;
+alpha PR #646's behaviour. **Depends on:** Tasks 0b, 12c, 14, 29e.
+
+**Files:** `video/tasks/embeddings/{transformers,transformers_backend}.py`, written from the 1.x
+`video/tasks/ssl_embeddings/` at #646's head `5807154f` (not moved); catalogue entries for the V-JEPA 2 models,
+pinned by commit with their license records; tests under `packages/senselab/tests/video/`, with #646's vendored
+V-JEPA 2 ViT-g processor config.
+
+**Interfaces:**
+- `video.embeddings` (`Video` → `Embedding`, one vector per item; `space` the resolved model identity), Params
+  `fps: float`, `frames_per_clip: int`, `layers="output"`, `pool: Literal["mean"]`. `fps` and `frames_per_clip`
+  default from the model's catalogue `input:` section (Task 29d), so a model's clip geometry is data. An item shorter
+  than one clip is `Absent(content, too_short)`.
+- Per-clip embeddings of a long video are a composition, as for audio (C-1): `signal.windows` → `signal.crop` →
+  `map(video.embeddings)` (Task 29e). The 1.x `(n_clips, hidden)` tensor and its trailing-clip drop are that
+  composition with the window grid dropping a partial window.
+- Backend `transformers` (`AutoModel` and `AutoVideoProcessor` at the resolved commit; frames decoded in the worker by
+  Task 29e's reader), `devices=("cuda", "cpu")`, env group per Task 12c, `supports={"layers": ("output",), "pool":
+  ("mean",)}`. The 40-hex check of 1.x is the core's `ResolvedModel` (§4.3), not a task check.
+- 1.x only: `VideoSSLEmbeddings` and its provenance dict (the core records both).
+
+- [ ] **Step 1: Failing tests:** `test_one_vector_per_clip`, `test_space_is_resolved_model_identity`,
+  `test_short_item_is_absent_too_short`, `test_clip_geometry_from_catalogue`,
+  `test_preprocess_from_vjepa2_processor_config` (vendored config, tiny random model, no download),
+  `test_windows_crop_map_equals_1x_clip_loop` (tiny model), `test_member_extract_ssl_embeddings_from_video_parity` (1.x
+  at #646's head; ORCD, cpu and H100), `test_defaults_declared_per_member`, `test_batch_invariant_transformers_video`,
+  contract tests.
+- [ ] **Step 2–3:** implement; run `packages/senselab/tests/video`; review, compact, commit; push; CI green.
+- [ ] **Step 4 (ORCD, typed H100 and a CPU partition):** parity and the env test on the pinned default model over a
+  public CC-licensed clip (docs.md fixture policy); peak GPU memory recorded. Must show parity within the packaged
+  `embedding` tolerance; spec: `consolidation.md` C-50 row, ledger row (provisional mark #646's head). C-50 closed.
+
+### Task 29g: Merge C-51, C-52: `metrics.interval_detection` and `metrics.event_detection`
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract. **Implements:** merges C-51 and C-52; alpha PR
+#636's metrics half. **Depends on:** Tasks 1b, 4b-4.
+
+**Files:** `metrics/tasks/{interval_detection,event_detection}.py`, written from #636's `metrics.py` (not moved);
+`metrics/data/detection.yaml` (the tIoU thresholds 0.3..0.7, the ActivityNet and OpenTAD convention, with its
+derivation); tests under `packages/senselab/tests/metrics/`.
+
+**Interfaces:**
+- `metrics.interval_detection` (`reference: Intervals`, `hypothesis: Intervals` → `Metric`), Params `measure:
+  Literal["precision", "recall", "f1", "map"]`, `tiou: float | None` (`None` with `map` averages the packaged
+  thresholds), `label: str | None` (`None` pools labels). Inputs agree on `clock_id`. `map` needs a ranking score, so
+  it is declared and refused at plan time (ruling P4-17).
+- `metrics.event_detection` (`reference: Events`, `hypothesis: Events` → `Metric`), Params `measure:
+  Literal["precision", "recall", "f1"]`, `tolerance_frames: int` (within that many of the reference's
+  `time_step_ns`, as `comparison.yaml`'s frames rule), `label: str | None`.
+- Pooled over a dataset through `Metric`'s numerator and denominator, as the other metrics. Expected distinct from
+  `metrics.span_f1` (text offsets, exact match), recorded in `consolidation.md`.
+- Phase 5 (C-51 stays open for them): per-label presence with balanced accuracy and MCC, repeat-count error, variant
+  confusion; the shuffled and whole-recording floors are compositions over these metrics. 1.x only: `rasterize`.
+
+- [ ] **Step 1: Failing tests:** known-answer tests (one match at tIoU 0.5, a point event inside and outside the
+  tolerance), `test_tolerance_is_in_frames_of_the_reference_step`, `test_pooled_over_items_by_parts`,
+  `test_map_refused_without_a_score`, `test_member_<name>_parity` for `seg_prf`, `event_prf`, `tiou` (1.x at #636's
+  head), `test_defaults_declared_per_member`, contract tests.
+- [ ] **Step 2–3:** implement; run `packages/senselab/tests/metrics`; review, compact, commit; push; CI green;
+  `consolidation.md` C-51, C-52 rows.
+
+### Task 29h: Merge C-53, C-54: `video.localize_events`, `signal.merge_windows`, the `localize_events` pipeline
+
+**Model:** opus implements; opus reviews (prompt and reply validation are identity-relevant). **Tier:** logic,
+contract, env, usecase (ORCD typed H200). **Implements:** merges C-53 and C-54; alpha PR #636's localization half.
+**Depends on:** Tasks 4b-4, 5, 12a, 29d, 29e, 29g.
+
+**Files:** `video/tasks/localize_events/{api,vllm_omni_backend,reply}.py` and `signal/tasks/merge_windows.py`, written
+from the 1.x `video/tasks/event_localization/` at #636's head `7dbff3ae` (not moved);
+`video/data/localize_events.yaml` (prompt template, default window length and hop, `gap_s`, each with its derivation;
+#636's `specs/20261105-video-event-localization/design.md` measurements move to `config-derivations.md`);
+`data/server_settings/localize_events_vllm_omni.yaml`; `pipelines/localize_events.py`; the catalogue entry for
+Qwen3-Omni, pinned by commit with its license record.
+
+**Interfaces:**
+- `video.localize_events` (`Video` → outputs `segments: Intervals` and `points: Events`, times relative to the item's
+  start, P4-14). Params `instruction: str`, `labels: Mapping[str, str]` (label to definition, in prompt order; the
+  closed set), `point_labels: tuple[str, ...]`, `strict: bool`. The prompt is built from the packaged template, so
+  template and labels enter the key; the reply is constrained by the label set as a JSON-schema enum, then
+  validated (labels outside the set, bad or reversed times, clamping, a reply cut off mid-list). Validation counts
+  (`bad_label`, `folded`, `salvaged`, `clamped`, …) go to the result's provenance.
+- **Time step.** Both outputs carry `time_step_ns` (`intervals@2`, `events@2`): the coarser of the model's temporal
+  grid at the sampled fps (Qwen3-Omni: temporal patch over fps, from the pinned `config.json`) and the reply's
+  resolution (the template asks for 0.1 s). `comparison.yaml`'s `{close: frames}` then compares localized times
+  within frames of that step, so two hardware runs one grid step apart match for comparison (Task 4b-4).
+- A window the server refuses as too long is halved inside the element, down to the profile's minimum, and the
+  halves' replies are rebased onto the element's clock; a window still refused is `Absent(content, too_long)`.
+- Backend `vllm-omni` (`Env.server("vllm-omni-server")`, `devices=("cuda",)`, greedy decoding, each item alone, so
+  `batch_invariant=True`), on the stack design §4.4 already names.
+- `signal.merge_windows` (`list[Intervals]` on window clocks + `windows: Intervals` → `Intervals` on the parent clock),
+  Params `gap_s`, `min_duration_s`: each element rebased by its window's start with `signal.place`'s rebase (one
+  implementation), then same-label spans within `gap_s` chained with C-16's span algebra. The output's `time_step_ns`
+  is its inputs' (mixed steps are refused).
+- `pipelines/localize_events.py`: `video.standardize(profile="transient")` (keyframes every second, so windows cut on
+  keyframes) → `signal.windows` (length and hop from the run config) → `signal.crop` → `map(video.localize_events)` →
+  `signal.merge_windows`; point events are placed with `signal.place`.
+- 1.x only: the caller-supplied `ask(window)` loop (the pipeline replaces it), the window-vote score (ruling P4-17:
+  the merge emits no score), `WindowReply` and `LocalizationResult`.
+
+- [ ] **Step 1: Failing tests:** `test_reply_labels_outside_set_dropped_and_counted`,
+  `test_reversed_and_out_of_window_times_clamped_or_dropped`, `test_truncated_reply_salvaged`,
+  `test_strict_accepts_exact_labels_only`, `test_schema_enum_is_the_label_set`, `test_prompt_template_enters_the_key`,
+  `test_localized_times_state_the_models_temporal_grid_step`, `test_refused_window_halved_then_absent`,
+  `test_merge_windows_chains_within_gap`, `test_merge_windows_refuses_mixed_steps`,
+  `test_merged_times_on_parent_clock`, `test_localized_events_within_a_frame_match_under_close`,
+  `test_member_<name>_parity` for `plan_windows`, `split_window`, `shift_segments`, `parse_reply`, `merge_windows`
+  (1.x at #636's head, synthetic replies), `test_defaults_declared_per_member`, `test_batch_invariant_vllm_omni`
+  (stub), contract tests.
+- [ ] **Step 2–3:** implement; run `packages/senselab/tests/video` and `packages/senselab/tests/signal`; review,
+  compact, commit; push; CI green.
+- [ ] **Step 4 (ORCD, typed H200; usecase):** the pipeline on the synthetic clips of #636's design (24 clips, five
+  known events each) and on one public CC-licensed clip, scored with Task 29g's metrics; peak GPU memory of the
+  server recorded. Must show the matched counts at tIoU 0.5 per condition beside #636's table; a visual-event
+  condition below its 1.x count is reported to the owner; spec: `consolidation.md` C-53, C-54 rows, ledger row
+  (provisional mark #636's head). C-53, C-54 closed.
+
 ### Task 29c: The cross-modal pipeline `speech_pii`; R-268
 
 **Model:** sonnet implements; opus reviews. **Tier:** logic, contract, usecase (ORCD H100). **Implements:** P-24's
@@ -2496,7 +2694,7 @@ measurement supports.
 
 **Model:** sonnet implements (ORCD submission); opus reviews. **Tier:** env (ORCD). **Implements:** owner decision 3
 (measurement late); the `close` precisions rederived over every shipped backend. **Depends on:** Tasks 4b-3, 13-19,
-27d, 29b.
+27d, 29b, 29d, 29f, 29h.
 
 - [ ] **Step 1 (ORCD):** `scripts/env_grouping.py` over every lock; env count and per-worker resident memory of the
   audio_analysis pipeline with the grouping and with one env per backend, on one H100 node. Must show fewer envs and
@@ -2712,6 +2910,12 @@ replacement is a new task name or version, so every key of every member changes 
 | C-11 | 1.x `voice_activity_detection`; audio_analysis speech-presence evidence; energy VAD | `pipelines/voice_activity.py` (a composition, no task) | 19b |
 | C-12 | 1.x `redaction`, `pii_detection.detect_pii_in_audios`; triage `nodes/redact` | `audio.redact` and the `speech_pii` pipeline | 29a, 29c |
 | C-13 | 1.x `preprocessing` (resample, downmix, filter, normalise) | `signal.resample`, `signal.channels`, `signal.filter`, `signal.rescale` | 11a |
+| C-49 | 1.x `standardize_video_encoding` (#625) | `video.standardize` (`profile`, targets; backends `libx264`, `nvenc`) | 29d |
+| C-50 | 1.x `extract_ssl_embeddings_from_video` (#646) | `video.embeddings` (`fps`, `frames_per_clip`, `pool`); clips from `signal.windows`, `signal.crop` | 29e, 29f |
+| C-51 | 1.x `event_localization` `seg_prf`, `tiou`, `map_tal` (#636) | `metrics.interval_detection` (`measure`, `tiou`, `label`) | 29g |
+| C-52 | 1.x `event_localization` `event_prf` (#636) | `metrics.event_detection` (`measure`, `tolerance_frames`, `label`) | 29g |
+| C-53 | 1.x `event_localization` `localize_events`, `build_prompt`, `parse_reply`, `segment_list_schema`, `split_window` (#636) | `video.localize_events` and the `localize_events` pipeline | 29h |
+| C-54 | 1.x `event_localization` `merge_windows`, `shift_segments` (#636) | `signal.merge_windows` (`gap_s`, `min_duration_s`) | 29h |
 | — | 2.x metrics `wer`, `der`, `eer`, `span_f1`, `resample_error` | checked by Task 1b; expected distinct (different algorithms) | — |
 
 ## Phase 3 register rows, rechecked against the new pydra
@@ -2744,7 +2948,7 @@ behaviour that a Phase 4 parity step compares against. No Phase 4 task waits on 
 | #660 | `resample_audios` computes in float64; results record their environment | Carried by `signal.resample`@3 (float64 sum, float32 out); C-20's reference is its head `87401965`, a provisional mark pinned like `T`; Task 1 reconciles on merge | No | Yes (`audio/tasks/preprocessing`, `utils/provenance`) |
 | #649 | `ssl_embeddings` uses the encoder of encoder-decoder models | Ported in Task 14 from the PR head; reconciled on merge | No | Yes (`audio/tasks/ssl_embeddings`) |
 | #641 | ppgs venv pins `espnet<202609` | Left on 1.x; Phase 5 ports ppgs with the pin | No | Yes (venv lock; outputs bit-identical per the PR) |
-| #646, #636, #625 | video `ssl_embeddings`, `event_localization`, `standardize_encoding` | Left on 1.x; Phase 5. Task 29b does not depend on #625 | No | Yes (`video/tasks`) |
+| #646, #636, #625 | video `ssl_embeddings`, `event_localization`, `standardize_encoding` | Amended 2026-12-12: ported from the PR heads `5807154f`, `7dbff3ae`, `4e2a8237` (provisional marks) in Tasks 29f, 29g-29h, 29d; reconciled on merge. Task 29b does not depend on #625 | No | Yes (`video/tasks`) |
 | #645 | evaluation; an `events` data structure | Left on 1.x; `events` superseded by kernel `Events`/`Intervals` | No | Yes (`utils/evaluation`) |
 | #643 | schedules the 2.x nightly from the default branch | Not a port; not on the exit's path (owner decision 13) | No | No |
 | #640, #622, #623 | CLAUDE.md; dependabot bumps of the 1.x lock | None; the 2.x line keeps its own `uv.lock` | No | Possibly (1.x dependency versions; Task 1 notes any parity step affected) |
@@ -2797,7 +3001,8 @@ PRs #524, #236 and #207 target other branches and are outside Phase 4's referenc
   `ResultRef.element_identities`/`scalars`, `register_kernel_hashes` (4c); `collect`, `like=` (3); `Plan.groups`,
   `SenselabStore.expected_hits` (5); `ProfileKind`, `ProfileRef`, `LoadedProfile`, `load_profile` (7); `DatasetProfile`,
   `TaskProtocol`, `EntitySpec`, `ViewSpec` (8); `IgnoredReason`, `Dataset.groups`, `Dataset.layers` (9);
-  `Accelerometry`, `SeriesLayout`, `open_series` (10); `BackendSpec.supports` (1b); `Video` (29b).
+  `Accelerometry`, `SeriesLayout`, `open_series` (10); `BackendSpec.supports` (1b); `Video` (29b); `frames.sample`
+  (29e).
 
 ## Rulings made in this plan
 
@@ -2826,6 +3031,9 @@ only through its task's dated amendment (ADR-000).
 - **P4-15** Fan-in is the edge kind `collect`, positions declared; no list-building task.
 - **P4-16** Type-preserving outputs are declared `like=<input port>` on the task, resolved by `validate`; signal tasks
   stay generic and feed modality ports.
+- **P4-17** Video tasks reuse the kernel types (`Video`, `Embedding`, `Intervals@2`, `Events@2`, `Metric`); no video
+  result type is added. `intervals@2` has no score column, so `signal.merge_windows` emits no window-vote score and
+  `metrics.interval_detection(measure="map")` is refused at plan time; a scored `intervals@3` is an owner decision.
 
 ## Owner decisions (2026-11-28)
 
