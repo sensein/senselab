@@ -1908,7 +1908,7 @@ P-12 (the two exit profiles), I-7, H-6; R-281. **Depends on:** Task 8.
   `datasets.from_mapping(mapping)`; pandas and `datasets` imported lazily.
 - **The two P-12 exit profiles** (neutral names): `adult-speech-fixture` for the public LibriSpeech BIDS fixture
   (BIDS entities, its sidecar mapping, views), and `synthetic-cohort` with another entity scheme (`participant`,
-  `visit`, `activity`) and `fitted` values `null`; `testing/synth_cohort.py` synthesises its recordings (tones, noise,
+  `visit`, `activity`) and `fitted` values `null`; `testing/synth_cohort.py` synthesizes its recordings (tones, noise,
   a two-voice mix) as an in-memory dataset and as a BIDS-like tree.
 
 - [ ] **Step 1: Failing tests:** `test_every_requested_file_is_record_or_ignored`, `test_fullmatch_names`,
