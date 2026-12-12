@@ -659,12 +659,15 @@ one Whisper frame, against the 1 ms `time_ns` bound). Lands before Task 15.
 **Interfaces:**
 - **The step.** `transcript@3`, `intervals@2` and `events@2` carry `time_step_ns: TimeStep` (a positive integer ns,
   compared exact): the step of the model grid their times lie on, or the resolution a person wrote them at. A
-  transcript with a timed span states one; an untimed transcript may not. `transcript@2`, `intervals@1` and
+  transcript with a timed span states one; an untimed transcript may not. It is a resolution: a time need not be a
+  multiple of it (crisperwhisper puts a short gap's edges at its midpoint). `transcript@2`, `intervals@1` and
   `events@1` are retired (`WireFormatRetired`). A time not on a model grid (a transcript's `extent`, an annotation
   span, a time map, a recording's timestamps) keeps `time_ns`.
 - **Frame tolerance.** `comparison.yaml` gains the rule `{close: frames, frames: <n>}`: within `n` steps of the
   `time_step_ns` of the value holding the field (`atol` `n * time_step_ns`, `rtol` 0). `n = 1` for every span and turn
-  column (derivation in `config-derivations.md`). A run config's thresholds do not change it.
+  column (derivation in `config-derivations.md`). The run config's `thresholds.<type>.frames` sets it (hashed,
+  default comparison.yaml's; 0 is exact, so an exact config is exact under P2-95); comparisons and parity decisions
+  record the frames used. Amended 2026-12-12 (review I-3).
 - **Identity.** A `frames` rule becomes a `FrameGrid(frames=n)` precision of the `close` hasher; `TypeHasher.grid(path,
   time_step_ns)` resolves it per value to `Grid(step=n * time_step_ns, relative=0)`, so an integer time takes the
   integer rule (buckets centred on multiples of the step, bit-identical on every host, no logarithm). No bucket is
@@ -690,7 +693,10 @@ one Whisper frame, against the 1 ms `time_ns` bound). Lands before Task 15.
 - [ ] **Step 3 (ORCD, H100 and a CPU partition):** Task 4b-3's Step 0 again at this task's head (fresh clone, the
   canonical site profile, `SENSELAB_CACHE` in the campaign). Must show the table with no type over its tolerance.
 - [ ] **Step 4:** when Step 3 shows no type over its tolerance, the default policy becomes `close` (Task 4b-3's Step 3);
-  a type still over is reported to the owner and the default stays `bytes`.
+  a type still over is reported to the owner and the default stays `bytes`. The table shows each type's `close`
+  digest share beside its flag: a time moved by one frame is within tolerance for comparison but a miss for reuse,
+  never a wrong hit (owner ruling 2026-12-11, accepted with `n = 1`). Step 3 at c44ba519a showed no type over its
+  tolerance (transcript share 0.875, embedding 0.000), so the default is `close`.
 
 ### Task 4c: Element splits, result scalars, and the one-element read (R-208)
 

@@ -1015,3 +1015,13 @@ Task 5. The previous majors are retired and refused with the format named; no re
 
 A value written by hand states the resolution its times were written at (1 ns for times rounded from seconds);
 migrating a stored value is recomputing it (`migration-ledger.md#retired-wire-formats`).
+
+## Amendment 2026-12-12: frames are a run-config threshold; `close` is the default (Phase 4 Task 4b-4, review)
+
+| Name | Kind | Change |
+|---|---|---|
+| `run-config@2.3` | data format | Additive minor of `@2.2`: `thresholds` may name a kernel type that has a frames rule, `<type>: {frames: n}`, `n >= 0`. Unnamed, the type takes `comparison.yaml`'s `frames`; the loader writes it in, so every loaded config states it and it is in `config_hash`. `0` is exact (P2-95). Another key under such a type, or `frames` under a named threshold, is refused with `UnknownThreshold`. `identity.policy` is `close` in the packaged config. |
+| `parity-comparison@1.1` | data format | Additive minor: `frames`, the frames each kernel type with a frames rule was judged within, beside `thresholds`. |
+| `comparison@1.0` | data format | Every frames rule of one type states one `frames`; a table whose rules of one type disagree is refused. |
+
+Times on a model grid are at a resolution of `time_step_ns`, not necessarily multiples of it (crisperwhisper puts a short gap's edges at its midpoint). Under `close` a time moved by one frame is within tolerance for comparison but a miss for reuse, never a wrong hit (owner ruling 2026-12-11).
