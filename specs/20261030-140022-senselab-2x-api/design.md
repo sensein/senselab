@@ -160,7 +160,7 @@ The summary below follows that model.
   canonical digest is computed when it is built, so a value that validates can be digested and a cycle
   or a form past the work budget is refused at construction.
 - **A source stamp binds the file's content** (R-103). The stamp is the file's content root, taken over
-  every byte by `runtime/audio_io` (validation alone does not read the file; a read or `audio_io.check` does), so a rewrite that keeps size, mtime, inode and device (`cp -p`, `rsync -t`) raises
+  every byte by `runtime/stamping` (validation alone does not read the file; a read or `stamping.check` does), so a rewrite that keeps size, mtime, inode and device (`cp -p`, `rsync -t`) raises
   `StaleSource` instead of returning other samples. Measured on a one-hour 16 kHz WAV (115 MB, local
   SSD, 2026-10-31): one full hash per read, about 0.5 s per GB, whatever the window. This conflicts with
   ADR-005's "never hashed whole" (A I-5, R-109). Decoding and stamping moved out of the kernel (F3); the

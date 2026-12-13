@@ -74,3 +74,21 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   identity is `"content:" + identity_digest("audio-file@1", {content: <root>, channels: <layout>})`, and a
   `Recording` of one stamped group takes the groups digest. Every file-backed audio takes a new identity, clock id and
   cache keys (ADR-006 amendment 2026-11-03).
+
+## Amendment 2026-12-13: accelerometry, table series and one stamping (Phase 4 Task 10)
+
+- `Accelerometry` is a `Recording` of one regular group named `accel`: one or three channels of type `accel`, all in
+  one unit, `g` or `m/s^2`. A regular group holds no NaN, so accelerometry holds none; an irregular group is not
+  accelerometry. Its wire format is `accelerometry@1.0` and it compares as `audio@3` does.
+- `Audio` and `Accelerometry` share `RegularRecording` (one regular group, the `RegularSeries` reads). It is not a
+  port type.
+- The chunked stamp of the 2026-11-01 amendment is one implementation, `runtime/stamping.py`, over a `Codec` that
+  opens a file's bytes as a format and describes it (frames, rate, channel count, header digest). `audio_io` supplies
+  the sound codec and `series_io` the table codec; neither holds stamping code. A table file is read whole through
+  the chunk-checked file, so a rewrite keeping size, mtime and inode still raises `StaleSource`.
+- `series_io.open_series(path, layout, kind=...)` reads a CSV or Parquet file as a `SeriesLayout` declares. A layout
+  with a rate is regular and stamped, read lazily by `SeriesReader(layout)`. A layout with a time column (seconds) is
+  irregular, held with int64 nanosecond timestamps, and its NaN cells are missing samples. A layout with both is
+  refused. The clock is the layout's `clock_id`.
+- Not yet: a worker job over a table-backed source group (`job.stale` and the wire reader are sound-only) and
+  chunked table reads beyond whole-file.
