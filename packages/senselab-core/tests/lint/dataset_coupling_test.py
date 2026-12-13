@@ -117,10 +117,98 @@ def test_every_task_backend_and_pipeline_module_is_in_scope() -> None:
     for path in dc.default_paths():
         rel = path.relative_to(dc.ROOT).as_posix()
         text = path.read_text(encoding="utf-8")
-        skipped = {"vendor", "testing", "kernel"} & set(Path(rel).parts)
-        if not skipped and DECLARES.search(text) and not dc.in_scope(rel, ast.parse(text)):
+        if not dc.unscoped(rel) and DECLARES.search(text) and not dc.in_scope(rel, ast.parse(text)):
             outside.append(rel)
     assert outside == []
+
+
+READ_SIDECAR = _body('return record.sidecar["age"]')
+PEAKS = "packages/x/src/x/peaks_worker.py"
+
+
+def _checked(tmp_path: Path, files: dict[str, str], target: str) -> list[str]:
+    """Write `files` under `tmp_path` and return the paths `findings` reports when given `target` alone."""
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    return sorted({f.split(":")[0] for f in dc.findings([tmp_path / target], root=tmp_path)})
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from senselab_core.kernel.pipeline import Pipeline as P\nP('x')\n",
+        "from senselab_core.kernel.pipeline import Pipeline\nPipeline.from_graph('x', {})\n",
+        "from senselab_core.kernel.pipeline import Pipeline as P\nP.from_graph('x', {})\n",
+        "from senselab_core.kernel.declare import TaskSpec\nTaskSpec.model_validate({})\n",
+        "from senselab_core.kernel.declare import TaskSpec as T\nT.model_validate({})\n",
+        "from senselab_core.kernel import declare as d\nd.BackendSpec.model_validate({})\n",
+        "from senselab_core.kernel.declare import task as t\n@t('a.b')\ndef g(): ...\n",
+    ],
+)
+def test_a_declaration_spelled_by_alias_or_constructor_call_is_in_scope(tmp_path: Path, header: str) -> None:
+    """An imported name is resolved to the declaring name, and `.from_graph` / `.model_validate` count."""
+    assert _checked(tmp_path, {"lib/m.py": header + READ_SIDECAR}, "lib/m.py") == ["lib/m.py"]
+
+
+def test_a_call_of_an_unrelated_alias_is_not_a_declaration(tmp_path: Path) -> None:
+    """An alias of a name that declares nothing, and `from_graph` on another name, leave a module out of scope."""
+    header = "from other import Thing as P\nP('x')\nGraph.from_graph('x', {})\nGraph.model_validate({})\n"
+    assert _checked(tmp_path, {"lib/m.py": header + READ_SIDECAR}, "lib/m.py") == []
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        'WORKER_MODULE = "x.peaks_worker"\n',
+        'from x import task\n@backend(task="p", name="n", worker="x.peaks_worker")\ndef f(): ...\n',
+        'NAME = "x.peaks_worker"\nbackend(task="p", name="n", worker=NAME)\n',
+    ],
+)
+def test_a_worker_module_named_by_a_backend_is_in_scope(tmp_path: Path, declaration: str) -> None:
+    """A body module that declares nothing is checked once any backend or `WORKER_MODULE` names it."""
+    files = {PEAKS: READ_SIDECAR, "packages/x/src/x/decl.py": declaration}
+    assert _checked(tmp_path, files, PEAKS) == [PEAKS]
+
+
+def test_a_module_no_backend_names_is_not_a_worker(tmp_path: Path) -> None:
+    """A module that declares nothing and is named by nothing is out of scope."""
+    files = {PEAKS: READ_SIDECAR, "packages/x/src/x/decl.py": 'WORKER_MODULE = "x.other"\n'}
+    assert _checked(tmp_path, files, PEAKS) == []
+
+
+def test_every_named_worker_module_is_in_scope() -> None:
+    """Each module named by a `worker=` or `WORKER_MODULE` string in package source is checked."""
+    paths = dc.default_paths()
+    named = dc.worker_modules(paths, dc.ROOT)
+    by_name = {dc.module_name(p.relative_to(dc.ROOT).as_posix()): p for p in paths}
+    workers = {n: by_name[n] for n in named if n in by_name}
+    assert workers, "no worker module is named in package source"
+    outside = [
+        n
+        for n, p in workers.items()
+        if not dc.in_scope(p.relative_to(dc.ROOT).as_posix(), ast.parse(p.read_text()), named)
+    ]
+    assert outside == []
+
+
+def test_excluded_directories_match_only_under_the_package(tmp_path: Path) -> None:
+    """`kernel`, `testing` and `vendor` exclude a package's own subpackage, not a directory deeper in the path."""
+    files = {
+        "packages/x/src/x/kernel/m.py": READ_SIDECAR,
+        "packages/x/src/x/testing/m.py": READ_SIDECAR,
+        "packages/x/src/x/vendor/m.py": READ_SIDECAR,
+        "packages/x/src/x/tasks/testing/m.py": READ_SIDECAR,
+        "packages/x/src/x/tasks/kernel/m.py": READ_SIDECAR,
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    found = dc.findings(sorted(tmp_path.rglob("*.py")), root=tmp_path)
+    assert sorted(f.split(":")[0] for f in found) == [
+        "packages/x/src/x/tasks/kernel/m.py",
+        "packages/x/src/x/tasks/testing/m.py",
+    ]
 
 
 def test_only_task_backend_and_pipeline_modules_are_checked(tmp_path: Path) -> None:
