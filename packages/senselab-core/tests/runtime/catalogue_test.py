@@ -1,11 +1,12 @@
 """The runtime catalogue and the SPDX-derived license records, over a toy catalogue."""
 
+import json
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.license import License, MissingLicense
-from senselab_core.runtime.catalogue import Catalogue, CatalogueFormatRetired, UnknownModel
+from senselab_core.runtime.catalogue import BatchEvidence, Catalogue, CatalogueFormatRetired, UnknownModel
 from senselab_core.runtime.fake_backend import FAKE
 from senselab_core.runtime.licenses import (
     LicensePolicy,
@@ -210,5 +211,37 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 @pytest.mark.logic
 def test_catalogue1_refused_as_retired() -> None:
     """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.0"):
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.1"):
         Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
+
+
+RUN = {
+    "backend": "b",
+    "backend_version": "1",
+    "model": SHA,
+    "env_lock": DIGEST,
+    "backend_params": DIGEST,
+    "device": "cuda",
+    "sha": SHA,
+    "job": "1",
+    "verdict": "pass",
+}
+"""A passing batch-invariance run of backend `b`."""
+
+
+@pytest.mark.logic
+def test_batch_evidence_is_a_passing_run_at_a_commit() -> None:
+    """Evidence names the commit and job that passed; a failing verdict or a ref is refused."""
+    assert BatchEvidence.model_validate(RUN).verdict == "pass"
+    for bad in ({"verdict": "fail"}, {"sha": "main"}, {"job": ""}, {"env_lock": ""}):
+        with pytest.raises(ValidationError):
+            BatchEvidence.model_validate({**RUN, **bad})
+
+
+@pytest.mark.logic
+def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
+    """A catalogue is written as `catalogue@2.1`; a `catalogue@2.0` document carrying evidence is refused."""
+    assert Catalogue(entries=()).format == "catalogue@2.1"
+    assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
+    with pytest.raises(ValueError, match="catalogue@2.1"):
+        Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")

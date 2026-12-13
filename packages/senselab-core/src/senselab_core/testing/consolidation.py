@@ -19,11 +19,18 @@ TREE = "tree"
 """The mark of a 2.x member: its source as committed beside the inventory."""
 _SHA1 = r"^[0-9a-f]{40}$"
 _SHA256 = r"^[0-9a-f]{64}$"
-_OWNER = re.compile(r"^(?:\d+[a-z]?(?:-\d+)?|Phase \d+)$")
+_OWNER = re.compile(r"^(?:\d+[a-z]?(?:-\d+)?|Phase \d+|deferred \(triage\))$")
+NOT_MIGRATED = "not migrated"
+"""The owner and status of a member, or a whole group, that no task will port."""
 
 
 def owners(owner: str) -> tuple[str, ...]:
-    """The plan tasks (`14`, `1b`, `25a`) or phases (`Phase 5`) a comma-separated owner names; empty when malformed."""
+    """The plan tasks (`14`, `1b`, `25a`), phases (`Phase 5`) or `deferred (triage)` a comma-separated owner names.
+
+    `not migrated` is an owner of its own; empty when malformed.
+    """
+    if owner == NOT_MIGRATED:
+        return (owner,)
     parts = tuple(p.strip() for p in owner.split(","))
     return parts if all(_OWNER.match(p) for p in parts) else ()
 
@@ -49,7 +56,7 @@ class Member(BaseModel):
     sha256: str = Field(pattern=_SHA256)
     pool_sha256: str | None = Field(default=None, pattern=_SHA256)
     owner: str
-    status: Literal["open", "ported"]
+    status: Literal["open", "ported", "not migrated"]
     former_defaults: dict[str, str]
     registered: str | None = None
 
@@ -63,7 +70,7 @@ class Group(BaseModel):
     replacement: str
     version: str
     owner: str
-    status: Literal["open", "closed"]
+    status: Literal["open", "closed", "not migrated"]
     members: tuple[Member, ...] = Field(min_length=1)
 
 
@@ -98,9 +105,15 @@ class Inventory(BaseModel):
         for group in self.groups:
             if not owners(group.owner) or not all(owners(m.owner) for m in group.members):
                 raise ValueError(f"{group.id}: an owner must name plan tasks or a phase")
-            if group.status == "closed" and any(m.status != "ported" for m in group.members):
+            if group.status == "closed" and any(m.status not in ("ported", NOT_MIGRATED) for m in group.members):
                 raise ValueError(f"{group.id}: closed with members not yet ported")
+            if (group.owner == NOT_MIGRATED) != (group.status == NOT_MIGRATED) or (
+                group.status == NOT_MIGRATED and any(m.status != NOT_MIGRATED for m in group.members)
+            ):
+                raise ValueError(f"{group.id}: a {NOT_MIGRATED!r} group has that owner and status, as do its members")
             for m in group.members:
+                if (m.owner == NOT_MIGRATED) != (m.status == NOT_MIGRATED):
+                    raise ValueError(f"{m.name}: a {NOT_MIGRATED!r} member has that owner and status")
                 _check_mark(m, self.marks)
         return self
 
@@ -121,7 +134,7 @@ def load_inventory(path: Path) -> Inventory:
 
 
 def open_groups(inventory: Inventory) -> list[Group]:
-    """The groups not yet closed."""
+    """The groups not yet closed; a `not migrated` group is neither."""
     return [g for g in inventory.groups if g.status == "open"]
 
 

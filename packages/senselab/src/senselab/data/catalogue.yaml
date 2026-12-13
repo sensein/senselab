@@ -1,4 +1,4 @@
-format: catalogue@2.0
+format: catalogue@2.1
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
 # the model is the default of.

@@ -1,27 +1,42 @@
 """Generated contract tests over the registry (testing.md §3), and checks that each contract can fail."""
 
+import contextlib
+import functools
 import hashlib
+import json
 import os
+import re
 import subprocess
 import sys
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import numpy
 import pytest
 import senselab_core.runtime.fake_backend  # noqa: F401  registers fake.echo and its backend
 from pydantic import BaseModel, ConfigDict
 from senselab_core.kernel import declare
-from senselab_core.kernel.declare import REGISTRY, BackendParams, BackendSpec, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import (
+    REGISTRY,
+    BackendParams,
+    BackendSpec,
+    Registry,
+    TaskParams,
+    TaskSpec,
+    backend_label,
+)
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
-from senselab_core.runtime.fake_backend import FAKE
+from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.worker_client import WorkerFatal
-from senselab_core.testing.contracts import PLACEMENT_ONLY, contract_cases
+from senselab_core.testing.contracts import PLACEMENT_ONLY, WIRE_INPUTS, batch_invariance_cases, contract_cases
+from senselab_worker.fake import FakeFaults
 
 
 @pytest.mark.contract
@@ -399,3 +414,142 @@ def test_hash_seed_case_needs_importable_declarations() -> None:
 
     with pytest.raises(AssertionError, match="module level"):
         _case(_registry({"params": Local}), "fake::key_independent_of_hash_seed")()
+
+
+def _fake_worker(
+    faults: FakeFaults, extra: dict[str, Any] | None = None, sent: list[dict[str, Any]] | None = None
+) -> Callable[[TaskSpec, BackendSpec], Any]:
+    """Return a `start` of the fake worker whose requests also carry `faults` and `extra`; items are kept in `sent`."""
+
+    def run(worker: Any, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ANN401
+        if sent is not None:
+            sent.extend({**item, "params": params} for item in items)
+        return worker.run(items, {**params, **fault_param(faults), **(extra or {})})  # type: ignore[no-any-return]
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:  # noqa: ARG001 - the fake serves every backend
+        with fake_worker() as worker:
+            yield SimpleNamespace(run=functools.partial(run, worker))
+
+    return start
+
+
+@pytest.mark.contract
+def test_generator_emits_batch_invariance_per_backend() -> None:
+    """Every backend gets `test_batch_invariant_<backend>`; it passes an invariant worker and fails a coupled one."""
+    registry = _registry({})
+    sizes = (2, 4)
+    labels = [backend_label(registry, b) for t in registry.tasks() for b in registry.backends(t.name)]
+    cases = batch_invariance_cases(registry, sizes=sizes, start=_fake_worker(FakeFaults()))
+    assert [name for name, _ in cases] == [f"test_batch_invariant_{label}" for label in labels]
+    [(_, invariant)] = cases
+    invariant()
+    [(_, coupled)] = batch_invariance_cases(registry, sizes=sizes, start=_fake_worker(FakeFaults(batch_coupled=True)))
+    with pytest.raises(AssertionError, match="batch of 2"):
+        coupled()
+
+
+@pytest.mark.contract
+def test_batch_invariance_requires_every_item_to_succeed_alone() -> None:
+    """A backend that fails every item alone fails the case, however its batches agree."""
+    failing = _fake_worker(FakeFaults(fail_items=frozenset(f"i{i}" for i in range(4))))
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=failing)
+    with pytest.raises(AssertionError, match="failed alone"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_requires_outputs_that_hold_something() -> None:
+    """A backend whose outputs are empty fails the case, however its batches agree."""
+    empty = _fake_worker(FakeFaults(), {"outputs_json": '{"value": ""}'})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=empty)
+    with pytest.raises(AssertionError, match="empty"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
+    """Given speech, every audio input is a prefix of it, and the items of a batch differ in length."""
+    sent: list[dict[str, Any]] = []
+    speech = numpy.linspace(-0.5, 0.5, 16_000, dtype=numpy.float32)
+    registry = _registry({"inputs": {"audio": "Audio"}})
+    [(_, case)] = batch_invariance_cases(
+        registry, sizes=(2, 4), start=_fake_worker(FakeFaults(), sent=sent), speech=speech
+    )
+    case()
+    data = [item["inputs"]["audio"]["groups"]["audio"]["data"][0] for item in sent[:4]]
+    assert len({d.size for d in data}) == 4
+    assert all(numpy.array_equal(d, speech[: d.size]) for d in data)
+
+
+@pytest.mark.contract
+def test_batch_invariance_refuses_a_timed_transcript_with_no_text() -> None:
+    """A backend answering a transcript with an extent and a time step but no segment fails the case."""
+    span = {"start_ns": 0, "end_ns": 1_000_000_000, "clock_id": "c"}
+    heard_nothing = {"format": "transcript@3.0", "segments": [], "extent": span, "time_step_ns": 20_000_000}
+    silent = _fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": heard_nothing})})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=silent)
+    with pytest.raises(AssertionError, match="empty"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_sends_backend_params_as_a_pool_call_does() -> None:
+    """Every request of the case carries the backend's default params under `backend_params`, as `call_nodes` sends."""
+    sent: list[dict[str, Any]] = []
+    registry = _registry({})
+    [backend] = registry.backends("t.bad")
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2,), start=_fake_worker(FakeFaults(), sent=sent))
+    case()
+    assert {json.dumps(i["params"]["backend_params"]) for i in sent} == {
+        json.dumps(backend.params().model_dump(mode="json"))
+    }
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "empty",
+    [
+        {"format": "intervals@2.0", "start_ns": [], "end_ns": [], "label": [], "clock_id": "c", "time_step_ns": 1},
+        {"format": "text-spans@1.0", "text": "content:" + "1" * 64, "length": 9, "start": [], "end": [], "label": []},
+    ],
+    ids=["intervals", "text-spans"],
+)
+def test_batch_invariance_refuses_intervals_and_spans_with_no_rows(empty: dict[str, object]) -> None:
+    """A backend answering intervals or text spans with no row fails the case, whatever metadata they carry."""
+    silent = _fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": empty})})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=silent)
+    with pytest.raises(AssertionError, match="empty"):
+        case()
+
+
+@pytest.mark.logic
+def test_contract_text_carries_pii() -> None:
+    """The contract's text names a person and a phone number, so a PII backend has spans to find."""
+    text = WIRE_INPUTS["Text"]("i0", "text")
+    assert isinstance(text, dict)
+    content = str(text["content"])
+    assert re.search(r"\b[A-Z][a-z]+ [A-Z][a-z]+\b", content) and re.search(r"\d{3}-\d{3}-\d{4}", content)
+
+
+@pytest.mark.contract
+def test_batch_invariance_skips_a_backend_that_declares_none() -> None:
+    """A backend that does not declare batch invariance is never batched; its case is skipped, never run."""
+    sent: list[dict[str, Any]] = []
+    variant = _registry({}, {"batch_invariant": False, "output_affecting": ("batch_formation",)})
+    [(_, case)] = batch_invariance_cases(variant, sizes=(2,), start=_fake_worker(FakeFaults(), sent=sent))
+    with pytest.raises(unittest.SkipTest, match="batch invariance"):
+        case()
+    assert sent == []
+
+
+@pytest.mark.contract
+def test_batch_invariance_passes_a_port_that_holds_content() -> None:
+    """A backend whose port is a transcript with text holds content: the port's own wire form is judged by its rule."""
+    span = {"start_ns": 0, "end_ns": 1_000_000_000, "clock_id": "c"}
+    node: dict[str, object] = {"text": "hello", "span": span, "confidence": None, "children": []}
+    heard = {"format": "transcript@3.0", "segments": [node], "extent": span, "time_step_ns": 20_000_000}
+    [(_, case)] = batch_invariance_cases(
+        _registry({}), sizes=(2,), start=_fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": heard})})
+    )
+    case()

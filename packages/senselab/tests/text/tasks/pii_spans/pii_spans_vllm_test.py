@@ -10,13 +10,13 @@ from typing import Any
 
 import numpy
 import pytest
+import senselab.text.tasks.pii_spans.vllm as worker
 from senselab._api.packaged import CATALOGUE
 from senselab.text.tasks.pii_spans import (
     engine,
     transformers_backend,  # noqa: F401 - declares the backend
-    vllm_backend,  # noqa: F401 - declares the backend
+    vllm_backend,
 )
-from senselab.text.tasks.pii_spans import vllm as worker
 from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.results import TextSpans
@@ -108,9 +108,12 @@ def _starts(root: Path) -> int:
 
 
 @pytest.fixture(autouse=True)
-def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`)."""
-    hide_host_gpus(monkeypatch, tmp_path / "host-bin")
+def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`).
+
+    A test marked `gpu` keeps the host's cards.
+    """
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node)
 
 
 @pytest.fixture

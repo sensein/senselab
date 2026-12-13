@@ -29,8 +29,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any, Final, TypeVar
@@ -43,14 +43,23 @@ from senselab_worker.faults import FaultClass
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
-from senselab_core.kernel.declare import OUTPUT_AFFECTING, BackendSpec, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import (
+    OUTPUT_AFFECTING,
+    BackendSpec,
+    Registry,
+    TaskParams,
+    TaskSpec,
+    backend_label,
+)
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare, holds_content
 from senselab_core.runtime.keys import SINGLE, Call, Placement, call_identity_of, fixed_formation, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
 
@@ -97,24 +106,38 @@ AUDIO_FRAMES = 1_600
 """The length of the contract audio, 100 ms: above the declared minimum of every audio backend."""
 
 
-def _regular_series(item: str, port: str, frames: int = 800) -> dict[str, Any]:
-    """Return the wire form of a one-channel regular group of `frames` samples, its phase set by the item and port."""
+def _tone(item: str, port: str, frames: int) -> numpy.ndarray:
+    """Return `frames` samples of a tone, its phase set by the item and port."""
     phase = int(identity_digest("contract-probe@1", [item, port])[:8], 16) % 1000
-    data = numpy.sin(2.0 * numpy.pi * (numpy.arange(frames) + phase) / 40.0).astype(numpy.float32)[None, :]
+    return numpy.sin(2.0 * numpy.pi * (numpy.arange(frames) + phase) / 40.0).astype(numpy.float32)
+
+
+def _group(samples: numpy.ndarray) -> dict[str, Any]:
+    """Return the wire form of a one-channel regular group of `samples` at `AUDIO_RATE`."""
     return {
         "format": "regular-group@3.0",
         "channels": [{"name": "ch0", "type": "audio", "units": "FS", "placement": None, "reference": None}],
         "sampling_rate": float(AUDIO_RATE),
-        "data": data,
+        "data": numpy.asarray(samples, dtype=numpy.float32)[None, :],
         "source": None,
         "source_stamp": None,
         "decoded": None,
     }
 
 
+def _regular_series(item: str, port: str, frames: int = 800) -> dict[str, Any]:
+    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`."""
+    return _group(_tone(item, port, frames))
+
+
 def _audio(item: str, port: str, frames: int = AUDIO_FRAMES) -> dict[str, Any]:
-    """Return the wire form of the audio whose one mono group is `_regular_series`'s, anchored on its identity."""
-    group = {k: v for k, v in _regular_series(item, port, frames).items() if k != "format"}
+    """Return the wire form of mono audio of `frames` samples of `_tone`, anchored on its identity."""
+    return _audio_of(_tone(item, port, frames))
+
+
+def _audio_of(samples: numpy.ndarray) -> dict[str, Any]:
+    """Return the wire form of mono audio of `samples` at `AUDIO_RATE`, anchored on its identity."""
+    group = {k: v for k, v in _group(samples).items() if k != "format"}
     data = group["data"]
     fields = {"npy": npy_digest("npy@1", data), "sampling_rate": float(AUDIO_RATE), "channels": group["channels"]}
     identity = "content:" + identity_digest("audio@4", fields)
@@ -127,9 +150,9 @@ def _audio(item: str, port: str, frames: int = AUDIO_FRAMES) -> dict[str, Any]:
 
 
 def _text(item: str, port: str) -> dict[str, Any]:
-    """Return the wire form of a short text, its digits set by the item and port."""
-    digits = int(identity_digest("contract-probe@1", [item, port])[:4], 16)
-    return PlainText(content=f"{item} {port} rang 555{digits}").model_dump()
+    """Return the wire form of a short text naming a person and a phone number, its digits set by the item and port."""
+    digits = int(identity_digest("contract-probe@1", [item, port])[:4], 16) % 10_000  # invariant: four phone digits
+    return PlainText(content=f"Maria Lopez called {port} from 617-555-{digits:04d} about item {item}.").model_dump()
 
 
 def _digits(item: str, port: str) -> int:
@@ -231,17 +254,115 @@ def contract_cases(
 
     Each `key_independent_of_hash_seed` interpreter may take `hash_seed_timeout_s` seconds.
     """
-    names = Counter(b.name for t in registry.tasks() for b in registry.backends(t.name))
     cases: list[tuple[str, Case]] = []
     for task in registry.tasks():
         cases += [(f"{task.name}::{case}", functools.partial(fn, task)) for case, fn in _task_cases(task)]
         for backend in registry.backends(task.name):
-            label = backend.name if names[backend.name] == 1 else f"{task.name}/{backend.name}"
             cases += [
-                (f"{label}::{case}", functools.partial(fn, task, backend))
+                (f"{backend_label(registry, backend)}::{case}", functools.partial(fn, task, backend))
                 for case, fn in _backend_cases(backend, key_builder, hash_seed_timeout_s, lock_records)
             ]
     return cases
+
+
+Start = Callable[[TaskSpec, BackendSpec], AbstractContextManager[Any]]
+"""Starts a worker of a backend for a task and stops it on exit: what `batch_invariance_cases` runs requests on."""
+
+LENGTH_CYCLE: Final = 4  # invariant: item i's audio is (1 + i % 4) contract lengths, so every batch mixes lengths
+"""How many audio lengths the items of a batch-invariance case cycle through."""
+
+
+def probed_sizes(profile: ExecutionProfile) -> tuple[int, ...]:
+    """Return the batch sizes pydra's probe tries under `profile`: each power of two from 2 to its `quantum_items`."""
+    return tuple(2**k for k in range(1, profile.pool.quantum_items.bit_length()))
+
+
+def batch_invariance_cases(
+    registry: Registry,
+    *,
+    sizes: Sequence[int],
+    start: Start,
+    thresholds: Thresholds | None = None,
+    speech: numpy.ndarray | None = None,
+) -> list[tuple[str, Case]]:
+    """Return `test_batch_invariant_<backend>` for every backend in `registry`, with its case.
+
+    A backend that declares no batch invariance is never batched, so its case is skipped. Otherwise the case
+    starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
+    runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`), each request carrying the
+    backend's default params as a pool call sends them (`backend_params`; its evidence records their
+    `catalogue.backend_params_digest`). Every item must succeed alone with every output port holding content
+    (`compare.holds_content`), and its batched outputs must agree with them under `thresholds` (the packaged run
+    config's when None) by `compare`. An audio input is a prefix of `speech` (mono samples at `AUDIO_RATE`), the
+    items' lengths cycling through `LENGTH_CYCLE` fractions of it; without `speech`, a tone of that many
+    `AUDIO_FRAMES`.
+    """
+    return [
+        (
+            f"test_batch_invariant_{backend_label(registry, backend)}",
+            functools.partial(_batch_invariant, task, backend, tuple(sizes), start, thresholds, speech),
+        )
+        for task in registry.tasks()
+        for backend in registry.backends(task.name)
+    ]
+
+
+def started_by(workers: Callable[[str, str], Any]) -> Start:
+    """Return the `Start` of `workers(task, backend)` (`RealWorkers`), which stops each worker at its next start."""
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        yield workers(task.name, backend.name)
+
+    return start
+
+
+def _batch_items(task: TaskSpec, count: int, speech: numpy.ndarray | None) -> list[dict[str, Any]]:
+    missing = sorted(set(task.inputs.values()) - set(WIRE_INPUTS))
+    assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
+
+    def value(i: int, port: str, kind: str) -> object:
+        if kind == "Audio" and speech is not None:
+            return _audio_of(speech[: speech.size * (1 + i % LENGTH_CYCLE) // LENGTH_CYCLE])
+        if kind == "Audio":
+            return _audio(f"i{i}", port, AUDIO_FRAMES * (1 + i % LENGTH_CYCLE))
+        return WIRE_INPUTS[kind](f"i{i}", port)
+
+    return [
+        {"id": f"i{i}", "inputs": {port: value(i, port, kind) for port, kind in task.inputs.items()}}
+        for i in range(count)
+    ]
+
+
+def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's settings
+    task: TaskSpec,
+    backend: BackendSpec,
+    sizes: tuple[int, ...],
+    start: Start,
+    thresholds: Thresholds | None,
+    speech: numpy.ndarray | None,
+) -> None:
+    if not backend.batch_invariant:
+        raise unittest.SkipTest(f"{backend.name!r} declares no batch invariance, so it is never batched")
+    items = _batch_items(task, max(sizes), speech)
+    params = {
+        **probe_params(task).model_dump(mode="json"),
+        "backend_params": backend.params().model_dump(mode="json"),
+    }
+    bounds = thresholds if thresholds is not None else RunConfigFile.load().thresholds
+    with start(task, backend) as worker:
+        alone = [worker.run([item], params)[0] for item in items]
+        for item, one in zip(items, alone, strict=True):
+            assert "outputs" in one, f"item {item['id']} failed alone: {one.get('error')}"
+            hollow = sorted(port for port, value in one["outputs"].items() if not holds_content(value))
+            assert not hollow, f"item {item['id']} gives empty output ports {hollow} alone"
+        for size in sizes:
+            batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
+            for item, one, many in zip(items, alone, batched, strict=True):
+                where = f"item {item['id']} in a batch of {size}"
+                assert "outputs" in many, f"{where} failed: {many.get('error')}"
+                found = compare(one["outputs"], many["outputs"], bounds)
+                assert found.agree, f"{where} differs from its result alone at {found.paths}"
 
 
 PROBE_KEY = "contract_probe"

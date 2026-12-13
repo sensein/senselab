@@ -140,7 +140,8 @@ class JobCarry:
     the lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in
     the execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `used` names each input
     entity by port; `attempt` is the run attempt that submitted the job; `store` and `work` open the store its worker
-    reads upstream entries from (`open_store`).
+    reads upstream entries from (`open_store`). `units` is the job's size (`fragments.job_units`): recording seconds,
+    else held characters; None when unknown.
     """
 
     job: Job
@@ -160,6 +161,7 @@ class JobCarry:
     inputs: Mapping[str, Path] = field(default_factory=dict)
     equivalence: Equivalence = field(default_factory=lambda: NO_EQUIVALENCE)
     lookup: bool = False
+    units: float | None = None
 
 
 @dataclass(frozen=True)

@@ -236,6 +236,10 @@ def node_decoder(placed: Plan, node: str, values: Mapping[InputIdentity, object]
     return None if jobs is None else decoder_of(jobs)
 
 
+UNIT_KINDS: tuple[UnitKind, ...] = ("audio_s", "chars")
+"""The kinds a pool job's size is read in, in order (`JobCarry.units`): its recordings, else its held text."""
+
+
 def job_units(job: Job, kind: UnitKind) -> float | None:
     """Return `job`'s input units of `kind`: recording seconds, held characters, or 0 for none; None when unknown."""
     if kind == "none":

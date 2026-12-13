@@ -106,6 +106,7 @@ from senselab_core.runtime.retry import RetryPolicy
 from senselab_core.runtime.storage import StorePolicy
 from senselab_core.testing.absent_samples import register_absent_samples
 from senselab_core.testing.calibration_samples import register_calibration_samples
+from senselab_core.testing.catalogue_samples import batch_evidence, register_batch_evidence_samples
 from senselab_core.testing.execution_samples import register_execution_samples
 from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
@@ -888,6 +889,26 @@ def _register_text_and_scoring_samples(span: Span) -> None:
     )
 
 
+def _register_catalogue_samples() -> None:
+    register_samples(
+        CatalogueEntry,
+        lambda: [_catalogue_entry(), _catalogue_entry("org/n", _SHA)],
+        invalid_updates=[{"revision": "main"}, {"tasks": ("",)}, {"default_for": ("other",)}],
+    )
+    register_batch_evidence_samples(register_samples)
+    register_samples(
+        Catalogue,
+        lambda: [
+            Catalogue(entries=(_catalogue_entry(),)),
+            Catalogue(entries=(_catalogue_entry("org/n"),), batch_invariance=(batch_evidence(),)),
+        ],
+        invalid_updates=[
+            {"entries": (_catalogue_entry(), _catalogue_entry())},
+            {"format": "catalogue@3.0"},
+        ],
+    )
+
+
 def _register_runtime_samples() -> None:
     register_samples(
         DataFile,
@@ -903,22 +924,7 @@ def _register_runtime_samples() -> None:
             {"name": "a/b"},
         ],
     )
-    register_samples(
-        CatalogueEntry,
-        lambda: [_catalogue_entry(), _catalogue_entry("org/n", _SHA)],
-        invalid_updates=[{"revision": "main"}, {"tasks": ("",)}, {"default_for": ("other",)}],
-    )
-    register_samples(
-        Catalogue,
-        lambda: [
-            Catalogue(entries=(_catalogue_entry(),)),
-            Catalogue(entries=(_catalogue_entry("org/n"),)),
-        ],
-        invalid_updates=[
-            {"entries": (_catalogue_entry(), _catalogue_entry())},
-            {"format": "catalogue@3.0"},
-        ],
-    )
+    _register_catalogue_samples()
     register_samples(
         StorePolicy,
         lambda: [

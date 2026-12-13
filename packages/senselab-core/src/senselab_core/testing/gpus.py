@@ -3,11 +3,20 @@
 import os
 import shlex
 import stat
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
-BUSY_GPU = "0, GPU-00000000-0000-0000-0000-000000000000, 1024, 81920"
-"""The `nvidia-smi --query-gpu` row of a card another job fills: index, uuid, free and total MiB."""
+BUSY_GPU: Mapping[str, str] = {
+    "index": "0",
+    "uuid": "GPU-00000000-0000-0000-0000-000000000000",
+    "name": "Busy GPU",
+    "memory.total": "81920",
+    "memory.free": "1024",
+    "driver_version": "0.0",
+    "compute_cap": "9.0",
+}
+"""The `nvidia-smi --query-gpu` fields of a card another job fills; the stub answers any query from these."""
 
 
 class EnvSetter(Protocol):
@@ -17,17 +26,46 @@ class EnvSetter(Protocol):
         """Set `name` to `value` for the test."""
 
 
-def hide_host_gpus(monkeypatch: EnvSetter, bin_dir: Path) -> None:
+class Marked(Protocol):
+    """A test item, as pytest's `request.node`."""
+
+    def get_closest_marker(self, name: str) -> object | None:
+        """The marker `name` on the item, or None."""
+
+
+def _stub(fields: Mapping[str, str]) -> str:
+    """An `nvidia-smi` script answering `--query-gpu=<a,b,...>` with those fields of `fields`, `[N/A]` for others."""
+    cases = "".join(f"    {shlex.quote(k)}) v={shlex.quote(v)} ;;\n" for k, v in fields.items())
+    return (
+        "#!/bin/sh\n"
+        'q=""\n'
+        'for a in "$@"; do case "$a" in --query-gpu=*) q="${a#--query-gpu=}" ;; esac; done\n'
+        '[ -n "$q" ] || exit 0\n'
+        'out=""\n'
+        "IFS=,\n"
+        "for f in $q; do\n"
+        '  case "$f" in\n'
+        f"{cases}"
+        '    *) v="[N/A]" ;;\n'
+        "  esac\n"
+        '  out="${out:+$out, }$v"\n'
+        "done\n"
+        'echo "$out"\n'
+    )
+
+
+def hide_host_gpus(monkeypatch: EnvSetter, bin_dir: Path, node: Marked) -> None:
     """Give this process and its children no GPU, and an `nvidia-smi` under `bin_dir` that lists only a busy card.
 
-    ``CUDA_VISIBLE_DEVICES`` is set empty; the `nvidia-smi` on ``PATH`` answers a ``--query-gpu`` with `BUSY_GPU` and
-    any other query with nothing, so a path that still reads the host's devices fails on every machine alike.
+    ``CUDA_VISIBLE_DEVICES`` is set empty; the `nvidia-smi` on ``PATH`` answers a ``--query-gpu`` with `BUSY_GPU`'s
+    fields and any other query with nothing, so a path that still reads the host's devices fails on every machine
+    alike. A test `node` marked ``gpu`` keeps the host's devices and nothing is set.
     """
+    if node.get_closest_marker("gpu") is not None:
+        return
     bin_dir.mkdir(parents=True, exist_ok=True)
     smi = bin_dir / "nvidia-smi"
-    smi.write_text(
-        '#!/bin/sh\ncase "$*" in *--query-gpu=*) echo ' + shlex.quote(BUSY_GPU) + " ;; esac\n", encoding="utf-8"
-    )
+    smi.write_text(_stub(BUSY_GPU), encoding="utf-8")
     smi.chmod(smi.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")

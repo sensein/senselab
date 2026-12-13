@@ -11,6 +11,7 @@ import pytest
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.identity import TIME_STEP_FIELD, index_free
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
+from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.compare import (
@@ -29,6 +30,7 @@ from senselab_core.runtime.compare import (
     compare,
     compare_fields,
     flatten,
+    holds_content,
     parse_comparisons,
     relabel,
 )
@@ -436,3 +438,60 @@ def test_a_frames_threshold_names_a_type_with_a_frames_rule(override: dict[str, 
     """Only a kernel type that has a frames rule takes `frames`, and it takes nothing else."""
     with pytest.raises(UnknownThreshold, match=match):
         RunConfigFile.load(override)
+
+
+def _transcript(*texts: str) -> object:
+    span = Span(start_ns=0, end_ns=1_000_000_000, clock_id="c")
+    nodes = tuple(TranscriptNode(text=t, span=span) for t in texts)
+    return wire_form(Transcript(segments=nodes, extent=span, time_step_ns=20_000_000))
+
+
+@pytest.mark.logic
+def test_a_value_holds_content_by_its_types_holds_rule() -> None:
+    """A transcript holds content only with a segment of text; its extent and time step are not content."""
+    assert holds_content({"t": _transcript("hello")})
+    assert not holds_content({"t": _transcript()})
+    assert not holds_content({"t": _transcript("")})
+    assert holds_content({"x": 1.0}) and not holds_content({"x": ""})
+
+
+@pytest.mark.logic
+def test_a_holds_rule_is_a_field_pattern() -> None:
+    """`holds` is a non-empty field pattern of a type; anything else is refused."""
+    table = {"format": "comparison@1.1", "types": {"t@1": {"fields": {"x": "exact"}, "holds": "x"}}}
+    assert parse_comparisons(json.dumps(table))["t@1"].holds == "x"
+    with pytest.raises(ValueError, match="holds"):
+        parse_comparisons(json.dumps({**table, "types": {"t@1": {"fields": {"x": "exact"}, "holds": ""}}}))
+
+
+def _intervals(*starts: int) -> object:
+    ns = numpy.asarray(starts, dtype=numpy.int64)
+    labels = numpy.asarray(["s"] * len(starts))
+    return wire_form(Intervals(start_ns=ns, end_ns=ns + 1, label=labels, clock_id="c", time_step_ns=20_000_000))
+
+
+def _spans(*starts: int) -> object:
+    at = numpy.asarray(starts, dtype=numpy.int64)
+    return {
+        "format": "text-spans@1.0",
+        "text": "content:" + "1" * 64,
+        "length": 20,
+        "start": at,
+        "end": at + 1,
+        "label": numpy.asarray(["NAME"] * len(starts)),
+    }
+
+
+@pytest.mark.logic
+def test_intervals_and_text_spans_hold_content_only_with_rows() -> None:
+    """Intervals with no rows and text spans with no span hold nothing, whatever clock, step or text they name."""
+    assert holds_content({"t": _intervals(0)}) and not holds_content({"t": _intervals()})
+    assert holds_content({"s": _spans(3)}) and not holds_content({"s": _spans()})
+
+
+@pytest.mark.logic
+def test_a_kernel_value_at_the_root_holds_content_by_its_rule() -> None:
+    """A port's own wire form, its `format` at the root, is judged by its type's rule as one nested in a mapping is."""
+    assert holds_content(_transcript("hello")) and not holds_content(_transcript())
+    assert holds_content(_intervals(0)) and not holds_content(_intervals())
+    assert holds_content(_spans(3)) and not holds_content(_spans())

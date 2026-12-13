@@ -10,7 +10,7 @@ from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.workers import PRECISION, Server, expected_of, server_worker, start_vllm
-from senselab_core.runtime.hardware import probe_hardware
+from senselab_core.runtime.hardware import probe_hardware, visible_gpus
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -50,13 +50,13 @@ class RealWorkers:
 
     One worker is live at a time: starting a worker first stops those started before it. Each worker loads its
     backend's first model (else its task's catalogue default, when there is one) at the packaged catalogue's pin,
-    on `cuda` when the host has a GPU, else `cpu`.
+    on `cuda` when this process sees a GPU, else `cpu`; each request is bounded by the profile's `timeouts.request_s`.
     """
 
     def __init__(self, profile: ExecutionProfile, device: str | None = None) -> None:
-        """Start nothing yet; `device` defaults to `cuda` when the host has a GPU, else `cpu`."""
+        """Start nothing yet; `device` defaults to `cuda` when this process sees a GPU (`visible_gpus`), else `cpu`."""
         self.profile = profile
-        self.device = device or ("cuda" if probe_hardware().gpus else "cpu")
+        self.device = device or ("cuda" if visible_gpus(probe_hardware()) else "cpu")
         self.started: list[WorkerClient] = []
         self.servers: list[Server] = []
 
@@ -93,7 +93,7 @@ class RealWorkers:
             return server_worker(backend, init, server)
         from senselab_core.runtime.execution.providers import open_worker  # noqa: PLC0415 - pydra, imported on use
 
-        worker = open_worker(env.python, backend.worker, init=init)
+        worker = open_worker(env.python, backend.worker, init=init, request_timeout=self.profile.timeouts.request_s)
         self.started.append(worker)
         return worker
 

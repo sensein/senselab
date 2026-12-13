@@ -8,12 +8,12 @@ YAML text or a `Path`; the packaged catalogue belongs to `senselab`.
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from senselab_worker.digest import COMMIT_HEX, SHA256_HEX
 
-from senselab_core.kernel._base import Frozen, NonEmptyStr, ignoring_unknown_fields
+from senselab_core.kernel._base import Frozen, NonEmptyStr, ignoring_unknown_fields, value_digest
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.formats import (
     CATALOGUE_FORMAT,
@@ -22,6 +22,7 @@ from senselab_core.kernel.formats import (
     Formatted,
     FormatVerdict,
     check,
+    later_minor,
 )
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.license import License
@@ -32,12 +33,21 @@ from senselab_core.runtime.licenses import license_record
 _FLAGS = ("commercial_use", "copyleft", "attribution")
 
 
+def backend_params_digest(params: BaseModel) -> str:
+    """Return the digest of a backend's params as a pool call sends them (`model_dump(mode="json")`)."""
+    return value_digest("backend-params", params.model_dump(mode="json"))
+
+
+BATCH_INVARIANCE_FORMAT = "catalogue@2.1"
+"""The catalogue format that added `batch_invariance`."""
+
+
 class UnknownModel(KeyError):
     """The catalogue has no such entry or default."""
 
 
 class CatalogueFormatRetired(ValueError, Refused):
-    """A catalogue in a retired format; its entries are rewritten as `catalogue@2.0`."""
+    """A catalogue in a retired format; its entries are rewritten as the current format."""
 
     def __init__(self, found: str) -> None:
         """Name the declared format."""
@@ -99,11 +109,32 @@ class CatalogueEntry(Frozen):
         return self
 
 
+class BatchEvidence(Frozen):
+    """A passing batch-invariance run of one backend configuration: what it measured, and where and when it ran.
+
+    `backend` is the backend's label (`declare.backend_label`), `model` the revision of the model it served (None for
+    none), `env_lock` its env's lock digest, `device` the device kind it ran on and `backend_params` the digest of the
+    backend params it sent (`backend_params_digest`); `sha` and `job` are the commit and
+    the job of the run, whose `verdict` is `pass`.
+    """
+
+    backend: NonEmptyStr
+    backend_version: NonEmptyStr
+    model: NonEmptyStr | None
+    env_lock: NonEmptyStr
+    device: NonEmptyStr
+    backend_params: NonEmptyStr
+    sha: str = Field(pattern=f"^{COMMIT_HEX.pattern}$")
+    job: NonEmptyStr
+    verdict: Literal["pass"]
+
+
 class Catalogue(Formatted):
-    """The entries, in file order."""
+    """The entries, in file order, and the passing batch-invariance runs (`catalogue@2.1`)."""
 
     format: FormatTag = CATALOGUE_FORMAT
     entries: tuple[CatalogueEntry, ...]
+    batch_invariance: tuple[BatchEvidence, ...] = ()
 
     @model_validator(mode="after")
     def _check_catalogue(self) -> "Catalogue":
@@ -115,7 +146,19 @@ class Catalogue(Formatted):
             raise ValueError(
                 f"a task has two catalogue defaults: {sorted({t for t in defaults if defaults.count(t) > 1})}"
             )
+        if self.batch_invariance and later_minor(self.format, BATCH_INVARIANCE_FORMAT):
+            raise ValueError(f"batch_invariance is a {BATCH_INVARIANCE_FORMAT} field; declare that format")
         return self
+
+    def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured
+        self, label: str, version: str, model: str | None, env_lock: str, device: str, backend_params: str
+    ) -> bool:
+        """Whether a passing batch-invariance run measured `label` at `version`, `model`, `env_lock` and `device`."""
+        found = (label, version, model, env_lock, device, backend_params)
+        return any(
+            (e.backend, e.backend_version, e.model, e.env_lock, e.device, e.backend_params) == found
+            for e in self.batch_invariance
+        )
 
     @classmethod
     def load(cls, text_or_path: str | Path) -> "Catalogue":

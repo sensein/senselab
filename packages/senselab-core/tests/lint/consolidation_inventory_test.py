@@ -81,6 +81,34 @@ def test_every_open_group_names_an_owner_task(inventory: consolidation.Inventory
         consolidation.Inventory.model_validate(_inventory([_group(1, [_member("m", "s.py", b"")], owner="later")]))
 
 
+@pytest.mark.parametrize("owner", ["not migrated", "deferred (triage)", "Phase 5", "11a, Phase 5"])
+def test_owner_accepts_deferral_values(owner: str) -> None:
+    """An owner names plan tasks, a phase, `not migrated` or `deferred (triage)`."""
+    assert consolidation.owners(owner)
+    given = {"owner": owner, "status": "not migrated" if owner == "not migrated" else "open"}
+    planted = _inventory([_group(1, [_member("m", "s.py", b"", **given)], **given)])
+    assert consolidation.Inventory.model_validate(planted).groups[0].owner == owner
+
+
+def test_not_migrated_group_is_neither_open_nor_closed(inventory: consolidation.Inventory) -> None:
+    """A `not migrated` group holds only `not migrated` members, is not open and does not need its members ported."""
+    assert any(g.status == "not migrated" for g in inventory.groups)
+    gone = {"owner": "not migrated", "status": "not migrated"}
+    planted = consolidation.Inventory.model_validate(
+        _inventory([_group(1, [_member("m", "s.py", b"", **gone)], **gone)], ceiling=0)
+    )
+    assert consolidation.open_groups(planted) == []
+    assert consolidation.registered_in_closed(planted, {"m"}) == []
+    closed = [_member("p", "s.py", b"", status="ported"), _member("n", "s.py", b"", **gone)]
+    assert consolidation.Inventory.model_validate(_inventory([_group(1, closed, status="closed")], ceiling=0))
+    with pytest.raises(ValidationError, match="not migrated"):
+        consolidation.Inventory.model_validate(_inventory([_group(1, [_member("m", "s.py", b"")], **gone)]))
+    with pytest.raises(ValidationError, match="not migrated"):
+        consolidation.Inventory.model_validate(
+            _inventory([_group(1, [_member("m", "s.py", b"", owner="not migrated")])])
+        )
+
+
 def test_closed_group_members_absent_from_registry(inventory: consolidation.Inventory) -> None:
     """A closed group's registered members are gone from the task registry; a lingering one is named."""
     assert consolidation.registered_in_closed(inventory, _declared_tasks()) == []
