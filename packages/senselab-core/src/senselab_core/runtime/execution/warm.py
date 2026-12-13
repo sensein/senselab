@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import attrs
+from pydantic import BaseModel
 from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
@@ -33,6 +34,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
 from senselab_core.runtime import locks
 from senselab_core.runtime.call import host_hardware, packaged
+from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
@@ -232,12 +234,12 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of
 
 
-def batched(loader: Loader) -> bool:
-    """Whether the jobs `loader`'s worker runs go through their node's batched class.
+def batched(loader: Loader, backend_params: BaseModel) -> bool:
+    """Whether the jobs `loader`'s worker runs, sent with `backend_params`, go through their node's batched class.
 
     They do when its backend's formation is `mixed` (I-3) and the packaged catalogue holds a passing batch-invariance
-    run of this configuration: the backend's label and version, the model's revision, the env's lock and the device
-    (`Catalogue.batch_evidence`).
+    run of this configuration: the backend's label and version, the model's revision, the env's lock, the device and
+    the backend params (`Catalogue.batch_evidence`).
     """
     backend, found = loader.backend, packaged()
     return fixed_formation(backend) == MIXED and found.catalogue.batch_evidence(
@@ -246,6 +248,7 @@ def batched(loader: Loader) -> bool:
         None if loader.model is None else loader.model.identity,
         loader.env.lock_sha,
         loader.device,
+        backend_params_digest(backend_params),
     )
 
 
@@ -639,7 +642,9 @@ class PoolSession:
         resources = request(self.profile, carry.placement.resource_class)
         found = job.on(self.submitter, task=attrs.evolve(job.task, carried=carry), name=name, resources=resources)
         given = {k: v for k, v in pydra_fields(found.task).items() if k != "function"}
-        cls = type(found.task) if batched(loader) else type(found.task).senselab_unbatched
+        cls = (
+            type(found.task) if batched(loader, carry.placement.backend_params) else type(found.task).senselab_unbatched
+        )
         found.task = cls(**{**given, "worker": loader.spec})
         return found
 

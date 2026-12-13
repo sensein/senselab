@@ -422,7 +422,7 @@ def _fake_worker(
 
     def run(worker: Any, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ANN401
         if sent is not None:
-            sent.extend(items)
+            sent.extend({**item, "params": params} for item in items)
         return worker.run(items, {**params, **fault_param(faults), **(extra or {})})  # type: ignore[no-any-return]
 
     @contextlib.contextmanager
@@ -490,3 +490,16 @@ def test_batch_invariance_refuses_a_timed_transcript_with_no_text() -> None:
     [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=silent)
     with pytest.raises(AssertionError, match="empty"):
         case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_sends_backend_params_as_a_pool_call_does() -> None:
+    """Every request of the case carries the backend's default params under `backend_params`, as `call_nodes` sends."""
+    sent: list[dict[str, Any]] = []
+    registry = _registry({})
+    [backend] = registry.backends("t.bad")
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2,), start=_fake_worker(FakeFaults(), sent=sent))
+    case()
+    assert {json.dumps(i["params"]["backend_params"]) for i in sent} == {
+        json.dumps(backend.params().model_dump(mode="json"))
+    }

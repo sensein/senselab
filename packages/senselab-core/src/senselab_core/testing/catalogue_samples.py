@@ -16,6 +16,7 @@ def batch_evidence(**changed: object) -> BatchEvidence:
         "model": "0" * 40,
         "env_lock": "a" * 64,
         "device": "cuda",
+        "backend_params": "b" * 64,
         "sha": "0" * 40,
         "job": "1",
         "verdict": "pass",

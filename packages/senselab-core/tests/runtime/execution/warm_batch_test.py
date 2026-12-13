@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 from pool_stack_fixture import host_env, packaged, planned, registry, scoring
-from senselab_core.kernel.declare import Registry
-from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.kernel.declare import BackendParams, Registry
+from senselab_core.runtime.catalogue import Catalogue, backend_params_digest
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.nodes import node_class, node_inputs, plan_config
@@ -36,12 +36,20 @@ RUN = {
     "model": None,
     "env_lock": HOST_LOCK,
     "device": "cpu",
+    "backend_params": backend_params_digest(BackendParams()),
     "sha": "e" * 40,
     "job": "1",
     "verdict": "pass",
 }
 """A passing batch-invariance run of the fixture backend `dsp`, in its host env on `cpu`, with no model."""
-CHANGED = {"backend": "other", "backend_version": "2", "model": "f" * 40, "env_lock": "4" * 64, "device": "cuda"}
+CHANGED = {
+    "backend": "other",
+    "backend_version": "2",
+    "model": "f" * 40,
+    "env_lock": "4" * 64,
+    "device": "cuda",
+    "backend_params": "5" * 64,
+}
 """Another value of each field the gate matches."""
 
 
@@ -254,7 +262,21 @@ def test_evidence_batches_only_the_configuration_it_measured(tmp_path: Path, fie
     run = RUN if field is None else {**RUN, field: CHANGED[field]}
     with packaged(found, tmp_path / "cache", _catalogue(run)):
         loader = Loader(backend, host_env(backend, POOL_PROFILE, "cpu"), None, "cpu", POOL_PROFILE)
-        assert warm.batched(loader) is (field is None)
+        assert warm.batched(loader, BackendParams()) is (field is None)
+
+
+class _Beam(BackendParams):
+    beam: int = 1
+
+
+@pytest.mark.logic
+def test_a_changed_backend_param_runs_unbatched(tmp_path: Path) -> None:
+    """Evidence measured at one value of a backend param batches the jobs sent at it, and no job sent at another."""
+    found = registry(TASK, worker=BACKEND)
+    [backend] = found.backends(TASK.name)
+    with packaged(found, tmp_path / "cache", _catalogue({**RUN, "backend_params": backend_params_digest(_Beam())})):
+        loader = Loader(backend, host_env(backend, POOL_PROFILE, "cpu"), None, "cpu", POOL_PROFILE)
+        assert warm.batched(loader, _Beam()) and not warm.batched(loader, _Beam(beam=2))
 
 
 @pytest.mark.logic

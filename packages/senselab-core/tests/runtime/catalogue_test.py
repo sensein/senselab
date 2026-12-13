@@ -220,6 +220,7 @@ RUN = {
     "backend_version": "1",
     "model": SHA,
     "env_lock": DIGEST,
+    "backend_params": DIGEST,
     "device": "cuda",
     "sha": SHA,
     "job": "1",

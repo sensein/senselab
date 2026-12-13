@@ -288,11 +288,13 @@ def batch_invariance_cases(
     """Return `test_batch_invariant_<backend>` for every backend in `registry`, with its case.
 
     The case starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
-    runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`). Every item must succeed
-    alone with every output port holding content (`compare.holds_content`), and its batched outputs must agree with
-    them under `thresholds` (the packaged run config's when None) by `compare`. An audio input is a prefix of `speech`
-    (mono samples at `AUDIO_RATE`), the items' lengths cycling through `LENGTH_CYCLE` fractions of it; without
-    `speech`, a tone of that many `AUDIO_FRAMES`.
+    runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`), each request carrying the
+    backend's default params as a pool call sends them (`backend_params`; its evidence records their
+    `catalogue.backend_params_digest`). Every item must succeed alone with every output port holding content
+    (`compare.holds_content`), and its batched outputs must agree with them under `thresholds` (the packaged run
+    config's when None) by `compare`. An audio input is a prefix of `speech` (mono samples at `AUDIO_RATE`), the
+    items' lengths cycling through `LENGTH_CYCLE` fractions of it; without `speech`, a tone of that many
+    `AUDIO_FRAMES`.
     """
     return [
         (
@@ -340,7 +342,10 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
     speech: numpy.ndarray | None,
 ) -> None:
     items = _batch_items(task, max(sizes), speech)
-    params = probe_params(task).model_dump(mode="json")
+    params = {
+        **probe_params(task).model_dump(mode="json"),
+        "backend_params": backend.params().model_dump(mode="json"),
+    }
     bounds = thresholds if thresholds is not None else RunConfigFile.load().thresholds
     with start(task, backend) as worker:
         alone = [worker.run([item], params)[0] for item in items]
