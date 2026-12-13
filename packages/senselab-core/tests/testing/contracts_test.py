@@ -530,3 +530,26 @@ def test_contract_text_carries_pii() -> None:
     assert isinstance(text, dict)
     content = str(text["content"])
     assert re.search(r"\b[A-Z][a-z]+ [A-Z][a-z]+\b", content) and re.search(r"\d{3}-\d{3}-\d{4}", content)
+
+
+@pytest.mark.contract
+def test_batch_invariance_skips_a_backend_that_declares_none() -> None:
+    """A backend that does not declare batch invariance is never batched; its case is skipped, never run."""
+    sent: list[dict[str, Any]] = []
+    variant = _registry({}, {"batch_invariant": False, "output_affecting": ("batch_formation",)})
+    [(_, case)] = batch_invariance_cases(variant, sizes=(2,), start=_fake_worker(FakeFaults(), sent=sent))
+    with pytest.raises(unittest.SkipTest, match="batch invariance"):
+        case()
+    assert sent == []
+
+
+@pytest.mark.contract
+def test_batch_invariance_passes_a_port_that_holds_content() -> None:
+    """A backend whose port is a transcript with text holds content: the port's own wire form is judged by its rule."""
+    span = {"start_ns": 0, "end_ns": 1_000_000_000, "clock_id": "c"}
+    node: dict[str, object] = {"text": "hello", "span": span, "confidence": None, "children": []}
+    heard = {"format": "transcript@3.0", "segments": [node], "extent": span, "time_step_ns": 20_000_000}
+    [(_, case)] = batch_invariance_cases(
+        _registry({}), sizes=(2,), start=_fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": heard})})
+    )
+    case()

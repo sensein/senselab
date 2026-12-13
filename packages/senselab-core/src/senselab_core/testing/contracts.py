@@ -287,7 +287,8 @@ def batch_invariance_cases(
 ) -> list[tuple[str, Case]]:
     """Return `test_batch_invariant_<backend>` for every backend in `registry`, with its case.
 
-    The case starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
+    A backend that declares no batch invariance is never batched, so its case is skipped. Otherwise the case
+    starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
     runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`), each request carrying the
     backend's default params as a pool call sends them (`backend_params`; its evidence records their
     `catalogue.backend_params_digest`). Every item must succeed alone with every output port holding content
@@ -341,6 +342,8 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
     thresholds: Thresholds | None,
     speech: numpy.ndarray | None,
 ) -> None:
+    if not backend.batch_invariant:
+        raise unittest.SkipTest(f"{backend.name!r} declares no batch invariance, so it is never batched")
     items = _batch_items(task, max(sizes), speech)
     params = {
         **probe_params(task).model_dump(mode="json"),
