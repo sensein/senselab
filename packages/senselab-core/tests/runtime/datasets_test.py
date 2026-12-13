@@ -22,6 +22,7 @@ from senselab_core.kernel.plan import plan_hash
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import (
+    EmbeddedFileChanged,
     RecordSet,
     UnsupportedCell,
     build_manifest,
@@ -582,3 +583,16 @@ def test_a_missing_or_non_text_record_id_is_refused(missing: object) -> None:
     with pytest.raises(UnsupportedCell, match="row '#1' column 'id'"):
         from_hf(_Rows([{"id": "a", "f": "a.wav"}, {"id": missing, "f": "b.wav"}]), columns={"audio": "f"})
     assert [r.id for r in from_frame(pandas.DataFrame({"id": [7, 8], "n": [1, 2]})).records()] == ["7", "8"]
+
+
+@pytest.mark.logic
+def test_a_content_named_file_that_no_longer_holds_its_content_is_refused(tmp_path: Path) -> None:
+    """Rows read again after the file named by their content was overwritten name that file in a typed error."""
+    rows = _Rows([{"id": "u1", "audio": {"path": "a.wav", "bytes": _wav_bytes(1)}}])
+    from_hf(rows, columns={"audio": "audio"}, embedded=tmp_path)
+    [written] = list(tmp_path.iterdir())
+    written.write_bytes(_wav_bytes(2))
+    with pytest.raises(EmbeddedFileChanged, match=written.name):
+        from_hf(rows, columns={"audio": "audio"}, embedded=tmp_path)
+    written.write_bytes(_wav_bytes(1))
+    assert len(list(from_hf(rows, columns={"audio": "audio"}, embedded=tmp_path).records())) == 1

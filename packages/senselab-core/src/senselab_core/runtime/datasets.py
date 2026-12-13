@@ -154,6 +154,10 @@ def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Da
     return RecordSet(records)
 
 
+class EmbeddedFileChanged(ValueError):
+    """A file written for embedded audio bytes, named by their content, no longer holds that content."""
+
+
 class UnsupportedCell(ValueError):
     """A cell of a row that is not a path or a JSON value, or an entity that is not a string or an integer."""
 
@@ -226,11 +230,11 @@ def _on_disk(cell: Any, directory: Path | None) -> Any:  # noqa: ANN401 - a cell
     if directory is None or not _embedded_audio(cell):
         return cell
     data: bytes = cell["bytes"]
-    target = directory / (
-        content_identity(io.BytesIO(data))["root"].replace(":", "-") + Path(str(cell.get("path") or "")).suffix
-    )
+    root = content_identity(io.BytesIO(data))["root"]
+    target = directory / (root.replace(":", "-") + Path(str(cell.get("path") or "")).suffix)
     directory.mkdir(parents=True, exist_ok=True)
-    publish(target, data)
+    if not publish(target, data) and content_identity(target)["root"] != root:
+        raise EmbeddedFileChanged(f"{target} is named for other content than it holds; remove it and read again")
     return target.resolve()
 
 
