@@ -2036,7 +2036,10 @@ span algebra, QC as measures, statistics over windows); merge C-4. **Depends on:
   channel `type`; profiles in `signal/data/peak_profiles/{accel_step,ecg_rpeak}.yaml` with band, refractory period,
   prominence and rate prior; the `speech_syllable`, `cough_onset` and `breath` profiles had only triage readers and
   are deferred with it, owner decision 33); a value a dataset must fit is `null` in the packaged profile and read from
-  `dataset.fitted.peaks.<profile>`.
+  `dataset.fitted.peaks.<profile>`. The task declares `dataset.fitted.peaks.{profile}`, filled from the node's params
+  at plan time (Task 8), so `profile` needs a concrete default: a None cannot fill it, and the choice by channel
+  `type` happens when the node is built, not in the body. The body reads slices by their resolved name
+  (`dataset.fitted.peaks.ecg_rpeak`), as `LogicalPlan` and `DeclaredSlices` hold them, never by the template.
 
 - [ ] **Step 1–3:** `test_synchronize_recovers_planted_offset_and_drift`, `test_impute_records_what_was_imputed`,
   `test_regularize_never_zero_fills`, `test_detect_peaks_profile_by_channel_type`, `test_unfitted_peak_value_is_absent`,
