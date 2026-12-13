@@ -1025,3 +1025,9 @@ migrating a stored value is recomputing it (`migration-ledger.md#retired-wire-fo
 | `comparison@1.0` | data format | Every frames rule of one type states one `frames`; a table whose rules of one type disagree is refused. |
 
 Times on a model grid are at a resolution of `time_step_ns`, not necessarily multiples of it (crisperwhisper puts a short gap's edges at its midpoint). Under `close` a time moved by one frame is within tolerance for comparison but a miss for reuse, never a wrong hit (owner ruling 2026-12-11).
+
+## Amendment 2026-12-13: dataset profiles (Phase 4 Task 8)
+
+| Name | Kind | Change |
+|---|---|---|
+| `dataset-profile@1.0` | data format | New: `{format, name, entities: {name: {source, level}}, sidecar: {field: key path}, views: {name: {suffix, kind, layout}}, fitted: {name: number or null}, artifacts: {name: {uri, sha256}}}`, read by `load_dataset_profile` through `layers.load_profile("dataset", ...)`; unknown keys are refused. A `layout` is `{time_column, columns: {column: ChannelInfo}, rate, clock_id}` with a time column, a rate or both. A task's `dataset.<section>.<key>` slice names one of the five sections, and its value enters the key as a `profile-slice@1` identity, as before. `TaskProtocol`, the `protocol` view, `lexicons` and `cohort` land with their first reader in a later version (owner decision 33). |

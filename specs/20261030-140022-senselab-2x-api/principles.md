@@ -136,8 +136,10 @@ it is amended here.
   pipeline or task code.
 - **Source**: owner, 2026-10-30: "many recent pipelines implemented became dataset specific rather
   than pipelines that can be easily re-configured for a dataset (preferred)".
-- **Check**: grep pipeline and task code for dataset names, path patterns and dataset field names
-  (e.g. `b2ai`, `stimulus_text`); every hit is a violation.
+- **Check**: `scripts/check_dataset_coupling.py` (a pre-commit hook) refuses, in `packages/*/src`, a read
+  of a record's `entities` or `sidecar` by a literal key and, for each profile given with `--profile`, a
+  string naming the profile or one of its sidecar key paths; dataset facts reach task code only as
+  declared `dataset.<section>.<key>` slices (Phase 4 Task 8).
 
 ### P-13 The core stays lightweight
 - **Status**: active
