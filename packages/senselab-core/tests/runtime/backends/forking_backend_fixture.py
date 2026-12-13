@@ -28,7 +28,10 @@ def load(init: dict[str, Any]) -> object:
     """Return `init` as the state; with `init["spawn_at_load"]`, spawn and record the grandchildren now.
 
     With `init["exit_at_load"]`, spawn them and then exit with `modes_fixture.EXIT_CRASH` before ready.
+    With `init["load_mode"]`, act that `modes_fixture` mode out before ready; `hang` never answers.
     """
+    if "load_mode" in init:
+        _modes.apply(init, {"mode": init["load_mode"]})
     if init.get("exit_at_load"):
         _spawn(init)
         os._exit(_modes.EXIT_CRASH)
