@@ -313,12 +313,17 @@ def layout_dataset(
     directories, `sourcedata` or `code`, or behind a link. Files under `derivatives/` are never records: they are
     `ignored` as derivatives, and `layers()` holds each `derivatives/<pipeline>/` read the same way.
 
+    The conventions fixed in the adapter, which a profile does not declare: a directory or name part is
+    `<lowercase key>-<alphanumeric label>`, parts of a name are joined by `_` and the last, the suffix, is
+    alphanumeric; the first entity's `participants.tsv` row, keyed `<key>-<label>`, joins a record's sidecar; the
+    JSON files named like the file's own parts apply to it; `derivatives/` is the layers directory.
+
     A record's id is the file's root-relative POSIX path (NFC). Its entities are the profile's names for the
     directories' labels, the name's other `key-value` pairs, `datatype`, `suffix` and `extension`. Its inputs are the
     profile's views of the file's suffix, else one named by the suffix. Its sidecar is the `participants.tsv` row of
     its first entity and the JSON files that apply, nearer ones overriding; under a profile, only the fields
     `profile.sidecar` maps, by key path. `datatype` and `suffix` keep only matching files. `filter`, `shard` and
-    `groups` return plain datasets, without `ignored` or `layers`.
+    `groups` return plain datasets with the same `ignored` and no `layers`.
 
     Raises:
         LayoutError: if a sidecar, a `participants.tsv` or a profile's entities are invalid, one of those files is a

@@ -1,5 +1,6 @@
 """Manifests built from datasets: identity from content only, binding by name, sidecars outside it."""
 
+import io
 import os
 import shutil
 import subprocess
@@ -339,10 +340,9 @@ class _Decoder:
     "cell",
     [
         {"path": "a.wav", "array": numpy.zeros(4, dtype=numpy.float32), "sampling_rate": 16_000},
-        {"path": None, "bytes": b"RIFF"},
         _Decoder(),
     ],
-    ids=["decoded", "embedded", "decoder"],
+    ids=["decoded", "decoder"],
 )
 def test_from_hf_refuses_a_decoded_audio_cell_naming_the_cast(cell: object) -> None:
     """A decoded or embedded `Audio` cell is a typed error naming `cast_column(..., Audio(decode=False))`."""
@@ -517,3 +517,68 @@ def test_acknowledged_ignored_files_are_in_the_runs_provenance(tmp_path: Path, p
     again = tmp_path / "again"
     prepare(plan(_call(), _unlinked_copy(tmp_path, stray=False), hardware=HOST), again, tmp_path / "s", tmp_path / "p")
     assert not [a for a in ProvStore.read(again).activities() if "senselab:IgnoredInputs" in a.types()]
+
+
+@pytest.mark.contract
+def test_a_later_attempt_records_its_own_ignored_files(tmp_path: Path, packaged: None) -> None:  # noqa: ARG001
+    """A rerun of one plan hash with another ignored set reads back that set, in the plan and in `explain`."""
+    root = tmp_path / "bids"
+    make_tree(root)
+    run_dir, args = tmp_path / "run", (tmp_path / "store", tmp_path / "pool")
+    first = plan(_call(), layout_dataset(root), hardware=HOST)
+    prepare(first, run_dir, *args)
+    assert dict(load_plan(run_dir).ignored) == {"outside-layout": ("stray.wav",)}
+    os.symlink(tmp_path, root / "sub-09")
+    second = plan(_call(), layout_dataset(root), hardware=HOST, allow_ignored=True)
+    assert second.hash == first.hash
+    prepare(second, run_dir, *args)
+    loaded = load_plan(run_dir)
+    assert dict(loaded.ignored) == LINKED
+    assert "symlink-out-of-root: sub-09" in loaded.explain()
+    (root / "sub-09").unlink()
+    prepare(plan(_call(), layout_dataset(root), hardware=HOST), run_dir, *args)
+    assert dict(load_plan(run_dir).ignored) == {"outside-layout": ("stray.wav",)}
+
+
+def _wav_bytes(seed: int) -> bytes:
+    buffer = io.BytesIO()
+    samples = numpy.random.default_rng(seed).uniform(-0.5, 0.5, 80).astype(numpy.float32)
+    soundfile.write(buffer, samples, 8000, subtype="PCM_16", format="WAV")
+    return buffer.getvalue()
+
+
+@pytest.mark.logic
+def test_from_hf_writes_embedded_audio_bytes_to_files_named_by_content(tmp_path: Path) -> None:
+    """The Hub cell `{"path", "bytes"}` becomes a file input under `embedded`, once per content, readable as audio."""
+    one, other = _wav_bytes(1), _wav_bytes(2)
+    rows = _Rows([{"id": f"u{i}", "audio": {"path": f"{i}.wav", "bytes": b}} for i, b in enumerate((one, other, one))])
+    data = from_hf(rows, columns={"audio": "audio"}, embedded=tmp_path / "audio")
+    paths = [r.inputs["audio"].path for r in data.records() if isinstance(r.inputs["audio"], FileInput)]
+    assert len(paths) == 3 and paths[0] == paths[2] != paths[1]
+    assert sorted(p.name for p in (tmp_path / "audio").iterdir()) == sorted(Path(p).name for p in paths[:2])
+    assert Path(paths[0]).read_bytes() == one
+    manifest = build_manifest(data, {"audio": "Audio"})
+    assert manifest.rows[0].inputs == manifest.rows[2].inputs != manifest.rows[1].inputs
+
+
+@pytest.mark.logic
+def test_embedded_audio_bytes_without_a_directory_name_their_cause() -> None:
+    """Embedded bytes with nowhere to go are refused saying so, not by naming a cast that is already done."""
+    rows = _Rows([{"id": "u1", "audio": {"path": "a.wav", "bytes": _wav_bytes(1)}}])
+    with pytest.raises(UnsupportedCell, match=r"embedded audio bytes.*embedded=") as raised:
+        from_hf(rows, columns={"audio": "audio"})
+    assert "cast_column" not in str(raised.value)
+    with pytest.raises(UnsupportedCell, match="embedded audio bytes"):
+        from_mapping({"u1": {"audio": {"path": None, "bytes": b"RIFF"}}})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("missing", [None, float("nan"), 1.5], ids=repr)
+def test_a_missing_or_non_text_record_id_is_refused(missing: object) -> None:
+    """A blank id is not the record `"nan"` or `"None"`; it names its row and the id column."""
+    pandas = pytest.importorskip("pandas")
+    with pytest.raises(UnsupportedCell, match="row '#1' column 'id'"):
+        from_frame(pandas.DataFrame({"id": ["a", missing], "n": [1, 2]}))
+    with pytest.raises(UnsupportedCell, match="row '#1' column 'id'"):
+        from_hf(_Rows([{"id": "a", "f": "a.wav"}, {"id": missing, "f": "b.wav"}]), columns={"audio": "f"})
+    assert [r.id for r in from_frame(pandas.DataFrame({"id": [7, 8], "n": [1, 2]})).records()] == ["7", "8"]

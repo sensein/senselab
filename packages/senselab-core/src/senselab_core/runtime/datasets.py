@@ -1,11 +1,13 @@
 """Dataset constructors: in-memory records, and input manifests built from a dataset's files."""
 
+import io
 import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Any
 
 from pydantic import ValidationError
+from senselab_worker.hashing import content_identity
 
 from senselab_core.kernel._base import FrozenMapping, thawed, value_digest
 from senselab_core.kernel.dataset import (
@@ -23,6 +25,7 @@ from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.layers import load_profile
+from senselab_core.runtime.storage import publish
 
 
 class RecordSet:
@@ -186,24 +189,49 @@ def _plain(value: Any) -> Any:  # noqa: ANN401 - a table cell
     return None if isinstance(value, float) and math.isnan(value) else value
 
 
-def _audio_cell(value: object) -> bool:
-    """Whether `value` is the cell of a decoded or embedded Hugging Face `Audio` feature."""
-    return (isinstance(value, Mapping) and bool({"array", "bytes"} & set(value))) or hasattr(value, "get_all_samples")
+def _decoded_audio(value: object) -> bool:
+    """Whether `value` is the cell of a decoded Hugging Face `Audio` feature."""
+    return (isinstance(value, Mapping) and "array" in value) or hasattr(value, "get_all_samples")
+
+
+def _embedded_audio(value: object) -> bool:
+    """Whether `value` is a cell holding audio bytes, the Hub's `{"path", "bytes"}` of a parquet audio column."""
+    return isinstance(value, Mapping) and value.get("bytes") is not None
 
 
 def _input(key: str, column: str, value: Any) -> InputRef:  # noqa: ANN401 - a cell
     """Return a cell as an input: a `Path` or a not-decoded audio cell is a file, a JSON value is itself."""
     if isinstance(value, Mapping) and set(value) == {"path", "bytes"} and value["bytes"] is None:
         return FileInput(path=str(value["path"]))
+    if _embedded_audio(value):
+        raise UnsupportedCell(
+            f"row {key!r} column {column!r} holds embedded audio bytes, which a record cannot hold; "
+            "write them to files and give the paths (`from_hf(..., embedded=<directory>)` does)"
+        )
     try:
         return _ref(value)
     except ValidationError as err:
         hint = (
-            f"; cast an audio column first: cast_column({column!r}, Audio(decode=False))" if _audio_cell(value) else ""
+            f"; cast an audio column first: cast_column({column!r}, Audio(decode=False))"
+            if _decoded_audio(value)
+            else ""
         )
         raise UnsupportedCell(
             f"row {key!r} column {column!r} holds a {type(value).__name__}, not a path or a JSON value{hint}"
         ) from err
+
+
+def _on_disk(cell: Any, directory: Path | None) -> Any:  # noqa: ANN401 - a cell
+    """Return `cell`, or when it holds audio bytes and `directory` is given, the file of them written there."""
+    if directory is None or not _embedded_audio(cell):
+        return cell
+    data: bytes = cell["bytes"]
+    target = directory / (
+        content_identity(io.BytesIO(data))["root"].replace(":", "-") + Path(str(cell.get("path") or "")).suffix
+    )
+    directory.mkdir(parents=True, exist_ok=True)
+    publish(target, data)
+    return target.resolve()
 
 
 def _label(key: str, column: str, value: Any) -> str:  # noqa: ANN401 - a cell
@@ -289,7 +317,7 @@ def from_frame(
     if id_column not in frame.columns:
         raise ValueError(f"the frame has no column {id_column!r}: {list(frame.columns)}")
     rows = frame.to_dict("records")
-    ids = [str(row[id_column]) for row in rows]
+    ids = [_label(f"#{i}", id_column, row[id_column]) for i, row in enumerate(rows)]
     if len(set(ids)) != len(ids):
         raise ValueError(f"record ids repeat: {sorted({i for i in ids if ids.count(i) > 1})}")
     return from_mapping(
@@ -305,12 +333,15 @@ def from_hf(
     columns: Mapping[str, str],
     profile: DatasetProfile | None = None,
     id_column: str = "id",
+    embedded: Path | None = None,
 ) -> Dataset:
     """Return a dataset of the rows of `dataset`, a Hugging Face `datasets.Dataset` or any iterable of row mappings.
 
     `columns` maps each input name to the column it is read from, and `id_column` is the record id. Under `profile`
     the columns of its entities and sidecar fields are read too, as `from_mapping` reads them. Other columns are not
-    read. An `Audio` column must be cast with `Audio(decode=False)`, so each cell is a path.
+    read. An `Audio` column must be cast with `Audio(decode=False)`, so each cell is a path or, on a parquet dataset,
+    holds its bytes: with `embedded`, a directory, the bytes are written there to a file named by their content, once,
+    and the record's input is that file; without it such a cell is refused.
 
     Raises:
         ValueError: if a row lacks `id_column` or a column named, or two rows share an id; as `from_mapping`.
@@ -324,10 +355,10 @@ def from_hf(
         absent = [c for c in (id_column, *wanted.values()) if c not in row]
         if absent:
             raise ValueError(f"row {index} has no column {absent[0]!r}")
-        key = str(row[id_column])
+        key = _label(f"#{index}", id_column, row[id_column])
         if key in mapping:
             raise ValueError(f"record ids repeat: {[key]}")
-        mapping[key] = {name: row[column] for name, column in wanted.items()}
+        mapping[key] = {name: _on_disk(row[column], embedded) for name, column in wanted.items()}
     return from_mapping(mapping, profile=profile)
 
 
