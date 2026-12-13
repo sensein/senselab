@@ -30,7 +30,7 @@ from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
 
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.declare import BackendSpec, backend_label
+from senselab_core.kernel.declare import backend_label
 from senselab_core.runtime import locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.execution.absence import classes_in
@@ -232,15 +232,21 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of
 
 
-def batched(backend: BackendSpec) -> bool:
-    """Whether `backend`'s jobs go through their node's batched class.
+def batched(loader: Loader) -> bool:
+    """Whether the jobs `loader`'s worker runs go through their node's batched class.
 
-    They do when its formation is `mixed` (I-3) and the packaged catalogue holds its batch-invariance run
-    (`Catalogue.batch_invariance`).
+    They do when its backend's formation is `mixed` (I-3) and the packaged catalogue holds a passing batch-invariance
+    run of this configuration: the backend's label and version, the model's revision, the env's lock and the device
+    (`Catalogue.batch_evidence`).
     """
-    found = packaged()
-    evidence = found.catalogue.batch_invariance
-    return fixed_formation(backend) == MIXED and backend_label(found.registry, backend) in evidence
+    backend, found = loader.backend, packaged()
+    return fixed_formation(backend) == MIXED and found.catalogue.batch_evidence(
+        backend_label(found.registry, backend),
+        backend.version,
+        None if loader.model is None else loader.model.identity,
+        loader.env.lock_sha,
+        loader.device,
+    )
 
 
 def classify(exc: BaseException, phase: str) -> PoolFault:
@@ -633,7 +639,7 @@ class PoolSession:
         resources = request(self.profile, carry.placement.resource_class)
         found = job.on(self.submitter, task=attrs.evolve(job.task, carried=carry), name=name, resources=resources)
         given = {k: v for k, v in pydra_fields(found.task).items() if k != "function"}
-        cls = type(found.task) if batched(loader.backend) else type(found.task).senselab_unbatched
+        cls = type(found.task) if batched(loader) else type(found.task).senselab_unbatched
         found.task = cls(**{**given, "worker": loader.spec})
         return found
 

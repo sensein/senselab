@@ -2,20 +2,20 @@
 
 import contextlib
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from pool_stack_fixture import packaged, planned, registry, scoring
+from pool_stack_fixture import host_env, packaged, planned, registry, scoring
 from senselab_core.kernel.declare import Registry
-from senselab_core.runtime.catalogue import BatchEvidence, Catalogue
+from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.nodes import node_class, node_inputs, plan_config
 from senselab_core.runtime.execution.portable import JOB
-from senselab_core.runtime.execution.providers import SenselabHost
+from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.pools import POOL_PROFILE, entry_contexts, served
@@ -28,8 +28,29 @@ TASK = scoring("warm_batch_test.score")
 BACKEND = "backends.batch_backend_fixture"
 BATCH = POOL_PROFILE.pool.quantum_items
 """The batch every batched call here is declared, the most one ticket of `POOL_PROFILE` holds."""
-EVIDENCE = Catalogue.model_validate({"entries": [], "batch_invariance": {"dsp": BatchEvidence(sha="e" * 40, job="1")}})
-"""A catalogue holding a batch-invariance run of the backend `dsp`."""
+HOST_LOCK = "3" * 64
+"""The lock digest of the fixture stack's host env (`pool_stack_fixture.host_env`)."""
+RUN = {
+    "backend": "dsp",
+    "backend_version": "1",
+    "model": None,
+    "env_lock": HOST_LOCK,
+    "device": "cpu",
+    "sha": "e" * 40,
+    "job": "1",
+    "verdict": "pass",
+}
+"""A passing batch-invariance run of the fixture backend `dsp`, in its host env on `cpu`, with no model."""
+CHANGED = {"backend": "other", "backend_version": "2", "model": "f" * 40, "env_lock": "4" * 64, "device": "cuda"}
+"""Another value of each field the gate matches."""
+
+
+def _catalogue(*runs: Mapping[str, object]) -> Catalogue:
+    return Catalogue.model_validate({"entries": [], "batch_invariance": list(runs)})
+
+
+EVIDENCE = _catalogue(RUN)
+"""A catalogue holding the batch-invariance run of the backend `dsp` as it runs here."""
 TWO_CLASSES = ExecutionProfile.load(
     "laptop",
     {
@@ -222,6 +243,18 @@ def test_batched_item_fault_is_classified_as_unbatched(
     record = attached(elements[0])
     assert record is not None and record.kind == kind
     assert record == warm.classify(alone.value, "call")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("field", [None, *CHANGED])
+def test_evidence_batches_only_the_configuration_it_measured(tmp_path: Path, field: str | None) -> None:
+    """The backend is batched only when its label, version, model, env lock and device all match a passing run."""
+    found = registry(TASK, worker=BACKEND)
+    [backend] = found.backends(TASK.name)
+    run = RUN if field is None else {**RUN, field: CHANGED[field]}
+    with packaged(found, tmp_path / "cache", _catalogue(run)):
+        loader = Loader(backend, host_env(backend, POOL_PROFILE, "cpu"), None, "cpu", POOL_PROFILE)
+        assert warm.batched(loader) is (field is None)
 
 
 @pytest.mark.logic

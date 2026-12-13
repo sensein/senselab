@@ -94,7 +94,7 @@ from senselab_core.kernel.time import Span, TimeAnchor, TimeMap
 from senselab_core.runtime import audio_io
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.calibration import RunCalibration
-from senselab_core.runtime.catalogue import BatchEvidence, Catalogue, CatalogueEntry
+from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.compare import Difference, IdentitySection, RunConfigFile, Threshold, Thresholds
 from senselab_core.runtime.envs import EnvRecord
 from senselab_core.runtime.equivalence import EquivalenceEvidence, EvidenceSide
@@ -106,6 +106,7 @@ from senselab_core.runtime.retry import RetryPolicy
 from senselab_core.runtime.storage import StorePolicy
 from senselab_core.testing.absent_samples import register_absent_samples
 from senselab_core.testing.calibration_samples import register_calibration_samples
+from senselab_core.testing.catalogue_samples import batch_evidence, register_batch_evidence_samples
 from senselab_core.testing.execution_samples import register_execution_samples
 from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
@@ -894,18 +895,12 @@ def _register_catalogue_samples() -> None:
         lambda: [_catalogue_entry(), _catalogue_entry("org/n", _SHA)],
         invalid_updates=[{"revision": "main"}, {"tasks": ("",)}, {"default_for": ("other",)}],
     )
-    register_samples(
-        BatchEvidence,
-        lambda: [BatchEvidence(sha=_COMMIT, job="1"), BatchEvidence(sha="b" * 40, job="2")],
-        invalid_updates=[{"sha": "main"}, {"job": ""}],
-    )
+    register_batch_evidence_samples(register_samples)
     register_samples(
         Catalogue,
         lambda: [
             Catalogue(entries=(_catalogue_entry(),)),
-            Catalogue(
-                entries=(_catalogue_entry("org/n"),), batch_invariance={"b": BatchEvidence(sha=_COMMIT, job="1")}
-            ),
+            Catalogue(entries=(_catalogue_entry("org/n"),), batch_invariance=(batch_evidence(),)),
         ],
         invalid_updates=[
             {"entries": (_catalogue_entry(), _catalogue_entry())},
