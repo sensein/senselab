@@ -28,8 +28,10 @@ environments.
   profile (`dataset-profile@1.0`) holds a dataset's entities, sidecar mapping, views, fitted values (which may nest)
   and artifacts; a task reads one only as a declared slice, whose path may take a `{param}` from the node, and which
   keys only that task's jobs. A node reading an unfitted value is absent at plan time.
-  `scripts/check_dataset_coupling.py` keeps dataset facts out of task, backend and pipeline code. Pipelines are not
-  ported yet.
+  `scripts/check_dataset_coupling.py` keeps dataset facts out of task, backend and pipeline code. A dataset is a BIDS
+  tree read under a profile (every audio file is a record or counted in `ignored` with a reason; `derivatives/`
+  are annotation layers), or records from rows, a mapping, a frame or Hugging Face rows; `groups(by)` is closed
+  under an entity. Pipelines are not ported yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.

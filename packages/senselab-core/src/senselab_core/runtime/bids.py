@@ -1,39 +1,59 @@
-"""A minimal BIDS adapter: audio files named `key-value_..._suffix.ext` read as a dataset."""
+"""The BIDS adapter: audio files named `key-value_..._suffix.ext` in a tree, read as a dataset under a profile."""
 
 import csv
 import json
 import os
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from senselab_core.kernel.dataset import Dataset, FileInput, Record
+from senselab_core.kernel._base import FrozenMapping
+from senselab_core.kernel.dataset import Dataset, FileInput, IgnoredReason, InputRef, Record
+from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.runtime.datasets import RecordSet
 
-_PAIR = re.compile(r"^([a-z]+)-([A-Za-z0-9]+)$")
-_SUFFIX = re.compile(r"^[A-Za-z0-9]+$")
-_NO_SESSION = 3
+_PAIR = re.compile(r"([a-z]+)-([A-Za-z0-9]+)")
+_SUFFIX = re.compile(r"[A-Za-z0-9]+")
 _RESERVED = frozenset({"datatype", "suffix", "extension"})
-_NOT_RAW = frozenset({"derivatives", "sourcedata", "code"})
+_DERIVATIVES = "derivatives"
+_PIPELINE_DEPTH = 2
+"""A file under `derivatives/<pipeline>/` has more path parts than this."""
+_NOT_READ = frozenset({"sourcedata", "code"})
+DEFAULT_ENTITIES: Mapping[str, EntitySpec] = FrozenMapping(
+    {"sub": EntitySpec(source="sub", level=0), "ses": EntitySpec(source="ses", level=1)}
+)
+"""The entities of a tree read without a profile, or under one that lists none: the subject and session directories."""
 
 
 class BidsError(ValueError):
     """A tree the adapter refuses to read."""
 
 
-class BidsCollision(BidsError):
-    """Two paths of a tree differ only in letter case."""
-
-
 class BidsDataset(RecordSet):
-    """A dataset read from a BIDS tree; `ignored` counts the files of a requested extension outside the grammar."""
+    """A dataset read from a BIDS tree.
 
-    def __init__(self, records: list[Record], root: Path, ignored: int) -> None:
-        """Hold `records` read under `root`."""
+    `ignored` holds, for each reason one occurred for, the sorted root-relative paths of the files of a requested
+    extension that are not records. `layers()` holds one dataset per `derivatives/<pipeline>/`.
+    """
+
+    def __init__(
+        self,
+        records: Iterable[Record],
+        root: Path,
+        ignored: Mapping[IgnoredReason, tuple[str, ...]],
+        layers: Mapping[str, Dataset] | None = None,
+    ) -> None:
+        """Hold `records` read under `root`, the files not read, and the annotation `layers`."""
         super().__init__(records, root)
-        self.ignored = ignored
+        self.ignored = FrozenMapping(ignored)
+        self._layers = FrozenMapping(layers or {})
+
+    def layers(self) -> Mapping[str, Dataset]:
+        """Return the annotation layers, `derivatives/<pipeline>/` each, by pipeline name."""
+        return self._layers
 
 
 def parse_name(stem: str) -> tuple[dict[str, str], str] | None:
@@ -41,18 +61,13 @@ def parse_name(stem: str) -> tuple[dict[str, str], str] | None:
     *pairs, suffix = stem.split("_")
     entities: dict[str, str] = {}
     for part in pairs:
-        match = _PAIR.match(part)
+        match = _PAIR.fullmatch(part)
         if match is None or match.group(1) in entities or match.group(1) in _RESERVED:
             return None
         entities[match.group(1)] = match.group(2)
-    if not pairs or not _SUFFIX.match(suffix):
+    if not pairs or not _SUFFIX.fullmatch(suffix):
         return None
     return entities, suffix
-
-
-def _split(name: str) -> tuple[str, str]:
-    stem, dot, extension = name.partition(".")
-    return stem, dot + extension
 
 
 def _checked(root: Path, relative: str, path: Path) -> None:
@@ -64,10 +79,22 @@ def _checked(root: Path, relative: str, path: Path) -> None:
         raise BidsError(f"{relative} links outside {root}")
 
 
+def _unread(root: Path, path: Path) -> IgnoredReason | None:
+    """Return why the file or directory `path` cannot be read from under `root`, or None."""
+    if not (path.is_symlink() or not path.exists()):
+        return None
+    try:
+        target = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return "unreadable"
+    return None if target.is_relative_to(root) else "symlink-out-of-root"
+
+
 def _participants(root: Path) -> dict[str, dict[str, str]]:
     table = root / "participants.tsv"
-    if not table.is_file():
+    if not (table.is_symlink() or table.exists()):
         return {}
+    _checked(root, table.name, table)
     with table.open(newline="", encoding="utf-8") as f:
         return {
             row["participant_id"]: dict(row) for row in csv.DictReader(f, delimiter="\t") if "participant_id" in row
@@ -102,104 +129,224 @@ class _Sidecars:
             self._levels[directory] = found
         return self._levels[directory]
 
-    def of(self, directory: Path, entities: Mapping[str, str], suffix: str) -> dict[str, Any]:
-        """Merge the JSON files that apply to a file, root first, within a directory fewer entities first."""
+    def of(self, directory: Path, pairs: Mapping[str, str], suffix: str) -> dict[str, Any]:
+        """Merge the JSON files that apply to a file, root first, within a directory fewer pairs first."""
         merged: dict[str, Any] = {}
         relative = directory.relative_to(self._root)
         for level in [self._root, *(self._root / Path(*relative.parts[: i + 1]) for i in range(len(relative.parts)))]:
             applicable = [
                 (count, path)
                 for named, kind, count, path in self._level(level)
-                if kind == suffix and all(entities.get(k) == v for k, v in named.items())
+                if kind == suffix and all(pairs.get(k) == v for k, v in named.items())
             ]
             for _, path in sorted(applicable, key=lambda item: (item[0], item[1].name)):
                 merged.update(_read_json(path, self._root))
         return merged
 
 
-def _placed(parts: tuple[str, ...], entities: Mapping[str, str]) -> bool:
-    """Whether `parts` is `sub-<label>/[ses-<label>/]<datatype>/<file>` with labels equal to the name's."""
-    if len(parts) not in (3, 4) or parts[0] != f"sub-{entities.get('sub')}":
-        return False
-    return len(parts) == _NO_SESSION or parts[1] == f"ses-{entities.get('ses')}"
+def _at(document: Mapping[str, Any], path: str) -> tuple[bool, Any]:
+    """Return whether the dotted key `path` is in `document`, and what it holds there."""
+    value: Any = document
+    for key in path.split("."):
+        if not isinstance(value, Mapping) or key not in value:
+            return False, None
+        value = value[key]
+    return True, value
 
 
-def _scan(root: Path, extensions: tuple[str, ...]) -> dict[str, Path]:
-    """Return the files of `extensions` of the raw tree by their normalised name, after checking the links read."""
-    found: dict[str, Path] = {}
-    table = root / "participants.tsv"
-    links: list[Path] = [table] if table.is_symlink() or table.exists() else []
-    for directory, dirs, files in os.walk(root):
+class _Grammar:
+    """Where a file may be and what its name must say, from a profile's entities: directories in level order."""
+
+    def __init__(self, profile: DatasetProfile | None) -> None:
+        entities = (profile.entities if profile is not None else {}) or DEFAULT_ENTITIES
+        ordered = sorted(entities.items(), key=lambda item: item[1].level)
+        self.sources = [spec.source for _, spec in ordered]
+        self.names = {spec.source: name for name, spec in ordered}
+        if len({s.level for _, s in ordered}) != len(ordered) or len(set(self.sources)) != len(ordered):
+            raise BidsError("a profile's entities each have their own level and source")
+        if _RESERVED & set(entities):
+            raise BidsError(f"entity names {sorted(_RESERVED & set(entities))} are structural")
+        self.profile = profile
+        self.views = {} if profile is None else {name: view.suffix for name, view in profile.views.items()}
+
+    def read(self, parts: tuple[str, ...], pairs: Mapping[str, str]) -> IgnoredReason | dict[str, str]:
+        """Return the entities of the file at `parts` named `pairs`, or why it is not a record."""
+        directories = parts[:-2]
+        placed: dict[str, str] = {}
+        for part in directories:
+            match = _PAIR.fullmatch(part)
+            if match is None or match.group(1) not in self.names or match.group(1) in placed:
+                return "outside-grammar"
+            placed[match.group(1)] = match.group(2)
+        if list(placed) != [s for s in self.sources if s in placed] or self.sources[0] not in placed:
+            return "outside-grammar"
+        if {s: pairs[s] for s in self.sources if s in pairs} != placed:
+            return "entity-mismatch"
+        entities = {self.names[s]: label for s, label in placed.items()}
+        others = {k: v for k, v in pairs.items() if k not in self.names}
+        if set(entities) & set(others):
+            return "outside-grammar"
+        return {**entities, **others}
+
+    def inputs(self, kind: str, ref: InputRef) -> dict[str, InputRef]:
+        """Return a file of suffix `kind`'s inputs: one per view of that suffix, else one named for it."""
+        named = [name for name, suffix in self.views.items() if suffix == kind]
+        return {name: ref for name in named} if named else {kind: ref}
+
+    def sidecar(self, raw: Mapping[str, Any]) -> dict[str, Any]:
+        """Return the sidecar a record holds: `raw` as read, or under a profile the fields it maps."""
+        if self.profile is None:
+            return dict(raw)
+        found = {field_: _at(raw, path) for field_, path in self.profile.sidecar.items()}
+        return {field_: value for field_, (present, value) in found.items() if present}
+
+
+@dataclass
+class _Files:
+    """The files of a requested extension of a tree: the raw ones, and each derivative pipeline's."""
+
+    raw: list[Path] = field(default_factory=list)
+    derived: dict[str, list[Path]] = field(default_factory=dict)
+    ignored: dict[IgnoredReason, list[str]] = field(default_factory=dict)
+
+    def refuse(self, reason: IgnoredReason, relative: str) -> None:
+        self.ignored.setdefault(reason, []).append(relative)
+
+
+def _extension(name: str, extensions: tuple[str, ...]) -> str | None:
+    """Return the longest of `extensions` that `name` ends with, ignoring case, in lower case; None if none."""
+    ends = [e for e in extensions if name.lower().endswith(e)]
+    return max(ends, key=len) if ends else None
+
+
+def _walk(root: Path, extensions: tuple[str, ...], files: _Files) -> dict[str, list[Path]]:
+    """Return the files of `extensions` under `root` by normalised name, counting the links and directories not read."""
+
+    def unreadable(error: OSError) -> None:
+        files.refuse("unreadable", Path(str(error.filename)).relative_to(root).as_posix())
+
+    named: dict[str, list[Path]] = {}
+    for directory, dirs, names in os.walk(root, onerror=unreadable):
         here = Path(directory)
-        top = here == root
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (top and d in _NOT_RAW))
-        links.extend(here / d for d in dirs)
-        for name in sorted(files):
-            if _split(name)[1].lower() not in extensions:
+        kept = []
+        for d in sorted(dirs):
+            path = here / d
+            if d.startswith(".") or (here == root and d in _NOT_READ):
                 continue
-            path = here / name
-            relative = path.relative_to(root).as_posix()
-            key = unicodedata.normalize("NFC", relative).casefold()
-            if key in found:
-                raise BidsCollision(f"{found[key].relative_to(root).as_posix()} and {relative}")
-            found[key] = path
-            links.append(path)
-    for link in links:
-        if link.is_symlink() or not link.exists():
-            _checked(root, link.relative_to(root).as_posix(), link)
-    return found
+            if not path.is_symlink():
+                kept.append(d)
+            elif (reason := _unread(root, path)) is not None:
+                files.refuse(reason, path.relative_to(root).as_posix())
+        dirs[:] = kept
+        for name in names:
+            if _extension(name, extensions) is not None:
+                key = unicodedata.normalize("NFC", (here / name).relative_to(root).as_posix()).casefold()
+                named.setdefault(key, []).append(here / name)
+    return named
 
 
-def bids_dataset(
-    root: Path,
-    *,
-    datatype: str | None = None,
-    suffix: str | None = None,
-    extensions: tuple[str, ...] = (".wav", ".flac"),
-) -> Dataset:
-    """Return the files of the BIDS tree at `root` with one of `extensions`, one record per file.
+def _collect(root: Path, extensions: tuple[str, ...]) -> _Files:
+    """Walk `root` less dot directories, `sourcedata` and `code`, and sort its files of `extensions` into `_Files`."""
+    files = _Files()
+    for paths in _walk(root, extensions, files).values():
+        for path in paths:
+            relative = path.relative_to(root).parts
+            if len(paths) > 1:
+                files.refuse("caseless-collision", "/".join(relative))
+            elif (reason := _unread(root, path)) is not None:
+                files.refuse(reason, "/".join(relative))
+            elif relative[0] == _DERIVATIVES:
+                files.refuse("derivative", "/".join(relative))
+                if len(relative) > _PIPELINE_DEPTH:
+                    files.derived.setdefault(relative[1], []).append(path)
+            else:
+                files.raw.append(path)
+    return files
 
-    A file is read only at `sub-<label>/[ses-<label>/]<datatype>/<name>`, with a name `key-value_..._suffix.ext`
-    whose `sub` and `ses` equal the directories'; any other file of those extensions is counted in `ignored`.
-    Dot directories and the top-level `derivatives`, `sourcedata` and `code` are not read. A record's id is the
-    file's root-relative POSIX path (NFC); its entities are the name's `key-value` pairs plus `datatype`,
-    `suffix` and `extension`; its one input is named by the suffix. Its sidecar is the `participants.tsv` row of its
-    `sub` and the JSON files that apply to it, nearer ones overriding. `datatype` and `suffix` keep only matching
-    files. `filter` and `shard` return plain datasets, without `ignored`.
 
-    Raises:
-        BidsCollision: if two paths differ only in letter case or Unicode form.
-        BidsError: if a file or directory read is a link leaving `root` or a broken or looping link, a sidecar is
-            not a JSON object, or two files have the same entities.
-    """
-    root = root.resolve()
-    found = _scan(root, extensions)
-    participants = _participants(root)
-    sidecars = _Sidecars(root)
+@dataclass(frozen=True)
+class _Query:
+    """What a read keeps: the extensions asked for, and the datatype and suffix when given."""
+
+    extensions: tuple[str, ...]
+    datatype: str | None
+    suffix: str | None
+
+
+def _records(
+    root: Path, base: Path, paths: Iterable[Path], grammar: _Grammar, query: _Query
+) -> tuple[list[Record], dict[IgnoredReason, list[str]]]:
+    """Return the records of `paths`, files of the tree at `base` in the dataset at `root`, and those that are not."""
+    participants = _participants(base)
+    sidecars = _Sidecars(base)
     records: dict[frozenset[tuple[str, str]], Record] = {}
-    ignored = 0
-    for path in sorted(found.values()):
-        stem, extension = _split(path.name)
-        parsed = parse_name(stem)
-        parts = path.relative_to(root).parts
-        if parsed is None or not _placed(parts, parsed[0]):
-            ignored += 1
-            continue
-        entities, kind = parsed
-        place = parts[-2]
-        if (datatype is not None and place != datatype) or (suffix is not None and kind != suffix):
-            continue
+    refused: dict[IgnoredReason, list[str]] = {}
+    for path in sorted(paths):
         relative = path.relative_to(root).as_posix()
-        sub = participants.get(f"sub-{entities['sub']}", {})
-        sidecar = {k: v for k, v in sub.items() if k != "participant_id"}
-        sidecar.update(sidecars.of(path.parent, entities, kind))
-        full = {**entities, "datatype": place, "suffix": kind, "extension": extension.lower()}
+        extension = _extension(path.name, query.extensions) or ""
+        parsed = parse_name(path.name[: -len(extension)])
+        read = grammar.read(path.relative_to(base).parts, parsed[0]) if parsed is not None else "outside-grammar"
+        if isinstance(read, str) or parsed is None:
+            refused.setdefault(read if isinstance(read, str) else "outside-grammar", []).append(relative)
+            continue
+        pairs, kind = parsed
+        place = path.parent.name
+        if query.datatype not in (None, place) or query.suffix not in (None, kind):
+            continue
+        first = grammar.sources[0]
+        raw = {k: v for k, v in participants.get(f"{first}-{pairs[first]}", {}).items() if k != "participant_id"}
+        raw.update(sidecars.of(path.parent, pairs, kind))
+        full = {**read, "datatype": place, "suffix": kind, "extension": extension}
         if frozenset(full.items()) in records:
             raise BidsError(f"{relative} has the same entities as {records[frozenset(full.items())].id}")
         records[frozenset(full.items())] = Record(
             id=unicodedata.normalize("NFC", relative),
             entities=full,
-            inputs={kind: FileInput(path=relative)},
-            sidecar=sidecar,
+            inputs=grammar.inputs(kind, FileInput(path=relative)),
+            sidecar=grammar.sidecar(raw),
         )
-    return BidsDataset(list(records.values()), root, ignored)
+    return list(records.values()), refused
+
+
+def bids_dataset(
+    root: Path,
+    *,
+    profile: DatasetProfile | None = None,
+    datatype: str | None = None,
+    suffix: str | None = None,
+    extensions: tuple[str, ...] = (".wav", ".flac"),
+) -> BidsDataset:
+    """Return the files of the BIDS tree at `root` with one of `extensions`, one record per file.
+
+    A file is read only at `<key-label>/.../<datatype>/<name>`: the directories are the profile's entities in level
+    order (`sub`, `ses` without a profile or under one listing none), the first required, and the name is
+    `key-value_..._suffix.ext`, matched whole, with no dot in the stem and each of those entities equal to its
+    directory's. Every other file of those extensions is counted in `ignored` under its reason; none is read in dot
+    directories, `sourcedata` or `code`, or behind a link. Files under `derivatives/` are never records: they are
+    `ignored` as derivatives, and `layers()` holds each `derivatives/<pipeline>/` read the same way.
+
+    A record's id is the file's root-relative POSIX path (NFC). Its entities are the profile's names for the
+    directories' labels, the name's other `key-value` pairs, `datatype`, `suffix` and `extension`. Its inputs are the
+    profile's views of the file's suffix, else one named by the suffix. Its sidecar is the `participants.tsv` row of
+    its first entity and the JSON files that apply, nearer ones overriding; under a profile, only the fields
+    `profile.sidecar` maps, by key path. `datatype` and `suffix` keep only matching files. `filter`, `shard` and
+    `groups` return plain datasets, without `ignored` or `layers`.
+
+    Raises:
+        BidsError: if a sidecar, a `participants.tsv` or a profile's entities are invalid, one of those files is a
+            link leaving `root` or a broken one, or two files have the same entities.
+    """
+    root = root.resolve()
+    query = _Query(tuple(e.lower() for e in extensions), datatype, suffix)
+    grammar = _Grammar(profile)
+    files = _collect(root, query.extensions)
+    records, refused = _records(root, root, files.raw, grammar, query)
+    layers: dict[str, Dataset] = {}
+    for pipeline, paths in sorted(files.derived.items()):
+        found, _ = _records(root, root / _DERIVATIVES / pipeline, paths, grammar, query)
+        layers[pipeline] = RecordSet(found, root)
+    ignored = {
+        reason: tuple(sorted([*files.ignored.get(reason, []), *refused.get(reason, [])]))
+        for reason in sorted({*files.ignored, *refused})
+    }
+    return BidsDataset(records, root, ignored, layers)

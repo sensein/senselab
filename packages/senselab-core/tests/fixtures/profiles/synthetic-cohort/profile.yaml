@@ -1,0 +1,14 @@
+# The synthetic cohort (tones, noise, a two-voice mix) under another entity scheme; nothing is fitted on it.
+format: dataset-profile@1.0
+name: synthetic-cohort
+entities:
+  participant: {source: pt, level: 0}
+  visit: {source: vis, level: 1}
+  activity: {source: act, level: 2}
+sidecar:
+  gain: Gain
+views:
+  recording: {suffix: audio, kind: Audio}
+fitted:
+  noise_floor:
+  onset: {tone: null, noise: null}

@@ -1,12 +1,32 @@
 """The BIDS adapter: entities, sidecars, ignored files, collisions and links."""
 
 import os
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from bids_tree_fixture import make_tree, write_audio
-from senselab_core.runtime.bids import BidsCollision, BidsDataset, BidsError, bids_dataset
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.runtime.bids import BidsDataset, BidsError, bids_dataset
+from senselab_core.runtime.datasets import load_dataset_profile
+from senselab_core.testing import synth_cohort
+
+PROFILES = Path(__file__).parents[1] / "fixtures" / "profiles"
+SYNTHETIC = PROFILES / "synthetic-cohort" / "profile.yaml"
+GOOD = "sub-01/ses-1/audio/sub-01_ses-1_task-read_run-1_audio.wav"
+
+
+def _touch(root: Path, *relatives: str) -> None:
+    for relative in relatives:
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_bytes(b"")
+
+
+def _all_ignored(data: BidsDataset) -> list[str]:
+    return sorted(path for paths in data.ignored.values() for path in paths)
 
 
 @pytest.mark.logic
@@ -37,7 +57,7 @@ def test_bids_ignores_non_bids_files(tmp_path: Path) -> None:
     """An audio file outside the naming grammar is skipped and counted; a text file is not read."""
     data = bids_dataset(make_tree(tmp_path / "bids"))
     assert isinstance(data, BidsDataset)
-    assert data.ignored == 1
+    assert dict(data.ignored) == {"outside-grammar": ("stray.wav",)}
     assert len(list(data.records())) == 4
     assert len(list(bids_dataset(tmp_path / "bids", suffix="other").records())) == 0
 
@@ -62,41 +82,46 @@ def _listing(monkeypatch: pytest.MonkeyPatch, root: Path, names: list[str]) -> N
         ["sub-01_task-caf\u00e9_audio.wav", "sub-01_task-cafe\u0301_audio.wav"],
     ],
 )
-def test_bids_caseless_collision_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: list[str]) -> None:
-    """Names differing only in case or Unicode form are refused, on any file system."""
+def test_bids_caseless_collision_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: list[str]) -> None:
+    """Names differing only in case or Unicode form are both ignored, on any file system; neither is preferred."""
     _listing(monkeypatch, tmp_path, names)
-    with pytest.raises(BidsCollision):
-        bids_dataset(tmp_path)
+    data = bids_dataset(tmp_path)
+    assert isinstance(data, BidsDataset) and list(data.records()) == []
+    assert data.ignored["caseless-collision"] == tuple(sorted(f"sub-01/audio/{n}" for n in names))
 
 
 @pytest.mark.logic
-def test_bids_symlink_out_of_root_refused(tmp_path: Path) -> None:
-    """A link whose target leaves the root is refused."""
+def test_bids_symlink_out_of_root_ignored(tmp_path: Path) -> None:
+    """An audio file or directory linked from outside the root is not read and is counted, not refused."""
     root = make_tree(tmp_path / "bids")
     outside = tmp_path / "outside.wav"
     write_audio(outside, 7)
-    os.symlink(outside, root / "sub-02" / "sub-02_task-b_audio.wav")
-    with pytest.raises(BidsError, match="links outside"):
-        bids_dataset(root)
+    os.symlink(outside, root / "sub-02" / "ses-1" / "audio" / "sub-02_ses-1_task-b_audio.wav")
+    os.symlink(tmp_path, root / "sub-03")
+    data = bids_dataset(root)
+    assert isinstance(data, BidsDataset)
+    assert data.ignored["symlink-out-of-root"] == ("sub-02/ses-1/audio/sub-02_ses-1_task-b_audio.wav", "sub-03")
+    assert len(list(data.records())) == 4
 
 
 @pytest.mark.logic
-def test_bids_looping_or_dangling_link_refused(tmp_path: Path) -> None:
-    """A link to itself or to nothing is a `BidsError`."""
+def test_bids_looping_or_dangling_link_ignored(tmp_path: Path) -> None:
+    """A link to itself or to nothing is not read and is counted as unreadable."""
     root = make_tree(tmp_path / "bids")
     link = root / "sub-02" / "ses-1" / "audio" / "sub-02_ses-1_task-b_audio.wav"
     os.symlink(link.name, link)
-    with pytest.raises(BidsError, match="broken or looping"):
-        bids_dataset(root)
+    one = bids_dataset(root)
     link.unlink()
     os.symlink("missing.wav", link)
-    with pytest.raises(BidsError, match="broken or looping"):
-        bids_dataset(root)
+    two = bids_dataset(root)
+    assert isinstance(one, BidsDataset) and isinstance(two, BidsDataset)
+    assert one.ignored["unreadable"] == two.ignored["unreadable"] == (link.relative_to(root).as_posix(),)
+    assert len(list(two.records())) == 4
 
 
 @pytest.mark.logic
 def test_bids_reads_the_raw_tree_only(tmp_path: Path) -> None:
-    """Derivatives, sourcedata and dot directories are not read, and a link out of one does not refuse the tree."""
+    """Derivatives, sourcedata and dot directories are not records, and a link out of one does not refuse the tree."""
     root = make_tree(tmp_path / "bids")
     write_audio(root / "derivatives" / "p" / "sub-01" / "audio" / "sub-01_desc-x_audio.wav", 11)
     write_audio(root / ".hidden" / "sub-01" / "audio" / "sub-01_task-h_audio.wav", 12)
@@ -114,7 +139,10 @@ def test_bids_datatype_follows_the_grammar_position(tmp_path: Path) -> None:
     write_audio(root / "sub-02" / "audio" / "sub-02_task-x_audio.WAV", 4)
     data = bids_dataset(root)
     assert isinstance(data, BidsDataset)
-    assert data.ignored == 4
+    assert dict(data.ignored) == {
+        "outside-grammar": ("stray.wav", "sub-01/sub-01_task-x_audio.wav", "task-read_audio.wav"),
+        "entity-mismatch": ("sub-02/audio/sub-03_task-x_audio.wav",),
+    }
     assert {r.entities["datatype"] for r in data.records()} == {"audio"}
     assert len(list(bids_dataset(root).records())) == 5
 
@@ -151,3 +179,195 @@ def test_bids_metadata_link_out_of_root_refused(tmp_path: Path, name: str) -> No
     os.symlink(outside, root / name)
     with pytest.raises(BidsError, match="links outside"):
         bids_dataset(root)
+
+
+HOSTILE = {
+    "outside-grammar": [
+        "stray.wav",
+        "sub-01/ses-1/audio/sub-01_ses-1_task-read_run-1_audio.v2.wav",
+        "sub-01/ses-1/audio/sub-01_ses-1_task-read\n_audio.wav",
+        "sub-01/ses-1/audio/sub-01_ses-1_task-read_run-9.wav",
+        "sub-01/ses-1/audio/sub-01_sub-02_audio.wav",
+        "sub-01/ses-1/audio/sub-01_ses-1_datatype-x_audio.wav",
+        "sub-01/ses-1/extra/audio/sub-01_ses-1_audio.wav",
+        "sub-02/audio/sub-02_audio.flac.wav",
+    ],
+    "entity-mismatch": [
+        "sub-02/ses-1/audio/sub-02_ses-2_task-a_audio.wav",
+        "sub-02/audio/sub-02_ses-1_task-a_audio.wav",
+        "sub-03/ses-1/audio/sub-03_task-a_audio.wav",
+        "sub-04/audio/sub-05_task-a_audio.wav",
+    ],
+    "derivative": ["derivatives/pipe/sub-01/ses-1/audio/sub-01_ses-1_task-read_desc-x_audio.wav"],
+}
+NOT_READ = ["sourcedata/sub-01/audio/sub-01_task-a_audio.wav", ".git/annex/sub-01_task-a_audio.wav"]
+LINKED = "sub-02/ses-1/audio/sub-02_ses-1_task-b_audio.wav"
+
+
+@pytest.mark.contract
+def test_every_requested_file_is_record_or_ignored(tmp_path: Path) -> None:
+    """Each file of a requested extension in a read path is one record or counted once, under its reason."""
+    root = make_tree(tmp_path / "bids")
+    _touch(root, *(name for names in HOSTILE.values() for name in names), *NOT_READ)
+    os.symlink("missing.wav", root / LINKED)
+    os.symlink(tmp_path, root / "sub-09")
+    data = bids_dataset(root)
+    assert isinstance(data, BidsDataset)
+    on_disk = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.suffix in (".wav", ".flac")}
+    ids = [r.id for r in data.records()]
+    assert len(ids) == 4
+    assert dict(data.ignored) == {
+        **{reason: tuple(sorted(names)) for reason, names in HOSTILE.items()},
+        "symlink-out-of-root": ("sub-09",),
+        "unreadable": (LINKED,),
+    }
+    counted = [path for paths in data.ignored.values() for path in paths if path != "sub-09"]
+    assert sorted(ids + counted) == sorted(on_disk - set(NOT_READ))
+
+
+MENU = [
+    "sub-01/audio/sub-01_task-a_audio.wav",
+    "sub-01/audio/sub-01_task-b_audio.flac",
+    "sub-01/audio/sub-01_task-c_audio.WAV",
+    "sub-01/ses-1/audio/sub-01_ses-1_task-a_audio.wav",
+    "sub-02/ses-1/audio/sub-02_ses-2_task-a_audio.wav",
+    "sub-02/audio/sub-02_ses-1_task-a_audio.wav",
+    "sub-02/audio/sub-03_task-a_audio.wav",
+    "a_audio.wav",
+    "sub-01/audio/sub-01_task-a\n_audio.wav",
+    "sub-01/audio/sub-01_task-a_audio.v2.wav",
+    "sub-01/audio/x.wav",
+    "derivatives/p/sub-01/audio/sub-01_task-a_audio.wav",
+    "sub-01/deep/er/audio/sub-01_task-a_audio.wav",
+]
+
+
+@pytest.mark.contract
+@settings(max_examples=60, deadline=None)
+@given(chosen=st.lists(st.sampled_from(MENU), unique=True, max_size=len(MENU)))
+def test_a_tree_of_any_names_partitions_into_records_and_ignored(chosen: list[str]) -> None:
+    """Whatever mix of well-formed and hostile names a tree holds, records and ignored paths partition its files."""
+    with tempfile.TemporaryDirectory() as made:
+        _touch(Path(made), *chosen)
+        data = bids_dataset(Path(made))
+        assert isinstance(data, BidsDataset)
+        assert sorted([r.id for r in data.records()] + _all_ignored(data)) == sorted(chosen)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "name",
+    [
+        "sub-01_ses-1_task-read_run-1_audio.v2.wav",
+        "sub-01_ses-1_task-read\n_audio.wav",
+        "sub-01_ses-1_task-read_aud-io.wav",
+        "sub-01_ses-1_task-read_.wav",
+    ],
+)
+def test_fullmatch_names(tmp_path: Path, name: str) -> None:
+    """A name is read only when the whole of it fits the grammar: a newline or a dot in the stem is outside it."""
+    _touch(tmp_path, f"sub-01/ses-1/audio/{name}", GOOD)
+    data = bids_dataset(tmp_path)
+    assert isinstance(data, BidsDataset)
+    assert [r.id for r in data.records()] == [GOOD]
+    assert data.ignored["outside-grammar"] == (f"sub-01/ses-1/audio/{name}",)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "sub-01/ses-1/audio/sub-01_ses-2_task-a_audio.wav",
+        "sub-01/audio/sub-01_ses-1_task-a_audio.wav",
+        "sub-01/ses-1/audio/sub-01_task-a_audio.wav",
+        "sub-01/ses-1/audio/sub-02_ses-1_task-a_audio.wav",
+    ],
+)
+def test_filename_entity_must_equal_directory(tmp_path: Path, relative: str) -> None:
+    """A name's `sub` and `ses` equal its directories' in value and in presence; otherwise the file is a mismatch."""
+    _touch(tmp_path, relative)
+    data = bids_dataset(tmp_path)
+    assert isinstance(data, BidsDataset)
+    assert list(data.records()) == [] and data.ignored["entity-mismatch"] == (relative,)
+
+
+@pytest.mark.contract
+def test_filename_entity_must_equal_directory_under_a_profile(tmp_path: Path) -> None:
+    """A profile's entities are the directories in level order, and the rule holds for each of them."""
+    good = "pt-001/vis-1/act-tone/audio/pt-001_vis-1_act-tone_audio.wav"
+    swapped = "pt-001/vis-1/act-tone/audio/pt-001_vis-1_act-noise_audio.wav"
+    order = "pt-001/act-tone/vis-1/audio/pt-001_vis-1_act-tone_audio.wav"
+    foreign = "sub-01/ses-1/audio/sub-01_ses-1_audio.wav"
+    _touch(tmp_path, good, swapped, order, foreign)
+    data = bids_dataset(tmp_path, profile=load_dataset_profile(SYNTHETIC))
+    assert isinstance(data, BidsDataset)
+    assert [r.id for r in data.records()] == [good]
+    assert dict(data.ignored) == {"entity-mismatch": (swapped,), "outside-grammar": (order, foreign)}
+
+
+@pytest.mark.contract
+def test_derivatives_never_raw_records(tmp_path: Path) -> None:
+    """Files under `derivatives/` are counted as derivatives and are no record of the raw dataset."""
+    root = make_tree(tmp_path / "bids")
+    layered = "derivatives/pipe/sub-01/ses-1/audio/sub-01_ses-1_task-read_desc-clean_audio.wav"
+    stray = "derivatives/note_audio.wav"
+    _touch(root, layered, stray)
+    data = bids_dataset(root)
+    assert isinstance(data, BidsDataset)
+    assert len(list(data.records())) == 4 and not any(r.id.startswith("derivatives/") for r in data.records())
+    assert data.ignored["derivative"] == (stray, layered)
+
+
+@pytest.mark.contract
+def test_layers_expose_derivatives(tmp_path: Path) -> None:
+    """Each `derivatives/<pipeline>/` is an annotation layer: its records are its own, with the tree's entities."""
+    root = make_tree(tmp_path / "bids")
+    clean = "derivatives/clean/sub-01/ses-1/audio/sub-01_ses-1_task-read_desc-clean_audio.wav"
+    other = "derivatives/seg/sub-02/ses-1/audio/sub-02_ses-1_task-read_desc-seg_audio.wav"
+    _touch(root, clean, other, "derivatives/seg/sub-02/audio/sub-03_audio.wav")
+    data = bids_dataset(root)
+    layers = data.layers()
+    assert list(layers) == ["clean", "seg"]
+    [one] = list(layers["clean"].records())
+    assert one.id == clean and one.entities["desc"] == "clean" and one.entities["sub"] == "01"
+    assert layers["clean"].locate(clean) == str(root.resolve() / clean)
+    assert [r.id for r in layers["seg"].records()] == [other]
+    assert not {clean, other} & {r.id for r in data.records()}
+    assert dict(layers["clean"].layers()) == {}
+
+
+@pytest.mark.contract
+def test_sidecar_read_through_profile_mapping(tmp_path: Path) -> None:
+    """Under a profile a record's sidecar holds the profile's canonical fields, read from their key paths."""
+    root = make_tree(tmp_path / "bids")
+    (root / "task-read_audio.json").write_text('{"Instruction": "read", "Task": {"Gain": 3}}', encoding="utf-8")
+    mapping = {"years": "age", "gain": "Task.Gain", "mood": "Mood", "bad": "Instruction.Gain"}
+    mapped = {
+        r.id: dict(r.sidecar) for r in bids_dataset(root, profile=DatasetProfile(name="m", sidecar=mapping)).records()
+    }
+    assert mapped[GOOD] == {"years": "30", "gain": 3}
+    raw = {r.id: dict(r.sidecar) for r in bids_dataset(root).records()}
+    assert raw[GOOD]["Instruction"] == "read" and raw[GOOD]["age"] == "30"
+    bare = bids_dataset(root, profile=DatasetProfile(name="bare"))
+    assert [dict(r.sidecar) for r in bare.records()] == [{}] * 4
+
+
+@pytest.mark.contract
+def test_entities_levels_and_views_come_from_the_profile(tmp_path: Path) -> None:
+    """The synthetic cohort reads under its own entity names, directory levels and view name."""
+    root = synth_cohort.write_tree(tmp_path / "cohort")
+    data = bids_dataset(root, profile=load_dataset_profile(SYNTHETIC))
+    assert isinstance(data, BidsDataset) and dict(data.ignored) == {}
+    records = list(data.records())
+    assert len(records) == len(list(synth_cohort.cells()))
+    assert dict(records[0].entities) == {
+        "participant": "001",
+        "visit": "1",
+        "activity": "mix",
+        "datatype": "audio",
+        "suffix": "audio",
+        "extension": ".wav",
+    }
+    assert list(records[0].inputs) == ["recording"] and dict(records[0].sidecar) == {"gain": 0.5}
+    assert data.entities()["participant"] == synth_cohort.PARTICIPANTS
+    assert [value for value, _ in data.groups("participant")] == list(synth_cohort.PARTICIPANTS)

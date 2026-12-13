@@ -1,12 +1,12 @@
 """Datasets: records of named inputs, the `Dataset` protocol, and the input manifest `input-manifest@1.0`.
 
 A `Record` names its inputs, either files under a dataset's root or values. A `Dataset` is read through `records`,
-`entities`, `filter` and `shard`. `InputManifest` lists each record's id, entities and the content identity of
-every input a graph binds; `InputManifest.digest` identifies it and does not depend on where the root is.
+`entities`, `filter`, `shard`, `groups` and `layers`. `InputManifest` lists each record's id, entities and the content
+identity of every input a graph binds; `InputManifest.digest` identifies it and does not depend on where the root is.
 """
 
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Annotated, ClassVar, Protocol
+from typing import Annotated, ClassVar, Literal, Protocol
 
 from pydantic import AfterValidator, JsonValue, PlainSerializer, StringConstraints, model_validator
 from senselab_worker.digest import identity_digest
@@ -17,6 +17,11 @@ from senselab_core.kernel.identity import InputIdentity, Params
 
 MANIFEST_DIGEST_TAG = "input-manifest@1"
 """The identity tag of an input manifest's canonical JSON."""
+
+IgnoredReason = Literal[
+    "outside-grammar", "derivative", "symlink-out-of-root", "entity-mismatch", "caseless-collision", "unreadable"
+]
+"""Why a file of a requested extension under a tree is not one of its records."""
 
 RecordId = Annotated[str, StringConstraints(min_length=1)]
 """A record's id, stable across runs: the root-relative POSIX path of a BIDS file, the given id in memory."""
@@ -75,6 +80,21 @@ class Dataset(Protocol):
         Raises:
             ValueError: if `index` is outside `[0, count)` or a record has no entity `by`.
         """
+        ...
+
+    def groups(self, by: str) -> Iterator[tuple[str, "Dataset"]]:
+        """Yield `(value, dataset)` for each value the entity `by` takes, sorted, each dataset all records of it.
+
+        The groups partition the records and a value is never split, so a shard or filter of a group is closed under
+        `by` (I-7).
+
+        Raises:
+            ValueError: if a record has no entity `by`.
+        """
+        ...
+
+    def layers(self) -> Mapping[str, "Dataset"]:
+        """Return the annotation layers beside the records, by name; none of their records is one of this dataset's."""
         ...
 
 

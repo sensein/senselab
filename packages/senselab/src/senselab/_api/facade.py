@@ -15,7 +15,7 @@ from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.bids import bids_dataset
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.compare import RunConfigFile
-from senselab_core.runtime.datasets import from_records
+from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
 from senselab_core.runtime.execution.run import ResultSet, Run
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.planner import Plan, one_node_graph
@@ -150,14 +150,17 @@ class use:  # noqa: N801 - a context manager used as a function
 
 
 class Dataset:
-    """The dataset constructors: `Dataset.bids(root, ...)` and `Dataset.from_records(rows, ...)`."""
+    """The dataset constructors: `Dataset.bids`, `Dataset.from_records`, `from_mapping`, `from_frame` and `from_hf`."""
 
     bids = staticmethod(bids_dataset)
     from_records = staticmethod(from_records)
+    from_mapping = staticmethod(from_mapping)
+    from_frame = staticmethod(from_frame)
+    from_hf = staticmethod(from_hf)
 
     def __init__(self) -> None:
         """Refuse an instance: this is a namespace."""
-        raise TypeError("Dataset is a namespace of constructors; call Dataset.bids or Dataset.from_records")
+        raise TypeError("Dataset is a namespace of constructors; call one of its constructors")
 
 
 def _target(target: Graph | TaskCall | ConfiguredTask | Pipeline) -> Graph | TaskCall:

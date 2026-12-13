@@ -301,16 +301,19 @@ def datasets_api_section() -> str:
     """Return the section of the datasets page on the dataset objects `Dataset.bids` and `Dataset.from_records`."""
     return f"""## Dataset objects
 
-A plan runs over a dataset: records of named inputs. `senselab.Dataset` holds the two constructors. A BIDS tree is
-read where it lies; the records of a dataset in memory are given as rows.
+A plan runs over a dataset: records of named inputs. `senselab.Dataset` holds the constructors. A BIDS tree is
+read where it lies; the records of a dataset in memory are given as rows, a mapping, a frame or Hugging Face rows.
 
 {_api.entry("senselab.Dataset.bids", senselab.Dataset.bids)}
 {_api.entry("senselab.Dataset.from_records", senselab.Dataset.from_records)}
+{_api.entry("senselab.Dataset.from_mapping", senselab.Dataset.from_mapping)}
+{_api.entry("senselab.Dataset.from_frame", senselab.Dataset.from_frame)}
+{_api.entry("senselab.Dataset.from_hf", senselab.Dataset.from_hf)}
 ### The dataset protocol
 
 {_api.doc(DatasetProtocol)}
 
-{_api.members(DatasetProtocol, ("records", "entities", "filter", "shard", "locate"))}
+{_api.members(DatasetProtocol, ("records", "entities", "filter", "shard", "groups", "layers", "locate"))}
 A record:
 
 {_api.doc(Record)}

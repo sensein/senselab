@@ -1,10 +1,11 @@
 """Dataset constructors: in-memory records, and input manifests built from a dataset's files."""
 
+import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Any
 
-from senselab_core.kernel._base import thawed, value_digest
+from senselab_core.kernel._base import FrozenMapping, thawed, value_digest
 from senselab_core.kernel.dataset import (
     Dataset,
     FileInput,
@@ -69,15 +70,34 @@ class RecordSet:
         """
         if count < 1 or not 0 <= index < count:
             raise ValueError(f"shard {index} of {count} is not a shard")
-        missing = [r.id for r in self._records if by not in r.entities]
-        if missing:
-            raise ValueError(f"records {missing[:3]} have no entity {by!r}; a shard is closed under {by!r}")
+        self._require(by)
         kept = [
             r
             for r in self._records
             if int(value_digest("shard", {"by": by, "value": r.entities[by]}), 16) % count == index
         ]
         return RecordSet(kept, self._root)
+
+    def groups(self, by: str) -> Iterator[tuple[str, Dataset]]:
+        """Yield `(value, dataset)` for each value the entity `by` takes, sorted, each dataset all records of it.
+
+        Raises:
+            ValueError: if a record has no entity `by`.
+        """
+        self._require(by)
+        held: dict[str, list[Record]] = {}
+        for record in self._records:
+            held.setdefault(record.entities[by], []).append(record)
+        return ((value, RecordSet(held[value], self._root)) for value in sorted(held))
+
+    def layers(self) -> Mapping[str, Dataset]:
+        """Return no layers: a dataset of in-memory records has none beside its records."""
+        return FrozenMapping({})
+
+    def _require(self, by: str) -> None:
+        missing = [r.id for r in self._records if by not in r.entities]
+        if missing:
+            raise ValueError(f"records {missing[:3]} have no entity {by!r}; a group or shard is closed under {by!r}")
 
 
 def load_dataset_profile(source: str | Path, *, overrides: Mapping[str, Any] | None = None) -> DatasetProfile:
@@ -120,6 +140,100 @@ def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Da
             )
         )
     return RecordSet(records)
+
+
+def from_mapping(
+    mapping: Mapping[str, Mapping[str, Any]], *, entities: Sequence[str] = (), sidecar: Sequence[str] = ()
+) -> Dataset:
+    """Return a dataset of the rows in `mapping`, by record id: each row maps a column to its value.
+
+    The columns named in `entities` are the record's entities (as text), those in `sidecar` its sidecar, and every
+    other column an input; an input given as a `Path` is a file, used as given, any other value a JSON value.
+
+    Raises:
+        ValueError: if a row lacks a column named in `entities` or `sidecar`.
+    """
+    named = {*entities, *sidecar}
+    records = []
+    for key, row in mapping.items():
+        missing = sorted(c for c in named if c not in row)
+        if missing:
+            raise ValueError(f"row {key!r} has no column {missing[0]!r}")
+        records.append(
+            Record(
+                id=str(key),
+                entities={c: str(row[c]) for c in entities},
+                inputs={c: _ref(v) for c, v in row.items() if c not in named},
+                sidecar={c: row[c] for c in sidecar},
+            )
+        )
+    return RecordSet(records)
+
+
+def _plain(value: Any) -> Any:  # noqa: ANN401 - a table cell
+    """Return a table cell as a JSON value: a numpy scalar as its Python value, a missing number as None."""
+    item = getattr(value, "item", None)
+    value = item() if callable(item) and hasattr(value, "dtype") else value
+    return None if isinstance(value, float) and math.isnan(value) else value
+
+
+def from_frame(
+    frame: Any,  # noqa: ANN401 - a pandas DataFrame, which is not imported
+    *,
+    id_column: str = "id",
+    entities: Sequence[str] = (),
+    sidecar: Sequence[str] = (),
+) -> Dataset:
+    """Return a dataset of the rows of `frame`, a pandas DataFrame: `id_column` is the id, the rest as `from_mapping`.
+
+    A cell is read as its plain Python value, a missing number as None.
+
+    Raises:
+        ValueError: if `id_column` is not a column, two rows share an id, or a column named in `entities` or
+            `sidecar` is not one.
+    """
+    if id_column not in frame.columns:
+        raise ValueError(f"the frame has no column {id_column!r}: {list(frame.columns)}")
+    rows = frame.to_dict("records")
+    ids = [str(row[id_column]) for row in rows]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"record ids repeat: {sorted({i for i in ids if ids.count(i) > 1})}")
+    return from_mapping(
+        {i: {c: _plain(v) for c, v in row.items() if c != id_column} for i, row in zip(ids, rows, strict=True)},
+        entities=entities,
+        sidecar=sidecar,
+    )
+
+
+def from_hf(
+    dataset: Iterable[Mapping[str, Any]],
+    *,
+    columns: Mapping[str, str],
+    entities: Mapping[str, str] | None = None,
+    id_column: str = "id",
+) -> Dataset:
+    """Return a dataset of the rows of `dataset`, a Hugging Face `datasets.Dataset` or any iterable of row mappings.
+
+    `columns` maps each input name to the column it is read from, `entities` each entity name to its column, and
+    `id_column` is the record id. Other columns are not read. Values are taken as `from_mapping` takes them.
+
+    Raises:
+        ValueError: if a row lacks `id_column` or a column named, or two rows share an id.
+    """
+    named = dict(entities or {})
+    wanted = {**columns, **named}
+    if len(wanted) != len(columns) + len(named):
+        raise ValueError("an input and an entity share a name")
+    mapping: dict[str, dict[str, Any]] = {}
+    for index, row in enumerate(dataset):
+        absent = [c for c in (id_column, *wanted.values()) if c not in row]
+        if absent:
+            raise ValueError(f"row {index} has no column {absent[0]!r}")
+        key = str(row[id_column])
+        if key in mapping:
+            raise ValueError(f"record ids repeat: {[key]}")
+        mapping[key] = {name: row[column] for name, column in wanted.items()}
+    return from_mapping(mapping, entities=list(named))
 
 
 def build_manifest(

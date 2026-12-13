@@ -1,13 +1,37 @@
 """Manifests built from datasets: identity from content only, binding by name, sidecars outside it."""
 
+import subprocess
+import sys
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
+import senselab_core.runtime.fake_backend as fake
 import soundfile
 from bids_tree_fixture import make_tree, write_audio
-from senselab_core.kernel.dataset import InputManifest
+from senselab_core.kernel.dataset import Dataset, FileInput, InputManifest, ValueInput
+from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.plan import plan_hash
 from senselab_core.runtime.bids import bids_dataset
-from senselab_core.runtime.datasets import build_manifest, from_records, record_bind
+from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
+from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.datasets import (
+    build_manifest,
+    from_frame,
+    from_hf,
+    from_mapping,
+    from_records,
+    load_dataset_profile,
+    record_bind,
+)
+from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.planner import resolve
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing import synth_cohort
+
+PROFILES = Path(__file__).parents[1] / "fixtures" / "profiles"
+EXIT_PROFILES = ("adult-speech-fixture", "synthetic-cohort")
 
 
 def _manifest(root: Path) -> InputManifest:
@@ -113,3 +137,187 @@ def test_sidecar_not_in_manifest_identity(tmp_path: Path) -> None:
     (root / "participants.tsv").write_text("participant_id\tage\nsub-01\t99\nsub-02\t98\n", encoding="utf-8")
     assert [r.sidecar for r in bids_dataset(root).records()] != sidecars
     assert _manifest(root).digest() == before
+
+
+def _grouped() -> Dataset:
+    return from_records(
+        {"id": f"r{i}", "entities": {"sub": f"s{i // 4}", "task": "ab"[i % 2]}, "inputs": {"n": i}} for i in range(12)
+    )
+
+
+def _ids(data: Dataset) -> list[str]:
+    return [r.id for r in data.records()]
+
+
+@pytest.mark.logic
+def test_groups_closed_under_level() -> None:
+    """Groups by an entity are sorted, partition the records, never split a value, and commute with `filter`."""
+    data = _grouped()
+    groups = list(data.groups("sub"))
+    assert [value for value, _ in groups] == ["s0", "s1", "s2"]
+    assert sorted(i for _, group in groups for i in _ids(group)) == sorted(_ids(data))
+    assert sum(len(_ids(group)) for _, group in groups) == len(_ids(data))
+    for value, group in groups:
+        assert data.entities()["sub"] == ("s0", "s1", "s2") and group.entities()["sub"] == (value,)
+        assert [(v, _ids(g)) for v, g in group.groups("sub")] == [(value, _ids(group))]
+        assert sorted(len(_ids(group.shard("sub", i, 3))) for i in range(3)) == [0, 0, len(_ids(group))]
+    kept = {value: _ids(group.filter(task="a")) for value, group in groups}
+    assert {value: _ids(group) for value, group in data.filter(task="a").groups("sub")} == kept
+    assert dict(data.layers()) == {}
+    with pytest.raises(ValueError, match="no entity"):
+        data.groups("ses")
+
+
+@pytest.mark.contract
+def test_both_fixture_profiles_load() -> None:
+    """Both exit profiles read; the synthetic one fits nothing and the adult one holds no fitted value."""
+    adult, synthetic = (load_dataset_profile(PROFILES / name / "profile.yaml") for name in EXIT_PROFILES)
+    assert (adult.name, synthetic.name) == EXIT_PROFILES
+    assert adult.views["audio"].kind == synthetic.views["recording"].kind == "Audio"
+    assert dict(adult.fitted) == {} and _nulls(synthetic.fitted) == [True, True, True]
+    assert {s.level for s in synthetic.entities.values()} == {0, 1, 2}
+
+
+def _nulls(fitted: object) -> list[bool]:
+    if isinstance(fitted, Mapping):
+        return [leaf for value in fitted.values() for leaf in _nulls(value)]
+    return [fitted is None]
+
+
+@pytest.mark.contract
+def test_synthetic_has_disjoint_entities(tmp_path: Path) -> None:
+    """The two profiles share no entity name or file-name key, and their datasets share none beyond the structural."""
+    adult, synthetic = (load_dataset_profile(PROFILES / name / "profile.yaml") for name in EXIT_PROFILES)
+    assert not set(adult.entities) & set(synthetic.entities)
+    assert not {s.source for s in adult.entities.values()} & {s.source for s in synthetic.entities.values()}
+    assert not set(adult.views) & set(synthetic.views) and not set(adult.sidecar) & set(synthetic.sidecar)
+    mine = bids_dataset(synth_cohort.write_tree(tmp_path / "cohort"), profile=synthetic)
+    theirs = bids_dataset(make_tree(tmp_path / "bids"), profile=adult)
+    assert set(mine.entities()) & set(theirs.entities()) == {"datatype", "suffix", "extension"}
+    assert set(mine.entities()) >= {"participant", "visit", "activity"}
+
+
+@pytest.mark.contract
+def test_the_synthetic_cohort_in_memory_is_its_tree(tmp_path: Path) -> None:
+    """The in-memory cohort and the tree read under its profile give one manifest."""
+    root = synth_cohort.write_tree(tmp_path / "cohort")
+    profile = load_dataset_profile(PROFILES / "synthetic-cohort" / "profile.yaml")
+    tree = build_manifest(bids_dataset(root, profile=profile), {"recording": "Audio"})
+    memory = build_manifest(synth_cohort.dataset(root), {"recording": "Audio"})
+    assert tree.digest() == memory.digest() and len(tree.rows) == len(list(synth_cohort.cells()))
+
+
+class _Hears(TaskParams):
+    """No params."""
+
+
+HEAR = TaskSpec(
+    name="datasets_test.hear",
+    version="1",
+    kind="transform",
+    inputs={"audio": "Audio"},
+    outputs={"heard": "json"},
+    params=_Hears,
+)
+REGISTRY = Registry()
+REGISTRY.add_task(HEAR)
+REGISTRY.add_backend(
+    BackendSpec(
+        task=HEAR.name,
+        name="fake",
+        version="1",
+        stack="fake",
+        env=Env.host(),
+        devices=("cpu",),
+        batch_invariant=True,
+        worker=fake.WORKER_MODULE,
+        load_stub={},
+    )
+)
+
+
+def _no_env(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
+    raise AssertionError("resolving a plan opens no env")
+
+
+@pytest.mark.contract
+def test_same_pipeline_runs_on_bids_and_frame(tmp_path: Path) -> None:
+    """One call over a BIDS tree and over a frame of the same recordings resolves to the same logical plan (P-11)."""
+    pandas = pytest.importorskip("pandas")
+    profile = load_dataset_profile(PROFILES / "adult-speech-fixture" / "profile.yaml")
+    bids = bids_dataset(make_tree(tmp_path / "bids"), profile=profile)
+    rows = list(bids.records())
+    paths = [bids.locate(ref.path) for r in rows if isinstance(ref := r.inputs["audio"], FileInput)]
+    frame = pandas.DataFrame([{"id": r.id, **r.entities, "audio": path} for r, path in zip(rows, paths, strict=True)])
+    on_frame = from_frame(frame, id_column="id", entities=list(rows[0].entities))
+    assert _ids(on_frame) == _ids(bids) and on_frame.entities() == bids.entities()
+    call = TaskCall.model_validate({"task": HEAR.name, "inputs": {}}, context={"registry": REGISTRY})
+    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _no_env, REGISTRY))
+    try:
+        one, one_manifest = resolve(call, bids, config=RunConfig())
+        two, two_manifest = resolve(call, on_frame, config=RunConfig())
+    finally:
+        use_packaged(previous)
+    assert plan_hash(one) == plan_hash(two) and one_manifest.digest() == two_manifest.digest()
+    assert dict(one.bind) == dict(two.bind)
+
+
+@pytest.mark.logic
+def test_from_mapping_is_records_by_id() -> None:
+    """A mapping of id to inputs is one record per id; its `Path` values are files, any other value is a value."""
+    data = from_mapping({"b": {"audio": Path("b.wav"), "n": 2}, "a": {"audio": Path("a.wav"), "n": 1}})
+    assert _ids(data) == ["a", "b"]
+    [first, _] = list(data.records())
+    assert first.inputs["audio"] == FileInput(path="a.wav") and first.inputs["n"] == ValueInput(value=1)
+    with_entities = from_mapping({"a": {"audio": "a.wav", "sub": "s0"}}, entities=["sub"])
+    assert dict(next(with_entities.records()).entities) == {"sub": "s0"}
+    with pytest.raises(ValueError, match="no column 'sub'"):
+        from_mapping({"a": {"audio": "a.wav"}}, entities=["sub"])
+
+
+@pytest.mark.logic
+def test_from_frame_reads_rows_as_plain_values() -> None:
+    """A frame's numbers and missing cells become plain JSON values, its id column the record id."""
+    pandas = pytest.importorskip("pandas")
+    frame = pandas.DataFrame({"key": ["x", "y"], "n": [1, 2], "score": [0.5, float("nan")], "who": ["p", "q"]})
+    data = from_frame(frame, id_column="key", entities=["who"])
+    first, second = list(data.records())
+    assert (first.id, dict(first.entities)) == ("x", {"who": "p"})
+    count = first.inputs["n"]
+    assert count == ValueInput(value=1) and isinstance(count, ValueInput) and type(count.value) is int
+    assert second.inputs["score"] == ValueInput(value=None)
+    with pytest.raises(ValueError, match="repeat"):
+        from_frame(pandas.DataFrame({"id": ["a", "a"], "n": [1, 2]}))
+    with pytest.raises(ValueError, match="no column 'id'"):
+        from_frame(pandas.DataFrame({"n": [1]}))
+
+
+class _Rows:
+    """What a `datasets.Dataset` offers: iteration over rows as mappings."""
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = rows
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        return iter(self.rows)
+
+
+@pytest.mark.logic
+def test_from_hf_renames_columns_to_inputs_and_entities() -> None:
+    """`columns` maps each input name to its column; `entities` each entity name to its column; others are not read."""
+    rows = _Rows([{"id": "u1", "file": "u1.wav", "speaker": "s1", "unused": object()}])
+    data = from_hf(rows, columns={"audio": "file"}, entities={"sub": "speaker"})
+    [record] = list(data.records())
+    assert record.id == "u1" and dict(record.entities) == {"sub": "s1"} and list(record.inputs) == ["audio"]
+    with pytest.raises(ValueError, match="no column 'path'"):
+        from_hf(rows, columns={"audio": "path"})
+
+
+@pytest.mark.logic
+def test_pandas_and_datasets_are_not_imported_by_the_adapters() -> None:
+    """Importing the adapters loads neither pandas nor `datasets`."""
+    code = (
+        "import sys, senselab_core.runtime.datasets, senselab_core.runtime.bids\n"
+        "sys.exit(int('pandas' in sys.modules or 'datasets' in sys.modules))"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0

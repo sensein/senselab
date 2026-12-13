@@ -200,7 +200,10 @@ repos:
     files: ^(packages/.*/src|benchmarks)/.*\.py$|^scripts/check_host_identity\.py$
   - id: dataset-coupling
     name: No dataset fact in 2.x package source but through a declared profile slice (P-12).
-    entry: uv run --frozen --no-sync python scripts/check_dataset_coupling.py
+    entry: >-
+      uv run --frozen --no-sync python scripts/check_dataset_coupling.py
+      --profile packages/senselab-core/tests/fixtures/profiles/adult-speech-fixture/profile.yaml
+      --profile packages/senselab-core/tests/fixtures/profiles/synthetic-cohort/profile.yaml
     language: system
     files: ^packages/.*/src/.*\.py$|^scripts/check_dataset_coupling\.py$
   - id: local-paths

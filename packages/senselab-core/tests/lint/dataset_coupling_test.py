@@ -255,3 +255,27 @@ def test_a_bare_sidecar_column_profile_is_clean_on_packages(tmp_path: Path) -> N
 def test_coupling_check_clean_on_packages() -> None:
     """The 2.x packages' task, backend and pipeline source reads no dataset fact by a literal key."""
     assert dc.findings(dc.default_paths()) == []
+
+
+EXIT_PROFILES = [
+    Path(__file__).parents[1] / "fixtures" / "profiles" / name / "profile.yaml"
+    for name in ("adult-speech-fixture", "synthetic-cohort")
+]
+
+
+def test_coupling_check_clean_with_both_profiles(tmp_path: Path) -> None:
+    """Neither exit profile's name or sidecar key path is a key or a comparison in task, backend or pipeline source."""
+    terms = dc.profile_terms(EXIT_PROFILES)
+    assert terms == {"adult-speech-fixture", "synthetic-cohort", "sex", "Gain"}
+    assert dc.findings(dc.default_paths(), terms=terms) == []
+    planted = _body('return row["Gain"], row["sex"] == profile, profile == "synthetic-cohort"')
+    assert _reported(tmp_path, {"m.py": planted}, frozenset(terms)) == [
+        "dataset term 'Gain'",
+        "dataset term 'sex'",
+        "dataset term 'synthetic-cohort'",
+    ]
+
+
+def test_every_adapter_module_exists() -> None:
+    """Each declared adapter is a module of the 2.x packages, so a rename cannot leave an exemption behind."""
+    assert [a for a in dc.ADAPTERS if not (dc.ROOT / a).is_file()] == []

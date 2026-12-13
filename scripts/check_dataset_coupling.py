@@ -36,6 +36,7 @@ ADAPTERS = (
     "packages/senselab-core/src/senselab_core/runtime/bids.py",
     "packages/senselab-core/src/senselab_core/runtime/bep028.py",
     "packages/senselab-core/src/senselab_core/runtime/datasets.py",
+    "packages/senselab-core/src/senselab_core/testing/synth_cohort.py",
 )
 """The dataset adapters: they read dataset formats, so neither check applies to them."""
 SCOPES = frozenset({"tasks", "pipelines"})
