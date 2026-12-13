@@ -562,9 +562,3 @@ The causes under which an item cannot have the value, so the absence is itself a
 ### environment
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
-
-## packages/senselab-core/src/senselab_core/runtime/data/units.yaml
-
-### accel
-
-The units a channel of type `accel` is known in, each with its scale to the SI unit (metres per second squared): a value in the unit times the scale is in SI. `g` is standard gravity, exactly 9.80665 m/s^2 (the 1901 General Conference on Weights and Measures); `m/s^2` is the SI unit, scale 1. The keys are the units `Accelerometry` holds (`ACCEL_UNITS`); a test keeps the two sets equal. A layout naming another unit for an `accel` channel is refused at open. A type not listed here is not checked.

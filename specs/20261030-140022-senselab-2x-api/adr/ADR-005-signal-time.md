@@ -78,8 +78,10 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 ## Amendment 2026-12-13: accelerometry, table series and one stamping (Phase 4 Task 10)
 
 - `Accelerometry` is a `Recording` of one regular group named `accel`: one or three channels of type `accel`, all in
-  one unit, `g` or `m/s^2`. A regular group holds no NaN, so accelerometry holds none; an irregular group is not
-  accelerometry. Its wire format is `accelerometry@1.0` and it compares as `audio@3` does.
+  one unit, `g` or `m/s^2` (`ACCEL_UNITS`, the one source of the set). A regular group holds no NaN, so
+  accelerometry holds none; an irregular group is not accelerometry. Its wire format is `accelerometry@1.0`. It
+  compares and hashes exact: audio's `samples` threshold is in full-scale units and is a different physical
+  tolerance in `g` and `m/s^2` (R-346).
 - `Audio` and `Accelerometry` share `RegularRecording` (one regular group, the `RegularSeries` reads). It is not a
   port type.
 - The chunked stamp of the 2026-11-01 amendment is one implementation, `runtime/stamping.py`, over a `Codec` that
@@ -87,8 +89,19 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   the sound codec and `series_io` the table codec; neither holds stamping code. A table file is read whole through
   the chunk-checked file, so a rewrite keeping size, mtime and inode still raises `StaleSource`.
 - `series_io.open_series(path, layout, kind=...)` reads a CSV or Parquet file as a `SeriesLayout` declares. A layout
-  with a rate is regular and stamped, read lazily by `SeriesReader(layout)`. A layout with a time column (seconds) is
-  irregular, held with int64 nanosecond timestamps, and its NaN cells are missing samples. A layout with both is
-  refused. The clock is the layout's `clock_id`.
-- Not yet: a worker job over a table-backed source group (`job.stale` and the wire reader are sound-only) and
-  chunked table reads beyond whole-file.
+  with a rate is regular and stamped. A layout with a time column is irregular and holds int64 nanosecond
+  timestamps; its NaN cells are missing samples. A layout with both is refused. The clock is the layout's `clock_id`.
+- A table channel is named by the column it is read from, so the stamp's channels, which are in the group's identity,
+  are the columns read, in order, and a decode takes them from the value. A layout that reads column `y` as channel
+  `x` is refused; two selections of one file are two identities.
+- A time column states its `time_unit` (`s`, `ms`, `us`, `ns`), a required `SeriesLayout` field when there is a time
+  column. An integer column converts exactly; a float is rounded to the nearest nanosecond. A time past int64
+  nanoseconds in its unit, a missing time, and a column that is not numbers (ISO datetimes included; they are not
+  parsed) are `TimeColumnUnreadable`.
+- A table-backed source group is not yet a task input: `bind_input` raises `TableBackedInput`, and `job.stale` reports
+  an `UndecodableSource` as a fault. Carrying the codec in the stamp, so `stale` and the wire pick the reader, is the
+  way out and is not done.
+- The parse of a stamped table file is kept per process by (path, stamp digest) (`PARSED`, four entries), and a later
+  window checks the stamp by `os.stat` alone. Measured on a 65.5 MB, three-column, 2-million-row CSV (a loaded
+  laptop, so an upper bound): opening 0.54 s, the first 1 s window 0.49 s (hash and parse of the whole file), each
+  later window 0.08 ms; before, every window cost the first. The file is still read whole, once.
