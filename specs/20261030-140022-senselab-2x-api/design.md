@@ -349,6 +349,9 @@ ds = ds.filter(task="reading-passage")
   - A name matches whole and its entities equal its directories'. Every file of a requested extension is a record
     or listed in `BidsDataset.ignored` under one `IgnoredReason`: `outside-grammar`, `entity-mismatch`,
     `derivative`, `symlink-out-of-root`, `caseless-collision` or `unreadable`.
+  - `ignored` survives `filter`, `shard` and `groups`. A plan refuses a dataset whose ignored files may be data
+    (`symlink-out-of-root`, `unreadable`, `caseless-collision`) unless `allow_ignored=True`; every ignored file is
+    listed in `explain`, `plan.json` and the run's provenance, outside the manifest digest.
   - `derivatives/<pipeline>/` are annotation layers (`Dataset.layers()`), never raw records. `Dataset.groups(by)`
     is closed under `by` (I-7).
   - The in-memory adapters wrap rows, mappings, frames, or HF rows (`from_records`, `from_mapping`,
