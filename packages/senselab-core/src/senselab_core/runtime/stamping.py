@@ -97,7 +97,8 @@ VERIFIED = Memo(SOURCE_MEMO_ENTRIES)
 """The ctime, by (path, stamp digest), of each file this process stamped; a stamp with one is checked by `os.stat`."""
 
 
-def _remember(path: str | os.PathLike[str], stamp: SourceStamp, ctime_ns: int) -> None:
+def remember(path: str | os.PathLike[str], stamp: SourceStamp, ctime_ns: int) -> None:
+    """Record the ctime of the file at `path` that `stamp` was verified against, so `check` of it is an `os.stat`."""
     VERIFIED.put((os.fspath(path), stamp.canonical_digest()), ctime_ns)
 
 
@@ -166,7 +167,7 @@ def stamp(
         chunks=tuple(content["chunks"]),
         content=content["root"],
     )
-    _remember(path, taken, st.st_ctime_ns)
+    remember(path, taken, st.st_ctime_ns)
     return taken
 
 
@@ -188,7 +189,7 @@ def check(recorded: SourceStamp, path: str | os.PathLike[str], codec: Codec[T]) 
         return
     with verified(path, recorded, codec) as (_, ctime_ns):
         pass
-    _remember(path, recorded, ctime_ns)
+    remember(path, recorded, ctime_ns)
 
 
 class _ChunkChecked:
@@ -196,8 +197,9 @@ class _ChunkChecked:
 
     Each chunk a read touches is read whole by `os.pread`, hashed and compared before any of its bytes is served.
     Two chunks are kept: the one read last, and the one the last seek landed in, which a decoder searching for a
-    frame returns to; so a read of any length holds two chunks at most. A chunk that differs ends the read short and
-    is held in `stale`, since the decoder's callback cannot raise through it.
+    frame returns to; so `readinto` and `read(size)` hold two chunks at most. `read()` returns the rest of the file
+    as one `bytes`, for a codec that parses a whole file. A chunk that differs ends the read short and is held in
+    `stale`, since the decoder's callback cannot raise through it.
     """
 
     def __init__(self, fd: int, stamp: SourceStamp, path: object) -> None:

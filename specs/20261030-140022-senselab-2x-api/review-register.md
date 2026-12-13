@@ -507,3 +507,4 @@ The owner rule of 2026-11-09: a fix round takes only blocking and important find
 | P-37 residuals | R-297 | Phase 5 (the inventory is emptied by Phase 5's exit) |
 | Within-item dedup of identical inputs | R-305 | Phase 4 carry |
 | Per-commit delta provenance document at 10x | R-306 | Phase 4 carry |
+| R-346 | 4 | Task 10 review I-4: `accelerometry@1` has no unit-aware `close` tolerance. Audio's `samples` threshold (atol 1e-6, full scale) is a tenfold different physical tolerance in `g` and `m/s^2`, and collapses to exact in `m/s^2`. | Task 10 hashes and compares accelerometry exact (not under `close`); the derivation is in config-derivations.md. A unit-aware tolerance (convert to one unit before bucketing, or a per-unit `atol` from a sensor's quantisation, about 3.9 mg on the public recording) waits on a cross-hardware run that produces accelerometry. | open |

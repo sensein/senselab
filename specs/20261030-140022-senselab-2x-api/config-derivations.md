@@ -417,6 +417,8 @@ rule: buckets are centred on multiples of the step, two times in one bucket are 
 no bucket is wider than it. The step is a field of the value, hashed exact, so two values on different grids never
 share an identity.
 
+`accelerometry@1` is not listed under `close`, so it is hashed exact. A `close` field takes the run config's `samples` threshold, `atol` 1e-6 at full scale, which is audio's: about eight float32 steps of a signal in [-1, 1]. Accelerometry is held in `g` or `m/s^2`, and a threshold in the value's own unit is a tenfold different physical tolerance between them (about 9.8 `m/s^2` per `g`); in `m/s^2` a float32 step is about 9.5e-7, so 1e-6 is one step and `close` collapses to exact. No evidence yet gives a physical tolerance for accelerometry: the public recording's samples are quantised at about 3.9 mg (steps of 0.0039 g between adjacent readings), a property of that sensor, and no cross-hardware run produces accelerometry. The type goes under `close` when a unit-aware tolerance (converting to one unit before bucketing, or a per-unit `atol` derived from a sensor's quantisation) is derived from such a run (R-346).
+
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml
 
 ### types
@@ -456,6 +458,8 @@ The step a backend writes is read from its model, never written as a literal:
   that (`SEGMENTATION_STEP_SAMPLES`), and an env test checks it against the loaded model.
 
 No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
+
+`accelerometry@1` compares its samples `exact`, not under the run config's `samples` threshold: that threshold is audio's, in full-scale units, and means a different physical tolerance in `g` and in `m/s^2` (see identity_policies.yaml, R-346).
 
 ## benchmarks/data/equivalence.yaml
 
@@ -677,9 +681,3 @@ The causes under which an item cannot have the value, so the absence is itself a
 ### environment
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
-
-## packages/senselab-core/src/senselab_core/runtime/data/units.yaml
-
-### accel
-
-The units a channel of type `accel` is known in, each with its scale to the SI unit (metres per second squared): a value in the unit times the scale is in SI. `g` is standard gravity, exactly 9.80665 m/s^2 (the 1901 General Conference on Weights and Measures); `m/s^2` is the SI unit, scale 1. The keys are the units `Accelerometry` holds (`ACCEL_UNITS`); a test keeps the two sets equal. A layout naming another unit for an `accel` channel is refused at open. A type not listed here is not checked.

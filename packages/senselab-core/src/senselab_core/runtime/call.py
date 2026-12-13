@@ -41,6 +41,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.license import License
 from senselab_core.kernel.signals import PlainText, Recording, StaleSource, UndecodableSource, text_identity
+from senselab_core.runtime import series_io
 from senselab_core.runtime.audio_io import DECODER, open_audio
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
@@ -474,6 +475,7 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
             value = reader(value)
         except (OSError, StaleSource, UndecodableSource) as err:
             raise InputUnreadable(f"input {port!r} cannot be read: {err}") from err
+    series_io.refuse_table_backed(port, value)
     return input_identity(value), value, decoder
 
 

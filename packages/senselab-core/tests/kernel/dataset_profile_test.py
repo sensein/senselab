@@ -74,7 +74,7 @@ def test_a_bad_profile_is_refused(change: dict[str, Any]) -> None:
 
 def test_a_layout_states_its_time() -> None:
     """A series layout has a time column, a rate, or both; with neither, its samples have no time."""
-    assert SeriesLayout(time_column="t", columns={"ax": CHANNEL}, clock_id="device").rate is None
+    assert SeriesLayout(time_column="t", time_unit="s", columns={"ax": CHANNEL}, clock_id="device").rate is None
     with pytest.raises(ValidationError, match="time_column or rate"):
         SeriesLayout(columns={"ax": CHANNEL}, clock_id="device")
 
@@ -115,3 +115,16 @@ def test_a_slice_placeholder_is_filled_from_the_params() -> None:
     for bad in ("a b", "a.b", 3):
         with pytest.raises(ValueError, match="profile"):
             spec.resolved_slices({"profile": bad})
+
+
+def test_a_time_column_states_its_unit() -> None:
+    """A time column carries its unit, a unit needs a time column, and only the known units are accepted."""
+    timed = {"time_column": "t", "columns": {"ax": CHANNEL}, "clock_id": "device"}
+    for unit in ("s", "ms", "us", "ns"):
+        assert SeriesLayout(**timed, time_unit=unit).time_unit == unit
+    with pytest.raises(ValidationError, match="time_unit"):
+        SeriesLayout(**timed)
+    with pytest.raises(ValidationError, match="time_unit"):
+        SeriesLayout(columns={"ax": CHANNEL}, rate=50.0, clock_id="device", time_unit="s")
+    with pytest.raises(ValidationError):
+        SeriesLayout(**timed, time_unit="min")
