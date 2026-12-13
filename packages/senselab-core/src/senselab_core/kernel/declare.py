@@ -30,9 +30,11 @@ import senselab_core.kernel.results  # noqa: F401 - importing it defines the res
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap
 from senselab_core.kernel.absent import AbsentMode
-from senselab_core.kernel.dataset_profile import SECTIONS
+from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
+    SLICE_PART,
+    SLICE_PLACEHOLDER,
     Attestation,
     CallIdentity,
     Params,
@@ -234,12 +236,37 @@ class TaskSpec(Frozen):
         return self
 
     @model_validator(mode="after")
-    def _dataset_slices_name_sections(self) -> "TaskSpec":
+    def _slices_name_sections_and_params(self) -> "TaskSpec":
         for name in self.profile_slices:
-            source, section = name.split(".")[:2]
+            source, section, *rest = name.split(".")
             if source == "dataset" and section not in SECTIONS:
                 raise ValueError(f"{self.name}: slice {name!r} names no dataset profile section; one of {SECTIONS}")
+            if f"{source}.{section}." == ARTIFACT_SLICE and len(rest) != 1:
+                raise ValueError(f"{self.name}: slice {name!r} is not one whole artifact, {ARTIFACT_SLICE}<key>")
+            unknown = sorted(set(re.findall(SLICE_PLACEHOLDER, name)) - set(self.params.model_fields))
+            if unknown:
+                raise ValueError(f"{self.name}: slice {name!r} names {unknown}, which are not params of the task")
         return self
+
+    def resolved_slices(self, params: Mapping[str, Any]) -> tuple[str, ...]:
+        """Return the declared slice names with each `{param}` filled from `params`, a node's completed params.
+
+        Raises:
+            ValueError: a filled param's value is not one key of a path.
+        """
+        return tuple(
+            re.sub(SLICE_PLACEHOLDER, lambda found: self._slice_part(name, found[1], params), name)
+            for name in self.profile_slices
+        )
+
+    def _slice_part(self, name: str, param: str, params: Mapping[str, Any]) -> str:
+        value = params.get(param)
+        if not isinstance(value, str) or re.fullmatch(SLICE_PART, value) is None:
+            raise ValueError(
+                f"{self.name}: slice {name!r} takes {{{param}}} from param {param!r}, whose value {value!r} is not one"
+                " key of a path"
+            )
+        return value
 
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":

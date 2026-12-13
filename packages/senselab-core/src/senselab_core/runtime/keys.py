@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from senselab_core.kernel.content import content_identity
-from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.kernel.dataset_profile import DatasetProfile, keyed_value
 from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity
 from senselab_core.kernel.identity import (
     EXACT_SLICE,
@@ -75,19 +75,23 @@ class DeclaredSlices(Mapping[str, Any]):
 
 
 def declared_slices(
-    task: TaskSpec, settings: Mapping[str, Any], dataset_profile: DatasetProfile | None = None
+    task: TaskSpec,
+    settings: Mapping[str, Any],
+    dataset_profile: DatasetProfile | None = None,
+    params: Mapping[str, Any] | None = None,
 ) -> DeclaredSlices:
-    """Return the value of each profile slice `task` declares.
+    """Return the value of each profile slice `task` declares, by its name with `params` filled in (`resolved_slices`).
 
     A `run.<path>` slice is cut from `settings`, a `dataset.<path>` one from `dataset_profile`'s sections, following
-    the dotted path one mapping key per part. Nothing else of either is read.
+    the dotted path one mapping key per part. Nothing else of either is read. `params` are the node's completed params.
 
     Raises:
         MissingProfileSlice: a declared slice's path is absent.
+        ValueError: as `TaskSpec.resolved_slices`.
     """
     sources = {"run": settings, "dataset": None if dataset_profile is None else dataset_profile.sections()}
     cut: dict[str, Any] = {}
-    for name in task.profile_slices:
+    for name in task.resolved_slices(params or {}):
         source, *path = name.split(".")
         value: Any = sources[source]
         for part in path:
@@ -100,14 +104,18 @@ def declared_slices(
 
 
 def profile_slices(
-    task: TaskSpec, settings: Mapping[str, Any], dataset_profile: DatasetProfile | None = None
+    task: TaskSpec,
+    settings: Mapping[str, Any],
+    dataset_profile: DatasetProfile | None = None,
+    params: Mapping[str, Any] | None = None,
 ) -> dict[str, ProfileSliceIdentity]:
-    """Return each slice `task` declares (`declared_slices`), by name, keyed by its value's `slice_identity`.
+    """Return each slice `task` declares (`declared_slices`), by name, as the `slice_identity` of its `keyed_value`.
 
     Raises:
-        MissingProfileSlice: a declared slice's path is absent.
+        MissingProfileSlice, ValueError: as `declared_slices`.
     """
-    return {name: slice_identity(value) for name, value in declared_slices(task, settings, dataset_profile).items()}
+    cut = declared_slices(task, settings, dataset_profile, params)
+    return {name: slice_identity(keyed_value(name, value)) for name, value in cut.items()}
 
 
 SINGLE = "single"

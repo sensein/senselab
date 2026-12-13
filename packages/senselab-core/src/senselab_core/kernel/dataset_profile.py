@@ -1,15 +1,17 @@
-"""The dataset profile `dataset-profile@1.0`: how a dataset's records are read, and the values fitted on it.
+"""The dataset profile `dataset-profile@1.1`: how a dataset's records are read, and the values fitted on it.
 
 `runtime.datasets.load_dataset_profile` reads one through its layers. Task code reads a part of it only as a declared
 profile slice `dataset.<section>.<key>` (`TaskSpec.profile_slices`), `<section>` one of `SECTIONS`.
 """
 
+import math
+import re
 from collections.abc import Mapping
 from typing import Annotated, Any, ClassVar, Final, TypeVar
 
-from pydantic import AfterValidator, Field, PlainSerializer, StringConstraints, model_validator
+from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer, StringConstraints, model_validator
 
-from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, Rate
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, Rate, thawed
 from senselab_core.kernel.formats import DATASET_PROFILE_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import SLICE_PART
 from senselab_core.kernel.signals import ChannelInfo, Hex64
@@ -20,6 +22,9 @@ SECTIONS: Final = ("entities", "sidecar", "views", "fitted", "artifacts")
 FITTED_SLICE: Final = "dataset.fitted."
 """The prefix of a slice of a fitted value; one holding None makes its node absent, `unfitted`, at plan time."""
 
+ARTIFACT_SLICE: Final = "dataset.artifacts."
+"""The prefix of a slice of one artifact, keyed by the artifact's sha256 alone (`keyed_value`)."""
+
 ProfileKey = Annotated[str, StringConstraints(pattern=rf"^{SLICE_PART}$")]
 """A key of a section: one part of a slice's dotted path."""
 
@@ -27,6 +32,31 @@ ProfileKey = Annotated[str, StringConstraints(pattern=rf"^{SLICE_PART}$")]
 V = TypeVar("V")
 Section = Annotated[Mapping[ProfileKey, V], AfterValidator(FrozenMapping), PlainSerializer(dict)]
 """A read-only section of a profile, by key; serialised as a dict."""
+
+
+def _fitted(value: object, path: str = "fitted") -> object:
+    """Return `value` as a fitted value: a finite number, None, or a read-only mapping of keys to fitted values."""
+    if value is None:
+        return None
+    if isinstance(value, Mapping):
+        bad = [k for k in value if not isinstance(k, str) or re.fullmatch(SLICE_PART, k) is None]
+        if bad:
+            raise ValueError(f"{path}: keys {bad} are not slice parts")
+        return FrozenMapping({k: _fitted(v, f"{path}.{k}") for k, v in value.items()})
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError(f"{path}: {value!r} is not a finite number, None or a mapping")  # noqa: TRY004 - a value error
+    return float(value)
+
+
+Fitted = Annotated[
+    Mapping[ProfileKey, Any], BeforeValidator(_fitted), AfterValidator(FrozenMapping), PlainSerializer(thawed)
+]
+"""The fitted section: each key a finite number, None (not yet fitted) or a mapping of the same."""
+
+
+def keyed_value(name: str, value: Any) -> Any:  # noqa: ANN401 - a slice's JSON value
+    """Return what the value of slice `name` enters a key as: an artifact's sha256, any other value as it is."""
+    return value["sha256"] if name.startswith(ARTIFACT_SLICE) else value
 
 
 class EntitySpec(Frozen):
@@ -72,14 +102,14 @@ class ArtifactRef(Frozen):
 
 
 class DatasetProfile(Formatted):
-    """A `dataset-profile@1.0` document.
+    """A `dataset-profile@1.1` document.
 
     Attributes:
         name: The profile's name.
         entities: Each entity by name.
         sidecar: Each canonical field by name, as the key path it is read from in a record's sidecar.
         views: Each typed input a record's files give, by name.
-        fitted: Each value fitted on the dataset, by name; None is not yet fitted.
+        fitted: Each value fitted on the dataset, by name: a number, None (not yet fitted) or a mapping of the same.
         artifacts: Each fitted-profile artifact, by name.
     """
 
@@ -89,7 +119,7 @@ class DatasetProfile(Formatted):
     entities: Section[EntitySpec] = FrozenMapping({})
     sidecar: Section[NonEmptyStr] = FrozenMapping({})
     views: Section[ViewSpec] = FrozenMapping({})
-    fitted: Section[FiniteFloat | None] = FrozenMapping({})
+    fitted: Fitted = FrozenMapping({})
     artifacts: Section[ArtifactRef] = FrozenMapping({})
 
     def sections(self) -> dict[str, Any]:

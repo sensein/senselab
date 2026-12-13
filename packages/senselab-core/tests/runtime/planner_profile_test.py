@@ -1,5 +1,6 @@
 """Dataset profiles in a plan: slices key only their readers, an unfitted slice is absent at plan time (fake stack)."""
 
+import argparse
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 import pytest
 import senselab_core.runtime.fake_backend as fake
 from pydantic import ValidationError
+from senselab_core.cli import run_explain, run_plan
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
@@ -19,7 +21,7 @@ from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.datasets import from_records, load_dataset_profile
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.nodes import input_refs, node_inputs, plan_nodes
-from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.execution.run import bind_sources, load_plan, prepare
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import UndeclaredSlice, declared_slices
 from senselab_core.runtime.planner import Plan, plan, plan_absent
@@ -28,14 +30,20 @@ from senselab_core.runtime.profiles import ExecutionProfile
 pytestmark = pytest.mark.contract
 
 
-def _spec(name: str, *slices: str) -> TaskSpec:
+class PeakParams(TaskParams):
+    """The fitted peak profile a node reads."""
+
+    profile: str = "speech"
+
+
+def _spec(name: str, *slices: str, params: type[TaskParams] = TaskParams) -> TaskSpec:
     return TaskSpec(
         name=f"profile_test.{name}",
         version="1",
         kind="transform",
         inputs={"text": "json"},
         outputs={name: "json"},
-        params=TaskParams,
+        params=params,
         profile_slices=slices,
     )
 
@@ -45,9 +53,11 @@ PEAK = _spec("peak", "dataset.fitted.peak")
 AGE = _spec("age", "dataset.sidecar.age")
 PLAIN = _spec("plain")
 NODES = {"o": ONSET, "p": PEAK, "a": AGE, "n": PLAIN}
+PEAKS = _spec("peaks", "dataset.fitted.peaks.{profile}", params=PeakParams)
+STORED = _spec("stored", "dataset.artifacts.peaks")
 
 REGISTRY = Registry()
-for _task in NODES.values():
+for _task in (*NODES.values(), PEAKS, STORED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
@@ -80,12 +90,14 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     use_packaged(previous)
 
 
-def _planned(profile: DatasetProfile) -> Plan:
+def _planned(profile: DatasetProfile, nodes: dict[str, dict[str, Any]] | None = None) -> Plan:
+    """Plan `nodes` (by id, each its task node's fields; one node per `NODES` entry by default) over two records."""
+    nodes = nodes or {n: {"task": t.name} for n, t in NODES.items()}
     graph = Graph.model_validate(
         {
             "inputs": {"text": "list[json]"},
-            "nodes": [{"id": n, "task": t.name, "task_version": "1"} for n, t in NODES.items()],
-            "edges": [{"source": "input.text", "target": f"{n}.text", "kind": "map"} for n in NODES],
+            "nodes": [{"id": n, "task_version": "1", **fields} for n, fields in nodes.items()],
+            "edges": [{"source": "input.text", "target": f"{n}.text", "kind": "map"} for n in nodes],
         }
     )
     records = from_records({"id": f"r{i}", "inputs": {"text": t}} for i, t in enumerate(("x", "y")))
@@ -94,12 +106,12 @@ def _planned(profile: DatasetProfile) -> Plan:
 
 def _keys(placed: Plan) -> dict[str, CallIdentity]:
     """Return each node's call identity, its key apart from its inputs."""
-    return {n: node_inputs(placed, n, RunConfig().identity_policy).call for n in NODES}
+    return {n.id: node_inputs(placed, n.id, RunConfig().identity_policy).call for n in placed.graph.nodes}
 
 
 def _changed(base: Plan, other: Plan) -> set[str]:
     old, new = _keys(base), _keys(other)
-    return {n for n in NODES if old[n] != new[n]}
+    return {n for n in old if old[n] != new[n]}
 
 
 def _with(**sections: dict[str, Any]) -> DatasetProfile:
@@ -139,6 +151,58 @@ def test_unfitted_slice_plans_absent_without_job() -> None:
     assert lines[lines.index(noted[0]) - 1].startswith("node p ")
     reread = LogicalPlan.model_validate(placed.logical.model_dump(mode="json"))
     assert plan_hash(reread) == placed.hash and plan_absent(reread) == {"p": unfitted}
+
+
+def test_a_run_directory_keeps_the_plan_time_absence(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A plan read back from its run directory, as `load_plan`, `run_plan` and CLI `explain` read it, is absent."""
+    placed = _planned(DatasetProfile.model_validate(_with(fitted={"peak": None}).model_dump()))
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    prepare(placed, run_dir, tmp_path / "store", tmp_path / "pool")
+    unfitted = {"p": Absent(cause_class="content", cause="unfitted")}
+    loaded = load_plan(run_dir)
+    assert dict(loaded.absent) == unfitted
+    assert "  absent at plan time: content:unfitted" in loaded.explain().splitlines()
+    rerun = run_plan(run_dir, placed.execution or ExecutionProfile.load())
+    assert dict(rerun.absent) == unfitted
+    assert set(plan_nodes(rerun, input_refs(rerun, bind_sources(rerun)))) == {"o", "a", "n"}
+    assert run_explain(argparse.Namespace(run_ref=str(run_dir), target="p")) == 0
+    assert "  absent at plan time: content:unfitted" in capsys.readouterr().out.splitlines()
+
+
+PEAK_NODES = {
+    "s": {"task": PEAKS.name, "params": {"profile": "speech"}},
+    "c": {"task": PEAKS.name, "params": {"profile": "cough"}},
+}
+
+
+def _peaks(speech: Any, cough: Any) -> DatasetProfile:  # noqa: ANN401 - a fitted value or mapping
+    return DatasetProfile(name="toy", fitted={"peaks": {"speech": speech, "cough": cough}})
+
+
+def test_param_slice_keys_and_absents_only_its_profile() -> None:
+    """A slice templated by a param is cut at the path the node's param fills.
+
+    None there is absent; a refit of one peak profile rekeys only the nodes reading it.
+    """
+    base = _planned(_peaks({"band_hz": 300.0}, None), PEAK_NODES)
+    assert dict(base.absent) == {"c": Absent(cause_class="content", cause="unfitted")}
+    assert set(base.logical.profile_slices["s"]) == {"dataset.fitted.peaks.speech"}
+    refit = _planned(_peaks({"band_hz": 250.0}, None), PEAK_NODES)
+    assert _changed(base, refit) == {"s"} and dict(refit.absent) == dict(base.absent)
+    fitted = _planned(_peaks({"band_hz": 300.0}, {"band_hz": 2000.0}), PEAK_NODES)
+    assert _changed(base, fitted) == {"c"} and dict(fitted.absent) == {}
+
+
+def test_artifact_slice_keys_on_its_digest() -> None:
+    """An artifact slice is keyed by the artifact's sha256: moving it keeps the key, other bytes change it."""
+
+    def keyed(uri: str, sha256: str) -> CallIdentity:
+        profile = DatasetProfile(name="toy", artifacts={"peaks": {"uri": uri, "sha256": sha256}})
+        return _keys(_planned(profile, {"t": {"task": STORED.name}}))["t"]
+
+    assert keyed("/site-a/p.json", "ab" * 32) == keyed("/site-b/p.json", "ab" * 32)
+    assert keyed("/site-a/p.json", "ab" * 32) != keyed("/site-a/p.json", "cd" * 32)
 
 
 def test_undeclared_slice_read_raises() -> None:

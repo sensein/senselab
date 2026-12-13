@@ -1,11 +1,15 @@
-"""Fail when 2.x package source holds a dataset fact, which reaches code only as a declared profile slice (P-12).
+"""Fail when task, backend or pipeline code holds a dataset fact, which reaches it only as a declared slice (P-12).
 
-Two checks over every module of ``packages/*/src`` but the vendored pydra:
+Checked are the modules of ``packages/*/src`` under a ``tasks`` or ``pipelines`` package, named ``tasks`` or
+``pipelines``, or named ``*_backend``; ``ADAPTERS``, which read dataset formats, are not. Two checks:
 
-- structural: a read of ``entities`` or ``sidecar`` (a record's, a dataset's or a profile's) by a literal key: a
-  subscript, ``.get`` or ``getattr`` with a string, a membership test of a string, or an attribute that is not a
-  mapping method;
-- deny-list: a string naming a dataset profile given with ``--profile``, or one of its sidecar key paths.
+- structural: a read of a dataset fact by a literal key. A fact is ``x.entities``, ``x.sidecar`` or a profile section
+  (``x.fitted``, ...), however reached (``getattr``, ``x["sidecar"]``, ``dict(...)``, a local alias). A literal is a
+  string, a constant f-string, or a module-level or imported string constant. A read is a subscript, ``.get`` and its
+  kind, ``getattr``, a membership test, a non-mapping attribute, a ``match`` mapping pattern, or a comparison with a
+  key the code iterates.
+- deny-list: a string used as a key or compared with one that is exactly a dataset profile's name or one of its
+  sidecar key paths, for each profile given with ``--profile``.
 
 Usage::
 
@@ -17,51 +21,184 @@ from __future__ import annotations
 
 import argparse
 import ast
-import re
 import sys
-from collections.abc import Collection, Mapping
-from pathlib import Path
-from typing import TypeGuard
+from collections.abc import Collection, Iterator, Mapping
+from pathlib import Path, PurePosixPath
 
+from senselab_core.kernel.dataset_profile import SECTIONS
 from senselab_core.runtime.datasets import load_dataset_profile
 
 ROOT = Path(__file__).resolve().parents[1]
-THIRD_PARTY = "packages/senselab-core/src/senselab_core/vendor/pydra/"
-"""Vendored third-party code, outside this check."""
-FACTS = frozenset({"entities", "sidecar"})
+ADAPTERS = (
+    "packages/senselab-core/src/senselab_core/runtime/bids.py",
+    "packages/senselab-core/src/senselab_core/runtime/bep028.py",
+    "packages/senselab-core/src/senselab_core/runtime/datasets.py",
+)
+"""The dataset adapters: they read dataset formats, so neither check applies to them."""
+SCOPES = frozenset({"tasks", "pipelines"})
+FACTS = frozenset({"entities", "sidecar", *SECTIONS})
+KEYED_CALLS = frozenset({"get", "pop", "setdefault"})
+COPIES = frozenset({"dict", "FrozenMapping", "MappingProxyType", "thawed"})
+ITERATIONS = frozenset({"keys", "items"})
 MAPPING_METHODS = frozenset(name for name in dir(Mapping) if not name.startswith("_"))
 
 
-def _fact(node: ast.AST) -> bool:
-    """Whether `node` is `x.entities` or `x.sidecar`, or a call of either."""
-    if isinstance(node, ast.Call):
-        node = node.func
-    return isinstance(node, ast.Attribute) and node.attr in FACTS
-
-
-def _text(node: ast.AST) -> TypeGuard[ast.Constant]:
-    return isinstance(node, ast.Constant) and isinstance(node.value, str)
-
-
-def _literal_read(node: ast.AST) -> bool:
-    if isinstance(node, ast.Subscript):
-        return _fact(node.value) and _text(node.slice)
-    if isinstance(node, ast.Attribute):
-        return _fact(node.value) and node.attr not in MAPPING_METHODS
-    if isinstance(node, ast.Compare):
-        return _text(node.left) and isinstance(node.ops[0], (ast.In, ast.NotIn)) and _fact(node.comparators[0])
-    if not isinstance(node, ast.Call) or not node.args:
-        return False
-    func = node.func
-    if isinstance(func, ast.Attribute) and func.attr == "get":
-        return _fact(func.value) and _text(node.args[0])
-    return (
-        isinstance(func, ast.Name)
-        and func.id == "getattr"
-        and len(node.args) > 1
-        and _fact(node.args[0])
-        and _text(node.args[1])
+def in_scope(rel: str) -> bool:
+    """Whether the module at root-relative `rel` is a task, backend or pipeline module."""
+    path = PurePosixPath(rel)
+    return rel not in ADAPTERS and (
+        bool(SCOPES & set(path.parts[:-1])) or path.stem in SCOPES or path.stem.endswith("_backend")
     )
+
+
+_CONSTANTS: dict[Path, dict[str, str]] = {}
+
+
+def _constants(path: Path, root: Path, seen: frozenset[Path]) -> dict[str, str]:
+    """Return the module-level string constants of the module at `path`, read once per process."""
+    if path not in _CONSTANTS:
+        _CONSTANTS[path] = _Module(path, root, seen, constants_only=True).constants
+    return _CONSTANTS[path]
+
+
+class _Module:
+    """One module: its string constants, the local names that hold a fact, and the names iterating a fact's keys."""
+
+    def __init__(
+        self, path: Path, root: Path, seen: frozenset[Path] = frozenset(), *, constants_only: bool = False
+    ) -> None:
+        self.path, self.root, self.source = path, root, path.read_text(encoding="utf-8")
+        self.tree = ast.parse(self.source)
+        self.constants: dict[str, str] = {}
+        for node in self.tree.body:
+            if isinstance(node, ast.ImportFrom):
+                self._import(node, seen | {path})
+            target = node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None
+            target = node.target if isinstance(node, ast.AnnAssign) else target
+            if isinstance(target, ast.Name) and (text := self.literal(getattr(node, "value", None))) is not None:
+                self.constants[target.id] = text
+        self.aliases: set[str] = set()
+        self.keys: set[str] = set()
+        if constants_only:
+            return
+        while new := self._aliased() - self.aliases:
+            self.aliases |= new
+        self.keys = set(self._iterations())
+
+    def _aliased(self) -> set[str]:
+        """Return the names assigned a fact anywhere in the module."""
+        assigned = (n for n in ast.walk(self.tree) if isinstance(n, ast.Assign) and self.fact(n.value))
+        return {t.id for n in assigned for t in n.targets if isinstance(t, ast.Name)}
+
+    def _import(self, node: ast.ImportFrom, seen: frozenset[Path]) -> None:
+        base = self.path.parent
+        for _ in range(max(node.level - 1, 0)):
+            base = base.parent
+        parts = (node.module or "").split(".") if node.module else []
+        candidates = [base.joinpath(*parts).with_suffix(".py")] if parts else []
+        if node.level == 0 and parts:
+            candidates += [src.joinpath(*parts).with_suffix(".py") for src in self.root.glob("packages/*/src")]
+        found = next((c for c in candidates if c.is_file() and c not in seen), None)
+        if found is not None:
+            other = _constants(found, self.root, seen)
+            self.constants.update({a.asname or a.name: other[a.name] for a in node.names if a.name in other})
+
+    def literal(self, node: ast.AST | None) -> str | None:
+        """Return the string `node` always evaluates to, or None."""
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else None
+        if isinstance(node, ast.Name):
+            return self.constants.get(node.id)
+        if isinstance(node, ast.FormattedValue) and node.format_spec is None and node.conversion == -1:
+            return self.literal(node.value)
+        if isinstance(node, ast.JoinedStr):
+            parts = [self.literal(v) for v in node.values]
+            return None if None in parts else "".join(p for p in parts if p is not None)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = self.literal(node.left), self.literal(node.right)
+            return None if left is None or right is None else left + right
+        return None
+
+    def fact(self, node: ast.AST | None) -> bool:
+        """Whether `node` evaluates to a dataset fact: a record's entities or sidecar, or a profile section."""
+        if isinstance(node, ast.Call):
+            return self._fact_call(node)
+        if isinstance(node, ast.Attribute):
+            return node.attr in FACTS
+        if isinstance(node, ast.Name):
+            return node.id in self.aliases
+        return isinstance(node, ast.Subscript) and self.literal(node.slice) in FACTS
+
+    def _fact_call(self, node: ast.Call) -> bool:
+        func = node.func
+        if isinstance(func, ast.Attribute):
+            return func.attr in FACTS
+        name = func.id if isinstance(func, ast.Name) else None
+        if name == "getattr" and len(node.args) > 1:
+            return self.literal(node.args[1]) in FACTS
+        return name in COPIES and len(node.args) == 1 and self.fact(node.args[0])
+
+    def _iterations(self) -> Iterator[str]:
+        """Yield the names bound to a fact's keys by a loop or comprehension over it, its `keys()` or its `items()`."""
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp):
+                loops: list[ast.comprehension | ast.For | ast.AsyncFor] = list(node.generators)
+            elif isinstance(node, ast.For | ast.AsyncFor):
+                loops = [node]
+            else:
+                continue
+            for loop in loops:
+                iterated, target = loop.iter, loop.target
+                if isinstance(iterated, ast.Call) and isinstance(iterated.func, ast.Attribute):
+                    if iterated.func.attr not in ITERATIONS:
+                        continue
+                    if iterated.func.attr == "items" and isinstance(target, ast.Tuple):
+                        target = target.elts[0]
+                    iterated = iterated.func.value
+                if self.fact(iterated) and isinstance(target, ast.Name):
+                    yield target.id
+
+    def keyed(self, node: ast.AST) -> Iterator[tuple[ast.AST, ast.AST | None, str | None]]:
+        """Yield `(node, mapping, key)` for each string `node` uses as a key: what holds the key, and the key."""
+        if isinstance(node, ast.Subscript):
+            yield node, node.value, self.literal(node.slice)
+        elif isinstance(node, ast.Call):
+            yield from self._call_keys(node)
+        elif isinstance(node, ast.Compare):
+            operands = [node.left, *node.comparators]
+            for op, left, right in zip(node.ops, operands, operands[1:], strict=False):
+                if isinstance(op, ast.Eq | ast.NotEq):
+                    yield node, left, self.literal(right)
+                if isinstance(op, ast.Eq | ast.NotEq | ast.In | ast.NotIn):
+                    yield node, right, self.literal(left)
+        elif isinstance(node, ast.Dict | ast.MatchMapping):
+            yield from ((node, None, self.literal(k)) for k in node.keys)
+
+    def _call_keys(self, node: ast.Call) -> Iterator[tuple[ast.AST, ast.AST | None, str | None]]:
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr in KEYED_CALLS:
+            given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "key"), None)
+            yield node, func.value, self.literal(given)
+        elif isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) > 1:
+            yield node, node.args[0], self.literal(node.args[1])
+
+    def subject(self, pattern: ast.MatchMapping) -> ast.AST | None:
+        """Return the subject of the `match` whose case holds `pattern`."""
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Match) and any(pattern in ast.walk(case.pattern) for case in node.cases):
+                return node.subject
+        return None
+
+
+def _reads(module: _Module, node: ast.AST, mapping: ast.AST | None, key: str | None) -> bool:
+    """Whether `node`, using `key` as a key of `mapping`, reads a dataset fact by a literal key."""
+    if key is None:
+        return False
+    if isinstance(node, ast.MatchMapping):
+        return module.fact(module.subject(node))
+    if isinstance(mapping, ast.Name) and mapping.id in module.keys:
+        return True
+    return module.fact(mapping)
 
 
 def profile_terms(profiles: Collection[Path]) -> set[str]:
@@ -73,26 +210,28 @@ def profile_terms(profiles: Collection[Path]) -> set[str]:
     return terms
 
 
-def _named(text: str, terms: Collection[str]) -> list[str]:
-    return sorted(t for t in terms if re.search(rf"(?<![\w.-]){re.escape(t)}(?![\w-])", text))
+def _module_findings(module: _Module, rel: str, terms: Collection[str]) -> Iterator[tuple[int, str]]:
+    for node in ast.walk(module.tree):
+        line = getattr(node, "lineno", 0)
+        if isinstance(node, ast.Attribute) and module.fact(node.value) and node.attr not in MAPPING_METHODS:
+            yield line, f"literal key read of a dataset fact: {ast.get_source_segment(module.source, node)}"
+        read = False
+        for found, mapping, key in module.keyed(node):
+            if not read and _reads(module, found, mapping, key):
+                read = True
+                yield line, f"literal key read of a dataset fact: {ast.get_source_segment(module.source, found)}"
+            if key in terms:
+                yield line, f"dataset term {key!r}"
 
 
 def findings(paths: list[Path], root: Path = ROOT, terms: Collection[str] = ()) -> list[str]:
-    """Return one ``path:line: what`` finding per literal-key read and per string naming one of `terms`."""
-    found = []
+    """Return one ``path:line: what`` finding per literal-key read and per key naming one of `terms`."""
+    found: set[tuple[str, int, str]] = set()
     for path in paths:
         rel = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
-        if rel.startswith(THIRD_PARTY) or not path.is_file():
-            continue
-        source = path.read_text(encoding="utf-8")
-        for node in ast.walk(ast.parse(source)):
-            line = getattr(node, "lineno", 0)
-            if _literal_read(node):
-                read = ast.get_source_segment(source, node)
-                found.append(f"{rel}:{line}: literal key read of a record's dataset facts: {read}")
-            elif _text(node):
-                found += [f"{rel}:{line}: dataset term {t!r}" for t in _named(str(node.value), terms)]
-    return sorted(found, key=lambda f: (f.split(":")[0], int(f.split(":")[1]), f))
+        if in_scope(rel) and path.is_file():
+            found |= {(rel, line, what) for line, what in _module_findings(_Module(path, root), rel, terms)}
+    return [f"{rel}:{line}: {what}" for rel, line, what in sorted(found)]
 
 
 def default_paths(root: Path = ROOT) -> list[Path]:

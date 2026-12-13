@@ -5,6 +5,7 @@ builds the input manifest, so the plan and its hash are the same on every host. 
 logical plan under an execution profile on this host (`runtime.placement`), giving a `Plan`.
 """
 
+import functools
 import json
 import os
 import re
@@ -547,9 +548,10 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     A task call becomes `one_node_graph`; without a dataset its own inputs are the one record, `call`. Each node's
     params are completed with their declared defaults. Each node's model is the catalogue's pin, or `resolve()`d
     through `resolver` once `admit` (a source allowlist, raising to refuse) accepts its hub id; a node naming none
-    takes the task's catalogue default. Each node's declared profile slices are cut from `config.settings` and
-    `dataset_profile` (`keys.profile_slices`). Over a dataset each `list[T]` input fed only by `map` edges is bound
-    from every record, zipped by record, and `bind` maps such an input to the record input it reads
+    takes the task's catalogue default. Each node's declared profile slices, their `{param}` parts filled from its
+    params, are cut from `config.settings` and `dataset_profile` (`keys.profile_slices`). Over a dataset each
+    `list[T]` input fed only by `map` edges is bound from every record, zipped by record, and `bind` maps such an
+    input to the record input it reads
     (`build_manifest`), or the one such input named for no record input binds to the records' single input
     (`record_bind`, recorded in the plan's `bind`); every other input is broadcast to every element, its one value
     given in `inputs`. The plan's reuse policy is `config.reuse`. Models and slices are resolved before any input is
@@ -579,7 +581,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     nodes = leaf_graph(graph).nodes
     specs = {n.id: registry.spec(n.task) for n in nodes}
     models = {n.id: _pinned(specs[n.id], n.node, catalogue, resolver, admit) for n in nodes}
-    slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile) for n in nodes}
+    slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile, n.node.params) for n in nodes}
     manifest, sources, live, bound = _manifest(graph, dataset, call, spec, bind or {}, inputs or {})
     record_groups(graph, manifest)
     plan = LogicalPlan(
@@ -635,8 +637,7 @@ class Plan:
 
     Beside the documents it holds what running it needs, none of which is part of its identity: the execution
     profile and run config it was placed under, the sources its inputs are read from (`_manifest`), the values
-    of the inputs given as objects (`live`), which only this process holds, and the `Absent` of each node absent at
-    plan time (`absent`, by path), whose jobs pydra completes absent without sending them. The explicit placement values
+    of the inputs given as objects (`live`), which only this process holds. The explicit placement values
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session holds its result
     store (`store`) and run root (`run_root`), which `explain` and `placement_request` read by default.
@@ -654,7 +655,11 @@ class Plan:
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
-    absent: Mapping[str, Absent] = field(default_factory=dict, compare=False, repr=False)
+
+    @functools.cached_property
+    def absent(self) -> Mapping[str, Absent]:
+        """The `Absent` of each node absent at plan time, by path (`plan_absent`); pydra completes its jobs absent."""
+        return plan_absent(self.logical)
 
     @property
     def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:
@@ -922,8 +927,6 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
 ) -> Plan:
     """Return `target` over `dataset` resolved (`resolve`) and placed under `execution` on this host (`place`).
 
-    The nodes `plan_absent` names are absent at plan time (`Plan.absent`).
-
     Models are resolved through `resolver` (`None`: the process resolver under the profile's network policy) and
     the profile's source allowlist. `None` means `RunConfig()`, the `laptop` profile and this host's probed hardware
     (`host_hardware`). `placement` gives explicit values per resource class (`partition`, `time_s`, `max_workers`,
@@ -974,7 +977,6 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         hook=placement_hook,
         store=store,
         run_root=root,
-        absent=plan_absent(found.logical),
     )
 
 
@@ -1132,7 +1134,6 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         config=config,
         overrides=overrides,
         hook=placement_hook,
-        absent=plan_absent(stored.logical),
     )
     if store is None and session is None:
         named = Run(run_dir).manifest().get("store")

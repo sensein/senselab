@@ -37,6 +37,11 @@ def node_line(node_id: str, task: str, placement: PlanPlacement) -> str:
     )
 
 
+def absent_line(absent: Absent) -> str:
+    """Return the line naming a node absent at plan time and its cause, under the node's own line."""
+    return f"  absent at plan time: {absent.cause_class}:{absent.cause}"
+
+
 def _source(estimate: Estimate) -> str:
     found = estimate.source
     return f"{len(found.probe_ids)} probes, {found.observations} observations"
@@ -283,6 +288,6 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
         if n.id in placement.nodes:
             lines.append(node_line(n.id, n.task, placement))
             if (found := (absent or {}).get(n.id)) is not None:
-                lines.append(f"  absent at plan time: {found.cause_class}:{found.cause}")
+                lines.append(absent_line(found))
             lines += (sizing or {}).get(n.id, ())
     return "\n".join([*lines, *footer])

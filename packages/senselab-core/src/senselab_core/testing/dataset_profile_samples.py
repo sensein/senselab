@@ -42,7 +42,7 @@ def register_dataset_profile_samples(register: Register) -> None:
                 entities={"participant": EntitySpec(source="sub", level=0)},
                 sidecar={"age": "participant.age"},
                 views={"motion": ViewSpec(suffix="motion", kind="RegularSeries", layout=layouts[1])},
-                fitted={"onset": 0.25, "peak": None},
+                fitted={"onset": 0.25, "peak": None, "peaks": {"speech": {"band_hz": 300.0}}},
                 artifacts={"peaks": ArtifactRef(uri="p.json", sha256="ab" * 32)},
             ),
             DatasetProfile(name="empty"),
