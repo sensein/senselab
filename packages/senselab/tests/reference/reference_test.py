@@ -300,7 +300,7 @@ def _render_page(name: str) -> str:
 
 @pytest.mark.contract
 def test_librispeech_example_code_plans_and_explains(tmp_path: Path) -> None:
-    """The code of the example page plans a task over a BIDS tree and `explain` names the model the page names."""
+    """The code of the example page plans a task over a layout tree and `explain` names the model the page names."""
     root = tmp_path / "tree"
     audio = root / "sub-1" / "ses-01" / "audio"
     audio.mkdir(parents=True)
@@ -314,7 +314,7 @@ def test_librispeech_example_code_plans_and_explains(tmp_path: Path) -> None:
     page = _render_page("librispeech_example")
     assert 'senselab.use(execution="laptop")' in page
     with senselab.use(execution="laptop"):
-        placed = senselab.plan(senselab.audio.SpeechToText(), senselab.Dataset.bids(root))
+        placed = senselab.plan(senselab.audio.SpeechToText(), senselab.Dataset.layout(root))
         text = placed.explain()
     default = senselab.describe("audio.speech_to_text")["default_model"]
     assert placed.hash in text

@@ -1,4 +1,4 @@
-"""The BIDS adapter: entities, sidecars, ignored files, collisions and links."""
+"""The layout adapter: entities, sidecars, ignored files, collisions and links."""
 
 import os
 import tempfile
@@ -6,12 +6,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from bids_tree_fixture import make_tree, write_audio
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from layout_tree_fixture import make_tree, write_audio
 from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.runtime.bids import BidsDataset, BidsError, bids_dataset
 from senselab_core.runtime.datasets import load_dataset_profile
+from senselab_core.runtime.layout import LayoutDataset, LayoutError, layout_dataset
 from senselab_core.testing import synth_cohort
 
 PROFILES = Path(__file__).parents[1] / "fixtures" / "profiles"
@@ -25,14 +25,14 @@ def _touch(root: Path, *relatives: str) -> None:
         (root / relative).write_bytes(b"")
 
 
-def _all_ignored(data: BidsDataset) -> list[str]:
+def _all_ignored(data: LayoutDataset) -> list[str]:
     return sorted(path for paths in data.ignored.values() for path in paths)
 
 
 @pytest.mark.logic
-def test_bids_entities_parsed_once(tmp_path: Path) -> None:
+def test_layout_entities_parsed_once(tmp_path: Path) -> None:
     """Entities come from the file name; datatype and suffix from the path; the sidecar nests, nearer winning."""
-    data = bids_dataset(make_tree(tmp_path / "bids"))
+    data = layout_dataset(make_tree(tmp_path / "bids"))
     records = {r.id: r for r in data.records()}
     first = records["sub-01/ses-1/audio/sub-01_ses-1_task-read_run-1_audio.wav"]
     assert dict(first.entities) == {
@@ -53,13 +53,13 @@ def test_bids_entities_parsed_once(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
-def test_bids_ignores_non_bids_files(tmp_path: Path) -> None:
-    """An audio file outside the naming grammar is skipped and counted; a text file is not read."""
-    data = bids_dataset(make_tree(tmp_path / "bids"))
-    assert isinstance(data, BidsDataset)
-    assert dict(data.ignored) == {"outside-grammar": ("stray.wav",)}
+def test_layout_ignores_files_outside_the_layout(tmp_path: Path) -> None:
+    """An audio file outside the layout is skipped and counted; a text file is not read."""
+    data = layout_dataset(make_tree(tmp_path / "bids"))
+    assert isinstance(data, LayoutDataset)
+    assert dict(data.ignored) == {"outside-layout": ("stray.wav",)}
     assert len(list(data.records())) == 4
-    assert len(list(bids_dataset(tmp_path / "bids", suffix="other").records())) == 0
+    assert len(list(layout_dataset(tmp_path / "bids", suffix="other").records())) == 0
 
 
 def _listing(monkeypatch: pytest.MonkeyPatch, root: Path, names: list[str]) -> None:
@@ -82,107 +82,107 @@ def _listing(monkeypatch: pytest.MonkeyPatch, root: Path, names: list[str]) -> N
         ["sub-01_task-caf\u00e9_audio.wav", "sub-01_task-cafe\u0301_audio.wav"],
     ],
 )
-def test_bids_caseless_collision_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: list[str]) -> None:
+def test_layout_caseless_collision_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: list[str]) -> None:
     """Names differing only in case or Unicode form are both ignored, on any file system; neither is preferred."""
     _listing(monkeypatch, tmp_path, names)
-    data = bids_dataset(tmp_path)
-    assert isinstance(data, BidsDataset) and list(data.records()) == []
+    data = layout_dataset(tmp_path)
+    assert isinstance(data, LayoutDataset) and list(data.records()) == []
     assert data.ignored["caseless-collision"] == tuple(sorted(f"sub-01/audio/{n}" for n in names))
 
 
 @pytest.mark.logic
-def test_bids_symlink_out_of_root_ignored(tmp_path: Path) -> None:
+def test_layout_symlink_out_of_root_ignored(tmp_path: Path) -> None:
     """An audio file or directory linked from outside the root is not read and is counted, not refused."""
     root = make_tree(tmp_path / "bids")
     outside = tmp_path / "outside.wav"
     write_audio(outside, 7)
     os.symlink(outside, root / "sub-02" / "ses-1" / "audio" / "sub-02_ses-1_task-b_audio.wav")
     os.symlink(tmp_path, root / "sub-03")
-    data = bids_dataset(root)
-    assert isinstance(data, BidsDataset)
+    data = layout_dataset(root)
+    assert isinstance(data, LayoutDataset)
     assert data.ignored["symlink-out-of-root"] == ("sub-02/ses-1/audio/sub-02_ses-1_task-b_audio.wav", "sub-03")
     assert len(list(data.records())) == 4
 
 
 @pytest.mark.logic
-def test_bids_looping_or_dangling_link_ignored(tmp_path: Path) -> None:
+def test_layout_looping_or_dangling_link_ignored(tmp_path: Path) -> None:
     """A link to itself or to nothing is not read and is counted as unreadable."""
     root = make_tree(tmp_path / "bids")
     link = root / "sub-02" / "ses-1" / "audio" / "sub-02_ses-1_task-b_audio.wav"
     os.symlink(link.name, link)
-    one = bids_dataset(root)
+    one = layout_dataset(root)
     link.unlink()
     os.symlink("missing.wav", link)
-    two = bids_dataset(root)
-    assert isinstance(one, BidsDataset) and isinstance(two, BidsDataset)
+    two = layout_dataset(root)
+    assert isinstance(one, LayoutDataset) and isinstance(two, LayoutDataset)
     assert one.ignored["unreadable"] == two.ignored["unreadable"] == (link.relative_to(root).as_posix(),)
     assert len(list(two.records())) == 4
 
 
 @pytest.mark.logic
-def test_bids_reads_the_raw_tree_only(tmp_path: Path) -> None:
+def test_layout_reads_the_raw_tree_only(tmp_path: Path) -> None:
     """Derivatives, sourcedata and dot directories are not records, and a link out of one does not refuse the tree."""
     root = make_tree(tmp_path / "bids")
     write_audio(root / "derivatives" / "p" / "sub-01" / "audio" / "sub-01_desc-x_audio.wav", 11)
     write_audio(root / ".hidden" / "sub-01" / "audio" / "sub-01_task-h_audio.wav", 12)
     os.symlink(tmp_path, root / "derivatives" / "out")
-    assert len(list(bids_dataset(root).records())) == 4
+    assert len(list(layout_dataset(root).records())) == 4
 
 
 @pytest.mark.logic
-def test_bids_datatype_follows_the_grammar_position(tmp_path: Path) -> None:
-    """A grammar-named file outside `sub-*/[ses-*/]<datatype>/` is ignored; labels must match the directories."""
+def test_layout_datatype_follows_the_layout_position(tmp_path: Path) -> None:
+    """A layout-named file outside `sub-*/[ses-*/]<datatype>/` is ignored; labels must match the directories."""
     root = make_tree(tmp_path / "bids")
     write_audio(root / "task-read_audio.wav", 1)
     write_audio(root / "sub-01" / "sub-01_task-x_audio.wav", 2)
     write_audio(root / "sub-02" / "audio" / "sub-03_task-x_audio.wav", 3)
     write_audio(root / "sub-02" / "audio" / "sub-02_task-x_audio.WAV", 4)
-    data = bids_dataset(root)
-    assert isinstance(data, BidsDataset)
+    data = layout_dataset(root)
+    assert isinstance(data, LayoutDataset)
     assert dict(data.ignored) == {
-        "outside-grammar": ("stray.wav", "sub-01/sub-01_task-x_audio.wav", "task-read_audio.wav"),
+        "outside-layout": ("stray.wav", "sub-01/sub-01_task-x_audio.wav", "task-read_audio.wav"),
         "entity-mismatch": ("sub-02/audio/sub-03_task-x_audio.wav",),
     }
     assert {r.entities["datatype"] for r in data.records()} == {"audio"}
-    assert len(list(bids_dataset(root).records())) == 5
+    assert len(list(layout_dataset(root).records())) == 5
 
 
 @pytest.mark.logic
-def test_bids_ids_do_not_depend_on_creation_order(tmp_path: Path) -> None:
+def test_layout_ids_do_not_depend_on_creation_order(tmp_path: Path) -> None:
     """Two trees with the same files created in opposite orders give the same records."""
     names = [f"sub-0{i}/audio/sub-0{i}_task-t_audio.wav" for i in (1, 2, 3)]
     for tree, order in (("a", names), ("b", names[::-1])):
         for i, name in enumerate(order):
             write_audio(tmp_path / tree / name, i)
-    one = [r.id for r in bids_dataset(tmp_path / "a").records()]
-    two = [r.id for r in bids_dataset(tmp_path / "b").records()]
+    one = [r.id for r in layout_dataset(tmp_path / "a").records()]
+    two = [r.id for r in layout_dataset(tmp_path / "b").records()]
     assert one == two == sorted(names)
 
 
 @pytest.mark.logic
-def test_bids_malformed_sidecar_refused(tmp_path: Path) -> None:
-    """A sidecar that is not a JSON object is a `BidsError` naming the file."""
+def test_layout_malformed_sidecar_refused(tmp_path: Path) -> None:
+    """A sidecar that is not a JSON object is a `LayoutError` naming the file."""
     root = make_tree(tmp_path / "bids")
     (root / "task-read_audio.json").write_text("[1]", encoding="utf-8")
-    with pytest.raises(BidsError, match="task-read_audio.json"):
-        bids_dataset(root)
+    with pytest.raises(LayoutError, match="task-read_audio.json"):
+        layout_dataset(root)
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize("name", ["task-read_audio.json", "participants.tsv"])
-def test_bids_metadata_link_out_of_root_refused(tmp_path: Path, name: str) -> None:
+def test_layout_metadata_link_out_of_root_refused(tmp_path: Path, name: str) -> None:
     """A sidecar or participants table linked from outside the root is refused, as an audio file is."""
     root = make_tree(tmp_path / "bids")
     outside = tmp_path / "outside"
     outside.write_text("{}" if name.endswith("json") else "participant_id\tage\n", encoding="utf-8")
     (root / name).unlink()
     os.symlink(outside, root / name)
-    with pytest.raises(BidsError, match="links outside"):
-        bids_dataset(root)
+    with pytest.raises(LayoutError, match="links outside"):
+        layout_dataset(root)
 
 
 HOSTILE = {
-    "outside-grammar": [
+    "outside-layout": [
         "stray.wav",
         "sub-01/ses-1/audio/sub-01_ses-1_task-read_run-1_audio.v2.wav",
         "sub-01/ses-1/audio/sub-01_ses-1_task-read\n_audio.wav",
@@ -211,8 +211,8 @@ def test_every_requested_file_is_record_or_ignored(tmp_path: Path) -> None:
     _touch(root, *(name for names in HOSTILE.values() for name in names), *NOT_READ)
     os.symlink("missing.wav", root / LINKED)
     os.symlink(tmp_path, root / "sub-09")
-    data = bids_dataset(root)
-    assert isinstance(data, BidsDataset)
+    data = layout_dataset(root)
+    assert isinstance(data, LayoutDataset)
     on_disk = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.suffix in (".wav", ".flac")}
     ids = [r.id for r in data.records()]
     assert len(ids) == 4
@@ -249,8 +249,8 @@ def test_a_tree_of_any_names_partitions_into_records_and_ignored(chosen: list[st
     """Whatever mix of well-formed and hostile names a tree holds, records and ignored paths partition its files."""
     with tempfile.TemporaryDirectory() as made:
         _touch(Path(made), *chosen)
-        data = bids_dataset(Path(made))
-        assert isinstance(data, BidsDataset)
+        data = layout_dataset(Path(made))
+        assert isinstance(data, LayoutDataset)
         assert sorted([r.id for r in data.records()] + _all_ignored(data)) == sorted(chosen)
 
 
@@ -265,12 +265,12 @@ def test_a_tree_of_any_names_partitions_into_records_and_ignored(chosen: list[st
     ],
 )
 def test_fullmatch_names(tmp_path: Path, name: str) -> None:
-    """A name is read only when the whole of it fits the grammar: a newline or a dot in the stem is outside it."""
+    """A name is read only when the whole of it fits the layout: a newline or a dot in the stem is outside it."""
     _touch(tmp_path, f"sub-01/ses-1/audio/{name}", GOOD)
-    data = bids_dataset(tmp_path)
-    assert isinstance(data, BidsDataset)
+    data = layout_dataset(tmp_path)
+    assert isinstance(data, LayoutDataset)
     assert [r.id for r in data.records()] == [GOOD]
-    assert data.ignored["outside-grammar"] == (f"sub-01/ses-1/audio/{name}",)
+    assert data.ignored["outside-layout"] == (f"sub-01/ses-1/audio/{name}",)
 
 
 @pytest.mark.contract
@@ -286,8 +286,8 @@ def test_fullmatch_names(tmp_path: Path, name: str) -> None:
 def test_filename_entity_must_equal_directory(tmp_path: Path, relative: str) -> None:
     """A name's `sub` and `ses` equal its directories' in value and in presence; otherwise the file is a mismatch."""
     _touch(tmp_path, relative)
-    data = bids_dataset(tmp_path)
-    assert isinstance(data, BidsDataset)
+    data = layout_dataset(tmp_path)
+    assert isinstance(data, LayoutDataset)
     assert list(data.records()) == [] and data.ignored["entity-mismatch"] == (relative,)
 
 
@@ -299,10 +299,10 @@ def test_filename_entity_must_equal_directory_under_a_profile(tmp_path: Path) ->
     order = "pt-001/act-tone/vis-1/audio/pt-001_vis-1_act-tone_audio.wav"
     foreign = "sub-01/ses-1/audio/sub-01_ses-1_audio.wav"
     _touch(tmp_path, good, swapped, order, foreign)
-    data = bids_dataset(tmp_path, profile=load_dataset_profile(SYNTHETIC))
-    assert isinstance(data, BidsDataset)
+    data = layout_dataset(tmp_path, profile=load_dataset_profile(SYNTHETIC))
+    assert isinstance(data, LayoutDataset)
     assert [r.id for r in data.records()] == [good]
-    assert dict(data.ignored) == {"entity-mismatch": (swapped,), "outside-grammar": (order, foreign)}
+    assert dict(data.ignored) == {"entity-mismatch": (swapped,), "outside-layout": (order, foreign)}
 
 
 @pytest.mark.contract
@@ -312,8 +312,8 @@ def test_derivatives_never_raw_records(tmp_path: Path) -> None:
     layered = "derivatives/pipe/sub-01/ses-1/audio/sub-01_ses-1_task-read_desc-clean_audio.wav"
     stray = "derivatives/note_audio.wav"
     _touch(root, layered, stray)
-    data = bids_dataset(root)
-    assert isinstance(data, BidsDataset)
+    data = layout_dataset(root)
+    assert isinstance(data, LayoutDataset)
     assert len(list(data.records())) == 4 and not any(r.id.startswith("derivatives/") for r in data.records())
     assert data.ignored["derivative"] == (stray, layered)
 
@@ -325,7 +325,7 @@ def test_layers_expose_derivatives(tmp_path: Path) -> None:
     clean = "derivatives/clean/sub-01/ses-1/audio/sub-01_ses-1_task-read_desc-clean_audio.wav"
     other = "derivatives/seg/sub-02/ses-1/audio/sub-02_ses-1_task-read_desc-seg_audio.wav"
     _touch(root, clean, other, "derivatives/seg/sub-02/audio/sub-03_audio.wav")
-    data = bids_dataset(root)
+    data = layout_dataset(root)
     layers = data.layers()
     assert list(layers) == ["clean", "seg"]
     [one] = list(layers["clean"].records())
@@ -343,12 +343,12 @@ def test_sidecar_read_through_profile_mapping(tmp_path: Path) -> None:
     (root / "task-read_audio.json").write_text('{"Instruction": "read", "Task": {"Gain": 3}}', encoding="utf-8")
     mapping = {"years": "age", "gain": "Task.Gain", "mood": "Mood", "bad": "Instruction.Gain"}
     mapped = {
-        r.id: dict(r.sidecar) for r in bids_dataset(root, profile=DatasetProfile(name="m", sidecar=mapping)).records()
+        r.id: dict(r.sidecar) for r in layout_dataset(root, profile=DatasetProfile(name="m", sidecar=mapping)).records()
     }
     assert mapped[GOOD] == {"years": "30", "gain": 3}
-    raw = {r.id: dict(r.sidecar) for r in bids_dataset(root).records()}
+    raw = {r.id: dict(r.sidecar) for r in layout_dataset(root).records()}
     assert raw[GOOD]["Instruction"] == "read" and raw[GOOD]["age"] == "30"
-    bare = bids_dataset(root, profile=DatasetProfile(name="bare"))
+    bare = layout_dataset(root, profile=DatasetProfile(name="bare"))
     assert [dict(r.sidecar) for r in bare.records()] == [{}] * 4
 
 
@@ -356,8 +356,8 @@ def test_sidecar_read_through_profile_mapping(tmp_path: Path) -> None:
 def test_entities_levels_and_views_come_from_the_profile(tmp_path: Path) -> None:
     """The synthetic cohort reads under its own entity names, directory levels and view name."""
     root = synth_cohort.write_tree(tmp_path / "cohort")
-    data = bids_dataset(root, profile=load_dataset_profile(SYNTHETIC))
-    assert isinstance(data, BidsDataset) and dict(data.ignored) == {}
+    data = layout_dataset(root, profile=load_dataset_profile(SYNTHETIC))
+    assert isinstance(data, LayoutDataset) and dict(data.ignored) == {}
     records = list(data.records())
     assert len(records) == len(list(synth_cohort.cells()))
     assert dict(records[0].entities) == {

@@ -1,4 +1,8 @@
-"""The BIDS adapter: audio files named `key-value_..._suffix.ext` in a tree, read as a dataset under a profile."""
+"""The layout adapter: files of a tree laid out as a dataset profile declares, a BIDS-like layout by default.
+
+It reads a structured layout (directories `key-label`, files `key-label_..._suffix.ext`), not BIDS as a standard: it
+enforces what the profile and this layout state and nothing of the BIDS schema.
+"""
 
 import csv
 import json
@@ -28,12 +32,12 @@ DEFAULT_ENTITIES: Mapping[str, EntitySpec] = FrozenMapping(
 """The entities of a tree read without a profile, or under one that lists none: the subject and session directories."""
 
 
-class BidsError(ValueError):
+class LayoutError(ValueError):
     """A tree the adapter refuses to read."""
 
 
-class BidsDataset(RecordSet):
-    """A dataset read from a BIDS tree.
+class LayoutDataset(RecordSet):
+    """A dataset read from a tree laid out as a profile declares.
 
     `ignored` holds, for each reason one occurred for, the sorted root-relative paths of the files of a requested
     extension that are not records. `layers()` holds one dataset per `derivatives/<pipeline>/`.
@@ -73,9 +77,9 @@ def _checked(root: Path, relative: str, path: Path) -> None:
     try:
         target = path.resolve(strict=True)
     except (OSError, RuntimeError) as exc:
-        raise BidsError(f"{relative} is a broken or looping link") from exc
+        raise LayoutError(f"{relative} is a broken or looping link") from exc
     if not target.is_relative_to(root):
-        raise BidsError(f"{relative} links outside {root}")
+        raise LayoutError(f"{relative} links outside {root}")
 
 
 def _unread(root: Path, path: Path) -> IgnoredReason | None:
@@ -104,9 +108,9 @@ def _read_json(path: Path, root: Path) -> dict[str, Any]:
     try:
         content = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as exc:
-        raise BidsError(f"{path.relative_to(root).as_posix()} is not JSON") from exc
+        raise LayoutError(f"{path.relative_to(root).as_posix()} is not JSON") from exc
     if not isinstance(content, dict):
-        raise BidsError(f"{path.relative_to(root).as_posix()} is not a JSON object")
+        raise LayoutError(f"{path.relative_to(root).as_posix()} is not a JSON object")
     return content
 
 
@@ -143,7 +147,7 @@ class _Sidecars:
         return merged
 
 
-class _Grammar:
+class _Layout:
     """Where a file may be and what its name must say, from a profile's entities: directories in level order."""
 
     def __init__(self, profile: DatasetProfile | None) -> None:
@@ -152,9 +156,9 @@ class _Grammar:
         self.sources = [spec.source for _, spec in ordered]
         self.names = {spec.source: name for name, spec in ordered}
         if len({s.level for _, s in ordered}) != len(ordered) or len(set(self.sources)) != len(ordered):
-            raise BidsError("a profile's entities each have their own level and source")
+            raise LayoutError("a profile's entities each have their own level and source")
         if _RESERVED & set(entities):
-            raise BidsError(f"entity names {sorted(_RESERVED & set(entities))} are structural")
+            raise LayoutError(f"entity names {sorted(_RESERVED & set(entities))} are structural")
         self.profile = profile
 
     def read(self, parts: tuple[str, ...], pairs: Mapping[str, str]) -> IgnoredReason | dict[str, str]:
@@ -164,16 +168,16 @@ class _Grammar:
         for part in directories:
             match = _PAIR.fullmatch(part)
             if match is None or match.group(1) not in self.names or match.group(1) in placed:
-                return "outside-grammar"
+                return "outside-layout"
             placed[match.group(1)] = match.group(2)
         if list(placed) != [s for s in self.sources if s in placed] or self.sources[0] not in placed:
-            return "outside-grammar"
+            return "outside-layout"
         if {s: pairs[s] for s in self.sources if s in pairs} != placed:
             return "entity-mismatch"
         entities = {self.names[s]: label for s, label in placed.items()}
         others = {k: v for k, v in pairs.items() if k not in self.names}
         if set(entities) & set(others):
-            return "outside-grammar"
+            return "outside-layout"
         return {**entities, **others}
 
     def inputs(self, kind: str, ref: InputRef) -> dict[str, InputRef]:
@@ -258,7 +262,7 @@ class _Query:
 
 
 def _records(
-    root: Path, base: Path, paths: Iterable[Path], grammar: _Grammar, query: _Query
+    root: Path, base: Path, paths: Iterable[Path], grammar: _Layout, query: _Query
 ) -> tuple[list[Record], dict[IgnoredReason, list[str]]]:
     """Return the records of `paths`, files of the tree at `base` in the dataset at `root`, and those that are not."""
     participants = _participants(base)
@@ -269,9 +273,9 @@ def _records(
         relative = path.relative_to(root).as_posix()
         extension = _extension(path.name, query.extensions) or ""
         parsed = parse_name(path.name[: -len(extension)])
-        read = grammar.read(path.relative_to(base).parts, parsed[0]) if parsed is not None else "outside-grammar"
+        read = grammar.read(path.relative_to(base).parts, parsed[0]) if parsed is not None else "outside-layout"
         if isinstance(read, str) or parsed is None:
-            refused.setdefault(read if isinstance(read, str) else "outside-grammar", []).append(relative)
+            refused.setdefault(read if isinstance(read, str) else "outside-layout", []).append(relative)
             continue
         pairs, kind = parsed
         place = path.parent.name
@@ -282,7 +286,7 @@ def _records(
         raw.update(sidecars.of(path.parent, pairs, kind))
         full = {**read, "datatype": place, "suffix": kind, "extension": extension}
         if frozenset(full.items()) in records:
-            raise BidsError(f"{relative} has the same entities as {records[frozenset(full.items())].id}")
+            raise LayoutError(f"{relative} has the same entities as {records[frozenset(full.items())].id}")
         records[frozenset(full.items())] = Record(
             id=unicodedata.normalize("NFC", relative),
             entities=full,
@@ -292,15 +296,15 @@ def _records(
     return list(records.values()), refused
 
 
-def bids_dataset(
+def layout_dataset(
     root: Path,
     *,
     profile: DatasetProfile | None = None,
     datatype: str | None = None,
     suffix: str | None = None,
     extensions: tuple[str, ...] = (".wav", ".flac"),
-) -> BidsDataset:
-    """Return the files of the BIDS tree at `root` with one of `extensions`, one record per file.
+) -> LayoutDataset:
+    """Return the files of the layout at `root` with one of `extensions`, one record per file.
 
     A file is read only at `<key-label>/.../<datatype>/<name>`: the directories are the profile's entities in level
     order (`sub`, `ses` without a profile or under one listing none), the first required, and the name is
@@ -317,12 +321,12 @@ def bids_dataset(
     `groups` return plain datasets, without `ignored` or `layers`.
 
     Raises:
-        BidsError: if a sidecar, a `participants.tsv` or a profile's entities are invalid, one of those files is a
+        LayoutError: if a sidecar, a `participants.tsv` or a profile's entities are invalid, one of those files is a
             link leaving `root` or a broken one, or two files have the same entities.
     """
     root = root.resolve()
     query = _Query(tuple(e.lower() for e in extensions), datatype, suffix)
-    grammar = _Grammar(profile)
+    grammar = _Layout(profile)
     files = _collect(root, query.extensions)
     records, refused = _records(root, root, files.raw, grammar, query)
     layers: dict[str, Dataset] = {}
@@ -333,4 +337,4 @@ def bids_dataset(
         reason: tuple(sorted([*files.ignored.get(reason, []), *refused.get(reason, [])]))
         for reason in sorted({*files.ignored, *refused})
     }
-    return BidsDataset(records, root, ignored, layers)
+    return LayoutDataset(records, root, ignored, layers)

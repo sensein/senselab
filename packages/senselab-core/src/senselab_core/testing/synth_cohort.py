@@ -1,4 +1,4 @@
-"""A synthetic cohort of recordings (tones, noise, a two-voice mix), as a BIDS-like tree and as an in-memory dataset.
+"""A synthetic cohort of recordings (tones, noise, a two-voice mix), as a layout tree and as an in-memory dataset.
 
 Its entities are `pt`, `vis` and `act` in file names; the `synthetic-cohort` dataset profile names them `participant`,
 `visit` and `activity`. `write_tree` lays the files, `dataset` reads the same files as in-memory records, so one
@@ -77,7 +77,7 @@ def recording(participant: str, visit: str, activity: str) -> numpy.ndarray:
 
 
 def write_tree(root: Path) -> Path:
-    """Write the cohort as a BIDS-like tree at `root`, each recording with a JSON sidecar of its `Gain`; return it."""
+    """Write the cohort as a layout tree at `root`, each recording with a JSON sidecar of its `Gain`; return it."""
     root.mkdir(parents=True, exist_ok=True)
     for cell in cells():
         path = root / relative_path(*cell)

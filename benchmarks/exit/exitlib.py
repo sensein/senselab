@@ -138,7 +138,7 @@ def planned(step: Step, root: Path, profile: ExecutionProfile) -> Plan:
     import senselab  # noqa: PLC0415 - imported after the cache root is set
 
     task = getattr(senselab, step.task)(**step.params)
-    placed: Plan = senselab.plan(task, senselab.Dataset.bids(root), execution=profile)
+    placed: Plan = senselab.plan(task, senselab.Dataset.layout(root), execution=profile)
     return placed
 
 

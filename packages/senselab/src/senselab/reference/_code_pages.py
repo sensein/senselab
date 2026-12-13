@@ -298,13 +298,13 @@ replaces the value.
 
 
 def datasets_api_section() -> str:
-    """Return the section of the datasets page on the dataset objects `Dataset.bids` and `Dataset.from_records`."""
+    """Return the section of the datasets page on the dataset objects `Dataset.layout` and `Dataset.from_records`."""
     return f"""## Dataset objects
 
-A plan runs over a dataset: records of named inputs. `senselab.Dataset` holds the constructors. A BIDS tree is
+A plan runs over a dataset: records of named inputs. `senselab.Dataset` holds the constructors. A BIDS-like tree is
 read where it lies; the records of a dataset in memory are given as rows, a mapping, a frame or Hugging Face rows.
 
-{_api.entry("senselab.Dataset.bids", senselab.Dataset.bids)}
+{_api.entry("senselab.Dataset.layout", senselab.Dataset.layout)}
 {_api.entry("senselab.Dataset.from_records", senselab.Dataset.from_records)}
 {_api.entry("senselab.Dataset.from_mapping", senselab.Dataset.from_mapping)}
 {_api.entry("senselab.Dataset.from_frame", senselab.Dataset.from_frame)}
@@ -339,7 +339,7 @@ exit scenario no longer equals it, so the page is not shown against a run that i
 
 
 def example_page(root: Path | None = None) -> str:
-    """Return the LibriSpeech example: fetch, lay a BIDS tree, `.map` a task over it, its plan and `explain()`.
+    """Return the LibriSpeech example: fetch, lay a BIDS-like tree, `.map` a task over it, its plan and `explain()`.
 
     Raises:
         FileNotFoundError: no checkout holds the manifest.
@@ -352,7 +352,7 @@ def example_page(root: Path | None = None) -> str:
     run = EXAMPLE_RUN
     return f"""{BADGES["2x"]}
 
-A speech-to-text plan over {items} LibriSpeech test-clean utterances: the dataset as a BIDS tree, the task
+A speech-to-text plan over {items} LibriSpeech test-clean utterances: the dataset as a BIDS-like tree, the task
 mapped over it, the plan and its `explain()`. Everything here is the code a user writes; the plan hash and counts are
 those recorded by the Phase 3 exit run on a GPU worker.
 
@@ -374,7 +374,7 @@ bids_tree.from_librispeech(pathlib.Path('work/data/librispeech-{items}'), \\
 pathlib.Path('benchmarks/manifests/{name}.yaml'), {items})"
 ```
 
-A BIDS tree of your own is read the same way.
+A tree of your own in that layout, or one a dataset profile declares, is read the same way.
 
 ## The task over the dataset
 
@@ -383,7 +383,7 @@ from pathlib import Path
 
 import senselab
 
-dataset = senselab.Dataset.bids(Path("work/data/librispeech-{items}"))
+dataset = senselab.Dataset.layout(Path("work/data/librispeech-{items}"))
 task = senselab.audio.SpeechToText()
 
 with senselab.use(execution="laptop"):

@@ -12,13 +12,12 @@ import numpy
 import pytest
 import senselab_core.runtime.fake_backend as fake
 import soundfile
-from bids_tree_fixture import make_tree, write_audio
+from layout_tree_fixture import make_tree, write_audio
 from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.dataset import DATA_LOSS, Dataset, FileInput, IgnoredReason, InputManifest, ValueInput
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.plan import plan_hash
-from senselab_core.runtime.bids import BidsDataset, bids_dataset
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import (
@@ -35,6 +34,7 @@ from senselab_core.runtime.datasets import (
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.run import load_plan, prepare
 from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.layout import LayoutDataset, layout_dataset
 from senselab_core.runtime.planner import IgnoredInputs, plan, resolve
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
@@ -46,7 +46,7 @@ HOST = HardwareInfo(cpu_count=2, memory_bytes=2**33, gpus=(), apple_silicon=Fals
 
 
 def _manifest(root: Path) -> InputManifest:
-    return build_manifest(bids_dataset(root), {"audio": "Audio"}, bind={"audio": "audio"})
+    return build_manifest(layout_dataset(root), {"audio": "Audio"}, bind={"audio": "audio"})
 
 
 def _rewrite_sample(target: Path) -> None:
@@ -99,7 +99,7 @@ def test_binding_by_name_and_override(tmp_path: Path) -> None:
 @pytest.mark.logic
 def test_a_single_port_binds_to_the_records_single_input(tmp_path: Path) -> None:
     """One port named for no record input reads the one input every record has, as `bind` naming it would."""
-    data = bids_dataset(make_tree(tmp_path / "a"))
+    data = layout_dataset(make_tree(tmp_path / "a"))
     assert record_bind(data, ["series"]) == {"series": "audio"}
     auto = build_manifest(data, {"series": "RegularSeries"})
     assert auto.digest() == build_manifest(data, {"series": "RegularSeries"}, bind={"series": "audio"}).digest()
@@ -143,10 +143,10 @@ def test_sidecar_not_in_manifest_identity(tmp_path: Path) -> None:
     """Editing a sidecar changes the records and not the manifest."""
     root = make_tree(tmp_path / "a")
     before = _manifest(root).digest()
-    sidecars = [r.sidecar for r in bids_dataset(root).records()]
+    sidecars = [r.sidecar for r in layout_dataset(root).records()]
     (root / "task-read_audio.json").write_text('{"Instruction": "other"}', encoding="utf-8")
     (root / "participants.tsv").write_text("participant_id\tage\nsub-01\t99\nsub-02\t98\n", encoding="utf-8")
-    assert [r.sidecar for r in bids_dataset(root).records()] != sidecars
+    assert [r.sidecar for r in layout_dataset(root).records()] != sidecars
     assert _manifest(root).digest() == before
 
 
@@ -202,8 +202,8 @@ def test_synthetic_has_disjoint_entities(tmp_path: Path) -> None:
     assert not set(adult.entities) & set(synthetic.entities)
     assert not {s.source for s in adult.entities.values()} & {s.source for s in synthetic.entities.values()}
     assert not set(adult.views) & set(synthetic.views) and not set(adult.sidecar) & set(synthetic.sidecar)
-    mine = bids_dataset(synth_cohort.write_tree(tmp_path / "cohort"), profile=synthetic)
-    theirs = bids_dataset(make_tree(tmp_path / "bids"), profile=adult)
+    mine = layout_dataset(synth_cohort.write_tree(tmp_path / "cohort"), profile=synthetic)
+    theirs = layout_dataset(make_tree(tmp_path / "bids"), profile=adult)
     assert set(mine.entities()) & set(theirs.entities()) == {"datatype", "suffix", "extension"}
     assert set(mine.entities()) >= {"participant", "visit", "activity"}
 
@@ -213,7 +213,7 @@ def test_the_synthetic_cohort_in_memory_is_its_tree(tmp_path: Path) -> None:
     """The in-memory cohort and the tree read under its profile give one manifest."""
     root = synth_cohort.write_tree(tmp_path / "cohort")
     profile = load_dataset_profile(PROFILES / "synthetic-cohort" / "profile.yaml")
-    tree = build_manifest(bids_dataset(root, profile=profile), {"recording": "Audio"})
+    tree = build_manifest(layout_dataset(root, profile=profile), {"recording": "Audio"})
     memory = build_manifest(synth_cohort.dataset(root), {"recording": "Audio"})
     assert tree.digest() == memory.digest() and len(tree.rows) == len(list(synth_cohort.cells()))
 
@@ -252,12 +252,12 @@ def _no_env(backend: BackendSpec, profile: ExecutionProfile, device: str) -> Env
 
 
 @pytest.mark.contract
-def test_same_pipeline_runs_on_bids_and_frame(tmp_path: Path) -> None:
-    """One call over a BIDS tree and over a frame of the same recordings resolves to the same logical plan (P-11)."""
+def test_same_pipeline_runs_on_layout_and_frame(tmp_path: Path) -> None:
+    """One call over a layout tree and over a frame of the same recordings resolves to the same logical plan (P-11)."""
     pandas = pytest.importorskip("pandas")
     profile = load_dataset_profile(PROFILES / "adult-speech-fixture" / "profile.yaml")
     _tree(tmp_path / "bids", linked=False)
-    bids = bids_dataset(tmp_path / "bids", profile=profile)
+    bids = layout_dataset(tmp_path / "bids", profile=profile)
     rows = list(bids.records())
     paths = [bids.locate(ref.path) for r in rows if isinstance(ref := r.inputs["audio"], FileInput)]
     frame = pandas.DataFrame([{"id": r.id, **r.entities, "audio": path} for r, path in zip(rows, paths, strict=True)])
@@ -411,7 +411,7 @@ def test_in_memory_adapters_read_through_a_profile(tmp_path: Path) -> None:
 def test_pandas_and_datasets_are_not_imported_by_the_adapters() -> None:
     """Importing the adapters loads neither pandas nor `datasets`."""
     code = (
-        "import sys, senselab_core.runtime.datasets, senselab_core.runtime.bids\n"
+        "import sys, senselab_core.runtime.datasets, senselab_core.runtime.layout\n"
         "sys.exit(int('pandas' in sys.modules or 'datasets' in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
@@ -425,28 +425,28 @@ def packaged() -> Iterator[None]:
     use_packaged(previous)
 
 
-def _tree(root: Path, *, linked: bool) -> BidsDataset:
+def _tree(root: Path, *, linked: bool) -> LayoutDataset:
     """Return the dataset of `make_tree`'s tree (`stray.wav` is ignored), with a link out of the root if `linked`."""
     make_tree(root)
     if linked:
         os.symlink(root.parent, root / "sub-09")
-    return bids_dataset(root)
+    return layout_dataset(root)
 
 
-def _linked_tree(tmp_path: Path) -> BidsDataset:
+def _linked_tree(tmp_path: Path) -> LayoutDataset:
     return _tree(tmp_path / "bids", linked=True)
 
 
-def _unlinked_copy(tmp_path: Path, *, stray: bool = True) -> BidsDataset:
+def _unlinked_copy(tmp_path: Path, *, stray: bool = True) -> LayoutDataset:
     """Return the dataset of `_linked_tree`'s tree copied without its link, and without `stray.wav` unless `stray`."""
     shutil.copytree(tmp_path / "bids", tmp_path / "clean", symlinks=True)
     (tmp_path / "clean" / "sub-09").unlink()
     if not stray:
         (tmp_path / "clean" / "stray.wav").unlink()
-    return bids_dataset(tmp_path / "clean")
+    return layout_dataset(tmp_path / "clean")
 
 
-LINKED = {"outside-grammar": ("stray.wav",), "symlink-out-of-root": ("sub-09",)}
+LINKED = {"outside-layout": ("stray.wav",), "symlink-out-of-root": ("sub-09",)}
 
 
 def _call() -> TaskCall:
@@ -475,7 +475,7 @@ def test_possible_data_loss_is_refused_unless_acknowledged(tmp_path: Path, packa
     assert dict(acknowledged.ignored) == LINKED
     assert acknowledged.hash == plan(_call(), _unlinked_copy(tmp_path), hardware=HOST).hash
     text = acknowledged.explain()
-    assert "symlink-out-of-root: sub-09" in text and "outside-grammar: stray.wav" in text
+    assert "symlink-out-of-root: sub-09" in text and "outside-layout: stray.wav" in text
     assert "sub-09" not in str(acknowledged.manifest.model_dump(mode="json"))
 
 
@@ -498,8 +498,8 @@ def test_files_that_are_not_data_are_reported_not_refused(tmp_path: Path, packag
     for name in ("sub-02/audio/sub-03_task-x_audio.wav", "derivatives/p/sub-01/audio/sub-01_task-x_audio.wav"):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(b"")
-    data = bids_dataset(root)
-    assert sorted(data.ignored) == ["derivative", "entity-mismatch", "outside-grammar"]
+    data = layout_dataset(root)
+    assert sorted(data.ignored) == ["derivative", "entity-mismatch", "outside-layout"]
     placed = plan(_call(), data, hardware=HOST)
     assert dict(placed.ignored) == dict(data.ignored)
     assert all(path in placed.explain() for paths in data.ignored.values() for path in paths)

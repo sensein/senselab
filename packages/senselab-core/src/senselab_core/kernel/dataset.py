@@ -19,7 +19,7 @@ MANIFEST_DIGEST_TAG = "input-manifest@1"
 """The identity tag of an input manifest's canonical JSON."""
 
 IgnoredReason = Literal[
-    "outside-grammar", "derivative", "symlink-out-of-root", "entity-mismatch", "caseless-collision", "unreadable"
+    "outside-layout", "derivative", "symlink-out-of-root", "entity-mismatch", "caseless-collision", "unreadable"
 ]
 """Why a file of a requested extension under a tree is not one of its records."""
 
@@ -27,7 +27,7 @@ DATA_LOSS: frozenset[IgnoredReason] = frozenset({"symlink-out-of-root", "unreada
 """The reasons a file may be data the run silently misses or misattributes; a plan refuses them unless acknowledged."""
 
 RecordId = Annotated[str, StringConstraints(min_length=1)]
-"""A record's id, stable across runs: the root-relative POSIX path of a BIDS file, the given id in memory."""
+"""A record's id, stable across runs: the root-relative POSIX path of a file in a layout, the given id in memory."""
 
 
 class FileInput(Frozen):

@@ -95,7 +95,7 @@ def run_call(
         call = json.loads(call_path.read_text(encoding="utf-8"))
         result["call"] = call
         task, dataset = configured(call)
-        placed = senselab.plan(task, senselab.Dataset.bids(dataset), execution=profile)
+        placed = senselab.plan(task, senselab.Dataset.layout(dataset), execution=profile)
     except Exception as error:  # noqa: BLE001 - a refusal is recorded, not raised
         return {**result, "error": {"type": type(error).__name__, "message": str(error)}}
     done = exitlib.execute(placed, executor, config)

@@ -1,4 +1,4 @@
-# The public adult-speech BIDS fixture (LibriSpeech utterances laid by speaker); a fixture, not a packaged profile.
+# The public adult-speech fixture (LibriSpeech utterances laid by speaker); a fixture, not a packaged profile.
 format: dataset-profile@1.0
 name: adult-speech-fixture
 entities:

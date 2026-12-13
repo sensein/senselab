@@ -373,7 +373,7 @@ declared when the exit checks of the checkout bound that executor; the phase tab
 
 {executors}
 
-The scenarios of the exit checks plan one task over a BIDS tree, run it on each executor and compare plan hashes and
+The scenarios of the exit checks plan one task over a layout tree, run it on each executor and compare plan hashes and
 output identities across profiles.
 
 {scenarios}

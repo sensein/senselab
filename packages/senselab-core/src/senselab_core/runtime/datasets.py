@@ -385,7 +385,7 @@ def sourced_manifest(
 
     A source is what `bind_input` reads the input from: the file's path as text, or the JSON value.
 
-    Each port binds to the record input of the same name; `bind[port]` names another input instead (for BIDS, a
+    Each port binds to the record input of the same name; `bind[port]` names another input instead (for a layout, a
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
     read as `bind_input` reads a path for the port's type, so its identity is the one a run keys on and comes from
     the file's content.

@@ -36,7 +36,7 @@ from senselab_core.runtime.datasets import load_dataset_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTERS = (
-    "packages/senselab-core/src/senselab_core/runtime/bids.py",
+    "packages/senselab-core/src/senselab_core/runtime/layout.py",
     "packages/senselab-core/src/senselab_core/runtime/bep028.py",
     "packages/senselab-core/src/senselab_core/runtime/datasets.py",
     "packages/senselab-core/src/senselab_core/testing/synth_cohort.py",
