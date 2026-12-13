@@ -3,6 +3,7 @@
 import contextlib
 import json
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,10 +15,12 @@ from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.nodes import node_class, node_inputs, plan_config
 from senselab_core.runtime.execution.portable import JOB
+from senselab_core.runtime.execution.providers import SenselabHost
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.pools import POOL_PROFILE, entry_contexts, served
 from senselab_core.vendor.pydra.utils.identity import task_record
+from senselab_core.vendor.pydra.workers.pool.faults import attached
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
 from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
 
@@ -61,7 +64,7 @@ def planted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     Every batched call is declared `BATCH` jobs (pydra's `MeasuredFit` with a site batch), so no measurement decides.
     """
-    for name, file in (("LOADS", "loads"), ("SIZES", "sizes"), ("OOM_LOADS", "oom")):
+    for name, file in (("LOADS", "loads"), ("SIZES", "sizes"), ("OOM_LOADS", "oom"), ("INFRA", "infra")):
         monkeypatch.setenv(f"SENSELAB_TEST_{name}", str(tmp_path / file))
     init = MeasuredFit.__init__
 
@@ -190,6 +193,35 @@ def test_batched_call_notes_run_facts_per_job(tmp_path: Path, planted: Path) -> 
     assert len(contexts) == BATCH and len(outputs) == BATCH and None not in outputs
     batches = [c["pool"]["batch"] for c in contexts]
     assert all(b["batched"] for b in batches) and max(b["size"] for b in batches) > 1
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(("fault", "kind"), [("gap", "policy"), ("infrastructure", "infrastructure")])
+def test_batched_item_fault_is_classified_as_unbatched(
+    tmp_path: Path, planted: Path, submitted: list[Any], fault: str, kind: str
+) -> None:
+    """A failed item of a batched call carries the record `classify` gives the same job run alone.
+
+    An input gap is a `policy` gap, an infrastructure answer an infrastructure fault.
+    """
+    with _run(tmp_path, ["a", "b"]):
+        pass
+    carried = [j.task.carried for j in submitted]
+    if fault == "gap":
+        carried[0] = replace(carried[0], inputs=dict.fromkeys(carried[0].inputs, tmp_path / "missing"))
+    else:
+        (planted / "infra").write_text("")
+    host = SenselabHost()
+    model = host.load(submitted[0].task.worker, None)
+    try:
+        elements = warm.call_nodes(model, carried)
+        with pytest.raises(warm.ItemFailed) as alone:
+            warm.call_node(model, carried[0])
+    finally:
+        host.close(model)
+    record = attached(elements[0])
+    assert record is not None and record.kind == kind
+    assert record == warm.classify(alone.value, "call")
 
 
 @pytest.mark.logic

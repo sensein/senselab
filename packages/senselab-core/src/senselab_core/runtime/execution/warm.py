@@ -83,6 +83,7 @@ from senselab_core.vendor.pydra.workers.pool.calibration import DirectoryCalibra
 from senselab_core.vendor.pydra.workers.pool.classes import WorkerClass
 from senselab_core.vendor.pydra.workers.pool.faults import FaultBudgets
 from senselab_core.vendor.pydra.workers.pool.faults import FaultRecord as PoolFault
+from senselab_core.vendor.pydra.workers.pool.faults import attach as pool_attach
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
 from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
 from senselab_core.vendor.pydra.workers.pool.pool import _queue_class as queue_class
@@ -156,8 +157,8 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
 
     Each job's inputs are read here (`job.read_inputs`) from the store and graph-input files its `JobCarry` names. The
     jobs whose inputs read go to the model together; each job's element is the outputs `NodeOutputs.of_call` gives
-    (one value for a node of one output) or the exception it fails with, and its output identity, port identities,
-    recording lengths and absences are noted for its own entry's context (`ran`).
+    (one value for a node of one output) or the exception it fails with, carrying `classify`'s record (`_failed`); its
+    output identity, port identities, recording lengths and absences are noted for its own entry's context (`ran`).
 
     Raises:
         ItemFailed: an item of a request answered a resource fault: the whole request ran out of memory.
@@ -170,7 +171,7 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         policy = carry.run.identity_policy
         job = read_inputs(carry.job, carry.inputs, functools.partial(stored_port, store), read_held, policy)
         if isinstance(job, FaultRecord):
-            found[index] = (InputGap if job.gap else ItemFailed)(job)
+            found[index] = _failed((InputGap if job.gap else ItemFailed)(job))
             continue
         params = {
             **job.call.params.model_dump(mode="json"),
@@ -192,16 +193,22 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
     return found
 
 
+def _failed(exc: ItemFailed) -> ItemFailed:
+    """Return `exc` with the pool fault `classify` gives it at the call attached, as pydra reads a failed element."""
+    pool_attach(exc, classify(exc, "call"))
+    return exc
+
+
 def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], started: datetime) -> object:
     """Return one job's outputs from its item's `result`, noting its run facts (`ran`), or the `ItemFailed` it is."""
     if "error" in result:
-        return ItemFailed(FaultRecord.of(result["error"]))
+        return _failed(ItemFailed(FaultRecord.of(result["error"])))
     policy = carry.run.identity_policy
     try:
         read, outputs = as_stored(job.call.task, as_wire(result["outputs"]), job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
     except OutputTypeMismatch as exc:
-        return ItemFailed(FaultRecord.from_exception(exc))
+        return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
