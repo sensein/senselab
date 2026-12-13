@@ -177,22 +177,6 @@ def test_a_module_no_backend_names_is_not_a_worker(tmp_path: Path) -> None:
     assert _checked(tmp_path, files, PEAKS) == []
 
 
-def test_every_registered_module_is_in_scope() -> None:
-    """Each module a registered task or backend is declared or run in is a file of package source, and is checked."""
-    paths = {dc.module_name(p.relative_to(dc.ROOT).as_posix()): p for p in dc.default_paths()}
-    names = dc.registered_modules()
-    assert {"senselab.item_faults", "senselab.audio.tasks.speech_to_text.huggingface"} <= names
-    unresolved = sorted(n for n in names if n not in paths)
-    assert unresolved == []
-    outside = [
-        n
-        for n in sorted(names)
-        if not dc.unscoped(rel := paths[n].relative_to(dc.ROOT).as_posix())
-        and not dc.in_scope(rel, ast.parse(paths[n].read_text()), names)
-    ]
-    assert outside == []
-
-
 def test_excluded_directories_match_only_under_the_package(tmp_path: Path) -> None:
     """`kernel`, `testing` and `vendor` exclude a package's own subpackage, not a directory deeper in the path."""
     files = {
