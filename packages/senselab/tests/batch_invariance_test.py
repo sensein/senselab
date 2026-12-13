@@ -56,13 +56,15 @@ def test_batch_invariant(name: str, real_worker: RealWorkers, site_profile: Call
 def test_every_batched_output_type_declares_where_its_content_is() -> None:
     """Each wire type a batch-invariant backend may output declares `holds`, so an empty value of it fails the case.
 
-    A declared output type is each wire format whose registered sample is an instance of it.
+    A declared output type is each wire format whose registered sample is an instance of it; a plain value (`json`,
+    `sha256`) is no kernel type and holds content by any filled leaf.
     """
     kinds = {
         kernel_types()[kind]
         for task in REGISTRY.tasks()
         if any(b.batch_invariant for b in REGISTRY.backends(task.name))
         for kind in task.outputs.values()
+        if kind in kernel_types()
     }
     tags = {
         tag.split(".")[0] for tag, cls in WIRE_FORMATS.items() if any(isinstance(samples_of(cls)[0], k) for k in kinds)
