@@ -386,12 +386,19 @@ def holds_content(value: object, comparisons: Comparisons | None = None) -> bool
     return all(
         any(
             _filled(leaf)
-            and path.startswith(f"{prefix}.")
-            and field_pattern(pattern).fullmatch(index_free(path.removeprefix(f"{prefix}.")))
+            and (relative := _below(path, prefix)) is not None
+            and field_pattern(pattern).fullmatch(index_free(relative))
             for path, leaf in fields.items()
         )
         for prefix, pattern in held.items()
     )
+
+
+def _below(path: str, prefix: str) -> str | None:
+    """Return `path` relative to the kernel value at `prefix` (`""` the root), or None when it lies outside it."""
+    if not prefix:
+        return path
+    return path.removeprefix(f"{prefix}.") if path.startswith(f"{prefix}.") else None
 
 
 def typed_values(fields: Mapping[str, Value], comparisons: Comparisons | None = None) -> dict[str, str]:

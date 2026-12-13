@@ -487,3 +487,11 @@ def test_intervals_and_text_spans_hold_content_only_with_rows() -> None:
     """Intervals with no rows and text spans with no span hold nothing, whatever clock, step or text they name."""
     assert holds_content({"t": _intervals(0)}) and not holds_content({"t": _intervals()})
     assert holds_content({"s": _spans(3)}) and not holds_content({"s": _spans()})
+
+
+@pytest.mark.logic
+def test_a_kernel_value_at_the_root_holds_content_by_its_rule() -> None:
+    """A port's own wire form, its `format` at the root, is judged by its type's rule as one nested in a mapping is."""
+    assert holds_content(_transcript("hello")) and not holds_content(_transcript())
+    assert holds_content(_intervals(0)) and not holds_content(_intervals())
+    assert holds_content(_spans(3)) and not holds_content(_spans())
