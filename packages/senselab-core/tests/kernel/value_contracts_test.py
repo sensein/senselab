@@ -32,7 +32,7 @@ from senselab_core.kernel.license import License
 from senselab_core.kernel.results import Embedding, Events, Intervals, TranscriptNode
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup, SignalArray, StaleSource
 from senselab_core.kernel.time import Span, TimeAnchor, TimeMap
-from senselab_core.runtime import audio_io
+from senselab_core.runtime import audio_io, stamping
 from senselab_core.runtime.audio_io import READER, open_audio, source_group
 from senselab_core.testing.values import frozen_types, registered_types, value_cases
 from senselab_worker.canonical import canonical_npy_bytes
@@ -516,7 +516,7 @@ def test_a_same_size_same_mtime_rewrite_is_stale(tmp_path: Path) -> None:
     for _ in range(2):
         with pytest.raises(StaleSource):
             audio_io.check(group.source_stamp, path)
-        audio_io.VERIFIED.clear()
+        stamping.VERIFIED.clear()
 
 
 @pytest.mark.logic

@@ -1,0 +1,22 @@
+format: data-manifest@2.0
+name: accelerometry-wrist
+version: zenodo-14384260
+license:
+  expression: CC-BY-4.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://zenodo.org/records/14384260
+  verified: {date: '2026-12-13', how: manual}
+terms: >-
+  One participant's raw tri-axial wrist accelerometry (GENEActiv, 100 Hz, columns x, y, z and a walking label) from
+  "Accelerometer data of individuals with Huntington's disease and healthy controls from in-clinic assessment",
+  Zenodo record 14384260 (published 2024-12-11), CC BY 4.0 with attribution; open download, no account. The record
+  states no units; the samples read as g (the mean vector norm is about 1 g). Cite arXiv:2412.11286.
+  The URL names the record version, which is immutable, and the sha256 pins the bytes.
+files:
+- path: 32.csv
+  url: https://zenodo.org/api/records/14384260/files/32.csv/content
+  sha256: 0ea8e52164364bb800912a98facf93d28df94d4f25baa02c153bd34268f2d373
+  size: 365422

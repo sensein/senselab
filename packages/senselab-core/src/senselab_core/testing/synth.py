@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy
 import soundfile
 
-from senselab_core.kernel.signals import AUDIO_GROUP, Audio, RegularGroup
+from senselab_core.kernel.signals import ACCEL_TYPE, AUDIO_GROUP, Accelerometry, Audio, ChannelInfo, RegularGroup
 from senselab_core.runtime.audio_io import READER
 
 
@@ -65,3 +65,25 @@ def write_wav(audio: Audio, path: Path) -> Path:
         raise TypeError(f"audio group must be a RegularGroup, got {type(group).__name__}")
     soundfile.write(path, group.read(reader=READER).T, int(group.sampling_rate), subtype="PCM_16", format="WAV")
     return path
+
+
+ACCEL_AXES = ("x", "y", "z")
+"""The axes of synthetic accelerometry; gravity lies on the last."""
+ACCEL_NOISE_G = 0.01
+"""The standard deviation, in g, of the Gaussian noise on each synthetic axis."""
+ACCEL_TONE_G = 0.1
+"""The amplitude, in g, of the optional tone on the first synthetic axis."""
+
+
+def accelerometry(seconds: float, rate: float, seed: int = 0, tone_hz: float | None = None) -> Accelerometry:
+    """Return `seconds` of three-axis accelerometry in g at `rate` Hz: 1 g on z, seeded noise, an optional tone on x."""
+    rng = numpy.random.default_rng(seed)
+    t = numpy.arange(round(seconds * rate)) / rate
+    data = rng.standard_normal((len(ACCEL_AXES), t.size)) * ACCEL_NOISE_G
+    data[-1] += 1.0
+    if tone_hz is not None:
+        data[0] += ACCEL_TONE_G * numpy.sin(2 * numpy.pi * tone_hz * t)
+    channels = tuple(ChannelInfo(name=a, type=ACCEL_TYPE, units="g") for a in ACCEL_AXES)
+    return Accelerometry.from_group(
+        RegularGroup(channels=channels, sampling_rate=rate, data=data.astype(numpy.float32))
+    )

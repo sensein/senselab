@@ -7,6 +7,8 @@ format: identity-policies@2.0
 policies:
   bytes: {}
   close:
+    accelerometry@1:
+      canonical: quantised
     annotation@1:
       canonical: quantised
     audio@3:
