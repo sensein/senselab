@@ -353,7 +353,13 @@ ds = ds.filter(task="reading-passage")
   | execution profile | hardware classes, substrate, partitions, roots, stack preferences, caps, policy limits, network policy |
 
 - **Profile slices.** A node reads only the profile slices it declares, and those slices are
-  among its keyed inputs (I-1).
+  among its keyed inputs (I-1). A fitted value is a number, None (not yet fitted) or a mapping of
+  the same, so a peak profile nests under `fitted.peaks.<profile>`. A declared slice path may hold
+  `{param}` parts, filled from the node's params at plan time (`dataset.fitted.peaks.{profile}`);
+  the slice is keyed at the resolved path, so a refit of one profile rekeys only its readers, and a
+  None at the resolved path makes the node `Absent(content, unfitted)` at plan time. An artifact
+  slice names one whole artifact and is keyed by its sha256, never its location (Task 8 review
+  ruling, 2026-12-13).
 - **Moving B2AI out.** All of section 2's dataset coupling moves into a `b2ai-voice` dataset
   profile.
 
