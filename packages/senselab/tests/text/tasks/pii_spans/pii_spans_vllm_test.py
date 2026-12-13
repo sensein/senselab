@@ -10,13 +10,13 @@ from typing import Any
 
 import numpy
 import pytest
+import senselab.text.tasks.pii_spans.vllm as worker
 from senselab._api.packaged import CATALOGUE
 from senselab.text.tasks.pii_spans import (
     engine,
     transformers_backend,  # noqa: F401 - declares the backend
-    vllm_backend,  # noqa: F401 - declares the backend
+    vllm_backend,
 )
-from senselab.text.tasks.pii_spans import vllm as worker
 from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.results import TextSpans
