@@ -24,7 +24,7 @@ from typing import Any, Literal, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps
 
-from senselab_core.kernel.dataset import InputManifest, Record
+from senselab_core.kernel.dataset import IgnoredReason, InputManifest, Record
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
 from senselab_core.kernel.graph import PATH_SEPARATOR, LeafGraph, mapped_nodes, order, split
 from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
@@ -48,7 +48,7 @@ from senselab_core.runtime.execution.events import (
     terminal_events,
 )
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, RunCancelled
-from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
@@ -60,6 +60,8 @@ from senselab_core.runtime.site_placement import PlacementRequest, Placer
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir, publish, write_atomically
 
 PLAN_FILE = "plan.json"
+IGNORED_SUFFIX = ".ignored"
+"""The suffix of the file beside an attempt's placement holding the ignored files its plan acknowledged."""
 INPUTS_FILE = f"{PRIVATE_DIR}/inputs.json"
 MANIFEST_FILE = f"{PRIVATE_DIR}/manifest.json"
 PLACEMENTS_DIR = f"{PRIVATE_DIR}/placements"
@@ -345,14 +347,34 @@ def latest_placement(run_dir: Path) -> PlanPlacement:
         FileNotFoundError: the run has no claimed attempt.
         PlacementFormatRetired: the placement is of a retired format.
     """
+    return read_placement(Path(run_dir) / PLACEMENTS_DIR / f"{latest_attempt(run_dir)}.json")
+
+
+def latest_attempt(run_dir: Path) -> str:
+    """Return the id of the run's latest claimed attempt.
+
+    Raises:
+        FileNotFoundError: the run has no claimed attempt.
+    """
     directory = Path(run_dir) / ATTEMPTS_DIR
     claimed = sorted((int(p.name), p) for p in directory.iterdir() if p.name.isdigit()) if directory.is_dir() else []
     for _, path in reversed(claimed):
-        attempt = path.read_text(encoding="utf-8")
-        if attempt:
-            placement = Path(run_dir) / PLACEMENTS_DIR / f"{attempt}.json"
-            return read_placement(placement)
-    raise FileNotFoundError(f"run {Path(run_dir).name} has no claimed attempt, so no placement")
+        if attempt := path.read_text(encoding="utf-8"):
+            return attempt
+    raise FileNotFoundError(f"run {Path(run_dir).name} has no claimed attempt")
+
+
+def latest_ignored(run_dir: Path) -> dict[IgnoredReason, tuple[str, ...]]:
+    """Return the ignored files the run's latest attempt was prepared with, by reason (`placements/<attempt>.ignored`).
+
+    Raises:
+        FileNotFoundError: the run has no claimed attempt.
+        RunFileUnreadable: the file is not a JSON object.
+    """
+    path = Path(run_dir) / PLACEMENTS_DIR / f"{latest_attempt(run_dir)}{IGNORED_SUFFIX}"
+    if not path.is_file():
+        return {}
+    return _parsed(path, lambda d: {cast(IgnoredReason, r): tuple(paths) for r, paths in d.items()})
 
 
 def load_plan(run_dir: Path) -> Plan:
@@ -381,6 +403,7 @@ def load_plan(run_dir: Path) -> Plan:
             placement=latest_placement(run_dir),
             hash=plan_hash,
             sources=_parsed(inputs, lambda document: document) if inputs.is_file() else {},
+            ignored=latest_ignored(run_dir),
         )
     except PermissionError as err:
         raise RunPrivate(run_dir) from err
@@ -947,7 +970,8 @@ def record_sources(placed: Plan, run_dir: Path) -> None:
 def prepare(placed: Plan, run_dir: Path, store: Path, pool: Path) -> tuple[str, int]:
     """Write the run's plan, input sources, manifest (store and pool roots) and license policy; claim an attempt.
 
-    The digest of the stored policy is written beside the attempt's placement (`<attempt>.licenses`).
+    The digest of the stored policy is written beside the attempt's placement (`<attempt>.licenses`), and the plan's
+    ignored files, by reason, as `<attempt>.ignored`: a later attempt of the same plan records its own.
 
     Nothing here is visible to a reader of the run's status. Returns the attempt id and its ordinal.
 
@@ -959,12 +983,15 @@ def prepare(placed: Plan, run_dir: Path, store: Path, pool: Path) -> tuple[str, 
     """
     _write_once(run_dir / PLAN_FILE, _plan_document(placed))
     record_sources(placed, run_dir)
+    record_ignored(placed.hash, placed.ignored, run_dir)
     for name in POOL_DIRS:
         (run_dir / name).mkdir(exist_ok=True)
     _write(run_dir / MANIFEST_FILE, {"plan_hash": placed.hash, "store": str(store), "pool": str(pool)})
     digest = record_policy(run_dir, None if placed.config is None else placed.config.licenses)
     attempt, ordinal = _claim_attempt(run_dir, placed.placement)
     publish(run_dir / PLACEMENTS_DIR / f"{attempt}.licenses", digest.encode())
+    ignored = {reason: list(paths) for reason, paths in placed.ignored.items()}
+    publish(run_dir / PLACEMENTS_DIR / f"{attempt}{IGNORED_SUFFIX}", json.dumps(ignored, sort_keys=True).encode())
     return attempt, ordinal
 
 

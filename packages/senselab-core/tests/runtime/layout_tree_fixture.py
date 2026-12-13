@@ -1,4 +1,4 @@
-"""A generated BIDS tree of short synthetic recordings; no audio is committed."""
+"""A generated layout tree of short synthetic recordings; no audio is committed."""
 
 import json
 from pathlib import Path

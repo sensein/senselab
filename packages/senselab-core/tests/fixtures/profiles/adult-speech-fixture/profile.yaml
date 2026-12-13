@@ -1,0 +1,10 @@
+# The public adult-speech fixture (LibriSpeech utterances laid by speaker); a fixture, not a packaged profile.
+format: dataset-profile@1.0
+name: adult-speech-fixture
+entities:
+  sub: {source: sub, level: 0}
+  ses: {source: ses, level: 1}
+sidecar:
+  sex: sex
+views:
+  audio: {suffix: audio, kind: Audio}

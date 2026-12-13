@@ -1,8 +1,10 @@
 """Fail when task, backend or pipeline code holds a dataset fact, which reaches it only as a declared slice (P-12).
 
 Checked are the modules of ``packages/*/src`` under a ``tasks`` or ``pipelines`` package, named ``tasks`` or
-``pipelines`` or ``*_backend``, or declaring a task, backend or pipeline; ``ADAPTERS``, which read dataset formats,
-and the kernel, testing and vendored modules are not. Two checks:
+``pipelines`` or ``*_backend``, named by the registry (the params, worker and ``worker_sources`` modules of each
+registered task and backend), naming a worker (``worker=`` or ``WORKER_MODULE``), or declaring a task, backend or
+pipeline (``@task``, ``Pipeline(...)``, ``Pipeline.from_graph(...)``, ``TaskSpec.model_validate(...)``, however imported);
+``ADAPTERS``, which read dataset formats, and the ``kernel``, ``testing`` and ``vendor`` subpackages are not. Two checks:
 
 - structural: a read of a dataset fact by a literal key. A fact is ``x.entities``, ``x.sidecar`` or a profile section
   (``x.fitted``, ...), however reached (``getattr``, ``x["sidecar"]``, ``dict(...)``, ``{**...}``, or a name bound to
@@ -23,23 +25,28 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import sys
 from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 
 from senselab_core.kernel.dataset_profile import SECTIONS
+from senselab_core.runtime.call import packaged
 from senselab_core.runtime.datasets import load_dataset_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTERS = (
-    "packages/senselab-core/src/senselab_core/runtime/bids.py",
+    "packages/senselab-core/src/senselab_core/runtime/layout.py",
     "packages/senselab-core/src/senselab_core/runtime/bep028.py",
     "packages/senselab-core/src/senselab_core/runtime/datasets.py",
+    "packages/senselab-core/src/senselab_core/testing/synth_cohort.py",
 )
 """The dataset adapters: they read dataset formats, so neither check applies to them."""
 SCOPES = frozenset({"tasks", "pipelines"})
 UNSCOPED = frozenset({"kernel", "testing", "vendor"})
+"""The subpackages of a package whose modules are not checked."""
 DECLARING = frozenset({"task", "backend", "TaskSpec", "BackendSpec", "Pipeline"})
+CONSTRUCTORS = frozenset({"from_graph", "model_validate"})
 FACTS = frozenset({"entities", "sidecar", *SECTIONS})
 KEYED_CALLS = frozenset({"get", "pop", "setdefault"})
 COPIES = frozenset({"dict", "FrozenMapping", "MappingProxyType", "thawed"})
@@ -48,18 +55,75 @@ MAPPING_METHODS = frozenset(name for name in dir(Mapping) if not name.startswith
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
 
-def in_scope(rel: str, tree: ast.Module) -> bool:
-    """Whether the module at root-relative `rel`, parsed as `tree`, is a task, backend or pipeline module."""
+def module_name(rel: str) -> str:
+    """Return the dotted module name of the root-relative path `rel` (below ``packages/<dist>/src`` when there)."""
+    parts = PurePosixPath(rel).with_suffix("").parts
+    parts = parts[3:] if parts[:1] == ("packages",) and parts[2:3] == ("src",) else parts
+    return ".".join(parts[:-1] if parts[-1:] == ("__init__",) else parts)
+
+
+def unscoped(rel: str) -> bool:
+    """Whether `rel` is a declared adapter or lies in the ``kernel``, ``testing`` or ``vendor`` subpackage of a package."""
     path = PurePosixPath(rel)
-    if rel in ADAPTERS or UNSCOPED & set(path.parts):
+    parts = path.parts[3:] if path.parts[:1] == ("packages",) and path.parts[2:3] == ("src",) else path.parts
+    return rel in ADAPTERS or (len(parts) > 2 and parts[1] in UNSCOPED)
+
+
+def in_scope(rel: str, tree: ast.Module, workers: Collection[str] = ()) -> bool:
+    """Whether the module at root-relative `rel`, parsed as `tree`, is a task, backend or pipeline module.
+
+    `workers` are the module names some backend names as its worker; each of them is in scope.
+    """
+    if unscoped(rel):
         return False
+    path = PurePosixPath(rel)
     named = bool(SCOPES & set(path.parts[:-1])) or path.stem in SCOPES or path.stem.endswith("_backend")
-    return named or any(_called(n) in DECLARING for n in ast.walk(tree) if isinstance(n, ast.Call))
+    return named or module_name(rel) in workers or _declares(tree)
 
 
-def _called(node: ast.Call) -> str | None:
-    func = node.func
-    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+def _declares(tree: ast.Module) -> bool:
+    """Whether `tree` calls a declaring name, however it was imported, or its ``from_graph`` / ``model_validate``."""
+    renamed = {
+        a.asname or a.name: a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names
+    }
+    for node in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        name = _called_name(node.func)
+        if name in CONSTRUCTORS and isinstance(node.func, ast.Attribute):
+            name = _called_name(node.func.value)
+        if renamed.get(name or "", name) in DECLARING:
+            return True
+    return False
+
+
+def _called_name(node: ast.AST) -> str | None:
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+
+
+@functools.cache
+def registered_modules() -> frozenset[str]:
+    """Return the modules every registered task and backend is declared in or runs in: params, worker and sources."""
+    registry = packaged().registry
+    names: set[str] = set()
+    for task in registry.tasks():
+        names.add(task.params.__module__)
+        for backend in registry.backends(task.name):
+            names |= {backend.params.__module__, backend.worker, *backend.worker_sources}
+    return frozenset(n for n in names if n)
+
+
+def worker_modules(paths: Collection[Path], root: Path) -> frozenset[str]:
+    """Return the module names that ``worker=`` keywords and ``WORKER_MODULE`` constants in `paths` name."""
+    named: set[str] = set()
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        if "worker" not in text.lower():
+            continue
+        module = _Module(path, root, constants_only=True)
+        named |= {v for k, v in module.constants.items() if k == "WORKER_MODULE"}
+        for node in ast.walk(module.tree):
+            if isinstance(node, ast.Call):
+                named |= {v for k in node.keywords if k.arg == "worker" and (v := module.literal(k.value)) is not None}
+    return frozenset(named)
 
 
 def _own(scope: ast.AST) -> Iterator[ast.AST]:
@@ -305,9 +369,10 @@ def _node_findings(module: _Module, node: ast.AST, terms: Collection[str]) -> It
 def findings(paths: list[Path], root: Path = ROOT, terms: Collection[str] = ()) -> list[str]:
     """Return one ``path:line: what`` finding per literal-key read and per key naming one of `terms`."""
     found: set[tuple[str, int, str]] = set()
+    workers = worker_modules(default_paths(root), root) | registered_modules()
     for path in paths:
         rel = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
-        if path.is_file() and in_scope(rel, ast.parse(path.read_text(encoding="utf-8"))):
+        if path.is_file() and in_scope(rel, ast.parse(path.read_text(encoding="utf-8")), workers):
             found |= {(rel, line, what) for line, what in _module_findings(_Module(path, root), terms)}
     return [f"{rel}:{line}: {what}" for rel, line, what in sorted(found)]
 

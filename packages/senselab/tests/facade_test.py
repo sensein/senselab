@@ -24,7 +24,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 import senselab as sl
 
 SPEECH_TO_TEXT_PLAN = "8b24b7d9c7ff4fdc191e29b305e7d96aa5a79110344125e8ab8db59b5cbefd96"
-"""The plan hash of `SpeechToText` over the one-recording BIDS tree of the BIDS binding test."""
+"""The plan hash of `SpeechToText` over the one-recording layout tree of the layout binding test."""
 
 
 def _records(count: int = 3) -> list[dict[str, object]]:
@@ -147,17 +147,17 @@ def test_use_identity_policy_puts_the_policy_in_the_run_config() -> None:
 
 
 @pytest.mark.logic
-def test_sl_dataset_bids_builds_bids_dataset(tmp_path: Path) -> None:
-    """`sl.Dataset.bids(root)` is the BIDS dataset of `bids_dataset(root)`, and `sl.Dataset` is not instantiable."""
-    from senselab_core.runtime.bids import BidsDataset, bids_dataset  # noqa: PLC0415
+def test_sl_dataset_layout_builds_layout_dataset(tmp_path: Path) -> None:
+    """`sl.Dataset.layout(root)` is `layout_dataset(root)`, and `sl.Dataset` is not instantiable."""
+    from senselab_core.runtime.layout import LayoutDataset, layout_dataset  # noqa: PLC0415
 
     path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
     path.parent.mkdir(parents=True)
     soundfile.write(path, numpy.zeros(160, dtype=numpy.float32), 16000)
-    built = sl.Dataset.bids(tmp_path / "bids")
-    assert isinstance(built, BidsDataset)
+    built = sl.Dataset.layout(tmp_path / "bids")
+    assert isinstance(built, LayoutDataset)
     assert [(r.id, dict(r.entities)) for r in built.records()] == [
-        (r.id, dict(r.entities)) for r in bids_dataset(tmp_path / "bids").records()
+        (r.id, dict(r.entities)) for r in layout_dataset(tmp_path / "bids").records()
     ]
     assert [r.entities["task"] for r in built.records()] == ["read"]
     with pytest.raises(TypeError, match="namespace"):
@@ -165,12 +165,12 @@ def test_sl_dataset_bids_builds_bids_dataset(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
-def test_a_task_over_bids_binds_its_single_input(tmp_path: Path) -> None:
-    """`Resample` plans over a BIDS tree as with `bind={'series': 'audio'}`; `SpeechToText`'s `audio` binds by name."""
+def test_a_task_over_a_layout_binds_its_single_input(tmp_path: Path) -> None:
+    """`Resample` plans over a layout tree as with `bind={'series': 'audio'}`; `SpeechToText` binds `audio` by name."""
     path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
     path.parent.mkdir(parents=True)
     soundfile.write(path, numpy.zeros(160, dtype=numpy.float32), 16000)
-    dataset, resample = sl.Dataset.bids(tmp_path / "bids"), sl.signal.Resample(target_rate=8000)
+    dataset, resample = sl.Dataset.layout(tmp_path / "bids"), sl.signal.Resample(target_rate=8000)
     auto = sl.plan(resample, dataset)
     assert dict(auto.logical.bind) == {"series": "audio"}
     assert auto.hash == sl.plan(resample, dataset, bind={"series": "audio"}).hash

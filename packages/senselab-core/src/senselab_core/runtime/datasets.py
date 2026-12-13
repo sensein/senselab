@@ -1,31 +1,43 @@
 """Dataset constructors: in-memory records, and input manifests built from a dataset's files."""
 
+import io
+import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Any
 
-from senselab_core.kernel._base import thawed, value_digest
+from pydantic import ValidationError
+from senselab_worker.hashing import content_identity
+
+from senselab_core.kernel._base import FrozenMapping, thawed, value_digest
 from senselab_core.kernel.dataset import (
     Dataset,
     FileInput,
+    IgnoredReason,
     InputManifest,
     InputRef,
     ManifestRow,
     Record,
     ValueInput,
 )
-from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.layers import load_profile
+from senselab_core.runtime.storage import publish
 
 
 class RecordSet:
     """A `Dataset` over records held in memory, with the `root` its file inputs are relative to."""
 
-    def __init__(self, records: Iterable[Record], root: Path | None = None) -> None:
-        """Hold `records` sorted by id.
+    def __init__(
+        self,
+        records: Iterable[Record],
+        root: Path | None = None,
+        ignored: Mapping[IgnoredReason, tuple[str, ...]] | None = None,
+    ) -> None:
+        """Hold `records` sorted by id, and the `ignored` paths of their source by reason.
 
         Raises:
             ValueError: if two records share an id.
@@ -35,6 +47,7 @@ class RecordSet:
         if len(set(ids)) != len(ids):
             raise ValueError(f"record ids repeat: {sorted({i for i in ids if ids.count(i) > 1})}")
         self._root = root
+        self.ignored = FrozenMapping(ignored or {})
 
     def locate(self, path: str) -> str:
         """Return the file system path of a `FileInput.path`: under the root, or as given without one."""
@@ -56,7 +69,7 @@ class RecordSet:
         """Return the records whose entity `name` is the given value, or one of the given values."""
         wanted = {n: {v} if isinstance(v, str) else set(v) for n, v in entities.items()}
         kept = [r for r in self._records if all(r.entities.get(n) in values for n, values in wanted.items())]
-        return RecordSet(kept, self._root)
+        return RecordSet(kept, self._root, self.ignored)
 
     def shard(self, by: str, index: int, count: int) -> Dataset:
         """Return shard `index` of `count`: the records whose entity `by` hashes to `index`, a value never split.
@@ -69,15 +82,34 @@ class RecordSet:
         """
         if count < 1 or not 0 <= index < count:
             raise ValueError(f"shard {index} of {count} is not a shard")
-        missing = [r.id for r in self._records if by not in r.entities]
-        if missing:
-            raise ValueError(f"records {missing[:3]} have no entity {by!r}; a shard is closed under {by!r}")
+        self._require(by)
         kept = [
             r
             for r in self._records
             if int(value_digest("shard", {"by": by, "value": r.entities[by]}), 16) % count == index
         ]
-        return RecordSet(kept, self._root)
+        return RecordSet(kept, self._root, self.ignored)
+
+    def groups(self, by: str) -> Iterator[tuple[str, Dataset]]:
+        """Yield `(value, dataset)` for each value the entity `by` takes, sorted, each dataset all records of it.
+
+        Raises:
+            ValueError: if a record has no entity `by`.
+        """
+        self._require(by)
+        held: dict[str, list[Record]] = {}
+        for record in self._records:
+            held.setdefault(record.entities[by], []).append(record)
+        return ((value, RecordSet(held[value], self._root, self.ignored)) for value in sorted(held))
+
+    def layers(self) -> Mapping[str, Dataset]:
+        """Return no layers: a dataset of in-memory records has none beside its records."""
+        return FrozenMapping({})
+
+    def _require(self, by: str) -> None:
+        missing = [r.id for r in self._records if by not in r.entities]
+        if missing:
+            raise ValueError(f"records {missing[:3]} have no entity {by!r}; a group or shard is closed under {by!r}")
 
 
 def load_dataset_profile(source: str | Path, *, overrides: Mapping[str, Any] | None = None) -> DatasetProfile:
@@ -120,6 +152,218 @@ def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Da
             )
         )
     return RecordSet(records)
+
+
+class EmbeddedFileChanged(ValueError):
+    """A file written for embedded audio bytes, named by their content, no longer holds that content."""
+
+
+class UnsupportedCell(ValueError):
+    """A cell of a row that is not a path or a JSON value, or an entity that is not a string or an integer."""
+
+
+def _at(document: Mapping[str, Any], path: str) -> tuple[bool, Any]:
+    """Return whether the dotted key `path` is in `document`, and what it holds there."""
+    value: Any = document
+    for key in path.split("."):
+        if not isinstance(value, Mapping) or key not in value:
+            return False, None
+        value = value[key]
+    return True, value
+
+
+def sidecar_fields(profile: DatasetProfile | None, raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a record's sidecar: `raw` as read, or under `profile` the fields it maps, each from its key path."""
+    if profile is None:
+        return dict(raw)
+    found = {name: _at(raw, path) for name, path in profile.sidecar.items()}
+    return {name: value for name, (present, value) in found.items() if present}
+
+
+def view_names(profile: DatasetProfile | None, suffix: str) -> list[str]:
+    """Return the input names a file of `suffix` gives: the profile's views of that suffix, else the suffix."""
+    named = [] if profile is None else [name for name, view in profile.views.items() if view.suffix == suffix]
+    return named or [suffix]
+
+
+def _plain(value: Any) -> Any:  # noqa: ANN401 - a table cell
+    """Return a table cell as a JSON value: a numpy scalar as its Python value, a missing number as None."""
+    item = getattr(value, "item", None)
+    value = item() if callable(item) and hasattr(value, "dtype") else value
+    return None if isinstance(value, float) and math.isnan(value) else value
+
+
+def _decoded_audio(value: object) -> bool:
+    """Whether `value` is the cell of a decoded Hugging Face `Audio` feature."""
+    return (isinstance(value, Mapping) and "array" in value) or hasattr(value, "get_all_samples")
+
+
+def _embedded_audio(value: object) -> bool:
+    """Whether `value` is a cell holding audio bytes, the Hub's `{"path", "bytes"}` of a parquet audio column."""
+    return isinstance(value, Mapping) and value.get("bytes") is not None
+
+
+def _input(key: str, column: str, value: Any) -> InputRef:  # noqa: ANN401 - a cell
+    """Return a cell as an input: a `Path` or a not-decoded audio cell is a file, a JSON value is itself."""
+    if isinstance(value, Mapping) and set(value) == {"path", "bytes"} and value["bytes"] is None:
+        return FileInput(path=str(value["path"]))
+    if _embedded_audio(value):
+        raise UnsupportedCell(
+            f"row {key!r} column {column!r} holds embedded audio bytes, which a record cannot hold; "
+            "write them to files and give the paths (`from_hf(..., embedded=<directory>)` does)"
+        )
+    try:
+        return _ref(value)
+    except ValidationError as err:
+        hint = (
+            f"; cast an audio column first: cast_column({column!r}, Audio(decode=False))"
+            if _decoded_audio(value)
+            else ""
+        )
+        raise UnsupportedCell(
+            f"row {key!r} column {column!r} holds a {type(value).__name__}, not a path or a JSON value{hint}"
+        ) from err
+
+
+def _on_disk(cell: Any, directory: Path | None) -> Any:  # noqa: ANN401 - a cell
+    """Return `cell`, or when it holds audio bytes and `directory` is given, the file of them written there."""
+    if directory is None or not _embedded_audio(cell):
+        return cell
+    data: bytes = cell["bytes"]
+    root = content_identity(io.BytesIO(data))["root"]
+    target = directory / (root.replace(":", "-") + Path(str(cell.get("path") or "")).suffix)
+    directory.mkdir(parents=True, exist_ok=True)
+    if not publish(target, data) and content_identity(target)["root"] != root:
+        raise EmbeddedFileChanged(f"{target} is named for other content than it holds; remove it and read again")
+    return target.resolve()
+
+
+def _label(key: str, column: str, value: Any) -> str:  # noqa: ANN401 - a cell
+    """Return an entity cell as its label: a string, or an integer in decimal."""
+    value = _plain(value)
+    if isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool)):
+        return str(value)
+    raise UnsupportedCell(f"row {key!r} column {column!r} is {value!r}; an entity is a string or an integer")
+
+
+def _shorthand(profile: DatasetProfile | None, entities: Sequence[str]) -> DatasetProfile | None:
+    """Return `profile`, or the profile whose entities are the columns `entities`, outermost first."""
+    if profile is not None and entities:
+        raise ValueError("give a profile or entities, not both")
+    if not entities:
+        return profile
+    return DatasetProfile(name="columns", entities={c: EntitySpec(source=c, level=i) for i, c in enumerate(entities)})
+
+
+def profile_columns(profile: DatasetProfile | None) -> set[str]:
+    """Return the columns a row holds for `profile`'s entities and sidecar fields; the others are inputs."""
+    if profile is None:
+        return set()
+    return {s.source for s in profile.entities.values()} | {p.split(".")[0] for p in profile.sidecar.values()}
+
+
+def _record(key: str, row: Mapping[str, Any], profile: DatasetProfile | None) -> Record:
+    """Return the record `row` is: under `profile`, entities, sidecar and inputs as it maps them."""
+    if profile is None:
+        return Record(id=key, inputs={c: _input(key, c, v) for c, v in row.items()})
+    for spec in profile.entities.values():
+        if spec.source not in row:
+            raise ValueError(f"row {key!r} has no column {spec.source!r}")
+    taken = profile_columns(profile)
+    return Record(
+        id=key,
+        entities={name: _label(key, spec.source, row[spec.source]) for name, spec in profile.entities.items()},
+        inputs={
+            name: _input(key, column, value)
+            for column, value in row.items()
+            if column not in taken
+            for name in view_names(profile, column)
+        },
+        sidecar=sidecar_fields(profile, row),
+    )
+
+
+def from_mapping(
+    mapping: Mapping[str, Mapping[str, Any]], *, profile: DatasetProfile | None = None, entities: Sequence[str] = ()
+) -> Dataset:
+    """Return a dataset of the rows in `mapping`, by record id: each row maps a column to its value.
+
+    Without a profile every column is an input. Under `profile`, an entity is read from the column its `source`
+    names, a sidecar field from the key path in its columns, and every other column is an input, named by the view
+    of that suffix if the profile has one. `entities` is shorthand for a profile naming those columns as entities,
+    outermost first. An input given as a `Path`, or as a not-decoded audio cell, is a file used as given; any other
+    value is a JSON value.
+
+    Raises:
+        ValueError: if a row lacks a column the profile reads, or `profile` and `entities` are both given.
+        UnsupportedCell: if an entity cell is not a string or an integer (a missing one included), or an input
+            is neither a path nor a JSON value.
+    """
+    chosen = _shorthand(profile, entities)
+    return RecordSet([_record(str(key), row, chosen) for key, row in mapping.items()])
+
+
+def from_frame(
+    frame: Any,  # noqa: ANN401 - a pandas DataFrame, which is not imported
+    *,
+    id_column: str = "id",
+    profile: DatasetProfile | None = None,
+    entities: Sequence[str] = (),
+) -> Dataset:
+    """Return a dataset of the rows of `frame`, a pandas DataFrame: `id_column` is the id, the rest as `from_mapping`.
+
+    A cell is read as its plain Python value, a missing number as None.
+
+    Raises:
+        ValueError: if `id_column` is not a column or two rows share an id; as `from_mapping`.
+        UnsupportedCell: as `from_mapping`.
+    """
+    if id_column not in frame.columns:
+        raise ValueError(f"the frame has no column {id_column!r}: {list(frame.columns)}")
+    rows = frame.to_dict("records")
+    ids = [_label(f"#{i}", id_column, row[id_column]) for i, row in enumerate(rows)]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"record ids repeat: {sorted({i for i in ids if ids.count(i) > 1})}")
+    return from_mapping(
+        {i: {c: _plain(v) for c, v in row.items() if c != id_column} for i, row in zip(ids, rows, strict=True)},
+        profile=profile,
+        entities=entities,
+    )
+
+
+def from_hf(
+    dataset: Iterable[Mapping[str, Any]],
+    *,
+    columns: Mapping[str, str],
+    profile: DatasetProfile | None = None,
+    id_column: str = "id",
+    embedded: Path | None = None,
+) -> Dataset:
+    """Return a dataset of the rows of `dataset`, a Hugging Face `datasets.Dataset` or any iterable of row mappings.
+
+    `columns` maps each input name to the column it is read from, and `id_column` is the record id. Under `profile`
+    the columns of its entities and sidecar fields are read too, as `from_mapping` reads them. Other columns are not
+    read. An `Audio` column must be cast with `Audio(decode=False)`, so each cell is a path or, on a parquet dataset,
+    holds its bytes: with `embedded`, a directory, the bytes are written there to a file named by their content, once,
+    and the record's input is that file; without it such a cell is refused.
+
+    Raises:
+        ValueError: if a row lacks `id_column` or a column named, or two rows share an id; as `from_mapping`.
+        UnsupportedCell: as `from_mapping`; a decoded or embedded audio cell is one.
+    """
+    wanted = {**{column: column for column in profile_columns(profile)}, **columns}
+    if shared := profile_columns(profile) & set(columns):
+        raise ValueError(f"an input and an entity or sidecar column share a name: {sorted(shared)}")
+    mapping: dict[str, dict[str, Any]] = {}
+    for index, row in enumerate(dataset):
+        absent = [c for c in (id_column, *wanted.values()) if c not in row]
+        if absent:
+            raise ValueError(f"row {index} has no column {absent[0]!r}")
+        key = _label(f"#{index}", id_column, row[id_column])
+        if key in mapping:
+            raise ValueError(f"record ids repeat: {[key]}")
+        mapping[key] = {name: _on_disk(row[column], embedded) for name, column in wanted.items()}
+    return from_mapping(mapping, profile=profile)
 
 
 def build_manifest(
@@ -176,7 +420,7 @@ def sourced_manifest(
 
     A source is what `bind_input` reads the input from: the file's path as text, or the JSON value.
 
-    Each port binds to the record input of the same name; `bind[port]` names another input instead (for BIDS, a
+    Each port binds to the record input of the same name; `bind[port]` names another input instead (for a layout, a
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
     read as `bind_input` reads a path for the port's type, so its identity is the one a run keys on and comes from
     the file's content.

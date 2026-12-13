@@ -181,7 +181,17 @@ def _fitted(**values: float) -> DatasetProfile:
 def test_resolve_takes_no_execution_input() -> None:
     """`resolve` has no execution profile, hardware or placement parameter."""
     names = set(inspect.signature(resolve).parameters)
-    assert names == {"target", "dataset", "config", "dataset_profile", "bind", "inputs", "resolver", "admit"}
+    assert names == {
+        "target",
+        "dataset",
+        "config",
+        "dataset_profile",
+        "bind",
+        "inputs",
+        "resolver",
+        "admit",
+        "allow_ignored",
+    }
     assert not names & {"execution", "profile", "hardware", "placement", "device", "backend"}
 
 

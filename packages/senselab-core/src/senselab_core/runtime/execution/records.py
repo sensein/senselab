@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from senselab_core.kernel import prov as kprov
+from senselab_core.kernel.dataset import IgnoredReason
 from senselab_core.kernel.identity import (
     ExecutionContext,
     IdentityPolicy,
@@ -52,6 +53,27 @@ def record_loop_end(job: JobRef, end: LoopEnd, run_dir: Path) -> None:
     )
     provenance = ProvStore()
     provenance.add(kprov.plan(job.plan_hash, core_vocabulary()), activity)
+    provenance.write(run_dir)
+
+
+def record_ignored(plan_hash: str, ignored: Mapping[IgnoredReason, Sequence[str]], run_dir: Path) -> None:
+    """Write to `run_dir`'s provenance a `senselab:IgnoredInputs` activity: the `ignored` paths, by reason, of a plan.
+
+    Nothing is written when there are none.
+    """
+    if not ignored:
+        return
+    now = datetime.now(timezone.utc)
+    activity = kprov.activity(
+        core_vocabulary(),
+        types=["senselab:IgnoredInputs"],
+        attributes={"senselab:ignored": {reason: list(paths) for reason, paths in ignored.items()}},
+        associations=[kprov.Association(None, plan=f"plan:{plan_hash}")],
+        started=now,
+        ended=now,
+    )
+    provenance = ProvStore()
+    provenance.add(kprov.plan(plan_hash, core_vocabulary()), activity)
     provenance.write(run_dir)
 
 

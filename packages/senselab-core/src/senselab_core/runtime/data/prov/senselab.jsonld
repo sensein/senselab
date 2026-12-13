@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@2.1"
+            "owl:versionInfo": "senselab-vocab@2.2"
         },
         {
             "@id": "senselab:Run",
@@ -94,6 +94,25 @@
                 "@id": "xsd:string"
             },
             "rdfs:comment": "Why the loop stopped: until, max-rounds, cycle, absent or error."
+        },
+        {
+            "@id": "senselab:IgnoredInputs",
+            "@type": "rdfs:Class",
+            "rdfs:subClassOf": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:comment": "The files of a dataset's source that were not read as records, which the run's plan acknowledged."
+        },
+        {
+            "@id": "senselab:ignored",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "senselab:IgnoredInputs"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "The root-relative paths not read, as a list per reason."
         },
         {
             "@id": "senselab:fileLabel",
