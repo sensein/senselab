@@ -106,24 +106,38 @@ AUDIO_FRAMES = 1_600
 """The length of the contract audio, 100 ms: above the declared minimum of every audio backend."""
 
 
-def _regular_series(item: str, port: str, frames: int = 800) -> dict[str, Any]:
-    """Return the wire form of a one-channel regular group of `frames` samples, its phase set by the item and port."""
+def _tone(item: str, port: str, frames: int) -> numpy.ndarray:
+    """Return `frames` samples of a tone, its phase set by the item and port."""
     phase = int(identity_digest("contract-probe@1", [item, port])[:8], 16) % 1000
-    data = numpy.sin(2.0 * numpy.pi * (numpy.arange(frames) + phase) / 40.0).astype(numpy.float32)[None, :]
+    return numpy.sin(2.0 * numpy.pi * (numpy.arange(frames) + phase) / 40.0).astype(numpy.float32)
+
+
+def _group(samples: numpy.ndarray) -> dict[str, Any]:
+    """Return the wire form of a one-channel regular group of `samples` at `AUDIO_RATE`."""
     return {
         "format": "regular-group@3.0",
         "channels": [{"name": "ch0", "type": "audio", "units": "FS", "placement": None, "reference": None}],
         "sampling_rate": float(AUDIO_RATE),
-        "data": data,
+        "data": numpy.asarray(samples, dtype=numpy.float32)[None, :],
         "source": None,
         "source_stamp": None,
         "decoded": None,
     }
 
 
+def _regular_series(item: str, port: str, frames: int = 800) -> dict[str, Any]:
+    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`."""
+    return _group(_tone(item, port, frames))
+
+
 def _audio(item: str, port: str, frames: int = AUDIO_FRAMES) -> dict[str, Any]:
-    """Return the wire form of the audio whose one mono group is `_regular_series`'s, anchored on its identity."""
-    group = {k: v for k, v in _regular_series(item, port, frames).items() if k != "format"}
+    """Return the wire form of mono audio of `frames` samples of `_tone`, anchored on its identity."""
+    return _audio_of(_tone(item, port, frames))
+
+
+def _audio_of(samples: numpy.ndarray) -> dict[str, Any]:
+    """Return the wire form of mono audio of `samples` at `AUDIO_RATE`, anchored on its identity."""
+    group = {k: v for k, v in _group(samples).items() if k != "format"}
     data = group["data"]
     fields = {"npy": npy_digest("npy@1", data), "sampling_rate": float(AUDIO_RATE), "channels": group["channels"]}
     identity = "content:" + identity_digest("audio@4", fields)
@@ -264,19 +278,26 @@ def probed_sizes(profile: ExecutionProfile) -> tuple[int, ...]:
 
 
 def batch_invariance_cases(
-    registry: Registry, *, sizes: Sequence[int], start: Start, thresholds: Thresholds | None = None
+    registry: Registry,
+    *,
+    sizes: Sequence[int],
+    start: Start,
+    thresholds: Thresholds | None = None,
+    speech: numpy.ndarray | None = None,
 ) -> list[tuple[str, Case]]:
     """Return `test_batch_invariant_<backend>` for every backend in `registry`, with its case.
 
     The case starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
-    runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`), and requires every item's
-    batched result to agree with its result alone under `thresholds` (the packaged run config's when None): outputs
-    by `compare`, a failure by its fault class.
+    runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`). Every item must succeed
+    alone with no empty output port, and its batched outputs must agree with them under `thresholds` (the packaged
+    run config's when None) by `compare`. An audio input is a prefix of `speech` (mono samples at `AUDIO_RATE`), the
+    items' lengths cycling through `LENGTH_CYCLE` fractions of it; without `speech`, a tone of that many
+    `AUDIO_FRAMES`.
     """
     return [
         (
             f"test_batch_invariant_{backend_label(registry, backend)}",
-            functools.partial(_batch_invariant, task, backend, tuple(sizes), start, thresholds),
+            functools.partial(_batch_invariant, task, backend, tuple(sizes), start, thresholds, speech),
         )
         for task in registry.tasks()
         for backend in registry.backends(task.name)
@@ -293,11 +314,13 @@ def started_by(workers: Callable[[str, str], Any]) -> Start:
     return start
 
 
-def _batch_items(task: TaskSpec, count: int) -> list[dict[str, Any]]:
+def _batch_items(task: TaskSpec, count: int, speech: numpy.ndarray | None) -> list[dict[str, Any]]:
     missing = sorted(set(task.inputs.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
 
     def value(i: int, port: str, kind: str) -> object:
+        if kind == "Audio" and speech is not None:
+            return _audio_of(speech[: speech.size * (1 + i % LENGTH_CYCLE) // LENGTH_CYCLE])
         if kind == "Audio":
             return _audio(f"i{i}", port, AUDIO_FRAMES * (1 + i % LENGTH_CYCLE))
         return WIRE_INPUTS[kind](f"i{i}", port)
@@ -308,28 +331,41 @@ def _batch_items(task: TaskSpec, count: int) -> list[dict[str, Any]]:
     ]
 
 
-def _batch_invariant(
+def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's settings
     task: TaskSpec,
     backend: BackendSpec,
     sizes: tuple[int, ...],
     start: Start,
     thresholds: Thresholds | None,
+    speech: numpy.ndarray | None,
 ) -> None:
-    items = _batch_items(task, max(sizes))
+    items = _batch_items(task, max(sizes), speech)
     params = probe_params(task).model_dump(mode="json")
     bounds = thresholds if thresholds is not None else RunConfigFile.load().thresholds
     with start(task, backend) as worker:
         alone = [worker.run([item], params)[0] for item in items]
+        for item, one in zip(items, alone, strict=True):
+            assert "outputs" in one, f"item {item['id']} failed alone: {one.get('error')}"
+            hollow = sorted(port for port, value in one["outputs"].items() if _empty(value))
+            assert not hollow, f"item {item['id']} gives empty output ports {hollow} alone"
         for size in sizes:
             batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
             for item, one, many in zip(items, alone, batched, strict=True):
                 where = f"item {item['id']} in a batch of {size}"
-                if "error" in one or "error" in many:
-                    faults = [r.get("error", {}).get("fault") for r in (one, many)]
-                    assert faults[0] == faults[1], f"{where} failed otherwise than alone: {faults}"
-                    continue
+                assert "outputs" in many, f"{where} failed: {many.get('error')}"
                 found = compare(one["outputs"], many["outputs"], bounds)
                 assert found.agree, f"{where} differs from its result alone at {found.paths}"
+
+
+def _empty(value: object) -> bool:
+    """Whether a wire value holds nothing: None, an empty text, array or collection, or only empty fields."""
+    if isinstance(value, numpy.ndarray):
+        return value.size == 0
+    if isinstance(value, Mapping):
+        return all(_empty(v) for k, v in value.items() if k != "format")
+    if isinstance(value, (list, tuple, str)):
+        return len(value) == 0 or (not isinstance(value, str) and all(_empty(v) for v in value))
+    return value is None
 
 
 PROBE_KEY = "contract_probe"

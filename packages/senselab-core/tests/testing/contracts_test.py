@@ -1,6 +1,7 @@
 """Generated contract tests over the registry (testing.md §3), and checks that each contract can fail."""
 
 import contextlib
+import functools
 import hashlib
 import os
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy
 import pytest
 import senselab_core.runtime.fake_backend  # noqa: F401  registers fake.echo and its backend
 from pydantic import BaseModel, ConfigDict
@@ -412,13 +414,20 @@ def test_hash_seed_case_needs_importable_declarations() -> None:
         _case(_registry({"params": Local}), "fake::key_independent_of_hash_seed")()
 
 
-def _fake_worker(faults: FakeFaults) -> Callable[[TaskSpec, BackendSpec], Any]:
-    """Return a `start` of the fake worker whose every request also injects `faults`."""
+def _fake_worker(
+    faults: FakeFaults, extra: dict[str, Any] | None = None, sent: list[dict[str, Any]] | None = None
+) -> Callable[[TaskSpec, BackendSpec], Any]:
+    """Return a `start` of the fake worker whose requests also carry `faults` and `extra`; items are kept in `sent`."""
+
+    def run(worker: Any, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ANN401
+        if sent is not None:
+            sent.extend(items)
+        return worker.run(items, {**params, **fault_param(faults), **(extra or {})})  # type: ignore[no-any-return]
 
     @contextlib.contextmanager
     def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:  # noqa: ARG001 - the fake serves every backend
         with fake_worker() as worker:
-            yield SimpleNamespace(run=lambda items, params: worker.run(items, {**params, **fault_param(faults)}))
+            yield SimpleNamespace(run=functools.partial(run, worker))
 
     return start
 
@@ -436,3 +445,36 @@ def test_generator_emits_batch_invariance_per_backend() -> None:
     [(_, coupled)] = batch_invariance_cases(registry, sizes=sizes, start=_fake_worker(FakeFaults(batch_coupled=True)))
     with pytest.raises(AssertionError, match="batch of 2"):
         coupled()
+
+
+@pytest.mark.contract
+def test_batch_invariance_requires_every_item_to_succeed_alone() -> None:
+    """A backend that fails every item alone fails the case, however its batches agree."""
+    failing = _fake_worker(FakeFaults(fail_items=frozenset(f"i{i}" for i in range(4))))
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=failing)
+    with pytest.raises(AssertionError, match="failed alone"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_requires_outputs_that_hold_something() -> None:
+    """A backend whose outputs are empty fails the case, however its batches agree."""
+    empty = _fake_worker(FakeFaults(), {"outputs_json": '{"value": ""}'})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=empty)
+    with pytest.raises(AssertionError, match="empty"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
+    """Given speech, every audio input is a prefix of it, and the items of a batch differ in length."""
+    sent: list[dict[str, Any]] = []
+    speech = numpy.linspace(-0.5, 0.5, 16_000, dtype=numpy.float32)
+    registry = _registry({"inputs": {"audio": "Audio"}})
+    [(_, case)] = batch_invariance_cases(
+        registry, sizes=(2, 4), start=_fake_worker(FakeFaults(), sent=sent), speech=speech
+    )
+    case()
+    data = [item["inputs"]["audio"]["groups"]["audio"]["data"][0] for item in sent[:4]]
+    assert len({d.size for d in data}) == 4
+    assert all(numpy.array_equal(d, speech[: d.size]) for d in data)
