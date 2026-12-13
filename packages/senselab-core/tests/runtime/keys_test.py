@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, TaskParams, TaskSpec
 from senselab_core.kernel.identity import CallIdentity, EnvLock, IdentityPolicy, policy_slice
 from senselab_core.kernel.plan import slice_identity
@@ -91,16 +92,17 @@ def test_inputs_are_not_in_the_call_identity() -> None:
 @pytest.mark.logic
 def test_declared_slices_reach_the_key_by_identity() -> None:
     """A task's declared slices are cut by dotted path, keyed by identity, and enter the key; nothing else is read."""
-    reads = TASK.model_copy(update={"profile_slices": ("run.agg.name", "dataset.lexicon")})
-    cut = profile_slices(reads, {"agg": {"name": "mean"}, "x": 1}, {"lexicon": ["a"], "y": 2})
-    assert cut == {"run.agg.name": slice_identity("mean"), "dataset.lexicon": slice_identity(["a"])}
-    assert profile_slices(reads, {"agg": {"name": "mean"}}, {"lexicon": ["a"]}) == cut
+    reads = TaskSpec.model_validate({**dict(TASK), "profile_slices": ("run.agg.name", "dataset.fitted.onset")})
+    profile = DatasetProfile(name="toy", fitted={"onset": 0.5, "peak": 1.0})
+    cut = profile_slices(reads, {"agg": {"name": "mean"}, "x": 1}, profile)
+    assert cut == {"run.agg.name": slice_identity("mean"), "dataset.fitted.onset": slice_identity(0.5)}
+    assert profile_slices(reads, {"agg": {"name": "mean"}}, DatasetProfile(name="other", fitted={"onset": 0.5})) == cut
     key = call_identity_of(replace(CALL, profile_slices=cut), _placement())
     assert dict(key.profile_slices) == cut
     with pytest.raises(MissingProfileSlice, match="no dataset profile"):
         profile_slices(reads, {"agg": {"name": "mean"}})
     with pytest.raises(MissingProfileSlice, match="'name'"):
-        profile_slices(reads, {"agg": {}}, {"lexicon": []})
+        profile_slices(reads, {"agg": {}}, profile)
 
 
 @pytest.mark.logic

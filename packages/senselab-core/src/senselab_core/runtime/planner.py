@@ -5,6 +5,7 @@ builds the input manifest, so the plan and its hash are the same on every host. 
 logical plan under an execution profile on this host (`runtime.placement`), giving a `Plan`.
 """
 
+import functools
 import json
 import os
 import re
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
+from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
     INPUT,
@@ -42,7 +44,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
-from senselab_core.kernel.plan import LogicalPlan, plan_hash
+from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
@@ -478,6 +480,24 @@ def _pinned(
     return ResolvedModel(ref=ref, identity=model.identity, license=model.license)
 
 
+UNFITTED = Absent(cause_class="content", cause="unfitted")
+"""The `Absent` of every job of a node that declares a fitted slice holding None."""
+
+
+def plan_absent(logical: LogicalPlan) -> dict[str, Absent]:
+    """Return each node of `logical` absent at plan time, by path.
+
+    A node is `UNFITTED` when a fitted slice it reads holds None at or under its path, so is keyed as None
+    (`keyed_value`).
+    """
+    unfitted = slice_identity(None)
+    return {
+        path: UNFITTED
+        for path, slices in logical.profile_slices.items()
+        if any(name.startswith(FITTED_SLICE) and found == unfitted for name, found in slices.items())
+    }
+
+
 @dataclass(frozen=True)
 class Resolved:
     """A resolved plan with what it runs over: its input manifest, the sources its inputs are read from, live values."""
@@ -493,7 +513,7 @@ def resolve(  # noqa: PLR0913 - the target and records, then keyword-only resolu
     dataset: Dataset | None,
     *,
     config: RunConfig,
-    dataset_profile: Mapping[str, Any] | None = None,
+    dataset_profile: DatasetProfile | None = None,
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
@@ -521,7 +541,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     dataset: Dataset | None,
     *,
     config: RunConfig,
-    dataset_profile: Mapping[str, Any] | None = None,
+    dataset_profile: DatasetProfile | None = None,
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
@@ -532,9 +552,10 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     A task call becomes `one_node_graph`; without a dataset its own inputs are the one record, `call`. Each node's
     params are completed with their declared defaults. Each node's model is the catalogue's pin, or `resolve()`d
     through `resolver` once `admit` (a source allowlist, raising to refuse) accepts its hub id; a node naming none
-    takes the task's catalogue default. Each node's declared profile slices are cut from `config.settings` and
-    `dataset_profile` (`keys.profile_slices`). Over a dataset each `list[T]` input fed only by `map` edges is bound
-    from every record, zipped by record, and `bind` maps such an input to the record input it reads
+    takes the task's catalogue default. Each node's declared profile slices, their `{param}` parts filled from its
+    params, are cut from `config.settings` and `dataset_profile` (`keys.profile_slices`). Over a dataset each
+    `list[T]` input fed only by `map` edges is bound from every record, zipped by record, and `bind` maps such an
+    input to the record input it reads
     (`build_manifest`), or the one such input named for no record input binds to the records' single input
     (`record_bind`, recorded in the plan's `bind`); every other input is broadcast to every element, its one value
     given in `inputs`. The plan's reuse policy is `config.reuse`. Models and slices are resolved before any input is
@@ -564,7 +585,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     nodes = leaf_graph(graph).nodes
     specs = {n.id: registry.spec(n.task) for n in nodes}
     models = {n.id: _pinned(specs[n.id], n.node, catalogue, resolver, admit) for n in nodes}
-    slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile) for n in nodes}
+    slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile, n.node.params) for n in nodes}
     manifest, sources, live, bound = _manifest(graph, dataset, call, spec, bind or {}, inputs or {})
     record_groups(graph, manifest)
     plan = LogicalPlan(
@@ -620,8 +641,7 @@ class Plan:
 
     Beside the documents it holds what running it needs, none of which is part of its identity: the execution
     profile and run config it was placed under, the sources its inputs are read from (`_manifest`), the values
-    of the inputs given as objects (`live`), which only this process holds, and the `Absent` of each node absent at
-    plan time (`absent`, by path), whose jobs pydra completes absent without sending them. The explicit placement values
+    of the inputs given as objects (`live`), which only this process holds. The explicit placement values
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session holds its result
     store (`store`) and run root (`run_root`), which `explain` and `placement_request` read by default.
@@ -639,7 +659,11 @@ class Plan:
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
-    absent: Mapping[str, Absent] = field(default_factory=dict, compare=False, repr=False)
+
+    @functools.cached_property
+    def absent(self) -> Mapping[str, Absent]:
+        """The `Absent` of each node absent at plan time, by path (`plan_absent`); pydra completes its jobs absent."""
+        return plan_absent(self.logical)
 
     @property
     def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:
@@ -697,7 +721,7 @@ class Plan:
         """
         profile = self.execution
         if profile is None:
-            return explain(self.hash, self.logical, self.placement)
+            return explain(self.hash, self.logical, self.placement, absent=self.absent)
         from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
@@ -727,7 +751,14 @@ class Plan:
                 )
             )
         )
-        return explain(self.hash, self.logical, self.placement, sizing=sizing, footer=[*counted, *waits(profile)])
+        return explain(
+            self.hash,
+            self.logical,
+            self.placement,
+            sizing=sizing,
+            footer=[*counted, *waits(profile)],
+            absent=self.absent,
+        )
 
     def _reading(  # noqa: PLR0913 - what a plan is read against
         self,
@@ -888,7 +919,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     dataset: Dataset | None = None,
     *,
     config: RunConfig | None = None,
-    dataset_profile: Mapping[str, Any] | None = None,
+    dataset_profile: DatasetProfile | None = None,
     execution: ExecutionProfile | None = None,
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
@@ -1101,7 +1132,12 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
     )
     values = bind_sources(stored)
     placed = replace(
-        stored, placement=placed_at, execution=profile, config=config, overrides=overrides, hook=placement_hook
+        stored,
+        placement=placed_at,
+        execution=profile,
+        config=config,
+        overrides=overrides,
+        hook=placement_hook,
     )
     if store is None and session is None:
         named = Run(run_dir).manifest().get("store")

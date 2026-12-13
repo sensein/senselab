@@ -198,6 +198,11 @@ repos:
     entry: uv run --frozen --no-sync python scripts/check_host_identity.py
     language: system
     files: ^(packages/.*/src|benchmarks)/.*\.py$|^scripts/check_host_identity\.py$
+  - id: dataset-coupling
+    name: No dataset fact in 2.x package source but through a declared profile slice (P-12).
+    entry: uv run --frozen --no-sync python scripts/check_dataset_coupling.py
+    language: system
+    files: ^packages/.*/src/.*\.py$|^scripts/check_dataset_coupling\.py$
   - id: local-paths
     name: No user home-directory paths in tracked files.
     entry: python scripts/check_local_paths.py

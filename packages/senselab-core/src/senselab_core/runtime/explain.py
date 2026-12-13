@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.license import LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
@@ -34,6 +35,11 @@ def node_line(node_id: str, task: str, placement: PlanPlacement) -> str:
         f"{placed.resource_class}, partition {placed.partition or 'none'}); licenses: "
         f"{_licenses(placement.licenses[node_id])}; {placed.why}"
     )
+
+
+def absent_line(absent: Absent) -> str:
+    """Return the line naming a node absent at plan time and its cause, under the node's own line."""
+    return f"  absent at plan time: {absent.cause_class}:{absent.cause}"
 
 
 def _source(estimate: Estimate) -> str:
@@ -259,17 +265,19 @@ def waits(profile: ExecutionProfile) -> list[str]:
     ]
 
 
-def explain(
+def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only lines per node and the footer
     plan_hash: str,
     logical: LogicalPlan,
     placement: PlanPlacement,
     *,
     sizing: Mapping[str, Sequence[str]] | None = None,
     footer: Sequence[str] = (),
+    absent: Mapping[str, Absent] | None = None,
 ) -> str:
     """Return the plan hash and envs to build, then per node in graph order its placement, licenses and sizing.
 
-    `sizing` gives each node's lines after its own (`node_sizing`); `footer` closes the text (`waits`).
+    A node in `absent` (`Plan.absent`) is named absent at plan time, with its cause, after its own line. `sizing`
+    gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`).
     """
     builds = ", ".join(placement.env_builds) or "none"
     lines = [
@@ -278,5 +286,8 @@ def explain(
     ]
     for n in leaf_graph(logical.graph).nodes:
         if n.id in placement.nodes:
-            lines += [node_line(n.id, n.task, placement), *(sizing or {}).get(n.id, ())]
+            lines.append(node_line(n.id, n.task, placement))
+            if (found := (absent or {}).get(n.id)) is not None:
+                lines.append(absent_line(found))
+            lines += (sizing or {}).get(n.id, ())
     return "\n".join([*lines, *footer])

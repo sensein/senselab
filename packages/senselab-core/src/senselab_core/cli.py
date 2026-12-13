@@ -27,7 +27,7 @@ from senselab_core.runtime.execution.run import (
     read_placement,
     stored_policy,
 )
-from senselab_core.runtime.explain import node_line
+from senselab_core.runtime.explain import absent_line, node_line
 from senselab_core.runtime.fetch import DataManifest, FetchError, ManifestError, default_cache_root, fetch
 from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -201,7 +201,8 @@ def _failure_text(failure: FaultRecord) -> str:
 def run_explain(args: argparse.Namespace) -> int:
     """Run a parsed ``explain``: why a node or key failed, was skipped, hit the cache or was placed where it was."""
     run = Run(_run_directory(args.run_ref))
-    logical = load_plan(run.run_dir).logical
+    stored = load_plan(run.run_dir)
+    logical = stored.logical
     events = run.events()
     tasks = {n.id: n.task for n in leaf_graph(logical.graph).nodes}
     matched = [e for e in events if e.node == args.target or (e.key is not None and e.key.startswith(args.target))]
@@ -213,6 +214,8 @@ def run_explain(args: argparse.Namespace) -> int:
         shown = [e for e in matched if e.node == node] or [e for e in events if e.node == node]
         placement = _placement(run.run_dir, shown)
         print(node_line(node, tasks[node], placement) if node in placement.nodes else f"node {node}")
+        if node in stored.absent:
+            print(absent_line(stored.absent[node]))
         if node in placement.nodes:
             for line in _placement_lines(events, placement.nodes[node].resource_class):
                 print(line)

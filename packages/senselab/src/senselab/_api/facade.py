@@ -9,6 +9,7 @@ from typing import Any, TypedDict, Unpack
 
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
+from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.bids import bids_dataset
@@ -169,7 +170,7 @@ class PlanKwargs(TypedDict, total=False):
     """The keyword arguments of `plan` and `run`, those of `senselab_core.runtime.planner.plan`."""
 
     config: RunConfig | None
-    dataset_profile: Mapping[str, Any] | None
+    dataset_profile: DatasetProfile | None
     execution: ExecutionProfile | None
     bind: Mapping[str, str] | None
     inputs: Mapping[str, object] | None

@@ -86,9 +86,14 @@ ProfileSliceIdentity = Annotated[str, StringConstraints(pattern=r"^profile:[0-9a
 ProfileSlices = Annotated[Mapping[str, ProfileSliceIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)]
 """The profile slices a call reads, by name, read-only."""
 
-SliceName = Annotated[str, StringConstraints(pattern=r"^(run|dataset)(\.[A-Za-z_][A-Za-z0-9_-]*)+$")]
+SLICE_PART = r"[A-Za-z_][A-Za-z0-9_-]*"
+"""One key of a profile slice's dotted path."""
+SLICE_PLACEHOLDER = r"\{([A-Za-z_][A-Za-z0-9_]*)\}"
+"""A part of a declared slice's path filled from the param it names, `{param}`."""
+
+SliceName = Annotated[str, StringConstraints(pattern=rf"^(run|dataset)(\.({SLICE_PART}|{SLICE_PLACEHOLDER}))+$")]
 """A profile slice a task reads: `run.<path>` in the run config's settings or `dataset.<path>` in the dataset
-profile, `<path>` a dotted key path."""
+profile, `<path>` a dotted key path whose parts may be `{param}` placeholders."""
 
 
 class UnpinnedModel(ValueError):
