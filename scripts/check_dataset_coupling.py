@@ -1,10 +1,12 @@
 """Fail when task, backend or pipeline code holds a dataset fact, which reaches it only as a declared slice (P-12).
 
 Checked are the modules of ``packages/*/src`` under a ``tasks`` or ``pipelines`` package, named ``tasks`` or
-``pipelines``, or named ``*_backend``; ``ADAPTERS``, which read dataset formats, are not. Two checks:
+``pipelines`` or ``*_backend``, or declaring a task, backend or pipeline; ``ADAPTERS``, which read dataset formats,
+and the kernel, testing and vendored modules are not. Two checks:
 
 - structural: a read of a dataset fact by a literal key. A fact is ``x.entities``, ``x.sidecar`` or a profile section
-  (``x.fitted``, ...), however reached (``getattr``, ``x["sidecar"]``, ``dict(...)``, a local alias). A literal is a
+  (``x.fitted``, ...), however reached (``getattr``, ``x["sidecar"]``, ``dict(...)``, ``{**...}``, or a name bound to
+  one in the same function: an assignment of any form, a loop over facts, or a parameter passed one). A literal is a
   string, a constant f-string, or a module-level or imported string constant. A read is a subscript, ``.get`` and its
   kind, ``getattr``, a membership test, a non-mapping attribute, a ``match`` mapping pattern, or a comparison with a
   key the code iterates.
@@ -36,19 +38,38 @@ ADAPTERS = (
 )
 """The dataset adapters: they read dataset formats, so neither check applies to them."""
 SCOPES = frozenset({"tasks", "pipelines"})
+UNSCOPED = frozenset({"kernel", "testing", "vendor"})
+DECLARING = frozenset({"task", "backend", "TaskSpec", "BackendSpec", "Pipeline"})
 FACTS = frozenset({"entities", "sidecar", *SECTIONS})
 KEYED_CALLS = frozenset({"get", "pop", "setdefault"})
 COPIES = frozenset({"dict", "FrozenMapping", "MappingProxyType", "thawed"})
 ITERATIONS = frozenset({"keys", "items"})
 MAPPING_METHODS = frozenset(name for name in dir(Mapping) if not name.startswith("_"))
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
 
-def in_scope(rel: str) -> bool:
-    """Whether the module at root-relative `rel` is a task, backend or pipeline module."""
+def in_scope(rel: str, tree: ast.Module) -> bool:
+    """Whether the module at root-relative `rel`, parsed as `tree`, is a task, backend or pipeline module."""
     path = PurePosixPath(rel)
-    return rel not in ADAPTERS and (
-        bool(SCOPES & set(path.parts[:-1])) or path.stem in SCOPES or path.stem.endswith("_backend")
-    )
+    if rel in ADAPTERS or UNSCOPED & set(path.parts):
+        return False
+    named = bool(SCOPES & set(path.parts[:-1])) or path.stem in SCOPES or path.stem.endswith("_backend")
+    return named or any(_called(n) in DECLARING for n in ast.walk(tree) if isinstance(n, ast.Call))
+
+
+def _called(node: ast.Call) -> str | None:
+    func = node.func
+    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+
+
+def _own(scope: ast.AST) -> Iterator[ast.AST]:
+    """Yield the nodes of `scope` that are not inside a function it holds (those functions themselves included)."""
+    pending = list(ast.iter_child_nodes(scope))
+    while pending:
+        node = pending.pop()
+        yield node
+        if not isinstance(node, FUNCTIONS):
+            pending.extend(ast.iter_child_nodes(node))
 
 
 _CONSTANTS: dict[Path, dict[str, str]] = {}
@@ -77,18 +98,66 @@ class _Module:
             target = node.target if isinstance(node, ast.AnnAssign) else target
             if isinstance(target, ast.Name) and (text := self.literal(getattr(node, "value", None))) is not None:
                 self.constants[target.id] = text
-        self.aliases: set[str] = set()
-        self.keys: set[str] = set()
+        self.scopes: list[ast.AST] = [self.tree]
+        self.aliases: dict[ast.AST, set[str]] = {self.tree: set()}
+        self.keys: dict[ast.AST, set[str]] = {self.tree: set()}
+        self.current: set[str] = set()
+        self.current_keys: set[str] = set()
         if constants_only:
             return
-        while new := self._aliased() - self.aliases:
-            self.aliases |= new
-        self.keys = set(self._iterations())
+        self.scopes += [n for n in ast.walk(self.tree) if isinstance(n, FUNCTIONS)]
+        self.functions = {n.name: n for n in self.scopes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+        self.aliases = {scope: set() for scope in self.scopes}
+        while bound := [
+            (at, name) for scope in self.scopes for at, name in self._bindings(scope) if name not in self.aliases[at]
+        ]:
+            for at, name in bound:
+                self.aliases[at].add(name)
+        self.keys = {scope: set(self._iterations(self.enter(scope))) for scope in self.scopes}
 
-    def _aliased(self) -> set[str]:
-        """Return the names assigned a fact anywhere in the module."""
-        assigned = (n for n in ast.walk(self.tree) if isinstance(n, ast.Assign) and self.fact(n.value))
-        return {t.id for n in assigned for t in n.targets if isinstance(t, ast.Name)}
+    def enter(self, scope: ast.AST) -> ast.AST:
+        """Read names as `scope` binds them, and return it."""
+        self.current = self.aliases[scope]
+        return scope
+
+    def _bindings(self, scope: ast.AST) -> list[tuple[ast.AST, str]]:
+        """Return `(scope, name)` for each name bound to a fact in `scope`, or in a function it passes one to."""
+        found: list[tuple[ast.AST, str]] = []
+        for node in _own(self.enter(scope)):
+            if isinstance(node, ast.Assign):
+                found += [(scope, n) for t in node.targets for n in self._pairs(t, node.value)]
+            elif isinstance(node, ast.AnnAssign | ast.NamedExpr) and node.value is not None:
+                found += [(scope, n) for n in self._pairs(node.target, node.value)]
+            elif isinstance(node, ast.For | ast.AsyncFor | ast.comprehension):
+                listed = node.iter.elts if isinstance(node.iter, ast.List | ast.Tuple | ast.Set) else []
+                if isinstance(node.target, ast.Name) and any(self.fact(e) for e in listed):
+                    found.append((scope, node.target.id))
+            elif isinstance(node, ast.Call):
+                found += self._passed(node)
+        return found
+
+    def _pairs(self, target: ast.AST, value: ast.AST) -> Iterator[str]:
+        if isinstance(target, ast.Name) and self.fact(value):
+            yield target.id
+        elif isinstance(target, ast.Tuple | ast.List) and isinstance(value, ast.Tuple | ast.List):
+            if len(target.elts) == len(value.elts):
+                for t, v in zip(target.elts, value.elts, strict=True):
+                    yield from self._pairs(t, v)
+
+    def _passed(self, node: ast.Call) -> list[tuple[ast.AST, str]]:
+        """Return `(function, parameter)` for each fact `node` passes to a lambda or a function of this module."""
+        func = node.func
+        callee: ast.AST | None = func if isinstance(func, ast.Lambda) else None
+        if isinstance(func, ast.Name):
+            callee = self.functions.get(func.id)
+        if not isinstance(callee, FUNCTIONS):
+            return []
+        positional = [a.arg for a in (*callee.args.posonlyargs, *callee.args.args)]
+        named = {*positional, *(a.arg for a in callee.args.kwonlyargs)}
+        found: list[tuple[ast.AST, str]] = [
+            (callee, p) for p, a in zip(positional, node.args, strict=False) if self.fact(a)
+        ]
+        return found + [(callee, k.arg) for k in node.keywords if k.arg in named and self.fact(k.value)]
 
     def _import(self, node: ast.ImportFrom, seen: frozenset[Path]) -> None:
         base = self.path.parent
@@ -126,7 +195,9 @@ class _Module:
         if isinstance(node, ast.Attribute):
             return node.attr in FACTS
         if isinstance(node, ast.Name):
-            return node.id in self.aliases
+            return node.id in self.current
+        if isinstance(node, ast.Dict):
+            return any(k is None and self.fact(v) for k, v in zip(node.keys, node.values, strict=True))
         return isinstance(node, ast.Subscript) and self.literal(node.slice) in FACTS
 
     def _fact_call(self, node: ast.Call) -> bool:
@@ -138,9 +209,9 @@ class _Module:
             return self.literal(node.args[1]) in FACTS
         return name in COPIES and len(node.args) == 1 and self.fact(node.args[0])
 
-    def _iterations(self) -> Iterator[str]:
-        """Yield the names bound to a fact's keys by a loop or comprehension over it, its `keys()` or its `items()`."""
-        for node in ast.walk(self.tree):
+    def _iterations(self, scope: ast.AST) -> Iterator[str]:
+        """Yield the names `scope` binds to a fact's keys by a loop or comprehension over it, its keys or items."""
+        for node in _own(scope):
             if isinstance(node, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp):
                 loops: list[ast.comprehension | ast.For | ast.AsyncFor] = list(node.generators)
             elif isinstance(node, ast.For | ast.AsyncFor):
@@ -196,7 +267,7 @@ def _reads(module: _Module, node: ast.AST, mapping: ast.AST | None, key: str | N
         return False
     if isinstance(node, ast.MatchMapping):
         return module.fact(module.subject(node))
-    if isinstance(mapping, ast.Name) and mapping.id in module.keys:
+    if isinstance(mapping, ast.Name) and mapping.id in module.current_keys:
         return True
     return module.fact(mapping)
 
@@ -210,18 +281,25 @@ def profile_terms(profiles: Collection[Path]) -> set[str]:
     return terms
 
 
-def _module_findings(module: _Module, rel: str, terms: Collection[str]) -> Iterator[tuple[int, str]]:
-    for node in ast.walk(module.tree):
-        line = getattr(node, "lineno", 0)
-        if isinstance(node, ast.Attribute) and module.fact(node.value) and node.attr not in MAPPING_METHODS:
-            yield line, f"literal key read of a dataset fact: {ast.get_source_segment(module.source, node)}"
-        read = False
-        for found, mapping, key in module.keyed(node):
-            if not read and _reads(module, found, mapping, key):
-                read = True
-                yield line, f"literal key read of a dataset fact: {ast.get_source_segment(module.source, found)}"
-            if key in terms:
-                yield line, f"dataset term {key!r}"
+def _module_findings(module: _Module, terms: Collection[str]) -> Iterator[tuple[int, str]]:
+    for scope in module.scopes:
+        module.enter(scope)
+        module.current_keys = module.keys[scope]
+        for node in _own(scope):
+            yield from _node_findings(module, node, terms)
+
+
+def _node_findings(module: _Module, node: ast.AST, terms: Collection[str]) -> Iterator[tuple[int, str]]:
+    line = getattr(node, "lineno", 0)
+    if isinstance(node, ast.Attribute) and module.fact(node.value) and node.attr not in MAPPING_METHODS:
+        yield line, f"literal key read of a dataset fact: {ast.get_source_segment(module.source, node)}"
+    read = False
+    for found, mapping, key in module.keyed(node):
+        if not read and _reads(module, found, mapping, key):
+            read = True
+            yield line, f"literal key read of a dataset fact: {ast.get_source_segment(module.source, found)}"
+        if key in terms:
+            yield line, f"dataset term {key!r}"
 
 
 def findings(paths: list[Path], root: Path = ROOT, terms: Collection[str] = ()) -> list[str]:
@@ -229,8 +307,8 @@ def findings(paths: list[Path], root: Path = ROOT, terms: Collection[str] = ()) 
     found: set[tuple[str, int, str]] = set()
     for path in paths:
         rel = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
-        if in_scope(rel) and path.is_file():
-            found |= {(rel, line, what) for line, what in _module_findings(_Module(path, root), rel, terms)}
+        if path.is_file() and in_scope(rel, ast.parse(path.read_text(encoding="utf-8"))):
+            found |= {(rel, line, what) for line, what in _module_findings(_Module(path, root), terms)}
     return [f"{rel}:{line}: {what}" for rel, line, what in sorted(found)]
 
 

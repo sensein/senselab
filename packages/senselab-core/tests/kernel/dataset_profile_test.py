@@ -11,7 +11,7 @@ pytestmark = pytest.mark.logic
 
 CHANNEL = {"name": "x", "type": "accel", "units": "g"}
 WHOLE: dict[str, Any] = {
-    "format": "dataset-profile@1.1",
+    "format": "dataset-profile@1.0",
     "name": "toy-cohort",
     "entities": {"participant": {"source": "sub", "level": 0}, "visit": {"source": "ses", "level": 1}},
     "sidecar": {"age": "participant.age_years"},

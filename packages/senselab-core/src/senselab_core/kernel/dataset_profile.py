@@ -1,4 +1,4 @@
-"""The dataset profile `dataset-profile@1.1`: how a dataset's records are read, and the values fitted on it.
+"""The dataset profile `dataset-profile@1.0`: how a dataset's records are read, and the values fitted on it.
 
 `runtime.datasets.load_dataset_profile` reads one through its layers. Task code reads a part of it only as a declared
 profile slice `dataset.<section>.<key>` (`TaskSpec.profile_slices`), `<section>` one of `SECTIONS`.
@@ -20,7 +20,8 @@ SECTIONS: Final = ("entities", "sidecar", "views", "fitted", "artifacts")
 """The sections of a dataset profile a `dataset.` profile slice may name."""
 
 FITTED_SLICE: Final = "dataset.fitted."
-"""The prefix of a slice of a fitted value; one holding None makes its node absent, `unfitted`, at plan time."""
+"""The prefix of a slice of a fitted value; one holding None at any depth makes its node absent, `unfitted`, at plan
+time."""
 
 ARTIFACT_SLICE: Final = "dataset.artifacts."
 """The prefix of a slice of one artifact, keyed by the artifact's sha256 alone (`keyed_value`)."""
@@ -55,8 +56,20 @@ Fitted = Annotated[
 
 
 def keyed_value(name: str, value: Any) -> Any:  # noqa: ANN401 - a slice's JSON value
-    """Return what the value of slice `name` enters a key as: an artifact's sha256, any other value as it is."""
-    return value["sha256"] if name.startswith(ARTIFACT_SLICE) else value
+    """Return what the value of slice `name` enters a key as.
+
+    An artifact enters as its sha256; a fitted value holding None at any depth as None, the unfitted value; any other
+    value as it is.
+    """
+    if name.startswith(ARTIFACT_SLICE):
+        return value["sha256"]
+    return None if name.startswith(FITTED_SLICE) and _unfitted(value) else value
+
+
+def _unfitted(value: object) -> bool:
+    if isinstance(value, Mapping):
+        return any(_unfitted(v) for v in value.values())
+    return value is None
 
 
 class EntitySpec(Frozen):
@@ -102,7 +115,7 @@ class ArtifactRef(Frozen):
 
 
 class DatasetProfile(Formatted):
-    """A `dataset-profile@1.1` document.
+    """A `dataset-profile@1.0` document.
 
     Attributes:
         name: The profile's name.

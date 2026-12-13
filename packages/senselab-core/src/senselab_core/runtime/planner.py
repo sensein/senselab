@@ -485,7 +485,11 @@ UNFITTED = Absent(cause_class="content", cause="unfitted")
 
 
 def plan_absent(logical: LogicalPlan) -> dict[str, Absent]:
-    """Return each node of `logical` absent at plan time, by path: `UNFITTED` where a fitted slice it reads is None."""
+    """Return each node of `logical` absent at plan time, by path.
+
+    A node is `UNFITTED` when a fitted slice it reads holds None at or under its path, so is keyed as None
+    (`keyed_value`).
+    """
     unfitted = slice_identity(None)
     return {
         path: UNFITTED

@@ -194,6 +194,14 @@ def test_param_slice_keys_and_absents_only_its_profile() -> None:
     assert _changed(base, fitted) == {"c"} and dict(fitted.absent) == {}
 
 
+def test_a_none_under_the_resolved_path_is_unfitted() -> None:
+    """A fitted mapping holding None at any depth is unfitted: its node is absent, and refitting the rest keeps that."""
+    partial = _planned(_peaks({"band_hz": None, "prominence": 0.3}, {"band_hz": 2000.0}), PEAK_NODES)
+    assert dict(partial.absent) == {"s": Absent(cause_class="content", cause="unfitted")}
+    deeper = _planned(_peaks({"band": {"low_hz": None}, "prominence": 0.4}, {"band_hz": 2000.0}), PEAK_NODES)
+    assert dict(deeper.absent) == dict(partial.absent) and _changed(partial, deeper) == set()
+
+
 def test_artifact_slice_keys_on_its_digest() -> None:
     """An artifact slice is keyed by the artifact's sha256: moving it keeps the key, other bytes change it."""
 

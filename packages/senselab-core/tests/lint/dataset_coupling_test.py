@@ -1,6 +1,8 @@
 """The dataset-coupling check: task, backend and pipeline code holds no dataset fact but declared slices (P-12)."""
 
+import ast
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -71,6 +73,16 @@ SPELLINGS = {
     "fitted": ({"m.py": _body('return profile.fitted["onset"]')}, 'profile.fitted["onset"]'),
     "views": ({"m.py": _body('return profile.views["motion"]')}, 'profile.views["motion"]'),
     "artifacts": ({"m.py": _body('return profile.artifacts.get("peaks")')}, 'profile.artifacts.get("peaks")'),
+    "annotated": ({"m.py": _body("c: dict = record.sidecar", 'return c["age"]')}, 'c["age"]'),
+    "walrus": ({"m.py": _body("if d := record.sidecar:", '    return d["age"]')}, 'd["age"]'),
+    "unpacked": ({"m.py": _body("(a,) = (record.sidecar,)", 'return a["age"]')}, 'a["age"]'),
+    "for-target": ({"m.py": _body("for e in [record.sidecar]:", '    return e["age"]')}, 'e["age"]'),
+    "lambda": ({"m.py": _body('return (lambda b: b["age"])(record.sidecar)')}, 'b["age"]'),
+    "inner-function": (
+        {"m.py": _body("def read(m):", '    return m["age"]', "return read(record.sidecar)")},
+        'm["age"]',
+    ),
+    "dict-unpacked": ({"m.py": _body('return {**record.sidecar}["age"]')}, '{**record.sidecar}["age"]'),
 }
 
 
@@ -85,6 +97,30 @@ def test_a_read_by_a_variable_key_or_a_mapping_method_passes(tmp_path: Path) -> 
     """Reading by a key the code is given, or iterating, is not dataset knowledge."""
     body = _body("return record.entities[key], record.sidecar.items(), record.entities.get(key), profile.fitted[k]")
     assert _reported(tmp_path, {"m.py": body.replace("profile)", "profile, key, k)")}) == []
+
+
+def test_an_alias_in_one_function_is_not_one_in_another(tmp_path: Path) -> None:
+    """A name holding a fact in one function is an ordinary name in another."""
+    body = (
+        _body("s = record.sidecar", "return list(s)")
+        + "\n\ndef g(config):\n    s = config.settings\n    return s['batch']\n"
+    )
+    assert _reported(tmp_path, {"m.py": body}) == []
+
+
+DECLARES = re.compile(r"(@task\(|@backend\(|\bTaskSpec\(|\bBackendSpec\(|\bPipeline\()")
+
+
+def test_every_task_backend_and_pipeline_module_is_in_scope() -> None:
+    """Each module of package source that declares a task, backend or pipeline is checked, wherever it lives."""
+    outside = []
+    for path in dc.default_paths():
+        rel = path.relative_to(dc.ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        skipped = {"vendor", "testing", "kernel"} & set(Path(rel).parts)
+        if not skipped and DECLARES.search(text) and not dc.in_scope(rel, ast.parse(text)):
+            outside.append(rel)
+    assert outside == []
 
 
 def test_only_task_backend_and_pipeline_modules_are_checked(tmp_path: Path) -> None:

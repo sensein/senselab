@@ -148,7 +148,7 @@ MEASURE_UNFIT_FORMAT = "measure-unfit@1.0"
 RUN_CONFIG_FORMAT = "run-config@2.3"
 """The format of a run config, `runtime/data/run/default@1.yaml` or a user's: thresholds, calibration, identity."""
 
-DATASET_PROFILE_FORMAT = "dataset-profile@1.1"
+DATASET_PROFILE_FORMAT = "dataset-profile@1.0"
 """The format of a dataset profile: entities, sidecar mapping, views, fitted values and fitted-profile artifacts."""
 
 PLACEMENT_REQUEST_FORMAT = "placement-request@1.0"

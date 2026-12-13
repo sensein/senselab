@@ -25,7 +25,7 @@ environments.
   kernel summed in float64), its output the same series type with float32 samples. A bare name is refused naming its
   replacement. A backend may declare the param values it supports, checked at plan time. A `map` over a task's list
   output runs one job per element, each keyed by the element's own content, so equal elements run once. A dataset
-  profile (`dataset-profile@1.1`) holds a dataset's entities, sidecar mapping, views, fitted values (which may nest)
+  profile (`dataset-profile@1.0`) holds a dataset's entities, sidecar mapping, views, fitted values (which may nest)
   and artifacts; a task reads one only as a declared slice, whose path may take a `{param}` from the node, and which
   keys only that task's jobs. A node reading an unfitted value is absent at plan time.
   `scripts/check_dataset_coupling.py` keeps dataset facts out of task, backend and pipeline code. Pipelines are not
