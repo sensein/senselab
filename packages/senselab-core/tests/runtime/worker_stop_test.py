@@ -88,9 +88,9 @@ def hang_s(slack_tests: dict[str, Any]) -> float:
 def test_timeout_is_resource_fault(
     array_parent: Path, lease_clock: Callable[..., ManualClock], slack_tests: dict[str, Any]
 ) -> None:
-    """A load or request past its timeout is `WorkerTimeout`, a typed resource fault, and the worker is killed.
+    """A request past its timeout is `WorkerTimeout`, a typed resource fault, and the worker is killed.
 
-    A lost wake in either half fails within `stop_test.hang_s` real seconds, not at the tier's budget.
+    A lost wake fails within `stop_test.hang_s` real seconds, not at the tier's budget.
     """
     hang_s = slack_tests["stop_test"]["hang_s"]
     clock = lease_clock(spends="park", hang_s=hang_s)
@@ -109,11 +109,18 @@ def test_timeout_is_resource_fault(
     assert (record["fault"], record["gap"]) == ("resource", False) and isinstance(error, WorkerTimeout)
     assert not client.alive and error.__notes__
     client.close()
+
+
+@pytest.mark.logic
+def test_load_timeout_is_resource_fault(
+    array_parent: Path, backends_importable: None, lease_clock: Callable[..., ManualClock], hang_s: float
+) -> None:
+    """A load not answered within its timeout is `WorkerTimeout`; the worker cannot answer first."""
     with pytest.raises(WorkerTimeout):
         open_worker(
             PYTHON,
-            FAKE,
-            init={},
+            "backends.forking_backend_fixture",
+            init={"load_mode": "hang"},
             array_parent=array_parent,
             load_timeout=0.0,
             graces=GRACES,
