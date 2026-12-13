@@ -50,7 +50,7 @@ class RealWorkers:
 
     One worker is live at a time: starting a worker first stops those started before it. Each worker loads its
     backend's first model (else its task's catalogue default, when there is one) at the packaged catalogue's pin,
-    on `cuda` when this process sees a GPU, else `cpu`.
+    on `cuda` when this process sees a GPU, else `cpu`; each request is bounded by the profile's `timeouts.request_s`.
     """
 
     def __init__(self, profile: ExecutionProfile, device: str | None = None) -> None:
@@ -93,7 +93,7 @@ class RealWorkers:
             return server_worker(backend, init, server)
         from senselab_core.runtime.execution.providers import open_worker  # noqa: PLC0415 - pydra, imported on use
 
-        worker = open_worker(env.python, backend.worker, init=init)
+        worker = open_worker(env.python, backend.worker, init=init, request_timeout=self.profile.timeouts.request_s)
         self.started.append(worker)
         return worker
 

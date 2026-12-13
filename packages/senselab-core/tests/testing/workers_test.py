@@ -159,3 +159,11 @@ def test_server_backend_starts_over_its_server_not_in_the_env_python(env_python:
     finally:
         use_packaged(previous)
     assert not (tmp_path / "argv.json").exists()
+
+
+def test_a_worker_is_bounded_by_the_profiles_request_time(env_python: Path) -> None:  # noqa: ARG001 - the fixture
+    """Each request to a started worker is bounded by the profile's `timeouts.request_s`, as a pool call is."""
+    workers = RealWorkers(ExecutionProfile.load("laptop", {"timeouts": {"request_s": 7}}))
+    worker = workers(fake.ECHO.name, "fake-isolated")
+    assert isinstance(worker, WorkerClient) and worker.request_timeout == 7
+    workers.close()

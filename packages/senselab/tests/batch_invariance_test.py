@@ -1,6 +1,8 @@
 """Each packaged backend's batch-invariance run: on its env and catalogue model, batched equals alone."""
 
 import contextlib
+import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -17,10 +19,21 @@ from senselab_core.testing.contracts import AUDIO_RATE, batch_invariance_cases, 
 from senselab_core.testing.values import samples_of
 from senselab_core.testing.workers import RealWorkers
 
+TIER_BUDGETS = json.loads((Path(__file__).parent / "data" / "tier_budgets.json").read_text())["tiers"]
+"""Each test tier's budget and its derivation."""
+PROFILE_VARIABLE = "SENSELAB_TEST_PROFILE"
+"""The variable naming the site profile model and GPU tests run under."""
 REGISTRY = PACKAGED.registry
 BACKENDS = [b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)]
+PROFILE = ExecutionProfile.load(Path(site)) if (site := os.environ.get(PROFILE_VARIABLE)) else ExecutionProfile.load()
+"""The profile the cases run under: the site profile a run names, else the packaged one."""
+BOUND_S = TIER_BUDGETS["env"]["budget_s"] * (1 + len(probed_sizes(PROFILE)))
+"""A case's bound: one env-tier budget for each pass over its items, alone and at each probed size."""
 CASES = [
-    pytest.param(name, marks=[pytest.mark.vllm_server(starts=1)] if backend.server is not None else [])
+    pytest.param(
+        name,
+        marks=[pytest.mark.vllm_server(starts=1)] if backend.server is not None else [pytest.mark.timeout(BOUND_S)],
+    )
     for (name, _), backend in zip(
         batch_invariance_cases(REGISTRY, sizes=(), start=lambda task, backend: contextlib.nullcontext()),
         BACKENDS,
@@ -70,3 +83,12 @@ def test_every_batched_output_type_declares_where_its_content_is() -> None:
         tag.split(".")[0] for tag, cls in WIRE_FORMATS.items() if any(isinstance(samples_of(cls)[0], k) for k in kinds)
     }
     assert tags and sorted(t for t in tags if COMPARISONS[t].holds is None) == []
+
+
+@pytest.mark.logic
+def test_every_model_case_is_bounded_by_its_passes() -> None:
+    """A case other than a server backend's ends within one env-tier budget per pass over its items, not the tier's."""
+    bounded = {p.values[0]: [m.args[0] for m in p.marks if m.name == "timeout"] for p in CASES}
+    for backend, (name, bounds) in zip(BACKENDS, bounded.items(), strict=True):
+        assert bounds == ([] if backend.server is not None else [BOUND_S]), name
+    assert BOUND_S > TIER_BUDGETS["env"]["budget_s"]
