@@ -2816,6 +2816,7 @@ General tasks taken out of the deferred and not-migrated work, added to Phase 5'
 | `text.phonemize` | `Transcript` → `Transcript` of phones per word (backend `g2p_en`) | audio_analysis `harvesters.py` |
 | `labels.ontology`, AudioSet source categories | `Intervals` of `audio.classify` scores → `Intervals` of mass per category | audio_analysis `sound_sources.py` (C-18) |
 | `audio.enhancement_leakage` | `Audio` + enhanced `Audio` → `Intervals` of suppression depth and leakage margin dB | audio_analysis `foreground.py` |
+| a proper BIDS adapter | a BIDS tree → `Dataset`, validated and read with the BIDS schema tools | owner decision 34 (Task 9 reads a BIDS-like layout) |
 
 ---
 

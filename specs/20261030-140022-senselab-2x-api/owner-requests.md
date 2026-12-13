@@ -85,3 +85,15 @@ Owner decision 33, in plain wording (the plan's decision numbering, `plans/phase
 - Word consensus, loudness and SQUIM speech quality move to Phase 5 as general tasks.
 - The P-12 exit runs on the public fixture and the synthetic cohort only, without B2AI. Task protocols, lexicons and
   cohort land with their first reader.
+
+## 2026-12-13 (Phase 4 Task 9)
+
+Owner decision 34, in plain wording (the plan's decision numbering, `plans/phase-4.md`): "instead of thinking as proper
+bids, it should treat it as some structured representation. a proper bids adapter would use bids schema tools. that can
+be a future enhancement. the voice dataset is bids-like."
+
+- The dataset adapter is a structured, BIDS-like layout adapter, not a BIDS validator. The dataset profile declares the
+  layout (entity keys and directory levels, sidecar mapping, views); the adapter reads files as declared and enforces no
+  BIDS rule the profile does not state. Its public names claim no BIDS conformance (`layout_dataset`, `Dataset.layout`,
+  the ignored reason `outside-layout`); the BIDS-like layout stays the default, since the voice dataset uses one.
+- A proper BIDS adapter built on the BIDS schema tools is a Phase 5 item.

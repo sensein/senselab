@@ -329,7 +329,7 @@ list, and declared `audio` twice without a type. The builder as built (`kernel/p
 ### 4.6 Dataset and profiles (P-11, P-12, P-18)
 
 ```python
-ds = sl.Dataset.bids("/data/ds", dataset_profile="voice-cohort:2026-09")
+ds = sl.Dataset.layout("/data/ds", dataset_profile="voice-cohort:2026-09")
 ds = sl.Dataset.from_records([{"audio": "a.wav", "participant": "p1"}])
 ds = ds.filter(task="reading-passage")
 ```
@@ -341,13 +341,14 @@ ds = ds.filter(task="reading-passage")
   input of one name, and no other input reads it, it binds to that input; otherwise the error names the cause, and
   the `bind` to pass when exactly one record input fits. The resolved mapping, automatic entries included, is the
   logical plan's `bind`, so an automatic bind and the explicit bind it resolves to give one plan hash.
-- **Adapters.** The BIDS adapter parses entities once, with one implementation, under a dataset profile
-  (BIDS defaults without one).
+- **Adapters.** The layout adapter parses entities once, with one implementation, as a dataset profile declares
+  its layout (a BIDS-like default without one). It is a structured-layout reader, not a BIDS validator (owner
+  decision 34); a BIDS adapter on the BIDS schema tools is a Phase 5 item.
   - The profile's entities are the directories in level order, its views name a record's inputs by suffix, and its
     `sidecar` section maps canonical fields to key paths in the merged JSON and `participants.tsv`; a record under a
     profile holds only those fields.
   - A name matches whole and its entities equal its directories'. Every file of a requested extension is a record
-    or listed in `BidsDataset.ignored` under one `IgnoredReason`: `outside-grammar`, `entity-mismatch`,
+    or listed in `LayoutDataset.ignored` under one `IgnoredReason`: `outside-layout`, `entity-mismatch`,
     `derivative`, `symlink-out-of-root`, `caseless-collision` or `unreadable`.
   - `ignored` survives `filter`, `shard` and `groups`. A plan refuses a dataset whose ignored files may be data
     (`symlink-out-of-root`, `unreadable`, `caseless-collision`) unless `allow_ignored=True`; every ignored file is
