@@ -1,11 +1,12 @@
-format: comparison@1.0
+format: comparison@1.1
 # How each field of a kernel type's wire form compares, by the type's `<name>@<major>`. A field is `exact` (equal
 # values), `{close: <threshold>}` (numpy `isclose` within the run config's threshold of that name) or
 # `{close: frames, frames: <n>}` (within `n` steps of the value's own `time_step_ns`, its model's frame grid). Field
 # patterns are index-free paths below the type's own `format` leaf, `*` matching any characters; the first match wins.
 # `optional` marks the parent of an optional nested value (`span: Span | None`): absent it is one `[None]` leaf that
 # agrees with itself and differs from the value's leaves. `match_labels` names the label, start and end columns
-# compared under the optimal one-to-one label map. An `ignored` field is provenance and is never judged.
+# compared under the optimal one-to-one label map. An `ignored` field is provenance and is never judged. `holds` is
+# the field pattern a value holds its content at: a value with no filled leaf there is empty (`compare.holds_content`).
 types:
   absent@1:
     fields:
@@ -95,6 +96,7 @@ types:
       drift_ppm: {close: value}
       uncertainty_ns: {close: time_ns}
   transcript@3:
+    holds: segments*text
     fields:
       format: exact
       time_step_ns: exact

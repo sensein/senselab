@@ -3,6 +3,7 @@
 import contextlib
 import functools
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -478,3 +479,14 @@ def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
     data = [item["inputs"]["audio"]["groups"]["audio"]["data"][0] for item in sent[:4]]
     assert len({d.size for d in data}) == 4
     assert all(numpy.array_equal(d, speech[: d.size]) for d in data)
+
+
+@pytest.mark.contract
+def test_batch_invariance_refuses_a_timed_transcript_with_no_text() -> None:
+    """A backend answering a transcript with an extent and a time step but no segment fails the case."""
+    span = {"start_ns": 0, "end_ns": 1_000_000_000, "clock_id": "c"}
+    heard_nothing = {"format": "transcript@3.0", "segments": [], "extent": span, "time_step_ns": 20_000_000}
+    silent = _fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": heard_nothing})})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=silent)
+    with pytest.raises(AssertionError, match="empty"):
+        case()

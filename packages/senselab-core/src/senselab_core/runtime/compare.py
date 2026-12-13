@@ -1,6 +1,6 @@
 """Output agreement by standard comparisons: hash equality, exact equality, and `isclose` within named thresholds.
 
-`runtime/data/comparison.yaml` (`comparison@1.0`) declares, per kernel type, how each field of its wire form
+`runtime/data/comparison.yaml` (`comparison@1.1`) declares, per kernel type, how each field of its wire form
 compares (`COMPARISONS`); the thresholds its rules name are the run config's (`RunConfigFile.load`, over the packaged
 `runtime/data/run/default@1.yaml`). `compare` decides whether two outputs agree and returns the field-level
 differences, each with the threshold it was judged by. Outputs are compared as their flattened leaves (`flatten`).
@@ -21,14 +21,14 @@ import numpy
 from pydantic import AfterValidator, Field, PlainSerializer, Strict, field_serializer, field_validator
 
 from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
-from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted
+from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted, FormatVerdict, check
 from senselab_core.kernel.identity import TIME_STEP_FIELD, field_pattern, index_free
 from senselab_core.kernel.wire import TYPE_TAGS
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.layers import BASE_PROFILE, JsonDocument, load_profile
 
-COMPARISON_FORMAT = "comparison@1.0"
+COMPARISON_FORMAT = "comparison@1.1"
 FRAMES = "frames"
 """The `close` of a rule within a number of steps of the value's own `time_step_ns`, and the key giving that number."""
 
@@ -235,10 +235,14 @@ class Rule:
 
 @dataclass(frozen=True)
 class TypeComparison:
-    """How a kernel type's fields compare: `(pattern, rule)` pairs, first match wins, and its label columns."""
+    """How a kernel type's fields compare: `(pattern, rule)` pairs, first match wins, and its label columns.
+
+    `holds` is the field pattern a value of the type holds its content at (`holds_content`); None when any field does.
+    """
 
     fields: tuple[tuple[str, Rule], ...]
     match_labels: tuple[str, str, str] | None = None
+    holds: str | None = None
 
     def rule(self, relative: str) -> Rule | None:
         """Return the rule of the first pattern matching the index-free `relative` path, or None."""
@@ -266,22 +270,29 @@ def _rule(where: str, raw: object) -> Rule:
 
 
 def parse_comparisons(text: str) -> Mapping[str, TypeComparison]:
-    """Return the per-type comparisons a `comparison@1.0` document declares, keyed by `<name>@<major>`.
+    """Return the per-type comparisons a `comparison@1.1` document declares, keyed by `<name>@<major>`.
 
     Raises:
         ValueError: the document is not of that format and form.
     """
     raw = load_yaml(text, "comparison table")
-    if raw.get("format") != COMPARISON_FORMAT or not isinstance(raw.get("types"), dict):
+    if check(COMPARISON_FORMAT, raw.get("format")) is not FormatVerdict.ACCEPTED or not isinstance(
+        raw.get("types"), dict
+    ):
         raise ValueError(f"a comparison table is a mapping of format {COMPARISON_FORMAT!r} and 'types'")
     out = {}
     for name, entry in raw["types"].items():
         if (
             not isinstance(entry, dict)
             or not isinstance(entry.get("fields"), dict)
-            or set(entry) - {"fields", "match_labels"}
+            or set(entry) - {"fields", "match_labels", "holds"}
         ):
-            raise ValueError(f"{COMPARISON_FORMAT} type {name}: a mapping of 'fields' and an optional 'match_labels'")
+            raise ValueError(
+                f"{COMPARISON_FORMAT} type {name}: a mapping of 'fields' and optional 'match_labels' and 'holds'"
+            )
+        holds = entry.get("holds")
+        if holds is not None and (not isinstance(holds, str) or not holds):
+            raise ValueError(f"{COMPARISON_FORMAT} type {name}: holds is a non-empty field pattern")
         labels = entry.get("match_labels")
         if labels is not None and (not isinstance(labels, dict) or set(labels) != {"label", "start", "end"}):
             raise ValueError(f"{COMPARISON_FORMAT} type {name}: match_labels names 'label', 'start' and 'end'")
@@ -290,6 +301,7 @@ def parse_comparisons(text: str) -> Mapping[str, TypeComparison]:
         out[str(name)] = TypeComparison(
             fields=tuple((str(p), _rule(f"{name}.{p}", r)) for p, r in entry["fields"].items()),
             match_labels=None if labels is None else (labels["label"], labels["start"], labels["end"]),
+            holds=holds,
         )
     return out
 
@@ -350,6 +362,36 @@ def _type_of(leaf: Value | None, comparisons: Comparisons) -> str | None:
     if key in TYPE_TAGS:
         raise UndeclaredComparison(tag)
     return None
+
+
+def _filled(leaf: Value) -> bool:
+    return any(x is not None for x in leaf) if isinstance(leaf, list) else leaf not in ('""', "null")
+
+
+def holds_content(value: object, comparisons: Comparisons | None = None) -> bool:
+    """Whether the wire form `value` holds content.
+
+    Each kernel value in it whose type declares `holds` must have a filled leaf (a non-empty text or a number) at a
+    path below it matching that pattern. A value with no such kernel value needs any filled leaf other than a
+    `format`.
+
+    Raises:
+        UndeclaredComparison: as `typed_values`.
+    """
+    table = COMPARISONS if comparisons is None else comparisons
+    fields = flatten(value)
+    held = {p: table[t].holds for p, t in typed_values(fields, table).items() if table[t].holds is not None}
+    if not held:
+        return any(_filled(leaf) for path, leaf in fields.items() if path.rpartition(".")[2] != "format")
+    return all(
+        any(
+            _filled(leaf)
+            and path.startswith(f"{prefix}.")
+            and field_pattern(pattern).fullmatch(index_free(path.removeprefix(f"{prefix}.")))
+            for path, leaf in fields.items()
+        )
+        for prefix, pattern in held.items()
+    )
 
 
 def typed_values(fields: Mapping[str, Value], comparisons: Comparisons | None = None) -> dict[str, str]:

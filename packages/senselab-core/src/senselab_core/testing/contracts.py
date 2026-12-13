@@ -56,7 +56,7 @@ from senselab_core.kernel.results import Intervals, TextSpans, Transcript, Trans
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
-from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare
+from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare, holds_content
 from senselab_core.runtime.keys import SINGLE, Call, Placement, call_identity_of, fixed_formation, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -289,10 +289,10 @@ def batch_invariance_cases(
 
     The case starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
     runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`). Every item must succeed
-    alone with no empty output port, and its batched outputs must agree with them under `thresholds` (the packaged
-    run config's when None) by `compare`. An audio input is a prefix of `speech` (mono samples at `AUDIO_RATE`), the
-    items' lengths cycling through `LENGTH_CYCLE` fractions of it; without `speech`, a tone of that many
-    `AUDIO_FRAMES`.
+    alone with every output port holding content (`compare.holds_content`), and its batched outputs must agree with
+    them under `thresholds` (the packaged run config's when None) by `compare`. An audio input is a prefix of `speech`
+    (mono samples at `AUDIO_RATE`), the items' lengths cycling through `LENGTH_CYCLE` fractions of it; without
+    `speech`, a tone of that many `AUDIO_FRAMES`.
     """
     return [
         (
@@ -346,7 +346,7 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
         alone = [worker.run([item], params)[0] for item in items]
         for item, one in zip(items, alone, strict=True):
             assert "outputs" in one, f"item {item['id']} failed alone: {one.get('error')}"
-            hollow = sorted(port for port, value in one["outputs"].items() if _empty(value))
+            hollow = sorted(port for port, value in one["outputs"].items() if not holds_content(value))
             assert not hollow, f"item {item['id']} gives empty output ports {hollow} alone"
         for size in sizes:
             batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
@@ -355,17 +355,6 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
                 assert "outputs" in many, f"{where} failed: {many.get('error')}"
                 found = compare(one["outputs"], many["outputs"], bounds)
                 assert found.agree, f"{where} differs from its result alone at {found.paths}"
-
-
-def _empty(value: object) -> bool:
-    """Whether a wire value holds nothing: None, an empty text, array or collection, or only empty fields."""
-    if isinstance(value, numpy.ndarray):
-        return value.size == 0
-    if isinstance(value, Mapping):
-        return all(_empty(v) for k, v in value.items() if k != "format")
-    if isinstance(value, (list, tuple, str)):
-        return len(value) == 0 or (not isinstance(value, str) and all(_empty(v) for v in value))
-    return value is None
 
 
 PROBE_KEY = "contract_probe"
