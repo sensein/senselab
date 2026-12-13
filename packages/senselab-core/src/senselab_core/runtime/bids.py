@@ -13,7 +13,7 @@ from typing import Any
 from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.dataset import Dataset, FileInput, IgnoredReason, InputRef, Record
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
-from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.datasets import RecordSet, sidecar_fields, view_names
 
 _PAIR = re.compile(r"([a-z]+)-([A-Za-z0-9]+)")
 _SUFFIX = re.compile(r"[A-Za-z0-9]+")
@@ -47,8 +47,7 @@ class BidsDataset(RecordSet):
         layers: Mapping[str, Dataset] | None = None,
     ) -> None:
         """Hold `records` read under `root`, the files not read, and the annotation `layers`."""
-        super().__init__(records, root)
-        self.ignored = FrozenMapping(ignored)
+        super().__init__(records, root, ignored)
         self._layers = FrozenMapping(layers or {})
 
     def layers(self) -> Mapping[str, Dataset]:
@@ -144,16 +143,6 @@ class _Sidecars:
         return merged
 
 
-def _at(document: Mapping[str, Any], path: str) -> tuple[bool, Any]:
-    """Return whether the dotted key `path` is in `document`, and what it holds there."""
-    value: Any = document
-    for key in path.split("."):
-        if not isinstance(value, Mapping) or key not in value:
-            return False, None
-        value = value[key]
-    return True, value
-
-
 class _Grammar:
     """Where a file may be and what its name must say, from a profile's entities: directories in level order."""
 
@@ -167,7 +156,6 @@ class _Grammar:
         if _RESERVED & set(entities):
             raise BidsError(f"entity names {sorted(_RESERVED & set(entities))} are structural")
         self.profile = profile
-        self.views = {} if profile is None else {name: view.suffix for name, view in profile.views.items()}
 
     def read(self, parts: tuple[str, ...], pairs: Mapping[str, str]) -> IgnoredReason | dict[str, str]:
         """Return the entities of the file at `parts` named `pairs`, or why it is not a record."""
@@ -190,15 +178,11 @@ class _Grammar:
 
     def inputs(self, kind: str, ref: InputRef) -> dict[str, InputRef]:
         """Return a file of suffix `kind`'s inputs: one per view of that suffix, else one named for it."""
-        named = [name for name, suffix in self.views.items() if suffix == kind]
-        return {name: ref for name in named} if named else {kind: ref}
+        return {name: ref for name in view_names(self.profile, kind)}
 
     def sidecar(self, raw: Mapping[str, Any]) -> dict[str, Any]:
         """Return the sidecar a record holds: `raw` as read, or under a profile the fields it maps."""
-        if self.profile is None:
-            return dict(raw)
-        found = {field_: _at(raw, path) for field_, path in self.profile.sidecar.items()}
-        return {field_: value for field_, (present, value) in found.items() if present}
+        return sidecar_fields(self.profile, raw)
 
 
 @dataclass

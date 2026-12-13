@@ -1,7 +1,8 @@
 """Fail when task, backend or pipeline code holds a dataset fact, which reaches it only as a declared slice (P-12).
 
 Checked are the modules of ``packages/*/src`` under a ``tasks`` or ``pipelines`` package, named ``tasks`` or
-``pipelines`` or ``*_backend``, naming a worker (``worker=`` or ``WORKER_MODULE``), or declaring a task, backend or
+``pipelines`` or ``*_backend``, named by the registry (the params, worker and ``worker_sources`` modules of each
+registered task and backend), naming a worker (``worker=`` or ``WORKER_MODULE``), or declaring a task, backend or
 pipeline (``@task``, ``Pipeline(...)``, ``Pipeline.from_graph(...)``, ``TaskSpec.model_validate(...)``, however imported);
 ``ADAPTERS``, which read dataset formats, and the ``kernel``, ``testing`` and ``vendor`` subpackages are not. Two checks:
 
@@ -24,11 +25,13 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import sys
 from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 
 from senselab_core.kernel.dataset_profile import SECTIONS
+from senselab_core.runtime.call import packaged
 from senselab_core.runtime.datasets import load_dataset_profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,6 +97,18 @@ def _declares(tree: ast.Module) -> bool:
 
 def _called_name(node: ast.AST) -> str | None:
     return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+
+
+@functools.cache
+def registered_modules() -> frozenset[str]:
+    """Return the modules every registered task and backend is declared in or runs in: params, worker and sources."""
+    registry = packaged().registry
+    names: set[str] = set()
+    for task in registry.tasks():
+        names.add(task.params.__module__)
+        for backend in registry.backends(task.name):
+            names |= {backend.params.__module__, backend.worker, *backend.worker_sources}
+    return frozenset(n for n in names if n)
 
 
 def worker_modules(paths: Collection[Path], root: Path) -> frozenset[str]:
@@ -354,7 +369,7 @@ def _node_findings(module: _Module, node: ast.AST, terms: Collection[str]) -> It
 def findings(paths: list[Path], root: Path = ROOT, terms: Collection[str] = ()) -> list[str]:
     """Return one ``path:line: what`` finding per literal-key read and per key naming one of `terms`."""
     found: set[tuple[str, int, str]] = set()
-    workers = worker_modules(default_paths(root), root)
+    workers = worker_modules(default_paths(root), root) | registered_modules()
     for path in paths:
         rel = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
         if path.is_file() and in_scope(rel, ast.parse(path.read_text(encoding="utf-8")), workers):

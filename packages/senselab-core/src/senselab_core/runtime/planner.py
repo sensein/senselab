@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
+from senselab_core.kernel.dataset import Dataset, IgnoredReason, InputManifest, ManifestRow
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
@@ -92,6 +92,18 @@ CALL_NODE = "call"
 """The id of the one node a task call is planned as."""
 
 _LIST = re.compile(r"^list\[(.+)\]$")
+
+
+class IgnoredInputs(ValueError):
+    """A dataset holds files its source did not read; `allow_ignored=True` acknowledges them."""
+
+    def __init__(self, ignored: Mapping[IgnoredReason, tuple[str, ...]]) -> None:
+        """Name each ignored path with its reason."""
+        self.ignored = ignored
+        listed = "; ".join(f"{reason}: {', '.join(paths)}" for reason, paths in ignored.items())
+        super().__init__(
+            f"the dataset has files that are not records ({listed}); pass allow_ignored=True to plan anyway"
+        )
 
 
 class RecordBinding(ValueError):
@@ -518,6 +530,7 @@ def resolve(  # noqa: PLR0913 - the target and records, then keyword-only resolu
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
     admit: Callable[[str], None] | None = None,
+    allow_ignored: bool = False,
 ) -> tuple[LogicalPlan, InputManifest]:
     """Return the logical plan of `target` over `dataset`, and the input manifest whose digest it holds.
 
@@ -532,6 +545,7 @@ def resolve(  # noqa: PLR0913 - the target and records, then keyword-only resolu
         inputs=inputs,
         resolver=resolver,
         admit=admit,
+        allow_ignored=allow_ignored,
     )
     return found.logical, found.manifest
 
@@ -546,6 +560,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
     admit: Callable[[str], None] | None = None,
+    allow_ignored: bool = False,
 ) -> Resolved:
     """Return the logical plan of `target` over `dataset`, its input manifest and the sources of its inputs.
 
@@ -562,6 +577,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     read.
 
     Raises:
+        IgnoredInputs: `dataset.ignored` is not empty and `allow_ignored` is False.
         InvalidGraph: the graph has issues against the packaged registry, or groups by a key that is not one of the
             dataset's entities.
         NotRunYet: the graph uses a construct the runner does not run yet (`check_runnable`), or a record holds no
@@ -573,6 +589,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         MissingProfileSlice: a declared profile slice is absent.
         UnpinnedModel, RevisionResolutionError, ModelResolutionError: a model cannot be pinned; or what `admit` raises.
     """
+    if dataset is not None and dataset.ignored and not allow_ignored:
+        raise IgnoredInputs(dataset.ignored)
     registry, catalogue = packaged().registry, packaged().catalogue
     call = target if isinstance(target, TaskCall) else None
     spec = None if call is None else registry.spec(call.task)
@@ -659,6 +677,7 @@ class Plan:
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
+    ignored: Mapping[IgnoredReason, tuple[str, ...]] = field(default_factory=dict, compare=False)
 
     @functools.cached_property
     def absent(self) -> Mapping[str, Absent]:
@@ -721,7 +740,7 @@ class Plan:
         """
         profile = self.execution
         if profile is None:
-            return explain(self.hash, self.logical, self.placement, absent=self.absent)
+            return explain(self.hash, self.logical, self.placement, absent=self.absent, ignored=self.ignored)
         from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
@@ -758,6 +777,7 @@ class Plan:
             sizing=sizing,
             footer=[*counted, *waits(profile)],
             absent=self.absent,
+            ignored=self.ignored,
         )
 
     def _reading(  # noqa: PLR0913 - what a plan is read against
@@ -928,6 +948,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     placement: Mapping[str, Any] | Path | str | None = None,
     placement_hook: PlacementHook | str | None = None,
     session: Any = None,  # noqa: ANN401 - a PoolSession
+    allow_ignored: bool = False,
 ) -> Plan:
     """Return `target` over `dataset` resolved (`resolve`) and placed under `execution` on this host (`place`).
 
@@ -938,10 +959,12 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     or its `module:callable` path, and replaces the profile's `substrate.placement_hook`. The hook is called when a
     run submits workers, never here. `session` is the `PoolSession` the plan will run on: its store and run root are
     checked instead of the cache's (`check_storage_roots`), held by the plan, and the root of the default resolver's
-    run manifest and model identities.
+    run manifest and model identities. `allow_ignored` acknowledges the files of the dataset's source that are not
+    records (`Dataset.ignored`); the plan holds them (`Plan.ignored`), outside its identity.
 
     Raises:
-        InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as `resolve`.
+        IgnoredInputs, InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as
+            `resolve`.
         PlacementAnswerRefused: `placement` names no class of the profile or holds a refused value.
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
@@ -964,6 +987,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         inputs=inputs,
         resolver=resolver,
         admit=lambda model_id: profile.check_source(model_id, catalogue),
+        allow_ignored=allow_ignored,
     )
     overrides = load_overrides(placement)
     return Plan(
@@ -981,6 +1005,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         hook=placement_hook,
         store=store,
         run_root=root,
+        ignored={} if dataset is None else dict(dataset.ignored),
     )
 
 

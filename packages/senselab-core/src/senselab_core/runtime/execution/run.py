@@ -24,7 +24,7 @@ from typing import Any, Literal, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps
 
-from senselab_core.kernel.dataset import InputManifest, Record
+from senselab_core.kernel.dataset import IgnoredReason, InputManifest, Record
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
 from senselab_core.kernel.graph import PATH_SEPARATOR, LeafGraph, mapped_nodes, order, split
 from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
@@ -48,7 +48,7 @@ from senselab_core.runtime.execution.events import (
     terminal_events,
 )
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, RunCancelled
-from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
@@ -365,12 +365,13 @@ def load_plan(run_dir: Path) -> Plan:
         RunPrivate: the run is another account's, so its placement and inputs are not readable.
         RunFileUnreadable: `plan.json` or `inputs.json` is not the document it should be.
     """
-    logical, manifest, plan_hash = _parsed(
+    logical, manifest, plan_hash, ignored = _parsed(
         Path(run_dir) / PLAN_FILE,
         lambda d: (
             LogicalPlan.model_validate(d["logical"]),
             InputManifest.model_validate(d["manifest"]),
             d["plan_hash"],
+            {cast(IgnoredReason, reason): tuple(paths) for reason, paths in d.get("ignored", {}).items()},
         ),
     )
     inputs = Path(run_dir) / INPUTS_FILE
@@ -381,6 +382,7 @@ def load_plan(run_dir: Path) -> Plan:
             placement=latest_placement(run_dir),
             hash=plan_hash,
             sources=_parsed(inputs, lambda document: document) if inputs.is_file() else {},
+            ignored=ignored,
         )
     except PermissionError as err:
         raise RunPrivate(run_dir) from err
@@ -959,6 +961,7 @@ def prepare(placed: Plan, run_dir: Path, store: Path, pool: Path) -> tuple[str, 
     """
     _write_once(run_dir / PLAN_FILE, _plan_document(placed))
     record_sources(placed, run_dir)
+    record_ignored(placed.hash, placed.ignored, run_dir)
     for name in POOL_DIRS:
         (run_dir / name).mkdir(exist_ok=True)
     _write(run_dir / MANIFEST_FILE, {"plan_hash": placed.hash, "store": str(store), "pool": str(pool)})
@@ -1005,6 +1008,7 @@ def _plan_document(placed: Plan) -> dict[str, object]:
         "plan_hash": placed.hash,
         "logical": placed.logical.model_dump(mode="json"),
         "manifest": placed.manifest.model_dump(mode="json"),
+        "ignored": {reason: list(paths) for reason, paths in placed.ignored.items()},
     }
 
 

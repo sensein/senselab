@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.dataset import IgnoredReason
 from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.license import LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
@@ -265,6 +266,16 @@ def waits(profile: ExecutionProfile) -> list[str]:
     ]
 
 
+def ignored_lines(ignored: Mapping[IgnoredReason, Sequence[str]]) -> list[str]:
+    """Return the lines naming each file of the dataset's source that is not a record, with its reason."""
+    if not ignored:
+        return []
+    return [
+        f"ignored files: {sum(map(len, ignored.values()))}",
+        *(f"  {r}: {p}" for r, paths in ignored.items() for p in paths),
+    ]
+
+
 def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only lines per node and the footer
     plan_hash: str,
     logical: LogicalPlan,
@@ -273,16 +284,19 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
     sizing: Mapping[str, Sequence[str]] | None = None,
     footer: Sequence[str] = (),
     absent: Mapping[str, Absent] | None = None,
+    ignored: Mapping[IgnoredReason, Sequence[str]] | None = None,
 ) -> str:
     """Return the plan hash and envs to build, then per node in graph order its placement, licenses and sizing.
 
     A node in `absent` (`Plan.absent`) is named absent at plan time, with its cause, after its own line. `sizing`
-    gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`).
+    gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`). `ignored` (`Plan.ignored`)
+    is listed after the envs.
     """
     builds = ", ".join(placement.env_builds) or "none"
     lines = [
         f"plan {plan_hash} under profile {placement.profile_digest[:12]}",
         f"envs to build: {builds}",
+        *ignored_lines(ignored or {}),
     ]
     for n in leaf_graph(logical.graph).nodes:
         if n.id in placement.nodes:

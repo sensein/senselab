@@ -1,22 +1,28 @@
 """Manifests built from datasets: identity from content only, binding by name, sidecars outside it."""
 
+import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 import senselab_core.runtime.fake_backend as fake
 import soundfile
 from bids_tree_fixture import make_tree, write_audio
+from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.dataset import Dataset, FileInput, InputManifest, ValueInput
+from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.plan import plan_hash
-from senselab_core.runtime.bids import bids_dataset
+from senselab_core.runtime.bids import BidsDataset, bids_dataset
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import (
+    UnsupportedCell,
     build_manifest,
     from_frame,
     from_hf,
@@ -26,12 +32,16 @@ from senselab_core.runtime.datasets import (
     record_bind,
 )
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.planner import resolve
+from senselab_core.runtime.execution.run import load_plan, prepare
+from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.planner import IgnoredInputs, plan, resolve
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing import synth_cohort
 
 PROFILES = Path(__file__).parents[1] / "fixtures" / "profiles"
 EXIT_PROFILES = ("adult-speech-fixture", "synthetic-cohort")
+HOST = HardwareInfo(cpu_count=2, memory_bytes=2**33, gpus=(), apple_silicon=False, platform="linux-x86_64")
 
 
 def _manifest(root: Path) -> InputManifest:
@@ -245,7 +255,8 @@ def test_same_pipeline_runs_on_bids_and_frame(tmp_path: Path) -> None:
     """One call over a BIDS tree and over a frame of the same recordings resolves to the same logical plan (P-11)."""
     pandas = pytest.importorskip("pandas")
     profile = load_dataset_profile(PROFILES / "adult-speech-fixture" / "profile.yaml")
-    bids = bids_dataset(make_tree(tmp_path / "bids"), profile=profile)
+    _tree(tmp_path / "bids", linked=False)
+    bids = bids_dataset(tmp_path / "bids", profile=profile)
     rows = list(bids.records())
     paths = [bids.locate(ref.path) for r in rows if isinstance(ref := r.inputs["audio"], FileInput)]
     frame = pandas.DataFrame([{"id": r.id, **r.entities, "audio": path} for r, path in zip(rows, paths, strict=True)])
@@ -303,14 +314,96 @@ class _Rows:
 
 
 @pytest.mark.logic
-def test_from_hf_renames_columns_to_inputs_and_entities() -> None:
-    """`columns` maps each input name to its column; `entities` each entity name to its column; others are not read."""
+def test_from_hf_renames_columns_to_inputs_and_reads_a_profile() -> None:
+    """`columns` maps each input name to its column; the profile reads entity columns; others are not read."""
     rows = _Rows([{"id": "u1", "file": "u1.wav", "speaker": "s1", "unused": object()}])
-    data = from_hf(rows, columns={"audio": "file"}, entities={"sub": "speaker"})
-    [record] = list(data.records())
+    profile = DatasetProfile(name="hf", entities={"sub": EntitySpec(source="speaker", level=0)})
+    [record] = list(from_hf(rows, columns={"audio": "file"}, profile=profile).records())
     assert record.id == "u1" and dict(record.entities) == {"sub": "s1"} and list(record.inputs) == ["audio"]
     with pytest.raises(ValueError, match="no column 'path'"):
         from_hf(rows, columns={"audio": "path"})
+    with pytest.raises(ValueError, match="share a name"):
+        from_hf(rows, columns={"speaker": "file"}, profile=profile)
+
+
+class _Decoder:
+    """What recent `datasets` gives for an `Audio` cell: an object that decodes on demand."""
+
+    def get_all_samples(self) -> object:
+        raise AssertionError("never decoded")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "cell",
+    [
+        {"path": "a.wav", "array": numpy.zeros(4, dtype=numpy.float32), "sampling_rate": 16_000},
+        {"path": None, "bytes": b"RIFF"},
+        _Decoder(),
+    ],
+    ids=["decoded", "embedded", "decoder"],
+)
+def test_from_hf_refuses_a_decoded_audio_cell_naming_the_cast(cell: object) -> None:
+    """A decoded or embedded `Audio` cell is a typed error naming `cast_column(..., Audio(decode=False))`."""
+    with pytest.raises(
+        UnsupportedCell, match=r"row 'u1' column 'audio'.*cast_column\('audio', Audio\(decode=False\)\)"
+    ):
+        from_hf(_Rows([{"id": "u1", "audio": cell}]), columns={"audio": "audio"})
+
+
+@pytest.mark.logic
+def test_from_hf_reads_a_not_decoded_audio_cell_as_its_path() -> None:
+    """With `Audio(decode=False)` a cell is `{"path", "bytes": None}` and the record's input is that file."""
+    rows = _Rows([{"id": "u1", "audio": {"path": "dir/a.wav", "bytes": None}}])
+    [record] = list(from_hf(rows, columns={"audio": "audio"}).records())
+    assert record.inputs["audio"] == FileInput(path="dir/a.wav")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("cell", [None, float("nan"), 1.0, True, ["a"], b"a"], ids=repr)
+def test_a_missing_or_non_text_entity_cell_is_refused(cell: object) -> None:
+    """An entity is a string or an integer; a blank, a float or anything else names its row and column."""
+    with pytest.raises(UnsupportedCell, match="row 'b' column 'who'"):
+        from_mapping({"a": {"who": "p", "x": 1}, "b": {"who": cell, "x": 2}}, entities=["who"])
+    kept = from_mapping({"a": {"who": 7, "x": 1}, "b": {"who": "p", "x": 2}}, entities=["who"])
+    assert [r.entities["who"] for r in kept.records()] == ["7", "p"]
+
+
+@pytest.mark.logic
+def test_a_frame_with_a_blank_entity_cell_is_refused() -> None:
+    """A participant column with a blank cell does not become a group named `None`."""
+    pandas = pytest.importorskip("pandas")
+    frame = pandas.DataFrame({"id": ["a", "b"], "who": ["p", None], "grp": [1.0, float("nan")]})
+    with pytest.raises(UnsupportedCell, match="row 'b' column 'who'"):
+        from_frame(frame, entities=["who"])
+    ints = pandas.DataFrame({"id": ["a", "b"], "grp": [1, 2]})
+    assert [r.entities["grp"] for r in from_frame(ints, entities=["grp"]).records()] == ["1", "2"]
+
+
+@pytest.mark.contract
+def test_in_memory_adapters_read_through_a_profile(tmp_path: Path) -> None:
+    """One profile maps rows, a frame and Hugging Face rows alike: entity columns, sidecar key paths and views."""
+    pandas = pytest.importorskip("pandas")
+    profile = load_dataset_profile(PROFILES / "synthetic-cohort" / "profile.yaml")
+    rows: list[dict[str, Any]] = [
+        {"id": "r1", "pt": "001", "vis": 1, "act": "tone", "Gain": 0.5, "audio": "r1.wav", "note": "x"},
+        {"id": "r2", "pt": "002", "vis": 2, "act": "mix", "Gain": 0.25, "audio": "r2.wav", "note": "y"},
+    ]
+    made = [
+        from_mapping({r["id"]: {k: v for k, v in r.items() if k != "id"} for r in rows}, profile=profile),
+        from_frame(pandas.DataFrame(rows), profile=profile),
+        from_hf(_Rows(rows), columns={"audio": "audio", "note": "note"}, profile=profile),
+    ]
+    first = [[(r.id, dict(r.entities), dict(r.inputs), dict(r.sidecar)) for r in d.records()] for d in made]
+    assert first[0] == first[1] == first[2]
+    [(rid, entities, inputs, sidecar), _] = first[0]
+    assert entities == {"participant": "001", "visit": "1", "activity": "tone"}
+    assert sidecar == {"gain": 0.5} and set(inputs) == {"recording", "note"}
+    assert list(made[0].entities()) == ["activity", "participant", "visit"]
+    with pytest.raises(ValueError, match="not both"):
+        from_mapping({}, profile=profile, entities=["pt"])
+    with pytest.raises(ValueError, match="no column 'pt'"):
+        from_mapping({"x": {"vis": 1}}, profile=profile)
 
 
 @pytest.mark.logic
@@ -321,3 +414,71 @@ def test_pandas_and_datasets_are_not_imported_by_the_adapters() -> None:
         "sys.exit(int('pandas' in sys.modules or 'datasets' in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+@pytest.fixture
+def packaged() -> Iterator[None]:
+    """This module's registry and an empty catalogue for the length of a test."""
+    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _no_env, REGISTRY))
+    yield
+    use_packaged(previous)
+
+
+def _tree(root: Path, *, linked: bool) -> BidsDataset:
+    make_tree(root)
+    (root / "stray.wav").unlink()
+    if linked:
+        os.symlink(root.parent, root / "sub-09")
+    return bids_dataset(root)
+
+
+def _linked_tree(tmp_path: Path) -> BidsDataset:
+    return _tree(tmp_path / "bids", linked=True)
+
+
+def _unlinked_copy(tmp_path: Path) -> BidsDataset:
+    """Return the dataset of a byte-for-byte copy of `_linked_tree`'s tree, without its link."""
+    shutil.copytree(tmp_path / "bids", tmp_path / "clean", symlinks=True)
+    (tmp_path / "clean" / "sub-09").unlink()
+    return bids_dataset(tmp_path / "clean")
+
+
+@pytest.mark.contract
+def test_ignored_survives_filter_shard_and_groups(tmp_path: Path) -> None:
+    """A dataset cut by `filter`, `shard` or `groups` still holds the files its tree did not read."""
+    data = _linked_tree(tmp_path)
+    assert dict(data.ignored) == {"symlink-out-of-root": ("sub-09",)}
+    cut = [data.filter(sub="01"), data.shard("sub", 0, 2), *(group for _, group in data.groups("sub"))]
+    assert [dict(c.ignored) for c in cut] == [dict(data.ignored)] * len(cut)
+    assert dict(from_records([]).ignored) == {}
+
+
+@pytest.mark.contract
+def test_planning_over_ignored_files_is_refused_unless_acknowledged(tmp_path: Path, packaged: None) -> None:  # noqa: ARG001
+    """A plan over a tree with a link out of the root is refused, naming it; acknowledged, it keeps its identity."""
+    data = _linked_tree(tmp_path)
+    call = TaskCall.model_validate({"task": HEAR.name, "inputs": {}}, context={"registry": REGISTRY})
+    for refused in (data, data.filter(sub="01"), next(iter(data.groups("sub")))[1]):
+        with pytest.raises(IgnoredInputs, match=r"symlink-out-of-root.*sub-09|sub-09.*symlink-out-of-root"):
+            plan(call, refused, hardware=HOST)
+    acknowledged = plan(call, data, hardware=HOST, allow_ignored=True)
+    assert dict(acknowledged.ignored) == {"symlink-out-of-root": ("sub-09",)}
+    assert acknowledged.hash == plan(call, _unlinked_copy(tmp_path), hardware=HOST).hash
+    assert "symlink-out-of-root" in acknowledged.explain() and "sub-09" in acknowledged.explain()
+    assert "sub-09" not in str(acknowledged.manifest.model_dump(mode="json"))
+
+
+@pytest.mark.contract
+def test_acknowledged_ignored_files_are_in_the_runs_provenance(tmp_path: Path, packaged: None) -> None:  # noqa: ARG001
+    """The run records each ignored path and reason: in its provenance, and in the plan it can be resumed from."""
+    data = _linked_tree(tmp_path)
+    call = TaskCall.model_validate({"task": HEAR.name, "inputs": {}}, context={"registry": REGISTRY})
+    placed = plan(call, data, hardware=HOST, allow_ignored=True)
+    run_dir = tmp_path / "run"
+    prepare(placed, run_dir, tmp_path / "store", tmp_path / "pool")
+    [activity] = [a for a in ProvStore.read(run_dir).activities() if "senselab:IgnoredInputs" in a.types()]
+    assert kprov.literal_value(activity.node()["senselab:ignored"]) == {"symlink-out-of-root": ["sub-09"]}
+    assert dict(load_plan(run_dir).ignored) == {"symlink-out-of-root": ("sub-09",)}
+    again = tmp_path / "again"
+    prepare(plan(call, _unlinked_copy(tmp_path), hardware=HOST), again, tmp_path / "s", tmp_path / "p")
+    assert not [a for a in ProvStore.read(again).activities() if "senselab:IgnoredInputs" in a.types()]

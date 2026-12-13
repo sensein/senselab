@@ -58,6 +58,11 @@ class Record(Frozen):
 class Dataset(Protocol):
     """Records a graph runs over."""
 
+    @property
+    def ignored(self) -> Mapping[IgnoredReason, tuple[str, ...]]:
+        """Return the files of its source that are not records, as paths by reason; a cut keeps them all."""
+        ...
+
     def locate(self, path: str) -> str:
         """Return the file system path of a `FileInput.path` of this dataset."""
         ...

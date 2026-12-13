@@ -180,6 +180,7 @@ class PlanKwargs(TypedDict, total=False):
     hardware: HardwareInfo | None
     placement: Mapping[str, Any] | Path | str | None
     placement_hook: PlacementHook | str | None
+    allow_ignored: bool
 
 
 def plan(
