@@ -1,0 +1,172 @@
+"""Dataset profiles in a plan: slices key only their readers, an unfitted slice is absent at plan time (fake stack)."""
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import senselab_core.runtime.fake_backend as fake
+from pydantic import ValidationError
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.graph import Graph
+from senselab_core.kernel.identity import CallIdentity
+from senselab_core.kernel.plan import LogicalPlan, plan_hash
+from senselab_core.runtime.call import Packaged, RunConfig, use_packaged
+from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.config import ConfigError
+from senselab_core.runtime.datasets import from_records, load_dataset_profile
+from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.nodes import input_refs, node_inputs, plan_nodes
+from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.keys import UndeclaredSlice, declared_slices
+from senselab_core.runtime.planner import Plan, plan, plan_absent
+from senselab_core.runtime.profiles import ExecutionProfile
+
+pytestmark = pytest.mark.contract
+
+
+def _spec(name: str, *slices: str) -> TaskSpec:
+    return TaskSpec(
+        name=f"profile_test.{name}",
+        version="1",
+        kind="transform",
+        inputs={"text": "json"},
+        outputs={name: "json"},
+        params=TaskParams,
+        profile_slices=slices,
+    )
+
+
+ONSET = _spec("onset", "dataset.fitted.onset")
+PEAK = _spec("peak", "dataset.fitted.peak")
+AGE = _spec("age", "dataset.sidecar.age")
+PLAIN = _spec("plain")
+NODES = {"o": ONSET, "p": PEAK, "a": AGE, "n": PLAIN}
+
+REGISTRY = Registry()
+for _task in NODES.values():
+    REGISTRY.add_task(_task)
+    REGISTRY.add_backend(
+        BackendSpec(
+            task=_task.name,
+            name="fake",
+            version="1",
+            stack="fake",
+            env=Env.host(),
+            devices=("cpu",),
+            batch_invariant=True,
+            worker=fake.WORKER_MODULE,
+            load_stub={},
+        )
+    )
+
+HOST = HardwareInfo(cpu_count=2, memory_bytes=2**33, gpus=(), apple_silicon=False, platform="linux-x86_64")
+FITTED = DatasetProfile(name="toy", fitted={"onset": 0.25, "peak": 0.5}, sidecar={"age": "participant.age"})
+
+
+def _no_env(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
+    raise AssertionError("planning opens no env")
+
+
+@pytest.fixture(autouse=True)
+def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Plans read the toy registry; the cache is here."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    previous = use_packaged(Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _no_env, REGISTRY))
+    yield
+    use_packaged(previous)
+
+
+def _planned(profile: DatasetProfile) -> Plan:
+    graph = Graph.model_validate(
+        {
+            "inputs": {"text": "list[json]"},
+            "nodes": [{"id": n, "task": t.name, "task_version": "1"} for n, t in NODES.items()],
+            "edges": [{"source": "input.text", "target": f"{n}.text", "kind": "map"} for n in NODES],
+        }
+    )
+    records = from_records({"id": f"r{i}", "inputs": {"text": t}} for i, t in enumerate(("x", "y")))
+    return plan(graph, records, config=RunConfig(), dataset_profile=profile, hardware=HOST)
+
+
+def _keys(placed: Plan) -> dict[str, CallIdentity]:
+    """Return each node's call identity, its key apart from its inputs."""
+    return {n: node_inputs(placed, n, RunConfig().identity_policy).call for n in NODES}
+
+
+def _changed(base: Plan, other: Plan) -> set[str]:
+    old, new = _keys(base), _keys(other)
+    return {n for n in NODES if old[n] != new[n]}
+
+
+def _with(**sections: dict[str, Any]) -> DatasetProfile:
+    return FITTED.model_copy(update={k: {**getattr(FITTED, k), **v} for k, v in sections.items()})
+
+
+def test_threshold_change_rekeys_only_its_readers() -> None:
+    """A fitted value changed rekeys the nodes declaring it and no other; one no node declares changes nothing."""
+    base = _planned(FITTED)
+    moved = _planned(DatasetProfile.model_validate(_with(fitted={"onset": 0.3}).model_dump()))
+    assert _changed(base, moved) == {"o"} and moved.hash != base.hash
+    added = _planned(DatasetProfile.model_validate(_with(fitted={"other": 1.0}).model_dump()))
+    assert _changed(base, added) == set() and added.hash == base.hash
+
+
+def test_sidecar_mapping_change_rekeys_only_readers() -> None:
+    """A canonical field mapped to another sidecar key path rekeys the nodes declaring that field and no other."""
+    base = _planned(FITTED)
+    remapped = _planned(DatasetProfile.model_validate(_with(sidecar={"age": "participant.age_years"}).model_dump()))
+    assert _changed(base, remapped) == {"a"} and remapped.hash != base.hash
+    renamed = _planned(FITTED.model_copy(update={"name": "other"}))
+    assert _changed(base, renamed) == set() and renamed.hash == base.hash
+
+
+def test_unfitted_slice_plans_absent_without_job() -> None:
+    """A declared fitted slice holding None makes its node `Absent(content, unfitted)` at plan time.
+
+    No job is keyed for it, `explain` lists it, and the plan read back from its document gives the same absence.
+    """
+    placed = _planned(DatasetProfile.model_validate(_with(fitted={"peak": None}).model_dump()))
+    unfitted = Absent(cause_class="content", cause="unfitted")
+    assert dict(placed.absent) == {"p": unfitted}
+    assert set(plan_nodes(placed, input_refs(placed, bind_sources(placed)))) == {"o", "a", "n"}
+    lines = placed.explain().splitlines()
+    noted = [lines[i + 1] for i, line in enumerate(lines) if line.startswith("node ") and "absent" in lines[i + 1]]
+    assert noted == ["  absent at plan time: content:unfitted"]
+    assert lines[lines.index(noted[0]) - 1].startswith("node p ")
+    reread = LogicalPlan.model_validate(placed.logical.model_dump(mode="json"))
+    assert plan_hash(reread) == placed.hash and plan_absent(reread) == {"p": unfitted}
+
+
+def test_undeclared_slice_read_raises() -> None:
+    """A task reads the slices it declares; reading any other raises, through `get` and `in` as well."""
+    slices = declared_slices(ONSET, {}, FITTED)
+    assert dict(slices) == {"dataset.fitted.onset": 0.25}
+    for read in (
+        lambda: slices["dataset.fitted.peak"],
+        lambda: slices.get("dataset.sidecar.age"),
+        lambda: "dataset.fitted.peak" in slices,
+    ):
+        with pytest.raises(UndeclaredSlice, match=r"profile_test\.onset.*profile_slices"):
+            read()
+
+
+def test_a_profile_file_loads_through_its_layers(tmp_path: Path) -> None:
+    """A dataset profile file extends another and is overridden; a file that extends states its own name."""
+    base = tmp_path / "base.yaml"
+    base.write_text("name: base\nfitted: {onset: 0.25, peak: null}\nsidecar: {age: participant.age}\n")
+    child = tmp_path / "child.yaml"
+    child.write_text("extends: base.yaml\nname: child\nfitted: {peak: 0.5}\n")
+    loaded = load_dataset_profile(child, overrides={"fitted": {"onset": 0.3}})
+    assert loaded == DatasetProfile(
+        name="child", fitted={"onset": 0.3, "peak": 0.5}, sidecar={"age": "participant.age"}
+    )
+    nameless = tmp_path / "nameless.yaml"
+    nameless.write_text("extends: base.yaml\nfitted: {peak: 0.5}\n")
+    with pytest.raises(ConfigError, match="name"):
+        load_dataset_profile(nameless)
+    with pytest.raises(ValidationError):
+        load_dataset_profile(child, overrides={"lexicons": {"words": ["a"]}})

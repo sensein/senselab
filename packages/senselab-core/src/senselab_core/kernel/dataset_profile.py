@@ -1,0 +1,97 @@
+"""The dataset profile `dataset-profile@1.0`: how a dataset's records are read, and the values fitted on it.
+
+`runtime.datasets.load_dataset_profile` reads one through its layers. Task code reads a part of it only as a declared
+profile slice `dataset.<section>.<key>` (`TaskSpec.profile_slices`), `<section>` one of `SECTIONS`.
+"""
+
+from collections.abc import Mapping
+from typing import Annotated, Any, ClassVar, Final, TypeVar
+
+from pydantic import AfterValidator, Field, PlainSerializer, StringConstraints, model_validator
+
+from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, Rate
+from senselab_core.kernel.formats import DATASET_PROFILE_FORMAT, FormatTag, Formatted
+from senselab_core.kernel.identity import SLICE_PART
+from senselab_core.kernel.signals import ChannelInfo, Hex64
+
+SECTIONS: Final = ("entities", "sidecar", "views", "fitted", "artifacts")
+"""The sections of a dataset profile a `dataset.` profile slice may name."""
+
+FITTED_SLICE: Final = "dataset.fitted."
+"""The prefix of a slice of a fitted value; one holding None makes its node absent, `unfitted`, at plan time."""
+
+ProfileKey = Annotated[str, StringConstraints(pattern=rf"^{SLICE_PART}$")]
+"""A key of a section: one part of a slice's dotted path."""
+
+
+V = TypeVar("V")
+Section = Annotated[Mapping[ProfileKey, V], AfterValidator(FrozenMapping), PlainSerializer(dict)]
+"""A read-only section of a profile, by key; serialised as a dict."""
+
+
+class EntitySpec(Frozen):
+    """An entity of a record: the key it is read from (`source`) and its grouping level, 0 the outermost."""
+
+    source: NonEmptyStr
+    level: int = Field(ge=0)
+
+
+class SeriesLayout(Frozen):
+    """How a table file is a series: its time column, its channels by column, its rate in Hz, the clock it is on.
+
+    A layout without a time column is regular at `rate`; one without a rate is timed by its time column.
+    """
+
+    time_column: NonEmptyStr | None = None
+    columns: Annotated[Mapping[NonEmptyStr, ChannelInfo], AfterValidator(FrozenMapping), PlainSerializer(dict)]
+    rate: Rate | None = None
+    clock_id: NonEmptyStr
+
+    clock_fields: ClassVar[tuple[str, ...] | None] = ()
+
+    @model_validator(mode="after")
+    def _timed(self) -> "SeriesLayout":
+        if self.time_column is None and self.rate is None:
+            raise ValueError("a series layout states its time_column or rate")
+        return self
+
+
+class ViewSpec(Frozen):
+    """How a record's file of `suffix` becomes an input of kernel type `kind`; a table file also names its `layout`."""
+
+    suffix: NonEmptyStr
+    kind: NonEmptyStr
+    layout: SeriesLayout | None = None
+
+
+class ArtifactRef(Frozen):
+    """A fitted-profile artifact: where it is and the sha256 of its bytes."""
+
+    uri: NonEmptyStr
+    sha256: Hex64
+
+
+class DatasetProfile(Formatted):
+    """A `dataset-profile@1.0` document.
+
+    Attributes:
+        name: The profile's name.
+        entities: Each entity by name.
+        sidecar: Each canonical field by name, as the key path it is read from in a record's sidecar.
+        views: Each typed input a record's files give, by name.
+        fitted: Each value fitted on the dataset, by name; None is not yet fitted.
+        artifacts: Each fitted-profile artifact, by name.
+    """
+
+    format: FormatTag = DATASET_PROFILE_FORMAT
+    port_value: ClassVar[bool] = False
+    name: NonEmptyStr
+    entities: Section[EntitySpec] = FrozenMapping({})
+    sidecar: Section[NonEmptyStr] = FrozenMapping({})
+    views: Section[ViewSpec] = FrozenMapping({})
+    fitted: Section[FiniteFloat | None] = FrozenMapping({})
+    artifacts: Section[ArtifactRef] = FrozenMapping({})
+
+    def sections(self) -> dict[str, Any]:
+        """Return the sections `dataset.` slices are cut from, as JSON."""
+        return self.model_dump(mode="json", include=set(SECTIONS))

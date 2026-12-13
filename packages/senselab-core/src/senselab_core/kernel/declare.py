@@ -30,6 +30,7 @@ import senselab_core.kernel.results  # noqa: F401 - importing it defines the res
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap
 from senselab_core.kernel.absent import AbsentMode
+from senselab_core.kernel.dataset_profile import SECTIONS
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
     Attestation,
@@ -230,6 +231,14 @@ class TaskSpec(Frozen):
                     f"{self.name}: output {output!r} is like {port!r}, so it is {declared} or list[{declared}], "
                     f"not {self.outputs[output]}"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _dataset_slices_name_sections(self) -> "TaskSpec":
+        for name in self.profile_slices:
+            source, section = name.split(".")[:2]
+            if source == "dataset" and section not in SECTIONS:
+                raise ValueError(f"{self.name}: slice {name!r} names no dataset profile section; one of {SECTIONS}")
         return self
 
     @model_validator(mode="after")

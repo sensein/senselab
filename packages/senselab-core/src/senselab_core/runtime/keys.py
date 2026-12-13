@@ -1,10 +1,11 @@
 """A call and its placement to the call's identity, and the env lock a policy keys (ADR-002, ADR-004)."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from senselab_core.kernel.content import content_identity
+from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity
 from senselab_core.kernel.identity import (
     EXACT_SLICE,
@@ -18,6 +19,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import slice_identity
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.execution.executor import InputRef
 
 
@@ -40,19 +42,51 @@ class MissingProfileSlice(LookupError):
     """A task declares a profile slice that neither the run config's settings nor the dataset profile holds."""
 
 
-def profile_slices(
-    task: TaskSpec, settings: Mapping[str, Any], dataset_profile: Mapping[str, Any] | None = None
-) -> dict[str, ProfileSliceIdentity]:
-    """Return each profile slice `task` declares, by name, keyed by the identity of its value (`slice_identity`).
+class UndeclaredSlice(LookupError, Refused):
+    """A read of a profile slice the reading task does not declare."""
 
-    A `run.<path>` slice is cut from `settings`, a `dataset.<path>` one from `dataset_profile`, following the dotted
-    path one mapping key per part. Nothing else of either mapping is read.
+
+class DeclaredSlices(Mapping[str, Any]):
+    """The values of the profile slices a task declares, by name; reading any other raises `UndeclaredSlice`."""
+
+    def __init__(self, task: str, values: Mapping[str, Any]) -> None:
+        """Hold `task`'s name and the value of each slice it declares."""
+        self._task, self._values = task, dict(values)
+
+    def __getitem__(self, name: str) -> Any:  # noqa: ANN401 - a slice's JSON value
+        """Return the value of the declared slice `name`.
+
+        Raises:
+            UndeclaredSlice: `name` is not one the task declares.
+        """
+        if name not in self._values:
+            raise UndeclaredSlice(
+                f"{self._task!r} reads profile slice {name!r}, which it does not declare: add it to its profile_slices"
+            )
+        return self._values[name]
+
+    def __iter__(self) -> Iterator[str]:
+        """Iterate the declared slice names."""
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        """Return the number of declared slices."""
+        return len(self._values)
+
+
+def declared_slices(
+    task: TaskSpec, settings: Mapping[str, Any], dataset_profile: DatasetProfile | None = None
+) -> DeclaredSlices:
+    """Return the value of each profile slice `task` declares.
+
+    A `run.<path>` slice is cut from `settings`, a `dataset.<path>` one from `dataset_profile`'s sections, following
+    the dotted path one mapping key per part. Nothing else of either is read.
 
     Raises:
         MissingProfileSlice: a declared slice's path is absent.
     """
-    sources: dict[str, Mapping[str, Any] | None] = {"run": settings, "dataset": dataset_profile}
-    cut: dict[str, ProfileSliceIdentity] = {}
+    sources = {"run": settings, "dataset": None if dataset_profile is None else dataset_profile.sections()}
+    cut: dict[str, Any] = {}
     for name in task.profile_slices:
         source, *path = name.split(".")
         value: Any = sources[source]
@@ -61,8 +95,19 @@ def profile_slices(
                 given = "no dataset profile" if sources[source] is None else f"no {part!r} under {source}"
                 raise MissingProfileSlice(f"{task.name!r} reads profile slice {name!r}; there is {given}")
             value = value[part]
-        cut[name] = slice_identity(value)
-    return cut
+        cut[name] = value
+    return DeclaredSlices(task.name, cut)
+
+
+def profile_slices(
+    task: TaskSpec, settings: Mapping[str, Any], dataset_profile: DatasetProfile | None = None
+) -> dict[str, ProfileSliceIdentity]:
+    """Return each slice `task` declares (`declared_slices`), by name, keyed by its value's `slice_identity`.
+
+    Raises:
+        MissingProfileSlice: a declared slice's path is absent.
+    """
+    return {name: slice_identity(value) for name, value in declared_slices(task, settings, dataset_profile).items()}
 
 
 SINGLE = "single"

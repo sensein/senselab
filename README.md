@@ -24,8 +24,11 @@ environments.
   `sl.metrics.wer`, ...); `signal.resample` is version 3 (torchaudio's `kaiser_best`
   kernel summed in float64), its output the same series type with float32 samples. A bare name is refused naming its
   replacement. A backend may declare the param values it supports, checked at plan time. A `map` over a task's list
-  output runs one job per element, each keyed by the element's own content, so equal elements run once. Pipelines are
-  not ported yet.
+  output runs one job per element, each keyed by the element's own content, so equal elements run once. A dataset
+  profile (`dataset-profile@1.0`) holds a dataset's entities, sidecar mapping, views and fitted values; a task reads
+  one only as a declared slice, which keys only that task's jobs, and a node reading an unfitted value is absent at
+  plan time. `scripts/check_dataset_coupling.py` keeps dataset facts out of package code. Pipelines are not ported
+  yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.

@@ -4,7 +4,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Any
 
-from senselab_core.kernel._base import value_digest
+from senselab_core.kernel._base import thawed, value_digest
 from senselab_core.kernel.dataset import (
     Dataset,
     FileInput,
@@ -14,9 +14,11 @@ from senselab_core.kernel.dataset import (
     Record,
     ValueInput,
 )
+from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import bind_input
+from senselab_core.runtime.layers import load_profile
 
 
 class RecordSet:
@@ -76,6 +78,19 @@ class RecordSet:
             if int(value_digest("shard", {"by": by, "value": r.entities[by]}), 16) % count == index
         ]
         return RecordSet(kept, self._root)
+
+
+def load_dataset_profile(source: str | Path, *, overrides: Mapping[str, Any] | None = None) -> DatasetProfile:
+    """Return the dataset profile `source` names (`name:version` or a file), merged through its layers.
+
+    The layers are `layers.load_profile`'s; a file that extends another states its own `name`.
+
+    Raises:
+        FileNotFoundError, ExtendsCycle, ConfigError: as `layers.load_profile`.
+        pydantic.ValidationError: the merged mapping is not a `dataset-profile@1.0`.
+    """
+    loaded = load_profile("dataset", source, overrides=overrides, require=("name",))
+    return DatasetProfile.model_validate(thawed(loaded.document))
 
 
 def _ref(value: Any) -> InputRef:  # noqa: ANN401 - a row's input is any JSON value or a path

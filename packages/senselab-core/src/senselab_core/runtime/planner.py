@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
+from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
     INPUT,
@@ -42,7 +43,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
-from senselab_core.kernel.plan import LogicalPlan, plan_hash
+from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
@@ -478,6 +479,20 @@ def _pinned(
     return ResolvedModel(ref=ref, identity=model.identity, license=model.license)
 
 
+UNFITTED = Absent(cause_class="content", cause="unfitted")
+"""The `Absent` of every job of a node that declares a fitted slice holding None."""
+
+
+def plan_absent(logical: LogicalPlan) -> dict[str, Absent]:
+    """Return each node of `logical` absent at plan time, by path: `UNFITTED` where a fitted slice it reads is None."""
+    unfitted = slice_identity(None)
+    return {
+        path: UNFITTED
+        for path, slices in logical.profile_slices.items()
+        if any(name.startswith(FITTED_SLICE) and found == unfitted for name, found in slices.items())
+    }
+
+
 @dataclass(frozen=True)
 class Resolved:
     """A resolved plan with what it runs over: its input manifest, the sources its inputs are read from, live values."""
@@ -493,7 +508,7 @@ def resolve(  # noqa: PLR0913 - the target and records, then keyword-only resolu
     dataset: Dataset | None,
     *,
     config: RunConfig,
-    dataset_profile: Mapping[str, Any] | None = None,
+    dataset_profile: DatasetProfile | None = None,
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
@@ -521,7 +536,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     dataset: Dataset | None,
     *,
     config: RunConfig,
-    dataset_profile: Mapping[str, Any] | None = None,
+    dataset_profile: DatasetProfile | None = None,
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
@@ -697,7 +712,7 @@ class Plan:
         """
         profile = self.execution
         if profile is None:
-            return explain(self.hash, self.logical, self.placement)
+            return explain(self.hash, self.logical, self.placement, absent=self.absent)
         from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
@@ -727,7 +742,14 @@ class Plan:
                 )
             )
         )
-        return explain(self.hash, self.logical, self.placement, sizing=sizing, footer=[*counted, *waits(profile)])
+        return explain(
+            self.hash,
+            self.logical,
+            self.placement,
+            sizing=sizing,
+            footer=[*counted, *waits(profile)],
+            absent=self.absent,
+        )
 
     def _reading(  # noqa: PLR0913 - what a plan is read against
         self,
@@ -888,7 +910,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     dataset: Dataset | None = None,
     *,
     config: RunConfig | None = None,
-    dataset_profile: Mapping[str, Any] | None = None,
+    dataset_profile: DatasetProfile | None = None,
     execution: ExecutionProfile | None = None,
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
@@ -899,6 +921,8 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     session: Any = None,  # noqa: ANN401 - a PoolSession
 ) -> Plan:
     """Return `target` over `dataset` resolved (`resolve`) and placed under `execution` on this host (`place`).
+
+    The nodes `plan_absent` names are absent at plan time (`Plan.absent`).
 
     Models are resolved through `resolver` (`None`: the process resolver under the profile's network policy) and
     the profile's source allowlist. `None` means `RunConfig()`, the `laptop` profile and this host's probed hardware
@@ -950,6 +974,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         hook=placement_hook,
         store=store,
         run_root=root,
+        absent=plan_absent(found.logical),
     )
 
 
@@ -1101,7 +1126,13 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
     )
     values = bind_sources(stored)
     placed = replace(
-        stored, placement=placed_at, execution=profile, config=config, overrides=overrides, hook=placement_hook
+        stored,
+        placement=placed_at,
+        execution=profile,
+        config=config,
+        overrides=overrides,
+        hook=placement_hook,
+        absent=plan_absent(stored.logical),
     )
     if store is None and session is None:
         named = Run(run_dir).manifest().get("store")
