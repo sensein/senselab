@@ -27,6 +27,7 @@ types:
       guideline: exact
       uncertainty: {close: value}
   audio@3:
+    holds: groups*data
     fields: &recording
       format: exact
       identity: exact
@@ -35,6 +36,7 @@ types:
       groups.*.timestamps_ns: {close: time_ns}
       groups.*: exact
   embedding@1:
+    holds: vector
     fields:
       format: exact
       vector: {close: embedding}
@@ -48,6 +50,7 @@ types:
       value: {close: value}
       clock_id: exact
   intervals@2:
+    holds: start_ns
     match_labels: {label: label, start: start_ns, end: end_ns}
     fields:
       format: exact
@@ -57,6 +60,7 @@ types:
       label*: exact
       clock_id: exact
   metric@2:
+    holds: value
     fields:
       format: exact
       name: exact
@@ -69,6 +73,7 @@ types:
   recording@3:
     fields: *recording
   regular-group@3:
+    holds: data
     fields:
       format: exact
       data: {close: samples}
@@ -79,6 +84,7 @@ types:
       content: exact
       identity: exact
   text-spans@1:
+    holds: start
     fields:
       format: exact
       text: exact

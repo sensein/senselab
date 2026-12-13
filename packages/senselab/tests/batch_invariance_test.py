@@ -9,8 +9,12 @@ import pytest
 import soundfile
 from senselab._api.packaged import PACKAGED
 from senselab.signal.tasks.resample import resample_array
+from senselab_core.kernel.declare import kernel_types
+from senselab_core.kernel.wire import WIRE_FORMATS
+from senselab_core.runtime.compare import COMPARISONS
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import AUDIO_RATE, batch_invariance_cases, probed_sizes, started_by
+from senselab_core.testing.values import samples_of
 from senselab_core.testing.workers import RealWorkers
 
 REGISTRY = PACKAGED.registry
@@ -46,3 +50,21 @@ def test_batch_invariant(name: str, real_worker: RealWorkers, site_profile: Call
     sizes = probed_sizes(site_profile())
     cases = batch_invariance_cases(REGISTRY, sizes=sizes, start=started_by(real_worker), speech=_speech())
     dict(cases)[name]()
+
+
+@pytest.mark.logic
+def test_every_batched_output_type_declares_where_its_content_is() -> None:
+    """Each wire type a batch-invariant backend may output declares `holds`, so an empty value of it fails the case.
+
+    A declared output type is each wire format whose registered sample is an instance of it.
+    """
+    kinds = {
+        kernel_types()[kind]
+        for task in REGISTRY.tasks()
+        if any(b.batch_invariant for b in REGISTRY.backends(task.name))
+        for kind in task.outputs.values()
+    }
+    tags = {
+        tag.split(".")[0] for tag, cls in WIRE_FORMATS.items() if any(isinstance(samples_of(cls)[0], k) for k in kinds)
+    }
+    assert tags and sorted(t for t in tags if COMPARISONS[t].holds is None) == []

@@ -462,3 +462,28 @@ def test_a_holds_rule_is_a_field_pattern() -> None:
     assert parse_comparisons(json.dumps(table))["t@1"].holds == "x"
     with pytest.raises(ValueError, match="holds"):
         parse_comparisons(json.dumps({**table, "types": {"t@1": {"fields": {"x": "exact"}, "holds": ""}}}))
+
+
+def _intervals(*starts: int) -> object:
+    ns = numpy.asarray(starts, dtype=numpy.int64)
+    labels = numpy.asarray(["s"] * len(starts))
+    return wire_form(Intervals(start_ns=ns, end_ns=ns + 1, label=labels, clock_id="c", time_step_ns=20_000_000))
+
+
+def _spans(*starts: int) -> object:
+    at = numpy.asarray(starts, dtype=numpy.int64)
+    return {
+        "format": "text-spans@1.0",
+        "text": "content:" + "1" * 64,
+        "length": 20,
+        "start": at,
+        "end": at + 1,
+        "label": numpy.asarray(["NAME"] * len(starts)),
+    }
+
+
+@pytest.mark.logic
+def test_intervals_and_text_spans_hold_content_only_with_rows() -> None:
+    """Intervals with no rows and text spans with no span hold nothing, whatever clock, step or text they name."""
+    assert holds_content({"t": _intervals(0)}) and not holds_content({"t": _intervals()})
+    assert holds_content({"s": _spans(3)}) and not holds_content({"s": _spans()})

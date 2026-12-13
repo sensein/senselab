@@ -5,6 +5,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -34,7 +35,7 @@ from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.worker_client import WorkerFatal
-from senselab_core.testing.contracts import PLACEMENT_ONLY, batch_invariance_cases, contract_cases
+from senselab_core.testing.contracts import PLACEMENT_ONLY, WIRE_INPUTS, batch_invariance_cases, contract_cases
 from senselab_worker.fake import FakeFaults
 
 
@@ -503,3 +504,29 @@ def test_batch_invariance_sends_backend_params_as_a_pool_call_does() -> None:
     assert {json.dumps(i["params"]["backend_params"]) for i in sent} == {
         json.dumps(backend.params().model_dump(mode="json"))
     }
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "empty",
+    [
+        {"format": "intervals@2.0", "start_ns": [], "end_ns": [], "label": [], "clock_id": "c", "time_step_ns": 1},
+        {"format": "text-spans@1.0", "text": "content:" + "1" * 64, "length": 9, "start": [], "end": [], "label": []},
+    ],
+    ids=["intervals", "text-spans"],
+)
+def test_batch_invariance_refuses_intervals_and_spans_with_no_rows(empty: dict[str, object]) -> None:
+    """A backend answering intervals or text spans with no row fails the case, whatever metadata they carry."""
+    silent = _fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": empty})})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=silent)
+    with pytest.raises(AssertionError, match="empty"):
+        case()
+
+
+@pytest.mark.logic
+def test_contract_text_carries_pii() -> None:
+    """The contract's text names a person and a phone number, so a PII backend has spans to find."""
+    text = WIRE_INPUTS["Text"]("i0", "text")
+    assert isinstance(text, dict)
+    content = str(text["content"])
+    assert re.search(r"\b[A-Z][a-z]+ [A-Z][a-z]+\b", content) and re.search(r"\d{3}-\d{3}-\d{4}", content)

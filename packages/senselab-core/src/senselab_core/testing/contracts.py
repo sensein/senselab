@@ -150,9 +150,9 @@ def _audio_of(samples: numpy.ndarray) -> dict[str, Any]:
 
 
 def _text(item: str, port: str) -> dict[str, Any]:
-    """Return the wire form of a short text, its digits set by the item and port."""
-    digits = int(identity_digest("contract-probe@1", [item, port])[:4], 16)
-    return PlainText(content=f"{item} {port} rang 555{digits}").model_dump()
+    """Return the wire form of a short text naming a person and a phone number, its digits set by the item and port."""
+    digits = int(identity_digest("contract-probe@1", [item, port])[:4], 16) % 10_000  # invariant: four phone digits
+    return PlainText(content=f"Maria Lopez called {port} from 617-555-{digits:04d} about item {item}.").model_dump()
 
 
 def _digits(item: str, port: str) -> int:
