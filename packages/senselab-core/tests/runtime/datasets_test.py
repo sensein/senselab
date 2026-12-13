@@ -14,7 +14,7 @@ import senselab_core.runtime.fake_backend as fake
 import soundfile
 from bids_tree_fixture import make_tree, write_audio
 from senselab_core.kernel import prov as kprov
-from senselab_core.kernel.dataset import Dataset, FileInput, InputManifest, ValueInput
+from senselab_core.kernel.dataset import DATA_LOSS, Dataset, FileInput, IgnoredReason, InputManifest, ValueInput
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.plan import plan_hash
@@ -22,6 +22,7 @@ from senselab_core.runtime.bids import BidsDataset, bids_dataset
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import (
+    RecordSet,
     UnsupportedCell,
     build_manifest,
     from_frame,
@@ -425,8 +426,8 @@ def packaged() -> Iterator[None]:
 
 
 def _tree(root: Path, *, linked: bool) -> BidsDataset:
+    """Return the dataset of `make_tree`'s tree (`stray.wav` is ignored), with a link out of the root if `linked`."""
     make_tree(root)
-    (root / "stray.wav").unlink()
     if linked:
         os.symlink(root.parent, root / "sub-09")
     return bids_dataset(root)
@@ -436,49 +437,83 @@ def _linked_tree(tmp_path: Path) -> BidsDataset:
     return _tree(tmp_path / "bids", linked=True)
 
 
-def _unlinked_copy(tmp_path: Path) -> BidsDataset:
-    """Return the dataset of a byte-for-byte copy of `_linked_tree`'s tree, without its link."""
+def _unlinked_copy(tmp_path: Path, *, stray: bool = True) -> BidsDataset:
+    """Return the dataset of `_linked_tree`'s tree copied without its link, and without `stray.wav` unless `stray`."""
     shutil.copytree(tmp_path / "bids", tmp_path / "clean", symlinks=True)
     (tmp_path / "clean" / "sub-09").unlink()
+    if not stray:
+        (tmp_path / "clean" / "stray.wav").unlink()
     return bids_dataset(tmp_path / "clean")
+
+
+LINKED = {"outside-grammar": ("stray.wav",), "symlink-out-of-root": ("sub-09",)}
+
+
+def _call() -> TaskCall:
+    return TaskCall.model_validate({"task": HEAR.name, "inputs": {}}, context={"registry": REGISTRY})
 
 
 @pytest.mark.contract
 def test_ignored_survives_filter_shard_and_groups(tmp_path: Path) -> None:
     """A dataset cut by `filter`, `shard` or `groups` still holds the files its tree did not read."""
     data = _linked_tree(tmp_path)
-    assert dict(data.ignored) == {"symlink-out-of-root": ("sub-09",)}
+    assert dict(data.ignored) == LINKED
     cut = [data.filter(sub="01"), data.shard("sub", 0, 2), *(group for _, group in data.groups("sub"))]
     assert [dict(c.ignored) for c in cut] == [dict(data.ignored)] * len(cut)
     assert dict(from_records([]).ignored) == {}
 
 
 @pytest.mark.contract
-def test_planning_over_ignored_files_is_refused_unless_acknowledged(tmp_path: Path, packaged: None) -> None:  # noqa: ARG001
-    """A plan over a tree with a link out of the root is refused, naming it; acknowledged, it keeps its identity."""
+def test_possible_data_loss_is_refused_unless_acknowledged(tmp_path: Path, packaged: None) -> None:  # noqa: ARG001
+    """A link out of the root is refused, naming it and not the stray file; acknowledged, the plan keeps its hash."""
     data = _linked_tree(tmp_path)
-    call = TaskCall.model_validate({"task": HEAR.name, "inputs": {}}, context={"registry": REGISTRY})
     for refused in (data, data.filter(sub="01"), next(iter(data.groups("sub")))[1]):
-        with pytest.raises(IgnoredInputs, match=r"symlink-out-of-root.*sub-09|sub-09.*symlink-out-of-root"):
-            plan(call, refused, hardware=HOST)
-    acknowledged = plan(call, data, hardware=HOST, allow_ignored=True)
-    assert dict(acknowledged.ignored) == {"symlink-out-of-root": ("sub-09",)}
-    assert acknowledged.hash == plan(call, _unlinked_copy(tmp_path), hardware=HOST).hash
-    assert "symlink-out-of-root" in acknowledged.explain() and "sub-09" in acknowledged.explain()
+        with pytest.raises(IgnoredInputs, match=r"symlink-out-of-root: sub-09") as raised:
+            plan(_call(), refused, hardware=HOST)
+        assert "stray.wav" not in str(raised.value)
+    acknowledged = plan(_call(), data, hardware=HOST, allow_ignored=True)
+    assert dict(acknowledged.ignored) == LINKED
+    assert acknowledged.hash == plan(_call(), _unlinked_copy(tmp_path), hardware=HOST).hash
+    text = acknowledged.explain()
+    assert "symlink-out-of-root: sub-09" in text and "outside-grammar: stray.wav" in text
     assert "sub-09" not in str(acknowledged.manifest.model_dump(mode="json"))
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("reason", sorted(DATA_LOSS))
+def test_each_data_loss_reason_is_refused(tmp_path: Path, packaged: None, reason: IgnoredReason) -> None:  # noqa: ARG001
+    """`symlink-out-of-root`, `unreadable` and `caseless-collision` each refuse a plan."""
+    clean = _tree(tmp_path / "bids", linked=False)
+    data = RecordSet(list(clean.records()), Path(clean.locate("")), {reason: ("x",)})
+    with pytest.raises(IgnoredInputs, match=f"{reason}: x"):
+        plan(_call(), data, hardware=HOST)
+    assert plan(_call(), data, hardware=HOST, allow_ignored=True).ignored == {reason: ("x",)}
+
+
+@pytest.mark.contract
+def test_files_that_are_not_data_are_reported_not_refused(tmp_path: Path, packaged: None) -> None:  # noqa: ARG001
+    """A stray, mismatched or derivative file is listed by `explain` and kept in the plan, and does not refuse it."""
+    root = tmp_path / "bids"
+    _tree(root, linked=False)
+    for name in ("sub-02/audio/sub-03_task-x_audio.wav", "derivatives/p/sub-01/audio/sub-01_task-x_audio.wav"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(b"")
+    data = bids_dataset(root)
+    assert sorted(data.ignored) == ["derivative", "entity-mismatch", "outside-grammar"]
+    placed = plan(_call(), data, hardware=HOST)
+    assert dict(placed.ignored) == dict(data.ignored)
+    assert all(path in placed.explain() for paths in data.ignored.values() for path in paths)
 
 
 @pytest.mark.contract
 def test_acknowledged_ignored_files_are_in_the_runs_provenance(tmp_path: Path, packaged: None) -> None:  # noqa: ARG001
     """The run records each ignored path and reason: in its provenance, and in the plan it can be resumed from."""
-    data = _linked_tree(tmp_path)
-    call = TaskCall.model_validate({"task": HEAR.name, "inputs": {}}, context={"registry": REGISTRY})
-    placed = plan(call, data, hardware=HOST, allow_ignored=True)
+    placed = plan(_call(), _linked_tree(tmp_path), hardware=HOST, allow_ignored=True)
     run_dir = tmp_path / "run"
     prepare(placed, run_dir, tmp_path / "store", tmp_path / "pool")
     [activity] = [a for a in ProvStore.read(run_dir).activities() if "senselab:IgnoredInputs" in a.types()]
-    assert kprov.literal_value(activity.node()["senselab:ignored"]) == {"symlink-out-of-root": ["sub-09"]}
-    assert dict(load_plan(run_dir).ignored) == {"symlink-out-of-root": ("sub-09",)}
+    assert kprov.literal_value(activity.node()["senselab:ignored"]) == {k: list(v) for k, v in LINKED.items()}
+    assert dict(load_plan(run_dir).ignored) == LINKED
     again = tmp_path / "again"
-    prepare(plan(call, _unlinked_copy(tmp_path), hardware=HOST), again, tmp_path / "s", tmp_path / "p")
+    prepare(plan(_call(), _unlinked_copy(tmp_path, stray=False), hardware=HOST), again, tmp_path / "s", tmp_path / "p")
     assert not [a for a in ProvStore.read(again).activities() if "senselab:IgnoredInputs" in a.types()]

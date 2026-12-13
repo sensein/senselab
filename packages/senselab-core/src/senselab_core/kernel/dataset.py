@@ -23,6 +23,9 @@ IgnoredReason = Literal[
 ]
 """Why a file of a requested extension under a tree is not one of its records."""
 
+DATA_LOSS: frozenset[IgnoredReason] = frozenset({"symlink-out-of-root", "unreadable", "caseless-collision"})
+"""The reasons a file may be data the run silently misses or misattributes; a plan refuses them unless acknowledged."""
+
 RecordId = Annotated[str, StringConstraints(min_length=1)]
 """A record's id, stable across runs: the root-relative POSIX path of a BIDS file, the given id in memory."""
 

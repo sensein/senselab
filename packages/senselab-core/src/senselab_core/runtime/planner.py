@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset import Dataset, IgnoredReason, InputManifest, ManifestRow
+from senselab_core.kernel.dataset import DATA_LOSS, Dataset, IgnoredReason, InputManifest, ManifestRow
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec
 from senselab_core.kernel.graph import (
@@ -95,7 +95,7 @@ _LIST = re.compile(r"^list\[(.+)\]$")
 
 
 class IgnoredInputs(ValueError):
-    """A dataset holds files its source did not read; `allow_ignored=True` acknowledges them."""
+    """A dataset holds files that may be data and were not read (`DATA_LOSS`); `allow_ignored=True` allows them."""
 
     def __init__(self, ignored: Mapping[IgnoredReason, tuple[str, ...]]) -> None:
         """Name each ignored path with its reason."""
@@ -577,7 +577,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     read.
 
     Raises:
-        IgnoredInputs: `dataset.ignored` is not empty and `allow_ignored` is False.
+        IgnoredInputs: `dataset.ignored` holds a `DATA_LOSS` reason and `allow_ignored` is False.
         InvalidGraph: the graph has issues against the packaged registry, or groups by a key that is not one of the
             dataset's entities.
         NotRunYet: the graph uses a construct the runner does not run yet (`check_runnable`), or a record holds no
@@ -589,8 +589,9 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         MissingProfileSlice: a declared profile slice is absent.
         UnpinnedModel, RevisionResolutionError, ModelResolutionError: a model cannot be pinned; or what `admit` raises.
     """
-    if dataset is not None and dataset.ignored and not allow_ignored:
-        raise IgnoredInputs(dataset.ignored)
+    if dataset is not None and not allow_ignored:
+        if lost := {r: p for r, p in dataset.ignored.items() if r in DATA_LOSS}:
+            raise IgnoredInputs(lost)
     registry, catalogue = packaged().registry, packaged().catalogue
     call = target if isinstance(target, TaskCall) else None
     spec = None if call is None else registry.spec(call.task)
@@ -959,8 +960,8 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     or its `module:callable` path, and replaces the profile's `substrate.placement_hook`. The hook is called when a
     run submits workers, never here. `session` is the `PoolSession` the plan will run on: its store and run root are
     checked instead of the cache's (`check_storage_roots`), held by the plan, and the root of the default resolver's
-    run manifest and model identities. `allow_ignored` acknowledges the files of the dataset's source that are not
-    records (`Dataset.ignored`); the plan holds them (`Plan.ignored`), outside its identity.
+    run manifest and model identities. `allow_ignored` acknowledges the files of the dataset's source that may be
+    data and are not records (`DATA_LOSS`); the plan holds every ignored file (`Plan.ignored`), outside its identity.
 
     Raises:
         IgnoredInputs, InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as

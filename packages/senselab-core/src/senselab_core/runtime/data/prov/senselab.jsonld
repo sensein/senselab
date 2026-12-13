@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@2.1"
+            "owl:versionInfo": "senselab-vocab@2.2"
         },
         {
             "@id": "senselab:Run",
