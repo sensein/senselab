@@ -1,12 +1,11 @@
 """Absence compiled onto pydra: each port's `absent` mode is its pydra field's, and pydra propagates every `Absent`."""
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from elements_fixture import DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, TITLE, packaged_here
+from elements_fixture import DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, THRESHOLDED, TITLE, packaged_here
 from runs_fixture import ended as _ended
 from runs_fixture import run_results
 from runs_fixture import run_served as _run
@@ -14,6 +13,7 @@ from runs_fixture import sent as _sent
 from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
@@ -32,6 +32,8 @@ pytestmark = pytest.mark.contract
 NAMES = ("x", "content", "z")
 """Record names: `MAYBE` gives the second a content absence."""
 NO_SPEECH = Absent(cause_class="content", cause="no-speech")
+UNFITTED_PROFILE = DatasetProfile(name="unfitted", fitted={"threshold": None})
+"""A profile whose `threshold` is not fitted, so a `THRESHOLDED` node is absent at plan time."""
 PARTICIPANTS = ("p1", "p2", "p1")
 """The records' participants: the absent record is alone in its group."""
 
@@ -71,7 +73,7 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
-def _plan(document: Mapping[str, Any], names: Sequence[str] = NAMES) -> Plan:
+def _plan(document: Mapping[str, Any], names: Sequence[str] = NAMES, profile: DatasetProfile | None = None) -> Plan:
     records = [
         Record(
             id=f"r{i}",
@@ -80,7 +82,13 @@ def _plan(document: Mapping[str, Any], names: Sequence[str] = NAMES) -> Plan:
         )
         for i, n in enumerate(names)
     ]
-    return plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+    return plan(
+        Graph.model_validate(document),
+        RecordSet(records),
+        config=RunConfig(),
+        dataset_profile=profile,
+        execution=POOL_PROFILE,
+    )
 
 
 PROPAGATING = {
@@ -182,10 +190,10 @@ def test_unfitted_is_a_pydra_constant(tmp_path: Path) -> None:
     unfitted = Absent(cause_class="content", cause="unfitted")
     document = {
         "inputs": {"name": "list[json]"},
-        "nodes": [_task("t", TITLE), _task("r", TITLE)],
-        "edges": [_edge("input.name", "t.title", "map"), _edge("t.value", "r.title")],
+        "nodes": [_task("t", THRESHOLDED), _task("r", TITLE)],
+        "edges": [_edge("input.name", "t.level", "map"), _edge("t.value", "r.title")],
     }
-    placed = replace(_plan(document), absent={"t": unfitted})
+    placed = _plan(document, profile=UNFITTED_PROFILE)
     outcome, _, events = _run(placed, tmp_path)
     every = {(i,): unfitted for i in range(len(NAMES))}
     assert outcome.done and outcome.absent["t"] == every and outcome.absent["r"] == every
@@ -230,13 +238,12 @@ def test_an_accepted_absent_no_job_stored_is_read_as_its_value(tmp_path: Path) -
 
     Its three jobs read one `Absent`, so one runs and the other two are its twins.
     """
-    unfitted = Absent(cause_class="content", cause="unfitted")
     document = {
         "inputs": {"name": "list[json]"},
-        "nodes": [_task("t", TITLE), _task("k", KEPT)],
-        "edges": [_edge("input.name", "t.title", "map"), _edge("t.value", "k.kept")],
+        "nodes": [_task("t", THRESHOLDED), _task("k", KEPT)],
+        "edges": [_edge("input.name", "t.level", "map"), _edge("t.value", "k.kept")],
     }
-    outcome, values, events = _run(replace(_plan(document), absent={"t": unfitted}), tmp_path)
+    outcome, values, events = _run(_plan(document, profile=UNFITTED_PROFILE), tmp_path)
     assert outcome.done and values["k"] == dict.fromkeys([(0,), (1,), (2,)], "absent:unfitted")
     assert sorted(_ended(events, "k").values()) == ["cache_hit", "cache_hit", "finished"]
 

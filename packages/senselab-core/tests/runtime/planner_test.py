@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import senselab_core.runtime.fake_backend as fake
 from pydantic import ValidationError
+from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec, UnsupportedParams
 from senselab_core.kernel.graph import Graph, task_nodes
 from senselab_core.kernel.identity import ReusePolicy
@@ -77,7 +78,7 @@ READS = SCORE.model_copy(
     update={
         "name": "planner_test.reads",
         "outputs": {"score": "json"},
-        "profile_slices": ("dataset.lexicon", "run.aggregator"),
+        "profile_slices": ("dataset.fitted.onset", "run.aggregator"),
     }
 )
 
@@ -168,8 +169,12 @@ def _records(*texts: str) -> Any:  # noqa: ANN401 - a Dataset
     return from_records({"id": f"r{i}", "inputs": {"text": t}} for i, t in enumerate(texts))
 
 
-PROFILE = {"lexicon": ["a", "b"], "cohort": "x"}
+PROFILE = DatasetProfile(name="toy", fitted={"onset": 0.5, "other": 1.0})
 SETTINGS = {"aggregator": "mean", "other": 1}
+
+
+def _fitted(**values: float) -> DatasetProfile:
+    return PROFILE.model_copy(update={"fitted": {**PROFILE.fitted, **values}})
 
 
 @pytest.mark.logic
@@ -235,22 +240,26 @@ def test_declared_slice_keyed_by_identity() -> None:
     config = RunConfig(settings=SETTINGS)
     plan, _ = resolve(_call(READS), _records("x"), config=config, dataset_profile=PROFILE)
     assert dict(plan.profile_slices[CALL_NODE]) == {
-        "dataset.lexicon": slice_identity(["a", "b"]),
+        "dataset.fitted.onset": slice_identity(0.5),
         "run.aggregator": slice_identity("mean"),
     }
-    changed, _ = resolve(_call(READS), _records("x"), config=config, dataset_profile={**PROFILE, "lexicon": ["a"]})
+    changed, _ = resolve(_call(READS), _records("x"), config=config, dataset_profile=_fitted(onset=0.25))
     assert plan_hash(changed) != plan_hash(plan)
-    with pytest.raises(MissingProfileSlice, match="dataset.lexicon"):
+    with pytest.raises(MissingProfileSlice, match="dataset.fitted.onset"):
         resolve(_call(READS), _records("x"), config=config)
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
     ("profile", "settings"),
-    [({**PROFILE, "cohort": "y"}, SETTINGS), ({**PROFILE, "new": 1}, SETTINGS), (PROFILE, {**SETTINGS, "other": 2})],
+    [
+        (_fitted(other=2.0), SETTINGS),
+        (PROFILE.model_copy(update={"sidecar": {"age": "participant.age"}}), SETTINGS),
+        (PROFILE, {**SETTINGS, "other": 2}),
+    ],
     ids=["dataset-changed", "dataset-added", "run-changed"],
 )
-def test_undeclared_profile_key_perturbation_leaves_plan(profile: dict[str, Any], settings: dict[str, Any]) -> None:
+def test_undeclared_profile_key_perturbation_leaves_plan(profile: DatasetProfile, settings: dict[str, Any]) -> None:
     """A profile key no node declares never reaches the plan."""
     base, _ = resolve(_call(READS), _records("x"), config=RunConfig(settings=SETTINGS), dataset_profile=PROFILE)
     other, _ = resolve(_call(READS), _records("x"), config=RunConfig(settings=settings), dataset_profile=profile)
