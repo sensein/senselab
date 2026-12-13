@@ -341,8 +341,18 @@ ds = ds.filter(task="reading-passage")
   input of one name, and no other input reads it, it binds to that input; otherwise the error names the cause, and
   the `bind` to pass when exactly one record input fits. The resolved mapping, automatic entries included, is the
   logical plan's `bind`, so an automatic bind and the explicit bind it resolves to give one plan hash.
-- **Adapters.** The BIDS adapter parses entities once, with one implementation. The in-memory
-  adapter wraps lists, dicts, frames, or HF datasets.
+- **Adapters.** The BIDS adapter parses entities once, with one implementation, under a dataset profile
+  (BIDS defaults without one).
+  - The profile's entities are the directories in level order, its views name a record's inputs by suffix, and its
+    `sidecar` section maps canonical fields to key paths in the merged JSON and `participants.tsv`; a record under a
+    profile holds only those fields.
+  - A name matches whole and its entities equal its directories'. Every file of a requested extension is a record
+    or listed in `BidsDataset.ignored` under one `IgnoredReason`: `outside-grammar`, `entity-mismatch`,
+    `derivative`, `symlink-out-of-root`, `caseless-collision` or `unreadable`.
+  - `derivatives/<pipeline>/` are annotation layers (`Dataset.layers()`), never raw records. `Dataset.groups(by)`
+    is closed under `by` (I-7).
+  - The in-memory adapters wrap rows, mappings, frames, or HF rows (`from_records`, `from_mapping`,
+    `from_frame`, `from_hf`); none imports pandas or `datasets`.
 - **Three profile kinds**, versioned as `name:version`, merged over packaged defaults through `extends:`, and
   with their derivations in a sibling file:
 
