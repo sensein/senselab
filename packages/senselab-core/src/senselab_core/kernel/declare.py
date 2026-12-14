@@ -42,9 +42,21 @@ from senselab_core.kernel.identity import (
     ResolvedModel,
     SliceName,
 )
+from senselab_core.kernel.results import Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Text
 
 TaskKind = Literal["transform", "fit"]
+
+PORT_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+"""A kernel port type name, a node id or a graph port name."""
+LIST_PORT = re.compile(rf"^list\[({PORT_NAME})\]$")
+"""A `list[T]` port type; group 1 is `T`."""
+
+
+def list_item(port_type: str) -> str | None:
+    """Return `T` of a `list[T]` port type, None for any other."""
+    found = LIST_PORT.match(port_type)
+    return found[1] if found else None
 
 
 OUTPUT_AFFECTING: frozenset[str] = frozenset({"batch_formation", "chunk_grid"})
@@ -228,10 +240,11 @@ class TaskSpec(Frozen):
             declared = self.inputs.get(port)
             if output not in self.outputs or declared is None:
                 raise ValueError(f"{self.name}: like maps {output!r} to {port!r}; name an output and an input port")
-            if self.outputs[output] not in (declared, f"list[{declared}]"):
+            allowed = (declared, f"list[{declared}]", list_item(declared))
+            if self.outputs[output] not in allowed:
                 raise ValueError(
-                    f"{self.name}: output {output!r} is like {port!r}, so it is {declared} or list[{declared}], "
-                    f"not {self.outputs[output]}"
+                    f"{self.name}: output {output!r} is like {port!r}, so it is {declared}, list[{declared}] or "
+                    f"the element of a list input, not {self.outputs[output]}"
                 )
         return self
 
@@ -622,7 +635,7 @@ REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
 
 
-PORT_PROTOCOLS: tuple[type, ...] = (RegularSeries, Text)
+PORT_PROTOCOLS: tuple[type, ...] = (RegularSeries, Text, Timed)
 """The protocols a port may name (ADR-005); a value of any type implementing one is accepted."""
 
 

@@ -1,7 +1,7 @@
 """Result types: annotations, embeddings, intervals, events, transcripts, text spans, trials and metrics."""
 
 from collections.abc import Iterator
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, Protocol, runtime_checkable
 
 import numpy
 from pydantic import BeforeValidator, Field, Strict, model_validator
@@ -154,6 +154,16 @@ OffsetArray = Annotated[
     ArrayForm(("integer",), 1, "characters", "Code-point offsets into the canonical text."),
 ]
 """1-D frozen int64 character offsets."""
+
+
+@runtime_checkable
+class Timed(Protocol):
+    """A result whose times sit on a grid, which `signal.place` reads: `Intervals`, `Events` and `Transcript`."""
+
+    @property
+    def time_step_ns(self) -> int | None:
+        """The resolution of the result's times, in ns; None when it has no timed content."""
+        ...
 
 
 class TranscriptNode(Frozen):

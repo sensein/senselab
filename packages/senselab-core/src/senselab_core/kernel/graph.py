@@ -9,7 +9,6 @@ its nodes at every level by `walk`, and identified by `graph_digest`. `graph_sch
 """
 
 import heapq
-import re
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, ClassVar, Literal, Union
@@ -28,12 +27,15 @@ from pydantic import (
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.declare import (
+    LIST_PORT,
+    PORT_NAME,
     PORT_PROTOCOLS,
     Registry,
     RetiredTask,
     TaskSpec,
     UnknownTask,
     kernel_types,
+    list_item,
 )
 from senselab_core.kernel.formats import (
     GRAPH_FORMAT,
@@ -52,8 +54,7 @@ PATH_SEPARATOR = "/"
 OTHERWISE = "otherwise"
 """The path segment of a route's `otherwise` branch; no case takes this id."""
 
-_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
-_LIST = re.compile(rf"^list\[({_NAME})\]$")
+_NAME = PORT_NAME
 
 NodeId = Annotated[str, StringConstraints(pattern=rf"^{_NAME}$")]
 """A node's or route case's id: letters, digits and underscores, not starting with a digit."""
@@ -348,7 +349,7 @@ class Graph(Formatted):
                 raise ValueError(
                     f"input_absent {name!r} is {mode}: every input propagates unless given, and a graph has no fill"
                 )
-            if mode == "drop" and not _LIST.match(self.inputs[name]):
+            if mode == "drop" and not LIST_PORT.match(self.inputs[name]):
                 raise ValueError(f"input_absent {name!r} is drop, which needs a list input, not {self.inputs[name]}")
         return self
 
@@ -676,17 +677,11 @@ class GraphIssue(Frozen):
     message: NonEmptyStr
 
 
-def list_item(port_type: str) -> str | None:
-    """Return `T` of a `list[T]` port type, None for any other."""
-    found = _LIST.match(port_type)
-    return found[1] if found else None
-
-
 def _accepts(source: str, target: str) -> bool:
     """Whether a value of port type `source` may be wired into a port of type `target`."""
     if source == target:
         return True
-    source_list, target_list = _LIST.match(source), _LIST.match(target)
+    source_list, target_list = LIST_PORT.match(source), LIST_PORT.match(target)
     if source_list or target_list:
         return bool(source_list and target_list and _accepts(source_list[1], target_list[1]))
     types = kernel_types()
@@ -972,7 +967,7 @@ class _Level:
 
     def carried(self, index: int, edge: Edge, source: str) -> str | None:
         """The type `edge` delivers into its port: per element for `map`, a list for `gather`, per group for `over`."""
-        listed = _LIST.match(source)
+        listed = LIST_PORT.match(source)
         if edge.kind == "map":
             if listed is None:
                 return None
@@ -1064,7 +1059,9 @@ class _Level:
                     continue
                 if declared_out == declared_in:
                     self.outputs[node_id][output] = wired
-                elif not _LIST.match(wired):
+                elif declared_out == list_item(declared_in):
+                    self.outputs[node_id][output] = list_item(wired) or wired
+                elif not LIST_PORT.match(wired):
                     self.outputs[node_id][output] = f"list[{wired}]"
 
     def _wired(self, edges: list[tuple[int, Edge]]) -> str | None:
@@ -1097,7 +1094,7 @@ class _Level:
             carried = f"list[{carried}]"
         if _accepts(carried, target):
             return
-        listed = _LIST.match(carried)
+        listed = LIST_PORT.match(carried)
         if edge.kind == "plain" and listed is not None and _accepts(listed[1], target):
             self.issue("unmapped_list", node, port, f"{where}: a {carried} into a {target} port needs a map edge")
         else:
@@ -1129,7 +1126,7 @@ def _check_input_types(level: _Level) -> None:
     declared = {t for s in registry.tasks() for t in (*s.inputs.values(), *s.outputs.values())}
     known = set(kernel_types()) | {"bool"} | declared
     for name, port_type in level.graph.inputs.items():
-        listed = _LIST.match(port_type)
+        listed = LIST_PORT.match(port_type)
         if (listed[1] if listed else port_type) not in known:
             level.issue(
                 "type_mismatch", None, name, f"input {name!r}: {port_type} names no kernel or declared port type"

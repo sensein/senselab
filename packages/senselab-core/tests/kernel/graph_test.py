@@ -726,6 +726,16 @@ def test_like_must_name_an_input_of_the_output_type() -> None:
 
 
 @pytest.mark.logic
+def test_like_may_name_a_list_input_whose_element_is_the_output() -> None:
+    """A `like` output may be the element type of a `list[T]` input, and no other type."""
+    base: dict[str, Any] = {"name": "t.x", "version": "1", "kind": "transform", "params": TaskParams}
+    spec = TaskSpec(**base, inputs={"a": "list[Timed]"}, outputs={"b": "Timed"}, like={"b": "a"})
+    assert dict(spec.like) == {"b": "a"}
+    with pytest.raises(ValidationError, match="like"):
+        TaskSpec(**base, inputs={"a": "list[Timed]"}, outputs={"b": "Audio"}, like={"b": "a"})
+
+
+@pytest.mark.logic
 def test_over_groups_records_and_unknown_key_is_reported() -> None:
     """An `over` node takes its record-bound inputs as a list per group; a key the dataset lacks is reported."""
     graph = _examples()["grouped"]

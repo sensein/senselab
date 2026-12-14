@@ -31,6 +31,8 @@ def _registry() -> Registry:
         ("speech.converged", {"embedding": "Embedding"}, {"done": "bool"}),
         ("speech.refine", {"embedding": "Embedding", "audio": "Audio"}, {"embedding": "Embedding"}),
         ("speech.merge", {"notes": "list[Annotation]"}, {"merged": "Annotation"}),
+        ("speech.transcribe", {"audio": "Audio"}, {"transcript": "Transcript"}),
+        ("speech.measure", {"audio": "Audio"}, {"metric": "Metric"}),
     ):
         registry.add_task(
             TaskSpec(name=name, version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams)
@@ -38,6 +40,12 @@ def _registry() -> Registry:
     for name, inputs, outputs, like in (
         ("text.normalize", {"text": "Text"}, {"text": "Text"}, {"text": "text"}),
         ("signal.crop", {"series": "Audio", "spans": "Intervals"}, {"clips": "list[Audio]"}, {"clips": "series"}),
+        (
+            "signal.place",
+            {"elements": "list[Timed]", "spans": "Intervals"},
+            {"placed": "Timed"},
+            {"placed": "elements"},
+        ),
     ):
         registry.add_task(
             TaskSpec(
@@ -187,6 +195,29 @@ def test_like_outputs_carry_the_wired_type() -> None:
     normalised = p.add(FakeTask("text.normalize"), text=p.input("t", "PlainText"))
     assert normalised.out.text.type == "PlainText"
     assert p.add(FakeTask("text.normalize"), text=p.input("u", "Text")).out.text.type == "Text"
+
+
+def _placed(result: str) -> Any:  # noqa: ANN401 - a pipeline's port reference
+    p = _pipeline()
+    audio = p.input("audio", "Audio")
+    seg = p.add(FakeTask("audio.diarize"), audio=audio)
+    clips = p.add(FakeTask("signal.crop"), series=audio, spans=seg.out.turns)
+    task = "speech.transcribe" if result == "transcript" else "speech.measure"
+    each = p.add(FakeTask(task), audio=p.map(clips.out.clips))
+    return p.add(FakeTask("signal.place"), elements=p.gather(getattr(each.out, result)), spans=seg.out.turns)
+
+
+@pytest.mark.logic
+def test_a_placed_output_is_the_element_type_of_the_list_wired_in() -> None:
+    """`signal.place` is `like` its `list[Timed]` input: wired a list of transcripts it gives a `Transcript`."""
+    assert _placed("transcript").out.placed.type == "Transcript"
+
+
+@pytest.mark.logic
+def test_a_timed_port_refuses_a_result_with_no_times() -> None:
+    """`Timed` is the results that carry `time_step_ns`; a list of metrics is refused at `add`."""
+    with pytest.raises(PipelineError):
+        _placed("metric")
 
 
 @pytest.mark.logic
