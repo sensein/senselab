@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.signal.tasks import channels, crop, resample, rescale
+from senselab.signal.tasks import channels, crop, envelope, resample, rescale
 from senselab.signal.tasks import filter as flt
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Accelerometry, Audio
@@ -14,6 +14,7 @@ from senselab_core.testing.synth import accelerometry, tone
 
 CASES = [
     pytest.param(channels, {"op": "mean", "channels": []}, id="channels"),
+    pytest.param(envelope, {"method": "hilbert", "smooth_s": None, "units": "linear"}, id="envelope"),
     pytest.param(flt, {"kind": "highpass", "cutoff_hz": [2.0], "order": None}, id="filter"),
     pytest.param(resample, {"target_rate": 25}, id="resample"),
     pytest.param(rescale, {"to_units": "m/s^2"}, id="rescale"),

@@ -1,0 +1,127 @@
+"""`signal.envelope`: the amplitude envelope of each channel of a regular series, linear or in dBFS.
+
+The backend `numpy` and its worker (`load`, `handle`) are this module; `envelope` is the function on samples.
+"""
+
+from collections.abc import Mapping
+from typing import Any, Literal
+
+import numpy
+from pydantic import Field, model_validator
+from scipy import ndimage
+from scipy import signal as scipy_signal
+from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.signals import AUDIO_DTYPE, AUDIO_UNITS, ChannelInfo, RegularSeries
+from senselab_worker.faults import ContentFault, UnsupportedInput
+
+from senselab.signal.tasks import series
+
+WORKER_MODULE = "senselab.signal.tasks.envelope"
+Method = Literal["hilbert", "rms"]
+Units = Literal["linear", "dbfs"]
+DBFS_UNITS = "dBFS"
+RESOLUTION = float(numpy.finfo(AUDIO_DTYPE).eps)
+"""The smallest amplitude a float32 sample expresses; a smaller envelope has no decibel value and reads its level."""
+
+
+class EnvelopeParams(TaskParams):
+    """Params of `signal.envelope`: the `method`, its `smooth_s` window and the `units` of the result."""
+
+    method: Method = Field(
+        default="hilbert",
+        description="`hilbert`: the magnitude of the analytic signal; `rms`: the root mean square over `smooth_s`.",
+        examples=["hilbert"],
+    )
+    smooth_s: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Window in seconds: a sliding median of the Hilbert magnitude, or the RMS window. None leaves a "
+        "Hilbert magnitude unsmoothed; RMS needs one.",
+        examples=[0.02],
+    )
+    units: Units = Field(
+        default="linear",
+        description="`linear`: in the samples' units; `dbfs`: 20 log10 of the amplitude, for full-scale samples.",
+        examples=["linear"],
+    )
+
+    @model_validator(mode="after")
+    def _rms_has_a_window(self) -> "EnvelopeParams":
+        if self.method == "rms" and self.smooth_s is None:
+            raise ValueError("method rms needs smooth_s, the window the mean square is over")
+        return self
+
+
+@task(name="signal.envelope", version="1", kind="transform", like={"envelope": "series"})
+class Envelope:
+    """The amplitude envelope of every channel of a regularly sampled series, at its rate and in its class.
+
+    `hilbert` is `|hilbert(x)|`, smoothed by a sliding median of `smooth_s` when given (zero-padded at the ends, as a
+    median filter of the 1.x release was). `rms` is the square root of the mean square over a centred window of
+    `smooth_s`. `dbfs` is `20 log10` of the envelope for full-scale (`FS`) samples; an envelope under float32
+    resolution has no decibel value and reads that resolution's level. Channels are not combined: take their mean
+    with `signal.channels` first.
+    """
+
+    inputs = {"series": RegularSeries}
+    outputs = {"envelope": RegularSeries}
+    Params = EnvelopeParams
+
+
+@series.host_backend("signal.envelope", WORKER_MODULE, requirements=("numpy", "scipy"))
+class Numpy:
+    """The envelope in numpy and scipy."""
+
+
+def _window(smooth_s: float, rate: float) -> int:
+    return max(1, round(smooth_s * rate))
+
+
+def envelope(x: numpy.ndarray, rate: float, method: str, smooth_s: float | None, units: str) -> numpy.ndarray:
+    """Return the envelope of each row of `x` `(channels, samples)` at sampling rate `rate`, in float64.
+
+    Raises:
+        ContentFault: if `x` has no samples.
+    """
+    if x.shape[1] == 0:
+        raise ContentFault("a series without samples has no envelope")
+    if method == "rms":
+        assert smooth_s is not None
+        out = numpy.sqrt(ndimage.uniform_filter1d(x * x, _window(smooth_s, rate), axis=-1, mode="reflect"))
+    else:
+        out = numpy.abs(scipy_signal.hilbert(x, axis=-1))
+        if smooth_s is not None:
+            kernel = _window(smooth_s, rate) | 1
+            out = numpy.stack([scipy_signal.medfilt(row, kernel_size=kernel) for row in out])
+    if units == "linear":
+        return numpy.asarray(out)
+    return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, RESOLUTION)))
+
+
+def load(init: dict[str, Any]) -> None:
+    """Check `init`, which may hold `array_dir`, `device` and `model`; the backend holds no state.
+
+    Raises:
+        ValueError: on any other key.
+    """
+    series.check_init("numpy", init)
+
+
+def _work(inputs: Mapping[str, Any], params: EnvelopeParams) -> dict[str, Any]:
+    source = series.series_of(inputs["series"])
+    channels = source.channels
+    if params.units == "dbfs":
+        if any(c.units != AUDIO_UNITS for c in channels):
+            raise UnsupportedInput(
+                f"dbfs is for full-scale ({AUDIO_UNITS}) samples; these are in {sorted({c.units for c in channels})}"
+            )
+        channels = tuple(ChannelInfo.model_validate({**c.model_dump(), "units": DBFS_UNITS}) for c in channels)
+    x = series.samples_of(source).astype(numpy.float64)
+    out = envelope(x, source.sampling_rate, params.method, params.smooth_s, params.units)
+    return {"envelope": series.like_series(source, channels, source.sampling_rate, out)}
+
+
+def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one `{"outputs": {"envelope": <wire form>}}` per item, or its error."""
+    return series.run_items(items, params, EnvelopeParams, _work)

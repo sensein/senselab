@@ -12,6 +12,7 @@ import senselab.signal.tasks.filter
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.place
+import senselab.signal.tasks.envelope
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
@@ -1259,6 +1260,101 @@ class signal:
             backend_params=backend_params,
         )(elements, spans)
 
+    class Envelope(ConfiguredTask):
+        """The configured, immutable task signal.envelope v1 (transform): series -> envelope."""
+
+        name = "signal.envelope"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            method: Literal["hilbert", "rms"] = "hilbert",
+            smooth_s: float | None = None,
+            units: Literal["linear", "dbfs"] = "linear",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "method": method,
+                    "smooth_s": smooth_s,
+                    "units": units,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            method: Literal["hilbert", "rms"] = UNSET,
+            smooth_s: float | None = UNSET,
+            units: Literal["linear", "dbfs"] = UNSET,
+        ) -> "signal.Envelope":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "method": method,
+                    "smooth_s": smooth_s,
+                    "units": units,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def envelope(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        method: Literal["hilbert", "rms"] = "hilbert",
+        smooth_s: float | None = None,
+        units: Literal["linear", "dbfs"] = "linear",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Envelope` on the inputs: exactly `signal.Envelope(model, **params)(...)`."""
+        return _signal_Envelope(
+            model,
+            method=method,
+            smooth_s=smooth_s,
+            units=units,
+            backend_params=backend_params,
+        )(series)
+
 
 class text:
     """The `text.*` tasks."""
@@ -1363,6 +1459,7 @@ _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
 _signal_Channels = signal.Channels
 _signal_Crop = signal.Crop
+_signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_Place = signal.Place
 _signal_Resample = signal.Resample
