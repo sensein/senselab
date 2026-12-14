@@ -757,6 +757,11 @@ take fitted profiles.
   edge to Nyquist (1.x `band_profile`); `gammatone` is the mean level per ERB channel over the frames a window holds
   whole (1.x `gammatone_filterbank`; its `+1e-10` before the log, which put silence at -200 dB, is the shared floor).
   **1.x fixes:** the gammatone hop is rounded, not truncated, and the bank filters in second-order sections built from the analytic pole pair of scipy's coefficients (four copies of `r exp(+-j w)`) and the roots of the degree-4 numerator, not `lfilter` in `ba` form (1.x), which differs from the sections by up to 0.0061 dB of a channel's mean level at the 80 Hz channel (pole radius 0.991), nor `tf2sos`, whose root-finding on the degree-8 denominator is host-dependent: macOS against Linux, a channel's mean level differs by up to 0.126 dB under `tf2sos`, 3.1e-3 under `lfilter` and 7.9e-10 under the analytic sections, which is inside `intervals@3`'s `value` rule (rtol 1e-6).
+- **Gammatone precision.** 1.x filtered in `ba` form, whose response error grows with the sample rate (38 dB in the
+  response at 44.1 kHz); the sections of the analytic pole pair fix it, and a channel's mean level agrees with 1.x to
+  0.0061 dB at 16 kHz.
+- **Known limit.** On windows shorter than the 2 s accelerometry transform, the `locomotion` band (0.5 to 3 Hz) reads
+  1 to 2 dB low, because the shorter transform's coarser bins put fewer and wider bins in it (review nit).
 - **Value columns.** `Intervals` is `intervals@3`, which adds optional finite value columns (`values`, `value_names`,
   `value_units`; ADR-006 amendment 2026-12-14); `signal.spectrum` returns one `Intervals` of the windows with the
   measures as value columns, in dB, Hz or 1. `signal.place` joins value columns with their rows and refuses elements
