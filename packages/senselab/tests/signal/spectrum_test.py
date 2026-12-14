@@ -30,11 +30,11 @@ MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "spectrum_1x.json").read_text())
 NS = 1_000_000_000
 RATE = 16000.0
-GAMMATONE_BA_DB = 0.05
+GAMMATONE_BA_DB = 0.01
 """The bound on 2.x's gammatone level against 1.x's, which filters in `ba` form (`lfilter`) where 2.x uses sections.
 
-Measured on the 40 channels of the golden signal: the largest difference of a channel's mean level is 0.0287 dB, at
-the channels of smallest pole radius (0.991 at 80 Hz), where the `ba` form loses precision. The bound is 0.05 dB, 1.75
+Measured on the 40 channels of the golden signal: the largest difference of a channel's mean level is 0.0061 dB, at
+the channels of smallest pole radius (0.991 at 80 Hz), where the `ba` form loses precision. The bound is 0.01 dB, 1.6
 times that. It bounds 1.x's error, not 2.x's: across hosts 2.x is held to the type's own `value` rule below."""
 HOST = json.loads((HERE / "data" / "spectrum_host.json").read_text())
 VALUE_RTOL, VALUE_ATOL = 1e-6, 1e-9

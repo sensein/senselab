@@ -119,7 +119,7 @@ class SpectrumParams(TaskParams):
         return self
 
 
-@task(name="signal.spectrum", version="2", kind="transform", data_sources=(_SETTINGS_FILE,))
+@task(name="signal.spectrum", version="3", kind="transform", data_sources=(_SETTINGS_FILE,))
 class Spectrum:
     """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
 
@@ -142,7 +142,7 @@ class Spectrum:
     "signal.spectrum",
     WORKER_MODULE,
     requirements=("numpy", "pyyaml", "scipy"),
-    version="2",
+    version="3",
     data_sources=(_SETTINGS_FILE,),
 )
 class Numpy:
@@ -324,6 +324,25 @@ def spectral_entropy(power: numpy.ndarray) -> float:
     return float(min(1.0, max(0.0, -(p * numpy.log(p)).sum() / math.log(rest.size))))
 
 
+def gammatone_sos(centre: float, rate: float) -> numpy.ndarray:
+    """Return the IIR gammatone filter of `centre` Hz at `rate` Hz as second-order sections.
+
+    scipy's coefficients are four copies of one pole pair `r exp(+-j w)`, read from `a` and not found as roots of its
+    degree-8 polynomial, whose roots depend on the host's LAPACK; the zeros are the roots of the degree-4 `b`.
+
+    Raises:
+        ContentFault: if `centre` is not below Nyquist.
+    """
+    try:
+        b, a = scipy_signal.gammatone(centre, "iir", fs=rate)
+    except ValueError as exc:
+        raise ContentFault(f"gammatone channel {centre:.1f} Hz at {rate} Hz: {exc}") from exc
+    radius = float(a[8]) ** (1.0 / 8.0)
+    angle = math.acos(-float(a[1]) / (8.0 * radius))
+    poles = numpy.array([radius * numpy.exp(1j * angle), radius * numpy.exp(-1j * angle)] * 4)
+    return numpy.asarray(scipy_signal.zpk2sos(numpy.roots(b), poles, float(b[0])))
+
+
 def gammatone_db(x: numpy.ndarray, rate: float, table: Mapping[str, Any]) -> numpy.ndarray:
     """Return the level in dB of each gammatone channel of `x` per hop of `table`, `(n_channels, n // hop)`.
 
@@ -335,13 +354,8 @@ def gammatone_db(x: numpy.ndarray, rate: float, table: Mapping[str, Any]) -> num
     n_channels = int(table["n_channels"])
     out = numpy.zeros((n_channels, frames))
     for k, centre in enumerate(erb_space(table["low_hz"], table["high_hz"], n_channels)):
-        try:
-            b, a = scipy_signal.gammatone(centre, "iir", fs=rate)
-        except ValueError as exc:
-            raise ContentFault(f"gammatone channel {centre:.1f} Hz at {rate} Hz: {exc}") from exc
-        magnitude = envelope(scipy_signal.sosfilt(scipy_signal.tf2sos(b, a), x)[None], rate, "hilbert", None, "linear")[
-            0
-        ]
+        filtered = scipy_signal.sosfilt(gammatone_sos(centre, rate), x)
+        magnitude = envelope(filtered[None], rate, "hilbert", None, "linear")[0]
         out[k] = magnitude[: frames * hop].reshape(frames, hop).mean(axis=1)
     return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, FLOOR_AMPLITUDE)))
 
