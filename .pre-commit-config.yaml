@@ -39,7 +39,7 @@ repos:
     name: mypy --strict (packages, harness, 2.x scripts, locked)
     entry: uv run --frozen --no-sync mypy --strict --platform linux --ignore-missing-imports --extra-checks
     language: system
-    files: ^(packages/.*|benchmarks/(exit|identity|scale)/.*|scripts/(check_(brief|config_derivations|fixed_parameters|fixture_budget|host_identity|licenses|local_paths|pr_models|pr_template|size_budgets|source_digests|spec_ids|vendored_pydra)|env_grouping|generate_(graph_schema|task_api)|limits_scope|lock_envs|probe_(lease|measures)_cross_node|pydra_rewrite|regenerate_equivalence|release_gate|run_calls|vendor_pydra))\.py$
+    files: ^(packages/.*|benchmarks/(exit|identity|scale)/.*|scripts/(check_(brief|config_derivations|fixed_parameters|fixture_budget|host_identity|licenses|local_paths|pr_models|pr_template|size_budgets|spec_ids|vendored_pydra)|env_grouping|generate_(graph_schema|task_api)|limits_scope|lock_envs|probe_(lease|measures)_cross_node|pydra_rewrite|record_code_versions|regenerate_equivalence|release_gate|run_calls|vendor_pydra))\.py$
     exclude: ^packages/(.*/)?conftest\.py$
     require_serial: true
 - repo: https://github.com/pylint-dev/pylint
@@ -193,6 +193,12 @@ repos:
     entry: uv run --frozen --no-sync python scripts/check_spec_ids.py
     language: system
     files: ^packages/
+  - id: code-versions
+    name: A task or backend whose code changed is bumped or recorded as unchanged.
+    entry: uv run --frozen --no-sync pytest packages/senselab/tests/code_versions_record_test.py -q -m contract -p no:cacheprovider
+    language: system
+    pass_filenames: false
+    files: ^(packages/senselab/src/.*\.py|packages/senselab/src/senselab/data/code_versions\.json|packages/senselab-core/src/senselab_core/(kernel/declare|testing/code_versions)\.py|scripts/record_code_versions\.py)$
   - id: host-identity
     name: No host or account name read in 2.x source or benchmarks.
     entry: uv run --frozen --no-sync python scripts/check_host_identity.py

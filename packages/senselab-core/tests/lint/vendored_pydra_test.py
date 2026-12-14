@@ -279,7 +279,6 @@ def test_vendored_tree_excluded_from_every_hook() -> None:
     assert f"^{THIRD_PARTY}" in root["tool"]["mypy"]["exclude"]
     for name in ("check_local_paths", "check_host_identity", "check_size_budgets", "check_fixed_parameters"):
         assert _load(name).THIRD_PARTY == THIRD_PARTY, name
-    assert _load("check_source_digests").THIRD_PARTY == THIRD_PARTY
     sizes = _load("check_size_budgets")
     assert not [p for p in sizes.tracked_python(REPO) if p.startswith(THIRD_PARTY)]
     fixed = _load("check_fixed_parameters")
@@ -288,8 +287,6 @@ def test_vendored_tree_excluded_from_every_hook() -> None:
     assert hosts.findings([REPO / THIRD_PARTY / "utils" / "general.py"], REPO) == []
     paths = _load("check_local_paths")
     assert paths.findings([f"{THIRD_PARTY}utils/general.py"], REPO) == []
-    digests = _load("check_source_digests")
-    assert not [p for p in digests.sources_at(REPO, None) if p.startswith(THIRD_PARTY)]
 
 
 @pytest.mark.logic

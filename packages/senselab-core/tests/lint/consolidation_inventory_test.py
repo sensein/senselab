@@ -1,14 +1,12 @@
 """The consolidation inventory: every open group has an owner, closed groups leave the registry, sources stay pinned."""
 
 import hashlib
-import importlib.util
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from senselab_core.testing import consolidation
+from senselab_core.testing import code_versions, consolidation
 
 pytestmark = pytest.mark.contract
 
@@ -17,17 +15,11 @@ MEMBERS = ROOT / "packages" / "senselab" / "tests" / "consolidation" / "members.
 POOL = "a" * 40
 PROVISIONAL = "b" * 40
 
-_SCRIPT = ROOT / "scripts" / "check_source_digests.py"
-_spec = importlib.util.spec_from_file_location("check_source_digests", _SCRIPT)
-assert _spec and _spec.loader
-_digests = importlib.util.module_from_spec(_spec)
-sys.modules.setdefault("check_source_digests", _digests)
-_spec.loader.exec_module(_digests)
+CODE_VERSIONS = ROOT / "packages" / "senselab" / "src" / "senselab" / "data" / "code_versions.json"
 
 
 def _declared_tasks() -> set[str]:
-    declared = _digests.digests_of(_digests.sources_at(ROOT, None))
-    return {key.removeprefix("task:") for key in declared if key.startswith("task:")}
+    return {name for name in code_versions.read_record(CODE_VERSIONS) if "/" not in name}
 
 
 def _member(name: str, source: str, text: bytes, **extra: object) -> dict[str, Any]:

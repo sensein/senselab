@@ -109,12 +109,12 @@ source_modules =
     scripts.check_participant_ids
     scripts.check_pr_models
     scripts.check_size_budgets
-    scripts.check_source_digests
     scripts.check_spec_ids
     scripts.lock_envs
     scripts.profile_imports
     scripts.profile_model_tiers
     scripts.profile_with_scalene
+    scripts.record_code_versions
     scripts.release_gate
 forbidden_modules =
     hashlib
