@@ -768,6 +768,42 @@ take fitted profiles.
   whose columns differ. The producers were bumped: `audio.diarize` 2, its `pyannote` backend 3, `signal.crop` 2 and
   `signal.place` 2.
 
+*Amended 2026-12-14 (Phase 4 Task 12a).* `signal.activity`, `signal.spans`, `signal.qc` and `signal.summarize` are declared
+(backend `numpy`, host):
+- **Activity.** A one-channel track in, `Intervals` out: a span is a maximal run at or above `off_level` that holds a
+  sample at or above `on_level`; spans apart by less than `min_gap_s` merge and spans shorter than `min_duration_s` drop,
+  compared exactly in samples and integer ns (a decimal such as 0.3 is taken to the nearest ns, not as its float).
+  `relative` makes both levels offsets above the track's `floor_percentile`. The `peak` value column is the largest value
+  in the span. A `dBFS` sample at `FLOOR_DBFS` (R-347) is unmeasured: outside every span and out of the floor; a track with
+  none measurable is a content fault. 1.x `propose_spans` is `on_level == off_level == k_db` with the longer of its
+  separation and transition window as `min_gap_s`; its walk and candidate merge are one gap rule. Not carried: the
+  `merged_proposals` count and 1.x's stop one sample short of the track's end.
+- **Spans.** `spans: list[Intervals]` on one clock, at the coarsest `time_step_ns`. `union`, `intersect` and `subtract`
+  are set operations on the times covered (an empty interval covers nothing) and give normal form: sorted, neither
+  overlapping nor touching. `merge_gaps` joins intervals apart by at most `gap_s` and keeps empty ones as points;
+  `min_duration` keeps whole rows with their labels and values. Each new interval carries the label of the first interval
+  that contributed (of the first input for `intersect` and `subtract`) and no values. 1.x `group_extents_into_runs` is
+  `merge_gaps` with no gap.
+- **QC.** `signal.qc` gives four `Intervals` (labelled by channel index) and one of windows with value columns, no
+  verdict. `gaps`: runs of exact zeros of at least `gap_min_s` (1.x dropouts); `flatline`: runs of one non-zero value of
+  at least `flatline_min_s`; `clipping`: ClipDaT's runs at the channel's own extreme (1.x `detect_clip_events`; the
+  event closes at the sample where the leniency was exceeded), with a `polarity` value column of +1 or -1;
+  `discontinuities`: the one-sample step `[i, i + 1)` larger than `discontinuity_local_factor` times the larger deviation
+  of the `discontinuity_window_s` either side (1.x `disruption_extents`' jump times are their ends). `measures` are
+  `snr_db` (mean frame variance over the `snr_noise_percentile` frame's), `line_noise_db` (the share of power within
+  `line_half_width_hz` of `line_hz`, which must lie under Nyquist), `clipped_fraction` and `out_of_range_fraction` (the
+  type's `range`, converted to the channel's units), per window of `window_s` (tiling the recording, the tail folded into
+  the last) or over the whole recording. Frame powers are variances, so gravity is not signal. Bounds and minimum runs are
+  per channel type in `signal/data/qc.yaml`. **1.x fixes:** ClipDaT's full scale is the type's `range` bound (R-351);
+  frames, zero runs and the clip walk are vectorised (1.x walked sample by sample in Python).
+  Not carried: `dc_offset`, `zero_crossing_rate` and clip runs at an absolute headroom (R-350).
+- **Summarize.** `signal.summarize` takes `Intervals` with value columns and gives one `Intervals` of statistics
+  (`mean`, `median`, `std` (population), `iqr`, `count`) per value column, named `<column>.<stat>`, over all rows or per
+  label. A `dB` or `dBFS` reading at `FLOOR_DBFS` is unmeasured: left out of every statistic and of `count`; a group with
+  none reads `FLOOR_DBFS` for `mean` and `median`, 0 for the rest. Intervals without value columns or rows are refused.
+- **Contracts.** The generated contract's `Intervals` input carries one value column, and `list[Intervals]` is a wire
+  input (two intervals on one clock), so tasks that read values and tasks that take lists are exercised.
+
 ## 5. Packaging (P-13, P-22, P-25)
 
 **Distributions.** One repo builds three distributions as a uv workspace:
