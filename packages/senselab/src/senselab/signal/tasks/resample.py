@@ -23,7 +23,8 @@ from senselab_worker.faults import ContentFault
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.resample"
-KERNEL: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/resample.yaml"), "resample.yaml")
+_KERNEL_FILE = "signal/data/resample.yaml"
+KERNEL: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_KERNEL_FILE), "resample.yaml")
 _WIDTH: int = int(KERNEL["lowpass_filter_width"])
 _ROLLOFF: float = float(KERNEL["rolloff"])
 _BETA: float = float(KERNEL["beta"])
@@ -42,7 +43,7 @@ class ResampleParams(TaskParams):
     )
 
 
-@task(name="signal.resample", version="4", kind="transform", like={"series": "series"})
+@task(name="signal.resample", version="4", kind="transform", like={"series": "series"}, data_sources=(_KERNEL_FILE,))
 class Resample:
     """Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
 
@@ -54,7 +55,14 @@ class Resample:
     Params = ResampleParams
 
 
-@series.host_backend("signal.resample", WORKER_MODULE, requirements=("numpy", "pyyaml"), name="numpy-sinc", version="4")
+@series.host_backend(
+    "signal.resample",
+    WORKER_MODULE,
+    requirements=("numpy", "pyyaml"),
+    name="numpy-sinc",
+    version="4",
+    data_sources=(_KERNEL_FILE,),
+)
 class NumpySinc:
     """The `kaiser_best` windowed sinc over the reduced ratio `target / rate`, in numpy alone."""
 

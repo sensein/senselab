@@ -65,6 +65,19 @@ jobs:
     - name: Run pre-commit
       run: uv run pre-commit run --all-files
       shell: bash
+    - name: List the declarations re-recorded at an unchanged version since the base branch
+      if: always() && github.base_ref != ''
+      env:
+        BASE: ${{ github.base_ref }}
+        RECORD: packages/senselab/src/senselab/data/code_versions.json
+      run: |
+        git fetch --depth=1 origin "$BASE"
+        if git show "FETCH_HEAD:$RECORD" > "$RUNNER_TEMP/base_code_versions.json" 2>/dev/null; then
+          uv run --no-sync python scripts/record_code_versions.py \
+            --attested-against "$RUNNER_TEMP/base_code_versions.json" --github "$GITHUB_STEP_SUMMARY"
+        else
+          echo "$BASE has no $RECORD" | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
     - name: Check the vendored pydra against its integration commit on the pydra fork
       run: uv run --no-sync python scripts/check_vendored_pydra.py --upstream
 
@@ -173,27 +186,6 @@ jobs:
     - name: Run the limits tier
       if: steps.scope.outputs.run == 'true'
       run: .core/bin/pytest packages/senselab-core/tests -m "limits and not model" -p no:cacheprovider
-
-  # The declared version of a task or backend moves whenever its source does (scripts/check_source_digests.py).
-  source-digests:
-    needs: detect
-    timeout-minutes: 5
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v5
-      with:
-        ref: ${{ inputs.ref }}
-        fetch-depth: 0   # the merge-base with 2.x
-    - name: Install uv
-      uses: astral-sh/setup-uv@v5
-      with:
-        version: 0.13.9
-    - name: Install the core distributions, from uv.lock
-      env:
-        UV_PROJECT_ENVIRONMENT: .core
-      run: uv sync --locked --no-editable --python 3.13 --package senselab-core --group test
-    - name: Check the source digests
-      run: .core/bin/python scripts/check_source_digests.py
 
   # The PR names an implementer model and a different reviewer model (P-40).
   pr-models:

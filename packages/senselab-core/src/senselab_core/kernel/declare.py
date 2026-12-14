@@ -213,6 +213,17 @@ AbsentModes = Annotated[Mapping[str, AbsentMode], AfterValidator(FrozenMapping),
 """A read-only mapping of input port to the mode it takes an `Absent` in; serialised as a dict."""
 
 
+def _data_path(path: str) -> str:
+    parts = path.split("/")
+    if "\\" in path or any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"data_sources path {path!r} is not a relative file path of /-separated names")
+    return path
+
+
+DataPath = Annotated[str, AfterValidator(_data_path)]
+"""A packaged file's path relative to the declaring module's top-level package, `/`-separated."""
+
+
 class TaskSpec(Frozen):
     """A declared task: its name and version, kind, typed ports, params model, constraints and profile slices.
 
@@ -221,6 +232,7 @@ class TaskSpec(Frozen):
     `absent` gives the mode of each input port that does not propagate an `Absent`; a `fill` port's value is the
     params field `fill_<port>`. `like` maps an output port to the input port whose concrete type it takes in a graph:
     the output is declared as that input's type, or a list of it, and the worker returns the input's class.
+    `data_sources` names the packaged files its implementation reads (`DataPath`).
     """
 
     name: NonEmptyStr
@@ -233,6 +245,7 @@ class TaskSpec(Frozen):
     profile_slices: tuple[SliceName, ...] = ()
     absent: AbsentModes = FrozenMapping({})
     like: StrMap = FrozenMapping({})
+    data_sources: tuple[DataPath, ...] = ()
 
     @model_validator(mode="after")
     def _like_names_an_input_of_the_output_type(self) -> "TaskSpec":
@@ -423,7 +436,8 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum). `supports`
-    maps a task param to the only values this backend takes (every value when the param is absent).
+    maps a task param to the only values this backend takes (every value when the param is absent). `data_sources`
+    names the packaged files its implementation reads (`DataPath`).
     """
 
     task: NonEmptyStr
@@ -445,6 +459,7 @@ class BackendSpec(Frozen):
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
     supports: Supports = FrozenMapping({})
+    data_sources: tuple[DataPath, ...] = ()
 
     @field_validator("output_affecting")
     @classmethod
@@ -496,7 +511,7 @@ class Registry:
     """Declared tasks and their backends, in declaration order.
 
     Refuses a repeated task name, a repeated backend name within a task, a backend of an undeclared
-    task, and a second task with the same kind and ports (P-37).
+    task, and a second task with the same kind and ports (P-37). Records the module that declared each, when given.
     """
 
     def __init__(self) -> None:
@@ -504,9 +519,12 @@ class Registry:
         self._tasks: dict[str, TaskSpec] = {}
         self._backends: dict[str, dict[str, BackendSpec]] = {}
         self._retired: dict[str, str] = {}
+        self._modules: dict[tuple[str, ...], str] = {}
 
-    def add_task(self, spec: TaskSpec, replaces: tuple[str, ...] = ()) -> None:
-        """Declare `spec`, and each name in `replaces` as retired in its favour (`RetiredTask` on lookup).
+    def add_task(self, spec: TaskSpec, replaces: tuple[str, ...] = (), module: str | None = None) -> None:
+        """Declare `spec`, declared in `module`, and each name in `replaces` as retired in its favour.
+
+        A retired name raises `RetiredTask` on lookup.
 
         Raises:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
@@ -535,9 +553,11 @@ class Registry:
         self._tasks[spec.name] = spec
         self._backends[spec.name] = {}
         self._retired.update(dict.fromkeys(replaces, spec.name))
+        if module is not None:
+            self._modules[(spec.name,)] = module
 
-    def add_backend(self, spec: BackendSpec) -> None:
-        """Declare `spec` for its task.
+    def add_backend(self, spec: BackendSpec, module: str | None = None) -> None:
+        """Declare `spec`, declared in `module`, for its task.
 
         Raises:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
@@ -554,17 +574,25 @@ class Registry:
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
             )
         backends[spec.name] = spec
+        if module is not None:
+            self._modules[(spec.task, spec.name)] = module
 
     def snapshot(self) -> "RegistrySnapshot":
         """Return a copy of the declarations, for `restore`."""
-        return dict(self._tasks), {t: dict(b) for t, b in self._backends.items()}, dict(self._retired)
+        backends = {t: dict(b) for t, b in self._backends.items()}
+        return dict(self._tasks), backends, dict(self._retired), dict(self._modules)
 
     def restore(self, snapshot: "RegistrySnapshot") -> None:
         """Make the declarations those `snapshot` took, dropping any declared since."""
-        tasks, backends, retired = snapshot
+        tasks, backends, retired, modules = snapshot
         self._tasks = dict(tasks)
         self._retired = dict(retired)
         self._backends = {t: dict(b) for t, b in backends.items()}
+        self._modules = dict(modules)
+
+    def module(self, task: str, backend: str | None = None) -> str | None:
+        """Return the module that declared `task`, or its backend `backend`; None when none was recorded."""
+        return self._modules.get((task,) if backend is None else (task, backend))
 
     def tasks(self) -> list[TaskSpec]:
         """Return the declared tasks."""
@@ -628,8 +656,10 @@ def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:
             raise ValueError(f"backend {backend.name!r} leaves out the default {name}={default!r}")
 
 
-RegistrySnapshot = tuple[dict[str, TaskSpec], dict[str, dict[str, BackendSpec]], dict[str, str]]
-"""What `Registry.snapshot` returns: tasks, backends per task, retired names."""
+RegistrySnapshot = tuple[
+    dict[str, TaskSpec], dict[str, dict[str, BackendSpec]], dict[str, str], dict[tuple[str, ...], str]
+]
+"""What `Registry.snapshot` returns: tasks, backends per task, retired names, declaring modules."""
 
 REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
@@ -667,13 +697,15 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     absent: Mapping[str, AbsentMode] = FrozenMapping({}),
     like: Mapping[str, str] = FrozenMapping({}),
     replaces: tuple[str, ...] = (),
+    data_sources: tuple[str, ...] = (),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
 
     A package declares such classes in the registry its `register` is given, with `declare_module`. `absent` maps an
     input port to the mode it takes an `Absent` in (`TaskSpec.absent`); `like` maps an output port to the input port
-    whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`).
+    whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`);
+    `data_sources` the packaged files it reads (`TaskSpec.data_sources`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -696,9 +728,10 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             profile_slices=profile_slices,
             absent=absent,
             like=like,
+            data_sources=data_sources,
         )
         if registry is not None:
-            registry.add_task(spec, replaces)
+            registry.add_task(spec, replaces, cls.__module__)
         cls.spec = spec  # type: ignore[attr-defined]
         cls.replaces = replaces  # type: ignore[attr-defined]
         return cls
@@ -747,7 +780,7 @@ def backend(*, name: str, version: str, registry: Registry | None = None, **fiel
 
     def declare(cls: C) -> C:
         if registry is not None:
-            registry.add_backend(spec)
+            registry.add_backend(spec, cls.__module__)
         cls.spec = spec  # type: ignore[attr-defined]
         return cls
 
@@ -764,10 +797,10 @@ def declare_module(registry: Registry, module: types.ModuleType) -> None:
     specs = [o.__dict__.get("spec") for o in defined]
     for cls, spec in zip(defined, specs, strict=True):
         if isinstance(spec, TaskSpec):
-            registry.add_task(spec, cls.__dict__.get("replaces", ()))
+            registry.add_task(spec, cls.__dict__.get("replaces", ()), module.__name__)
     for spec in specs:
         if isinstance(spec, BackendSpec):
-            registry.add_backend(spec)
+            registry.add_backend(spec, module.__name__)
 
 
 SCHEMA_DIALECT: str = GenerateJsonSchema.schema_dialect

@@ -12,7 +12,7 @@ from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Metric, Transcript
 from senselab_worker.faults import ContentFault
 
-from senselab.metrics.open_asr.normalizer import EnglishTextNormalizer
+from senselab.metrics.open_asr.normalizer import TABLES_FILE, EnglishTextNormalizer
 from senselab.metrics.tasks import _worker
 
 WORKER_MODULE = "senselab.metrics.tasks.wer"
@@ -26,7 +26,7 @@ class WerParams(TaskParams):
     normalise: Literal["open_asr", "none"] = "open_asr"
 
 
-@task(name="metrics.wer", version="1", kind="transform", replaces=("wer",))
+@task(name="metrics.wer", version="1", kind="transform", replaces=("wer",), data_sources=(TABLES_FILE,))
 class Wer:
     """Score a hypothesis transcript against a reference: the word error rate, over the reference's words."""
 
@@ -35,7 +35,9 @@ class Wer:
     Params = WerParams
 
 
-@backend(task="metrics.wer", name="numpy-wer", worker=WORKER_MODULE, **_worker.HOST_BACKEND)
+@backend(
+    task="metrics.wer", name="numpy-wer", worker=WORKER_MODULE, data_sources=(TABLES_FILE,), **_worker.HOST_BACKEND
+)
 class NumpyWer:
     """Word edit distance with free compound merging, in pure Python."""
 

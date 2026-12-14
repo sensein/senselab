@@ -18,7 +18,8 @@ from senselab_worker.faults import UnsupportedInput
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.rescale"
-UNITS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/units.yaml"), "units.yaml")
+_UNITS_FILE = "signal/data/units.yaml"
+UNITS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_UNITS_FILE), "units.yaml")
 _FAMILIES: dict[str, dict[str, float]] = UNITS["families"]
 
 
@@ -42,7 +43,7 @@ class RescaleParams(TaskParams):
         return value
 
 
-@task(name="signal.rescale", version="1", kind="transform", like={"rescaled": "series"})
+@task(name="signal.rescale", version="1", kind="transform", like={"rescaled": "series"}, data_sources=(_UNITS_FILE,))
 class Rescale:
     """Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
 
@@ -55,7 +56,7 @@ class Rescale:
     Params = RescaleParams
 
 
-@series.host_backend("signal.rescale", WORKER_MODULE, requirements=("numpy", "pyyaml"))
+@series.host_backend("signal.rescale", WORKER_MODULE, requirements=("numpy", "pyyaml"), data_sources=(_UNITS_FILE,))
 class Numpy:
     """The unit conversion in numpy."""
 

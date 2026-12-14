@@ -43,6 +43,7 @@ from senselab.item_faults import (
     raise_injected,
     wire_audio,
 )
+from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
 EXPECTED_RATE = 16_000
@@ -74,6 +75,7 @@ class TransformersParams(BackendParams):
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
     params=TransformersParams,
+    data_sources=(SLICE_SOURCE,),
 )
 class Transformers:
     """The transformers ASR pipeline over the pinned catalogue model it is called with, one model per process."""

@@ -46,8 +46,8 @@ FAKE = BackendSpec(
     load_stub={},
 )
 
-REGISTRY.add_task(ECHO)
-REGISTRY.add_backend(FAKE)
+REGISTRY.add_task(ECHO, module=__name__)
+REGISTRY.add_backend(FAKE, module=__name__)
 
 
 def fault_param(faults: FakeFaults) -> dict[str, Any]:

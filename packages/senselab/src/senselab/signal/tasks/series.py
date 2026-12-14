@@ -32,8 +32,14 @@ Work = Callable[[Mapping[str, Any], Any], Mapping[str, Any]]
 """One item's input values by port and the validated params, to its output values by port."""
 
 
-def host_backend(
-    task: str, worker: str, *, requirements: tuple[str, ...], name: str = "numpy", version: str = "1"
+def host_backend(  # noqa: PLR0913 - keyword-only, one argument per declared field
+    task: str,
+    worker: str,
+    *,
+    requirements: tuple[str, ...],
+    name: str = "numpy",
+    version: str = "1",
+    data_sources: tuple[str, ...] = (),
 ) -> Callable[[type], type]:
     """Return the decorator that declares a DSP backend of `task` on the host, its worker the module `worker`."""
     return backend(
@@ -47,6 +53,7 @@ def host_backend(
         devices=("cpu",),
         env=Env.host(),
         requirements=requirements,
+        data_sources=data_sources,
     )
 
 

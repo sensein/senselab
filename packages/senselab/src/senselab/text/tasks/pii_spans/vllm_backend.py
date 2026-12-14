@@ -40,6 +40,7 @@ def server_config(source: Path | None = None) -> ServerConfig:
     load_stub={"stub": True, "device": "cpu"},
     server=server_config(),
     batch_invariant=True,
+    data_sources=(f"data/server_settings/{SETTINGS_FILE}",),
 )
 class Vllm:
     """The catalogue's language model answering the profile's prompt with greedy decoding; each item alone."""
