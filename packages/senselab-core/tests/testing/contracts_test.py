@@ -35,6 +35,7 @@ from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.worker_client import WorkerFatal
+from senselab_core.testing import contracts
 from senselab_core.testing.contracts import PLACEMENT_ONLY, WIRE_INPUTS, batch_invariance_cases, contract_cases
 from senselab_worker.fake import FakeFaults
 
@@ -553,3 +554,44 @@ def test_batch_invariance_passes_a_port_that_holds_content() -> None:
         _registry({}), sizes=(2,), start=_fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": heard})})
     )
     case()
+
+
+def _like_identity(mode: str) -> tuple[TaskSpec, BackendSpec]:
+    """A task `like` its series input whose worker handles accelerometry as `mode` (see `like_workers`)."""
+    task = TaskSpec(
+        name="test.like_identity",
+        version="1",
+        kind="transform",
+        inputs={"series": "RegularSeries"},
+        outputs={"series": "RegularSeries"},
+        params=TaskParams,
+        like={"series": "series"},
+    )
+    spec = BackendSpec(
+        task=task.name,
+        name="like-identity",
+        version="1",
+        stack="dsp",
+        worker="senselab_core.testing.like_workers",
+        load_stub={"accelerometry": mode},
+        batch_invariant=True,
+        devices=("cpu",),
+        env=declare.Env.host(),
+        requirements=("numpy",),
+    )
+    return task, spec
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("mode", ["keep", "unsupported"])
+def test_like_keeps_class_accepts_a_class_kept_or_declared_unsupported(mode: str) -> None:
+    """A task that keeps both classes, or names accelerometry as one it does not take, satisfies the case."""
+    contracts._like_keeps_class(*_like_identity(mode))
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("mode", ["bare", "fault"])
+def test_like_keeps_class_fails_a_class_dropped_or_refused_without_naming_it(mode: str) -> None:
+    """A bare group for accelerometry, or a plain content fault on it, is a class dropped: the case fails."""
+    with pytest.raises(AssertionError):
+        contracts._like_keeps_class(*_like_identity(mode))

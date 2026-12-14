@@ -91,7 +91,7 @@ def combine(
             raise ContentFault("select names no channel")
         return tuple(channels[i] for i in rows), samples[rows]
     chosen = [channels[i] for i in rows]
-    kind, units = _common(chosen, op)
+    kind, units = _common(channels if op == "rereference" else chosen, op)
     if op == "rereference":
         reference = f"mean({','.join(c.name for c in chosen)})"
         return tuple(c.model_copy(update={"reference": reference}) for c in channels), samples - samples[rows].mean(

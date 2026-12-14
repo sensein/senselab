@@ -145,6 +145,18 @@ def test_combining_channels_of_different_units_or_types_is_refused(refused: Refu
 
 
 @pytest.mark.logic
+def test_rereference_refuses_channels_of_other_units_than_the_reference(refused: Refused) -> None:
+    """The reference's mean is subtracted from every channel, so every channel must share its type and units."""
+    group = RegularGroup(
+        channels=(ChannelInfo(name="ecg", type="ecg", units="mV"), ChannelInfo(name="eda", type="eda", units="uS")),
+        sampling_rate=50.0,
+        data=numpy.ones((2, 4), dtype=numpy.float32),
+    )
+    error = refused(ch, {"op": "rereference", "channels": ["ecg"]}, series=group)
+    assert isinstance(error, ContentFault) and "ecg" in str(error)
+
+
+@pytest.mark.logic
 @SLOW
 @given(seed=st.integers(0, 2**16), perm=st.permutations([0, 1, 2]), gain=st.floats(0.1, 10.0))
 def test_mean_and_magnitude_ignore_channel_order_and_scale_with_gain(seed: int, perm: list[int], gain: float) -> None:

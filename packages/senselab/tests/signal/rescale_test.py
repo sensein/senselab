@@ -12,7 +12,7 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
 from senselab_core.testing.synth import accelerometry
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 STANDARD_GRAVITY = 9.80665
@@ -54,7 +54,7 @@ def test_the_same_units_return_the_samples_unchanged(run: Run) -> None:
 def test_units_with_no_conversion_are_a_content_fault(refused: Refused) -> None:
     """Audio is in full-scale units, which the table does not convert; the item fails and names them."""
     error = refused(rs, {"to_units": "g"}, series=Audio.from_array(numpy.ones((1, 8), dtype=numpy.float32), 16000.0))
-    assert isinstance(error, ContentFault) and "FS" in str(error)
+    assert isinstance(error, UnsupportedInput) and "FS" in str(error)
 
 
 @pytest.mark.logic

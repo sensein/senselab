@@ -42,7 +42,7 @@ class ResampleParams(TaskParams):
     )
 
 
-@task(name="signal.resample", version="3", kind="transform", like={"series": "series"})
+@task(name="signal.resample", version="4", kind="transform", like={"series": "series"})
 class Resample:
     """Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
 
@@ -54,7 +54,7 @@ class Resample:
     Params = ResampleParams
 
 
-@series.host_backend("signal.resample", WORKER_MODULE, requirements=("numpy", "pyyaml"), name="numpy-sinc", version="3")
+@series.host_backend("signal.resample", WORKER_MODULE, requirements=("numpy", "pyyaml"), name="numpy-sinc", version="4")
 class NumpySinc:
     """The `kaiser_best` windowed sinc over the reduced ratio `target / rate`, in numpy alone."""
 

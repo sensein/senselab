@@ -13,7 +13,7 @@ from pydantic import Field, field_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries
 from senselab_core.runtime.config import load_yaml
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import UnsupportedInput
 
 from senselab.signal.tasks import series
 
@@ -68,7 +68,9 @@ def factor(units: str, to_units: str) -> float:
     """
     family = _family(to_units)
     if family is None or units not in _FAMILIES[family]:
-        raise ContentFault(f"units {units!r} cannot be converted to {to_units!r}: not in its family of data/units.yaml")
+        raise UnsupportedInput(
+            f"units {units!r} cannot be converted to {to_units!r}: not in its family of data/units.yaml"
+        )
     return _FAMILIES[family][units] / _FAMILIES[family][to_units]
 
 

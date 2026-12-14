@@ -24,6 +24,10 @@ class ContentFault(Exception):
     """Raised by a backend for a failure caused by this item's input, or by the model on this item."""
 
 
+class UnsupportedInput(ContentFault):
+    """A `ContentFault` for an input of a kind the task does not take at all, such as units it cannot convert."""
+
+
 class ResourceFault(Exception):
     """Raised by a backend for a failure caused by a lack of resources: memory, time, a device."""
 

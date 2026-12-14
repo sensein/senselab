@@ -39,7 +39,7 @@ import numpy
 from pydantic import BaseModel, ValidationError
 from senselab_worker.digest import identity_digest, npy_digest
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import FaultClass
+from senselab_worker.faults import FaultClass, UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
@@ -675,14 +675,15 @@ def _retargeted(value: object, clock: str) -> object:
 def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
     """Run the backend on audio and on accelerometry: each output `like` a series is of its input's class.
 
-    A class the task refuses (a content fault) is one it does not take; it must take at least one.
+    A class the task names as one it does not take (`UnsupportedInput`) is skipped; any other fault is a failure, and
+    the task must take at least one class. The accelerometry source is 1 kHz, above twice any probe cutoff.
     """
     from senselab_core.testing.synth import accelerometry  # noqa: PLC0415 - synth imports the runtime
 
     ports = {out: port for out, port in task.like.items() if task.inputs[port] == "RegularSeries"}
     if not ports:
         raise unittest.SkipTest(f"{task.name!r} has no output like a RegularSeries")
-    sources = {"audio": _audio("a", "series", AUDIO_RATE), "accelerometry": wire_form(accelerometry(1.0, 50.0))}
+    sources = {"audio": _audio("a", "series", AUDIO_RATE), "accelerometry": wire_form(accelerometry(1.0, 1000.0))}
     params = probe_params(task).model_dump(mode="json")
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
         for out_port, in_port in ports.items():
@@ -693,7 +694,7 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
                 inputs = {p: _retargeted(WIRE_INPUTS[t]("a", p), clock) for p, t in task.inputs.items()}
                 [result] = w.run([{"id": "a", "inputs": {**inputs, in_port: source}}], params)
                 if "outputs" not in result:
-                    assert result["error"]["fault"] is FaultClass.CONTENT, f"{name}: {result}"
+                    assert result["error"]["type"] == UnsupportedInput.__name__, f"{name}: {result}"
                     continue
                 form = result["outputs"][out_port]
                 forms = form if isinstance(form, list) else [form]
