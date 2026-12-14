@@ -104,6 +104,8 @@ class SpectrumParams(TaskParams):
     def _the_representation_measures_these(self) -> "SpectrumParams":
         if len(set(self.measures)) != len(self.measures):
             raise ValueError(f"measures repeat: {list(self.measures)}")
+        if self.frame_s is not None and self.hop_s is not None and self.hop_s > self.frame_s:
+            raise ValueError(f"hop_s {self.hop_s} exceeds frame_s {self.frame_s}: frames would skip samples")
         if self.representation == "gammatone" and self.measures != ("band_power",):
             raise ValueError("gammatone measures band_power only")
         if self.representation != "welch" and self.bands is not None:
@@ -117,12 +119,13 @@ class SpectrumParams(TaskParams):
         return self
 
 
-@task(name="signal.spectrum", version="1", kind="transform", data_sources=(_SETTINGS_FILE,))
+@task(name="signal.spectrum", version="2", kind="transform", data_sources=(_SETTINGS_FILE,))
 class Spectrum:
     """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
 
-    Channels are not combined. `band_power` is `10 log10` of the mean power in a band, over the transform's bins, in
-    the units of the samples squared; a band with no bin or no power reads `FLOOR_DBFS`. `rolloff_hz`, `dominant_hz`
+    Channels are not combined. `band_power` is `10 log10` of the mean one-sided power spectral density in a band, in dB
+    re the samples' units squared per Hz, so it does not depend on the window, the transform length or the rate; a band
+    with no bin or no power reads `FLOOR_DBFS`, and a band reaching past Nyquist is refused. `rolloff_hz`, `dominant_hz`
     and `spectral_entropy` read 0 where the window has no energy. The transform is a periodic Hann window
     on reflect-padded frames, its power averaged over the window's frames; a window shorter than the transform is one
     transform of its own length. The result is one `Intervals` of the windows. Its value columns are
@@ -136,7 +139,11 @@ class Spectrum:
 
 
 @series.host_backend(
-    "signal.spectrum", WORKER_MODULE, requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
+    "signal.spectrum",
+    WORKER_MODULE,
+    requirements=("numpy", "pyyaml", "scipy"),
+    version="2",
+    data_sources=(_SETTINGS_FILE,),
 )
 class Numpy:
     """The spectral measures in numpy and scipy."""
@@ -171,11 +178,24 @@ def erb_space(low_hz: float, high_hz: float, n_channels: int) -> numpy.ndarray:
 
 
 def _bands(params: SpectrumParams, channel_type: str, rate: float) -> dict[str, Band]:
+    """Return the named bands of `params` at `rate`.
+
+    Raises:
+        UnsupportedInput: if a band reaches past Nyquist.
+    """
     if params.representation == "ltas":
         return ltas_bands(channel_type, rate)
-    if params.bands is not None:
-        return dict(params.bands)
-    return {name: (float(lo), float(hi)) for name, (lo, hi) in SETTINGS[channel_type]["bands"].items()}
+    bands = (
+        dict(params.bands)
+        if params.bands is not None
+        else {name: (float(lo), float(hi)) for name, (lo, hi) in SETTINGS[channel_type]["bands"].items()}
+    )
+    past = {name: edges for name, edges in bands.items() if edges[1] > rate / 2.0}
+    if past:
+        raise UnsupportedInput(
+            f"bands {past} reach past Nyquist {rate / 2.0} Hz at {rate} Hz; pass `bands` that fit this rate"
+        )
+    return bands
 
 
 def _gammatone_names(channel_type: str) -> list[str]:
@@ -255,13 +275,27 @@ def _db(power: float) -> float:
 
 
 def band_levels(power: numpy.ndarray, bin_hz: float, bands: Sequence[Band]) -> list[float]:
-    """Return `10 log10` of the mean power in each `[low, high)` band; `FLOOR_DBFS` if it has no bin or no power."""
+    """Return `10 log10` of the mean of `power` in each `[low, high)` band; `FLOOR_DBFS` if no bin or no power."""
     frequencies = numpy.arange(power.size) * bin_hz
     out = []
     for low, high in bands:
         inside = (frequencies >= low) & (frequencies < high)
         out.append(_db(float(power[inside].mean())) if inside.any() else FLOOR_DBFS)
     return out
+
+
+def density(power: numpy.ndarray, n_fft: int, rate: float) -> numpy.ndarray:
+    """Return `power` of an `n_fft`-point periodic Hann transform at `rate` Hz as a one-sided density, units^2 per Hz.
+
+    Each bin is divided by `rate * sum(w^2)`; every bin but DC (and Nyquist for an even `n_fft`) is doubled for the
+    negative frequencies.
+    """
+    taper = scipy_signal.get_window("hann", n_fft, fftbins=True)
+    scale = numpy.full(power.size, 2.0 / (rate * float(numpy.sum(taper**2))))
+    scale[0] /= 2.0
+    if n_fft % 2 == 0:
+        scale[-1] /= 2.0
+    return numpy.asarray(power * scale)
 
 
 def rolloff_hz(power: numpy.ndarray, bin_hz: float, quantile: float) -> float:
@@ -305,7 +339,9 @@ def gammatone_db(x: numpy.ndarray, rate: float, table: Mapping[str, Any]) -> num
             b, a = scipy_signal.gammatone(centre, "iir", fs=rate)
         except ValueError as exc:
             raise ContentFault(f"gammatone channel {centre:.1f} Hz at {rate} Hz: {exc}") from exc
-        magnitude = envelope(scipy_signal.lfilter(b, a, x)[None], rate, "hilbert", None, "linear")[0]
+        magnitude = envelope(scipy_signal.sosfilt(scipy_signal.tf2sos(b, a), x)[None], rate, "hilbert", None, "linear")[
+            0
+        ]
         out[k] = magnitude[: frames * hop].reshape(frames, hop).mean(axis=1)
     return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, FLOOR_AMPLITUDE)))
 
@@ -338,7 +374,7 @@ def _window_measures(
     values: list[float] = []
     for measure in params.measures:
         if measure == "band_power":
-            values.extend(band_levels(power, bin_hz, bands))
+            values.extend(band_levels(density(power, n_fft, rate), bin_hz, bands))
         elif measure == "rolloff_hz":
             values.append(rolloff_hz(power, bin_hz, float(table["rolloff_quantile"])))
         elif measure == "dominant_hz":
@@ -346,8 +382,7 @@ def _window_measures(
         elif measure == "spectral_entropy":
             values.append(spectral_entropy(power))
         else:
-            trace = frame_continuity(x, n_fft, hop, remove_mean)
-            values.append(float(trace.mean()) if trace.size else 1.0)
+            values.append(float(frame_continuity(x, n_fft, hop, remove_mean).mean()))
     return values
 
 
@@ -386,17 +421,21 @@ def _work(inputs: Mapping[str, Any], params: SpectrumParams) -> dict[str, Any]:
     rate = float(source.sampling_rate)
     columns = _columns(source.channels, rate, params)
     firsts, stops = _check_spans(source, spans)
+    if params.representation == "gammatone":
+        whole = series.samples_of(source).astype(numpy.float64)
+        per_channel = [
+            _gammatone_windows(whole[row], rate, channel.type, firsts, stops)
+            for row, channel in enumerate(source.channels)
+        ]
+    else:
+        bands = [list(_bands(params, channel.type, rate).values()) for channel in source.channels]
+        per_channel = [[] for _ in source.channels]
+        for start, end in zip(spans.start_ns.tolist(), spans.end_ns.tolist(), strict=True):
+            block = series.samples_of(source, start, end).astype(numpy.float64)
+            for row, channel in enumerate(source.channels):
+                per_channel[row].append(_window_measures(block[row], rate, channel.type, params, bands[row]))
     parts: list[numpy.ndarray] = []
-    for row, channel in enumerate(source.channels):
-        if params.representation == "gammatone":
-            x = series.samples_of(source)[row].astype(numpy.float64)
-            per_window = _gammatone_windows(x, rate, channel.type, firsts, stops)
-        else:
-            bands = list(_bands(params, channel.type, rate).values())
-            per_window = []
-            for start, end in zip(spans.start_ns.tolist(), spans.end_ns.tolist(), strict=True):
-                x = series.samples_of(source, start, end)[row].astype(numpy.float64)
-                per_window.append(_window_measures(x, rate, channel.type, params, bands))
+    for channel, per_window in zip(source.channels, per_channel, strict=True):
         width = len(_columns([channel], rate, params))
         parts.extend(numpy.asarray(per_window, dtype=numpy.float64).reshape(len(per_window), width).T)
     return {

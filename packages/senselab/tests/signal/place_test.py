@@ -85,6 +85,16 @@ def test_place_joins_value_columns_in_element_order_and_refuses_differing_column
 
 
 @pytest.mark.logic
+def test_place_refuses_value_columns_of_the_same_names_in_other_units(refused: Refused) -> None:
+    """A column named the same but in another unit is another measurement: its elements are not joined."""
+    spans = _spans([0, NS_PER_S], [NS_PER_S, 2 * NS_PER_S])
+    first = _intervals("e0", [(0, 100)], values=[1.0])
+    second = _intervals("e1", [(50, 60)], values=[3.0]).model_copy(update={"value_units": ("Hz",)})
+    error = refused(pl, {}, elements=[first, second], spans=spans)
+    assert isinstance(error, ContentFault) and "value columns" in str(error)
+
+
+@pytest.mark.logic
 def test_place_keeps_the_coarser_time_step(run: Run) -> None:
     """The joined result is on the coarsest grid of its elements: a finer grid would claim more than was measured."""
     spans = _spans([0, NS_PER_S], [NS_PER_S, 2 * NS_PER_S])

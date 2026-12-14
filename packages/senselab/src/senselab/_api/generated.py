@@ -1460,7 +1460,7 @@ class signal:
         )(series)
 
     class Spectrum(ConfiguredTask):
-        """The configured, immutable task signal.spectrum v1 (transform): series, spans -> measures."""
+        """The configured, immutable task signal.spectrum v2 (transform): series, spans -> measures."""
 
         name = "signal.spectrum"
 

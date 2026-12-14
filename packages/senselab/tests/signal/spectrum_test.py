@@ -3,6 +3,7 @@
 import base64
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +30,15 @@ MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "spectrum_1x.json").read_text())
 NS = 1_000_000_000
 RATE = 16000.0
-GAMMATONE_DB = 0.05
-"""The agreement of a gammatone level across scipy builds: its filter is an 8th-order transfer function in `ba` form."""
+GAMMATONE_BA_DB = 0.05
+"""The bound on 2.x's gammatone level against 1.x's, which filters in `ba` form (`lfilter`) where 2.x uses sections.
+
+Measured on the 40 channels of the golden signal: the largest difference of a channel's mean level is 0.0287 dB, at
+the channels of smallest pole radius (0.991 at 80 Hz), where the `ba` form loses precision. The bound is 0.05 dB, 1.75
+times that. It bounds 1.x's error, not 2.x's: across hosts 2.x is held to the type's own `value` rule below."""
+HOST = json.loads((HERE / "data" / "spectrum_host.json").read_text())
+VALUE_RTOL, VALUE_ATOL = 1e-6, 1e-9
+"""The `value` threshold of `run/default@1.yaml`, which `intervals@3` compares its values by."""
 SLOW = settings(max_examples=25, deadline=None)
 
 
@@ -98,11 +106,12 @@ def test_a_tone_on_a_bin_has_the_band_power_the_hann_window_gives_it(run: Run) -
     """A tone on one bin has the band power the Hann window gives it.
 
     A cosine of amplitude A on a bin of an N-point periodic Hann transform has |X|^2 = (A N / 4)^2 in that bin: here
-    (0.5 * 320 / 4)^2 = 1600, 32.04 dB, which a band holding no other bin reads; far bins read less.
+    (0.5 * 320 / 4)^2 = 1600. As a one-sided density, divided by rate * sum(w^2) = 16000 * 120 / 2, that is
+    1.667e-3 units^2/Hz, -27.8 dB, which a band holding no other bin reads; far bins read less.
     """
     audio = _audio(_cos_tone(1000.0, 0.5, RATE, 1.0))
     out = _columns(run, audio, bands={"tone": [975.0, 1025.0], "far": [4975.0, 5025.0]})
-    assert out["ch0.band_power.tone"][0] == pytest.approx(10 * math.log10(1600.0), abs=0.5)
+    assert out["ch0.band_power.tone"][0] == pytest.approx(10 * math.log10(1600.0 * 2 / (RATE * 120.0)), abs=0.5)
     assert out["ch0.band_power.far"][0] < out["ch0.band_power.tone"][0] - 60
 
 
@@ -130,7 +139,7 @@ def test_spectrum_runs_unchanged_on_audio_and_accelerometry(run: Run) -> None:
     out = _columns(run, accel, measures=["band_power", "dominant_hz"])
     assert out["x.dominant_hz"][0] == 5.0
     assert out["x.band_power.tremor"][0] > out["x.band_power.locomotion"][0] + 15
-    expected = 10 * math.log10((25.0 + 2 * 6.25) / 16)
+    expected = 10 * math.log10((25.0 + 2 * 6.25) / 16 * 2 / (100.0 * 75.0))
     assert out["x.band_power.tremor"][0] == pytest.approx(expected, abs=1.5)
     assert set(out) == {
         f"{axis}.{m}" for axis in "xyz" for m in ("band_power.locomotion", "band_power.tremor", "dominant_hz")
@@ -289,15 +298,20 @@ def _golden_series() -> Audio:
 
 @pytest.mark.logic
 def test_member_bin_power_parity(run: Run) -> None:
-    """C-3's `bin_power` is the mean power of one bin: a band that holds only that bin, in dB, for every bin."""
+    """C-3's `bin_power` is the power of one bin: a band that holds only that bin, as a density in dB, for each bin.
+
+    1.x gave the raw power; 2.x divides it by `rate * sum(w^2)` (`3 N / 8` for the periodic Hann window) and doubles
+    every bin but DC and Nyquist.
+    """
     member = _member("bin_power")
     assert (member.task, member.status) == ("signal.spectrum", "ported")
     bin_hz = GOLDEN["bin_hz"]
     power = _golden("bin_power")
-    bands = {f"b{k}": [max(0.0, (k - 0.5) * bin_hz), (k + 0.5) * bin_hz] for k in range(power.size)}
+    last = power.size - 1
+    bands = {f"b{k}": [max(0.0, (k - 0.5) * bin_hz), (k + 0.5) * bin_hz] for k in range(last)}
     out = _columns(run, _golden_series(), bands=bands)
-    got = numpy.array([out[f"ch0.band_power.b{k}"][0] for k in range(power.size)])
-    numpy.testing.assert_allclose(got, 10 * numpy.log10(power), rtol=0, atol=1e-3)
+    got = numpy.array([out[f"ch0.band_power.b{k}"][0] for k in range(last)])
+    numpy.testing.assert_allclose(got, 10 * numpy.log10(_density_1x(power))[:last], rtol=0, atol=1e-3)
 
 
 @pytest.mark.logic
@@ -309,14 +323,27 @@ def test_member_rolloff_hz_parity(run: Run) -> None:
     assert out["ch0.rolloff_hz"][0] == GOLDEN["rolloff_hz"]
 
 
+def _density_1x(power: numpy.ndarray) -> numpy.ndarray:
+    """Return 1.x's raw bin power as a one-sided density at the golden's rate and transform length."""
+    scale = numpy.full(power.size, 2.0 / (GOLDEN["rate"] * 3 * GOLDEN["n_fft"] / 8))
+    scale[[0, -1]] /= 2.0
+    return numpy.asarray(power * scale)
+
+
+def _levels_1x(power: numpy.ndarray, edges: numpy.ndarray) -> numpy.ndarray:
+    """Return 1.x's mean power in each band of `edges`, as a density in dB; an empty band reads the floor."""
+    density = _density_1x(power)
+    freq = numpy.arange(power.size) * GOLDEN["bin_hz"]
+    inside = [(freq >= lo) & (freq < hi) for lo, hi in zip(edges[:-1], edges[1:], strict=True)]
+    return numpy.array([10 * numpy.log10(density[i].mean()) if i.any() else spec.FLOOR_DBFS for i in inside])
+
+
 def _ltas_levels(out: dict[str, numpy.ndarray]) -> numpy.ndarray:
     return numpy.array([out[f"ch0.band_power.ltas{k}"][0] for k in range(24)])
 
 
 def _matches_1x_levels(got: numpy.ndarray, golden: numpy.ndarray) -> None:
-    empty = numpy.isneginf(golden)
-    assert numpy.all(got[empty] == spec.FLOOR_DBFS)
-    numpy.testing.assert_allclose(got[~empty], golden[~empty], rtol=0, atol=1e-3)
+    numpy.testing.assert_allclose(got, golden, rtol=0, atol=1e-3)
 
 
 @pytest.mark.logic
@@ -325,7 +352,7 @@ def test_member_long_term_average_spectrum_parity(run: Run) -> None:
     member = _member("long_term_average_spectrum")
     assert (member.task, member.status) == ("signal.spectrum", "ported")
     out = _columns(run, _golden_series(), representation="ltas")
-    _matches_1x_levels(_ltas_levels(out), _golden("ltas_level_db"))
+    _matches_1x_levels(_ltas_levels(out), _levels_1x(_golden("bin_power"), _golden("ltas_edges")))
     edges = spec.ltas_bands("audio", RATE)
     numpy.testing.assert_allclose([lo for lo, _ in edges.values()], _golden("ltas_edges")[:-1])
 
@@ -336,7 +363,7 @@ def test_member_band_profile_parity(run: Run) -> None:
     member = _member("band_profile")
     assert (member.task, member.status) == ("signal.spectrum", "ported")
     out = _columns(run, _golden_series(), representation="ltas", measures=["band_power", "rolloff_hz"])
-    _matches_1x_levels(_ltas_levels(out), _golden("profile_level_db"))
+    _matches_1x_levels(_ltas_levels(out), _levels_1x(_golden("bin_power"), _golden("ltas_edges")))
     assert out["ch0.rolloff_hz"][0] == GOLDEN["profile_rolloff_hz"]
 
 
@@ -358,7 +385,110 @@ def test_member_gammatone_filterbank_parity(run: Run) -> None:
         (name,) = [n for n in out if n.endswith(f".{centre:.1f}Hz")]
         mean = frames[k].mean()
         if frames[k].min() > -100:
-            assert out[name][0] == pytest.approx(mean, abs=GAMMATONE_DB)
+            assert out[name][0] == pytest.approx(mean, abs=GAMMATONE_BA_DB)
+
+
+@pytest.mark.logic
+def test_gammatone_levels_agree_across_hosts_within_the_value_rule(run: Run) -> None:
+    """The mean gammatone levels taken on macOS are the levels of any host, by `intervals@3`'s `value` rule.
+
+    `HOST["gammatone_mean_db"]` was taken on macOS; CI runs this on Linux, the second platform.
+    """
+    out = _columns(run, _audio(_speech()[:8000]), representation="gammatone")
+    mine = numpy.array([v[0] for v in out.values()])
+    taken = numpy.frombuffer(base64.b64decode(HOST["gammatone_mean_db"]), dtype="<f8")
+    difference = numpy.abs(mine - taken)
+    assert numpy.all(difference <= VALUE_ATOL + VALUE_RTOL * numpy.abs(taken)), difference.max()
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("rate", [16000.0, 8000.0, 3000.0])
+def test_band_power_of_white_noise_is_its_density_whatever_the_window_and_the_rate(run: Run, rate: float) -> None:
+    """White noise of one-sided density N0 reads `10 log10 N0` over windows of 2, 1 and 0.5 s and at 16, 8 and 3 kHz.
+
+    The noise has variance `N0 * rate / 2`. Each reading is a mean over the band's bins and the window's frames; a
+    periodogram bin has relative variance 1, and Hann frames at 75 % overlap carry about half the independent
+    averages of their count, so the reading has `K = bins * frames / 2` averages and a spread of `4.34 / sqrt(K)` dB.
+    The bound is four of those, from the window's own transform and hop.
+    """
+    n0 = 1e-4
+    noise = numpy.random.default_rng(5).standard_normal(round(2 * rate)) * math.sqrt(n0 * rate / 2)
+    audio = _audio(noise, rate)
+    spans = _spans(audio, (0, 2 * NS), (0, NS), (0, NS // 2))
+    out = _columns(run, audio, spans, bands={"flat": [100.0, 1000.0]})["ch0.band_power.flat"]
+    for reading, seconds in zip(out, (2.0, 1.0, 0.5), strict=True):
+        n_fft = round(0.02 * rate)
+        hop = round(0.005 * rate)
+        bins = len([f for f in numpy.arange(n_fft // 2 + 1) * rate / n_fft if 100.0 <= f < 1000.0])
+        frames = 1 + round(seconds * rate) // hop
+        bound = 4 * 4.343 / math.sqrt(bins * frames / 2)
+        assert abs(reading - 10 * math.log10(n0)) < bound, (rate, seconds, reading, bound)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("make", "params", "named"),
+    [
+        (lambda: _audio(numpy.zeros(8000), 8000.0), {}, ("high", "8000.0")),
+        (lambda: _audio(numpy.zeros(3000), 3000.0), {}, ("high", "3000.0")),
+        (lambda: _audio(numpy.zeros(16000)), {"bands": {"ultra": [9000.0, 12000.0]}}, ("ultra", "16000.0")),
+        (lambda: accelerometry(10.0, 20.0), {}, ("tremor", "20.0")),
+    ],
+    ids=["audio-8k", "audio-3k", "user-band-at-16k", "accelerometry-20hz"],
+)
+def test_a_band_reaching_past_nyquist_is_refused_naming_the_band_and_the_rate(
+    refused: Refused,
+    make: Callable[[], Any],
+    params: dict[str, Any],
+    named: tuple[str, str],  # noqa: ANN401
+) -> None:
+    """A packaged or given band whose top edge is above Nyquist is no measurement of that band: it is refused."""
+    series = make()
+    error = refused(spec, params, series=series, spans=_whole(series))
+    assert isinstance(error, UnsupportedInput) and all(word in str(error) for word in named)
+
+
+@pytest.mark.logic
+def test_a_band_ending_at_nyquist_is_measured(run: Run) -> None:
+    """The packaged audio bands end at 8 kHz, which is Nyquist at 16 kHz: they fit and are measured."""
+    out = _columns(run, _audio(_cos_tone(1000.0, 0.5, RATE, 1.0)), measures=["band_power"])
+    assert set(out) == {"ch0.band_power.low", "ch0.band_power.mid", "ch0.band_power.high"}
+
+
+@pytest.mark.logic
+def test_each_value_column_holds_its_own_measure_for_each_window_whatever_the_order_of_measures(run: Run) -> None:
+    """Two tones, two windows, two measures given unsorted: each named column reads its measure of each window.
+
+    A column under another measure's name, or the windows and columns transposed, fails here.
+    """
+    audio = _audio(numpy.concatenate([_cos_tone(500.0, 0.5, RATE, 1.0), _cos_tone(3000.0, 0.5, RATE, 1.0)]))
+    out = _measure(run, audio, _spans(audio, (0, NS), (NS, 2 * NS)), measures=["rolloff_hz", "dominant_hz"])
+    assert out.value_names == ("ch0.rolloff_hz", "ch0.dominant_hz") and out.value_units == ("Hz", "Hz")
+    assert out.values is not None and out.values.shape == (2, 2)
+    assert out.values[:, 1].tolist() == [500.0, 3000.0]
+    assert 500.0 <= out.values[0, 0] <= 600.0 and 3000.0 <= out.values[1, 0] <= 3100.0
+
+
+class _Counting:
+    """A series that counts the reads made of it."""
+
+    def __init__(self, inner: Any) -> None:  # noqa: ANN401
+        self.inner, self.reads = inner, 0
+        self.channels, self.sampling_rate, self.frames = inner.channels, inner.sampling_rate, inner.frames
+
+    def read(self, start_ns: int | None = None, end_ns: int | None = None, reader: Any = None) -> numpy.ndarray:  # noqa: ANN401
+        """Return the inner series' samples and count the read."""
+        self.reads += 1
+        return numpy.asarray(self.inner.read(start_ns, end_ns, reader=reader))
+
+
+@pytest.mark.logic
+def test_each_window_is_read_once_whatever_the_number_of_channels() -> None:
+    """Four windows of a three-channel series are four reads, not twelve: a read decodes every channel."""
+    counted = _Counting(accelerometry(8.0, 100.0))
+    windows_ = _spans(counted.inner, (0, 2 * NS), (2 * NS, 4 * NS), (4 * NS, 6 * NS), (6 * NS, 8 * NS))
+    spec._work({"series": counted, "spans": windows_}, spec.SpectrumParams(measures=["dominant_hz"]))  # noqa: SLF001
+    assert counted.reads == 4
 
 
 @pytest.mark.logic

@@ -972,12 +972,12 @@
             }
         },
         "signal.spectrum": {
-            "version": "1",
+            "version": "2",
             "sources": {
                 "senselab.signal.tasks.envelope": "c50205602787bcdd6925f9bff6b8ee74ee451094097e8dca7c29fb394f3ff78d",
                 "senselab.signal.tasks.floor": "472c36456c2a22626c6dbd423e5072b741eace1177491639b7438dd19a1ea1af",
                 "senselab.signal.tasks.series": "0338cc9b0e6392b528391f840af34a163e195fcb719d510bec67b1e12cbadb07",
-                "senselab.signal.tasks.spectrum": "7398606ba144e381eac8b337853111a1371156f1f930e21714c7a30e55920f7a",
+                "senselab.signal.tasks.spectrum": "250a949a7242633fe6e2818612b4eaeb136b231ed8279d5ccc9d6855ea6acdb6",
                 "senselab/signal/data/spectrum.yaml": "37dbcb8da8f091715f4c194b00e3aea0c7ab173c3e7f4351e452690b9f2d9dea",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "98f29c978f03ce5c905c607a09bc4323d22c6c66c9a94d0e2c9621c17b2e95ad",
@@ -1006,12 +1006,12 @@
             }
         },
         "signal.spectrum/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": {
                 "senselab.signal.tasks.envelope": "c50205602787bcdd6925f9bff6b8ee74ee451094097e8dca7c29fb394f3ff78d",
                 "senselab.signal.tasks.floor": "472c36456c2a22626c6dbd423e5072b741eace1177491639b7438dd19a1ea1af",
                 "senselab.signal.tasks.series": "0338cc9b0e6392b528391f840af34a163e195fcb719d510bec67b1e12cbadb07",
-                "senselab.signal.tasks.spectrum": "7398606ba144e381eac8b337853111a1371156f1f930e21714c7a30e55920f7a",
+                "senselab.signal.tasks.spectrum": "250a949a7242633fe6e2818612b4eaeb136b231ed8279d5ccc9d6855ea6acdb6",
                 "senselab/signal/data/spectrum.yaml": "37dbcb8da8f091715f4c194b00e3aea0c7ab173c3e7f4351e452690b9f2d9dea",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "98f29c978f03ce5c905c607a09bc4323d22c6c66c9a94d0e2c9621c17b2e95ad",
