@@ -6,7 +6,7 @@ marks:
   provisional:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
-ceiling: 36
+ceiling: 35
 groups:
 - id: C-1
   replacement: audio.embeddings
@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d78d212452abad230d4a6fca9bbe71e80f2a63c7f42ac4c7f1812162de00b8ed
+    sha256: 683d0c1d9eeae3c5cdf5c5520113440c3dca27d8f62decbdd695b934807996df
     owner: 1b
     status: ported
     former_defaults: {}
@@ -132,7 +132,7 @@ groups:
   replacement: signal.envelope
   version: '1'
   owner: 11b
-  status: open
+  status: closed
   members:
   - name: analytic_magnitude
     task: signal.envelope
@@ -148,7 +148,7 @@ groups:
     source: src/senselab/audio/tasks/envelope/api.py
     sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
     owner: 11b
-    status: open
+    status: ported
     former_defaults:
       axis: '-1'
   - name: analytic_envelope
@@ -165,7 +165,7 @@ groups:
     source: src/senselab/audio/tasks/envelope/api.py
     sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
     owner: 11b
-    status: open
+    status: ported
     former_defaults: {}
   - name: envelope_dbfs
     task: signal.envelope
@@ -180,7 +180,7 @@ groups:
     source: src/senselab/audio/tasks/envelope/api.py
     sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
     owner: 11b
-    status: open
+    status: ported
     former_defaults: {}
   - name: hilbert_envelope_dbfs
     task: signal.envelope
@@ -195,7 +195,7 @@ groups:
     source: src/senselab/audio/tasks/envelope/api.py
     sha256: a5284209bbee7ff0248e33e40856bc8f4cfe78fe248adc9108c57e0fac3a9782
     owner: 11b
-    status: open
+    status: ported
     former_defaults: {}
   - name: rms_dbfs_track
     task: signal.envelope
@@ -1119,7 +1119,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d78d212452abad230d4a6fca9bbe71e80f2a63c7f42ac4c7f1812162de00b8ed
+    sha256: 683d0c1d9eeae3c5cdf5c5520113440c3dca27d8f62decbdd695b934807996df
     owner: 1b
     status: open
     former_defaults: {}
@@ -2076,7 +2076,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d78d212452abad230d4a6fca9bbe71e80f2a63c7f42ac4c7f1812162de00b8ed
+    sha256: 683d0c1d9eeae3c5cdf5c5520113440c3dca27d8f62decbdd695b934807996df
     owner: 1b
     status: open
     former_defaults: {}

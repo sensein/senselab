@@ -12,12 +12,14 @@ from senselab._api.namespaces import generated_attribute
 __all__ = [
     "Channels",
     "Crop",
+    "Envelope",
     "Filter",
     "Place",
     "Resample",
     "Rescale",
     "channels",
     "crop",
+    "envelope",
     "filter",
     "place",
     "resample",
@@ -29,12 +31,14 @@ if TYPE_CHECKING:
 
     Channels = _namespace.Channels
     Crop = _namespace.Crop
+    Envelope = _namespace.Envelope
     Filter = _namespace.Filter
     Place = _namespace.Place
     Resample = _namespace.Resample
     Rescale = _namespace.Rescale
     channels = _namespace.channels
     crop = _namespace.crop
+    envelope = _namespace.envelope
     filter = _namespace.filter
     place = _namespace.place
     resample = _namespace.resample
