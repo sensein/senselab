@@ -11,6 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from senselab.signal.tasks import crop as cr
+from senselab.signal.tasks import place as pl
 from senselab.signal.tasks import series as sr
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -100,7 +101,7 @@ def test_consecutive_spans_tile_the_series_without_loss_or_repeat(gaps: list[int
     edges = [0, *cuts, NS_PER_S]
     series = Audio.from_array(_noise(1, 1000, 3), 1000.0)
     spans = _spans(list(zip(edges[:-1], edges[1:], strict=True)), series.anchor.clock_id)
-    outputs = cr.crop_series(series, spans, 0.0)
+    outputs, _ = cr.crop_series(series, spans, 0.0)
     numpy.testing.assert_array_equal(numpy.concatenate([out.read() for out in outputs], axis=1), series.read())
 
 
@@ -177,7 +178,7 @@ def test_spans_on_another_clock_are_a_content_fault(refused: Refused) -> None:
 
 
 @pytest.mark.logic
-def test_a_file_backed_series_decodes_only_the_spans(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_file_backed_series_decodes_only_the_spans(tmp_path: Path) -> None:
     """Cropping a file reads the frames of each span, never the whole file."""
     calls: list[tuple[int, int]] = []
     audio = Audio.from_array(_noise(1, 1024, 10), RATE)
@@ -190,9 +191,66 @@ def test_a_file_backed_series_decodes_only_the_spans(tmp_path: Path, monkeypatch
             calls.append((first, count))
             return real.decode(source, stamp, first, count)
 
-    monkeypatch.setattr(sr, "READER", Counting())
-    outputs = cr.crop_series(source, _spans(_seconds((0.25, 0.5), (0.75, 1.0)), source.anchor.clock_id), 0.0)
+    spans = _spans(_seconds((0.25, 0.5), (0.75, 1.0)), source.anchor.clock_id)
+    outputs, _ = cr.crop_series(source, spans, 0.0, Counting())
     assert calls == [(256, 256), (768, 256)] and [o.frames for o in outputs] == [256, 256]
+
+
+@pytest.mark.logic
+def test_extents_are_the_instants_of_the_first_sample_and_the_one_after_the_last(run: Run) -> None:
+    """At 10 Hz the span [0.05, 0.31) padded by 0.1 s cuts samples 0 to 4: the extent is [0 s, 0.5 s)."""
+    series = Audio.from_array(_noise(1, 20, 11), 10.0)
+    out = run(cr, {"pad_s": 0.1}, series=series, spans=_spans(_seconds((0.05, 0.31)), series.anchor.clock_id))
+    [clip] = out["clips"]
+    extents = out["extents"]
+    assert clip.frames == 5
+    assert extents.start_ns.tolist() == [0] and extents.end_ns.tolist() == [500_000_000]
+    assert extents.clock_id == series.anchor.clock_id and extents.time_step_ns == 100_000_000
+    assert extents.label.tolist() == ["s"]
+
+
+@pytest.mark.logic
+def test_an_off_grid_start_puts_the_clip_at_its_first_sample(run: Run) -> None:
+    """The clip's absolute start and its extent are the instant of its first sample, not the span's start."""
+    series = _anchored(Audio.from_array(_noise(1, 20, 12), 10.0), 7 * NS_PER_S)
+    out = run(cr, {"pad_s": 0.0}, series=series, spans=_spans(_seconds((0.05, 0.31)), series.anchor.clock_id))
+    [clip] = out["clips"]
+    assert clip.anchor.absolute_start_ns == 7 * NS_PER_S + 100_000_000
+    assert out["extents"].start_ns.tolist() == [100_000_000]
+
+
+RATES = (10.0, 250.0, 1000.0)
+"""Sampling rates whose period is a whole number of nanoseconds, so a placed time is exact."""
+
+
+@pytest.mark.logic
+@SLOW
+@given(rate=st.sampled_from(RATES), pad_s=st.sampled_from([0.0, 0.05, 0.3, 2.0]), data=st.data())
+def test_crop_then_place_returns_every_sample_to_its_original_time(
+    rate: float, pad_s: float, data: st.DataObject
+) -> None:
+    """Sample k holds k + 1; an event on each clip sample, placed, lies at k's instant: any pad, edge or phase."""
+    frames = 40
+    period = round(NS_PER_S / rate)
+    series = Audio.from_array(numpy.arange(1, frames + 1, dtype=numpy.float32).reshape(1, -1), rate)
+    start = data.draw(st.integers(0, frames * period - period))
+    end = data.draw(st.integers(start + period, frames * period))
+    clips, extents = cr.crop_series(series, _spans([(start, end)], series.anchor.clock_id), pad_s)
+    [clip] = clips
+    on_clip = [(j * period, j * period) for j in range(clip.frames)]
+    placed = pl.place([_intervals_on(clip.anchor.clock_id, on_clip)], extents)
+    original = [(int(v) - 1) * period for v in clip.read()[0]]
+    assert placed.start_ns.tolist() == original
+
+
+def _intervals_on(clock: str, pairs: list[tuple[int, int]]) -> Intervals:
+    return Intervals(
+        start_ns=numpy.array([a for a, _ in pairs], dtype=numpy.int64),
+        end_ns=numpy.array([b for _, b in pairs], dtype=numpy.int64),
+        label=numpy.array(["x"] * len(pairs)),
+        clock_id=clock,
+        time_step_ns=1,
+    )
 
 
 def _member(name: str) -> Any:  # noqa: ANN401

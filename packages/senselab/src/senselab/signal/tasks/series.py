@@ -10,7 +10,7 @@ from typing import Any
 import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import Env, TaskParams, backend
-from senselab_core.kernel.signals import ChannelInfo, Recording, RegularGroup, RegularRecording
+from senselab_core.kernel.signals import ChannelInfo, Recording, RegularGroup, RegularRecording, SourceReader
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
@@ -55,9 +55,14 @@ def series_of(value: object) -> Any:  # noqa: ANN401 - a `RegularSeries`: a grou
     return from_wire_form(value) if isinstance(value, Mapping) else value
 
 
-def samples_of(series: Any, start_ns: int | None = None, end_ns: int | None = None) -> numpy.ndarray:  # noqa: ANN401
-    """Return `series`' samples in `[start_ns, end_ns)` as `(channels, samples)`, read through `READER`."""
-    return numpy.asarray(series.read(start_ns, end_ns, reader=READER))
+def samples_of(
+    series: Any,  # noqa: ANN401
+    start_ns: int | None = None,
+    end_ns: int | None = None,
+    reader: SourceReader = READER,
+) -> numpy.ndarray:
+    """Return `series`' samples in `[start_ns, end_ns)` as `(channels, samples)`, decoded by `reader`."""
+    return numpy.asarray(series.read(start_ns, end_ns, reader=reader))
 
 
 def like_series(
@@ -66,11 +71,12 @@ def like_series(
     rate: float,
     samples: numpy.ndarray,
     *,
-    shift_ns: int = 0,
+    start_ns: int | None = None,
 ) -> Any:  # noqa: ANN401
-    """Return `samples` as a series of `source`'s class; a recording's result is anchored on itself.
+    """Return `samples` as a series of `source`'s class.
 
-    The result's clock is its own identity and its absolute start is `source`'s plus `shift_ns`, if `source`'s is known.
+    A recording's result keeps `source`'s anchor, so its times stay on `source`'s clock. With `start_ns` the result
+    is an excerpt: on a clock of its own, its identity, whose zero is `start_ns` after `source`'s.
 
     Raises:
         ContentFault: if the result is not a series of `source`'s class.
@@ -81,8 +87,10 @@ def like_series(
             return group
         kind = type(source)
         identity = kind.identity_of({kind.GROUP: group})
-        start = source.anchor.absolute_start_ns
-        anchor = TimeAnchor(clock_id=identity, absolute_start_ns=None if start is None else start + shift_ns)
+        anchor = source.anchor
+        if start_ns is not None:
+            start = anchor.absolute_start_ns
+            anchor = TimeAnchor(clock_id=identity, absolute_start_ns=None if start is None else start + start_ns)
         return kind(groups={kind.GROUP: group}, anchor=anchor, identity=identity)
     except ValueError as exc:
         raise ContentFault(f"the result is not {type(source).__name__.lower()}: {exc}") from exc

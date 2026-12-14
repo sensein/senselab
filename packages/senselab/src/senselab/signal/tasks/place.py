@@ -25,7 +25,8 @@ class PlaceParams(TaskParams):
 class Place:
     """Join timed results, one per span of `spans`, with each result's times moved by its span's start.
 
-    The `i`th element is placed at the start of the `i`th span and its times become times on the spans' clock. The
+    `spans` are the `extents` of `signal.crop`. The `i`th element is placed at the start of the `i`th span and its
+    times become times on the spans' clock. The
     joined result is on the coarsest `time_step_ns` of its elements, of the elements' type: `Intervals`, `Events` or
     `Transcript`, whose extent covers every element's. A result with no times is joined as it is.
     """

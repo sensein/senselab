@@ -16,7 +16,7 @@ from typing import Any
 import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, task
-from senselab_core.kernel.signals import RegularGroup, RegularSeries
+from senselab_core.kernel.signals import RegularSeries
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
@@ -144,10 +144,7 @@ def _work(inputs: Mapping[str, Any], params: ResampleParams) -> dict[str, Any]:
     if rate != int(rate):
         raise ContentFault(f"sampling rate {rate} Hz is not a whole number of Hz")
     out = resample_array(series.samples_of(source), int(rate), params.target_rate)
-    group = RegularGroup(
-        channels=source.channels, sampling_rate=float(params.target_rate), data=out.astype(numpy.float32)
-    )
-    return {"series": group}
+    return {"series": series.like_series(source, source.channels, float(params.target_rate), out)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

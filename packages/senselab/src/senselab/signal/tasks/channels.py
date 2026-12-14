@@ -91,12 +91,12 @@ def combine(
             raise ContentFault("select names no channel")
         return tuple(channels[i] for i in rows), samples[rows]
     chosen = [channels[i] for i in rows]
+    kind, units = _common(chosen, op)
     if op == "rereference":
         reference = f"mean({','.join(c.name for c in chosen)})"
         return tuple(c.model_copy(update={"reference": reference}) for c in channels), samples - samples[rows].mean(
             axis=0
         )
-    kind, units = _common(chosen, op)
     if op == "mean":
         return (ChannelInfo(name=MEAN_NAME, type=kind, units=units),), samples[rows].mean(axis=0, keepdims=True)
     root = numpy.sqrt(numpy.square(samples[rows]).sum(axis=0, keepdims=True))

@@ -1093,7 +1093,7 @@ class signal:
         )(series)
 
     class Crop(ConfiguredTask):
-        """The configured, immutable task signal.crop v1 (transform): series, spans -> clips."""
+        """The configured, immutable task signal.crop v1 (transform): series, spans -> clips, extents."""
 
         name = "signal.crop"
 

@@ -7,10 +7,11 @@ from collections.abc import Mapping
 from fractions import Fraction
 from typing import Any
 
+import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import RegularSeries
+from senselab_core.kernel.signals import RegularSeries, SourceReader, frame_at
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
@@ -37,13 +38,14 @@ class Crop:
 
     An element holds the samples in `[start, end)` (those at or after `start` and before `end`), widened by `pad_s`
     on each side and stopped at the series' ends. It is identified by its samples and is on its own clock, whose
-    zero is its first sample; its absolute start, if the series' is known, is the series' plus the widened start.
-    A span that starts before the series, ends after it or holds no sample is refused; so are spans on another
-    clock than the series'.
+    zero is its first sample; its absolute start, if the series' is known, is the series' plus that sample's instant.
+    `extents` are the intervals cut, from the first sample's instant to the one after the last; `signal.place` takes
+    them to put results of the elements back on the series' clock. A span that starts before the series, ends after
+    it or holds no sample is refused; so are spans on another clock than the series'.
     """
 
     inputs = {"series": RegularSeries, "spans": Intervals}
-    outputs = {"clips": list[RegularSeries]}
+    outputs = {"clips": list[RegularSeries], "extents": Intervals}
     Params = CropParams
 
 
@@ -52,8 +54,21 @@ class Numpy:
     """The crop in numpy."""
 
 
-def crop_series(source: Any, spans: Intervals, pad_s: float) -> list[Any]:  # noqa: ANN401
-    """Return the elements of `source`, one per interval of `spans`, each of `source`'s class.
+def _instant_ns(frame: int, rate: Fraction) -> int:
+    """Return the instant of sample `frame` in integer ns, rounded half to even."""
+    return round(Fraction(frame) * NS_PER_S / rate)
+
+
+def crop_series(
+    source: Any,  # noqa: ANN401
+    spans: Intervals,
+    pad_s: float,
+    reader: SourceReader = series.READER,
+) -> tuple[list[Any], Intervals]:
+    """Return the elements of `source`, one per interval of `spans`, and the extent each was cut over.
+
+    An element's zero is the instant of its first sample, which is the start of its extent; an extent ends at the
+    instant of the sample after its last.
 
     Raises:
         ContentFault: spans are on another clock than `source`'s, or a span starts before `source`, ends after it
@@ -62,20 +77,31 @@ def crop_series(source: Any, spans: Intervals, pad_s: float) -> list[Any]:  # no
     clocks = series.clocks_of(source)
     if clocks and spans.clock_id not in clocks:
         raise ContentFault(f"spans are on clock {spans.clock_id!r}, the series on {sorted(clocks)}")
-    duration_ns = Fraction(source.frames) * NS_PER_S / Fraction(source.sampling_rate)
+    rate = Fraction(source.sampling_rate)
+    duration_ns = Fraction(source.frames) * NS_PER_S / rate
     pad_ns = round(Fraction(pad_s) * NS_PER_S)
-    clips = []
+    clips, starts, ends = [], [], []
     for i, (start, end) in enumerate(zip(spans.start_ns.tolist(), spans.end_ns.tolist(), strict=True)):
         if start < 0:
             raise ContentFault(f"span {i} starts before the series, at {start} ns")
         if end > duration_ns:
             raise ContentFault(f"span {i} ends after the series, at {end} ns of {float(duration_ns)}")
-        first = max(0, start - pad_ns)
-        samples = series.samples_of(source, first, end + pad_ns)
+        low = max(0, start - pad_ns)
+        samples = series.samples_of(source, low, end + pad_ns, reader)
         if samples.shape[1] == 0:
             raise ContentFault(f"span {i}, [{start}, {end}) ns, holds no samples at {source.sampling_rate} Hz")
-        clips.append(series.like_series(source, source.channels, source.sampling_rate, samples, shift_ns=first))
-    return clips
+        first = frame_at(low, source.sampling_rate)
+        starts.append(_instant_ns(first, rate))
+        ends.append(_instant_ns(first + samples.shape[1], rate))
+        clips.append(series.like_series(source, source.channels, source.sampling_rate, samples, start_ns=starts[-1]))
+    extents = Intervals(
+        start_ns=numpy.array(starts, dtype=numpy.int64),
+        end_ns=numpy.array(ends, dtype=numpy.int64),
+        label=spans.label,
+        clock_id=spans.clock_id,
+        time_step_ns=max(1, _instant_ns(1, rate)),
+    )
+    return clips, extents
 
 
 def load(init: dict[str, Any]) -> None:
@@ -90,9 +116,10 @@ def load(init: dict[str, Any]) -> None:
 def _work(inputs: Mapping[str, Any], params: CropParams) -> dict[str, Any]:
     source = series.series_of(inputs["series"])
     spans = series.series_of(inputs["spans"])
-    return {"clips": crop_series(source, spans, params.pad_s)}
+    clips, extents = crop_series(source, spans, params.pad_s)
+    return {"clips": clips, "extents": extents}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"clips": [<wire form>, ...]}}` per item, or its error."""
+    """Return one `{"outputs": {"clips": [<wire form>, ...], "extents": <wire form>}}` per item, or its error."""
     return series.run_items(items, params, CropParams, _work)

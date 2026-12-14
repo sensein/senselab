@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
+    sha256: 5a54349f1e93b21dd5c0c272835f35fbae555aecf8bee61819ee968ad70bbb20
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1119,7 +1119,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
+    sha256: 5a54349f1e93b21dd5c0c272835f35fbae555aecf8bee61819ee968ad70bbb20
     owner: 1b
     status: open
     former_defaults: {}
@@ -2076,7 +2076,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
+    sha256: 5a54349f1e93b21dd5c0c272835f35fbae555aecf8bee61819ee968ad70bbb20
     owner: 1b
     status: open
     former_defaults: {}

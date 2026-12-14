@@ -171,13 +171,13 @@ def test_crop_then_place_round_trips_times(run: Run) -> None:
         clock_id=audio.anchor.clock_id,
         time_step_ns=STEP,
     )
-    clips = cr.crop_series(audio, spans, 0.0)
+    clips, extents = cr.crop_series(audio, spans, 0.0)
     absolute = [(150_000_000, 250_000_000), (800_000_000, 900_000_000)]
     found = [
         _intervals(clip.anchor.clock_id, [(a - int(s), b - int(s))])
         for clip, (a, b), s in zip(clips, absolute, spans.start_ns, strict=True)
     ]
-    placed = run(pl, {}, elements=found, spans=Intervals(**{**spans.model_dump(), "clock_id": PARENT}))["placed"]
+    placed = run(pl, {}, elements=found, spans=Intervals(**{**extents.model_dump(), "clock_id": PARENT}))["placed"]
     assert list(zip(placed.start_ns.tolist(), placed.end_ns.tolist(), strict=True)) == absolute
     assert placed.clock_id == PARENT
 

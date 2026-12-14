@@ -140,7 +140,7 @@ def test_combining_channels_of_different_units_or_types_is_refused(refused: Refu
         sampling_rate=50.0,
         data=numpy.zeros((2, 4), dtype=numpy.float32),
     )
-    for op in ("mean", "vector_magnitude"):
+    for op in ("mean", "vector_magnitude", "rereference"):
         assert isinstance(refused(ch, {"op": op, "channels": []}, series=mixed), ContentFault)
 
 

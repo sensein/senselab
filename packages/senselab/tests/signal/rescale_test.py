@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 from senselab.signal.tasks import rescale as rs
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.signals import Accelerometry, Audio, ChannelInfo, RegularGroup
+from senselab_core.kernel.signals import ACCEL_UNITS, Accelerometry, Audio, ChannelInfo, RegularGroup
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
@@ -73,6 +73,12 @@ def test_a_unit_the_table_does_not_hold_is_refused_at_params() -> None:
     """`to_units` is a unit of `data/units.yaml`; the refusal lists them."""
     with pytest.raises(ValidationError, match=r"m/s\^2"):
         rs.RescaleParams(to_units="furlongs")
+
+
+@pytest.mark.logic
+def test_the_acceleration_family_is_the_set_accelerometry_holds() -> None:
+    """The table converts exactly the units `Accelerometry` accepts, so a unit is added in both or the load fails."""
+    assert set(rs.UNITS["families"]["acceleration"]) == set(ACCEL_UNITS)
 
 
 @pytest.mark.logic
