@@ -147,6 +147,35 @@ bundled_libraries:
       expression: LGPL-2.1-or-later
       source: https://gcc.gnu.org/onlinedocs/libquadmath/
       verified: {date: '2026-11-01', how: manual}
+  scipy:
+    scipy_openblas:
+      expression: BSD-3-Clause
+      source: https://github.com/MacPython/openblas-libs/blob/main/LICENSE
+      verified: {date: '2026-12-13', how: manual}
+    gfortran:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html
+      verified: {date: '2026-12-13', how: manual}
+    gcc_s:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html
+      verified: {date: '2026-12-13', how: manual}
+    quadmath:
+      expression: LGPL-2.1-or-later
+      source: https://gcc.gnu.org/onlinedocs/libquadmath/
+      verified: {date: '2026-12-13', how: manual}
+    gfortran.5:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html
+      verified: {date: '2026-12-13', how: manual}
+    gcc_s.1.1:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html
+      verified: {date: '2026-12-13', how: manual}
+    quadmath.0:
+      expression: LGPL-2.1-or-later
+      source: https://gcc.gnu.org/onlinedocs/libquadmath/
+      verified: {date: '2026-12-13', how: manual}
   soundfile:
     sndfile:
       expression: LGPL-2.1-or-later

@@ -1,0 +1,11 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Butterworth order, or polynomial degree for detrend, of a call that gives none.
+default_order:
+  lowpass: 4
+  highpass: 4
+  bandpass: 4
+  bandstop: 4
+  notch: 2
+  detrend: 1
+# Half-width of the notch's stop band, as a fraction of the notch frequency.
+notch_half_width: 0.02

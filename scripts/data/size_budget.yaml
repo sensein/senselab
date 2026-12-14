@@ -24,3 +24,7 @@ exempt:
   function: process_words
   reason: >-
     Vendored reference code, kept diffable against its source: the number-word state machine.
+- path: packages/senselab/src/senselab/_api/generated.py
+  reason: >-
+    Generated from the task declarations by scripts/generate_task_api.py, one class per task; it grows with each
+    task and is never edited by hand.

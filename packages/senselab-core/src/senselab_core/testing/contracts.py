@@ -125,9 +125,10 @@ def _group(samples: numpy.ndarray) -> dict[str, Any]:
     }
 
 
-def _regular_series(item: str, port: str, frames: int = 800) -> dict[str, Any]:
-    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`."""
-    return _group(_tone(item, port, frames))
+def _regular_series(item: str, port: str, frames: int = AUDIO_RATE) -> dict[str, Any]:
+    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`, in g: a second at 16 kHz."""
+    group = _group(_tone(item, port, frames))
+    return {**group, "channels": [{**group["channels"][0], "name": "x", "type": "accel", "units": "g"}]}
 
 
 def _audio(item: str, port: str, frames: int = AUDIO_FRAMES) -> dict[str, Any]:
@@ -204,6 +205,11 @@ def _text_spans(item: str, port: str) -> dict[str, Any]:
     return wire_form(TextSpans.over(text, start=[0, 3], end=[1, 9], label=numpy.array([label, "phone"])))
 
 
+def _timed(item: str, port: str) -> list[object]:
+    """Return the wire forms of two results of times, one per turn of `_intervals`."""
+    return [_intervals(item, f"{port}0"), _intervals(item, f"{port}1")]
+
+
 WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "json": lambda item, port: f"{item}:{port}",
     "RegularSeries": _regular_series,
@@ -211,6 +217,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Text": _text,
     "Transcript": _transcript,
     "Intervals": _intervals,
+    "list[Timed]": _timed,
     "Trials": _trials,
     "TextSpans": _text_spans,
 }

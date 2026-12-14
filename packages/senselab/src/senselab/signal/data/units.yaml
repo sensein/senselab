@@ -1,0 +1,6 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Each unit's size in the base unit of its family, which is the family's unit of size 1.0.
+families:
+  acceleration:
+    m/s^2: 1.0
+    g: 9.80665
