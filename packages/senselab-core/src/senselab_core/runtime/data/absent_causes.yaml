@@ -8,6 +8,7 @@ content:
 - not-routed
 - no-speech
 - out-of-protocol
+- not-measured
 # The run could not produce the value now: the absence is never served from the store.
 environment:
 - awaiting-review

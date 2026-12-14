@@ -13,10 +13,12 @@ from pydantic import ValidationError
 from senselab.signal.tasks import qc
 from senselab.signal.tasks import series as series_helpers
 from senselab.signal.tasks.floor import FLOOR_DBFS
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Accelerometry, Audio, ChannelInfo, RegularGroup
 from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.execution import absence
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
@@ -251,7 +253,8 @@ def test_clipping_is_refused_off_audio_where_a_resting_gravity_axis_would_read_a
     """Quantised accelerometry at rest (600 s at 100 Hz, 3.9 mg step, 1 mg noise): `clipped_fraction` is refused.
 
     ClipDaT measures against zero, so the 1 g axis read 95 % clipped. Off audio the method is unmeasured: the call
-    is refused with the reason, the `clipping` output is empty and `out_of_range_fraction` stays the ceiling measure.
+    is refused with the reason, the `clipping` output is `Absent` (not measured for this type, never an empty set that
+    reads as no clipping) and `out_of_range_fraction` stays the ceiling measure.
     """
     still = accelerometry(600.0, 100.0, noise_g=0.001, step_g=0.0039)
     data = series_helpers.samples_of(still)
@@ -259,9 +262,24 @@ def test_clipping_is_refused_off_audio_where_a_resting_gravity_axis_would_read_a
     error = refused(qc, {"measures": ["clipped_fraction"]}, series=still)
     assert isinstance(error, UnsupportedInput) and "audio" in str(error) and "accel" in str(error)
     out = run(qc, {"measures": ["out_of_range_fraction"]}, series=still)
-    assert len(out["clipping"].start_ns) == 0
+    assert out["clipping"] == Absent(cause_class="content", cause="not-measured")
     assert _columns(out["measures"]) == {f"{a}.out_of_range_fraction": [0.0] for a in "xyz"}
     assert set(qc.QcParams().measures) == {qc.QcMeasure.OUT_OF_RANGE_FRACTION}
+
+
+@pytest.mark.logic
+def test_absent_clipping_is_a_cause_of_the_vocabulary_and_a_reader_of_it_propagates() -> None:
+    """The cause is in the content vocabulary and pydra carries it as `content:not-measured`.
+
+    The readers of `clipping` take no absence, so the runtime completes them absent without running them.
+    """
+    absent = Absent(cause_class="content", cause="not-measured")
+    assert absence.check_cause(absent) is absent
+    assert absence.to_pydra(absent).cause == "content:not-measured"
+    for name in ("signal.spans", "signal.summarize", "signal.place"):
+        assert REGISTRY.spec(name).absent == {}
+    with pytest.raises(absence.UnknownCause):
+        absence.check_cause(Absent(cause_class="environment", cause="not-measured"))
 
 
 @pytest.mark.logic

@@ -24,7 +24,7 @@ from senselab_worker.canonical import jcs_dumps
 from senselab_worker.faults import ContentFault
 
 HERE = cast(ExecutionContext, samples_of(ExecutionContext)[0])
-CONTENT = ("unfitted", "not-routed", "no-speech", "out-of-protocol")
+CONTENT = ("unfitted", "not-routed", "no-speech", "out-of-protocol", "not-measured")
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]
 UNLICENSED_OK = RunConfig(licenses=LicensePolicy(allow_unlicensed_hits=True))

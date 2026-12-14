@@ -14,6 +14,7 @@ from typing import Any
 import numpy
 from pydantic import Field, model_validator
 from scipy import signal as scipy_signal
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries, frame_at
@@ -30,6 +31,8 @@ _SETTINGS_FILE = "signal/data/qc.yaml"
 SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "qc.yaml")
 POSITIVE, NEGATIVE = 1.0, -1.0
 """The value of a clip event's `polarity` column: the run tracks the file's maximum or its minimum."""
+NOT_MEASURED = Absent(cause_class="content", cause="not-measured")
+"""The `clipping` of a series with a channel of a type that has no ClipDaT: not an empty set, which reads as none."""
 BLOCK_FRAMES = 1 << 20
 """Samples converted to float64 at once; it bounds memory and changes no value."""
 
@@ -119,7 +122,7 @@ class Qc:
     are the steps between two samples that exceed the type's factor of the local variation either side. Each is an
     `Intervals` of sample ranges, labelled by the channel's index; the four overlap where one fault is another's (a
     clipped run is also flat). ClipDaT measures against zero, so only types with a `clip` entry in `data/qc.yaml`
-    (`audio`) have it: `clipped_fraction` is refused on others and their `clipping` is empty, and
+    (`audio`) have it: `clipped_fraction` is refused on others and their `clipping` is `Absent` (`not-measured`), and
     `out_of_range_fraction` is their ceiling measure. `measures` is the windows with value columns
     `<channel>.<measure>`: `snr_db` is the mean frame variance over the `snr_noise_percentile` frame's, `line_noise_db`
     the share of power within `line_half_width_hz` of `line_hz`, `clipped_fraction` the share of samples in a clip
@@ -463,6 +466,8 @@ def _work(inputs: Mapping[str, Any], params: QcParams) -> dict[str, Any]:
             columns=columns,
             values=numpy.array(polarity, dtype=numpy.float64).reshape(-1, 1) if columns else None,
         )
+    if any("clip" not in _settings(c, params).table for c in source.channels):
+        out["clipping"] = NOT_MEASURED
     names = [f"{c.name}.{m}" for c in source.channels for m in params.measures]
     per_channel = [
         _window_values(samples[k], rate, c, tuple(found[k]["clipping"][:2]), bounds, params)
