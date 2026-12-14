@@ -641,7 +641,7 @@ kilobytes; a value read or carried grows a hundredfold across the lengths, far p
 
 ### content
 
-The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures) and `out-of-protocol` (the record is outside the task protocol). A new content cause is a new entry here, not a string a task invents.
+The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). A new content cause is a new entry here, not a string a task invents.
 
 ### environment
 

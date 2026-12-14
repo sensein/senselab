@@ -800,7 +800,7 @@ take fitted profiles.
   per channel type in `signal/data/qc.yaml`, and a call sets its sensor's `valid_range`, `gap_min_s` and `flatline_min_s`.
   ClipDaT (`clipped_fraction`, `clipping`) is audio's: it measures against zero, so a resting accelerometer's gravity axis
   read 95 % clipped on quantised data; `clipped_fraction` is `UnsupportedInput` on a type with no `clip` entry and its
-  `clipping` is empty (R-351, open). **1.x fixes:** a clip event ends at its last sample within the near threshold, where
+  `clipping` is `Absent` (content cause `not-measured`, never an empty set, which reads as none found; R-351, open). **1.x fixes:** a clip event ends at its last sample within the near threshold, where
   1.x's `end_sample` included the tolerated samples after it (4 samples, 40 ms at 100 Hz); ClipDaT's full scale is the
   type's `range` bound; the finders work in blocks with a halo of one discontinuity window, so peak memory is about
   1.3 times the float32 input (22 times before; measured on 300 s of 48 kHz mono).
