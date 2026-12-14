@@ -213,6 +213,17 @@ AbsentModes = Annotated[Mapping[str, AbsentMode], AfterValidator(FrozenMapping),
 """A read-only mapping of input port to the mode it takes an `Absent` in; serialised as a dict."""
 
 
+def _data_path(path: str) -> str:
+    parts = path.split("/")
+    if "\\" in path or any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"data_sources path {path!r} is not a relative file path of /-separated names")
+    return path
+
+
+DataPath = Annotated[str, AfterValidator(_data_path)]
+"""A packaged file's path relative to the declaring module's top-level package, `/`-separated."""
+
+
 class TaskSpec(Frozen):
     """A declared task: its name and version, kind, typed ports, params model, constraints and profile slices.
 
@@ -221,6 +232,7 @@ class TaskSpec(Frozen):
     `absent` gives the mode of each input port that does not propagate an `Absent`; a `fill` port's value is the
     params field `fill_<port>`. `like` maps an output port to the input port whose concrete type it takes in a graph:
     the output is declared as that input's type, or a list of it, and the worker returns the input's class.
+    `data_sources` names the packaged files its implementation reads (`DataPath`).
     """
 
     name: NonEmptyStr
@@ -233,6 +245,7 @@ class TaskSpec(Frozen):
     profile_slices: tuple[SliceName, ...] = ()
     absent: AbsentModes = FrozenMapping({})
     like: StrMap = FrozenMapping({})
+    data_sources: tuple[DataPath, ...] = ()
 
     @model_validator(mode="after")
     def _like_names_an_input_of_the_output_type(self) -> "TaskSpec":
@@ -423,7 +436,8 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum). `supports`
-    maps a task param to the only values this backend takes (every value when the param is absent).
+    maps a task param to the only values this backend takes (every value when the param is absent). `data_sources`
+    names the packaged files its implementation reads (`DataPath`).
     """
 
     task: NonEmptyStr
@@ -445,6 +459,7 @@ class BackendSpec(Frozen):
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
     supports: Supports = FrozenMapping({})
+    data_sources: tuple[DataPath, ...] = ()
 
     @field_validator("output_affecting")
     @classmethod
@@ -682,13 +697,15 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     absent: Mapping[str, AbsentMode] = FrozenMapping({}),
     like: Mapping[str, str] = FrozenMapping({}),
     replaces: tuple[str, ...] = (),
+    data_sources: tuple[str, ...] = (),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
 
     A package declares such classes in the registry its `register` is given, with `declare_module`. `absent` maps an
     input port to the mode it takes an `Absent` in (`TaskSpec.absent`); `like` maps an output port to the input port
-    whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`).
+    whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`);
+    `data_sources` the packaged files it reads (`TaskSpec.data_sources`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -711,6 +728,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             profile_slices=profile_slices,
             absent=absent,
             like=like,
+            data_sources=data_sources,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

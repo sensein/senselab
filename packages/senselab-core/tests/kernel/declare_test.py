@@ -785,3 +785,27 @@ def test_the_registry_records_the_module_that_declared_each_task_and_backend() -
     assert direct.module("t.measure") is None
     _declare_backend(direct)
     assert direct.module("t.measure", "b") == __name__
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("bad", ["/abs.yaml", "../up.yaml", "data/../x.yaml", "data\\x.yaml", "data/", ""])
+def test_data_sources_are_relative_file_paths(bad: str) -> None:
+    """`data_sources` names files under the declaring package; an absolute, escaping or empty path is refused."""
+    with pytest.raises(ValidationError, match="data_sources"):
+        _backend(data_sources=(bad,))
+    with pytest.raises(ValidationError, match="data_sources"):
+        _task(data_sources=(bad,))
+
+
+@pytest.mark.logic
+def test_a_declaration_carries_its_data_sources() -> None:
+    """The task decorator and a backend spec hold the packaged files they read."""
+    assert _backend(data_sources=("data/b.yaml",)).data_sources == ("data/b.yaml",)
+    registry = Registry()
+
+    @task(name="t.data", version="1", kind="transform", data_sources=("data/a.yaml",), registry=registry)
+    class Data:
+        inputs = {"audio": Audio}
+        outputs = {"text": Text}
+
+    assert registry.spec("t.data").data_sources == ("data/a.yaml",)
