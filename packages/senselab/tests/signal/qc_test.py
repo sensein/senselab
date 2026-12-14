@@ -264,7 +264,7 @@ def test_clipping_is_refused_off_audio_where_a_resting_gravity_axis_would_read_a
     out = run(qc, {"measures": ["out_of_range_fraction"]}, series=still)
     assert out["clipping"] == Absent(cause_class="content", cause="not-measured")
     assert _columns(out["measures"]) == {f"{a}.out_of_range_fraction": [0.0] for a in "xyz"}
-    assert set(qc.QcParams().measures) == {qc.QcMeasure.OUT_OF_RANGE_FRACTION}
+    assert set(qc.QcParams().measures) == {qc.QcMeasure.OUT_OF_RANGE_FRACTION, qc.QcMeasure.AT_RANGE_FRACTION}
 
 
 @pytest.mark.logic
@@ -280,6 +280,55 @@ def test_absent_clipping_is_a_cause_of_the_vocabulary_and_a_reader_of_it_propaga
         assert REGISTRY.spec(name).absent == {}
     with pytest.raises(absence.UnknownCause):
         absence.check_cause(Absent(cause_class="environment", cause="not-measured"))
+
+
+@pytest.mark.logic
+def test_a_sensor_pinned_at_its_rail_reads_in_at_range_fraction_and_not_beyond_it(run: Run) -> None:
+    """A saturated sensor reports exactly its rail: 30 samples at +8 g or -8 g in 6000 are 0.005 at the range.
+
+    `out_of_range_fraction` counts only what is beyond a bound, so it stays 0; a sample just inside the rail is neither.
+    """
+    accel = accelerometry(60.0, 100.0)
+    data = series_helpers.samples_of(accel).copy()
+    data[0, 100:120] = 8.0
+    data[0, 300:310] = -8.0
+    data[0, 500] = 7.99
+    group = RegularGroup(channels=accel.channels, sampling_rate=100.0, data=data)
+    params = {"measures": ["out_of_range_fraction", "at_range_fraction"], "valid_range": [-8.0, 8.0]}
+    got = _columns(run(qc, params, series=group)["measures"])
+    assert got["x.at_range_fraction"] == [pytest.approx(0.005)] and got["x.out_of_range_fraction"] == [0.0]
+    assert got["y.at_range_fraction"] == got["z.at_range_fraction"] == [0.0]
+    wide = _columns(run(qc, {**params, "valid_range": None}, series=group)["measures"])
+    assert wide["x.at_range_fraction"] == [0.0]
+
+
+@pytest.mark.logic
+def test_a_rail_that_float32_cannot_hold_is_still_found_to_half_a_step(run: Run) -> None:
+    """A rail of 8 g in m/s^2 is not a float32: samples pinned at its float32 sit just under the float64 bound.
+
+    They are at the range to half a float32 step, which a comparison with the bound itself would miss.
+    """
+    rail = float(numpy.float32(8 * 9.80665))
+    bound = rail + 2e-6
+    assert rail < bound
+    data = numpy.zeros((1, 1000), dtype=numpy.float32)
+    data[0, :10] = rail
+    channels = (ChannelInfo(name="x", type="accel", units="m/s^2"),)
+    group = RegularGroup(channels=channels, sampling_rate=100.0, data=data)
+    params = {"measures": ["at_range_fraction"], "valid_range": [-bound, bound]}
+    assert _columns(run(qc, params, series=group)["measures"])["x.at_range_fraction"] == [pytest.approx(0.01)]
+
+
+@pytest.mark.logic
+def test_float64_samples_are_measured_as_they_are(run: Run) -> None:
+    """A float64 sample a hair beyond the bound is beyond it; cast to float32 it would sit on the rail."""
+    data = numpy.zeros((1, 1000), dtype=numpy.float64)
+    data[0, :10] = 8.0 + 1e-9
+    channels = (ChannelInfo(name="x", type="accel", units="g"),)
+    group = RegularGroup(channels=channels, sampling_rate=100.0, data=data)
+    assert series_helpers.samples_of(group).dtype == numpy.float64
+    params = {"measures": ["out_of_range_fraction"], "valid_range": [-8.0, 8.0]}
+    assert _columns(run(qc, params, series=group)["measures"])["x.out_of_range_fraction"] == [pytest.approx(0.01)]
 
 
 @pytest.mark.logic

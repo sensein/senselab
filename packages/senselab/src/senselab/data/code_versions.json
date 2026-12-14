@@ -911,7 +911,7 @@
             "version": "1",
             "sources": {
                 "senselab.signal.tasks.floor": "472c36456c2a22626c6dbd423e5072b741eace1177491639b7438dd19a1ea1af",
-                "senselab.signal.tasks.qc": "b3cf95156470d5763b3b5526a74b39785f65e77e92427c6a4761aa9b0da4e051",
+                "senselab.signal.tasks.qc": "8d18e882fde6e406e44a6402f2ee689d2248dfc6ee1f496ccf64da7d6514ffba",
                 "senselab.signal.tasks.rescale": "315a398b3fba0ea25a1e03084a4b99fa391a8468a1068a6641362a7df4e76f36",
                 "senselab.signal.tasks.series": "47faba72bcf375a474cdca0bb1eb472655dcd70d3d27e6959c61dfe6c67a33cf",
                 "senselab.signal.tasks.windows": "b1e0598bbd223e3d13522a204fcd10ca1c026522207662974840bf555663664d",
@@ -947,7 +947,7 @@
             "version": "1",
             "sources": {
                 "senselab.signal.tasks.floor": "472c36456c2a22626c6dbd423e5072b741eace1177491639b7438dd19a1ea1af",
-                "senselab.signal.tasks.qc": "b3cf95156470d5763b3b5526a74b39785f65e77e92427c6a4761aa9b0da4e051",
+                "senselab.signal.tasks.qc": "8d18e882fde6e406e44a6402f2ee689d2248dfc6ee1f496ccf64da7d6514ffba",
                 "senselab.signal.tasks.rescale": "315a398b3fba0ea25a1e03084a4b99fa391a8468a1068a6641362a7df4e76f36",
                 "senselab.signal.tasks.series": "47faba72bcf375a474cdca0bb1eb472655dcd70d3d27e6959c61dfe6c67a33cf",
                 "senselab.signal.tasks.windows": "b1e0598bbd223e3d13522a204fcd10ca1c026522207662974840bf555663664d",

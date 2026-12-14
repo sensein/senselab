@@ -44,6 +44,7 @@ class QcMeasure(StrEnum):
     LINE_NOISE_DB = "line_noise_db"
     CLIPPED_FRACTION = "clipped_fraction"
     OUT_OF_RANGE_FRACTION = "out_of_range_fraction"
+    AT_RANGE_FRACTION = "at_range_fraction"
 
 
 UNITS = {
@@ -51,6 +52,7 @@ UNITS = {
     QcMeasure.LINE_NOISE_DB: "dB",
     QcMeasure.CLIPPED_FRACTION: "1",
     QcMeasure.OUT_OF_RANGE_FRACTION: "1",
+    QcMeasure.AT_RANGE_FRACTION: "1",
 }
 
 
@@ -58,10 +60,10 @@ class QcParams(TaskParams):
     """Params of `signal.qc`: the per-window `measures`, their `window_s`, the mains `line_hz` and a device's bounds."""
 
     measures: tuple[QcMeasure, ...] = Field(
-        default=(QcMeasure.OUT_OF_RANGE_FRACTION,),
+        default=(QcMeasure.OUT_OF_RANGE_FRACTION, QcMeasure.AT_RANGE_FRACTION),
         min_length=1,
-        description="`snr_db`, `line_noise_db` (needs `line_hz`), `clipped_fraction` (types with ClipDaT only) and "
-        "`out_of_range_fraction`.",
+        description="`snr_db`, `line_noise_db` (needs `line_hz`), `clipped_fraction` (types with ClipDaT only), "
+        "`out_of_range_fraction` and `at_range_fraction`.",
         examples=[["snr_db", "out_of_range_fraction"]],
     )
     window_s: float | None = Field(
@@ -123,11 +125,13 @@ class Qc:
     `Intervals` of sample ranges, labelled by the channel's index; the four overlap where one fault is another's (a
     clipped run is also flat). ClipDaT measures against zero, so only types with a `clip` entry in `data/qc.yaml`
     (`audio`) have it: `clipped_fraction` is refused on others and their `clipping` is `Absent` (`not-measured`), and
-    `out_of_range_fraction` is their ceiling measure. `measures` is the windows with value columns
-    `<channel>.<measure>`: `snr_db` is the mean frame variance over the `snr_noise_percentile` frame's, `line_noise_db`
-    the share of power within `line_half_width_hz` of `line_hz`, `clipped_fraction` the share of samples in a clip
-    event and `out_of_range_fraction` the share beyond `valid_range` (the type's `range` by default). A window with no
-    frame above float32's step reads `FLOOR_DBFS` for `snr_db`; so does one without line power for `line_noise_db`.
+    `at_range_fraction` and `out_of_range_fraction` are their ceiling measures. `measures` is the windows with value
+    columns `<channel>.<measure>`: `snr_db` is the mean frame variance over the `snr_noise_percentile` frame's,
+    `line_noise_db` the share of power within `line_half_width_hz` of `line_hz`, `clipped_fraction` the share of samples
+    in a clip event, `out_of_range_fraction` the share beyond `valid_range` (the type's `range` by default) and
+    `at_range_fraction` the share at or beyond it, to half a float32 step: a sensor that saturates reports its rail,
+    not more. A window with no frame above float32's step reads `FLOOR_DBFS` for `snr_db`; so does one without line
+    power for `line_noise_db`.
     """
 
     inputs = {"series": RegularSeries}
@@ -387,6 +391,16 @@ def _outside(x: numpy.ndarray, low: float, high: float) -> numpy.ndarray:
     return mask
 
 
+def _at_range(x: numpy.ndarray, low: float, high: float) -> numpy.ndarray:
+    """Return the mask of samples at or beyond a bound, to half a float32 step at that bound."""
+    slack_low, slack_high = (float(numpy.spacing(numpy.float32(abs(b)))) / 2.0 for b in (low, high))
+    mask = numpy.empty(x.size, dtype=bool)
+    for block in _blocks(x.size, BLOCK_FRAMES):
+        values = x[block].astype(numpy.float64)
+        mask[block] = (values <= low + slack_low) | (values >= high - slack_high)
+    return mask
+
+
 def _window_values(  # noqa: PLR0913 - the samples, their channel, rate and clip events, the windows and the params
     x: numpy.ndarray,
     rate: float,
@@ -400,6 +414,7 @@ def _window_values(  # noqa: PLR0913 - the samples, their channel, rate and clip
     firsts, stops = numpy.asarray(bounds[0], dtype=numpy.int64), numpy.asarray(bounds[1], dtype=numpy.int64)
     clipped = (_covered(*clips, stops) - _covered(*clips, firsts)) / numpy.maximum(stops - firsts, 1)
     outside = _outside(x, settings.low, settings.high) if QcMeasure.OUT_OF_RANGE_FRACTION in params.measures else None
+    at_range = _at_range(x, settings.low, settings.high) if QcMeasure.AT_RANGE_FRACTION in params.measures else None
     frame = _samples(table["snr_frame_s"], rate, ceil=False)
     rows: list[list[float]] = []
     for w, (first, stop) in enumerate(zip(firsts.tolist(), stops.tolist(), strict=True)):
@@ -414,9 +429,12 @@ def _window_values(  # noqa: PLR0913 - the samples, their channel, rate and clip
                 )
             elif measure is QcMeasure.CLIPPED_FRACTION:
                 row.append(float(clipped[w]))
-            else:
+            elif measure is QcMeasure.OUT_OF_RANGE_FRACTION:
                 assert outside is not None
                 row.append(float(outside[first:stop].mean()))
+            else:
+                assert at_range is not None
+                row.append(float(at_range[first:stop].mean()))
         rows.append(row)
     return rows
 
@@ -447,7 +465,7 @@ def _work(inputs: Mapping[str, Any], params: QcParams) -> dict[str, Any]:
     source = series.series_of(inputs["series"])
     rate = float(source.sampling_rate)
     _check(source, params)
-    samples = series.samples_of(source).astype(numpy.float32, copy=False)
+    samples = series.samples_of(source)
     starts, ends = _window_bounds(source, params)
     bounds = ([frame_at(int(s), rate) for s in starts], [frame_at(int(e), rate) for e in ends])
     found = [_channel_events(samples[k], rate, c, params) for k, c in enumerate(source.channels)]
