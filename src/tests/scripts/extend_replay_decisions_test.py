@@ -63,8 +63,10 @@ from senselab.audio.workflows.triage.extend import (
     record_profile_change,
     record_replayed_hint,
     replay_decisions,
+    replay_passes,
     replay_run_id,
     retire_decisions,
+    supersede,
     write_store,
 )
 from senselab.audio.workflows.triage.hint_record import (
@@ -222,6 +224,51 @@ def test_reading_under_the_replay_id_gives_new_content_a_new_id(tmp_path: Path) 
     assert under_run_id != under_replay_id
     assert same.run_id == root.name
     assert replayed.run_id == replay_run_id(root, "aaaa")
+
+
+def test_a_later_pass_over_the_same_store_writes_under_an_id_of_its_own(tmp_path: Path) -> None:
+    """The first pass's id is unnumbered; each later pass, counted from the store's markers, takes another."""
+    root = tmp_path / "rec-0001_20260920-030808"
+    _seed_run(root)
+    first = replay_run_id(root, "aaaa", "c" * 40)
+    assert replay_run_id(root, "aaaa", "c" * 40, earlier_passes=0) == first
+    second = replay_run_id(root, "aaaa", "c" * 40, earlier_passes=1)
+    assert len({first, second, replay_run_id(root, "aaaa", "c" * 40, earlier_passes=2)}) == 3
+
+    store = read_store(root, run_id=first)
+    assert replay_passes(store) == 0
+    store.activity(node=REPLAY_NODE, step=REPLAY_MARKER_STEP, parameters={"config_hash": "aaaa", "retired": 1})
+    assert replay_passes(store) == 1
+    store.run_id = second
+    store.activity(node=REPLAY_NODE, step=REPLAY_MARKER_STEP, parameters={"config_hash": "aaaa", "retired": 1})
+    assert replay_passes(store) == 2
+
+
+def test_a_record_a_second_pass_recomputes_unchanged_is_not_the_one_it_retired(tmp_path: Path) -> None:
+    """A replay run again under one configuration and revision must not leave an unchanged record retired.
+
+    Under the first pass's id a record recomputed with the same content takes the id of the record just
+    retired, and so stays retired (a scan over an unchanged transcript did, and REVIEW then found no scan).
+    Under the second pass's id it takes a new one.
+    """
+    root = tmp_path / "rec-0001_20260920-030808"
+    _seed_run(root)
+    attributes = {"name": "pii_scan", "words_n": 3}
+    first = replay_run_id(root, "aaaa", "c" * 40)
+    store = read_store(root, run_id=first)
+    software = software_agent(store)
+    scan = store.entity(prov_type="measurement", extent=None, attributes=attributes)
+    store.activity(node=REPLAY_NODE, step=REPLAY_MARKER_STEP, parameters={"config_hash": "aaaa", "retired": 1})
+
+    supersede(store, scan, node=REPLAY_NODE, step="decision_superseded", reason="replayed", software=software)
+    assert store.entity(prov_type="measurement", extent=None, attributes=attributes) == scan
+    assert store.is_invalidated(scan)
+
+    store.run_id = replay_run_id(root, "aaaa", "c" * 40, earlier_passes=replay_passes(store))
+    again = store.entity(prov_type="measurement", extent=None, attributes=attributes)
+    assert again != scan
+    assert not store.is_invalidated(again)
+    assert find_measurement(store, "pii_scan").id == again
 
 
 def test_live_decisions_finds_the_replayed_nodes_output_and_leaves_preprocess_alone(tmp_path: Path) -> None:
