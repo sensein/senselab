@@ -1,0 +1,28 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# One entry per channel type; bands are Hz as [low, high).
+audio:
+  frame_s: 0.02
+  hop_s: 0.005
+  remove_mean: false
+  rolloff_quantile: 0.95
+  ltas_low_hz: 50.0
+  ltas_bands: 24
+  bands:
+    low: [50.0, 500.0]
+    mid: [500.0, 2000.0]
+    high: [2000.0, 8000.0]
+  gammatone:
+    n_channels: 40
+    low_hz: 80.0
+    high_hz: 7800.0
+    hop_s: 0.005
+accel:
+  frame_s: 2.0
+  hop_s: 0.5
+  remove_mean: true
+  rolloff_quantile: 0.95
+  ltas_low_hz: 0.5
+  ltas_bands: 8
+  bands:
+    locomotion: [0.5, 3.0]
+    tremor: [4.0, 12.0]

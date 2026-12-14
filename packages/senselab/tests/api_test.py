@@ -76,6 +76,7 @@ class RichParams(TaskParams):
     language: str | None = None
     timestamps: Literal["word", "segment", "none"] = "word"
     colour: Colour = Colour.RED
+    colours: tuple[Colour, ...] = (Colour.RED, Colour.BLUE)
     window: Annotated[int, Field(ge=1)] = 3
     pair: tuple[int, str] = (1, "a")
     weights: dict[str, float] = {}
@@ -355,6 +356,7 @@ def test_signatures_are_real(generated: ModuleType) -> None:
     assert {"model", "language", "timestamps", "colour", "window", "pair", "required", "backend_params"} <= set(init)
     assert init["window"].default == 3 and init["required"].default is inspect.Parameter.empty
     assert init["colour"].default is Colour.RED and init["pair"].default == (1, "a")
+    assert init["colours"].default == (Colour.RED, Colour.BLUE)
     assert init["required"].kind is inspect.Parameter.KEYWORD_ONLY
     with pytest.raises(TypeError, match="windw"):
         generated.speech.Embed(required=1, windw=3)

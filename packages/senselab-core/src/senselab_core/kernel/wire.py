@@ -56,6 +56,7 @@ RETIRED_WIRE_FORMATS = frozenset(
         "transcript@1",
         "transcript@2",
         "intervals@1",
+        "intervals@2",
         "events@1",
     }
 )

@@ -53,7 +53,7 @@ def _run(items: list[dict[str, Any]], faults: dict[str, Any] | None = None, **pa
 
 @pytest.mark.contract
 def test_turns_are_intervals_on_the_audios_clock() -> None:
-    """The output round-trips as `intervals@2.0`, ordered, inside the audio, labelled by speaker."""
+    """The output round-trips as `intervals@3.0`, ordered, inside the audio, labelled by speaker."""
     audio = _tone(2.0)
     wired = _run([_item("a", audio)])[0]["outputs"]["turns"]
     out = from_wire_form(wired)

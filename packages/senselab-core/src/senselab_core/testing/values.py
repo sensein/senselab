@@ -112,6 +112,7 @@ from senselab_core.testing.execution_samples import register_execution_samples
 from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
 from senselab_core.testing.identity_samples import register_identity_samples
+from senselab_core.testing.interval_samples import valued_intervals
 from senselab_core.testing.placement_samples import register_placement_samples
 from senselab_core.testing.signal_samples import register_signal_samples
 
@@ -687,6 +688,7 @@ def _register_kernel_samples() -> None:
         lambda: [
             Intervals(start_ns=ns, end_ns=ns + 5, label=labels, clock_id="c", time_step_ns=_STEP_NS),
             Intervals(start_ns=ns, end_ns=ns + 5, label=numpy.array([1, 2, 3]), clock_id="c", time_step_ns=1),
+            valued_intervals(ns),
         ],
         invalid_updates=[
             {"end_ns": ns - 1},
@@ -694,6 +696,7 @@ def _register_kernel_samples() -> None:
             {"label": numpy.array([1, None])},
             {"time_step_ns": 0},
             {"time_step_ns": 5.0},
+            {"value_names": ("a",)},
         ],
     )
     register_samples(

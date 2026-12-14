@@ -396,7 +396,7 @@ samples: A signal sample. Resampled series did not differ across repeat and batc
 
 value: Any other number a kernel type holds: a metric or annotation value, an uncertainty or a clock drift. Nothing was measured for these; the bound is agreement to six significant digits.
 
-`<type>.frames` (`transcript@3`, `intervals@2`, `events@2`): not written here, so each takes comparison.yaml's `frames: 1`; the derivation is under that file's `### types`. An exact run config sets each to 0.
+`<type>.frames` (`transcript@3`, `intervals@3`, `events@2`): not written here, so each takes comparison.yaml's `frames: 1`; the derivation is under that file's `### types`. An exact run config sets each to 0.
 
 ### identity
 
@@ -424,7 +424,7 @@ share an identity.
 ### types
 
 A time a model produced on its frame grid compares within `frames: 1` of that grid's step (`time_step_ns`): the
-spans of `transcript@3`, the columns of `intervals@2` and `events@2` (owner ruling of 2026-12-11). Task 4b-3's
+spans of `transcript@3`, the columns of `intervals@3` and `events@2` (owner ruling of 2026-12-11). Task 4b-3's
 cross-hardware run (Step 0 at d3bd637b4; GPU job 32635062, CPU job 32635064) found one of eight Whisper
 transcripts whose word edges moved by 20 ms between an H100 and a CPU node: one Whisper frame, twenty times the 1 ms
 `time_ns` bound. The model cannot place an edge finer than one frame, so a difference of one frame is the smallest
@@ -436,6 +436,8 @@ buckets, and under `close` such a value is a miss for reuse, never a wrong hit. 
 `n` is a run-config threshold, `thresholds.<type>.frames`, defaulting to comparison.yaml's: it is in `config_hash`,
 and an exact run config sets it to 0 (P2-95), so an exact comparison is exact. A comparison and a parity decision
 record the frames each type was judged within.
+
+The value columns of `intervals@3` (`values`) compare under the run config's `value` threshold, the one `events@2`'s `value` and `metric@2` read: a measurement of a span is a number of the same kind whichever type holds it. Their names and units compare exact, because a column renamed or re-united is another measurement.
 
 `time_step_ns` is a resolution, not a lattice: a time need not be a multiple of it. CrisperWhisper (2.0.1,
 `split_interword_gaps`, `max_gap_s=0.1`) moves both edges of every gap shorter than 100 ms to the gap's midpoint,
@@ -605,6 +607,18 @@ The order of a call that gives none. 4 is the usual Butterworth order for physio
 ### notch_half_width
 
 The notch stops `f0 * (1 +- notch_half_width)`. Mains frequency stays within 1 % of nominal in normal operation (EN 50160: 49.5 to 50.5 Hz for 99.5 % of a year), so 0.02 covers the line and its drift with a factor 2 of margin and leaves 20 Hz and 100 Hz untouched at a 50 Hz line (gain 1 to better than 1e-6). A design choice, not a fit.
+
+## packages/senselab/src/senselab/signal/data/spectrum.yaml
+
+One entry per channel type; `signal.spectrum` refuses a type with none. A window shorter than `frame_s` is one transform of its own length, so its bins are coarser; `band_power` is a one-sided density, so its level does not depend on that length. A band whose top edge is above Nyquist is refused, not truncated: `audio`'s `high` band needs a rate of 16 kHz or more, and `accel`'s `tremor` band one of 24 Hz or more; a call at another rate passes `bands`. Every value is a convention carried from 1.x or a design choice, not a fit to any recording.
+
+### audio
+
+`frame_s` 0.02 and `hop_s` 0.005: the narrowband geometry of 1.x's `band_profile` (20 ms window, 5 ms hop), which resolves harmonics (50 Hz bins at 16 kHz) and averages enough frames for a stable mean power. `remove_mean` false: 1.x did not remove it and a DC offset in audio is a recording property the low band should show. `rolloff_quantile` 0.95: conventional, as in 1.x. `ltas_low_hz` 50 and `ltas_bands` 24: 1.x's `band_profile` settings; below 50 Hz is rumble, not content, and 24 is a size, not a threshold. `bands`: `low` 50 to 500 Hz holds the fundamental and first-formant region of speech, `mid` 500 to 2000 Hz the first and second formants, `high` 2000 to 8000 Hz fricatives and bursts. Conventional speech-acoustics ranges, not fitted. `gammatone`: 40 ERB-spaced channels from 80 to 7800 Hz with a 5 ms hop, the conventional auditory filterbank settings of 1.x.
+
+### accel
+
+`frame_s` 2.0 and `hop_s` 0.5: a 2 s transform has 0.5 Hz bins, fine enough to separate a 4 Hz tremor from a 3 Hz gait harmonic; a 0.5 s hop overlaps the Hann frames by 75 %. `remove_mean` true: gravity is a constant 1 g on one axis, which is a posture and not a movement frequency, and it would otherwise hold most of that axis' energy and set its roll-off at about 1 Hz. `rolloff_quantile` 0.95: as for audio. `ltas_low_hz` 0.5 and `ltas_bands` 8: log-spaced bands from the lowest frequency a 2 s frame resolves to Nyquist, 8 being a size. `bands`: `locomotion` 0.5 to 3 Hz holds the step and stride rate of walking and running (about 1 to 3 Hz); `tremor` 4 to 12 Hz holds Parkinsonian rest tremor (4 to 6 Hz) and essential tremor (4 to 12 Hz). Conventional movement-science ranges, not fitted.
 
 ## packages/senselab/src/senselab/signal/data/units.yaml
 

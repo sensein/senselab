@@ -58,7 +58,7 @@ types:
       label*: exact
       value: {close: value}
       clock_id: exact
-  intervals@2:
+  intervals@3:
     holds: start_ns
     match_labels: {label: label, start: start_ns, end: end_ns}
     fields:
@@ -67,6 +67,9 @@ types:
       start_ns: {close: frames, frames: 1}
       end_ns: {close: frames, frames: 1}
       label*: exact
+      value_names*: exact
+      value_units*: exact
+      values: {close: value}
       clock_id: exact
   metric@2:
     holds: value

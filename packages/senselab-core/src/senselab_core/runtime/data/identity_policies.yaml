@@ -15,7 +15,7 @@ policies:
       canonical: quantised
     events@2:
       canonical: quantised
-    intervals@2:
+    intervals@3:
       canonical: quantised
     metric@2:
       canonical: quantised

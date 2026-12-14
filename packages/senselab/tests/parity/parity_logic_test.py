@@ -91,7 +91,7 @@ def test_converter_reads_1x_output_files(tmp_path: Path) -> None:
     assert turns == flatten(
         {
             "turns": {
-                "format": "intervals@2.0",
+                "format": "intervals@3.0",
                 "start_ns": [0, 1_000_000_000],
                 "end_ns": [500_000_000, 2_000_000_000],
                 "label": ["A", "B"],
@@ -197,7 +197,7 @@ def test_diarization_labels_compared_under_best_mapping() -> None:
 
     def turns(start: list[int], end: list[int], label: list[str]) -> dict[str, Any]:
         flat: dict[str, Any] = flatten(
-            {"turns": {"format": "intervals@2.0", "start_ns": start, "end_ns": end, "label": label, "time_step_ns": 1}}
+            {"turns": {"format": "intervals@3.0", "start_ns": start, "end_ns": end, "label": label, "time_step_ns": 1}}
         )
         return flat
 
@@ -238,7 +238,7 @@ def test_diarization_speaker_without_counterpart_is_a_mismatch() -> None:
         flat: dict[str, Any] = flatten(
             {
                 "turns": {
-                    "format": "intervals@2.0",
+                    "format": "intervals@3.0",
                     "start_ns": [0, 10],
                     "end_ns": [10, 20],
                     "label": label,
@@ -288,7 +288,7 @@ def test_a_parity_decision_records_the_thresholds_of_its_run_config(tmp_path: Pa
     assert not packaged.agree and packaged.thresholds == RunConfigFile.load().thresholds.canonical_digest()
     assert mine.agree and mine.thresholds == RunConfigFile.load(config).thresholds.canonical_digest()
     assert mine.format == "parity-comparison@1.1" and mine.against == "reference"
-    framed = ("events@2", "intervals@2", "transcript@3")
+    framed = ("events@2", "intervals@3", "transcript@3")
     assert mine.frames == dict.fromkeys(framed, 1) and par.decide(outputs, reference, EXACT).frames == dict.fromkeys(
         framed, 0
     )

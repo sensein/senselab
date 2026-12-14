@@ -81,12 +81,21 @@ def _default(field: FieldInfo, imports: _Imports) -> str | None:
     if d is PydanticUndefined:
         return None if field.is_required() else "UNSET"
     if isinstance(d, Enum):
-        return f"{_named(type(d), imports)}.{d.name}"
+        return _member(d, imports)
     if d is None or (isinstance(d, _SCALARS) and not (isinstance(d, float) and not math.isfinite(d))):
         return _literal(d)
-    if isinstance(d, tuple) and all(x is None or isinstance(x, _SCALARS) for x in d):
-        return "(" + ", ".join(_literal(x) for x in d) + ("," if len(d) == 1 else "") + ")"
+    if isinstance(d, tuple) and all(x is None or isinstance(x, (*_SCALARS, Enum)) for x in d):
+        return (
+            "("
+            + ", ".join(_member(x, imports) if isinstance(x, Enum) else _literal(x) for x in d)
+            + ("," if len(d) == 1 else "")
+            + ")"
+        )
     return "UNSET"
+
+
+def _member(value: Enum, imports: _Imports) -> str:
+    return f"{_named(type(value), imports)}.{value.name}"
 
 
 def _port_annotation(type_name: str, imports: _Imports) -> str:

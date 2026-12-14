@@ -35,8 +35,16 @@ def _spans(starts: list[int], ends: list[int]) -> Intervals:
     )
 
 
-def _intervals(clock: str, pairs: list[tuple[int, int]], step: int = STEP) -> Intervals:
+def _intervals(
+    clock: str, pairs: list[tuple[int, int]], step: int = STEP, values: list[float] | None = None, name: str = "power"
+) -> Intervals:
+    measured = (
+        {}
+        if values is None
+        else {"values": numpy.array(values)[:, None], "value_names": (name,), "value_units": ("dB",)}
+    )
     return Intervals(
+        **measured,
         start_ns=numpy.array([a for a, _ in pairs], dtype=numpy.int64),
         end_ns=numpy.array([b for _, b in pairs], dtype=numpy.int64),
         label=numpy.array(["x"] * len(pairs)),
@@ -60,6 +68,30 @@ def test_place_rebases_by_span(run: Run) -> None:
     assert placed.start_ns.tolist() == [5 * NS_PER_S, 5 * NS_PER_S + 200, 9 * NS_PER_S + 50]
     assert placed.end_ns.tolist() == [5 * NS_PER_S + 100, 5 * NS_PER_S + 300, 9 * NS_PER_S + 60]
     assert placed.label.tolist() == ["x", "x", "x"]
+
+
+@pytest.mark.logic
+def test_place_joins_value_columns_in_element_order_and_refuses_differing_columns(run: Run, refused: Refused) -> None:
+    """Value columns of the intervals are joined with their rows; elements with other columns are not joined."""
+    spans = _spans([0, NS_PER_S], [NS_PER_S, 2 * NS_PER_S])
+    first = _intervals("e0", [(0, 100), (200, 300)], values=[1.0, 2.0])
+    second = _intervals("e1", [(50, 60)], values=[3.0])
+    placed = _placed(run, [first, second], spans)
+    assert placed.values.tolist() == [[1.0], [2.0], [3.0]] and placed.value_names == ("power",)
+    assert placed.value_units == ("dB",)
+    other = _intervals("e1", [(50, 60)], values=[3.0], name="level")
+    error = refused(pl, {}, elements=[first, other], spans=spans)
+    assert isinstance(error, ContentFault) and "value columns" in str(error)
+
+
+@pytest.mark.logic
+def test_place_refuses_value_columns_of_the_same_names_in_other_units(refused: Refused) -> None:
+    """A column named the same but in another unit is another measurement: its elements are not joined."""
+    spans = _spans([0, NS_PER_S], [NS_PER_S, 2 * NS_PER_S])
+    first = _intervals("e0", [(0, 100)], values=[1.0])
+    second = _intervals("e1", [(50, 60)], values=[3.0]).model_copy(update={"value_units": ("Hz",)})
+    error = refused(pl, {}, elements=[first, second], spans=spans)
+    assert isinstance(error, ContentFault) and "value columns" in str(error)
 
 
 @pytest.mark.logic

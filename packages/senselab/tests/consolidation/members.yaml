@@ -6,7 +6,7 @@ marks:
   provisional:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
-ceiling: 35
+ceiling: 34
 groups:
 - id: C-1
   replacement: audio.embeddings
@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 683d0c1d9eeae3c5cdf5c5520113440c3dca27d8f62decbdd695b934807996df
+    sha256: 2e9d4fbcecf18452ac6468b4355316faee2cfbb0812945098854273bb11fd32c
     owner: 1b
     status: ported
     former_defaults: {}
@@ -217,7 +217,7 @@ groups:
   replacement: signal.spectrum
   version: '1'
   owner: 11c
-  status: open
+  status: closed
   members:
   - name: bin_power
     task: signal.spectrum
@@ -233,7 +233,7 @@ groups:
     source: src/senselab/audio/tasks/band_profile/api.py
     sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
     owner: 11c
-    status: open
+    status: ported
     former_defaults: {}
   - name: rolloff_hz
     task: signal.spectrum
@@ -249,7 +249,7 @@ groups:
     source: src/senselab/audio/tasks/band_profile/api.py
     sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
     owner: 11c
-    status: open
+    status: ported
     former_defaults: {}
   - name: long_term_average_spectrum
     task: signal.spectrum
@@ -265,7 +265,7 @@ groups:
     source: src/senselab/audio/tasks/band_profile/api.py
     sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
     owner: 11c
-    status: open
+    status: ported
     former_defaults: {}
   - name: band_profile
     task: signal.spectrum
@@ -282,7 +282,7 @@ groups:
     source: src/senselab/audio/tasks/band_profile/api.py
     sha256: fd29f49d61421a8fcf3cf3cbbcc606ac6a66d0df029a6055ef9a486412dfd983
     owner: 11c
-    status: open
+    status: ported
     former_defaults: {}
   - name: gammatone_filterbank
     task: signal.spectrum
@@ -298,7 +298,7 @@ groups:
     source: src/senselab/audio/tasks/gammatone/api.py
     sha256: 43c190c4a1b1205daa9730898f79d643a4e98f376b753673c700f0c4fac6e9c4
     owner: 11c
-    status: open
+    status: ported
     former_defaults: {}
   - name: spectral_continuity
     task: signal.spectrum
@@ -314,7 +314,7 @@ groups:
     source: src/senselab/audio/tasks/spectral_continuity/api.py
     sha256: d919af078d7aa3781b5654a865ba21784dbe11c32ab85e13fcebf3a7f5b15c50
     owner: 11c
-    status: open
+    status: ported
     former_defaults: {}
   - name: spectral_flatness
     task: signal.spectrum
@@ -346,8 +346,8 @@ groups:
     source: src/senselab/audio/workflows/triage/review_page/spectrogram.py
     sha256: a8ca2f2fb0a6d5becdcd857cb5f6af01d75253ef54558bf339567ab251df05b9
     pool_sha256: bfe8702da50488f866fb058202d60a982ba17712bf0dafac5a0bf9177cb5b38a
-    owner: deferred (triage)
-    status: open
+    owner: not migrated
+    status: not migrated
     former_defaults: {}
 - id: C-4
   replacement: signal.qc
@@ -1119,7 +1119,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 683d0c1d9eeae3c5cdf5c5520113440c3dca27d8f62decbdd695b934807996df
+    sha256: 2e9d4fbcecf18452ac6468b4355316faee2cfbb0812945098854273bb11fd32c
     owner: 1b
     status: open
     former_defaults: {}
@@ -1609,7 +1609,7 @@ groups:
     source: packages/senselab/src/senselab/audio/tasks/embeddings/windowing.py
     sha256: d78c578cd787ec2b617078514f8d7802227fc6bd190b4a81042d91fe50651ae0
     owner: 11c
-    status: open
+    status: ported
     former_defaults: {}
   - name: squim_plan_windows
     task: signal.windows
@@ -1623,7 +1623,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio_squim.py
     sha256: 8fe4574fc484db2af0a24952c2bbc1bdbb7b2e42bbb98f3b23cc69d9943d2dec
     owner: 11c
-    status: open
+    status: ported
     former_defaults:
       short_tail: "'fold'"
   - name: task_squim_windows
@@ -2076,7 +2076,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 683d0c1d9eeae3c5cdf5c5520113440c3dca27d8f62decbdd695b934807996df
+    sha256: 2e9d4fbcecf18452ac6468b4355316faee2cfbb0812945098854273bb11fd32c
     owner: 1b
     status: open
     former_defaults: {}
