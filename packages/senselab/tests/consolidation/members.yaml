@@ -6,7 +6,7 @@ marks:
   provisional:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
-ceiling: 34
+ceiling: 33
 groups:
 - id: C-1
   replacement: audio.embeddings
@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 2e9d4fbcecf18452ac6468b4355316faee2cfbb0812945098854273bb11fd32c
+    sha256: 8eb1e9dfe7bd23f241361b1ef629bb1702c47fa5255df8dad31e487ae2c883e3
     owner: 1b
     status: ported
     former_defaults: {}
@@ -366,7 +366,7 @@ groups:
     source: src/senselab/audio/tasks/clipping/api.py
     sha256: 9de16e40abfb3b4bcc448cd035e86763dc2af29f76aef1db6506d2ac41d8eb5b
     owner: 12a
-    status: open
+    status: ported
     former_defaults: {}
   - name: detect_disruptions
     task: signal.qc
@@ -379,7 +379,7 @@ groups:
     source: src/senselab/audio/tasks/disruptions/api.py
     sha256: b4d70a031f57663dd9aec65cddd3247cd7d67dbed1f047a3bbe1293a887c9f5b
     owner: 12a
-    status: open
+    status: ported
     former_defaults: {}
   - name: disruption_extents
     task: signal.qc
@@ -392,7 +392,7 @@ groups:
     source: src/senselab/audio/tasks/disruptions/api.py
     sha256: b4d70a031f57663dd9aec65cddd3247cd7d67dbed1f047a3bbe1293a887c9f5b
     owner: 12a
-    status: open
+    status: ported
     former_defaults: {}
   - name: level_clipped_fraction
     task: signal.qc
@@ -1119,7 +1119,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 2e9d4fbcecf18452ac6468b4355316faee2cfbb0812945098854273bb11fd32c
+    sha256: 8eb1e9dfe7bd23f241361b1ef629bb1702c47fa5255df8dad31e487ae2c883e3
     owner: 1b
     status: open
     former_defaults: {}
@@ -1673,7 +1673,7 @@ groups:
   replacement: signal.activity
   version: '1'
   owner: 12a
-  status: open
+  status: closed
   members:
   - name: propose_spans
     task: signal.activity
@@ -1687,7 +1687,7 @@ groups:
     source: src/senselab/audio/tasks/spans/api.py
     sha256: b496571bb37d98a8f35f90655fbb10df81b9ed5dfb371f948193538a46bbe2c0
     owner: 12a
-    status: open
+    status: ported
     former_defaults: {}
   - name: adaptive_propose_regions
     task: signal.activity
@@ -1722,7 +1722,7 @@ groups:
     source: src/senselab/audio/tasks/spans/api.py
     sha256: b496571bb37d98a8f35f90655fbb10df81b9ed5dfb371f948193538a46bbe2c0
     owner: 12a
-    status: open
+    status: ported
     former_defaults: {}
   - name: plan_redactions
     task: signal.spans
@@ -1750,8 +1750,8 @@ groups:
     source: src/senselab/audio/workflows/triage/speaker_share.py
     sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
     pool_sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
-    owner: deferred (triage)
-    status: open
+    owner: not migrated
+    status: not migrated
     former_defaults: {}
   - name: speaker_share_subtract
     task: signal.spans
@@ -1765,8 +1765,8 @@ groups:
     source: src/senselab/audio/workflows/triage/speaker_share.py
     sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
     pool_sha256: 42a0ab7b898bfc730771f9fd7527cb522f4e4e576eddc1f601891c19ba6f9d38
-    owner: deferred (triage)
-    status: open
+    owner: not migrated
+    status: not migrated
     former_defaults: {}
 - id: C-17
   replacement: labels.membership
@@ -2076,7 +2076,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 2e9d4fbcecf18452ac6468b4355316faee2cfbb0812945098854273bb11fd32c
+    sha256: 8eb1e9dfe7bd23f241361b1ef629bb1702c47fa5255df8dad31e487ae2c883e3
     owner: 1b
     status: open
     former_defaults: {}

@@ -15,6 +15,10 @@ import senselab.signal.tasks.place
 import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
 import senselab.signal.tasks.spectrum
+import senselab.signal.tasks.activity
+import senselab.signal.tasks.spans
+import senselab.signal.tasks.qc
+import senselab.signal.tasks.summarize
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
@@ -30,7 +34,9 @@ import senselab.text.tasks.pii_spans.vllm_backend
 from collections.abc import Mapping
 from os import PathLike
 from senselab._api.call import ConfiguredTask, UNSET
+from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
+from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
@@ -1571,6 +1577,398 @@ class signal:
             backend_params=backend_params,
         )(series, spans)
 
+    class Activity(ConfiguredTask):
+        """The configured, immutable task signal.activity v1 (transform): series -> spans."""
+
+        name = "signal.activity"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            on_level: float,
+            off_level: float | None = None,
+            relative: bool = False,
+            floor_percentile: float | None = None,
+            min_duration_s: float = 0.0,
+            min_gap_s: float = 0.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "on_level": on_level,
+                    "off_level": off_level,
+                    "relative": relative,
+                    "floor_percentile": floor_percentile,
+                    "min_duration_s": min_duration_s,
+                    "min_gap_s": min_gap_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            on_level: float = UNSET,
+            off_level: float | None = UNSET,
+            relative: bool = UNSET,
+            floor_percentile: float | None = UNSET,
+            min_duration_s: float = UNSET,
+            min_gap_s: float = UNSET,
+        ) -> "signal.Activity":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "on_level": on_level,
+                    "off_level": off_level,
+                    "relative": relative,
+                    "floor_percentile": floor_percentile,
+                    "min_duration_s": min_duration_s,
+                    "min_gap_s": min_gap_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def activity(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        on_level: float,
+        off_level: float | None = None,
+        relative: bool = False,
+        floor_percentile: float | None = None,
+        min_duration_s: float = 0.0,
+        min_gap_s: float = 0.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Activity` on the inputs: exactly `signal.Activity(model, **params)(...)`."""
+        return _signal_Activity(
+            model,
+            on_level=on_level,
+            off_level=off_level,
+            relative=relative,
+            floor_percentile=floor_percentile,
+            min_duration_s=min_duration_s,
+            min_gap_s=min_gap_s,
+            backend_params=backend_params,
+        )(series)
+
+    class Spans(ConfiguredTask):
+        """The configured, immutable task signal.spans v1 (transform): spans -> spans."""
+
+        name = "signal.spans"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            op: Literal["union", "intersect", "subtract", "merge_gaps", "min_duration"],
+            gap_s: float | None = None,
+            duration_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "op": op,
+                    "gap_s": gap_s,
+                    "duration_s": duration_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            op: Literal["union", "intersect", "subtract", "merge_gaps", "min_duration"] = UNSET,
+            gap_s: float | None = UNSET,
+            duration_s: float | None = UNSET,
+        ) -> "signal.Spans":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "op": op,
+                    "gap_s": gap_s,
+                    "duration_s": duration_s,
+                },
+            )
+
+        def call(
+            self,
+            spans: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            spans: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def spans(
+        spans: object,
+        *,
+        model: ModelRef | str | None = None,
+        op: Literal["union", "intersect", "subtract", "merge_gaps", "min_duration"],
+        gap_s: float | None = None,
+        duration_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Spans` on the inputs: exactly `signal.Spans(model, **params)(...)`."""
+        return _signal_Spans(
+            model,
+            op=op,
+            gap_s=gap_s,
+            duration_s=duration_s,
+            backend_params=backend_params,
+        )(spans)
+
+    class Qc(ConfiguredTask):
+        """The configured, immutable task signal.qc v1 (transform): series -> clipping, gaps, flatline, discontinuities, measures."""
+
+        name = "signal.qc"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measures: tuple[QcMeasure, ...] = (QcMeasure.CLIPPED_FRACTION, QcMeasure.OUT_OF_RANGE_FRACTION),
+            window_s: float | None = None,
+            line_hz: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measures": measures,
+                    "window_s": window_s,
+                    "line_hz": line_hz,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measures: tuple[QcMeasure, ...] = UNSET,
+            window_s: float | None = UNSET,
+            line_hz: float | None = UNSET,
+        ) -> "signal.Qc":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measures": measures,
+                    "window_s": window_s,
+                    "line_hz": line_hz,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def qc(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measures: tuple[QcMeasure, ...] = (QcMeasure.CLIPPED_FRACTION, QcMeasure.OUT_OF_RANGE_FRACTION),
+        window_s: float | None = None,
+        line_hz: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Qc` on the inputs: exactly `signal.Qc(model, **params)(...)`."""
+        return _signal_Qc(
+            model,
+            measures=measures,
+            window_s=window_s,
+            line_hz=line_hz,
+            backend_params=backend_params,
+        )(series)
+
+    class Summarize(ConfiguredTask):
+        """The configured, immutable task signal.summarize v1 (transform): measures -> summary."""
+
+        name = "signal.summarize"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            stats: tuple[Stat, ...],
+            over: Literal["label"] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "stats": stats,
+                    "over": over,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            stats: tuple[Stat, ...] = UNSET,
+            over: Literal["label"] | None = UNSET,
+        ) -> "signal.Summarize":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "stats": stats,
+                    "over": over,
+                },
+            )
+
+        def call(
+            self,
+            measures: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "measures": measures,
+                },
+            )
+
+        def __call__(
+            self,
+            measures: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "measures": measures,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def summarize(
+        measures: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        stats: tuple[Stat, ...],
+        over: Literal["label"] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Summarize` on the inputs: exactly `signal.Summarize(model, **params)(...)`."""
+        return _signal_Summarize(
+            model,
+            stats=stats,
+            over=over,
+            backend_params=backend_params,
+        )(measures)
+
 
 class text:
     """The `text.*` tasks."""
@@ -1673,13 +2071,17 @@ _metrics_Eer = metrics.Eer
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
+_signal_Activity = signal.Activity
 _signal_Channels = signal.Channels
 _signal_Crop = signal.Crop
 _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_Place = signal.Place
+_signal_Qc = signal.Qc
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
+_signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
+_signal_Summarize = signal.Summarize
 _signal_Windows = signal.Windows
 _text_PiiSpans = text.PiiSpans

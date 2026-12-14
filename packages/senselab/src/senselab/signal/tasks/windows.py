@@ -3,18 +3,15 @@
 The backend `numpy` and its worker (`load`, `handle`) are this module; `windows_of` is the plan on a series' length.
 """
 
-import math
 from collections.abc import Mapping
-from fractions import Fraction
 from typing import Any, Literal
 
 import numpy
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Recording, RegularRecording, RegularSeries
+from senselab_core.kernel.signals import RegularSeries
 from senselab_worker.faults import ContentFault
-from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
 
@@ -84,10 +81,6 @@ class Numpy:
     """The window plan in integer arithmetic."""
 
 
-def _duration_ns(frames: int, rate: float) -> int:
-    return math.floor(Fraction(frames) * NS_PER_S / Fraction(rate))
-
-
 def windows_of(frames: int, rate: float, params: WindowsParams) -> tuple[list[int], list[int]]:
     """Return the start and end of each window over `frames` samples at `rate` Hz, in integer ns from the first sample.
 
@@ -96,9 +89,9 @@ def windows_of(frames: int, rate: float, params: WindowsParams) -> tuple[list[in
     """
     if frames <= 0:
         raise ContentFault("a series without samples has no windows")
-    end = _duration_ns(frames, rate)
-    length = round(Fraction(params.length_s) * NS_PER_S)
-    hop = length if params.hop_s is None else round(Fraction(params.hop_s) * NS_PER_S)
+    end = series.ns_at(frames, rate)
+    length = series.seconds_ns(params.length_s)
+    hop = length if params.hop_s is None else series.seconds_ns(params.hop_s)
     if end <= length:
         return [0], [end]
     if params.tail == "pin":
@@ -109,19 +102,12 @@ def windows_of(frames: int, rate: float, params: WindowsParams) -> tuple[list[in
     full, rest = divmod(end, length)
     starts = [i * length for i in range(full)]
     ends = [s + length for s in starts]
-    if rest >= max(1, round(Fraction(params.min_tail_s) * NS_PER_S)):
+    if rest >= max(1, series.seconds_ns(params.min_tail_s)):
         starts.append(full * length)
         ends.append(end)
     elif rest and params.tail == "fold":
         ends[-1] = end
     return starts, ends
-
-
-def _clock_of(source: Any) -> str:  # noqa: ANN401 - a `RegularSeries`
-    """Return the clock a series' times are on: a recording's anchor, a bare group's content identity."""
-    if isinstance(source, Recording):
-        return source.anchor.clock_id
-    return RegularRecording.identity_of({RegularRecording.GROUP: source})
 
 
 def load(init: dict[str, Any]) -> None:
@@ -141,7 +127,7 @@ def _work(inputs: Mapping[str, Any], params: WindowsParams) -> dict[str, Any]:
             start_ns=numpy.array(starts, dtype=numpy.int64),
             end_ns=numpy.array(ends, dtype=numpy.int64),
             label=numpy.arange(len(starts), dtype=numpy.int64),
-            clock_id=_clock_of(source),
+            clock_id=series.clock_of(source),
             time_step_ns=series.step_ns(source.sampling_rate),
         )
     }

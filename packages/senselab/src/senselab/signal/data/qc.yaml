@@ -1,0 +1,28 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# One entry per channel type. `units` is the unit of `range` and `minimum_extreme`; times are seconds.
+audio:
+  units: FS
+  range: [-1.0, 1.0]
+  minimum_extreme: 0.0001
+  clip_near_threshold: 0.995
+  clip_leniency_samples: 3
+  gap_min_s: 0.01
+  flatline_min_s: 0.02
+  discontinuity_local_factor: 10.0
+  discontinuity_window_s: 0.02
+  snr_frame_s: 0.02
+  snr_noise_percentile: 10.0
+  line_half_width_hz: 1.0
+accel:
+  units: g
+  range: [-16.0, 16.0]
+  minimum_extreme: 0.001
+  clip_near_threshold: 0.995
+  clip_leniency_samples: 3
+  gap_min_s: 0.5
+  flatline_min_s: 1.0
+  discontinuity_local_factor: 10.0
+  discontinuity_window_s: 0.5
+  snr_frame_s: 1.0
+  snr_noise_percentile: 10.0
+  line_half_width_hz: 1.0

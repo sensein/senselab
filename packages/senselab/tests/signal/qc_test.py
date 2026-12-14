@@ -1,0 +1,346 @@
+"""`signal.qc`: gaps, flatlines, clipping and discontinuities as intervals, and per-window quality measures."""
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from pydantic import ValidationError
+from senselab.signal.tasks import qc
+from senselab.signal.tasks import series as series_helpers
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.consolidation import load_inventory
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.signal_samples import Refused, Run
+from senselab_core.testing.synth import accelerometry
+from senselab_worker.faults import UnsupportedInput
+
+LOCK_RECORDS = packaged_lock_records("senselab")
+HERE = Path(__file__).resolve().parent
+MEMBERS = HERE.parent / "consolidation" / "members.yaml"
+GOLDEN = json.loads((HERE / "data" / "signal_qc_1x.json").read_text())
+NS = 1_000_000_000
+RATE = 16000.0
+PORTS = ("clipping", "gaps", "flatline", "discontinuities", "measures")
+
+
+def _audio(x: numpy.ndarray, rate: float = RATE) -> Audio:
+    return Audio.from_array(numpy.asarray(x, dtype=numpy.float32).reshape(1, -1), rate)
+
+
+def _sine(seconds: float, freq: float = 220.0, amplitude: float = 0.3, noise: float = 0.005) -> numpy.ndarray:
+    n = round(seconds * RATE)
+    rng = numpy.random.default_rng(5)
+    return amplitude * numpy.sin(2 * numpy.pi * freq * numpy.arange(n) / RATE) + noise * rng.standard_normal(n)
+
+
+def _planted() -> Audio:
+    """Two seconds of a 220 Hz tone with a gap, a flat stretch and a clipped stretch planted in it."""
+    x = _sine(2.0)
+    x[8000:9600] = 0.0
+    x[16000:17600] = 0.2
+    x[24000:24400] = 0.9
+    return _audio(x)
+
+
+def _rows(out: Intervals) -> list[tuple[int, int]]:
+    return list(zip(out.start_ns.tolist(), out.end_ns.tolist(), strict=True))
+
+
+def _ns(frame: int, rate: float = RATE) -> int:
+    return series_helpers.ns_at(frame, rate)
+
+
+def _columns(out: Intervals) -> dict[str, list[float]]:
+    assert out.values is not None
+    return {n: out.values[:, i].tolist() for i, n in enumerate(out.value_names)}
+
+
+@pytest.mark.logic
+def test_qc_finds_planted_clip_flatline_gap(run: Run) -> None:
+    """A planted stretch of zeros is a gap, a held 0.2 a flatline and a held peak a clip; each in its own output.
+
+    A clip event closes at the sample where more than three in a row fell short of the extreme, which is the fourth
+    sample after the 400 held ones.
+    """
+    audio = _planted()
+    out = run(qc, {}, series=audio)
+    assert _rows(out["gaps"]) == [(_ns(8000), _ns(9600))]
+    assert (_ns(16000), _ns(17600)) in _rows(out["flatline"])
+    assert (_ns(8000), _ns(9600)) not in _rows(out["flatline"])
+    assert _rows(out["clipping"]) == [(_ns(24000), _ns(24404))]
+    assert out["clipping"].values is not None and out["clipping"].values[:, 0].tolist() == [1.0]
+    assert {out[p].clock_id for p in PORTS} == {audio.anchor.clock_id}
+
+
+@pytest.mark.logic
+def test_qc_emits_measures_not_labels(run: Run) -> None:
+    """Every output is numbers on intervals: a label column that is a channel index, and value columns with units.
+
+    There is no verdict: no output holds a name such as good or bad, the params take no threshold to judge by, and a
+    clean and a damaged recording differ in their numbers only.
+    """
+    out = run(qc, {"measures": ["snr_db", "clipped_fraction", "out_of_range_fraction"]}, series=_planted())
+    assert tuple(out) == PORTS
+    for port in PORTS:
+        assert isinstance(out[port], Intervals) and out[port].label.dtype.kind == "i"
+    measures = out["measures"]
+    assert measures.value_names == ("ch0.snr_db", "ch0.clipped_fraction", "ch0.out_of_range_fraction")
+    assert measures.value_units == ("dB", "1", "1") and measures.values is not None
+    assert numpy.isfinite(measures.values).all() and measures.values.dtype == numpy.float64
+    assert set(qc.QcParams.model_fields) == {"measures", "window_s", "line_hz"}
+    clean = run(qc, {"measures": ["clipped_fraction"]}, series=_audio(_sine(2.0)))["measures"]
+    assert clean.values is not None and clean.values.tolist() == [[0.0]]
+
+
+@pytest.mark.logic
+def test_clipped_fraction_is_the_share_of_each_window_inside_a_clip_event(run: Run) -> None:
+    """The event is 404 of 32000 samples: 0.012625 of the recording; with 1 s windows, 404 of 16000 of the second."""
+    whole = run(qc, {"measures": ["clipped_fraction"]}, series=_planted())["measures"]
+    assert _columns(whole)["ch0.clipped_fraction"] == [pytest.approx(404 / 32000)]
+    assert _rows(whole) == [(0, 2 * NS)]
+    halves = run(qc, {"measures": ["clipped_fraction"], "window_s": 1.0}, series=_planted())["measures"]
+    assert _rows(halves) == [(0, NS), (NS, 2 * NS)]
+    assert _columns(halves)["ch0.clipped_fraction"] == [0.0, pytest.approx(404 / 16000)]
+
+
+@pytest.mark.logic
+def test_a_window_that_does_not_divide_the_recording_folds_its_tail_into_the_last_window(run: Run) -> None:
+    """Windows tile the recording: 2 s in 0.75 s windows are two windows, the last 1.25 s long."""
+    out = run(qc, {"measures": ["clipped_fraction"], "window_s": 0.75}, series=_planted())["measures"]
+    assert _rows(out) == [(0, 750_000_000), (750_000_000, 2 * NS)]
+
+
+@pytest.mark.logic
+def test_out_of_range_fraction_counts_samples_beyond_the_types_bounds_in_the_channels_units(run: Run) -> None:
+    """Accelerometry is bounded at 16 g: 10 of 1000 samples at 20 g read 0.01 on x; in m/s^2 the bound converts."""
+    accel = accelerometry(10.0, 100.0)
+    data = series_helpers.samples_of(accel).copy()
+    data[0, 100:110] = 20.0
+    group = RegularGroup(channels=accel.channels, sampling_rate=100.0, data=data)
+    out = run(qc, {"measures": ["out_of_range_fraction"]}, series=group)["measures"]
+    assert _columns(out) == {
+        "x.out_of_range_fraction": [0.01],
+        "y.out_of_range_fraction": [0.0],
+        "z.out_of_range_fraction": [0.0],
+    }
+    metric = RegularGroup(
+        channels=tuple(ChannelInfo(name=c.name, type=c.type, units="m/s^2") for c in accel.channels),
+        sampling_rate=100.0,
+        data=data * 9.80665,
+    )
+    again = run(qc, {"measures": ["out_of_range_fraction"]}, series=metric)["measures"]
+    assert _columns(again) == _columns(out)
+
+
+@pytest.mark.logic
+def test_snr_is_the_mean_frame_power_over_the_quiet_frames_power(run: Run) -> None:
+    """Half a second of noise at 0.01 then half a second of a 0.3 tone: about 10 log10(0.0225 / 1e-4) = 23.5 dB."""
+    x = numpy.concatenate([0.01 * numpy.random.default_rng(1).standard_normal(8000), _sine(0.5, noise=0.0)])
+    got = _columns(run(qc, {"measures": ["snr_db"]}, series=_audio(x))["measures"])["ch0.snr_db"][0]
+    assert got == pytest.approx(23.5, abs=1.0)
+    assert _columns(run(qc, {"measures": ["snr_db"]}, series=_audio(numpy.zeros(8000)))["measures"])["ch0.snr_db"] == [
+        0.0
+    ]
+
+
+@pytest.mark.logic
+def test_gravity_is_not_signal_power_to_the_snr_of_an_accelerometer(run: Run) -> None:
+    """The 1 g on z does not count: a still accelerometer's three axes read alike, near 0 dB."""
+    got = _columns(run(qc, {"measures": ["snr_db"]}, series=accelerometry(20.0, 100.0))["measures"])
+    assert all(abs(v[0]) < 3.0 for v in got.values())
+
+
+@pytest.mark.logic
+def test_line_noise_is_the_share_of_power_within_the_half_width_of_the_mains_frequency(run: Run) -> None:
+    """A 50 Hz tone of 0.03 beside a 220 Hz tone of 0.3 holds 1% of the power: -20.0 dB whatever the offset."""
+    t = numpy.arange(16000) / RATE
+    hum = 0.3 * numpy.sin(2 * numpy.pi * 220 * t) + 0.03 * numpy.sin(2 * numpy.pi * 50 * t)
+    out = run(qc, {"measures": ["line_noise_db"], "line_hz": 50.0}, series=_audio(hum))["measures"]
+    expected = 10 * math.log10(0.0009 / (0.09 + 0.0009))
+    assert _columns(out)["ch0.line_noise_db"][0] == pytest.approx(expected, abs=0.3)
+    offset = run(qc, {"measures": ["line_noise_db"], "line_hz": 50.0}, series=_audio(hum + 0.4))["measures"]
+    assert _columns(offset)["ch0.line_noise_db"][0] == pytest.approx(expected, abs=0.3)
+    clean = run(qc, {"measures": ["line_noise_db"], "line_hz": 50.0}, series=_audio(numpy.sin(2 * numpy.pi * 220 * t)))
+    assert _columns(clean["measures"])["ch0.line_noise_db"][0] < -60.0
+
+
+@pytest.mark.logic
+def test_a_line_frequency_the_rate_cannot_hold_is_refused_and_the_measure_needs_it(refused: Refused) -> None:
+    """50 Hz is Nyquist at 100 Hz, so its band is past it; `line_noise_db` and `line_hz` come together."""
+    error = refused(qc, {"measures": ["line_noise_db"], "line_hz": 50.0}, series=accelerometry(5.0, 100.0))
+    assert isinstance(error, UnsupportedInput) and "Nyquist" in str(error)
+    for bad in (
+        {"measures": ["line_noise_db"]},
+        {"measures": ["snr_db"], "line_hz": 50.0},
+        {"line_hz": -1.0},
+        {"window_s": 0},
+    ):
+        with pytest.raises(ValidationError):
+            qc.QcParams.model_validate(bad)
+
+
+@pytest.mark.logic
+def test_every_channel_has_its_own_events_and_columns_for_each_window(run: Run) -> None:
+    """Three channels in two windows: a clip on y in the second and an excursion on z in the first stay where planted.
+
+    The y clip is 60 held samples and the four after them that close it; the z excursion is 20 samples at 20 g, beyond
+    the 16 g bound and also the channel's held extreme, so a clip event too (24 samples). Columns run by channel, then
+    measure in the order given, and rows by window.
+    """
+    accel = accelerometry(10.0, 100.0)
+    data = series_helpers.samples_of(accel).copy()
+    data[1, 700:760] = 3.0
+    data[2, 100:120] = 20.0
+    group = RegularGroup(channels=accel.channels, sampling_rate=100.0, data=data)
+    out = run(qc, {"measures": ["out_of_range_fraction", "clipped_fraction"], "window_s": 5.0}, series=group)
+    assert out["clipping"].label.tolist() == [1, 2]
+    assert _rows(out["clipping"]) == [(_ns(700, 100.0), _ns(764, 100.0)), (_ns(100, 100.0), _ns(124, 100.0))]
+    measures = out["measures"]
+    assert measures.value_names == tuple(
+        f"{c}.{m}" for c in "xyz" for m in ("out_of_range_fraction", "clipped_fraction")
+    )
+    assert measures.values is not None
+    numpy.testing.assert_allclose(
+        measures.values, [[0, 0, 0, 0, 0.04, 24 / 500], [0, 0, 0, 64 / 500, 0, 0]], rtol=0, atol=1e-12
+    )
+
+
+@pytest.mark.logic
+def test_a_channel_type_without_bounds_is_refused_with_the_types_that_have_them(refused: Refused) -> None:
+    """Bounds are per channel type in `data/qc.yaml`; none is made up for another."""
+    group = RegularGroup(
+        channels=(ChannelInfo(name="e", type="ecg", units="mV"),),
+        sampling_rate=100.0,
+        data=numpy.zeros((1, 1000), dtype=numpy.float32),
+    )
+    error = refused(qc, {}, series=group)
+    assert isinstance(error, UnsupportedInput) and "audio" in str(error) and "accel" in str(error)
+
+
+@pytest.mark.logic
+def test_the_series_is_read_once_whatever_the_windows_and_channels(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Eight windows of a three-channel series are one read."""
+    reads: list[int] = []
+    real = series_helpers.samples_of
+
+    def counting(*args: Any, **kwargs: Any) -> numpy.ndarray:  # noqa: ANN401
+        reads.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(series_helpers, "samples_of", counting)
+    qc._work({"series": accelerometry(8.0, 100.0)}, qc.QcParams(measures=["snr_db"], window_s=1.0))  # noqa: SLF001
+    assert len(reads) == 1
+
+
+def _member(name: str) -> Any:  # noqa: ANN401
+    (member,) = [m for g in load_inventory(MEMBERS).groups for m in g.members if m.name == name]
+    return member
+
+
+def _clip_signal(key: str) -> numpy.ndarray:
+    """The signals the 1.x clipping golden was taken on."""
+    t = numpy.arange(16000) / RATE
+    if key == "held":
+        return numpy.clip(0.9 * numpy.sin(2 * numpy.pi * 40 * t[:3200]), -0.6, 0.6)
+    if key == "lone_full_scale":
+        y = 0.5 * numpy.sin(2 * numpy.pi * 300 * t)
+        y[2000] = 1.0
+        return y
+    if key == "one_sided":
+        z = numpy.zeros(16000)
+        z[4000:4040] = 0.7
+        return z
+    return 0.8 * numpy.sin(2 * numpy.pi * 440 * t)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("key", ["held", "lone_full_scale", "one_sided", "unclipped"])
+def test_member_detect_clip_events_parity(run: Run, key: str) -> None:
+    """ClipDaT's events: the first sample to the one after the last, polarity as the value column (+1 or -1)."""
+    member = _member("detect_clip_events")
+    assert (member.task, member.status) == ("signal.qc", "ported")
+    events = GOLDEN["clipping"]["cases"][key]
+    out = run(qc, {"measures": ["clipped_fraction"]}, series=_audio(_clip_signal(key)))["clipping"]
+    assert _rows(out) == [(_ns(a), _ns(b + 1)) for a, b, _ in events]
+    sign = {"positive": 1.0, "negative": -1.0}
+    expected = [sign[p] for _, _, p in events]
+    assert (out.values[:, 0].tolist() if out.values is not None else []) == expected
+
+
+def _disrupted() -> numpy.ndarray:
+    t = numpy.arange(16000) / RATE
+    d = 0.01 * numpy.sin(2 * numpy.pi * 200 * t) + 0.002 * numpy.sin(2 * numpy.pi * 1300 * t)
+    d[3000:3400] = 0.0
+    d[3600:3605] = 0.0
+    d[8000:] += 0.5
+    d[12000:12010] = 1.0
+    return d
+
+
+@pytest.mark.logic
+def test_member_disruption_extents_and_detect_disruptions_parity(run: Run) -> None:
+    """1.x's dropouts, jumps and clipped run are the gaps, discontinuities and clipping events of the same signal.
+
+    Not carried: `dc_offset` and `zero_crossing_rate`, plain readings of a span, and absolute-headroom clip runs, which
+    ClipDaT's relative extreme replaces (here the two agree on where the run starts: the 1.0 run is the file's extreme,
+    and ClipDaT's event closes four samples after it, the leniency).
+    """
+    for name in ("detect_disruptions", "disruption_extents"):
+        assert _member(name).status == "ported"
+    golden = GOLDEN["disruptions"]
+    out = run(qc, {}, series=_audio(_disrupted()))
+    assert [(s / NS, e / NS) for s, e in _rows(out["gaps"])] == [tuple(d) for d in golden["dropouts"]]
+    assert len(out["gaps"].start_ns) == golden["found"]["dropout_runs"]
+    assert sum(e - s for s, e in _rows(out["gaps"])) / NS == pytest.approx(golden["found"]["dropout_s"])
+    assert [e / NS for _, e in _rows(out["discontinuities"])] == golden["jumps"]
+    assert len(out["discontinuities"].start_ns) == golden["found"]["discontinuities"]
+    assert len(out["clipping"].start_ns) == golden["found"]["clipped_runs"]
+    [(start, end)] = _rows(out["clipping"])
+    assert start == _ns(12000) and end - start == _ns(12010 + 4) - _ns(12000)
+    assert (end - start) / NS >= golden["found"]["clipped_s"]
+
+
+@pytest.mark.logic
+def test_defaults_declared_per_member() -> None:
+    """The audio table holds the 1.x settings, each ported member is a value of the task, and Phase 5's stay open."""
+    table = qc.SETTINGS["audio"]
+    assert (table["clip_near_threshold"], table["clip_leniency_samples"], table["minimum_extreme"]) == (
+        0.995,
+        3,
+        0.0001,
+    )
+    assert (table["gap_min_s"], table["discontinuity_local_factor"], table["discontinuity_window_s"]) == (
+        0.01,
+        10.0,
+        0.02,
+    )
+    for name in ("detect_clip_events", "detect_disruptions", "disruption_extents"):
+        member = _member(name)
+        qc.QcParams.model_validate({k: v for k, v in member.params.items() if v is not None})
+        assert member.former_defaults == {}
+    assert _member("level_clipped_fraction").status == "not migrated"
+    assert all(
+        _member(n).owner == "Phase 5" for n in ("qc_proportion_silent", "qc_spectral_gating_snr", "qc_crest_factor")
+    )
+    defaults = qc.QcParams()
+    assert (defaults.window_s, defaults.line_hz) == (None, None)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith(("signal.qc::", "signal.qc/numpy::"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and backend satisfy the generated contract."""
+    case()
