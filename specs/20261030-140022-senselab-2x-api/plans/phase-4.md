@@ -2557,7 +2557,7 @@ Tasks 29b, 29c and 29d-29h, the `Video` kernel type, `multimodal.*`, the `ffmpeg
 `speech_pii` pipeline (with R-268) leave Phase 4. The open 1.x PRs #625, #636 and #646 stay unported. Open questions
 for the owner, kept for the revisit:
 
-1. A scored `intervals@3` (a score column): needed for `metrics.interval_detection(measure="map")` and a window-vote
+1. Answered by Task 11c: `intervals@3` has value columns, so a score column exists. It was needed for `metrics.interval_detection(measure="map")` and a window-vote
    score in `signal.merge_windows` (ruling P4-17).
 2. The default `video.embeddings` model: the V-JEPA 2 models of #646.
 3. The Qwen3-Omni license record for `video.localize_events`.
@@ -3061,8 +3061,8 @@ only through its task's dated amendment (ADR-000).
 - **P4-16** Type-preserving outputs are declared `like=<input port>` on the task, resolved by `validate`; signal tasks
   stay generic and feed modality ports.
 - **P4-17** Video tasks reuse the kernel types (`Video`, `Embedding`, `Intervals@2`, `Events@2`, `Metric`); no video
-  result type is added. `intervals@2` has no score column, so `signal.merge_windows` emits no window-vote score and
-  `metrics.interval_detection(measure="map")` is refused at plan time; a scored `intervals@3` is an owner decision.
+  result type is added. `intervals@3` (Task 11c) carries value columns, so a `signal.merge_windows` window-vote score and
+  `metrics.interval_detection(measure="map")` read a score column of `Intervals` (a column named `score`).
 
 ## Owner decisions (2026-11-28)
 

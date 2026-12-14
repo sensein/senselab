@@ -743,8 +743,8 @@ take fitted profiles.
   window. 1.x compared with float tolerances (`1e-9`, `1e-6`); 2.x is exact. **Not carried:** `align="events"`
   (centred windows on event times, 1.x `plan_centred_windows`, C-14, Phase 5) needs an optional `Events` input port,
   which a task cannot declare yet.
-- **Spectrum.** One `Intervals` per column, in `column_names` order (channel, then measure, then band), each holding one
-  value per window as its `label`. Channels are not combined. The transform is a periodic Hann window on reflect-padded
+- **Spectrum.** One `Intervals` of the windows, its value columns named `<channel>.<measure>` or
+  `<channel>.band_power.<band>` (channel, then measure, then band). Channels are not combined. The transform is a periodic Hann window on reflect-padded
   frames and its power is averaged over the window's frames (1.x `bin_power`); a window shorter than the transform is
   one transform of its own length. `band_power` is `10 log10` of the mean power in `[low, high)`; a band with no bin or
   no power reads `FLOOR_DBFS` (1.x `-inf`). `rolloff_hz`, `dominant_hz` (DC excluded) and `spectral_entropy` (0 to 1,
@@ -754,9 +754,11 @@ take fitted profiles.
   edge to Nyquist (1.x `band_profile`); `gammatone` is the mean level per ERB channel over the frames a window holds
   whole (1.x `gammatone_filterbank`; its `+1e-10` before the log, which put silence at -200 dB, is the shared floor).
   **1.x fix:** the gammatone hop is rounded, not truncated.
-- **Open.** `Intervals` has no value column, which Tasks 12a and 13 also assume ("`Intervals` with value columns").
-  `signal.spectrum` therefore outputs `list[Intervals]`, the numbers in `label`, the names in `column_names`; a typed
-  value-column result (`intervals@3`) is an owner decision (P4-17), and the output moves to it when it is made.
+- **Value columns.** `Intervals` is `intervals@3`, which adds optional finite value columns (`values`, `value_names`,
+  `value_units`; ADR-006 amendment 2026-12-14); `signal.spectrum` returns one `Intervals` of the windows with the
+  measures as value columns, in dB, Hz or 1. `signal.place` joins value columns with their rows and refuses elements
+  whose columns differ. The producers were bumped: `audio.diarize` 2, its `pyannote` backend 3, `signal.crop` 2 and
+  `signal.place` 2.
 
 ## 5. Packaging (P-13, P-22, P-25)
 

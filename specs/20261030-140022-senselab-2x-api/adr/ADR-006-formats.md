@@ -1063,3 +1063,11 @@ one `--output-unchanged-from <module>`, which still names what moved. Hashing on
 missed exactly the class of change the check exists for: `signal.resample` changed output through module-level code
 while its class bodies did not move (Task 11a review). The baseline is the committed record, not the merge-base with
 `2.x`, so the CI job `source-digests` and `scripts/check_source_digests.py` are removed.
+
+## Amendment 2026-12-14: intervals carry value columns (Phase 4 Task 11c)
+
+| Name | Kind | Change |
+|---|---|---|
+| `intervals@3.0` | data format | Replaces `@2.0`: `Intervals` adds optional finite value columns, `values` (one row per span, one column per name) with `value_names` and `value_units`. Non-additive for a reader that drops them, so `intervals@2` is retired and refused on the wire. |
+| `comparison@1.0` | data format | Unchanged format; `intervals@3` compares `values` under the `value` threshold and `value_names` and `value_units` exact. |
+| `identity-policies@2.0` | data format | Unchanged format; its `close` key becomes `intervals@3`. |

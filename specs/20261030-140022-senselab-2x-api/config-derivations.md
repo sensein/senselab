@@ -457,6 +457,50 @@ The worker runtime (senselab_worker.codec and every backend's arrays) imports nu
 
 Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and optional CUDA ceiling (`max_cuda`). The requirements are the backend's own; `exclude_newer` pins the resolution so a relock reproduces it; vllm-server caps CUDA at 13.0, the newest index its wheel supports. Every field enters the lock digest.
 
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml
+
+### types
+
+A time a model produced on its frame grid compares within `frames: 1` of that grid's step (`time_step_ns`): the
+spans of `transcript@3`, the columns of `intervals@3` and `events@2` (owner ruling of 2026-12-11). Task 4b-3's
+cross-hardware run (Step 0 at d3bd637b4; GPU job 32635062, CPU job 32635064) found one of eight Whisper
+transcripts whose word edges moved by 20 ms between an H100 and a CPU node: one Whisper frame, twenty times the 1 ms
+`time_ns` bound. The model cannot place an edge finer than one frame, so a difference of one frame is the smallest
+difference it can produce, and two frames is a different edge. `n = 1` admits that one-frame move in the comparison.
+Identity does not absorb it: buckets are one frame wide, so two times exactly one frame apart always fall in two
+buckets, and under `close` such a value is a miss for reuse, never a wrong hit. The owner accepted these misses on
+2026-12-11 and chose `n = 1`; `n = 2` would make a one-frame move hit about half the time, at twice the tolerance.
+
+`n` is a run-config threshold, `thresholds.<type>.frames`, defaulting to comparison.yaml's: it is in `config_hash`,
+and an exact run config sets it to 0 (P2-95), so an exact comparison is exact. A comparison and a parity decision
+record the frames each type was judged within.
+
+The value columns of `intervals@3` (`values`) compare under the run config's `value` threshold, the one `events@2`'s `value` and `metric@2` read: a measurement of a span is a number of the same kind whichever type holds it. Their names and units compare exact, because a column renamed or re-united is another measurement.
+
+`time_step_ns` is a resolution, not a lattice: a time need not be a multiple of it. CrisperWhisper (2.0.1,
+`split_interword_gaps`, `max_gap_s=0.1`) moves both edges of every gap shorter than 100 ms to the gap's midpoint,
+so an edge after a gap of an odd number of frames lies at `k * 20 ms + 10 ms`, exactly between two bucket centres,
+and its forced alignment spaces words at any millisecond. pyannote's turn edges are frame middles, a fixed phase of
+the step. No bucketing that assumes times are multiples of the step is used; such a time costs misses only. A time that is not on a model grid (a transcript's `extent`, an annotation span, a time
+map) keeps `time_ns`.
+
+The step a backend writes is read from its model, never written as a literal:
+
+- **Whisper** (`transformers`, `crisperwhisper`): `chunk_length / max_source_positions`, the transformers ASR
+  pipeline's own `time_precision`. At the pinned commits both models state `chunk_length: 30`
+  (preprocessor_config.json) and `max_source_positions: 1500` (config.json), so the step is 20 ms. `transformers`
+  reads both from the loaded pipeline, `crisperwhisper` from the pinned snapshot's two files; the stubs declare the
+  same geometry (`whisper_frontend.CHUNK_LENGTH_S`, `MAX_SOURCE_POSITIONS`).
+- **pyannote** (`pyannote`): the segmentation model's frame step, `receptive_field_size(2) - receptive_field_size(1)`
+  samples at `hparams.sample_rate`, read from the loaded pipeline. The pinned
+  `pyannote/speaker-diarization-community-1` ships its segmentation as a checkpoint with no config file; its SincNet
+  front end strides 10, 3, 3 and 3 samples, so the step is 270 samples at 16 kHz, 16.875 ms. The stub declares
+  that (`SEGMENTATION_STEP_SAMPLES`), and an env test checks it against the loaded model.
+
+No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
+
+`accelerometry@1` compares its samples `exact`, not under the run config's `samples` threshold: that threshold is audio's, in full-scale units, and means a different physical tolerance in `g` and in `m/s^2` (see identity_policies.yaml, R-346).
+
 ## packages/senselab/src/senselab/signal/data/resample.yaml
 
 ### kaiser
