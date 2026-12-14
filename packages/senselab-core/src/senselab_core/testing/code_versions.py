@@ -1,36 +1,44 @@
-"""The code-version record (`code-versions@1`): each declaration's version and the digest of its implementation.
+"""The code-version record (`code-versions@1`): each declaration's version and the digests of its implementation.
 
-A task's implementation is the module that declared it; a backend's adds its worker modules. Each set is closed
-over the modules it imports from its own top-level package, and each module is hashed as normalised source
-(`source@2`): docstrings, comments, formatting and the `version` argument of class decorators are left out.
+A task's implementation is the module that declared it and its declared `data_sources`; a backend's adds its worker
+modules. The modules are closed over their imports from their own top-level package and the kernel packages
+(`senselab_core`, `senselab_worker`; the vendored tree excluded). Each module is hashed as `normalised` source
+(`source@2`), each data file as its bytes (`file@1`). A packaged file read in the declaring package's modules of the
+closure must be one of the entry's `data_sources` (`UndeclaredData`).
 
 `declared(registry)` takes the current entries, `findings(record, current)` names what disagrees with the record,
-`describe` words one finding, and `rerecord` returns the record updated where that needs no declaration from the
-author, or where `output_unchanged` declares a refactor.
+`describe` words one finding, `rerecord` returns the record updated where the author's flags allow it, and `attested`
+lists what one record re-recorded at an unchanged version against another.
 """
 
 import ast
 import importlib.util
 import json
 from collections.abc import Collection, Iterable, Mapping
+from importlib import resources
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 from packaging.version import Version
-from senselab_worker.digest import identity_digest
+from senselab_worker.digest import file_digest, identity_digest
 
 from senselab_core.kernel.declare import Registry
 
 FORMAT = "code-versions@1"
 SOURCE_TAG = "source@2"
+DATA_TAG = "file@1"
+VENDORED = "senselab_core.vendor"
+"""The vendored third-party tree, outside every closure; its own checks pin it."""
+KERNEL = (Registry.__module__.split(".", maxsplit=1)[0], identity_digest.__module__.split(".", maxsplit=1)[0])
+"""The kernel packages every closure follows besides the declaring one."""
 Problem = Literal["unrecorded", "removed", "changed", "bumped", "lowered"]
 
 
 class Entry(NamedTuple):
-    """A declaration's version and the digest of each module of its implementation, by dotted name."""
+    """A declaration's version and the digest of each source: a dotted module or a `<package>/<path>` data file."""
 
     version: str
-    modules: dict[str, str]
+    sources: dict[str, str]
 
 
 class Finding(NamedTuple):
@@ -41,15 +49,19 @@ class Finding(NamedTuple):
     recorded: Entry | None
     current: Entry | None
 
-    def changed_modules(self) -> list[str]:
-        """Return the modules whose digest differs between the two entries, or that only one of them holds."""
-        old = self.recorded.modules if self.recorded else {}
-        new = self.current.modules if self.current else {}
-        return sorted(m for m in old.keys() | new.keys() if old.get(m) != new.get(m))
+    def changed_sources(self) -> list[str]:
+        """Return the sources whose digest differs between the two entries, or that only one of them holds."""
+        old = self.recorded.sources if self.recorded else {}
+        new = self.current.sources if self.current else {}
+        return sorted(s for s in old.keys() | new.keys() if old.get(s) != new.get(s))
 
 
 class Refused(ValueError):
     """`rerecord` refuses to change the record: a finding needs the author's decision first."""
+
+
+class UndeclaredData(LookupError):
+    """A packaged file read in an entry's closure is not among its `data_sources`, or its path cannot be resolved."""
 
 
 class _Normalise(ast.NodeTransformer):
@@ -66,6 +78,11 @@ class _Normalise(ast.NodeTransformer):
         return node
 
 
+def normalised(source: str) -> str:
+    """Return `source` as hashed: unparsed without docstrings or decorator versions, non-ASCII escaped."""
+    return ast.unparse(_Normalise().visit(ast.parse(source))).encode("ascii", "backslashreplace").decode("ascii")
+
+
 def _origin(module: str) -> Path:
     spec = importlib.util.find_spec(module)
     if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
@@ -73,13 +90,15 @@ def _origin(module: str) -> Path:
     return Path(spec.origin)
 
 
-def _file(module: str) -> str:
-    """Return `module`'s source file relative to its top-level package's parent, or its name when it has none."""
+def _file(source: str) -> str:
+    """Return a source as a path: a data file as is, a module's file relative to its top-level package's parent."""
+    if "/" in source:
+        return source
     try:
-        path = _origin(module)
+        path = _origin(source)
     except (LookupError, ImportError):
-        return module
-    return path.relative_to(path.parents[module.count(".") + (path.name == "__init__.py")]).as_posix()
+        return source
+    return path.relative_to(path.parents[source.count(".") + (path.name == "__init__.py")]).as_posix()
 
 
 def _is_module(name: str) -> bool:
@@ -89,9 +108,12 @@ def _is_module(name: str) -> bool:
         return False
 
 
-def _imports(module: str, path: Path, tree: ast.Module) -> set[str]:
-    """Return the modules of `module`'s own top-level package that `tree`, its source at `path`, imports."""
-    top = module.split(".", maxsplit=1)[0]
+def _followed(module: str, packages: Collection[str]) -> bool:
+    return module.split(".", maxsplit=1)[0] in packages and not (module + ".").startswith(VENDORED + ".")
+
+
+def _imports(module: str, path: Path, tree: ast.Module, packages: Collection[str]) -> set[str]:
+    """Return the modules of `packages` that `tree`, the source of `module` at `path`, imports."""
     package = module if path.name == "__init__.py" else module.rpartition(".")[0]
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -102,54 +124,151 @@ def _imports(module: str, path: Path, tree: ast.Module) -> set[str]:
             if node.level:
                 parts = package.split(".")
                 base = ".".join([*parts[: len(parts) - node.level + 1], *([node.module] if node.module else [])])
-            if base.split(".")[0] == top:
+            if _followed(base, packages):
                 found |= {f"{base}.{a.name}" if _is_module(f"{base}.{a.name}") else base for a in node.names}
-    return {m for m in found if m.split(".")[0] == top}
+    return {m for m in found if _followed(m, packages)}
 
 
-def _closure(roots: Iterable[str], digests: dict[str, tuple[str, set[str]]]) -> dict[str, str]:
-    """Return the digest of each module in the import closure of `roots`, caching each module in `digests`."""
+def _is_files(func: ast.expr) -> bool:
+    """Whether `func` is `resources.files`, `importlib.resources.files` or a bare `files`."""
+    if isinstance(func, ast.Name):
+        return func.id == "files"
+    owner = func.value if isinstance(func, ast.Attribute) and func.attr == "files" else None
+    return (isinstance(owner, ast.Name) and owner.id == "resources") or (
+        isinstance(owner, ast.Attribute) and owner.attr == "resources"
+    )
+
+
+def _data_reads(module: str, tree: ast.Module) -> set[str]:
+    """Return each packaged path `tree` reads through `resources.files(...)`, as `<package>/<path>`.
+
+    Raises:
+        UndeclaredData: a path part is neither a string literal nor a module-level string constant.
+    """
+    constants = {
+        t.id: s.value.value
+        for s in tree.body
+        if isinstance(s, ast.Assign) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str)
+        for t in s.targets
+        if isinstance(t, ast.Name)
+    }
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+    def text(node: ast.expr | None) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        return constants.get(node.id) if isinstance(node, ast.Name) else None
+
+    reads: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and _is_files(node.func)):
+            continue
+        parts = [text(node.args[0] if node.args else None)]
+        here: ast.AST = node
+        while True:
+            up = parents.get(here)
+            call = parents.get(up) if isinstance(up, ast.Attribute) and up.attr == "joinpath" else None
+            if isinstance(call, ast.Call) and call.func is up:
+                parts += [text(a) for a in call.args]
+                here = call
+            elif isinstance(up, ast.BinOp) and isinstance(up.op, ast.Div) and up.left is here:
+                parts.append(text(up.right))
+                here = up
+            else:
+                break
+        if any(p is None for p in parts):
+            raise UndeclaredData(f"{module}: cannot resolve a packaged data path; build it from string constants")
+        package, *rest = [p for p in parts if p is not None]
+        reads.add("/".join([*package.split("."), *rest]))
+    return reads
+
+
+class _Module(NamedTuple):
+    digest: str
+    imports: set[str]
+    reads: set[str] | UndeclaredData
+    """The packaged paths it reads, or why they cannot be resolved (raised only where the reads are checked)."""
+
+
+def _closure(roots: Iterable[str], packages: Collection[str], cache: dict[str, _Module]) -> list[str]:
+    """Return the modules in the import closure of `roots` within `packages`, filling `cache`."""
     todo, seen = list(roots), set[str]()
     while todo:
         module = todo.pop()
         if module in seen:
             continue
         seen.add(module)
-        if module not in digests:
+        if module not in cache:
             path = _origin(module)
-            tree = ast.parse(path.read_text("utf-8"), filename=str(path))
-            imported = _imports(module, path, tree)
-            digests[module] = identity_digest(SOURCE_TAG, ast.unparse(_Normalise().visit(tree))), imported
-        todo += digests[module][1]
-    return {m: digests[m][0] for m in sorted(seen)}
+            source = path.read_text("utf-8")
+            tree = ast.parse(source, filename=str(path))
+            try:
+                reads: set[str] | UndeclaredData = _data_reads(module, tree)
+            except UndeclaredData as unresolved:
+                reads = unresolved
+            cache[module] = _Module(
+                identity_digest(SOURCE_TAG, normalised(source)),
+                _imports(module, path, tree, (*KERNEL, module.split(".", maxsplit=1)[0])),
+                reads,
+            )
+        todo += [m for m in cache[module].imports if _followed(m, packages)]
+    return sorted(seen)
 
 
-def _roots(registry: Registry) -> dict[str, tuple[str, list[str]]]:
-    """Map each declaration to its version and the modules its implementation starts from."""
-    roots: dict[str, tuple[str, list[str]]] = {}
-    for task in registry.tasks():
-        declared: list[tuple[str, str, str | None, list[str]]] = [
-            (task.name, task.version, registry.module(task.name), [])
-        ]
-        declared += [
-            (f"{task.name}/{b.name}", b.version, registry.module(task.name, b.name), [b.worker, *b.worker_sources])
-            for b in registry.backends(task.name)
-        ]
-        for name, version, module, workers in declared:
-            if module is None:
-                raise LookupError(f"{name}: the registry records no declaring module; declare it with declare_module")
-            roots[name] = version, [module, *workers]
-    return roots
+def _data_digest(source: str) -> str:
+    package, _, path = source.partition("/")
+    resource = resources.files(package).joinpath(path)
+    if not resource.is_file():
+        raise LookupError(f"data source {source!r} names no packaged file")
+    return file_digest(DATA_TAG, str(resource))
+
+
+def _entry(name: str, version: str, roots: list[str], data: tuple[str, ...], cache: dict[str, _Module]) -> Entry:
+    top = roots[0].split(".", maxsplit=1)[0]
+    modules = _closure(roots, (*KERNEL, top), cache)
+    files = {f"{top}/{path}" for path in data}
+    reads: set[str] = set()
+    for module in (m for m in modules if m.split(".", maxsplit=1)[0] == top):
+        found = cache[module].reads
+        if isinstance(found, UndeclaredData):
+            raise found
+        reads |= found
+    undeclared = sorted(reads - files)
+    if undeclared:
+        raise UndeclaredData(f"{name}: reads {', '.join(undeclared)}; add each to its data_sources")
+    sources = {m: cache[m].digest for m in modules} | {f: _data_digest(f) for f in files}
+    return Entry(version, dict(sorted(sources.items())))
 
 
 def declared(registry: Registry) -> dict[str, Entry]:
     """Return the entry of each task (`<task>`) and backend (`<task>/<backend>`) `registry` declares.
 
     Raises:
-        LookupError: a declaration has no recorded module, or a module of its implementation has no Python source.
+        UndeclaredData: an entry reads a packaged file it does not declare.
+        LookupError: a declaration has no recorded module, a module of its implementation has no Python source, or a
+            declared data source names no packaged file.
     """
-    digests: dict[str, tuple[str, set[str]]] = {}
-    return {name: Entry(version, _closure(roots, digests)) for name, (version, roots) in _roots(registry).items()}
+    cache: dict[str, _Module] = {}
+    entries: dict[str, Entry] = {}
+    for task in registry.tasks():
+        declarations: list[tuple[str, str, str | None, list[str], tuple[str, ...]]] = [
+            (task.name, task.version, registry.module(task.name), [], task.data_sources)
+        ]
+        declarations += [
+            (
+                f"{task.name}/{b.name}",
+                b.version,
+                registry.module(task.name, b.name),
+                [b.worker, *b.worker_sources],
+                b.data_sources,
+            )
+            for b in registry.backends(task.name)
+        ]
+        for name, version, module, workers, data in declarations:
+            if module is None:
+                raise LookupError(f"{name}: the registry records no declaring module; declare it with declare_module")
+            entries[name] = _entry(name, version, [module, *workers], data, cache)
+    return entries
 
 
 def findings(record: Mapping[str, Entry], current: Mapping[str, Entry]) -> list[Finding]:
@@ -170,11 +289,15 @@ def findings(record: Mapping[str, Entry], current: Mapping[str, Entry]) -> list[
     return found
 
 
+def _changed_files(finding: Finding) -> str:
+    return ", ".join(_file(s) for s in finding.changed_sources())
+
+
 def describe(finding: Finding, command: str) -> str:
     """Word `finding`, naming the command that records the author's choice; `command` runs the record script."""
     name, old, new = finding.name, finding.recorded, finding.current
     if finding.problem == "unrecorded":
-        return f"{name}: no recorded entry; record it with `{command}`."
+        return f"{name}: no recorded entry; record it with `{command} --new {name}`."
     if finding.problem == "removed":
         return f"{name}: recorded but no longer declared; drop it with `{command}`."
     assert old is not None and new is not None
@@ -183,54 +306,71 @@ def describe(finding: Finding, command: str) -> str:
     if finding.problem == "lowered":
         return f"{name}: version {new.version} is below the recorded {old.version}; restore a version >= {old.version}."
     return (
-        f"{name}: {', '.join(_file(m) for m in finding.changed_modules())} changed at version {new.version}. "
+        f"{name}: {_changed_files(finding)} changed at version {new.version}. "
         f"If the output changed, raise its version above {new.version} and run `{command}`; "
         f"if it did not, run `{command} --output-unchanged {name}`."
     )
 
 
 def rerecord(
-    record: Mapping[str, Entry], current: Mapping[str, Entry], output_unchanged: Collection[str]
+    record: Mapping[str, Entry],
+    current: Mapping[str, Entry],
+    *,
+    output_unchanged: Collection[str] = (),
+    unchanged_from: Collection[str] = (),
+    new: Collection[str] = (),
 ) -> dict[str, Entry]:
-    """Return `current` as the new record: new, removed and bumped entries recorded, changed ones only if named.
+    """Return `current` as the new record: removed and bumped entries recorded, the rest only as the flags name.
 
-    A changed entry, its version unchanged, is re-recorded at that version only when `output_unchanged` names it.
+    A changed entry at its version is re-recorded when `output_unchanged` names it, or when every source that moved
+    in it is named by `unchanged_from`; an unrecorded entry is recorded when `new` names it.
 
     Raises:
-        Refused: a changed entry `output_unchanged` does not name, a lowered version, or a name in `output_unchanged`
-            that is not a changed entry.
+        Refused: a changed or unrecorded entry no flag covers, a lowered version, or a flag value that covers nothing.
     """
     found = {f.name: f for f in findings(record, current)}
-    changed = {name for name, f in found.items() if f.problem == "changed"}
+    changed = {n for n, f in found.items() if f.problem == "changed"}
+    unrecorded = {n for n, f in found.items() if f.problem == "unrecorded"}
+    from_modules = {n for n in changed if set(found[n].changed_sources()) <= set(unchanged_from)}
+    open_changes = changed - set(output_unchanged) - from_modules
     refusals = [
-        f"{f.name}: {f.problem}"
-        for f in found.values()
-        if f.problem == "lowered" or f.name in changed - set(output_unchanged)
+        f"{n}: {f.problem}"
+        for n, f in sorted(found.items())
+        if f.problem == "lowered" or n in open_changes or n in unrecorded - set(new)
     ]
-    refusals += [f"{name}: not changed at its recorded version" for name in sorted(set(output_unchanged) - changed)]
+    refusals += [f"{n}: not changed at its recorded version" for n in sorted(set(output_unchanged) - changed)]
+    refusals += [f"{n}: already recorded" for n in sorted(set(new) - unrecorded)]
+    moved = {s for n in from_modules for s in found[n].changed_sources()}
+    refusals += [f"{m}: moved no entry on its own" for m in sorted(set(unchanged_from) - moved)]
     if refusals:
-        hint = " ".join(sorted(changed - set(output_unchanged)))
-        raise Refused("; ".join(refusals) + (f". If only refactored: --output-unchanged {hint}" if hint else ""))
+        hint = f". If only refactored: --output-unchanged {' '.join(sorted(open_changes))}" if open_changes else ""
+        raise Refused("; ".join(refusals) + hint)
     return dict(sorted(current.items()))
 
 
+def attested(base: Mapping[str, Entry], head: Mapping[str, Entry]) -> list[str]:
+    """Return `<name>: <files>` for each entry of `head` whose sources moved from `base` at an unchanged version."""
+    return [f"{f.name}: {_changed_files(f)}" for f in findings(base, head) if f.problem == "changed"]
+
+
 def read_record(path: Path) -> dict[str, Entry]:
-    """Return the record at `path`, or an empty one when the file does not exist.
+    """Return the record at `path`.
 
     Raises:
+        FileNotFoundError: the file does not exist.
         ValueError: if the file is not `code-versions@1`.
     """
-    if not path.exists():
-        return {}
+    if not path.is_file():
+        raise FileNotFoundError(f"{path.name}: the code-version record is missing; restore it from version control")
     data = json.loads(path.read_text("utf-8"))
     if data.get("format") != FORMAT:
         raise ValueError(f"{path.name} is not {FORMAT}")
-    return {name: Entry(e["version"], dict(e["modules"])) for name, e in data["declarations"].items()}
+    return {name: Entry(e["version"], dict(e["sources"])) for name, e in data["declarations"].items()}
 
 
 def write_record(path: Path, record: Mapping[str, Entry]) -> None:
     """Write `record` to `path` as `code-versions@1`, sorted."""
     declarations = {
-        n: {"version": e.version, "modules": dict(sorted(e.modules.items()))} for n, e in sorted(record.items())
+        n: {"version": e.version, "sources": dict(sorted(e.sources.items()))} for n, e in sorted(record.items())
     }
     path.write_text(json.dumps({"format": FORMAT, "declarations": declarations}, indent=4) + "\n", "utf-8")

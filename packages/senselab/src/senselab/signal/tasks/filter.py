@@ -20,7 +20,8 @@ from senselab_worker.faults import ContentFault
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.filter"
-DESIGN: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/filter.yaml"), "filter.yaml")
+_DESIGN_FILE = "signal/data/filter.yaml"
+DESIGN: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_DESIGN_FILE), "filter.yaml")
 Kind = Literal["lowpass", "highpass", "bandpass", "bandstop", "notch", "detrend"]
 CUTOFFS: dict[str, int] = {"lowpass": 1, "highpass": 1, "bandpass": 2, "bandstop": 2, "notch": 1, "detrend": 0}
 """How many cutoff frequencies each kind takes: the band edges, the notch frequency, or none."""
@@ -67,7 +68,7 @@ class FilterParams(TaskParams):
         return self
 
 
-@task(name="signal.filter", version="1", kind="transform", like={"filtered": "series"})
+@task(name="signal.filter", version="1", kind="transform", like={"filtered": "series"}, data_sources=(_DESIGN_FILE,))
 class Filter:
     """Filter each channel of a regularly sampled series, in zero phase, keeping its rate and class.
 
@@ -81,7 +82,9 @@ class Filter:
     Params = FilterParams
 
 
-@series.host_backend("signal.filter", WORKER_MODULE, requirements=("numpy", "pyyaml", "scipy"))
+@series.host_backend(
+    "signal.filter", WORKER_MODULE, requirements=("numpy", "pyyaml", "scipy"), data_sources=(_DESIGN_FILE,)
+)
 class Numpy:
     """The filters in scipy's second-order sections."""
 

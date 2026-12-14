@@ -7,7 +7,7 @@ from senselab_core.kernel.declare import ParamsOrdered, TaskParams, task
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
 
-from senselab.text.tasks.pii_spans.profile import PiiProfile, packaged_profile
+from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE, PiiProfile, packaged_profile
 
 DECLARATION_MODULES: tuple[str, ...] = (
     "senselab._api.declarations",
@@ -31,6 +31,9 @@ DECLARATION_MODULES: tuple[str, ...] = (
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order."""
 
+_PROFILE = (SLICE_SOURCE,)
+"""The packaged file every task declared here reads: importing this module imports the pii_spans profile."""
+
 
 class SpeechToTextParams(TaskParams):
     """Params of `audio.speech_to_text`: `language` an ISO 639-1 code (None: detect), `timestamps` the finest level."""
@@ -39,7 +42,7 @@ class SpeechToTextParams(TaskParams):
     timestamps: Literal["word", "segment", "none"] = "word"
 
 
-@task(name="audio.speech_to_text", version="1", kind="transform", replaces=("speech_to_text",))
+@task(name="audio.speech_to_text", version="1", kind="transform", replaces=("speech_to_text",), data_sources=_PROFILE)
 class SpeechToText:
     """Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is `word`."""
 
@@ -61,6 +64,7 @@ class DiarizeParams(TaskParams):
     version="1",
     kind="transform",
     replaces=("diarize",),
+    data_sources=_PROFILE,
     constraints=(ParamsOrdered(low="min_speakers", high="max_speakers"),),
 )
 class Diarize:
@@ -78,7 +82,7 @@ class EmbeddingsParams(TaskParams):
     pool: Literal["mean"] = "mean"
 
 
-@task(name="audio.embeddings", version="1", kind="transform", replaces=("speaker_embeddings",))
+@task(name="audio.embeddings", version="1", kind="transform", replaces=("speaker_embeddings",), data_sources=_PROFILE)
 class Embeddings:
     """Embed mono speech as one `Embedding`, in the space of the model that produced it."""
 
@@ -109,7 +113,7 @@ class PiiSpansParams(TaskParams):
     family: str | None = Field(default=None, description="The task family selecting guidance from the profile.")
 
 
-@task(name="text.pii_spans", version="1", kind="transform", replaces=("pii_spans",))
+@task(name="text.pii_spans", version="1", kind="transform", replaces=("pii_spans",), data_sources=_PROFILE)
 class PiiSpans:
     """Find the spans of a text that identify a person: `TextSpans` labelled by category, each with a score."""
 

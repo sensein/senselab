@@ -9,6 +9,8 @@ from senselab_core.runtime.config import load_yaml
 
 SLICE_FORMAT = "profile-slice@1.0"
 SLICE_FILE = "pii_spans.yaml"
+SLICE_SOURCE = f"data/profiles/{SLICE_FILE}"
+"""The packaged slice's path under `senselab`, as a declaration's `data_sources` names it."""
 
 
 class Category(DeclaredParams):

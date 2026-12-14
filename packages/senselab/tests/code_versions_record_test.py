@@ -32,13 +32,27 @@ def test_every_declaration_is_recorded_at_its_version() -> None:
     assert not found, "\n".join(code_versions.describe(f, script.COMMAND) for f in found)
 
 
+KERNEL = "senselab_core.kernel.declare"
+
+
+def _moved(record: dict[str, code_versions.Entry], name: str, source: str) -> None:
+    entry = record[name]
+    record[name] = code_versions.Entry(entry.version, entry.sources | {source: "0" * 64})
+
+
+def test_no_entry_holds_the_vendored_tree_and_every_entry_holds_the_kernel() -> None:
+    """Closures follow the kernel packages and stop at the vendored tree."""
+    for name, entry in _current().items():
+        assert KERNEL in entry.sources, name
+        assert not [s for s in entry.sources if s.startswith(code_versions.VENDORED)], name
+
+
 def test_the_script_refuses_a_changed_entry_unless_named_unchanged(tmp_path: Path) -> None:
     """A changed digest at its version is refused, writing nothing; `--output-unchanged` re-records it as is."""
     current = _current()
     name = next(iter(current))
     recorded = dict(current)
-    first = next(iter(recorded[name].modules))
-    recorded[name] = code_versions.Entry(recorded[name].version, recorded[name].modules | {first: "0" * 64})
+    _moved(recorded, name, next(iter(recorded[name].sources)))
     path = tmp_path / RECORD.name
     code_versions.write_record(path, recorded)
     before = path.read_bytes()
@@ -48,11 +62,34 @@ def test_the_script_refuses_a_changed_entry_unless_named_unchanged(tmp_path: Pat
     assert code_versions.read_record(path) == current
 
 
-def test_the_script_records_a_new_declaration(tmp_path: Path) -> None:
-    """A declaration with no entry is recorded without a flag."""
-    path = tmp_path / RECORD.name
-    shutil.copyfile(RECORD, path)
+def test_the_script_re_records_what_one_kernel_module_alone_moved(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--output-unchanged-from` re-records what one module alone moved; `--attested-against` lists it."""
     current = _current()
-    code_versions.write_record(path, {k: v for k, v in current.items() if k != next(iter(current))})
-    assert script.main([], record=path) == 0
+    recorded = dict(current)
+    for name in recorded:
+        _moved(recorded, name, KERNEL)
+    path = tmp_path / RECORD.name
+    code_versions.write_record(path, recorded)
+    base = tmp_path / "base.json"
+    shutil.copyfile(path, base)
+    assert script.main([], record=path) == 1
+    assert script.main(["--output-unchanged-from", KERNEL], record=path) == 0
     assert code_versions.read_record(path) == current
+    capsys.readouterr()
+    assert script.main(["--attested-against", str(base)], record=path) == 0
+    listed = capsys.readouterr().out.splitlines()
+    assert len(listed) == len(current) and all(line.endswith("senselab_core/kernel/declare.py") for line in listed)
+
+
+def test_the_script_records_a_new_declaration_only_when_named(tmp_path: Path) -> None:
+    """A declaration with no entry is refused until `--new` names it; a missing record is refused."""
+    path = tmp_path / RECORD.name
+    current = _current()
+    name = next(iter(current))
+    code_versions.write_record(path, {k: v for k, v in current.items() if k != name})
+    assert script.main([], record=path) == 1
+    assert script.main(["--new", name], record=path) == 0
+    assert code_versions.read_record(path) == current
+    assert script.main([], record=tmp_path / "absent.json") == 1

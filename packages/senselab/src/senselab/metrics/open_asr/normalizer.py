@@ -31,7 +31,8 @@ from fractions import Fraction
 from importlib import resources
 from typing import Iterator, List, Match, Optional, Union
 
-_TABLES = json.loads(resources.files("senselab").joinpath("metrics/data/open_asr_english.json").read_text("utf-8"))
+TABLES_FILE = "metrics/data/open_asr_english.json"
+_TABLES = json.loads(resources.files("senselab").joinpath(TABLES_FILE).read_text("utf-8"))
 english_spelling_normalizer = _TABLES["english_spelling_normalizer"]
 english_name_normalizer = _TABLES["english_name_normalizer"]
 english_compound_normalizer = _TABLES["english_compound_normalizer"]
