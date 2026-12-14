@@ -27,9 +27,8 @@ HERE = Path(__file__).resolve().parent
 MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "envelope_1x.json").read_text())
 RATE = 1000.0
-FLOAT32_STEPS = 4 * 2.0**-23
-"""A float32 result of float64 arithmetic differs from it by at most a few steps of the result's scale."""
-FLOOR_DBFS = 20.0 * math.log10(float(numpy.finfo(numpy.float32).eps))
+HALF = 5
+"""Half of the 11-sample window of `smooth_s=0.01` at 1 kHz: the edge samples 1.x padded with zeros."""
 SLOW = settings(max_examples=25, deadline=None)
 
 
@@ -83,7 +82,33 @@ def test_dbfs_is_twenty_log10_of_the_linear_envelope(run: Run) -> None:
 def test_a_sample_with_no_decibel_value_reads_the_resolution_floor(run: Run) -> None:
     """Silence is below float32 resolution: it reads 20 log10(eps) dBFS, finite, as a regular series holds no NaN."""
     out = _call(run, Audio.from_array(numpy.zeros((1, 100), dtype=numpy.float32), RATE), units="dbfs")
-    numpy.testing.assert_allclose(out.read(), FLOOR_DBFS, atol=1e-4)
+    assert numpy.all(out.read() == numpy.float32(env.FLOOR_DBFS))
+    assert env.FLOOR_DBFS == pytest.approx(-138.47, abs=0.01)
+
+
+@pytest.mark.logic
+def test_the_median_smoothed_envelope_is_not_pulled_down_where_it_falls_at_the_start(run: Run) -> None:
+    """A tone whose amplitude starts at 1 and falls fast reads about 1 at sample 0, not the padded window's minimum."""
+    t = numpy.arange(2000) / RATE
+    amplitude = 1.0 - 0.8 * numpy.sin(2 * numpy.pi * 2.0 * t)
+    tone = Audio.from_array((amplitude * numpy.sin(2 * numpy.pi * 100.0 * t)).astype(numpy.float32), RATE)
+    x = _call(run, tone, smooth_s=0.1, units="linear").read()[0]
+    assert abs(x[0] - 1.0) < 0.05
+
+
+@pytest.mark.logic
+@SLOW
+@given(seed=st.integers(0, 2**16), window_s=st.sampled_from([0.005, 0.0071, 0.02, 0.05]))
+def test_rms_after_digital_silence_is_finite_and_zero_where_the_window_holds_only_silence(
+    seed: int, window_s: float
+) -> None:
+    """Sound then zeros: the running mean square cancels to a hair below zero, which is clamped, never NaN."""
+    rate = 16000.0
+    x = numpy.zeros((1, 6000))
+    x[0, :3000] = numpy.random.default_rng(seed).standard_normal(3000) * 0.9
+    out = env.envelope(x, rate, "rms", window_s, "linear")
+    assert numpy.all(numpy.isfinite(out)) and numpy.all(out >= 0)
+    assert numpy.all(out[0, 3000 + round(window_s * rate) :] < 1e-6)
 
 
 @pytest.mark.logic
@@ -187,7 +212,9 @@ def test_member_envelope_dbfs_parity(run: Run) -> None:
     assert (member.task, member.status) == ("signal.envelope", "ported")
     mono = run(ch, {"op": "mean", "channels": []}, series=Audio.from_array(_noise(), RATE))["channels"]
     out = _call(run, mono, method="hilbert", smooth_s=SMOOTH_S, units="dbfs")
-    numpy.testing.assert_allclose(out.read()[0], _golden("envelope_dbfs", (400,)), rtol=0, atol=1e-4)
+    numpy.testing.assert_allclose(
+        out.read()[0][HALF:-HALF], _golden("envelope_dbfs", (400,))[HALF:-HALF], rtol=0, atol=1e-4
+    )
 
 
 @pytest.mark.logic
@@ -196,12 +223,14 @@ def test_member_hilbert_envelope_dbfs_parity(run: Run) -> None:
     member = _member("hilbert_envelope_dbfs")
     assert (member.task, member.status) == ("signal.envelope", "ported")
     out = _call(run, Audio.from_array(_noise()[:1], RATE), method="hilbert", smooth_s=SMOOTH_S, units="dbfs")
-    numpy.testing.assert_allclose(out.read()[0], _golden("hilbert_envelope_dbfs", (400,)), rtol=0, atol=1e-4)
+    numpy.testing.assert_allclose(
+        out.read()[0][HALF:-HALF], _golden("hilbert_envelope_dbfs", (400,))[HALF:-HALF], rtol=0, atol=1e-4
+    )
     silent = _call(
         run, Audio.from_array(numpy.zeros((1, 100), dtype=numpy.float32), RATE), smooth_s=SMOOTH_S, units="dbfs"
     )
     assert GOLDEN["silent_is_nan"] and numpy.isnan(_golden("silent_dbfs", (100,))).all()
-    numpy.testing.assert_allclose(silent.read(), FLOOR_DBFS, atol=1e-4)
+    numpy.testing.assert_allclose(silent.read(), env.FLOOR_DBFS, atol=1e-4)
 
 
 @pytest.mark.logic

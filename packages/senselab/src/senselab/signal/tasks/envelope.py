@@ -20,8 +20,12 @@ WORKER_MODULE = "senselab.signal.tasks.envelope"
 Method = Literal["hilbert", "rms"]
 Units = Literal["linear", "dbfs"]
 DBFS_UNITS = "dBFS"
-RESOLUTION = float(numpy.finfo(AUDIO_DTYPE).eps)
-"""The smallest amplitude a float32 sample expresses; a smaller envelope has no decibel value and reads its level."""
+_FLOOR_AMPLITUDE = float(numpy.finfo(AUDIO_DTYPE).eps)
+FLOOR_DBFS = float(20.0 * numpy.log10(_FLOOR_AMPLITUDE))
+"""The level of a `dbfs` sample whose envelope is at or under float32's spacing at full scale (about -138.47 dBFS).
+
+A choice, not a limit of float32: such a sample has no decibel value and reads this level. Mask samples
+equal to `numpy.float32(FLOOR_DBFS)` before taking a statistic over a `dbfs` envelope."""
 
 
 class EnvelopeParams(TaskParams):
@@ -53,15 +57,15 @@ class EnvelopeParams(TaskParams):
         return self
 
 
-@task(name="signal.envelope", version="1", kind="transform", like={"envelope": "series"})
+@task(name="signal.envelope", version="2", kind="transform", like={"envelope": "series"})
 class Envelope:
     """The amplitude envelope of every channel of a regularly sampled series, at its rate and in its class.
 
-    `hilbert` is `|hilbert(x)|`, smoothed by a sliding median of `smooth_s` when given (zero-padded at the ends, as a
-    median filter of the 1.x release was). `rms` is the square root of the mean square over a centred window of
-    `smooth_s`. `dbfs` is `20 log10` of the envelope for full-scale (`FS`) samples; an envelope under float32
-    resolution has no decibel value and reads that resolution's level. Channels are not combined: take their mean
-    with `signal.channels` first.
+    `hilbert` is `|hilbert(x)|`, smoothed by a sliding median of `smooth_s` when given (its
+    ends padded with the nearest sample). `rms` is the square root of the mean square over a window of `smooth_s`.
+    `dbfs` is `20 log10` of the envelope for full-scale (`FS`) samples; an envelope at or under float32 spacing at
+    full scale has no decibel value and reads `FLOOR_DBFS`. Channels are not combined: take their mean with
+    `signal.channels` first.
     """
 
     inputs = {"series": RegularSeries}
@@ -69,7 +73,7 @@ class Envelope:
     Params = EnvelopeParams
 
 
-@series.host_backend("signal.envelope", WORKER_MODULE, requirements=("numpy", "scipy"))
+@series.host_backend("signal.envelope", WORKER_MODULE, requirements=("numpy", "scipy"), version="2")
 class Numpy:
     """The envelope in numpy and scipy."""
 
@@ -88,15 +92,16 @@ def envelope(x: numpy.ndarray, rate: float, method: str, smooth_s: float | None,
         raise ContentFault("a series without samples has no envelope")
     if method == "rms":
         assert smooth_s is not None
-        out = numpy.sqrt(ndimage.uniform_filter1d(x * x, _window(smooth_s, rate), axis=-1, mode="reflect"))
+        mean_square = ndimage.uniform_filter1d(x * x, _window(smooth_s, rate), axis=-1, mode="reflect")
+        out = numpy.sqrt(numpy.maximum(mean_square, 0.0))
     else:
         out = numpy.abs(scipy_signal.hilbert(x, axis=-1))
         if smooth_s is not None:
             kernel = _window(smooth_s, rate) | 1
-            out = numpy.stack([scipy_signal.medfilt(row, kernel_size=kernel) for row in out])
+            out = ndimage.median_filter(out, size=(1, kernel), mode="nearest")
     if units == "linear":
         return numpy.asarray(out)
-    return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, RESOLUTION)))
+    return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, _FLOOR_AMPLITUDE)))
 
 
 def load(init: dict[str, Any]) -> None:

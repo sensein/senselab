@@ -1261,7 +1261,7 @@ class signal:
         )(elements, spans)
 
     class Envelope(ConfiguredTask):
-        """The configured, immutable task signal.envelope v1 (transform): series -> envelope."""
+        """The configured, immutable task signal.envelope v2 (transform): series -> envelope."""
 
         name = "signal.envelope"
 
