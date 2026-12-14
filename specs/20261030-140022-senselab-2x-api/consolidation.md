@@ -97,7 +97,7 @@ counts as neither open nor closed.
 | C-10 | `audio.speaker_enrollment`@1 | `aggregate`, `min_speech_s`; runs `over=` the participant key; backend `numpy` | 20c | 3 | open | similarity split to C-19 |
 | C-11 | `pipelines/voice_activity.py` | a composition, no task: `strategy` (`diarization`, `energy`) | 19b | 4 | open |  |
 | C-12 | `audio.redact`@1 | `fill`, `padding_s`; backend `numpy`; `speech_pii` is a pipeline (29c) | 29a | 1 | open |  |
-| C-13 | `signal.channels`@1 | `op`, `channels`; backend `numpy` | 11a | 2 | open | `signal.resample` split to C-20 |
+| C-13 | `signal.channels`@1 | `op`, `channels`; output `channels`, `like=series`; backend `numpy` | 11a | 2 | closed | `signal.resample` split to C-20; both members ported (Task 11a), parity against 1.x at the pool mark on synthetic input (`tests/signal/data/preprocessing_1x.json`); the open ceiling is 36 |
 | C-14 | `signal.windows`@1 | `length_s`, `hop_s`, `align`; backend `numpy` | 11c | 5 | open | split from C-3 |
 | C-15 | `signal.activity`@1 | `on_level`, `off_level`, `relative`, `min_duration_s`, `min_gap_s`; backend `numpy` | 12a | 2 | open | split from C-4 |
 | C-16 | `signal.spans`@1 | `op`, `gap_s`, `duration_s`; backend `numpy` | 12a | 4 | open | split from C-4 |
@@ -105,7 +105,7 @@ counts as neither open nor closed.
 | C-18 | `labels.ontology`@1 | `map` (a file in `labels/data/ontologies/`); host | Phase 5 | 7 | open | split from C-6; owner decision 33: off Task 16; the AudioSet source-category members are a Phase 5 task, `target_labels_for` is not migrated, the triage members deferred |
 | C-19 | `audio.speaker_similarity`@1 | `measure` (`cosine`, `centred_cosine`); a score only, the 1.x threshold verdict is decision layer; host | 20c | 2 | open | split from C-10 |
 | C-20 | `signal.resample`@3 | `target_rate`; output `like="series"`, float32 samples; backend `numpy-sinc`@3 | 1b | 1 | closed | split from C-13; v2 declared with the rename (1b Step 5), v3 the kaiser_best kernel summed in float64; parity against 1.x #660's head `87401965` (ORCD job 31229543); the open ceiling is 47 |
-| C-21 | `signal.crop`@1 | `pad_s`; output `list[like=series]`; backend `numpy` | 11a | 4 | open | new |
+| C-21 | `signal.crop`@1 | `pad_s`; output `clips`, `list[like=series]`; backend `numpy` | 11a | 4 | open | new; `chunk_audios` and `extract_segments` ported (Task 11a); the group stays open for the triage member `task_audio_cut` |
 | C-22 | `audio.diarize`@1 | `num_speakers`, `min_speakers`, `max_speakers`; backends `pyannote` (Phase 3), `sortformer` (18), `diarizen`, `moss`, `vibevoice`, `child-adult` (Phase 5) | 1b, 18 | 6 | open | split from C-7 |
 | C-23 | `audio.align`@1 | `language`; backends `mms`, `qwen-aligner` (19), `wav2vec2` (Phase 5) | 19 | 3 | open | split from C-7 |
 | C-24 | `audio.enhance`@1 | outputs `enhanced`, `residual`; backends `sepformer` (17), `clearvoice`, `driftse` (Phase 5) | 17 | 3 | open | new |

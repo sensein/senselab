@@ -690,6 +690,35 @@ Inputs are typed `Signal[type ∈ {...}, units]`, so `tasks(accepts=...)` works 
 tasks emit SQI tracks and gap intervals, while non-wear and unusable-epoch labels are tasks that
 take fitted profiles.
 
+*Amended 2026-12-13 (Phase 4 Task 11a).* `signal.channels`, `filter`, `rescale`, `crop` and `place` are declared
+(backend `numpy`, host), each keeping its input's class (`like`):
+- **Port names.** The registry refuses two tasks of one kind and ports (P-37), and `signal.resample`, `channels`,
+  `filter` and `rescale` all read a series and give one. They differ by output port: `series`, `channels`, `filtered`,
+  `rescaled`. `crop` gives `clips: list[RegularSeries]` and `place` gives `placed`.
+- **`Timed`** is a port protocol (`kernel/results.py`): a result with `time_step_ns`, so `Intervals`, `Events` and
+  `Transcript`. `like` may now name the element of a `list[T]` input, so `place(elements: list[Timed], spans)` gives
+  the element type wired in. `input_model("Timed")` is None: no one model holds it.
+- **Crop.** An element holds the samples in `[start, end)` widened by `pad_s`, stopped at the series' ends, cut with
+  the kernel's exact frame arithmetic (the first sample at or after a time). It is its samples' identity, on a clock
+  of its own (its identity) whose absolute start is the series' plus the widened start. Spans on a clock other than
+  the series' anchor or identity clock are refused, as are spans before the series, after it or holding no sample.
+  1.x truncated `int(start * rate)`, which put 0.29 s at sample 28 of 100 Hz (0.29 * 100 is 28.999999999999996) and
+  dropped a sample at an off-grid end; the 2.x cut is exact in integer nanoseconds.
+- **Place.** Element `i`'s times move by span `i`'s start onto the spans' clock (`rebind` with an offset map) and the
+  elements join in order at the coarsest `time_step_ns`; a transcript's extent covers all of them. Values on some
+  events only, a count other than the spans', mixed types and an empty list are refused.
+- **Units.** `signal/data/units.yaml` holds families of units with their size in the family's base; only
+  acceleration (`g`, `m/s^2`) until a recording type reads another. `rescale` refuses a unit outside the table or in
+  another family. `ChannelInfo.units` is required, so no channel lacks units; the refusal is of units the table
+  does not convert (full scale `FS`).
+- **Filter.** Butterworth second-order sections run forward and backward (`sosfiltfilt`, explicit padding of
+  `3 * (2 * sections + 1)` samples, refused when the series is not longer); the notch is a band-stop of half-width
+  `notch_half_width * f0`; `detrend` removes a least-squares polynomial of degree `order`. Orders and the notch
+  width are in `signal/data/filter.yaml`. scipy joins the root distribution's dependencies.
+- **Channels.** `mean` and `vector_magnitude` give one channel (`mean`, `magnitude`) of the common type and units
+  and refuse channels that differ; `rereference` subtracts the mean of the named channels from all and records the
+  reference on each channel.
+
 ## 5. Packaging (P-13, P-22, P-25)
 
 **Distributions.** One repo builds three distributions as a uv workspace:

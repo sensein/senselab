@@ -479,6 +479,22 @@ The factor by which the realised filter's worst ripple, in either band, may exce
 
 The most (channels x outputs x taps) values one gather holds at once, 2**22 float64 values (32 MiB): a memory bound that changes no output.
 
+## packages/senselab/src/senselab/signal/data/filter.yaml
+
+### default_order
+
+The order of a call that gives none. 4 is the usual Butterworth order for physiological and audio signals: with the forward and backward pass of `sosfiltfilt` its effective roll-off is 48 dB per octave and it stays well conditioned in second-order sections. The notch is 2 because its stop band is narrow (`notch_half_width`) and a higher order widens the transition on either side of the line. `detrend` is the polynomial degree: 1 removes an offset and a drift and leaves everything faster than the recording length. A design default, not a fit to any recording.
+
+### notch_half_width
+
+The notch stops `f0 * (1 +- notch_half_width)`. Mains frequency stays within 1 % of nominal in normal operation (EN 50160: 49.5 to 50.5 Hz for 99.5 % of a year), so 0.02 covers the line and its drift with a factor 2 of margin and leaves 20 Hz and 100 Hz untouched at a 50 Hz line (gain 1 to better than 1e-6). A design choice, not a fit.
+
+## packages/senselab/src/senselab/signal/data/units.yaml
+
+### families
+
+Each unit's size in its family's base unit. Standard gravity, 1 g = 9.80665 m/s^2, is exact by the definition of the unit (CGPM 1901, ISO 80000-3). Only acceleration is listed because it is the only dimension a typed recording (`Accelerometry`) holds in units other than full scale; a family is added with the recording type or task that first reads it.
+
 ## benchmarks/exit/exit.yaml
 
 ### plan_profiles
