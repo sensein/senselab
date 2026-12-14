@@ -12,6 +12,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.signal.tasks import activity
 from senselab.signal.tasks import series as series_helpers
+from senselab.signal.tasks import spans as algebra
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -76,13 +77,37 @@ def test_a_run_between_the_levels_never_opens_a_span(run: Run) -> None:
 
 
 @pytest.mark.logic
-def test_spans_closer_than_min_gap_merge_and_spans_shorter_than_min_duration_drop(run: Run) -> None:
-    """The gap rule is exact in integer ns: a gap of 0.3 s merges under `min_gap_s=0.3000001`, not under 0.3."""
+def test_spans_apart_by_at_most_min_gap_merge_and_spans_shorter_than_min_duration_drop(run: Run) -> None:
+    """The gap rule is exact in integer ns: a gap of 0.3 s merges under `min_gap_s=0.3`, not under 0.29."""
     track = _track([5, 5, 0, 0, 0, 5, 5, 0, 0, 0, 0, 5, 0, 0])
     assert _seconds(_spans(run, track, on_level=4.0)) == [(0.0, 0.2), (0.5, 0.7), (1.1, 1.2)]
-    assert _seconds(_spans(run, track, on_level=4.0, min_gap_s=0.3)) == [(0.0, 0.2), (0.5, 0.7), (1.1, 1.2)]
-    assert _seconds(_spans(run, track, on_level=4.0, min_gap_s=0.3000001)) == [(0.0, 0.7), (1.1, 1.2)]
-    assert _seconds(_spans(run, track, on_level=4.0, min_gap_s=0.3000001, min_duration_s=0.2)) == [(0.0, 0.7)]
+    assert _seconds(_spans(run, track, on_level=4.0, min_gap_s=0.29)) == [(0.0, 0.2), (0.5, 0.7), (1.1, 1.2)]
+    assert _seconds(_spans(run, track, on_level=4.0, min_gap_s=0.3)) == [(0.0, 0.7), (1.1, 1.2)]
+    assert _seconds(_spans(run, track, on_level=4.0, min_gap_s=0.3, min_duration_s=0.2)) == [(0.0, 0.7)]
+
+
+@pytest.mark.logic
+def test_the_gap_rule_of_activity_is_the_gap_rule_of_spans_merge_gaps(run: Run) -> None:
+    """A gap of exactly two samples at 100 Hz joins under `min_gap_s=0.02` both inside `activity` and in `spans`."""
+    values = [0.0] * 2 + [9.0] * 3 + [0.0] * 2 + [9.0] + [0.0] * 2
+    track = _track(values, rate=100.0)
+    inside = _spans(run, track, on_level=8.0, min_gap_s=0.02)
+    apart = _spans(run, track, on_level=8.0)
+    composed = merge_gaps(apart, 0.02)
+    assert len(apart.start_ns) == 2 and _seconds(inside) == _seconds(composed) == [(0.02, 0.08)]
+    assert inside.start_ns.tolist() == composed.start_ns.tolist() and inside.end_ns.tolist() == composed.end_ns.tolist()
+
+
+def merge_gaps(spans: Intervals, gap_s: float) -> Intervals:
+    """Return `spans` with the gaps of at most `gap_s` closed by `signal.spans`."""
+    [result] = algebra.handle(
+        None,
+        [{"id": "a", "inputs": {"spans": [wire_form(spans, READER)]}}],
+        {"op": "merge_gaps", "gap_s": gap_s, "backend_params": {}},
+    )
+    out = from_wire_form(result["outputs"]["spans"])
+    assert isinstance(out, Intervals)
+    return out
 
 
 @pytest.mark.logic
@@ -217,13 +242,14 @@ def _member(name: str) -> Any:  # noqa: ANN401
 def test_member_propose_spans_parity(run: Run) -> None:
     """1.x `propose_spans` on a 100 Hz dB track is `on_level == off_level == k_db` above the floor percentile.
 
-    Its merge separation and transition window are one rule here: spans closer than the longer of the two merge.
+    Its merge separation and transition window are one rule here: spans closer than the longer of the two merge. 1.x
+    merged a gap shorter than that, 2.x one of at most `min_gap_s`, so the call gives one sample less.
     """
     member = _member("propose_spans")
     assert (member.task, member.status) == ("signal.activity", "ported")
     case = GOLDEN["propose_spans"]
     track = _track(case["envelope"], rate=float(case["rate"]), units="dBFS")
-    gap = max(case["min_separation_ms"], case["transition_window_ms"]) / 1000.0
+    gap = (round(max(case["min_separation_ms"], case["transition_window_ms"]) * case["rate"] / 1000) - 1) / case["rate"]
     out = _spans(
         run,
         track,

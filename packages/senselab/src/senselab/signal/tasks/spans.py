@@ -82,13 +82,8 @@ class Numpy:
 
 def merged(starts: numpy.ndarray, ends: numpy.ndarray, labels: numpy.ndarray, gap_ns: int) -> Normal:
     """Return the intervals joined where the next starts at most `gap_ns` past the reach so far, first label kept."""
-    if not starts.size:
-        return starts, ends, labels
-    order = numpy.argsort(starts, kind="stable")
-    s, e = starts[order], ends[order]
-    reach = numpy.maximum.accumulate(e)
-    heads = numpy.flatnonzero(numpy.concatenate(([True], s[1:] > reach[:-1] + gap_ns)))
-    return s[heads], numpy.maximum.reduceat(e, heads), labels[order][heads]
+    s, e, first = series.merge_runs(starts, ends, gap_ns)
+    return s, e, labels[first]
 
 
 def _normal(starts: numpy.ndarray, ends: numpy.ndarray, labels: numpy.ndarray) -> Normal:

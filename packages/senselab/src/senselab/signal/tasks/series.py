@@ -29,6 +29,7 @@ __all__ = [
     "host_backend",
     "intervals_of",
     "like_series",
+    "merge_runs",
     "ns_at",
     "run_items",
     "samples_in",
@@ -132,6 +133,23 @@ def seconds_ns(seconds: float) -> int:
 def samples_in(seconds: float, rate: float) -> Fraction:
     """Return how many samples at `rate` Hz last `seconds`, the duration taken to the nearest ns."""
     return Fraction(seconds_ns(seconds)) * Fraction(rate) / NS_PER_S
+
+
+def merge_runs(
+    starts: numpy.ndarray, ends: numpy.ndarray, gap: int
+) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
+    """Return the runs `[starts[i], ends[i])` joined where the next starts at most `gap` after the reach so far.
+
+    The result is the start and end of each joined run and the index in the input of its first member, in start order.
+    `gap` is in the unit of the starts and ends; 0 joins runs that touch or overlap.
+    """
+    order = numpy.argsort(starts, kind="stable")
+    s, e = starts[order], ends[order]
+    if not s.size:
+        return s, e, order
+    reach = numpy.maximum.accumulate(e)
+    heads = numpy.flatnonzero(numpy.concatenate(([True], s[1:] > reach[:-1] + gap)))
+    return s[heads], numpy.maximum.reduceat(e, heads), order[heads]
 
 
 def clock_of(source: Any) -> str:  # noqa: ANN401 - a `RegularSeries`

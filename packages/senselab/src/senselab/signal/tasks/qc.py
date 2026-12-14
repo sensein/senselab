@@ -6,6 +6,7 @@ one channel's samples. Bounds, minimum runs and frame lengths are per channel ty
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from importlib import resources
 from typing import Any
@@ -29,6 +30,8 @@ _SETTINGS_FILE = "signal/data/qc.yaml"
 SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "qc.yaml")
 POSITIVE, NEGATIVE = 1.0, -1.0
 """The value of a clip event's `polarity` column: the run tracks the file's maximum or its minimum."""
+BLOCK_FRAMES = 1 << 20
+"""Samples converted to float64 at once; it bounds memory and changes no value."""
 
 
 class QcMeasure(StrEnum):
@@ -49,13 +52,14 @@ UNITS = {
 
 
 class QcParams(TaskParams):
-    """Params of `signal.qc`: the per-window `measures`, the `window_s` they are over and the mains `line_hz`."""
+    """Params of `signal.qc`: the per-window `measures`, their `window_s`, the mains `line_hz` and a device's bounds."""
 
     measures: tuple[QcMeasure, ...] = Field(
-        default=(QcMeasure.CLIPPED_FRACTION, QcMeasure.OUT_OF_RANGE_FRACTION),
+        default=(QcMeasure.OUT_OF_RANGE_FRACTION,),
         min_length=1,
-        description="`snr_db`, `line_noise_db` (needs `line_hz`), `clipped_fraction` and `out_of_range_fraction`.",
-        examples=[["snr_db", "clipped_fraction"]],
+        description="`snr_db`, `line_noise_db` (needs `line_hz`), `clipped_fraction` (types with ClipDaT only) and "
+        "`out_of_range_fraction`.",
+        examples=[["snr_db", "out_of_range_fraction"]],
     )
     window_s: float | None = Field(
         default=None,
@@ -72,13 +76,36 @@ class QcParams(TaskParams):
         description="The mains frequency `line_noise_db` is read at, 50 or 60 by the region; required with it.",
         examples=[50.0],
     )
+    valid_range: tuple[float, float] | None = Field(
+        default=None,
+        description="The sensor's `[low, high]` in the channels' own units; None takes the channel type's `range`.",
+        examples=[[-8.0, 8.0]],
+    )
+    gap_min_s: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="The shortest run of zeros that is a gap; None takes the channel type's.",
+        examples=[0.05],
+    )
+    flatline_min_s: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="The shortest run of one value that is a flatline; None takes the channel type's.",
+        examples=[0.5],
+    )
 
     @model_validator(mode="after")
-    def _the_line_has_its_measure(self) -> "QcParams":
+    def _the_params_agree(self) -> "QcParams":
         if len(set(self.measures)) != len(self.measures):
             raise ValueError(f"measures repeat: {[str(m) for m in self.measures]}")
         if (QcMeasure.LINE_NOISE_DB in self.measures) != (self.line_hz is not None):
             raise ValueError("line_hz is given with the measure line_noise_db and only then")
+        if self.valid_range is not None:
+            low, high = self.valid_range
+            if not (math.isfinite(low) and math.isfinite(high) and low < high):
+                raise ValueError(f"valid_range must be finite with low below high, got {list(self.valid_range)}")
         return self
 
 
@@ -86,15 +113,18 @@ class QcParams(TaskParams):
 class Qc:
     """Where each channel of a regularly sampled series is broken, and per window how much it is, with no verdict.
 
-    `gaps` are runs of exact zeros, `flatline` runs of one non-zero value, each at least the channel type's minimum
-    long; `clipping` are ClipDaT's runs held at the channel's own extreme, with `polarity` (+1 or -1) as a value
-    column; `discontinuities` are the steps between two samples that exceed the channel type's factor of the local
-    variation either side. Each is an `Intervals` of sample ranges, labelled by the channel's index; the four
-    overlap where one fault is another's (a clipped run is also flat). `measures` is the windows with value columns
+    `gaps` are runs of exact zeros, `flatline` runs of one non-zero value, each at least the minimum long (the channel
+    type's, or `gap_min_s` and `flatline_min_s`); `clipping` are ClipDaT's runs held at the channel's own extreme, each
+    ending at its last sample within the near threshold, with `polarity` (+1 or -1) as a value column; `discontinuities`
+    are the steps between two samples that exceed the type's factor of the local variation either side. Each is an
+    `Intervals` of sample ranges, labelled by the channel's index; the four overlap where one fault is another's (a
+    clipped run is also flat). ClipDaT measures against zero, so only types with a `clip` entry in `data/qc.yaml`
+    (`audio`) have it: `clipped_fraction` is refused on others and their `clipping` is empty, and
+    `out_of_range_fraction` is their ceiling measure. `measures` is the windows with value columns
     `<channel>.<measure>`: `snr_db` is the mean frame variance over the `snr_noise_percentile` frame's, `line_noise_db`
     the share of power within `line_half_width_hz` of `line_hz`, `clipped_fraction` the share of samples in a clip
-    event and `out_of_range_fraction` the share beyond the type's `range`. A window without power reads 0 dB for
-    `snr_db` and `FLOOR_DBFS` for `line_noise_db`.
+    event and `out_of_range_fraction` the share beyond `valid_range` (the type's `range` by default). A window with no
+    frame above float32's step reads `FLOOR_DBFS` for `snr_db`; so does one without line power for `line_noise_db`.
     """
 
     inputs = {"series": RegularSeries}
@@ -118,61 +148,68 @@ class Numpy:
     """The fault finders and measures in numpy."""
 
 
-def _held(x: numpy.ndarray, value: float, minimum_run: int) -> numpy.ndarray:
-    """Return the mask of samples in runs of at least `minimum_run` consecutive `value`s."""
-    equal = x == value
-    if minimum_run <= 1:
-        return numpy.asarray(equal)
-    firsts, stops = series.true_runs(equal)
+def _blocks(size: int, block: int) -> Sequence[slice]:
+    return [slice(a, min(a + block, size)) for a in range(0, size, block)]
+
+
+def _held_runs(x: numpy.ndarray, value: float, minimum_run: int) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return the first sample and the one after the last of each run of at least `minimum_run` samples of `value`."""
+    firsts, stops = series.true_runs(x == value)
     keep = stops - firsts >= minimum_run
-    edge = numpy.zeros(x.size + 1, dtype=numpy.int64)
-    numpy.add.at(edge, firsts[keep], 1)
-    numpy.add.at(edge, stops[keep], -1)
-    return numpy.asarray(numpy.cumsum(edge[:-1]) > 0)
+    return firsts[keep], stops[keep]
 
 
-def _closings(within: numpy.ndarray, leniency: int) -> numpy.ndarray:
-    """Return the indices at which `leniency + 1` samples in a row, the last at that index, are not `within`."""
-    total = numpy.concatenate(([0], numpy.cumsum(~within)))
-    ends = numpy.arange(leniency, within.size)
-    return numpy.asarray(ends[total[ends + 1] - total[ends - leniency] == leniency + 1])
+def _short_of(x: numpy.ndarray, edge: float, above: bool) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return the runs of samples not at or past `edge` (`above`: at or above it; else at or below it)."""
+    mask = numpy.empty(x.size, dtype=bool)
+    for block in _blocks(x.size, BLOCK_FRAMES):
+        values = x[block].astype(numpy.float64)
+        mask[block] = values < edge if above else values > edge
+    return series.true_runs(mask)
 
 
-def clip_events(
+def clip_events(  # noqa: PLR0913 - ClipDaT's own constants and the full scale
     x: numpy.ndarray, near_threshold: float, leniency_samples: int, minimum_extreme: float, full_scale: float
 ) -> list[tuple[int, int, float]]:
     """Return ClipDaT's runs pinned at `x`'s own extreme as `(first, last, polarity)`, `last` inclusive.
 
     An extreme below `full_scale` is held by two or more samples in a row, one within one int16 step of it by one.
-    A run extends while samples stay within `near_threshold` of the extreme, closing at the sample where
-    more than `leniency_samples` in a row fell short; an extreme under `minimum_extreme` in magnitude is not watched.
+    A run extends while samples stay within `near_threshold` of the extreme, through at most `leniency_samples` short of
+    it in a row, and ends at its last sample within it; an extreme under `minimum_extreme` in magnitude is not watched.
     """
     n = x.size
     if not n:
         return []
     full = full_scale * (1.0 - 1.0 / 32768.0)
+    none = (numpy.empty(0, dtype=numpy.int64),) * 2
     extremes = {POSITIVE: float(x.max()), NEGATIVE: float(x.min())}
     held = {
-        polarity: _held(x, extreme, 1 if abs(extreme) >= full else 2)
-        if abs(extreme) >= minimum_extreme
-        else numpy.zeros(n, dtype=bool)
+        polarity: _held_runs(x, extreme, 1 if abs(extreme) >= full else 2) if abs(extreme) >= minimum_extreme else none
         for polarity, extreme in extremes.items()
     }
-    closings = {
-        POSITIVE: _closings(x >= near_threshold * extremes[POSITIVE], leniency_samples),
-        NEGATIVE: _closings(x <= near_threshold * extremes[NEGATIVE], leniency_samples),
-    }
-    candidates = numpy.flatnonzero(held[POSITIVE] | held[NEGATIVE])
+    short = {p: _short_of(x, near_threshold * extremes[p], p == POSITIVE) if held[p][0].size else none for p in held}
+    closings = {p: short[p][0][short[p][1] - short[p][0] > leniency_samples] + leniency_samples for p in held}
     events: list[tuple[int, int, float]] = []
     i = 0
-    while (at := int(numpy.searchsorted(candidates, i))) < candidates.size:
-        i = int(candidates[at])
-        polarity = POSITIVE if held[POSITIVE][i] else NEGATIVE
-        later = closings[polarity][numpy.searchsorted(closings[polarity], i + 1 + leniency_samples) :]
-        end = int(later[0]) if later.size else max(i, n - 1)
-        events.append((i, end, polarity))
-        i = end + 1
-    return events
+    while True:
+        starts = {}
+        for polarity, (firsts, stops) in held.items():
+            at = int(numpy.searchsorted(stops, i, side="right"))
+            if at < firsts.size:
+                starts[polarity] = max(int(firsts[at]), i)
+        if not starts:
+            return events
+        polarity = min(starts, key=lambda p: starts[p])
+        i = starts[polarity]
+        at = int(numpy.searchsorted(closings[polarity], i + 1 + leniency_samples))
+        if at < closings[polarity].size:
+            closing = int(closings[polarity][at])
+            events.append((i, closing - leniency_samples - 1, polarity))
+            i = closing + 1
+        else:
+            trailing = short[polarity][1].size > 0 and int(short[polarity][1][-1]) == n
+            events.append((i, int(short[polarity][0][-1]) - 1 if trailing else n - 1, polarity))
+            i = n
 
 
 def flat_runs(x: numpy.ndarray, minimum_samples: int) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
@@ -183,43 +220,66 @@ def flat_runs(x: numpy.ndarray, minimum_samples: int) -> tuple[numpy.ndarray, nu
     return firsts[long_enough], stops[long_enough], x[firsts[long_enough]]
 
 
-def discontinuities(x: numpy.ndarray, window: int, factor: float) -> numpy.ndarray:
+def _deviation(sums: numpy.ndarray, squares: numpy.ndarray, first: numpy.ndarray, last: numpy.ndarray) -> numpy.ndarray:
+    """Return the standard deviation of each run `[first, last)` from the cumulative sums and squares."""
+    count = last - first
+    mean = (sums[last] - sums[first]) / count
+    return numpy.asarray(numpy.sqrt(numpy.maximum((squares[last] - squares[first]) / count - mean * mean, 0.0)))
+
+
+def discontinuities(x: numpy.ndarray, window: int, factor: float, block: int = BLOCK_FRAMES) -> numpy.ndarray:
     """Return the index `i` of each step `x[i] -> x[i + 1]` larger than `factor` times the larger deviation either side.
 
     The deviation is the standard deviation of the `window` samples before the step and of the `window` after it,
     neither holding the step, so a step does not raise its own reference and a constant offset is not variation.
+    Steps are found in blocks of `block`, each read with `window` samples either side, and give the same indices
+    whatever the block.
     """
-    if x.size < 2:  # noqa: PLR2004 - a step needs two samples
-        return numpy.empty(0, dtype=numpy.int64)
-    sums, squares = (numpy.concatenate(([0.0], numpy.cumsum(v))) for v in (x, x * x))
+    n = x.size
+    found: list[numpy.ndarray] = []
+    for steps in _blocks(n - 1, block):
+        low, high = max(steps.start + 1 - window, 0), min(steps.stop + window, n)
+        v = x[low:high].astype(numpy.float64)
+        sums, squares = (numpy.concatenate(([0.0], numpy.cumsum(a))) for a in (v, v * v))
+        i = numpy.arange(steps.start, steps.stop)
+        reference = numpy.maximum(
+            _deviation(sums, squares, numpy.maximum(i + 1 - window, 0) - low, i + 1 - low),
+            _deviation(sums, squares, i + 1 - low, numpy.minimum(i + 1 + window, n) - low),
+        )
+        found.append(i[numpy.abs(v[i + 1 - low] - v[i - low]) > factor * reference])
+    return numpy.concatenate(found) if found else numpy.empty(0, dtype=numpy.int64)
 
-    def deviation(low: numpy.ndarray, high: numpy.ndarray) -> numpy.ndarray:
-        count = high - low
-        mean = (sums[high] - sums[low]) / count
-        return numpy.asarray(numpy.sqrt(numpy.maximum((squares[high] - squares[low]) / count - mean * mean, 0.0)))
 
-    i = numpy.arange(x.size - 1)
-    reference = numpy.maximum(
-        deviation(numpy.maximum(i + 1 - window, 0), i + 1), deviation(i + 1, numpy.minimum(i + 1 + window, x.size))
+def _frame_power(x: numpy.ndarray, frame: int) -> numpy.ndarray:
+    """Return the variance of each whole frame of `x` (one frame of the whole window if it is shorter)."""
+    count = max(1, x.size // frame)
+    size = x.size if x.size < frame else frame
+    rows = max(1, BLOCK_FRAMES // size)
+    return numpy.concatenate(
+        [
+            x[first * size : min(first + rows, count) * size].astype(numpy.float64).reshape(-1, size).var(axis=1)
+            for first in range(0, count, rows)
+        ]
     )
-    return numpy.flatnonzero(numpy.abs(numpy.diff(x)) > factor * reference)
 
 
 def snr_db(x: numpy.ndarray, frame: int, percentile: float) -> float:
-    """Return `10 log10` of the mean frame variance of `x` over the `percentile` frame's, floored at float32's step."""
-    count = max(1, x.size // frame)
-    size = x.size if x.size < frame else frame
-    power = x[: count * size].reshape(count, size).var(axis=1)
-    floor = FLOOR_AMPLITUDE**2
-    return float(
-        10.0 * numpy.log10(max(float(power.mean()), floor) / max(float(numpy.percentile(power, percentile)), floor))
-    )
+    """Return `10 log10` of the mean frame variance of `x` over its `percentile` frame's; `FLOOR_DBFS` if unmeasured.
+
+    A frame whose variance is at or under float32's step squared is unmeasured and is in neither.
+    """
+    power = _frame_power(x, frame)
+    power = power[power > FLOOR_AMPLITUDE**2]
+    if not power.size:
+        return FLOOR_DBFS
+    return float(10.0 * numpy.log10(float(power.mean()) / float(numpy.percentile(power, percentile))))
 
 
 def line_noise_db(x: numpy.ndarray, rate: float, line_hz: float, half_width_hz: float) -> float:
     """Return `10 log10` of the share of `x`'s power within `half_width_hz` of `line_hz`, `FLOOR_DBFS` if none."""
-    power = numpy.abs(numpy.fft.rfft((x - x.mean()) * scipy_signal.get_window("hann", x.size, fftbins=True))) ** 2
-    near = numpy.abs(numpy.fft.rfftfreq(x.size, 1.0 / rate) - line_hz) <= half_width_hz
+    v = x.astype(numpy.float64)
+    power = numpy.abs(numpy.fft.rfft((v - v.mean()) * scipy_signal.get_window("hann", v.size, fftbins=True))) ** 2
+    near = numpy.abs(numpy.fft.rfftfreq(v.size, 1.0 / rate) - line_hz) <= half_width_hz
     total, line = float(power.sum()), float(power[near].sum())
     return float(10.0 * numpy.log10(line / total)) if line > 0.0 and total > 0.0 else FLOOR_DBFS
 
@@ -233,27 +293,37 @@ def load(init: dict[str, Any]) -> None:
     series.check_init("numpy", init)
 
 
-def _table(channel: ChannelInfo) -> dict[str, Any]:
+@dataclass(frozen=True)
+class _Settings:
+    """One channel's table with the run's overrides: its bounds in its own units and its minimum runs."""
+
+    table: Mapping[str, Any]
+    scale: float
+    low: float
+    high: float
+    gap_min_s: float
+    flatline_min_s: float
+
+
+def _settings(channel: ChannelInfo, params: QcParams) -> _Settings:
     if channel.type not in SETTINGS:
         raise UnsupportedInput(f"no qc bounds for channel type {channel.type!r}; data/qc.yaml has {sorted(SETTINGS)}")
-    return dict(SETTINGS[channel.type])
-
-
-def _in_units(value: float, table: Mapping[str, Any], units: str) -> float:
-    """Return `value`, given in the table's units, in the channel's `units`."""
-    return value if table["units"] == units else value * rescale.factor(table["units"], units)
+    table = SETTINGS[channel.type]
+    scale = 1.0 if table["units"] == channel.units else rescale.factor(table["units"], channel.units)
+    low, high = params.valid_range or (float(table["range"][0]) * scale, float(table["range"][1]) * scale)
+    return _Settings(
+        table,
+        scale,
+        low,
+        high,
+        params.gap_min_s or float(table["gap_min_s"]),
+        params.flatline_min_s or float(table["flatline_min_s"]),
+    )
 
 
 def _samples(seconds: float, rate: float, ceil: bool) -> int:
     exact = series.samples_in(seconds, rate)
     return max(1, math.ceil(exact) if ceil else math.floor(exact))
-
-
-def _mask(length: int, firsts: Sequence[int], stops: Sequence[int]) -> numpy.ndarray:
-    edge = numpy.zeros(length + 1, dtype=numpy.int64)
-    numpy.add.at(edge, numpy.asarray(firsts, dtype=numpy.int64), 1)
-    numpy.add.at(edge, numpy.asarray(stops, dtype=numpy.int64), -1)
-    return numpy.asarray(numpy.cumsum(edge[:-1]) > 0)
 
 
 def _window_bounds(source: Any, params: QcParams) -> tuple[numpy.ndarray, numpy.ndarray]:  # noqa: ANN401
@@ -266,19 +336,23 @@ def _window_bounds(source: Any, params: QcParams) -> tuple[numpy.ndarray, numpy.
     return numpy.array(starts, dtype=numpy.int64), numpy.array(ends, dtype=numpy.int64)
 
 
-def _channel_events(x: numpy.ndarray, rate: float, channel: ChannelInfo) -> dict[str, Any]:
-    table = _table(channel)
-    clips = clip_events(
-        x,
-        float(table["clip_near_threshold"]),
-        int(table["clip_leniency_samples"]),
-        _in_units(float(table["minimum_extreme"]), table, channel.units),
-        _in_units(max(abs(float(v)) for v in table["range"]), table, channel.units),
+def _channel_events(x: numpy.ndarray, rate: float, channel: ChannelInfo, params: QcParams) -> dict[str, Any]:
+    settings = _settings(channel, params)
+    table = settings.table
+    clips = (
+        clip_events(
+            x,
+            float(table["clip"]["near_threshold"]),
+            int(table["clip"]["leniency_samples"]),
+            float(table["clip"]["minimum_extreme"]) * settings.scale,
+            max(abs(settings.low), abs(settings.high)),
+        )
+        if "clip" in table
+        else []
     )
-    gap_samples = _samples(table["gap_min_s"], rate, ceil=True)
     zero_firsts, zero_stops = series.true_runs(x == 0.0)
-    long_zeros = zero_stops - zero_firsts >= gap_samples
-    flat_firsts, flat_stops, flat_values = flat_runs(x, _samples(table["flatline_min_s"], rate, ceil=True))
+    long_zeros = zero_stops - zero_firsts >= _samples(settings.gap_min_s, rate, ceil=True)
+    flat_firsts, flat_stops, flat_values = flat_runs(x, _samples(settings.flatline_min_s, rate, ceil=True))
     steps = discontinuities(
         x, _samples(table["discontinuity_window_s"], rate, ceil=False), float(table["discontinuity_local_factor"])
     )
@@ -290,20 +364,42 @@ def _channel_events(x: numpy.ndarray, rate: float, channel: ChannelInfo) -> dict
     }
 
 
-def _window_values(  # noqa: PLR0913 - the samples, their channel and rate, the clip mask, the windows and the params
+def _covered(firsts: Sequence[int], stops: Sequence[int], at: numpy.ndarray) -> numpy.ndarray:
+    """Return how many samples of the disjoint, sorted runs `[firsts[i], stops[i])` lie before each index in `at`."""
+    begin, end = numpy.asarray(firsts, dtype=numpy.int64), numpy.asarray(stops, dtype=numpy.int64)
+    if not begin.size:
+        return numpy.zeros(at.shape, dtype=numpy.int64)
+    whole = numpy.concatenate(([0], numpy.cumsum(end - begin)))
+    started = numpy.searchsorted(begin, at, side="right")
+    last = numpy.maximum(started - 1, 0)
+    partial = numpy.minimum(end[last] - begin[last], at - begin[last])
+    return numpy.where(started > 0, whole[last] + partial, 0)
+
+
+def _outside(x: numpy.ndarray, low: float, high: float) -> numpy.ndarray:
+    mask = numpy.empty(x.size, dtype=bool)
+    for block in _blocks(x.size, BLOCK_FRAMES):
+        values = x[block].astype(numpy.float64)
+        mask[block] = (values < low) | (values > high)
+    return mask
+
+
+def _window_values(  # noqa: PLR0913 - the samples, their channel, rate and clip events, the windows and the params
     x: numpy.ndarray,
     rate: float,
     channel: ChannelInfo,
-    clipped: numpy.ndarray,
+    clips: tuple[Sequence[int], Sequence[int]],
     bounds: tuple[Sequence[int], Sequence[int]],
     params: QcParams,
 ) -> list[list[float]]:
-    table = _table(channel)
-    low, high = (_in_units(float(v), table, channel.units) for v in table["range"])
-    outside = (x < low) | (x > high)
+    settings = _settings(channel, params)
+    table = settings.table
+    firsts, stops = numpy.asarray(bounds[0], dtype=numpy.int64), numpy.asarray(bounds[1], dtype=numpy.int64)
+    clipped = (_covered(*clips, stops) - _covered(*clips, firsts)) / numpy.maximum(stops - firsts, 1)
+    outside = _outside(x, settings.low, settings.high) if QcMeasure.OUT_OF_RANGE_FRACTION in params.measures else None
     frame = _samples(table["snr_frame_s"], rate, ceil=False)
     rows: list[list[float]] = []
-    for first, stop in zip(*bounds, strict=True):
+    for w, (first, stop) in enumerate(zip(firsts.tolist(), stops.tolist(), strict=True)):
         window = x[first:stop]
         row: list[float] = []
         for measure in params.measures:
@@ -314,34 +410,44 @@ def _window_values(  # noqa: PLR0913 - the samples, their channel and rate, the 
                     line_noise_db(window, rate, float(params.line_hz or 0.0), float(table["line_half_width_hz"]))
                 )
             elif measure is QcMeasure.CLIPPED_FRACTION:
-                row.append(float(clipped[first:stop].mean()))
+                row.append(float(clipped[w]))
             else:
+                assert outside is not None
                 row.append(float(outside[first:stop].mean()))
         rows.append(row)
     return rows
 
 
-def _check_line(source: Any, params: QcParams) -> None:  # noqa: ANN401
-    if params.line_hz is None:
-        return
+def _check(source: Any, params: QcParams) -> None:  # noqa: ANN401
+    """Refuse a measure the series' channel types or rate cannot give.
+
+    Raises:
+        UnsupportedInput: if `clipped_fraction` is asked of a type without ClipDaT, or the mains band passes Nyquist.
+    """
     for channel in source.channels:
-        edge = params.line_hz + float(_table(channel)["line_half_width_hz"])
-        if edge > source.sampling_rate / 2.0:
+        settings = _settings(channel, params)
+        if QcMeasure.CLIPPED_FRACTION in params.measures and "clip" not in settings.table:
             raise UnsupportedInput(
-                f"the band around {params.line_hz} Hz reaches {edge} Hz, past Nyquist "
-                f"{source.sampling_rate / 2.0} Hz at "
-                f"{source.sampling_rate} Hz; line_noise_db needs a higher rate"
+                f"clipped_fraction is ClipDaT, measured on {sorted(t for t, v in SETTINGS.items() if 'clip' in v)} "
+                f"only, not on channel type {channel.type!r}; out_of_range_fraction is its ceiling measure"
             )
+        if params.line_hz is not None:
+            edge = params.line_hz + float(settings.table["line_half_width_hz"])
+            if edge > source.sampling_rate / 2.0:
+                raise UnsupportedInput(
+                    f"the band around {params.line_hz} Hz reaches {edge} Hz, past Nyquist "
+                    f"{source.sampling_rate / 2.0} Hz at {source.sampling_rate} Hz; line_noise_db needs a higher rate"
+                )
 
 
 def _work(inputs: Mapping[str, Any], params: QcParams) -> dict[str, Any]:
     source = series.series_of(inputs["series"])
     rate = float(source.sampling_rate)
-    _check_line(source, params)
-    samples = series.samples_of(source).astype(numpy.float64)
+    _check(source, params)
+    samples = series.samples_of(source).astype(numpy.float32, copy=False)
     starts, ends = _window_bounds(source, params)
     bounds = ([frame_at(int(s), rate) for s in starts], [frame_at(int(e), rate) for e in ends])
-    found = [_channel_events(samples[k], rate, c) for k, c in enumerate(source.channels)]
+    found = [_channel_events(samples[k], rate, c, params) for k, c in enumerate(source.channels)]
     out: dict[str, Any] = {}
     for port in ("clipping", "gaps", "flatline", "discontinuities"):
         firsts = [f for events in found for f in events[port][0]]
@@ -359,7 +465,7 @@ def _work(inputs: Mapping[str, Any], params: QcParams) -> dict[str, Any]:
         )
     names = [f"{c.name}.{m}" for c in source.channels for m in params.measures]
     per_channel = [
-        _window_values(samples[k], rate, c, _mask(samples.shape[1], *(found[k]["clipping"][:2])), bounds, params)
+        _window_values(samples[k], rate, c, tuple(found[k]["clipping"][:2]), bounds, params)
         for k, c in enumerate(source.channels)
     ]
     out["measures"] = Intervals(

@@ -62,7 +62,7 @@ class ActivityParams(TaskParams):
         default=0.0,
         ge=0,
         allow_inf_nan=False,
-        description="Spans apart by less than this merge into one.",
+        description="Spans apart by at most this merge into one; the rule of `signal.spans` `merge_gaps`.",
         examples=[0.1],
     )
 
@@ -79,8 +79,8 @@ class ActivityParams(TaskParams):
 class Activity:
     """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
-    A span is a maximal run of samples at or above `off_level` that holds one at or above `on_level`; spans apart by
-    less than `min_gap_s` merge, and spans shorter than `min_duration_s` are dropped. With `relative` the levels are
+    A span is a maximal run of samples at or above `off_level` that holds one at or above `on_level`; spans apart by at
+    most `min_gap_s` merge, and spans shorter than `min_duration_s` are dropped. With `relative` the levels are
     offsets above the track's `floor_percentile`. Times are integer nanoseconds from the series' first sample, a span
     ending at the first sample after its run. The result is one `Intervals` with a value column `peak`, the track's
     largest value in the span (dB above the floor for a `dBFS` track read `relative`). A `dBFS` sample at
@@ -115,14 +115,8 @@ def active_runs(
     firsts, stops, peaks = firsts[reach], stops[reach], peaks[reach]
     if not firsts.size:
         return firsts, stops, peaks
-    limit = math.ceil(series.samples_in(params.min_gap_s, rate)) - 1
-    opens = numpy.concatenate(([True], firsts[1:] - stops[:-1] > limit))
-    heads = numpy.flatnonzero(opens)
-    firsts, stops, peaks = (
-        firsts[heads],
-        stops[numpy.append(heads[1:] - 1, firsts.size - 1)],
-        numpy.maximum.reduceat(peaks, heads),
-    )
+    firsts, stops, heads = series.merge_runs(firsts, stops, math.floor(series.samples_in(params.min_gap_s, rate)))
+    peaks = numpy.maximum.reduceat(peaks, heads)
     long_enough = stops - firsts >= math.ceil(series.samples_in(params.min_duration_s, rate))
     return firsts[long_enough], stops[long_enough], peaks[long_enough]
 

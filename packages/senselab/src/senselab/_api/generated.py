@@ -1794,9 +1794,12 @@ class signal:
             self,
             model: ModelRef | str | None = None,
             *,
-            measures: tuple[QcMeasure, ...] = (QcMeasure.CLIPPED_FRACTION, QcMeasure.OUT_OF_RANGE_FRACTION),
+            measures: tuple[QcMeasure, ...] = (QcMeasure.OUT_OF_RANGE_FRACTION,),
             window_s: float | None = None,
             line_hz: float | None = None,
+            valid_range: tuple[float, float] | None = None,
+            gap_min_s: float | None = None,
+            flatline_min_s: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1806,6 +1809,9 @@ class signal:
                     "measures": measures,
                     "window_s": window_s,
                     "line_hz": line_hz,
+                    "valid_range": valid_range,
+                    "gap_min_s": gap_min_s,
+                    "flatline_min_s": flatline_min_s,
                 },
                 backend_params,
             )
@@ -1816,6 +1822,9 @@ class signal:
             measures: tuple[QcMeasure, ...] = UNSET,
             window_s: float | None = UNSET,
             line_hz: float | None = UNSET,
+            valid_range: tuple[float, float] | None = UNSET,
+            gap_min_s: float | None = UNSET,
+            flatline_min_s: float | None = UNSET,
         ) -> "signal.Qc":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -1823,6 +1832,9 @@ class signal:
                     "measures": measures,
                     "window_s": window_s,
                     "line_hz": line_hz,
+                    "valid_range": valid_range,
+                    "gap_min_s": gap_min_s,
+                    "flatline_min_s": flatline_min_s,
                 },
             )
 
@@ -1866,9 +1878,12 @@ class signal:
         series: RegularSeries | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        measures: tuple[QcMeasure, ...] = (QcMeasure.CLIPPED_FRACTION, QcMeasure.OUT_OF_RANGE_FRACTION),
+        measures: tuple[QcMeasure, ...] = (QcMeasure.OUT_OF_RANGE_FRACTION,),
         window_s: float | None = None,
         line_hz: float | None = None,
+        valid_range: tuple[float, float] | None = None,
+        gap_min_s: float | None = None,
+        flatline_min_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.Qc` on the inputs: exactly `signal.Qc(model, **params)(...)`."""
@@ -1877,6 +1892,9 @@ class signal:
             measures=measures,
             window_s=window_s,
             line_hz=line_hz,
+            valid_range=valid_range,
+            gap_min_s=gap_min_s,
+            flatline_min_s=flatline_min_s,
             backend_params=backend_params,
         )(series)
 
