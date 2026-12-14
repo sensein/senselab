@@ -719,6 +719,18 @@ take fitted profiles.
   and refuse channels that differ; `rereference` subtracts the mean of the named channels from all and records the
   reference on each channel.
 
+*Amended 2026-12-14 (Phase 4 Task 11b).* `signal.envelope` is declared (backend `numpy`, host), `like` its series input:
+- **Methods.** `hilbert` is `|hilbert(x)|` per channel, smoothed by a sliding median of `smooth_s` seconds when given
+  (`scipy.signal.medfilt`, zero-padded at the ends, as 1.x's `MedianSmoothing`); `rms` is the root mean square over a
+  centred window of `smooth_s` and requires one. 1.x's Butterworth and percentile smoothers are not carried: a
+  Butterworth smoothing is `signal.filter` of the linear envelope, which cannot precede the decibel conversion.
+- **Channels** are not averaged inside the task (1.x `analytic_envelope` averaged them); the mean is `signal.channels`.
+- **Units.** `linear` is in the samples' units, so accelerometry keeps its class. `dbfs` is `20 log10` of the envelope,
+  for full-scale (`FS`) samples only (`UnsupportedInput` otherwise), labelled `dBFS` on audio-typed channels. 1.x read
+  `nan` where the envelope was below the input's resolution; a regular group holds no NaN, so such a sample reads the
+  level of float32 resolution, `20 log10(eps)` = -138.47 dBFS.
+- **Open.** The result of a `dbfs` envelope is held as `Audio`; a dedicated track class would not be audio-typed.
+
 ## 5. Packaging (P-13, P-22, P-25)
 
 **Distributions.** One repo builds three distributions as a uv workspace:

@@ -86,7 +86,7 @@ counts as neither open nor closed.
 | Id | Replacement | `Params` and backends | Owner | Members | Status | Note |
 |---|---|---|---|---|---|---|
 | C-1 | `audio.embeddings`@1 | `layers="output"`, `pool="mean"` (one vector); backends `speechbrain`, `transformers` (14); other layers, unpooled or windowed outputs are later tasks | 1b, 14 | 7 | open |  |
-| C-2 | `signal.envelope`@1 | `method` (`hilbert`, `rms`), `smooth_s`, `units` (`linear`, `dbfs`); backend `numpy` | 11b | 5 | open |  |
+| C-2 | `signal.envelope`@1 | `method` (`hilbert`, `rms`), `smooth_s`, `units` (`linear`, `dbfs`); output `envelope`, `like=series`; backend `numpy` | 11b | 5 | closed | the four 1.x members ported (Task 11b), parity against 1.x at the pool mark on synthetic input (`tests/signal/data/envelope_1x.json`); `rms_dbfs_track` is not migrated; the open ceiling is 35 |
 | C-3 | `signal.spectrum`@1 | `representation`, `measures` (adds `flatness`), `bands` from `signal/data/spectrum.yaml`; backend `numpy` | 11c | 8 | open | `signal.windows` split to C-14 |
 | C-4 | `signal.qc`@1 | `measures` (one formula each, bounds in `signal/data/qc.yaml` per channel type), `window_s` (`None` = the whole recording); clip, gap and flatline `Intervals`; no verdict; backend `numpy` | 12a | 24 | open | activity and span algebra split to C-15, C-16 |
 | C-5 | `audio.voice_features`@1 | `features`, `output`, `f0_range_hz`, `win_length_s`, `hop_length_s`; backends `praat`, `opensmile` (13), `torchaudio` (Phase 5) | 13 | 20 | open |  |
