@@ -776,7 +776,9 @@ take fitted profiles.
   `relative` makes both levels offsets above the track's `floor_percentile`. The `peak` value column is the largest value
   in the span. A `dBFS` sample at `FLOOR_DBFS` (R-347) is unmeasured: outside every span and out of the floor; a track with
   none measurable is a content fault. 1.x `propose_spans` is `on_level == off_level == k_db` with the longer of its
-  separation and transition window as `min_gap_s`; its walk and candidate merge are one gap rule. Not carried: the
+  separation and transition window as `min_gap_s`, less one sample; its walk and candidate merge are one gap rule.
+  **1.x difference:** 1.x merged a gap shorter than the window, 2.x one of at most `min_gap_s`, the rule of `signal.spans`
+  `merge_gaps` (one function, `series.merge_runs`), so a merge moved between `activity` and a pipeline changes nothing. Not carried: the
   `merged_proposals` count and 1.x's stop one sample short of the track's end.
 - **Spans.** `spans: list[Intervals]` on one clock, at the coarsest `time_step_ns`. `union`, `intersect` and `subtract`
   are set operations on the times covered (an empty interval covers nothing) and give normal form: sorted, neither
@@ -787,15 +789,21 @@ take fitted profiles.
 - **QC.** `signal.qc` gives four `Intervals` (labelled by channel index) and one of windows with value columns, no
   verdict. `gaps`: runs of exact zeros of at least `gap_min_s` (1.x dropouts); `flatline`: runs of one non-zero value of
   at least `flatline_min_s`; `clipping`: ClipDaT's runs at the channel's own extreme (1.x `detect_clip_events`; the
-  event closes at the sample where the leniency was exceeded), with a `polarity` value column of +1 or -1;
+  event ends at its last sample within the near threshold), with a `polarity` value column of +1 or -1;
   `discontinuities`: the one-sample step `[i, i + 1)` larger than `discontinuity_local_factor` times the larger deviation
   of the `discontinuity_window_s` either side (1.x `disruption_extents`' jump times are their ends). `measures` are
-  `snr_db` (mean frame variance over the `snr_noise_percentile` frame's), `line_noise_db` (the share of power within
+  `snr_db` (mean frame variance over the `snr_noise_percentile` frame's, frames at float32's step squared left out; a
+  window with none measurable reads `FLOOR_DBFS`, which `signal.summarize` masks), `line_noise_db` (the share of power within
   `line_half_width_hz` of `line_hz`, which must lie under Nyquist), `clipped_fraction` and `out_of_range_fraction` (the
   type's `range`, converted to the channel's units), per window of `window_s` (tiling the recording, the tail folded into
   the last) or over the whole recording. Frame powers are variances, so gravity is not signal. Bounds and minimum runs are
-  per channel type in `signal/data/qc.yaml`. **1.x fixes:** ClipDaT's full scale is the type's `range` bound (R-351);
-  frames, zero runs and the clip walk are vectorised (1.x walked sample by sample in Python).
+  per channel type in `signal/data/qc.yaml`, and a call sets its sensor's `valid_range`, `gap_min_s` and `flatline_min_s`.
+  ClipDaT (`clipped_fraction`, `clipping`) is audio's: it measures against zero, so a resting accelerometer's gravity axis
+  read 95 % clipped on quantised data; `clipped_fraction` is `UnsupportedInput` on a type with no `clip` entry and its
+  `clipping` is empty (R-351, open). **1.x fixes:** a clip event ends at its last sample within the near threshold, where
+  1.x's `end_sample` included the tolerated samples after it (4 samples, 40 ms at 100 Hz); ClipDaT's full scale is the
+  type's `range` bound; the finders work in blocks with a halo of one discontinuity window, so peak memory is about
+  1.3 times the float32 input (22 times before; measured on 300 s of 48 kHz mono).
   Not carried: `dc_offset`, `zero_crossing_rate` and clip runs at an absolute headroom (R-350).
 - **Summarize.** `signal.summarize` takes `Intervals` with value columns and gives one `Intervals` of statistics
   (`mean`, `median`, `std` (population), `iqr`, `count`) per value column, named `<column>.<stat>`, over all rows or per
