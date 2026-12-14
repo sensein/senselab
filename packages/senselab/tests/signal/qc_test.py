@@ -303,6 +303,22 @@ def test_a_sensor_pinned_at_its_rail_reads_in_at_range_fraction_and_not_beyond_i
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("low_code", [-32767, -32768], ids=["symmetric", "asymmetric"])
+def test_an_int16_file_clipped_hard_has_its_rails_at_range_whichever_the_negative_rail(run: Run, low_code: int) -> None:
+    """A 220 Hz tone at 1.5 times full scale, stored as int16, reads the share of its samples on the rails.
+
+    The positive rail decodes to 32767/32768, 3.1e-5 under 1.0, so half a float32 step at 1.0 misses it; the
+    tolerance on `FS` is one int16 step. The negative rail is -32767/32768 or -1.0.
+    """
+    t = numpy.arange(16000) / RATE
+    codes = numpy.clip(numpy.round(1.5 * numpy.sin(2 * numpy.pi * 220 * t) * 32768), low_code, 32767)
+    audio = _audio(codes / 32768)
+    on_rail = float(numpy.mean((codes == 32767) | (codes == low_code)))
+    got = _columns(run(qc, {"measures": ["at_range_fraction"]}, series=audio)["measures"])["ch0.at_range_fraction"]
+    assert got == [pytest.approx(on_rail)] and 0.5375 == pytest.approx(on_rail, abs=1e-3)
+
+
+@pytest.mark.logic
 def test_a_rail_that_float32_cannot_hold_is_still_found_to_half_a_step(run: Run) -> None:
     """A rail of 8 g in m/s^2 is not a float32: samples pinned at its float32 sit just under the float64 bound.
 

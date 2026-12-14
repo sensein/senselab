@@ -129,9 +129,9 @@ class Qc:
     columns `<channel>.<measure>`: `snr_db` is the mean frame variance over the `snr_noise_percentile` frame's,
     `line_noise_db` the share of power within `line_half_width_hz` of `line_hz`, `clipped_fraction` the share of samples
     in a clip event, `out_of_range_fraction` the share beyond `valid_range` (the type's `range` by default) and
-    `at_range_fraction` the share at or beyond it, to half a float32 step: a sensor that saturates reports its rail,
-    not more. A window with no frame above float32's step reads `FLOOR_DBFS` for `snr_db`; so does one without line
-    power for `line_noise_db`.
+    `at_range_fraction` the share at or beyond it, to the type's `at_range_tolerance` (one int16 step on `FS`, else half
+    a float32 step): a sensor that saturates reports its rail, not more. A window with no frame above float32's step
+    reads `FLOOR_DBFS` for `snr_db`; so does one without line power for `line_noise_db`.
     """
 
     inputs = {"series": RegularSeries}
@@ -391,9 +391,15 @@ def _outside(x: numpy.ndarray, low: float, high: float) -> numpy.ndarray:
     return mask
 
 
-def _at_range(x: numpy.ndarray, low: float, high: float) -> numpy.ndarray:
-    """Return the mask of samples at or beyond a bound, to half a float32 step at that bound."""
-    slack_low, slack_high = (float(numpy.spacing(numpy.float32(abs(b)))) / 2.0 for b in (low, high))
+def _at_range(x: numpy.ndarray, settings: _Settings) -> numpy.ndarray:
+    """Return the mask of samples at or beyond a bound, to the type's `at_range_tolerance` or half a float32 step."""
+    low, high = settings.low, settings.high
+    tolerance = settings.table.get("at_range_tolerance")
+    slack_low, slack_high = (
+        (float(tolerance) * settings.scale,) * 2
+        if tolerance is not None
+        else (float(numpy.spacing(numpy.float32(abs(b)))) / 2.0 for b in (low, high))
+    )
     mask = numpy.empty(x.size, dtype=bool)
     for block in _blocks(x.size, BLOCK_FRAMES):
         values = x[block].astype(numpy.float64)
@@ -414,7 +420,7 @@ def _window_values(  # noqa: PLR0913 - the samples, their channel, rate and clip
     firsts, stops = numpy.asarray(bounds[0], dtype=numpy.int64), numpy.asarray(bounds[1], dtype=numpy.int64)
     clipped = (_covered(*clips, stops) - _covered(*clips, firsts)) / numpy.maximum(stops - firsts, 1)
     outside = _outside(x, settings.low, settings.high) if QcMeasure.OUT_OF_RANGE_FRACTION in params.measures else None
-    at_range = _at_range(x, settings.low, settings.high) if QcMeasure.AT_RANGE_FRACTION in params.measures else None
+    at_range = _at_range(x, settings) if QcMeasure.AT_RANGE_FRACTION in params.measures else None
     frame = _samples(table["snr_frame_s"], rate, ceil=False)
     rows: list[list[float]] = []
     for w, (first, stop) in enumerate(zip(firsts.tolist(), stops.tolist(), strict=True)):

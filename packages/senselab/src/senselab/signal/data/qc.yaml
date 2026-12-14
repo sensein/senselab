@@ -1,9 +1,11 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
 # One entry per channel type. `units` is the unit of `range` and `clip.minimum_extreme`; times are seconds.
 # A type with a `clip` entry has ClipDaT; one without it has no clipping measure.
+# `at_range_tolerance`, in `units`, replaces half a float32 step as the distance from a bound that counts as at it.
 audio:
   units: FS
   range: [-1.0, 1.0]
+  at_range_tolerance: 3.0517578125e-05
   clip:
     near_threshold: 0.995
     leniency_samples: 3
