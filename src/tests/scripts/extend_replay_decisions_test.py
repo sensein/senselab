@@ -268,7 +268,9 @@ def test_a_record_a_second_pass_recomputes_unchanged_is_not_the_one_it_retired(t
     again = store.entity(prov_type="measurement", extent=None, attributes=attributes)
     assert again != scan
     assert not store.is_invalidated(again)
-    assert find_measurement(store, "pii_scan").id == again
+    in_force = find_measurement(store, "pii_scan")
+    assert in_force is not None
+    assert in_force.id == again
 
 
 def test_live_decisions_finds_the_replayed_nodes_output_and_leaves_preprocess_alone(tmp_path: Path) -> None:
