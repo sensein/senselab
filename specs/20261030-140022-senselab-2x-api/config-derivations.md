@@ -535,7 +535,7 @@ The notch stops `f0 * (1 +- notch_half_width)`. Mains frequency stays within 1 %
 
 ## packages/senselab/src/senselab/signal/data/spectrum.yaml
 
-One entry per channel type; `signal.spectrum` refuses a type with none. A window shorter than `frame_s` is one transform of its own length, so its bins are coarser and `band_power` reads the bins it has. Every value is a convention carried from 1.x or a design choice, not a fit to any recording.
+One entry per channel type; `signal.spectrum` refuses a type with none. A window shorter than `frame_s` is one transform of its own length, so its bins are coarser; `band_power` is a one-sided density, so its level does not depend on that length. A band whose top edge is above Nyquist is refused, not truncated: `audio`'s `high` band needs a rate of 16 kHz or more, and `accel`'s `tremor` band one of 24 Hz or more; a call at another rate passes `bands`. Every value is a convention carried from 1.x or a design choice, not a fit to any recording.
 
 ### audio
 
