@@ -1052,7 +1052,7 @@ the version and run `uv run python scripts/record_code_versions.py`; or it did n
 removed and bumped entries without a flag and refuses everything else, writing nothing.
 
 **Shared helpers.** The transitive closure within the package means a change to a helper such as
-`signal/tasks/series.py` or `item_faults.py` fires every declaration that imports it (up to 7 modules per entry
+`signal/tasks/series.py` or `item_faults.py` fires every declaration that imports it (up to 6 modules per entry
 today). The alternative, defining and worker modules only, missed exactly the class of change the check exists for:
 `signal.resample` changed output through module-level code while its class bodies did not move (Task 11a review).
 A refactor of a shared helper costs one `--output-unchanged` command naming the fired entries.
