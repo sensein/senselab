@@ -105,7 +105,7 @@ findings are in [`reviews/phase1-reattack/canon.md`](../reviews/phase1-reattack/
 
   **Registered identity tags:** `logical-key@8` (retired: `logical-key@7`; `port-output@1`), `output@3`, `context@5`, `content-root@2`, `audio@4`, `audio-file@1`,
   `weights@3`, `value@2`, `provenance-id@4`, `data-manifest@3`, `worker-runtime@1`, `fake-output@1`,
-  `contract-probe@1`, `prov-activity@1`, `prov-node@1`, `wheel-set@1`, `env-lock@1`, `env-overlay@1`, `launch-env@1`, `vllm-config@1`, `source@1`. **Registered blob tags:** `file@1`, `npy@1`. **Data formats** (a
+  `contract-probe@1`, `prov-activity@1`, `prov-node@1`, `wheel-set@1`, `env-lock@1`, `env-overlay@1`, `launch-env@1`, `vllm-config@1`, `source@2` (retired: `source@1`). **Registered blob tags:** `file@1`, `npy@1`. **Data formats** (a
   `format:` line in a packaged YAML file or in a store entry): `equivalence@2.0`, `equivalence-evidence@1.0`, `retry-policy@1.0`, `catalogue@1.0`, `spdx-licenses@1.0`, and
   `execution-context@2.0` in a store entry's `context.json`; `env-record@1.0`, an env root's `<name>[-<tag>].json`; `senselab-vocab@1.1`, a vocabulary document's
   `owl:versionInfo` (ADR-010).
@@ -1032,3 +1032,31 @@ Times on a model grid are at a resolution of `time_step_ns`, not necessarily mul
 |---|---|---|
 | `dataset-profile@1.0` | data format | New, amended in place before release (nothing was written): `{format, name, entities: {name: {source, level}}, sidecar: {field: key path}, views: {name: {suffix, kind, layout}}, fitted: {name: fitted}, artifacts: {name: {uri, sha256}}}`, a `fitted` value a finite number, null or a mapping of slice-part keys to the same, read by `load_dataset_profile` through `layers.load_profile("dataset", ...)`; unknown keys are refused. A `layout` is `{time_column, columns: {column: ChannelInfo}, rate, clock_id}` with a time column, a rate or both. A task's `dataset.<section>.<key>` slice names one of the five sections, and its path may hold `{param}` parts filled from the node's params at plan time; its `profile-slice@1` identity is taken at the resolved path. A fitted slice holding null at or under its resolved path enters as null, so its node is `Absent(content, unfitted)`. A `dataset.artifacts.<key>` slice names one whole artifact and enters as the artifact's `sha256` alone. `TaskProtocol`, the `protocol` view, `lexicons` and `cohort` land with their first reader in a later version (owner decision 33). |
 | `senselab-vocab@2.2` | data format | Additive minor of `@2.1`: `senselab:IgnoredInputs` (a `prov:Activity` naming the plan it acknowledges) and `senselab:ignored` (`rdf:JSON`, the root-relative paths a dataset's source did not read, as a list per reason; Phase 4 Task 9). A `@2.1` reader ignores both. |
+
+## Amendment 2026-12-13: the code-version record replaces the source-digest check
+
+| Name | Kind | Change |
+|---|---|---|
+| `source@2` | identity tag | Replaces `source@1`: the digest of one module's source, parsed and unparsed with every bare string statement (docstrings, attribute docstrings) and each class decorator's `version` argument removed, so comments, formatting and docstrings do not move it. |
+| `code-versions@1` | data format | New; replaces `source-digests@1`, which was never written. `packages/senselab/src/senselab/data/code_versions.json`: `{format, declarations: {<task> or <task>/<backend>: {version, modules: {dotted module: source@2 digest}}}}`, sorted. Written only by `scripts/record_code_versions.py`; a lock-like record, not config, so it carries no derivation. |
+
+**Rule.** A declaration's implementation is the module that declared it (recorded by the registry, `Registry.module`)
+and, for a backend, its `worker` and `worker_sources` modules, closed over the modules of the same top-level package
+they import, transitively; `senselab_core` and `senselab_worker` are outside it, their changes are carried by their
+own digest tags. The set comes from the registry after `register`, never from paths. The contract test
+`packages/senselab/tests/code_versions_record_test.py` (also a pre-commit hook) fails when a declaration has no entry,
+an entry has no declaration, an implementation changed at the recorded version, a version is below the recorded one,
+or a bump is not yet recorded. For a change at an unchanged version the author chooses: the output changed, so raise
+the version and run `uv run python scripts/record_code_versions.py`; or it did not, so run it with
+`--output-unchanged <name>`, which re-records at the same version and shows in the diff. The script records new,
+removed and bumped entries without a flag and refuses everything else, writing nothing.
+
+**Shared helpers.** The transitive closure within the package means a change to a helper such as
+`signal/tasks/series.py` or `item_faults.py` fires every declaration that imports it (up to 7 modules per entry
+today). The alternative, defining and worker modules only, missed exactly the class of change the check exists for:
+`signal.resample` changed output through module-level code while its class bodies did not move (Task 11a review).
+A refactor of a shared helper costs one `--output-unchanged` command naming the fired entries.
+
+**Not covered.** Packaged data files a module reads at import (`signal/data/resample.yaml`) are not hashed; a change
+to one that changes output needs a bump by hand. The baseline is the committed record, not the merge-base with `2.x`,
+so the CI job `source-digests` and `scripts/check_source_digests.py` are removed.

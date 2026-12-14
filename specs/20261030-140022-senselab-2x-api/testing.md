@@ -158,8 +158,8 @@ set in §4.
     tolerance profiles are retired);
   - **verify sampling:** a run with `verify: k` recomputes k% of cross-context hits. Agreements are
     recorded and disagreements are reported against the equivalence class.
-- **Version-bump check (CI, not a test):** a change to a task's or backend's source digest without a
-  `task_version` or `backend_version` bump fails the build (ADR-002).
+- **Version-bump check (contract test):** a change to a task's or backend's implementation at its recorded
+  version fails until it is bumped or re-recorded with `--output-unchanged` (ADR-002, ADR-006 amendment 2026-12-13).
 - **Format migrations:** every reader has a test that reads the previous major format (ADR-006).
 - Non-audio signals use generators (synthetic ECG and accelerometry, for example NeuroKit2's MIT
   simulators) for the same edge set.
@@ -217,7 +217,7 @@ set in §4.
 
 | When | What |
 |---|---|
-| every PR | `pre-commit`; logic + contract, model-free, on 3.13 (3.11–3.14 on a PR labelled `full-matrix`) from a locked core-only install (`uv sync --locked`), with import contracts and per-distribution sdist-to-wheel builds (`core-only`); the source-digest check (`source-digests`, `scripts/check_source_digests.py`); the implementer and reviewer models differ (`pr-models`, `scripts/check_pr_models.py`); the model-free release-gate packaging tests (`core-env`); the execution, kernel and lint tests with the `pydra` extra, on 3.13 alone (`core-pydra`); the senselab package's tests from an install without extras (`senselab-lean`); worker logic, env and contract tests on 3.10 (`worker-floor`, the one job that does not install from `uv.lock`: the lock requires Python 3.11 or later, so a locked 3.10 constraints file is a follow). A guard test (`ci_tiers_test.py`) refuses any other unlocked install. Not yet in CI: per-lock env builds, CPU smoke benchmarks (<15 min) when a task is touched |
+| every PR | `pre-commit`; logic + contract, model-free, on 3.13 (3.11–3.14 on a PR labelled `full-matrix`) from a locked core-only install (`uv sync --locked`), with import contracts and per-distribution sdist-to-wheel builds (`core-only`); the code-version record test (`code_versions_record_test.py`, in `senselab-lean` and pre-commit); the implementer and reviewer models differ (`pr-models`, `scripts/check_pr_models.py`); the model-free release-gate packaging tests (`core-env`); the execution, kernel and lint tests with the `pydra` extra, on 3.13 alone (`core-pydra`); the senselab package's tests from an install without extras (`senselab-lean`); worker logic, env and contract tests on 3.10 (`worker-floor`, the one job that does not install from `uv.lock`: the lock requires Python 3.11 or later, so a locked 3.10 constraints file is a follow). A guard test (`ci_tiers_test.py`) refuses any other unlocked install. Not yet in CI: per-lock env builds, CPU smoke benchmarks (<15 min) when a task is touched |
 | label on a PR (`limits`) | model-free limits only, on 3.13 (`core-limits`); never use cases (H-R54) |
 | nightly (`schedule`, `workflow_dispatch`; `2x-nightly.yaml` on `alpha`) | every PR job against `2.x` with the 3.11–3.14 matrix, and `limits and not model` on 3.13. No use case and no model test: those are ORCD. Not yet in CI: the scale ladder (`benchmarks/scale`, P-33), CPU smoke benchmarks, and 3.15 and the release-tagged-merge trigger of owner item 54 |
 | every pushed SHA on a task or backend change (ORCD) | the model, backend-env and GPU tiers the change touches, and the use cases, submitted from a pinned SHA; the job exports `SENSELAB_TEST_PROFILE=<the group's site profile file>` and, so env trees persist between jobs, `SENSELAB_ENV_ROOT=<scratch>` |

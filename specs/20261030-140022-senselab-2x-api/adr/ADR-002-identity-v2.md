@@ -51,8 +51,10 @@ Principle P-38.
   identity, config digest), as design I-8 requires; `key_for` refuses a server backend's call without it and any
   other backend's call with it (ADR-003, amendment 2026-11-07).
 - **Versions are declared, not hashed.** `task_version` and `backend_version` are bumped by
-  developers. A CI check fails when a task's or backend's source changes without a version bump,
-  comparing a source digest against the last released one.
+  developers. The committed record `data/code_versions.json` holds each declaration's version and the
+  digest of its implementation (amendment 2026-12-13, ADR-006); a contract test fails when the
+  implementation changed at the recorded version, and the author either bumps the version (the output
+  changed) or re-records at the same version with `--output-unchanged` (a refactor).
 - **What is never hashed:** function code, Python objects and environments.
 
 **2. Execution context: recorded with every result, never part of the key.**
@@ -93,7 +95,7 @@ may serve a request in context C:
   profiles.
 - **Changing a decoder or driver no longer invalidates the cache.** Its effect is caught by
   equivalence measurement and verify sampling, not by key churn.
-- **Declared versions put a duty on developers.** The CI source-digest check enforces it.
+- **Declared versions put a duty on developers.** The code-version contract test enforces it.
 
 ## Alternatives rejected
 - **Hashing function code.** It is not portable across platforms, and it misses called functions
