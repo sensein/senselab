@@ -25,7 +25,7 @@ from senselab_core.kernel.signals import (
     UndecodableSource,
     audio_channels,
 )
-from senselab_core.runtime import audio_io
+from senselab_core.runtime import audio_io, stamping
 from senselab_core.runtime.audio_io import READER, open_audio, source_group, stamp
 from senselab_worker.digest import identity_digest
 from senselab_worker.hashing import content_identity
@@ -279,7 +279,7 @@ def test_copies_of_a_source_recording_do_not_read_the_file(tmp_path: Path, open_
 @pytest.mark.logic
 def test_memo_stays_at_its_bound_and_evicts_the_least_recently_used() -> None:
     """Inserting past the bound keeps the size at the bound; the least recently used entry goes first."""
-    memo = audio_io.Memo(3)
+    memo = stamping.Memo(3)
     for i in range(10):
         memo.put(i, i)
         assert len(memo) == min(i + 1, 3)
@@ -287,22 +287,22 @@ def test_memo_stays_at_its_bound_and_evicts_the_least_recently_used() -> None:
     memo.put(10, 10)
     assert [memo.get(k) for k in (7, 8, 9, 10)] == [7, None, 9, 10]
     with pytest.raises(ValueError):
-        audio_io.Memo(0)
+        stamping.Memo(0)
 
 
 def _restamped_in_a_fresh_process(pickled: bytes) -> tuple[int, int, Audio]:
     """Load and check `pickled` in this (fresh) process; return the memo size after loading and after the check."""
     loaded = pickle.loads(pickled)
-    loaded_only = len(audio_io.VERIFIED)
+    loaded_only = len(stamping.VERIFIED)
     group = loaded.groups["audio"]
     audio_io.check(group.source_stamp, group.source)
-    return loaded_only, len(audio_io.VERIFIED), copy.copy(loaded)
+    return loaded_only, len(stamping.VERIFIED), copy.copy(loaded)
 
 
 @pytest.mark.logic
 def test_source_memos_are_bounded_and_rederive_missing_entries(tmp_path: Path) -> None:
     """The per-process memo is bounded; a process holding no entry for a value's file re-stamps the file."""
-    assert audio_io.VERIFIED.maxsize == audio_io.SOURCE_MEMO_ENTRIES
+    assert stamping.VERIFIED.maxsize == stamping.SOURCE_MEMO_ENTRIES
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     first = open_audio(write_wav(tmp_path / "a"))
@@ -380,7 +380,7 @@ def test_a_full_read_keeps_two_chunks_at_most(tmp_path: Path, kind: str) -> None
     fd = os.open(p, os.O_RDONLY)
     held: list[int] = []
     try:
-        checked = audio_io._ChunkChecked(fd, stamp, p)
+        checked = stamping._ChunkChecked(fd, stamp, p)
         with soundfile.SoundFile(checked) as f:
             while len(f.read(RATE, dtype="float32")):
                 held.append(checked.held)

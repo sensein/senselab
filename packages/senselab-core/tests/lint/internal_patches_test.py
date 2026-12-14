@@ -122,7 +122,7 @@ def test_no_test_module_substitutes_a_senselab_internal() -> None:
         ("import senselab_core.runtime.revision as mr\nmr._MEMO = {}\n", 1),
         ("from senselab_core.runtime.store import ResultStore\nsetattr(ResultStore, 'get', None)\n", 1),
         ("import os\nmonkeypatch.setattr(os, 'open', None)\nos.lstat = None\n", 0),
-        ("from senselab_core.runtime import audio_io\naudio_io.VERIFIED.clear()\n", 0),
+        ("from senselab_core.runtime import stamping\nstamping.VERIFIED.clear()\n", 0),
         ("setattr(*owner, value)\n", 1),
         ("from senselab_core.runtime.models import WEIGHTS\nwith pytest.raises(TypeError):\n    WEIGHTS['x'] = 1\n", 0),
     ],

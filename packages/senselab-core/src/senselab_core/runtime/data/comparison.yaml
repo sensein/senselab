@@ -35,6 +35,14 @@ types:
       groups.*.data: {close: samples}
       groups.*.timestamps_ns: {close: time_ns}
       groups.*: exact
+  accelerometry@1:
+    holds: groups*data
+    fields:
+      format: exact
+      identity: exact
+      anchor.*: exact
+      groups.*.data: exact
+      groups.*: exact
   embedding@1:
     holds: vector
     fields:

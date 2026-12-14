@@ -24,8 +24,9 @@ def undeclared(types: dict[str, type[Frozen]]) -> list[str]:
 
 
 def test_the_types_with_an_identity_leaf_are_the_signals() -> None:
-    """The lint covers audio, recording and text; a new type with an `identity` leaf joins it by its field."""
+    """The lint covers the signals and text; a new type with an `identity` leaf joins it by its field."""
     assert sorted(t for t, c in WIRE_FORMATS.items() if IDENTITY_LEAF in c.model_fields) == [
+        "accelerometry@1.0",
         "audio@3.0",
         "recording@3.0",
         "text@1.0",

@@ -7,7 +7,7 @@ profile slice `dataset.<section>.<key>` (`TaskSpec.profile_slices`), `<section>`
 import math
 import re
 from collections.abc import Mapping
-from typing import Annotated, Any, ClassVar, Final, TypeVar
+from typing import Annotated, Any, ClassVar, Final, Literal, TypeVar
 
 from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer, StringConstraints, model_validator
 
@@ -80,12 +80,14 @@ class EntitySpec(Frozen):
 
 
 class SeriesLayout(Frozen):
-    """How a table file is a series: its time column, its channels by column, its rate in Hz, the clock it is on.
+    """How a table file is a series: its time column and the unit it is in, its channels by column, its rate, its clock.
 
-    A layout without a time column is regular at `rate`; one without a rate is timed by its time column.
+    A layout without a time column is regular at `rate`; one without a rate is timed by its time column, whose
+    `time_unit` is `s`, `ms`, `us` or `ns`. A regular layout has no time unit.
     """
 
     time_column: NonEmptyStr | None = None
+    time_unit: Literal["s", "ms", "us", "ns"] | None = None
     columns: Annotated[Mapping[NonEmptyStr, ChannelInfo], AfterValidator(FrozenMapping), PlainSerializer(dict)]
     rate: Rate | None = None
     clock_id: NonEmptyStr
@@ -96,6 +98,8 @@ class SeriesLayout(Frozen):
     def _timed(self) -> "SeriesLayout":
         if self.time_column is None and self.rate is None:
             raise ValueError("a series layout states its time_column or rate")
+        if (self.time_column is None) != (self.time_unit is None):
+            raise ValueError("a series layout states a time_unit exactly when it has a time_column")
         return self
 
 

@@ -6,7 +6,16 @@ import numpy
 import pytest
 import soundfile
 from senselab_core.kernel.signals import AUDIO_GROUP, Audio, RegularGroup
-from senselab_core.testing.synth import TONE_BASE_HZ, TONE_STEP_HZ, chirp, noise, tone, tone_set, write_wav
+from senselab_core.testing.synth import (
+    TONE_BASE_HZ,
+    TONE_STEP_HZ,
+    accelerometry,
+    chirp,
+    noise,
+    tone,
+    tone_set,
+    write_wav,
+)
 
 pytestmark = pytest.mark.logic
 
@@ -60,3 +69,17 @@ def test_write_wav_roundtrip(tmp_path: Path) -> None:
     path = write_wav(tone(300.0, duration_s=0.1), tmp_path / "t.wav")
     data, sr = soundfile.read(path, dtype="float32")
     assert sr == 16_000 and data.shape == (1600,)
+
+
+def test_accelerometry_is_seeded_gravity_with_an_optional_tone() -> None:
+    """Three `g` axes at the rate: z carries 1 g and x the tone; the same seed gives the same samples."""
+    rate = 100.0
+    a = accelerometry(10.0, rate, seed=3, tone_hz=5.0)
+    assert a.channels[0].units == "g" and [c.name for c in a.channels] == ["x", "y", "z"]
+    x = a.read()
+    assert x.shape == (3, 1000) and x.dtype == numpy.float32
+    assert numpy.array_equal(x, accelerometry(10.0, rate, seed=3, tone_hz=5.0).read())
+    assert not numpy.array_equal(x, accelerometry(10.0, rate, seed=4, tone_hz=5.0).read())
+    assert abs(float(x[2].mean()) - 1.0) < 0.05
+    spectrum = numpy.abs(numpy.fft.rfft(x[0] - x[0].mean()))
+    assert abs(numpy.argmax(spectrum) * rate / x.shape[1] - 5.0) <= rate / x.shape[1]

@@ -16,7 +16,7 @@ from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.declare import InconsistentInputs
 from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy, ResolvedModel
 from senselab_core.kernel.license import License
-from senselab_core.kernel.signals import Recording, StaleSource
+from senselab_core.kernel.signals import Recording, StaleSource, UndecodableSource
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
@@ -103,7 +103,7 @@ def stale(job: Job) -> FaultRecord | None:
                 continue
             try:
                 audio_io.check(stamp, source)
-            except StaleSource as exc:
+            except (StaleSource, UndecodableSource) as exc:
                 return FaultRecord.from_exception(exc)
             except OSError as exc:
                 return FaultRecord.from_exception(StaleSource(f"{source} cannot be read: {exc.strerror or exc}"))

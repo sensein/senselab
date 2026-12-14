@@ -99,8 +99,8 @@ class SourceStamp(Frozen):
     layout the stamp was taken under, so a stamp of the same file under another layout is another stamp.
     `chunks` are the sha256 of each consecutive `chunk_size`-byte chunk of the file and `content` their root, as
     `senselab_worker.hashing.content_identity` gives them; `content` is the identity root of a recording of that
-    file. A windowed read verifies only the chunks it touches. Stamps are taken and checked by a `SourceReader`
-    (`senselab_core.runtime.audio_io`).
+    file. A windowed read verifies only the chunks it touches. Stamps are taken and checked by
+    `senselab_core.runtime.stamping`.
     """
 
     size: int = Field(ge=0)
@@ -123,7 +123,7 @@ class SourceStamp(Frozen):
 
 
 class SourceReader(Protocol):
-    """Decodes a source group's samples from its file; `senselab_core.runtime.audio_io.READER` implements it."""
+    """Decodes a source group's samples from its file; `audio_io.READER` and `series_io.SeriesReader` implement it."""
 
     def decode(self, source: Path, stamp: SourceStamp, first: int, count: int) -> numpy.ndarray:
         """Return `(channels, count)` float32 samples from frame `first`, after checking the file still has `stamp`.
@@ -253,7 +253,7 @@ class RegularGroup(Frozen):
 class RegularSeries(Protocol):
     """Channels sampled together at one rate: what a task over regularly sampled channels reads.
 
-    `RegularGroup` and `Audio` implement it.
+    `RegularGroup` and `RegularRecording` (so `Audio` and `Accelerometry`) implement it.
     """
 
     @property
@@ -317,6 +317,8 @@ class Recording(Frozen):
     """
 
     IDENTITY_TYPE: ClassVar[str] = "recording"
+    GROUP: ClassVar[str] = "series"
+    """The name a series file's one group is held under."""
     identity_ignore: ClassVar[tuple[str, ...]] = ("identity", "anchor.*")
 
     groups: Groups
@@ -371,20 +373,6 @@ def group_content(group: RegularGroup | IrregularGroup) -> object:
     return group.model_dump()
 
 
-def _audio_group(groups: Mapping[str, RegularGroup | IrregularGroup]) -> RegularGroup:
-    group = groups.get(AUDIO_GROUP)
-    if list(groups) != [AUDIO_GROUP] or not isinstance(group, RegularGroup):
-        raise ValueError(f"audio has exactly one regular group named {AUDIO_GROUP!r}, got {list(groups)}")
-    channels = group.channels
-    if any(c.type != "audio" for c in channels):
-        raise ValueError(f"audio channels must have type 'audio', got {[c.type for c in channels]}")
-    if len({c.units for c in channels}) != 1:
-        raise ValueError(f"audio channels must share units, got {[c.units for c in channels]}")
-    if group.data is not None and group.data.dtype != AUDIO_DTYPE:
-        raise ValueError(f"audio samples are held as float32 full scale, got {group.data.dtype}")
-    return group
-
-
 def audio_channels(count: int) -> tuple[ChannelInfo, ...]:
     """Return `count` audio channels in full-scale units, named `ch0`, `ch1`, ..."""
     return tuple(ChannelInfo(name=f"ch{i}", type="audio", units=AUDIO_UNITS) for i in range(count))
@@ -395,53 +383,53 @@ _GROUPS: TypeAdapter[Mapping[str, RegularGroup | IrregularGroup]] = TypeAdapter(
 )
 
 
-class Audio(Recording):
-    """A recording of one regular group named `audio` whose channels are all of type `audio`, in one unit.
+class RegularRecording(Recording):
+    """A recording of one regular group named `GROUP`; it implements `RegularSeries`.
 
-    Held samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `"content:" +
-    identity_digest("audio@4", {"npy": npy_digest("npy@1", <the (channels, samples) data>),
-    "sampling_rate": rate, "channels": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held
-    with its file's stamp) is `"content:" + identity_digest("audio-file@1", {"content": <the root of the file's content
-    identity>, "channels": <each ChannelInfo's model_dump()>})`, so relabelled channels are another identity.
+    A subclass states `GROUP` and which groups it holds in `check_group`. This base is not a port type.
     """
 
-    if TYPE_CHECKING:
+    port_value: ClassVar[bool] = False
 
-        def __init__(
-            self,
-            *,
-            groups: Mapping[str, "RegularGroup | IrregularGroup"],
-            anchor: TimeAnchor,
-            identity: str | None = None,
-        ) -> None:
-            """Validate `groups` and `anchor`, deriving `identity` or checking the one supplied."""
+    @classmethod
+    def check_group(cls, group: RegularGroup) -> None:
+        """Raise ValueError if `group` is not one this type holds; any regular group is held by default."""
+
+    @classmethod
+    def regular_group(cls, groups: Mapping[str, "RegularGroup | IrregularGroup"]) -> RegularGroup:
+        """Return the one regular group of `groups`, after `check_group`.
+
+        Raises:
+            ValueError: if `groups` is not exactly one regular group named `GROUP`, or `check_group` refuses it.
+        """
+        group = groups.get(cls.GROUP)
+        if list(groups) != [cls.GROUP] or not isinstance(group, RegularGroup):
+            raise ValueError(
+                f"{cls.__name__.lower()} has exactly one regular group named {cls.GROUP!r}, got {list(groups)}"
+            )
+        cls.check_group(group)
+        return group
 
     @classmethod
     def identity_of(cls, groups: Mapping[str, "RegularGroup | IrregularGroup"]) -> str:
-        """Return the identity of audio over `groups`, after checking they are an audio layout.
+        """Return the identity of a recording over `groups`, after checking they are one group this type holds.
 
         Raises:
-            ValueError: if `groups` is not one regular `audio` group of float32 audio channels in one unit.
+            ValueError: as `regular_group`.
         """
-        group = _audio_group(groups)
-        if group.source_stamp is not None or group.data is None:
-            file_fields = {"content": _source_root(group), "channels": [c.model_dump() for c in group.channels]}
-            return "content:" + identity_digest("audio-file@1", file_fields)
-        npy = held_npy_digest(group.data)
-        channels = [c.model_dump() for c in group.channels]
-        fields = {"npy": npy, "sampling_rate": group.sampling_rate, "channels": channels}
-        return "content:" + identity_digest("audio@4", fields)
+        cls.regular_group(groups)
+        return super().identity_of(groups)
 
     @property
     def group(self) -> RegularGroup:
-        """The one `audio` group."""
-        group = self.groups[AUDIO_GROUP]
+        """The one group."""
+        group = self.groups[self.GROUP]
         assert isinstance(group, RegularGroup)
         return group
 
     @property
     def channels(self) -> tuple[ChannelInfo, ...]:
-        """The audio channels."""
+        """The channels."""
         return self.group.channels
 
     @property
@@ -457,19 +445,114 @@ class Audio(Recording):
     def read(
         self, start_ns: int | None = None, end_ns: int | None = None, reader: SourceReader | None = None
     ) -> numpy.ndarray:
-        """Return the audio group's samples in `[start_ns, end_ns)`, as `RegularGroup.read`."""
+        """Return the group's samples in `[start_ns, end_ns)`, as `RegularGroup.read`."""
         return self.group.read(start_ns, end_ns, reader)
 
     @classmethod
-    def from_group(cls, group: RegularGroup) -> "Audio":
-        """Return the audio of one regular group of audio channels, its clock named by its identity.
+    def from_group(cls, group: RegularGroup) -> Self:
+        """Return the recording of one regular group, its clock named by its identity.
 
         Raises:
-            ValueError: if `group` is not float32 audio channels in one unit.
+            ValueError: if `group` is not one this type holds.
         """
-        identity = cls.identity_of({AUDIO_GROUP: group})
+        identity = cls.identity_of({cls.GROUP: group})
         anchor = TimeAnchor(clock_id=identity, absolute_start_ns=None)
-        return cls(groups={AUDIO_GROUP: group}, anchor=anchor, identity=identity)
+        return cls(groups={cls.GROUP: group}, anchor=anchor, identity=identity)
+
+
+ACCEL_GROUP = "accel"
+ACCEL_TYPE = "accel"
+ACCEL_UNITS = ("g", "m/s^2")
+"""The units of accelerometry samples: standard gravity and metres per second squared."""
+ACCEL_CHANNELS = (1, 3)
+"""How many channels accelerometry has: one (a magnitude) or three (orthogonal axes)."""
+
+
+class Accelerometry(RegularRecording):
+    """A recording of one regular group named `accel` of one or three `accel` channels in one unit, `g` or `m/s^2`.
+
+    A regular group holds no NaN, so accelerometry holds none.
+    """
+
+    IDENTITY_TYPE: ClassVar[str] = "accelerometry"
+    GROUP: ClassVar[str] = ACCEL_GROUP
+    port_value: ClassVar[bool] = True
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            groups: Mapping[str, "RegularGroup | IrregularGroup"],
+            anchor: TimeAnchor,
+            identity: str | None = None,
+        ) -> None:
+            """Validate `groups` and `anchor`, deriving `identity` or checking the one supplied."""
+
+    @classmethod
+    def check_group(cls, group: RegularGroup) -> None:
+        """Raise ValueError unless `group` has 1 or 3 `accel` channels sharing one unit of `ACCEL_UNITS`."""
+        channels = group.channels
+        if len(channels) not in ACCEL_CHANNELS:
+            raise ValueError(f"accelerometry has {' or '.join(map(str, ACCEL_CHANNELS))} channels, got {len(channels)}")
+        if any(c.type != ACCEL_TYPE for c in channels):
+            raise ValueError(f"accelerometry channels must have type {ACCEL_TYPE!r}, got {[c.type for c in channels]}")
+        if len({c.units for c in channels}) != 1:
+            raise ValueError(f"accelerometry channels must share units, got {[c.units for c in channels]}")
+        if channels[0].units not in ACCEL_UNITS:
+            raise ValueError(f"accelerometry units must be one of {ACCEL_UNITS}, got {channels[0].units!r}")
+
+
+class Audio(RegularRecording):
+    """A recording of one regular group named `audio` whose channels are all of type `audio`, in one unit.
+
+    Held samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `"content:" +
+    identity_digest("audio@4", {"npy": npy_digest("npy@1", <the (channels, samples) data>),
+    "sampling_rate": rate, "channels": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held
+    with its file's stamp) is `"content:" + identity_digest("audio-file@1", {"content": <the root of the file's content
+    identity>, "channels": <each ChannelInfo's model_dump()>})`, so relabelled channels are another identity.
+    """
+
+    GROUP: ClassVar[str] = AUDIO_GROUP
+    port_value: ClassVar[bool] = True
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            groups: Mapping[str, "RegularGroup | IrregularGroup"],
+            anchor: TimeAnchor,
+            identity: str | None = None,
+        ) -> None:
+            """Validate `groups` and `anchor`, deriving `identity` or checking the one supplied."""
+
+    @classmethod
+    def check_group(cls, group: RegularGroup) -> None:
+        """Raise ValueError unless `group` is float32 audio channels in one unit."""
+        channels = group.channels
+        if any(c.type != "audio" for c in channels):
+            raise ValueError(f"audio channels must have type 'audio', got {[c.type for c in channels]}")
+        if len({c.units for c in channels}) != 1:
+            raise ValueError(f"audio channels must share units, got {[c.units for c in channels]}")
+        if group.data is not None and group.data.dtype != AUDIO_DTYPE:
+            raise ValueError(f"audio samples are held as float32 full scale, got {group.data.dtype}")
+
+    @classmethod
+    def identity_of(cls, groups: Mapping[str, "RegularGroup | IrregularGroup"]) -> str:
+        """Return the identity of audio over `groups`, after checking they are an audio layout.
+
+        Raises:
+            ValueError: if `groups` is not one regular `audio` group of float32 audio channels in one unit.
+        """
+        group = cls.regular_group(groups)
+        if group.source_stamp is not None or group.data is None:
+            file_fields = {"content": _source_root(group), "channels": [c.model_dump() for c in group.channels]}
+            return "content:" + identity_digest("audio-file@1", file_fields)
+        npy = held_npy_digest(group.data)
+        channels = [c.model_dump() for c in group.channels]
+        fields = {"npy": npy, "sampling_rate": group.sampling_rate, "channels": channels}
+        return "content:" + identity_digest("audio@4", fields)
 
     @classmethod
     def from_array(cls, a: numpy.ndarray, sampling_rate: float) -> "Audio":

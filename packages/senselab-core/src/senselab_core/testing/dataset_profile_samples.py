@@ -13,7 +13,7 @@ def register_dataset_profile_samples(register: Register) -> None:
     channel = ChannelInfo(name="x", type="accel", units="g")
     layouts = (
         SeriesLayout(columns={"ax": channel}, rate=50.0, clock_id="device"),
-        SeriesLayout(time_column="t", columns={"ax": channel}, clock_id="device"),
+        SeriesLayout(time_column="t", time_unit="ms", columns={"ax": channel}, clock_id="device"),
     )
     register(
         EntitySpec,

@@ -4237,6 +4237,9 @@ dependencies = [
 pandas = [
     { name = "pandas" },
 ]
+parquet = [
+    { name = "pyarrow" },
+]
 
 [package.dev-dependencies]
 test = [
@@ -4247,6 +4250,7 @@ test = [
     { name = "jsonschema" },
     { name = "packaging" },
     { name = "pandas" },
+    { name = "pyarrow" },
     { name = "pyld" },
     { name = "pytest" },
     { name = "pytest-timeout" },
@@ -4266,12 +4270,13 @@ requires-dist = [
     { name = "packaging", specifier = ">=22" },
     { name = "pandas", marker = "extra == 'pandas'" },
     { name = "platformdirs", specifier = ">=2" },
+    { name = "pyarrow", marker = "extra == 'parquet'", specifier = ">=18" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "pyyaml" },
     { name = "senselab-worker", editable = "packages/senselab-worker" },
     { name = "soundfile", specifier = ">=0.12" },
 ]
-provides-extras = ["pandas"]
+provides-extras = ["pandas", "parquet"]
 
 [package.metadata.requires-dev]
 test = [
@@ -4282,6 +4287,7 @@ test = [
     { name = "jsonschema" },
     { name = "packaging" },
     { name = "pandas" },
+    { name = "pyarrow", specifier = ">=18" },
     { name = "pyld" },
     { name = "pytest" },
     { name = "pytest-timeout" },

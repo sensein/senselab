@@ -9,6 +9,9 @@ import pytest
 from pydantic import ValidationError
 from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.signals import (
+    ACCEL_GROUP,
+    ACCEL_UNITS,
+    Accelerometry,
     Audio,
     ChannelInfo,
     IrregularGroup,
@@ -391,3 +394,65 @@ def test_samples_carry_their_files_stamp_only_as_decoded_from_it(tmp_path: Path)
         decoded.model_copy(update={"source_stamp": _stamp(frames=7)})
     with pytest.raises(ValueError, match="source group"):
         RegularGroup.decoded_from(decoded, _Reader(samples))
+
+
+def _accel_group(count: int = 3, units: str = "g", kind: str = "accel", samples: int = 10) -> RegularGroup:
+    channels = tuple(ChannelInfo(name=f"a{i}", type=kind, units=units) for i in range(count))
+    return RegularGroup(channels=channels, sampling_rate=50.0, data=numpy.ones((count, samples), dtype=numpy.float32))
+
+
+_ANCHOR = TimeAnchor(clock_id="device", absolute_start_ns=None)
+
+
+@pytest.mark.logic
+def test_accelerometry_units_validated() -> None:
+    """Accelerometry is one regular `accel` group of one or three channels in one acceleration unit."""
+    for units in ACCEL_UNITS:
+        for count in (1, 3):
+            held = Accelerometry.from_group(_accel_group(count, units))
+            assert held.frames == 10 and held.sampling_rate == 50.0 and held.read(0, 100_000_000).shape == (count, 5)
+            assert isinstance(held, RegularSeries)
+    group = _accel_group()
+    plain = Recording(groups={ACCEL_GROUP: group}, anchor=_ANCHOR)
+    assert Accelerometry(groups={ACCEL_GROUP: group}, anchor=_ANCHOR).identity != plain.identity
+    refused = [
+        ({ACCEL_GROUP: _accel_group(units="mV")}, "units"),
+        ({ACCEL_GROUP: _accel_group(2)}, "1 or 3"),
+        ({ACCEL_GROUP: _accel_group(4)}, "1 or 3"),
+        ({ACCEL_GROUP: _accel_group(kind="ecg")}, "type 'accel'"),
+        ({"other": group}, "exactly one regular group"),
+        ({ACCEL_GROUP: group, "b": _accel_group(1)}, "exactly one regular group"),
+    ]
+    for groups, message in refused:
+        with pytest.raises(ValidationError, match=message):
+            Accelerometry(groups=groups, anchor=_ANCHOR)
+    mixed = RegularGroup(
+        channels=(
+            ChannelInfo(name="a", type="accel", units="g"),
+            ChannelInfo(name="b", type="accel", units="m/s^2"),
+            ChannelInfo(name="c", type="accel", units="g"),
+        ),
+        sampling_rate=50.0,
+        data=numpy.ones((3, 4)),
+    )
+    with pytest.raises(ValidationError, match="share units"):
+        Accelerometry(groups={ACCEL_GROUP: mixed}, anchor=_ANCHOR)
+    with pytest.raises(ValidationError, match="regular"):
+        Accelerometry(groups={ACCEL_GROUP: _irregular_accel(numpy.ones((1, 3)))}, anchor=_ANCHOR)
+
+
+def _irregular_accel(data: numpy.ndarray) -> IrregularGroup:
+    channels = (ChannelInfo(name="a", type="accel", units="g"),)
+    return IrregularGroup(channels=channels, timestamps_ns=numpy.arange(data.shape[1], dtype=numpy.int64), data=data)
+
+
+@pytest.mark.logic
+def test_accelerometry_refuses_nan() -> None:
+    """A NaN sample is refused by the regular group, and an irregular group (which holds NaN) is not accelerometry."""
+    channels = (ChannelInfo(name="a", type="accel", units="g"),)
+    with pytest.raises(ValidationError, match="finite|NaN"):
+        RegularGroup(channels=channels, sampling_rate=50.0, data=numpy.array([[1.0, numpy.nan]]))
+    gappy = _irregular_accel(numpy.array([[1.0, numpy.nan, 1.0]]))
+    assert numpy.isnan(gappy.data).any()
+    with pytest.raises(ValidationError, match="regular"):
+        Accelerometry(groups={ACCEL_GROUP: gappy}, anchor=_ANCHOR)
