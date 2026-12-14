@@ -721,15 +721,19 @@ take fitted profiles.
 
 *Amended 2026-12-14 (Phase 4 Task 11b).* `signal.envelope` is declared (backend `numpy`, host), `like` its series input:
 - **Methods.** `hilbert` is `|hilbert(x)|` per channel, smoothed by a sliding median of `smooth_s` seconds when given
-  (`scipy.signal.medfilt`, zero-padded at the ends, as 1.x's `MedianSmoothing`); `rms` is the root mean square over a
-  centred window of `smooth_s` and requires one. 1.x's Butterworth and percentile smoothers are not carried: a
+  (`scipy.ndimage.median_filter`, ends padded with the nearest sample); `rms` is the root mean square over a window of
+  `smooth_s`, requires one, and clamps the mean square at 0 (a running sum of zeros after sound is a hair negative).
+  **1.x fix:** `MedianSmoothing` zero-padded the ends (`medfilt`), which read the first and last half-window low (3.47 dB
+  in a probe); parity is compared away from the ends. 1.x's Butterworth and percentile smoothers are not carried: a
   Butterworth smoothing is `signal.filter` of the linear envelope, which cannot precede the decibel conversion.
 - **Channels** are not averaged inside the task (1.x `analytic_envelope` averaged them); the mean is `signal.channels`.
 - **Units.** `linear` is in the samples' units, so accelerometry keeps its class. `dbfs` is `20 log10` of the envelope,
   for full-scale (`FS`) samples only (`UnsupportedInput` otherwise), labelled `dBFS` on audio-typed channels. 1.x read
-  `nan` where the envelope was below the input's resolution; a regular group holds no NaN, so such a sample reads the
-  level of float32 resolution, `20 log10(eps)` = -138.47 dBFS.
-- **Open.** The result of a `dbfs` envelope is held as `Audio`; a dedicated track class would not be audio-typed.
+  `nan` where the envelope was below the input's resolution; a regular group holds no NaN, so such a sample reads
+  `FLOOR_DBFS` = `20 log10(eps)` = -138.47 dBFS. That is a decision, not a limit of float32 (eps is the spacing at full
+  scale; float32 expresses far smaller values); `FLOOR_DBFS` is public so a consumer masks floor-valued samples.
+- **Open.** The result of a `dbfs` envelope is held as `Audio` (R-347). Triage's Butterworth and percentile dB
+  smoothing has no 2.x composition (see C-2 and C-9 in `consolidation.md`).
 
 ## 5. Packaging (P-13, P-22, P-25)
 
