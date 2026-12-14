@@ -12,7 +12,7 @@ from senselab.signal.tasks import qc
 from senselab.signal.tasks import series as series_helpers
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
+from senselab_core.kernel.signals import Accelerometry, Audio, ChannelInfo, RegularGroup
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
@@ -53,7 +53,7 @@ def _rows(out: Intervals) -> list[tuple[int, int]]:
 
 
 def _ns(frame: int, rate: float = RATE) -> int:
-    return series_helpers.ns_at(frame, rate)
+    return int(series_helpers.ns_at(frame, rate))
 
 
 def _columns(out: Intervals) -> dict[str, list[float]]:
@@ -224,17 +224,18 @@ def test_a_channel_type_without_bounds_is_refused_with_the_types_that_have_them(
 
 
 @pytest.mark.logic
-def test_the_series_is_read_once_whatever_the_windows_and_channels(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_series_is_read_once_whatever_the_windows_and_channels() -> None:
     """Eight windows of a three-channel series are one read."""
     reads: list[int] = []
-    real = series_helpers.samples_of
 
-    def counting(*args: Any, **kwargs: Any) -> numpy.ndarray:  # noqa: ANN401
-        reads.append(1)
-        return real(*args, **kwargs)
+    class Counted(Accelerometry):
+        def read(self, start_ns: int | None = None, end_ns: int | None = None, reader: Any = None) -> Any:  # noqa: ANN401
+            reads.append(1)
+            return super().read(start_ns, end_ns, reader=reader)
 
-    monkeypatch.setattr(series_helpers, "samples_of", counting)
-    qc._work({"series": accelerometry(8.0, 100.0)}, qc.QcParams(measures=["snr_db"], window_s=1.0))  # noqa: SLF001
+    inner = accelerometry(8.0, 100.0)
+    counted = Counted.model_validate(inner.model_dump())
+    qc._work({"series": counted}, qc.QcParams(measures=["snr_db"], window_s=1.0))  # noqa: SLF001
     assert len(reads) == 1
 
 
