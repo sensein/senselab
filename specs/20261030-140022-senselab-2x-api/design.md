@@ -794,8 +794,9 @@ take fitted profiles.
   of the `discontinuity_window_s` either side (1.x `disruption_extents`' jump times are their ends). `measures` are
   `snr_db` (mean frame variance over the `snr_noise_percentile` frame's, frames at float32's step squared left out; a
   window with none measurable reads `FLOOR_DBFS`, which `signal.summarize` masks), `line_noise_db` (the share of power within
-  `line_half_width_hz` of `line_hz`, which must lie under Nyquist), `clipped_fraction` and `out_of_range_fraction` (the
-  type's `range`, converted to the channel's units), per window of `window_s` (tiling the recording, the tail folded into
+  `line_half_width_hz` of `line_hz`, which must lie under Nyquist), `clipped_fraction` and `out_of_range_fraction` (beyond the
+  type's `range` or the call's `valid_range`, converted to the channel's units), `at_range_fraction` (at or beyond it, to half a float32
+  step: a saturated sensor reports its rail, which `out_of_range_fraction` cannot see; both are the default measures), per window of `window_s` (tiling the recording, the tail folded into
   the last) or over the whole recording. Frame powers are variances, so gravity is not signal. Bounds and minimum runs are
   per channel type in `signal/data/qc.yaml`, and a call sets its sensor's `valid_range`, `gap_min_s` and `flatline_min_s`.
   ClipDaT (`clipped_fraction`, `clipping`) is audio's: it measures against zero, so a resting accelerometer's gravity axis
