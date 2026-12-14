@@ -31,6 +31,7 @@ __all__ = [
     "like_series",
     "ns_at",
     "run_items",
+    "samples_in",
     "samples_of",
     "seconds_ns",
     "series_of",
@@ -126,6 +127,11 @@ def ns_at(frame: int, rate: float) -> int:
 def seconds_ns(seconds: float) -> int:
     """Return `seconds` as integer ns, to the nearest: a user's `0.001` is 1 000 000 ns, not 1 000 000.0000000000208."""
     return round(Fraction(seconds) * NS_PER_S)
+
+
+def samples_in(seconds: float, rate: float) -> Fraction:
+    """Return how many samples at `rate` Hz last `seconds`, the duration taken to the nearest ns."""
+    return Fraction(seconds_ns(seconds)) * Fraction(rate) / NS_PER_S
 
 
 def clock_of(source: Any) -> str:  # noqa: ANN401 - a `RegularSeries`

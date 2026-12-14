@@ -7,7 +7,6 @@ one channel's samples. Bounds, minimum runs and frame lengths are per channel ty
 import math
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from fractions import Fraction
 from importlib import resources
 from typing import Any
 
@@ -19,7 +18,6 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries, frame_at
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import UnsupportedInput
-from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import rescale, series
 from senselab.signal.tasks.floor import FLOOR_AMPLITUDE, FLOOR_DBFS
@@ -247,7 +245,7 @@ def _in_units(value: float, table: Mapping[str, Any], units: str) -> float:
 
 
 def _samples(seconds: float, rate: float, ceil: bool) -> int:
-    exact = Fraction(series.seconds_ns(seconds)) * Fraction(rate) / NS_PER_S
+    exact = series.samples_in(seconds, rate)
     return max(1, math.ceil(exact) if ceil else math.floor(exact))
 
 

@@ -5,7 +5,6 @@ The backend `numpy` and its worker (`load`, `handle`) are this module; `active_r
 
 import math
 from collections.abc import Mapping
-from fractions import Fraction
 from typing import Any
 
 import numpy
@@ -14,7 +13,6 @@ from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import RegularSeries
 from senselab_worker.faults import ContentFault, UnsupportedInput
-from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
 from senselab.signal.tasks.envelope import DBFS_UNITS
@@ -100,11 +98,6 @@ class Numpy:
     """The hysteresis detector in numpy."""
 
 
-def _samples(seconds: float, rate: float) -> Fraction:
-    """Return how many samples at `rate` Hz last `seconds`, taken to the nearest ns."""
-    return Fraction(series.seconds_ns(seconds)) * Fraction(rate) / NS_PER_S
-
-
 def active_runs(
     level: numpy.ndarray, rate: float, params: ActivityParams
 ) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
@@ -122,7 +115,7 @@ def active_runs(
     firsts, stops, peaks = firsts[reach], stops[reach], peaks[reach]
     if not firsts.size:
         return firsts, stops, peaks
-    limit = math.ceil(_samples(params.min_gap_s, rate)) - 1
+    limit = math.ceil(series.samples_in(params.min_gap_s, rate)) - 1
     opens = numpy.concatenate(([True], firsts[1:] - stops[:-1] > limit))
     heads = numpy.flatnonzero(opens)
     firsts, stops, peaks = (
@@ -130,7 +123,7 @@ def active_runs(
         stops[numpy.append(heads[1:] - 1, firsts.size - 1)],
         numpy.maximum.reduceat(peaks, heads),
     )
-    long_enough = stops - firsts >= math.ceil(_samples(params.min_duration_s, rate))
+    long_enough = stops - firsts >= math.ceil(series.samples_in(params.min_duration_s, rate))
     return firsts[long_enough], stops[long_enough], peaks[long_enough]
 
 
