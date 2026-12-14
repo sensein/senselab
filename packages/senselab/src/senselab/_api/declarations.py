@@ -12,6 +12,11 @@ from senselab.text.tasks.pii_spans.profile import PiiProfile, packaged_profile
 DECLARATION_MODULES: tuple[str, ...] = (
     "senselab._api.declarations",
     "senselab.signal.tasks.resample",
+    "senselab.signal.tasks.channels",
+    "senselab.signal.tasks.filter",
+    "senselab.signal.tasks.rescale",
+    "senselab.signal.tasks.crop",
+    "senselab.signal.tasks.place",
     "senselab.metrics.tasks.wer",
     "senselab.metrics.tasks.der",
     "senselab.metrics.tasks.eer",

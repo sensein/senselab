@@ -142,7 +142,7 @@ def _check_channels(channels: tuple[ChannelInfo, ...], rows: int) -> None:
         raise ValueError(f"{len(channels)} channels declared, {rows} channels in the data")
 
 
-def _frame_at(t_ns: int, sampling_rate: float) -> int:
+def frame_at(t_ns: int, sampling_rate: float) -> int:
     """Index of the first sample at or after `t_ns`, sample k lying at k / sampling_rate seconds."""
     return math.ceil(Fraction(t_ns) * Fraction(sampling_rate) / NS_PER_S)
 
@@ -235,8 +235,8 @@ class RegularGroup(Frozen):
         if end is not None and end < start:
             raise ValueError(f"end_ns {end} is before start_ns {start}")
         frames = self.frames
-        first = min(_frame_at(start, self.sampling_rate), frames)
-        stop = frames if end is None else min(_frame_at(end, self.sampling_rate), frames)
+        first = min(frame_at(start, self.sampling_rate), frames)
+        stop = frames if end is None else min(frame_at(end, self.sampling_rate), frames)
         if self.data is not None:
             return self.data[:, first:stop]
         assert self.source is not None and self.source_stamp is not None

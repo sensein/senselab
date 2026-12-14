@@ -6,6 +6,7 @@ stop-band attenuation, `passband_edge` the highest frequency the ripple bound co
 filter, in numpy alone.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
@@ -14,12 +15,12 @@ from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import Env, TaskParams, backend, task
+from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.signals import RegularSeries
-from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.config import load_yaml
-from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
+
+from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.resample"
 KERNEL: dict[str, Any] = load_yaml(resources.files("senselab").joinpath("signal/data/resample.yaml"), "resample.yaml")
@@ -28,7 +29,6 @@ _ROLLOFF: float = float(KERNEL["rolloff"])
 _BETA: float = float(KERNEL["beta"])
 _MAX_BLOCK: int = int(KERNEL["max_block_elements"])
 _FILTER_CACHE: int = int(KERNEL["filter_cache_entries"])
-_INIT_KEYS = frozenset({"array_dir", "device", "model"})
 
 
 class ResampleParams(TaskParams):
@@ -42,7 +42,7 @@ class ResampleParams(TaskParams):
     )
 
 
-@task(name="signal.resample", version="3", kind="transform", like={"series": "series"})
+@task(name="signal.resample", version="4", kind="transform", like={"series": "series"})
 class Resample:
     """Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
 
@@ -54,18 +54,7 @@ class Resample:
     Params = ResampleParams
 
 
-@backend(
-    task="signal.resample",
-    name="numpy-sinc",
-    version="3",
-    stack="dsp",
-    worker=WORKER_MODULE,
-    load_stub={},
-    batch_invariant=True,
-    devices=("cpu",),
-    env=Env.host(),
-    requirements=("numpy", "pyyaml"),
-)
+@series.host_backend("signal.resample", WORKER_MODULE, requirements=("numpy", "pyyaml"), name="numpy-sinc", version="4")
 class NumpySinc:
     """The `kaiser_best` windowed sinc over the reduced ratio `target / rate`, in numpy alone."""
 
@@ -140,54 +129,24 @@ def resample_array(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
     return out
 
 
-def _series(value: object) -> tuple[list[dict[str, Any]], float, numpy.ndarray]:
-    """Return `(channels, sampling_rate, samples)` of a kernel series or its wire form."""
-    if isinstance(value, dict):
-        form: dict[str, Any] = value
-        if "groups" in form:
-            (form,) = form["groups"].values()
-        return list(form["channels"]), float(form["sampling_rate"]), numpy.asarray(form["data"])
-    return [c.model_dump() for c in value.channels], float(value.sampling_rate), value.read(reader=READER)  # type: ignore[attr-defined]
-
-
 def load(init: dict[str, Any]) -> None:
     """Check `init`, which may hold `array_dir`, `device` and `model`; the backend holds no state.
 
     Raises:
         ValueError: on any other key.
     """
-    unknown = sorted(init.keys() - _INIT_KEYS)
-    if unknown:
-        raise ValueError(f"numpy-sinc init takes only {sorted(_INIT_KEYS)}, got {unknown}")
+    series.check_init("numpy-sinc", init)
+
+
+def _work(inputs: Mapping[str, Any], params: ResampleParams) -> dict[str, Any]:
+    source = series.series_of(inputs["series"])
+    rate = source.sampling_rate
+    if rate != int(rate):
+        raise ContentFault(f"sampling rate {rate} Hz is not a whole number of Hz")
+    out = resample_array(series.samples_of(source), int(rate), params.target_rate)
+    return {"series": series.like_series(source, source.channels, float(params.target_rate), out)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"series": <regular-group@3.0 wire form>}}` per item, or its error."""
-    target = ResampleParams.model_validate(
-        {k: v for k, v in without_fault(params).items() if k != "backend_params"}
-    ).target_rate
-    faults = injected(params)
-    results: list[dict[str, Any]] = []
-    for item in items:
-        try:
-            if item["id"] in faults.fail_items:
-                raise ContentFault(f"injected failure for item {item['id']}")
-            results.append({"outputs": {"series": _resampled(item["inputs"]["series"], target)}})
-        except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's error
-            results.append({"error": exc})
-    return results
-
-
-def _resampled(value: object, target: int) -> dict[str, Any]:
-    channels, rate, samples = _series(value)
-    if rate != int(rate):
-        raise ContentFault(f"sampling rate {rate} Hz is not a whole number of Hz")
-    out = resample_array(samples, int(rate), target)
-    return {
-        "format": "regular-group@3.0",
-        "channels": channels,
-        "sampling_rate": float(target),
-        "data": out.astype(numpy.float32),
-        "source": None,
-        "source_stamp": None,
-    }
+    """Return one `{"outputs": {"series": <wire form>}}` per item, or its error."""
+    return series.run_items(items, params, ResampleParams, _work)

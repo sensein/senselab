@@ -39,7 +39,7 @@ import numpy
 from pydantic import BaseModel, ValidationError
 from senselab_worker.digest import identity_digest, npy_digest
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import FaultClass
+from senselab_worker.faults import FaultClass, UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
@@ -55,7 +55,7 @@ from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionCo
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
-from senselab_core.kernel.wire import wire_form
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare, holds_content
 from senselab_core.runtime.keys import SINGLE, Call, Placement, call_identity_of, fixed_formation, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
@@ -125,9 +125,10 @@ def _group(samples: numpy.ndarray) -> dict[str, Any]:
     }
 
 
-def _regular_series(item: str, port: str, frames: int = 800) -> dict[str, Any]:
-    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`."""
-    return _group(_tone(item, port, frames))
+def _regular_series(item: str, port: str, frames: int = AUDIO_RATE) -> dict[str, Any]:
+    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`, in g: a second at 16 kHz."""
+    group = _group(_tone(item, port, frames))
+    return {**group, "channels": [{**group["channels"][0], "name": "x", "type": "accel", "units": "g"}]}
 
 
 def _audio(item: str, port: str, frames: int = AUDIO_FRAMES) -> dict[str, Any]:
@@ -204,6 +205,11 @@ def _text_spans(item: str, port: str) -> dict[str, Any]:
     return wire_form(TextSpans.over(text, start=[0, 3], end=[1, 9], label=numpy.array([label, "phone"])))
 
 
+def _timed(item: str, port: str) -> list[object]:
+    """Return the wire forms of two results of times, one per turn of `_intervals`."""
+    return [_intervals(item, f"{port}0"), _intervals(item, f"{port}1")]
+
+
 WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "json": lambda item, port: f"{item}:{port}",
     "RegularSeries": _regular_series,
@@ -211,6 +217,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Text": _text,
     "Transcript": _transcript,
     "Intervals": _intervals,
+    "list[Timed]": _timed,
     "Trials": _trials,
     "TextSpans": _text_spans,
 }
@@ -408,6 +415,7 @@ def _backend_cases(
         ("key_independent_of_hash_seed", functools.partial(_key_independent_of_hash_seed, build, hash_seed_timeout_s))
     )
     cases.append(("content_fault_isolated", _content_fault_isolated))
+    cases.append(("like_keeps_class", _like_keeps_class))
     if backend.min_input_ns is not None:
         cases.append(("input_below_declared_minimum_is_content_fault", _input_below_minimum))
     cases.append(("backend_license", functools.partial(_backend_license, lock_records)))
@@ -657,6 +665,42 @@ def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
     assert _comparable((faulted[0], faulted[2])) == _comparable((clean[0], clean[2])), (
         "a content fault on b changed its batch-mates"
     )
+
+
+def _retargeted(value: object, clock: str) -> object:
+    """Return a wire form that names a clock (`clock_id`) naming `clock`, any other value as it is."""
+    return {**value, "clock_id": clock} if isinstance(value, dict) and "clock_id" in value else value
+
+
+def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
+    """Run the backend on audio and on accelerometry: each output `like` a series is of its input's class.
+
+    A class the task names as one it does not take (`UnsupportedInput`) is skipped; any other fault is a failure, and
+    the task must take at least one class. The accelerometry source is 1 kHz, above twice any probe cutoff.
+    """
+    from senselab_core.testing.synth import accelerometry  # noqa: PLC0415 - synth imports the runtime
+
+    ports = {out: port for out, port in task.like.items() if task.inputs[port] == "RegularSeries"}
+    if not ports:
+        raise unittest.SkipTest(f"{task.name!r} has no output like a RegularSeries")
+    sources = {"audio": _audio("a", "series", AUDIO_RATE), "accelerometry": wire_form(accelerometry(1.0, 1000.0))}
+    params = probe_params(task).model_dump(mode="json")
+    with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
+        for out_port, in_port in ports.items():
+            kept = []
+            for name, source in sources.items():
+                kind = type(from_wire_form(source))
+                clock = from_wire_form(source).anchor.clock_id  # type: ignore[attr-defined]
+                inputs = {p: _retargeted(WIRE_INPUTS[t]("a", p), clock) for p, t in task.inputs.items()}
+                [result] = w.run([{"id": "a", "inputs": {**inputs, in_port: source}}], params)
+                if "outputs" not in result:
+                    assert result["error"]["type"] == UnsupportedInput.__name__, f"{name}: {result}"
+                    continue
+                form = result["outputs"][out_port]
+                forms = form if isinstance(form, list) else [form]
+                assert forms and all(type(from_wire_form(f)) is kind for f in forms), f"{name} did not keep its class"
+                kept.append(name)
+            assert kept, f"{task.name!r} takes neither audio nor accelerometry"
 
 
 def _input_below_minimum(task: TaskSpec, backend: BackendSpec) -> None:

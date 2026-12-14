@@ -4103,6 +4103,8 @@ wheels = [
 name = "senselab"
 source = { editable = "." }
 dependencies = [
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "senselab-core" },
     { name = "senselab-worker" },
 ]
@@ -4163,6 +4165,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "scipy", specifier = ">=1.11" },
     { name = "senselab-core", editable = "packages/senselab-core" },
     { name = "senselab-worker", editable = "packages/senselab-worker" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.4" },

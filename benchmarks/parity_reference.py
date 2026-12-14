@@ -268,6 +268,15 @@ def _series(samples: Sequence[Any], rate: float) -> dict[str, Any]:
     return {"series": {"format": REGULAR_GROUP, "data": data, "sampling_rate": rate}}
 
 
+def held_groups(outputs: Mapping[str, Any]) -> dict[str, Any]:
+    """Return `outputs` with each recording of one regular group replaced by that group, as a 1.x series is."""
+    out: dict[str, Any] = {}
+    for port, form in outputs.items():
+        groups = form.get("groups") if isinstance(form, Mapping) else None
+        out[port] = {**next(iter(groups.values())), "format": REGULAR_GROUP} if groups and len(groups) == 1 else form
+    return out
+
+
 def project(record: Mapping[str, Any]) -> Fields:
     """Return the 2.x-keyed output fields of one 1.x output record.
 
@@ -543,7 +552,7 @@ def run(  # noqa: PLR0913 - what one 2.x parity run fixes
         for group in groups:
             for result in worker.run([{"id": i, "inputs": items[i]} for i in group], params):
                 if "outputs" in result:
-                    fields = flatten(result["outputs"])
+                    fields = flatten(held_groups(result["outputs"]))
                     seen[result["id"]][batch] = fields if arrays is None else externalize(fields, arrays)
     return ParityOutputs(
         flatten=FLATTEN_VERSION,

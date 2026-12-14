@@ -7,6 +7,11 @@ Regenerate with `uv run python scripts/generate_task_api.py`.
 
 import senselab._api.declarations
 import senselab.signal.tasks.resample
+import senselab.signal.tasks.channels
+import senselab.signal.tasks.filter
+import senselab.signal.tasks.rescale
+import senselab.signal.tasks.crop
+import senselab.signal.tasks.place
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
@@ -738,7 +743,7 @@ class signal:
     """The `signal.*` tasks."""
 
     class Resample(ConfiguredTask):
-        """The configured, immutable task signal.resample v3 (transform): series -> series."""
+        """The configured, immutable task signal.resample v4 (transform): series -> series."""
 
         name = "signal.resample"
 
@@ -819,6 +824,440 @@ class signal:
             target_rate=target_rate,
             backend_params=backend_params,
         )(series)
+
+    class Channels(ConfiguredTask):
+        """The configured, immutable task signal.channels v1 (transform): series -> channels."""
+
+        name = "signal.channels"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            op: Literal["select", "vector_magnitude", "mean", "rereference"],
+            channels: tuple[str, ...] = (),
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "op": op,
+                    "channels": channels,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            op: Literal["select", "vector_magnitude", "mean", "rereference"] = UNSET,
+            channels: tuple[str, ...] = UNSET,
+        ) -> "signal.Channels":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "op": op,
+                    "channels": channels,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def channels(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        op: Literal["select", "vector_magnitude", "mean", "rereference"],
+        channels: tuple[str, ...] = (),
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Channels` on the inputs: exactly `signal.Channels(model, **params)(...)`."""
+        return _signal_Channels(
+            model,
+            op=op,
+            channels=channels,
+            backend_params=backend_params,
+        )(series)
+
+    class Filter(ConfiguredTask):
+        """The configured, immutable task signal.filter v1 (transform): series -> filtered."""
+
+        name = "signal.filter"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            kind: Literal["lowpass", "highpass", "bandpass", "bandstop", "notch", "detrend"],
+            cutoff_hz: tuple[float, ...],
+            order: int | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "kind": kind,
+                    "cutoff_hz": cutoff_hz,
+                    "order": order,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            kind: Literal["lowpass", "highpass", "bandpass", "bandstop", "notch", "detrend"] = UNSET,
+            cutoff_hz: tuple[float, ...] = UNSET,
+            order: int | None = UNSET,
+        ) -> "signal.Filter":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "kind": kind,
+                    "cutoff_hz": cutoff_hz,
+                    "order": order,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def filter(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        kind: Literal["lowpass", "highpass", "bandpass", "bandstop", "notch", "detrend"],
+        cutoff_hz: tuple[float, ...],
+        order: int | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Filter` on the inputs: exactly `signal.Filter(model, **params)(...)`."""
+        return _signal_Filter(
+            model,
+            kind=kind,
+            cutoff_hz=cutoff_hz,
+            order=order,
+            backend_params=backend_params,
+        )(series)
+
+    class Rescale(ConfiguredTask):
+        """The configured, immutable task signal.rescale v1 (transform): series -> rescaled."""
+
+        name = "signal.rescale"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            to_units: str,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "to_units": to_units,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            to_units: str = UNSET,
+        ) -> "signal.Rescale":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "to_units": to_units,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def rescale(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        to_units: str,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Rescale` on the inputs: exactly `signal.Rescale(model, **params)(...)`."""
+        return _signal_Rescale(
+            model,
+            to_units=to_units,
+            backend_params=backend_params,
+        )(series)
+
+    class Crop(ConfiguredTask):
+        """The configured, immutable task signal.crop v1 (transform): series, spans -> clips, extents."""
+
+        name = "signal.crop"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            pad_s: float = 0.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "pad_s": pad_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            pad_s: float = UNSET,
+        ) -> "signal.Crop":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "pad_s": pad_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def crop(
+        series: RegularSeries | str | PathLike[str],
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        pad_s: float = 0.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Crop` on the inputs: exactly `signal.Crop(model, **params)(...)`."""
+        return _signal_Crop(
+            model,
+            pad_s=pad_s,
+            backend_params=backend_params,
+        )(series, spans)
+
+    class Place(ConfiguredTask):
+        """The configured, immutable task signal.place v1 (transform): elements, spans -> placed."""
+
+        name = "signal.place"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Place":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            elements: object,
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "elements": elements,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            elements: object,
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "elements": elements,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def place(
+        elements: object,
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Place` on the inputs: exactly `signal.Place(model, **params)(...)`."""
+        return _signal_Place(
+            model,
+            backend_params=backend_params,
+        )(elements, spans)
 
 
 class text:
@@ -922,5 +1361,10 @@ _metrics_Eer = metrics.Eer
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
+_signal_Channels = signal.Channels
+_signal_Crop = signal.Crop
+_signal_Filter = signal.Filter
+_signal_Place = signal.Place
 _signal_Resample = signal.Resample
+_signal_Rescale = signal.Rescale
 _text_PiiSpans = text.PiiSpans

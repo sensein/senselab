@@ -12,9 +12,8 @@ from senselab_worker.faults import ContentFault
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import Keyed, content_identity
-from senselab_core.kernel.declare import TaskSpec, kernel_types
+from senselab_core.kernel.declare import TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import readable
-from senselab_core.kernel.graph import list_item
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind

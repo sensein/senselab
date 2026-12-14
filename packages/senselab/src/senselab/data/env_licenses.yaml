@@ -528,6 +528,13 @@ envs:
         date: '2026-11-04'
         how: license-field
       version: 2.33.1
+    scipy:
+      expression: BSD-3-Clause
+      source: scipy 1.18.1 classifier
+      verified:
+        date: '2026-12-13'
+        how: classifier
+      version: 1.18.1
     soundfile:
       expression: BSD-3-Clause
       source: soundfile 0.13.1 license-field

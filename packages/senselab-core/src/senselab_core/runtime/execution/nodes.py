@@ -24,8 +24,8 @@ from typing import Annotated, Any
 import attrs
 
 from senselab_core.kernel.absent import AbsentMode
-from senselab_core.kernel.declare import BackendSpec, TaskSpec
-from senselab_core.kernel.graph import INPUT, list_item, order, split
+from senselab_core.kernel.declare import BackendSpec, TaskSpec, list_item
+from senselab_core.kernel.graph import INPUT, order, split
 from senselab_core.kernel.identity import (
     CallIdentity,
     EnvLock,

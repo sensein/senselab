@@ -440,7 +440,7 @@ def input_model(port_type: str) -> type[BaseModel] | None:
     """Return the model `bind_input` holds a value of `port_type` as: the type itself, or what a protocol port binds to.
 
     `Text` binds to `PlainText` and a type with a reader to what the reader returns; None for a type that is not a
-    kernel type.
+    kernel type, and for a protocol no one model holds (`Timed`).
     """
     kernel_type = kernel_types().get(port_type)
     if kernel_type is None:
@@ -449,6 +449,8 @@ def input_model(port_type: str) -> type[BaseModel] | None:
         return kernel_type
     if port_type == "Text":
         return PlainText
+    if port_type not in _READERS:
+        return None
     returned: type[BaseModel] = get_type_hints(_READERS[port_type][0])["return"]
     return returned
 

@@ -9,8 +9,7 @@ from pydantic import Field, model_validator
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
-from senselab_core.kernel.declare import BackendSpec, kernel_types
-from senselab_core.kernel.graph import list_item
+from senselab_core.kernel.declare import BackendSpec, kernel_types, list_item
 from senselab_core.kernel.signals import IrregularGroup, Recording, RegularGroup, Text
 from senselab_core.runtime.execution.executor import AbsentRead
 from senselab_core.runtime.keys import BUCKET, SINGLE, fixed_formation

@@ -1,6 +1,7 @@
 """Samples of the regular-recording types, for the value contracts."""
 
 from collections.abc import Callable
+from typing import Any
 
 import numpy
 
@@ -8,6 +9,10 @@ from senselab_core.kernel.signals import Accelerometry, ChannelInfo, RegularGrou
 from senselab_core.testing.synth import accelerometry
 
 Register = Callable[..., None]
+Run = Callable[..., dict[str, Any]]
+"""A `signal.*` worker module run on one item: `run(module, params, **inputs)` gives its outputs as kernel values."""
+Refused = Callable[..., BaseException]
+"""A `signal.*` worker module run on one item that fails: `refused(module, params, **inputs)` gives its error."""
 
 
 def register_signal_samples(register: Register) -> None:

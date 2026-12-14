@@ -6,7 +6,7 @@ marks:
   provisional:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
-ceiling: 37
+ceiling: 36
 groups:
 - id: C-1
   replacement: audio.embeddings
@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
+    sha256: 5a54349f1e93b21dd5c0c272835f35fbae555aecf8bee61819ee968ad70bbb20
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1119,7 +1119,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
+    sha256: 5a54349f1e93b21dd5c0c272835f35fbae555aecf8bee61819ee968ad70bbb20
     owner: 1b
     status: open
     former_defaults: {}
@@ -1561,7 +1561,7 @@ groups:
   replacement: signal.channels
   version: '1'
   owner: 11a
-  status: open
+  status: closed
   members:
   - name: downmix_audios_to_mono
     task: signal.channels
@@ -1575,7 +1575,7 @@ groups:
     source: src/senselab/audio/tasks/preprocessing/preprocessing.py
     sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
     owner: 11a
-    status: open
+    status: ported
     former_defaults: {}
   - name: select_channel_from_audios
     task: signal.channels
@@ -1589,7 +1589,7 @@ groups:
     source: src/senselab/audio/tasks/preprocessing/preprocessing.py
     sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
     owner: 11a
-    status: open
+    status: ported
     former_defaults: {}
 - id: C-14
   replacement: signal.windows
@@ -1975,7 +1975,7 @@ groups:
       mean: None
 - id: C-20
   replacement: signal.resample
-  version: '3'
+  version: '4'
   owner: 1b
   status: closed
   members:
@@ -2013,7 +2013,7 @@ groups:
     source: src/senselab/audio/tasks/preprocessing/preprocessing.py
     sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
     owner: 11a
-    status: open
+    status: ported
     former_defaults: {}
   - name: extract_segments
     task: signal.crop
@@ -2027,7 +2027,7 @@ groups:
     source: src/senselab/audio/tasks/preprocessing/preprocessing.py
     sha256: f80722f64f6e4e6971b09dfc599d36fb775643cbff40a508d2a0c969191955ed
     owner: 11a
-    status: open
+    status: ported
     former_defaults: {}
   - name: adaptive_crop
     task: signal.crop
@@ -2076,7 +2076,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: ce7a5b74b98362aaa91ae77abc00a98a6d96d441e5ef6d7e8bb2aaa7966d8ba9
+    sha256: 5a54349f1e93b21dd5c0c272835f35fbae555aecf8bee61819ee968ad70bbb20
     owner: 1b
     status: open
     former_defaults: {}
