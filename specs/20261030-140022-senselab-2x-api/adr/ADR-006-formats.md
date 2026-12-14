@@ -1037,26 +1037,29 @@ Times on a model grid are at a resolution of `time_step_ns`, not necessarily mul
 
 | Name | Kind | Change |
 |---|---|---|
-| `source@2` | identity tag | Replaces `source@1`: the digest of one module's source, parsed and unparsed with every bare string statement (docstrings, attribute docstrings) and each class decorator's `version` argument removed, so comments, formatting and docstrings do not move it. |
-| `code-versions@1` | data format | New; replaces `source-digests@1`, which was never written. `packages/senselab/src/senselab/data/code_versions.json`: `{format, declarations: {<task> or <task>/<backend>: {version, modules: {dotted module: source@2 digest}}}}`, sorted. Written only by `scripts/record_code_versions.py`; a lock-like record, not config, so it carries no derivation. |
+| `source@2` | identity tag | Replaces `source@1`: the digest of one module's source, parsed and unparsed with every bare string statement (docstrings, attribute docstrings) and each class decorator's `version` argument removed, then encoded ASCII with `backslashreplace`, so comments, formatting, docstrings and the interpreter's Unicode database do not move it. |
+| `code-versions@1` | data format | New; replaces `source-digests@1`, which was never written. `packages/senselab/src/senselab/data/code_versions.json`: `{format, declarations: {<task> or <task>/<backend>: {version, sources: {dotted module: source@2 digest, <package>/<path>: file@1 digest}}}}`, sorted. Written only by `scripts/record_code_versions.py`; a lock-like record, not config, so it carries no derivation. Amended in place before release. |
+| `TaskSpec.data_sources`, `BackendSpec.data_sources` | declaration field | The packaged files the implementation reads, as `/`-separated paths under the declaring module's top-level package. Not part of any key. |
 
-**Rule.** A declaration's implementation is the module that declared it (recorded by the registry, `Registry.module`)
-and, for a backend, its `worker` and `worker_sources` modules, closed over the modules of the same top-level package
-they import, transitively; `senselab_core` and `senselab_worker` are outside it, their changes are carried by their
-own digest tags. The set comes from the registry after `register`, never from paths. The contract test
+**Rule.** A declaration's implementation is the module that declared it (recorded by the registry, `Registry.module`),
+for a backend also its `worker` and `worker_sources` modules, closed transitively over their imports from the same
+top-level package and from `senselab_core` and `senselab_worker` (the vendored pydra tree excluded; its own checks
+pin it), plus the bytes of its `data_sources`. A `resources.files(...)` read in a module of the declaring package in
+that closure must be one of the entry's `data_sources`, and its path must be built from string constants
+(`UndeclaredData`). The set comes from the registry after `register`, never from paths. The contract test
 `packages/senselab/tests/code_versions_record_test.py` (also a pre-commit hook) fails when a declaration has no entry,
 an entry has no declaration, an implementation changed at the recorded version, a version is below the recorded one,
 or a bump is not yet recorded. For a change at an unchanged version the author chooses: the output changed, so raise
 the version and run `uv run python scripts/record_code_versions.py`; or it did not, so run it with
-`--output-unchanged <name>`, which re-records at the same version and shows in the diff. The script records new,
-removed and bumped entries without a flag and refuses everything else, writing nothing.
+`--output-unchanged <name>`, or `--output-unchanged-from <module or data file>`, which re-records only the entries
+that source alone moved. A new declaration needs `--new <name>`, and a missing record is refused, so no entry is
+re-recorded without a name. The script records removed and bumped entries without a flag and refuses everything
+else, writing nothing. The `pre-commit` CI job prints every entry re-recorded at an unchanged version against the base
+branch's record (`--attested-against`), for the reviewer.
 
-**Shared helpers.** The transitive closure within the package means a change to a helper such as
-`signal/tasks/series.py` or `item_faults.py` fires every declaration that imports it (up to 6 modules per entry
-today). The alternative, defining and worker modules only, missed exactly the class of change the check exists for:
-`signal.resample` changed output through module-level code while its class bodies did not move (Task 11a review).
-A refactor of a shared helper costs one `--output-unchanged` command naming the fired entries.
-
-**Not covered.** Packaged data files a module reads at import (`signal/data/resample.yaml`) are not hashed; a change
-to one that changes output needs a bump by hand. The baseline is the committed record, not the merge-base with `2.x`,
-so the CI job `source-digests` and `scripts/check_source_digests.py` are removed.
+**Shared and kernel modules.** A change to a shared module fires every declaration whose closure holds it: a
+`senselab_core/kernel/declare.py` edit fires all 32 entries today, `signal/tasks/series.py` 12. A refactor is cleared by
+one `--output-unchanged-from <module>`, which still names what moved. Hashing only the defining and worker modules
+missed exactly the class of change the check exists for: `signal.resample` changed output through module-level code
+while its class bodies did not move (Task 11a review). The baseline is the committed record, not the merge-base with
+`2.x`, so the CI job `source-digests` and `scripts/check_source_digests.py` are removed.
