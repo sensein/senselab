@@ -330,12 +330,20 @@ def _density_1x(power: numpy.ndarray) -> numpy.ndarray:
     return numpy.asarray(power * scale)
 
 
-def _levels_1x(power: numpy.ndarray, edges: numpy.ndarray) -> numpy.ndarray:
-    """Return 1.x's mean power in each band of `edges`, as a density in dB; an empty band reads the floor."""
-    density = _density_1x(power)
+def _levels_1x(power: numpy.ndarray, edges: numpy.ndarray, scaled: bool = True) -> numpy.ndarray:
+    """Return 1.x's mean power per band of `edges` in dB, a density if `scaled`; an empty band reads the floor."""
+    values = _density_1x(power) if scaled else power
     freq = numpy.arange(power.size) * GOLDEN["bin_hz"]
     inside = [(freq >= lo) & (freq < hi) for lo, hi in zip(edges[:-1], edges[1:], strict=True)]
-    return numpy.array([10 * numpy.log10(density[i].mean()) if i.any() else spec.FLOOR_DBFS for i in inside])
+    return numpy.array([10 * numpy.log10(values[i].mean()) if i.any() else spec.FLOOR_DBFS for i in inside])
+
+
+def _reproduces_1x_golden(golden_levels: numpy.ndarray) -> None:
+    """The unscaled `_levels_1x` of the golden's bin power is the member's own 1.x golden, `-inf` for an empty band."""
+    raw = _levels_1x(_golden("bin_power"), _golden("ltas_edges"), scaled=False)
+    empty = numpy.isneginf(golden_levels)
+    assert numpy.all(raw[empty] == spec.FLOOR_DBFS)
+    numpy.testing.assert_allclose(raw[~empty], golden_levels[~empty], rtol=0, atol=1e-3)
 
 
 def _ltas_levels(out: dict[str, numpy.ndarray]) -> numpy.ndarray:
@@ -352,6 +360,7 @@ def test_member_long_term_average_spectrum_parity(run: Run) -> None:
     member = _member("long_term_average_spectrum")
     assert (member.task, member.status) == ("signal.spectrum", "ported")
     out = _columns(run, _golden_series(), representation="ltas")
+    _reproduces_1x_golden(_golden("ltas_level_db"))
     _matches_1x_levels(_ltas_levels(out), _levels_1x(_golden("bin_power"), _golden("ltas_edges")))
     edges = spec.ltas_bands("audio", RATE)
     numpy.testing.assert_allclose([lo for lo, _ in edges.values()], _golden("ltas_edges")[:-1])
@@ -363,6 +372,7 @@ def test_member_band_profile_parity(run: Run) -> None:
     member = _member("band_profile")
     assert (member.task, member.status) == ("signal.spectrum", "ported")
     out = _columns(run, _golden_series(), representation="ltas", measures=["band_power", "rolloff_hz"])
+    _reproduces_1x_golden(_golden("profile_level_db"))
     _matches_1x_levels(_ltas_levels(out), _levels_1x(_golden("bin_power"), _golden("ltas_edges")))
     assert out["ch0.rolloff_hz"][0] == GOLDEN["profile_rolloff_hz"]
 
