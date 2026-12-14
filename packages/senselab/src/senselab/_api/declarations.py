@@ -18,6 +18,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.signal.tasks.crop",
     "senselab.signal.tasks.place",
     "senselab.signal.tasks.envelope",
+    "senselab.signal.tasks.windows",
+    "senselab.signal.tasks.spectrum",
     "senselab.metrics.tasks.wer",
     "senselab.metrics.tasks.der",
     "senselab.metrics.tasks.eer",

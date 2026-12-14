@@ -13,6 +13,8 @@ import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.place
 import senselab.signal.tasks.envelope
+import senselab.signal.tasks.windows
+import senselab.signal.tasks.spectrum
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
@@ -28,6 +30,7 @@ import senselab.text.tasks.pii_spans.vllm_backend
 from collections.abc import Mapping
 from os import PathLike
 from senselab._api.call import ConfiguredTask, UNSET
+from senselab.signal.tasks.spectrum import Measure
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
@@ -1355,6 +1358,219 @@ class signal:
             backend_params=backend_params,
         )(series)
 
+    class Windows(ConfiguredTask):
+        """The configured, immutable task signal.windows v1 (transform): series -> windows."""
+
+        name = "signal.windows"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            length_s: float,
+            hop_s: float | None = None,
+            tail: Literal["pin", "fold", "drop"] = "pin",
+            min_tail_s: float = 0.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "length_s": length_s,
+                    "hop_s": hop_s,
+                    "tail": tail,
+                    "min_tail_s": min_tail_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            length_s: float = UNSET,
+            hop_s: float | None = UNSET,
+            tail: Literal["pin", "fold", "drop"] = UNSET,
+            min_tail_s: float = UNSET,
+        ) -> "signal.Windows":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "length_s": length_s,
+                    "hop_s": hop_s,
+                    "tail": tail,
+                    "min_tail_s": min_tail_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def windows(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        length_s: float,
+        hop_s: float | None = None,
+        tail: Literal["pin", "fold", "drop"] = "pin",
+        min_tail_s: float = 0.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Windows` on the inputs: exactly `signal.Windows(model, **params)(...)`."""
+        return _signal_Windows(
+            model,
+            length_s=length_s,
+            hop_s=hop_s,
+            tail=tail,
+            min_tail_s=min_tail_s,
+            backend_params=backend_params,
+        )(series)
+
+    class Spectrum(ConfiguredTask):
+        """The configured, immutable task signal.spectrum v1 (transform): series, spans -> values."""
+
+        name = "signal.spectrum"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            representation: Literal["welch", "ltas", "gammatone"] = "welch",
+            measures: tuple[Measure, ...] = (Measure.BAND_POWER,),
+            bands: Mapping[str, tuple[float, float]] | None = None,
+            frame_s: float | None = None,
+            hop_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "representation": representation,
+                    "measures": measures,
+                    "bands": bands,
+                    "frame_s": frame_s,
+                    "hop_s": hop_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            representation: Literal["welch", "ltas", "gammatone"] = UNSET,
+            measures: tuple[Measure, ...] = UNSET,
+            bands: Mapping[str, tuple[float, float]] | None = UNSET,
+            frame_s: float | None = UNSET,
+            hop_s: float | None = UNSET,
+        ) -> "signal.Spectrum":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "representation": representation,
+                    "measures": measures,
+                    "bands": bands,
+                    "frame_s": frame_s,
+                    "hop_s": hop_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def spectrum(
+        series: RegularSeries | str | PathLike[str],
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        representation: Literal["welch", "ltas", "gammatone"] = "welch",
+        measures: tuple[Measure, ...] = (Measure.BAND_POWER,),
+        bands: Mapping[str, tuple[float, float]] | None = None,
+        frame_s: float | None = None,
+        hop_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Spectrum` on the inputs: exactly `signal.Spectrum(model, **params)(...)`."""
+        return _signal_Spectrum(
+            model,
+            representation=representation,
+            measures=measures,
+            bands=bands,
+            frame_s=frame_s,
+            hop_s=hop_s,
+            backend_params=backend_params,
+        )(series, spans)
+
 
 class text:
     """The `text.*` tasks."""
@@ -1464,4 +1680,6 @@ _signal_Filter = signal.Filter
 _signal_Place = signal.Place
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
+_signal_Spectrum = signal.Spectrum
+_signal_Windows = signal.Windows
 _text_PiiSpans = text.PiiSpans

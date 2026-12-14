@@ -17,6 +17,8 @@ __all__ = [
     "Place",
     "Resample",
     "Rescale",
+    "Spectrum",
+    "Windows",
     "channels",
     "crop",
     "envelope",
@@ -24,6 +26,8 @@ __all__ = [
     "place",
     "resample",
     "rescale",
+    "spectrum",
+    "windows",
 ]
 
 if TYPE_CHECKING:
@@ -36,6 +40,8 @@ if TYPE_CHECKING:
     Place = _namespace.Place
     Resample = _namespace.Resample
     Rescale = _namespace.Rescale
+    Spectrum = _namespace.Spectrum
+    Windows = _namespace.Windows
     channels = _namespace.channels
     crop = _namespace.crop
     envelope = _namespace.envelope
@@ -43,6 +49,8 @@ if TYPE_CHECKING:
     place = _namespace.place
     resample = _namespace.resample
     rescale = _namespace.rescale
+    spectrum = _namespace.spectrum
+    windows = _namespace.windows
 
 
 def __getattr__(name: str) -> Any:

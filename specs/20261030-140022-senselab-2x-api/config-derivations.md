@@ -606,6 +606,18 @@ The order of a call that gives none. 4 is the usual Butterworth order for physio
 
 The notch stops `f0 * (1 +- notch_half_width)`. Mains frequency stays within 1 % of nominal in normal operation (EN 50160: 49.5 to 50.5 Hz for 99.5 % of a year), so 0.02 covers the line and its drift with a factor 2 of margin and leaves 20 Hz and 100 Hz untouched at a 50 Hz line (gain 1 to better than 1e-6). A design choice, not a fit.
 
+## packages/senselab/src/senselab/signal/data/spectrum.yaml
+
+One entry per channel type; `signal.spectrum` refuses a type with none. A window shorter than `frame_s` is one transform of its own length, so its bins are coarser and `band_power` reads the bins it has. Every value is a convention carried from 1.x or a design choice, not a fit to any recording.
+
+### audio
+
+`frame_s` 0.02 and `hop_s` 0.005: the narrowband geometry of 1.x's `band_profile` (20 ms window, 5 ms hop), which resolves harmonics (50 Hz bins at 16 kHz) and averages enough frames for a stable mean power. `remove_mean` false: 1.x did not remove it and a DC offset in audio is a recording property the low band should show. `rolloff_quantile` 0.95: conventional, as in 1.x. `ltas_low_hz` 50 and `ltas_bands` 24: 1.x's `band_profile` settings; below 50 Hz is rumble, not content, and 24 is a size, not a threshold. `bands`: `low` 50 to 500 Hz holds the fundamental and first-formant region of speech, `mid` 500 to 2000 Hz the first and second formants, `high` 2000 to 8000 Hz fricatives and bursts. Conventional speech-acoustics ranges, not fitted. `gammatone`: 40 ERB-spaced channels from 80 to 7800 Hz with a 5 ms hop, the conventional auditory filterbank settings of 1.x.
+
+### accel
+
+`frame_s` 2.0 and `hop_s` 0.5: a 2 s transform has 0.5 Hz bins, fine enough to separate a 4 Hz tremor from a 3 Hz gait harmonic; a 0.5 s hop overlaps the Hann frames by 75 %. `remove_mean` true: gravity is a constant 1 g on one axis, which is a posture and not a movement frequency, and it would otherwise hold most of that axis' energy and set its roll-off at about 1 Hz. `rolloff_quantile` 0.95: as for audio. `ltas_low_hz` 0.5 and `ltas_bands` 8: log-spaced bands from the lowest frequency a 2 s frame resolves to Nyquist, 8 being a size. `bands`: `locomotion` 0.5 to 3 Hz holds the step and stride rate of walking and running (about 1 to 3 Hz); `tremor` 4 to 12 Hz holds Parkinsonian rest tremor (4 to 6 Hz) and essential tremor (4 to 12 Hz). Conventional movement-science ranges, not fitted.
+
 ## packages/senselab/src/senselab/signal/data/units.yaml
 
 ### families
