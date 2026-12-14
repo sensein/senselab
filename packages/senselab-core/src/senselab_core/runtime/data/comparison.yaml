@@ -50,6 +50,7 @@ types:
       vector: {close: embedding}
       space: exact
   events@2:
+    holds: time_ns
     fields:
       format: exact
       time_step_ns: exact
