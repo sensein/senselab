@@ -735,6 +735,29 @@ take fitted profiles.
 - **Open.** The result of a `dbfs` envelope is held as `Audio` (R-347). Triage's Butterworth and percentile dB
   smoothing has no 2.x composition (see C-2 and C-9 in `consolidation.md`).
 
+*Amended 2026-12-14 (Phase 4 Task 11c).* `signal.windows` and `signal.spectrum` are declared (backend `numpy`, host):
+- **Windows.** `Intervals` on the series' clock (a bare group's is its content identity), at the series' sample step,
+  in integer nanoseconds from its first sample; the last end is the length floored, so `signal.crop` accepts it. `pin`
+  (1.x `window_starts`) appends one window ending at the series' end; `fold` and `drop` (1.x squim `plan_windows`) tile
+  the series, and a tail under `min_tail_s` joins the last window or is dropped. A series no longer than a window is one
+  window. 1.x compared with float tolerances (`1e-9`, `1e-6`); 2.x is exact. **Not carried:** `align="events"`
+  (centred windows on event times, 1.x `plan_centred_windows`, C-14, Phase 5) needs an optional `Events` input port,
+  which a task cannot declare yet.
+- **Spectrum.** One `Intervals` per column, in `column_names` order (channel, then measure, then band), each holding one
+  value per window as its `label`. Channels are not combined. The transform is a periodic Hann window on reflect-padded
+  frames and its power is averaged over the window's frames (1.x `bin_power`); a window shorter than the transform is
+  one transform of its own length. `band_power` is `10 log10` of the mean power in `[low, high)`; a band with no bin or
+  no power reads `FLOOR_DBFS` (1.x `-inf`). `rolloff_hz`, `dominant_hz` (DC excluded) and `spectral_entropy` (0 to 1,
+  DC excluded) read 0 where there is no energy, because NaN would never equal itself in a verify comparison.
+  `continuity` is the mean frame-to-frame cosine similarity of the log-magnitude spectrum (1.x returned the trace per
+  sample, smoothed). `welch` bands are `bands` or the channel type's table; `ltas` are log-spaced from the type's low
+  edge to Nyquist (1.x `band_profile`); `gammatone` is the mean level per ERB channel over the frames a window holds
+  whole (1.x `gammatone_filterbank`; its `+1e-10` before the log, which put silence at -200 dB, is the shared floor).
+  **1.x fix:** the gammatone hop is rounded, not truncated.
+- **Open.** `Intervals` has no value column, which Tasks 12a and 13 also assume ("`Intervals` with value columns").
+  `signal.spectrum` therefore outputs `list[Intervals]`, the numbers in `label`, the names in `column_names`; a typed
+  value-column result (`intervals@3`) is an owner decision (P4-17), and the output moves to it when it is made.
+
 ## 5. Packaging (P-13, P-22, P-25)
 
 **Distributions.** One repo builds three distributions as a uv workspace:
