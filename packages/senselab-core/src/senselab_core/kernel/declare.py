@@ -496,7 +496,7 @@ class Registry:
     """Declared tasks and their backends, in declaration order.
 
     Refuses a repeated task name, a repeated backend name within a task, a backend of an undeclared
-    task, and a second task with the same kind and ports (P-37).
+    task, and a second task with the same kind and ports (P-37). Records the module that declared each, when given.
     """
 
     def __init__(self) -> None:
@@ -504,9 +504,12 @@ class Registry:
         self._tasks: dict[str, TaskSpec] = {}
         self._backends: dict[str, dict[str, BackendSpec]] = {}
         self._retired: dict[str, str] = {}
+        self._modules: dict[tuple[str, ...], str] = {}
 
-    def add_task(self, spec: TaskSpec, replaces: tuple[str, ...] = ()) -> None:
-        """Declare `spec`, and each name in `replaces` as retired in its favour (`RetiredTask` on lookup).
+    def add_task(self, spec: TaskSpec, replaces: tuple[str, ...] = (), module: str | None = None) -> None:
+        """Declare `spec`, declared in `module`, and each name in `replaces` as retired in its favour.
+
+        A retired name raises `RetiredTask` on lookup.
 
         Raises:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
@@ -535,9 +538,11 @@ class Registry:
         self._tasks[spec.name] = spec
         self._backends[spec.name] = {}
         self._retired.update(dict.fromkeys(replaces, spec.name))
+        if module is not None:
+            self._modules[(spec.name,)] = module
 
-    def add_backend(self, spec: BackendSpec) -> None:
-        """Declare `spec` for its task.
+    def add_backend(self, spec: BackendSpec, module: str | None = None) -> None:
+        """Declare `spec`, declared in `module`, for its task.
 
         Raises:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
@@ -554,17 +559,25 @@ class Registry:
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
             )
         backends[spec.name] = spec
+        if module is not None:
+            self._modules[(spec.task, spec.name)] = module
 
     def snapshot(self) -> "RegistrySnapshot":
         """Return a copy of the declarations, for `restore`."""
-        return dict(self._tasks), {t: dict(b) for t, b in self._backends.items()}, dict(self._retired)
+        backends = {t: dict(b) for t, b in self._backends.items()}
+        return dict(self._tasks), backends, dict(self._retired), dict(self._modules)
 
     def restore(self, snapshot: "RegistrySnapshot") -> None:
         """Make the declarations those `snapshot` took, dropping any declared since."""
-        tasks, backends, retired = snapshot
+        tasks, backends, retired, modules = snapshot
         self._tasks = dict(tasks)
         self._retired = dict(retired)
         self._backends = {t: dict(b) for t, b in backends.items()}
+        self._modules = dict(modules)
+
+    def module(self, task: str, backend: str | None = None) -> str | None:
+        """Return the module that declared `task`, or its backend `backend`; None when none was recorded."""
+        return self._modules.get((task,) if backend is None else (task, backend))
 
     def tasks(self) -> list[TaskSpec]:
         """Return the declared tasks."""
@@ -628,8 +641,10 @@ def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:
             raise ValueError(f"backend {backend.name!r} leaves out the default {name}={default!r}")
 
 
-RegistrySnapshot = tuple[dict[str, TaskSpec], dict[str, dict[str, BackendSpec]], dict[str, str]]
-"""What `Registry.snapshot` returns: tasks, backends per task, retired names."""
+RegistrySnapshot = tuple[
+    dict[str, TaskSpec], dict[str, dict[str, BackendSpec]], dict[str, str], dict[tuple[str, ...], str]
+]
+"""What `Registry.snapshot` returns: tasks, backends per task, retired names, declaring modules."""
 
 REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
@@ -698,7 +713,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             like=like,
         )
         if registry is not None:
-            registry.add_task(spec, replaces)
+            registry.add_task(spec, replaces, cls.__module__)
         cls.spec = spec  # type: ignore[attr-defined]
         cls.replaces = replaces  # type: ignore[attr-defined]
         return cls
@@ -747,7 +762,7 @@ def backend(*, name: str, version: str, registry: Registry | None = None, **fiel
 
     def declare(cls: C) -> C:
         if registry is not None:
-            registry.add_backend(spec)
+            registry.add_backend(spec, cls.__module__)
         cls.spec = spec  # type: ignore[attr-defined]
         return cls
 
@@ -764,10 +779,10 @@ def declare_module(registry: Registry, module: types.ModuleType) -> None:
     specs = [o.__dict__.get("spec") for o in defined]
     for cls, spec in zip(defined, specs, strict=True):
         if isinstance(spec, TaskSpec):
-            registry.add_task(spec, cls.__dict__.get("replaces", ()))
+            registry.add_task(spec, cls.__dict__.get("replaces", ()), module.__name__)
     for spec in specs:
         if isinstance(spec, BackendSpec):
-            registry.add_backend(spec)
+            registry.add_backend(spec, module.__name__)
 
 
 SCHEMA_DIALECT: str = GenerateJsonSchema.schema_dialect
