@@ -29,6 +29,8 @@ MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "spectrum_1x.json").read_text())
 NS = 1_000_000_000
 RATE = 16000.0
+GAMMATONE_DB = 0.05
+"""The agreement of a gammatone level across scipy builds: its filter is an 8th-order transfer function in `ba` form."""
 SLOW = settings(max_examples=25, deadline=None)
 
 
@@ -334,7 +336,7 @@ def test_member_gammatone_filterbank_parity(run: Run) -> None:
         (name,) = [n for n in out if n.endswith(f".{centre:.1f}Hz")]
         mean = frames[k].mean()
         if frames[k].min() > -100:
-            assert out[name][0] == pytest.approx(mean, abs=1e-3)
+            assert out[name][0] == pytest.approx(mean, abs=GAMMATONE_DB)
 
 
 @pytest.mark.logic
