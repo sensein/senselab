@@ -171,7 +171,7 @@ def _transcript(item: str, port: str) -> dict[str, Any]:
 
 
 def _intervals(item: str, port: str) -> dict[str, Any]:
-    """Return the wire form of two speaker turns, their boundary set by the item and port."""
+    """Return the wire form of two speaker turns with one value column, their boundary set by the item and port."""
     cut = 400_000_000 + _digits(item, port) % 200_000_000
     return wire_form(
         Intervals(
@@ -180,6 +180,9 @@ def _intervals(item: str, port: str) -> dict[str, Any]:
             label=numpy.array(["spk0", "spk1"]),
             clock_id="contract-clock",
             time_step_ns=CONTRACT_STEP_NS,
+            value_names=("probe",),
+            value_units=("1",),
+            values=numpy.array([[0.0], [1.0]]) + _digits(item, port) % 7,
         )
     )
 
@@ -218,6 +221,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Transcript": _transcript,
     "Intervals": _intervals,
     "list[Timed]": _timed,
+    "list[Intervals]": _timed,
     "Trials": _trials,
     "TextSpans": _text_spans,
 }
