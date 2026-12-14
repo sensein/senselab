@@ -198,7 +198,7 @@ repos:
     entry: uv run --frozen --no-sync pytest packages/senselab/tests/code_versions_record_test.py -q -m contract -p no:cacheprovider
     language: system
     pass_filenames: false
-    files: ^(packages/senselab/src/.*\.py|packages/senselab/src/senselab/data/code_versions\.json|packages/senselab-core/src/senselab_core/(kernel/declare|testing/code_versions)\.py|scripts/record_code_versions\.py)$
+    files: ^(packages/senselab/src/.*|packages/senselab-core/src/senselab_core/(?!vendor/).*|packages/senselab-worker/src/.*|scripts/record_code_versions\.py)$
   - id: host-identity
     name: No host or account name read in 2.x source or benchmarks.
     entry: uv run --frozen --no-sync python scripts/check_host_identity.py

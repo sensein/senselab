@@ -4,13 +4,14 @@ Removed and version-bumped declarations are recorded as they are. Everything els
 declaration ``--new``; one whose implementation changed at an unchanged version ``--output-unchanged``, or
 ``--output-unchanged-from MODULE`` when only that module (or data file) moved in it. Anything a flag does not cover is
 refused and nothing is written. ``--attested-against BASE`` writes nothing and prints each entry the record
-re-recorded at an unchanged version since the record ``BASE``.
+re-recorded at an unchanged version since the record ``BASE``; with ``--github SUMMARY`` each is a GitHub warning
+annotation and a line appended to the step summary file ``SUMMARY``.
 
 Usage::
 
     uv run python scripts/record_code_versions.py [--new NAME ...] [--output-unchanged NAME ...]
         [--output-unchanged-from SOURCE ...]
-    uv run python scripts/record_code_versions.py --attested-against BASE
+    uv run python scripts/record_code_versions.py --attested-against BASE [--github SUMMARY]
 """
 
 from __future__ import annotations
@@ -26,6 +27,13 @@ from senselab_core.testing.code_versions import Refused, attested, declared, rea
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = ROOT / "packages" / "senselab" / "src" / "senselab" / "data" / "code_versions.json"
 COMMAND = "uv run python scripts/record_code_versions.py"
+TITLE = "Re-recorded at an unchanged version"
+
+
+def warning(line: str) -> str:
+    """Return `line` as one GitHub `::warning::` annotation, its `%`, CR and LF escaped."""
+    escaped = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return f"::warning title={TITLE}::{escaped}"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -37,6 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     ):
         parser.add_argument(flag, nargs="+", default=[], metavar=metavar, help=meaning)
     parser.add_argument("--attested-against", type=Path, metavar="BASE", help="print what changed since record BASE")
+    parser.add_argument("--github", type=Path, metavar="SUMMARY", help="annotate, and append to step summary SUMMARY")
     return parser
 
 
@@ -45,8 +54,12 @@ def main(argv: list[str] | None = None, *, registry: Registry | None = None, rec
     args = _parser().parse_args(argv)
     try:
         if args.attested_against is not None:
-            for line in attested(read_record(args.attested_against), read_record(record)):
-                print(line)
+            listed = attested(read_record(args.attested_against), read_record(record))
+            for line in listed:
+                print(warning(line) if args.github else line)
+            if args.github:
+                with args.github.open("a", encoding="utf-8") as summary:
+                    summary.write(f"### {TITLE}\n\n" + "".join(f"- {line}\n" for line in listed or ["none"]))
             return 0
         if registry is None:
             registry = Registry()

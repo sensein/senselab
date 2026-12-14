@@ -81,6 +81,23 @@ def test_the_script_re_records_what_one_kernel_module_alone_moved(
     assert script.main(["--attested-against", str(base)], record=path) == 0
     listed = capsys.readouterr().out.splitlines()
     assert len(listed) == len(current) and all(line.endswith("senselab_core/kernel/declare.py") for line in listed)
+    summary = tmp_path / "summary.md"
+    summary.write_text("earlier\n")
+    assert script.main(["--attested-against", str(base), "--github", str(summary)], record=path) == 0
+    warnings = capsys.readouterr().out.splitlines()
+    assert warnings == [f"::warning title=Re-recorded at an unchanged version::{line}" for line in listed]
+    rows = summary.read_text().splitlines()
+    assert rows[0] == "earlier" and [r for r in rows if r.startswith("- ")] == [f"- {line}" for line in listed]
+
+
+@pytest.mark.parametrize(
+    ("line", "escaped"),
+    [("a: b%c", "a: b%25c"), ("a: b\nc", "a: b%0Ac"), ("a: b\rc", "a: b%0Dc")],
+    ids=["percent", "newline", "return"],
+)
+def test_a_warning_annotation_escapes_what_github_reads_as_syntax(line: str, escaped: str) -> None:
+    """The annotation's message escapes `%`, CR and LF, so one entry is one annotation."""
+    assert script.warning(line) == f"::warning title=Re-recorded at an unchanged version::{escaped}"
 
 
 def test_the_script_records_a_new_declaration_only_when_named(tmp_path: Path) -> None:
