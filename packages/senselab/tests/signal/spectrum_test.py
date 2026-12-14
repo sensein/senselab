@@ -11,8 +11,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
+from senselab.signal.tasks import series as series_helpers
 from senselab.signal.tasks import spectrum as spec
-from senselab.signal.tasks import windows
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
@@ -63,7 +63,7 @@ def _spans(series: Any, *intervals: tuple[int, int]) -> Intervals:  # noqa: ANN4
         end_ns=numpy.array([e for _, e in intervals], dtype=numpy.int64),
         label=numpy.arange(len(intervals), dtype=numpy.int64),
         clock_id=series.anchor.clock_id,
-        time_step_ns=windows.step_ns(series.sampling_rate),
+        time_step_ns=series_helpers.step_ns(series.sampling_rate),
     )
 
 
@@ -71,18 +71,22 @@ def _whole(series: Any) -> Intervals:  # noqa: ANN401
     return _spans(series, (0, math.floor(series.frames * NS / series.sampling_rate)))
 
 
-def _columns(run: Run, series: Any, spans: Intervals | None = None, **params: Any) -> dict[str, numpy.ndarray]:  # noqa: ANN401
-    """Return each column by name, its value per window, from one call of the task."""
+def _measure(run: Run, series: Any, spans: Intervals | None = None, **params: Any) -> Intervals:  # noqa: ANN401
+    """Return the one `Intervals` of the windows, its value columns the measures, from one call of the task."""
     spans = _whole(series) if spans is None else spans
-    out = run(spec, params, series=series, spans=spans)["values"]
-    names = spec.column_names(series.channels, series.sampling_rate, spec.SpectrumParams(**params))
-    assert len(out) == len(names)
-    for column in out:
-        assert isinstance(column, Intervals) and column.clock_id == spans.clock_id
-        numpy.testing.assert_array_equal(column.start_ns, spans.start_ns)
-        numpy.testing.assert_array_equal(column.end_ns, spans.end_ns)
-        assert column.time_step_ns == spans.time_step_ns
-    return {n: numpy.asarray(c.label, dtype=numpy.float64) for n, c in zip(names, out, strict=True)}
+    out = run(spec, params, series=series, spans=spans)["measures"]
+    assert isinstance(out, Intervals) and out.values is not None and out.clock_id == spans.clock_id
+    numpy.testing.assert_array_equal(out.start_ns, spans.start_ns)
+    numpy.testing.assert_array_equal(out.end_ns, spans.end_ns)
+    assert out.time_step_ns == spans.time_step_ns and out.values.shape == (len(spans.start_ns), len(out.value_names))
+    return out
+
+
+def _columns(run: Run, series: Any, spans: Intervals | None = None, **params: Any) -> dict[str, numpy.ndarray]:  # noqa: ANN401
+    """Return each value column by name, its value per window."""
+    out = _measure(run, series, spans, **params)
+    assert out.values is not None
+    return {n: out.values[:, i] for i, n in enumerate(out.value_names)}
 
 
 def _cos_tone(freq_hz: float, amplitude: float, rate: float, seconds: float) -> numpy.ndarray:
@@ -145,6 +149,22 @@ def test_gravity_is_not_a_frequency_of_the_accelerometer(run: Run) -> None:
 
 
 @pytest.mark.logic
+def test_value_columns_have_their_units_and_the_windows_labels(run: Run) -> None:
+    """Band power is in dB, frequencies in Hz, entropy and continuity unitless; the windows' labels are kept."""
+    audio = _audio(_cos_tone(1000.0, 0.5, RATE, 2.0))
+    out = _measure(
+        run,
+        audio,
+        _spans(audio, (0, NS), (NS, 2 * NS)),
+        measures=["rolloff_hz", "spectral_entropy", "continuity", "dominant_hz", "band_power"],
+    )
+    units = dict(zip(out.value_names, out.value_units, strict=True))
+    assert units["ch0.rolloff_hz"] == "Hz" and units["ch0.dominant_hz"] == "Hz" and units["ch0.band_power.mid"] == "dB"
+    assert units["ch0.spectral_entropy"] == units["ch0.continuity"] == "1"
+    assert out.label.tolist() == [0, 1]
+
+
+@pytest.mark.logic
 def test_each_window_is_measured_alone_and_in_order(run: Run) -> None:
     """A series of two tones, measured over two windows, reads each window's own tone; windows may overlap."""
     audio = _audio(numpy.concatenate([_cos_tone(500.0, 0.5, RATE, 1.0), _cos_tone(3000.0, 0.5, RATE, 1.0)]))
@@ -182,10 +202,10 @@ def test_every_measure_is_finite_and_in_range_for_sound_followed_by_silence(seed
 @pytest.mark.logic
 def test_ltas_bands_are_log_spaced_from_the_low_edge_to_nyquist(run: Run) -> None:
     """`ltas` is 24 log-spaced bands of the channel type's table from 50 Hz to Nyquist (8 kHz); `bands` is refused."""
-    names = spec.column_names(
-        (ChannelInfo(name="m", type="audio", units="FS"),), RATE, spec.SpectrumParams(representation="ltas")
-    )
-    assert len(names) == 24 and names[0] == "m.band_power.ltas0" and names[-1] == "m.band_power.ltas23"
+    out = _measure(run, _audio(_cos_tone(1000.0, 0.5, RATE, 1.0)), representation="ltas")
+    names = out.value_names
+    assert len(names) == 24 and names[0] == "ch0.band_power.ltas0" and names[-1] == "ch0.band_power.ltas23"
+    assert set(out.value_units) == {"dB"}
     edges = spec.ltas_bands("audio", RATE)
     assert edges["ltas0"][0] == 50.0 and edges["ltas23"][1] == 8000.0
     ratios = [hi / lo for lo, hi in edges.values()]
@@ -202,7 +222,9 @@ def test_a_channel_type_without_a_table_is_refused_with_the_types_that_have_one(
         sampling_rate=100.0,
         data=numpy.zeros((1, 1000), dtype=numpy.float32),
     )
-    spans = Intervals(start_ns=[0], end_ns=[NS], label=[0], clock_id="elsewhere", time_step_ns=windows.step_ns(100.0))
+    spans = Intervals(
+        start_ns=[0], end_ns=[NS], label=[0], clock_id="elsewhere", time_step_ns=series_helpers.step_ns(100.0)
+    )
     error = refused(spec, {"bands": {"b": [1.0, 5.0]}}, series=group, spans=spans)
     assert isinstance(error, UnsupportedInput) and "audio" in str(error) and "accel" in str(error)
 

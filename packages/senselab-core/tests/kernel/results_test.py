@@ -1,5 +1,7 @@
 """Annotations, embeddings, intervals and events."""
 
+from typing import cast
+
 import numpy
 import pytest
 from pydantic import ValidationError
@@ -16,6 +18,7 @@ from senselab_core.kernel.results import (
 )
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
+from senselab_core.kernel.wire import from_wire_form, wire_form
 
 SPAN = Span(start_ns=0, end_ns=1_000, clock_id="c")
 STEP = 1  # invariant: a nanosecond grid holds every time these tests write
@@ -75,7 +78,9 @@ def test_intervals_are_columnar_spans() -> None:
         clock_id="c",
         time_step_ns=STEP,
     )
-    assert iv.format == "intervals@2.0" and iv.start_ns.dtype == numpy.int64
+    assert (
+        iv.format == "intervals@3.0" and iv.values is None and iv.value_names == () and iv.start_ns.dtype == numpy.int64
+    )
     for start, end, label in (
         ([0, 10], [5, 9], ["a", "b"]),
         ([0, 10], [5], ["a", "b"]),
@@ -90,6 +95,49 @@ def test_intervals_are_columnar_spans() -> None:
                 clock_id="c",
                 time_step_ns=STEP,
             )
+
+
+def _spans(**fields: object) -> Intervals:
+    base: dict[str, object] = {
+        "start_ns": numpy.array([0, 10]),
+        "end_ns": numpy.array([5, 20]),
+        "label": numpy.array(["a", "b"]),
+        "clock_id": "c",
+        "time_step_ns": STEP,
+    }
+    return Intervals(**{**base, **fields})
+
+
+@pytest.mark.logic
+def test_intervals_carry_named_finite_value_columns_with_units() -> None:
+    """One row per span, one column per name, a unit each; round trips on the wire and is read-only."""
+    iv = _spans(
+        values=numpy.array([[1.0, 2.0], [3.0, 4.5]]), value_names=("power", "rolloff"), value_units=("dB", "Hz")
+    )
+    assert iv.values is not None and iv.values.shape == (2, 2) and not iv.values.flags.writeable
+    again = cast(Intervals, from_wire_form(wire_form(iv)))
+    assert again == iv and again.value_names == ("power", "rolloff") and again.value_units == ("dB", "Hz")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"values": numpy.ones((3, 1)), "value_names": ("a",), "value_units": ("1",)},
+        {"values": numpy.ones((2, 2)), "value_names": ("a",), "value_units": ("1",)},
+        {"values": numpy.ones((2, 1)), "value_names": ("a",), "value_units": ()},
+        {"values": numpy.ones((2, 2)), "value_names": ("a", "a"), "value_units": ("1", "1")},
+        {"values": numpy.array([[1.0], [numpy.nan]]), "value_names": ("a",), "value_units": ("1",)},
+        {"values": numpy.ones((2, 0)), "value_names": (), "value_units": ()},
+        {"values": numpy.ones(2), "value_names": ("a",), "value_units": ("1",)},
+        {"value_names": ("a",), "value_units": ("1",)},
+        {"value_names": ("",), "values": numpy.ones((2, 1)), "value_units": ("1",)},
+    ],
+)
+def test_value_columns_that_do_not_match_their_names_rows_or_finiteness_are_refused(fields: dict[str, object]) -> None:
+    """A wrong row count, a missing name or unit, a repeated name, a NaN, no column or names alone are refused."""
+    with pytest.raises(ValidationError):
+        _spans(**fields)
 
 
 @pytest.mark.logic

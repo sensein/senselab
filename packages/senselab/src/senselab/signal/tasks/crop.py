@@ -32,7 +32,7 @@ class CropParams(TaskParams):
     )
 
 
-@task(name="signal.crop", version="1", kind="transform", like={"clips": "series"})
+@task(name="signal.crop", version="2", kind="transform", like={"clips": "series"})
 class Crop:
     """Cut a regularly sampled series at `spans`: one element per interval, in interval order, of the series' class.
 
@@ -49,7 +49,7 @@ class Crop:
     Params = CropParams
 
 
-@series.host_backend("signal.crop", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.crop", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The crop in numpy."""
 
@@ -99,7 +99,7 @@ def crop_series(
         end_ns=numpy.array(ends, dtype=numpy.int64),
         label=spans.label,
         clock_id=spans.clock_id,
-        time_step_ns=max(1, _instant_ns(1, rate)),
+        time_step_ns=series.step_ns(source.sampling_rate),
     )
     return clips, extents
 

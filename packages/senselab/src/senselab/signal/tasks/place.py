@@ -21,7 +21,7 @@ class PlaceParams(TaskParams):
     """Params of `signal.place`: none."""
 
 
-@task(name="signal.place", version="1", kind="transform", like={"placed": "elements"})
+@task(name="signal.place", version="2", kind="transform", like={"placed": "elements"})
 class Place:
     """Join timed results, one per span of `spans`, with each result's times moved by its span's start.
 
@@ -36,7 +36,7 @@ class Place:
     Params = PlaceParams
 
 
-@series.host_backend("signal.place", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.place", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The join in numpy."""
 
@@ -67,12 +67,20 @@ def _steps(moved: Sequence[Any]) -> int | None:
 
 
 def _joined_intervals(moved: Sequence[Intervals], clock: str, step: int) -> Intervals:
+    first = moved[0]
+    if any((e.value_names, e.value_units) != (first.value_names, first.value_units) for e in moved):
+        raise ContentFault("intervals carry different value columns in different elements; a join would invent them")
     return Intervals(
         start_ns=numpy.concatenate([e.start_ns for e in moved]),
         end_ns=numpy.concatenate([e.end_ns for e in moved]),
         label=numpy.concatenate([e.label for e in moved]),
         clock_id=clock,
         time_step_ns=step,
+        value_names=first.value_names,
+        value_units=first.value_units,
+        values=None
+        if first.values is None
+        else numpy.concatenate(cast(list[numpy.ndarray], [e.values for e in moved])),
     )
 
 

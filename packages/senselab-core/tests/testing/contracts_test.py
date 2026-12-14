@@ -511,7 +511,7 @@ def test_batch_invariance_sends_backend_params_as_a_pool_call_does() -> None:
 @pytest.mark.parametrize(
     "empty",
     [
-        {"format": "intervals@2.0", "start_ns": [], "end_ns": [], "label": [], "clock_id": "c", "time_step_ns": 1},
+        {"format": "intervals@3.0", "start_ns": [], "end_ns": [], "label": [], "clock_id": "c", "time_step_ns": 1},
         {"format": "text-spans@1.0", "text": "content:" + "1" * 64, "length": 9, "start": [], "end": [], "label": []},
     ],
     ids=["intervals", "text-spans"],

@@ -141,7 +141,7 @@ class audio:
         )(audio)
 
     class Diarize(ConfiguredTask):
-        """The configured, immutable task audio.diarize v1 (transform): audio -> turns."""
+        """The configured, immutable task audio.diarize v2 (transform): audio -> turns."""
 
         name = "audio.diarize"
 
@@ -1097,7 +1097,7 @@ class signal:
         )(series)
 
     class Crop(ConfiguredTask):
-        """The configured, immutable task signal.crop v1 (transform): series, spans -> clips, extents."""
+        """The configured, immutable task signal.crop v2 (transform): series, spans -> clips, extents."""
 
         name = "signal.crop"
 
@@ -1185,7 +1185,7 @@ class signal:
         )(series, spans)
 
     class Place(ConfiguredTask):
-        """The configured, immutable task signal.place v1 (transform): elements, spans -> placed."""
+        """The configured, immutable task signal.place v2 (transform): elements, spans -> placed."""
 
         name = "signal.place"
 
@@ -1460,7 +1460,7 @@ class signal:
         )(series)
 
     class Spectrum(ConfiguredTask):
-        """The configured, immutable task signal.spectrum v1 (transform): series, spans -> values."""
+        """The configured, immutable task signal.spectrum v1 (transform): series, spans -> measures."""
 
         name = "signal.spectrum"
 

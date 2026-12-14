@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.signal.tasks import channels as ch
 from senselab.signal.tasks import envelope as env
+from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Accelerometry, Audio, ChannelInfo, RegularGroup
 from senselab_core.runtime.licenses import packaged_lock_records
@@ -82,8 +83,8 @@ def test_dbfs_is_twenty_log10_of_the_linear_envelope(run: Run) -> None:
 def test_a_sample_with_no_decibel_value_reads_the_resolution_floor(run: Run) -> None:
     """Silence is below float32 resolution: it reads 20 log10(eps) dBFS, finite, as a regular series holds no NaN."""
     out = _call(run, Audio.from_array(numpy.zeros((1, 100), dtype=numpy.float32), RATE), units="dbfs")
-    assert numpy.all(out.read() == numpy.float32(env.FLOOR_DBFS))
-    assert env.FLOOR_DBFS == pytest.approx(-138.47, abs=0.01)
+    assert numpy.all(out.read() == numpy.float32(FLOOR_DBFS))
+    assert FLOOR_DBFS == pytest.approx(-138.47, abs=0.01)
 
 
 @pytest.mark.logic
@@ -230,7 +231,7 @@ def test_member_hilbert_envelope_dbfs_parity(run: Run) -> None:
         run, Audio.from_array(numpy.zeros((1, 100), dtype=numpy.float32), RATE), smooth_s=SMOOTH_S, units="dbfs"
     )
     assert GOLDEN["silent_is_nan"] and numpy.isnan(_golden("silent_dbfs", (100,))).all()
-    numpy.testing.assert_allclose(silent.read(), env.FLOOR_DBFS, atol=1e-4)
+    numpy.testing.assert_allclose(silent.read(), FLOOR_DBFS, atol=1e-4)
 
 
 @pytest.mark.logic

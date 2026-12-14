@@ -23,9 +23,10 @@ from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.envelope import FLOOR_DBFS, envelope
+from senselab.signal.tasks.envelope import envelope
+from senselab.signal.tasks.floor import FLOOR_AMPLITUDE, FLOOR_DBFS
 
-__all__ = ["FLOOR_DBFS", "SETTINGS", "SpectrumParams", "column_names", "frame_continuity", "ltas_bands", "mean_power"]
+__all__ = ["FLOOR_DBFS", "SETTINGS", "SpectrumParams", "frame_continuity", "ltas_bands", "mean_power"]
 WORKER_MODULE = "senselab.signal.tasks.spectrum"
 _SETTINGS_FILE = "signal/data/spectrum.yaml"
 SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "spectrum.yaml")
@@ -50,7 +51,13 @@ ERB_RATE = 21.4
 ERB_SCALE = 4.37e-3
 """The ERB-rate scale of Glasberg and Moore, `21.4 log10(4.37e-3 f + 1)` for `f` in Hz."""
 Band = tuple[float, float]
-_FLOOR_AMPLITUDE = 10.0 ** (FLOOR_DBFS / 20.0)
+UNITS = {
+    Measure.BAND_POWER: "dB",
+    Measure.ROLLOFF_HZ: "Hz",
+    Measure.DOMINANT_HZ: "Hz",
+    Measure.SPECTRAL_ENTROPY: "1",
+    Measure.CONTINUITY: "1",
+}
 
 
 class SpectrumParams(TaskParams):
@@ -112,18 +119,19 @@ class SpectrumParams(TaskParams):
 
 @task(name="signal.spectrum", version="1", kind="transform", data_sources=(_SETTINGS_FILE,))
 class Spectrum:
-    """Spectral measures of each window of a regularly sampled series, one `Intervals` column per measure.
+    """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
 
-    A column is one value per window for each channel, measure and band, in that order.
     Channels are not combined. `band_power` is `10 log10` of the mean power in a band, over the transform's bins, in
     the units of the samples squared; a band with no bin or no power reads `FLOOR_DBFS`. `rolloff_hz`, `dominant_hz`
     and `spectral_entropy` read 0 where the window has no energy. The transform is a periodic Hann window
     on reflect-padded frames, its power averaged over the window's frames; a window shorter than the transform is one
-    transform of its own length. Names are `column_names`.
+    transform of its own length. The result is one `Intervals` of the windows. Its value columns are
+    `<channel>.<measure>` or `<channel>.band_power.<band>`, by channel, then measure in the order of `measures`, then
+    band, in dB, Hz or 1.
     """
 
     inputs = {"series": RegularSeries, "spans": Intervals}
-    outputs = {"values": list[Intervals]}
+    outputs = {"measures": Intervals}
     Params = SpectrumParams
 
 
@@ -181,25 +189,24 @@ def _gammatone_names(channel_type: str) -> list[str]:
     return [f"{c:.1f}Hz" for c in centres]
 
 
-def column_names(channels: Sequence[ChannelInfo], rate: float, params: SpectrumParams) -> tuple[str, ...]:
-    """Return the name of each column the task outputs: `<channel>.<measure>` or `<channel>.band_power.<band>`.
-
-    Columns run by channel, then by measure in the order of `params.measures`, then by band.
+def _columns(channels: Sequence[ChannelInfo], rate: float, params: SpectrumParams) -> list[tuple[str, str]]:
+    """Return the name and unit of each value column: `<channel>.<measure>` or `<channel>.band_power.<band>`.
 
     Raises:
         UnsupportedInput: if a channel's type has no table in `data/spectrum.yaml`, or none for `gammatone`.
     """
-    names: list[str] = []
+    columns: list[tuple[str, str]] = []
     for channel in channels:
         _settings(channel)
         for measure in params.measures:
+            unit = UNITS[measure]
             if measure != "band_power":
-                names.append(f"{channel.name}.{measure}")
+                columns.append((f"{channel.name}.{measure}", unit))
             elif params.representation == "gammatone":
-                names.extend(f"{channel.name}.band_power.{b}" for b in _gammatone_names(channel.type))
+                columns.extend((f"{channel.name}.band_power.{b}", unit) for b in _gammatone_names(channel.type))
             else:
-                names.extend(f"{channel.name}.band_power.{b}" for b in _bands(params, channel.type, rate))
-    return tuple(names)
+                columns.extend((f"{channel.name}.band_power.{b}", unit) for b in _bands(params, channel.type, rate))
+    return columns
 
 
 def _frames(x: numpy.ndarray, n_fft: int, hop: int, remove_mean: bool) -> Iterator[numpy.ndarray]:
@@ -300,7 +307,7 @@ def gammatone_db(x: numpy.ndarray, rate: float, table: Mapping[str, Any]) -> num
             raise ContentFault(f"gammatone channel {centre:.1f} Hz at {rate} Hz: {exc}") from exc
         magnitude = envelope(scipy_signal.lfilter(b, a, x)[None], rate, "hilbert", None, "linear")[0]
         out[k] = magnitude[: frames * hop].reshape(frames, hop).mean(axis=1)
-    return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, _FLOOR_AMPLITUDE)))
+    return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, FLOOR_AMPLITUDE)))
 
 
 def load(init: dict[str, Any]) -> None:
@@ -377,9 +384,9 @@ def _work(inputs: Mapping[str, Any], params: SpectrumParams) -> dict[str, Any]:
     source = series.series_of(inputs["series"])
     spans = series.series_of(inputs["spans"])
     rate = float(source.sampling_rate)
-    names = column_names(source.channels, rate, params)
+    columns = _columns(source.channels, rate, params)
     firsts, stops = _check_spans(source, spans)
-    columns: list[numpy.ndarray] = []
+    parts: list[numpy.ndarray] = []
     for row, channel in enumerate(source.channels):
         if params.representation == "gammatone":
             x = series.samples_of(source)[row].astype(numpy.float64)
@@ -390,22 +397,22 @@ def _work(inputs: Mapping[str, Any], params: SpectrumParams) -> dict[str, Any]:
             for start, end in zip(spans.start_ns.tolist(), spans.end_ns.tolist(), strict=True):
                 x = series.samples_of(source, start, end)[row].astype(numpy.float64)
                 per_window.append(_window_measures(x, rate, channel.type, params, bands))
-        width = len(column_names([channel], rate, params))
-        columns.extend(numpy.asarray(per_window, dtype=numpy.float64).reshape(len(per_window), width).T)
-    assert len(columns) == len(names)
-    values = [
-        Intervals(
+        width = len(_columns([channel], rate, params))
+        parts.extend(numpy.asarray(per_window, dtype=numpy.float64).reshape(len(per_window), width).T)
+    return {
+        "measures": Intervals(
             start_ns=spans.start_ns,
             end_ns=spans.end_ns,
-            label=column,
+            label=spans.label,
             clock_id=spans.clock_id,
             time_step_ns=spans.time_step_ns,
+            value_names=tuple(name for name, _ in columns),
+            value_units=tuple(unit for _, unit in columns),
+            values=numpy.column_stack(parts),
         )
-        for column in columns
-    ]
-    return {"values": values}
+    }
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"values": [<wire form>, ...]}}` per item, or its error."""
+    """Return one `{"outputs": {"measures": <wire form>}}` per item, or its error."""
     return series.run_items(items, params, SpectrumParams, _work)

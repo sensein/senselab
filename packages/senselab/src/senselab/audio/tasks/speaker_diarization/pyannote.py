@@ -1,7 +1,7 @@
 """Worker of backend `pyannote` of `audio.diarize`: the pyannote.audio diarization pipeline, one turn table per item.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one
-`intervals@2.0` wire form of speaker turns, or one typed fault, per item. Imports are stdlib, numpy and
+`intervals@3.0` wire form of speaker turns, or one typed fault, per item. Imports are stdlib, numpy and
 `senselab_worker`; `torch` and the library load when the pipeline is built. A gated model reads `HF_TOKEN` from the
 environment.
 """
@@ -107,7 +107,7 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"turns": <intervals@2.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"turns": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
     `params` holds the task's `num_speakers`, `min_speakers` and `max_speakers` and `backend_params` (`exclusive`).
 
@@ -140,12 +140,12 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
 
 def intervals(turns: Turns, clock_id: str, duration_ns: int, step_ns: int) -> dict[str, Any]:
-    """Return the `intervals@2.0` wire form of `turns` on a `step_ns` grid, by start, times clamped to `duration_ns`."""
+    """Return the `intervals@3.0` wire form of `turns` on a `step_ns` grid, by start, times clamped to `duration_ns`."""
     ordered = sorted(turns, key=lambda turn: (turn[1], turn[2], turn[0]))
     start = [min(duration_ns, max(0, round(s * NS_PER_S))) for _, s, _ in ordered]
     end = [min(duration_ns, max(b, round(e * NS_PER_S))) for b, (_, _, e) in zip(start, ordered)]
     return {
-        "format": "intervals@2.0",
+        "format": "intervals@3.0",
         "start_ns": numpy.array(start, dtype=numpy.int64),
         "end_ns": numpy.array(end, dtype=numpy.int64),
         "label": numpy.array([label for label, _, _ in ordered], dtype=str),

@@ -396,7 +396,7 @@ samples: A signal sample. Resampled series did not differ across repeat and batc
 
 value: Any other number a kernel type holds: a metric or annotation value, an uncertainty or a clock drift. Nothing was measured for these; the bound is agreement to six significant digits.
 
-`<type>.frames` (`transcript@3`, `intervals@2`, `events@2`): not written here, so each takes comparison.yaml's `frames: 1`; the derivation is under that file's `### types`. An exact run config sets each to 0.
+`<type>.frames` (`transcript@3`, `intervals@3`, `events@2`): not written here, so each takes comparison.yaml's `frames: 1`; the derivation is under that file's `### types`. An exact run config sets each to 0.
 
 ### identity
 
@@ -424,7 +424,7 @@ share an identity.
 ### types
 
 A time a model produced on its frame grid compares within `frames: 1` of that grid's step (`time_step_ns`): the
-spans of `transcript@3`, the columns of `intervals@2` and `events@2` (owner ruling of 2026-12-11). Task 4b-3's
+spans of `transcript@3`, the columns of `intervals@3` and `events@2` (owner ruling of 2026-12-11). Task 4b-3's
 cross-hardware run (Step 0 at d3bd637b4; GPU job 32635062, CPU job 32635064) found one of eight Whisper
 transcripts whose word edges moved by 20 ms between an H100 and a CPU node: one Whisper frame, twenty times the 1 ms
 `time_ns` bound. The model cannot place an edge finer than one frame, so a difference of one frame is the smallest
@@ -436,6 +436,8 @@ buckets, and under `close` such a value is a miss for reuse, never a wrong hit. 
 `n` is a run-config threshold, `thresholds.<type>.frames`, defaulting to comparison.yaml's: it is in `config_hash`,
 and an exact run config sets it to 0 (P2-95), so an exact comparison is exact. A comparison and a parity decision
 record the frames each type was judged within.
+
+The value columns of `intervals@3` (`values`) compare under the run config's `value` threshold, the one `events@2`'s `value` and `metric@2` read: a measurement of a span is a number of the same kind whichever type holds it. Their names and units compare exact, because a column renamed or re-united is another measurement.
 
 `time_step_ns` is a resolution, not a lattice: a time need not be a multiple of it. CrisperWhisper (2.0.1,
 `split_interword_gaps`, `max_gap_s=0.1`) moves both edges of every gap shorter than 100 ms to the gap's midpoint,

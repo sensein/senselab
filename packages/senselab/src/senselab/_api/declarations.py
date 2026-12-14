@@ -64,7 +64,7 @@ class DiarizeParams(TaskParams):
 
 @task(
     name="audio.diarize",
-    version="1",
+    version="2",
     kind="transform",
     replaces=("diarize",),
     data_sources=_PROFILE,

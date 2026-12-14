@@ -84,11 +84,6 @@ class Numpy:
     """The window plan in integer arithmetic."""
 
 
-def step_ns(rate: float) -> int:
-    """Return the sample step at `rate` Hz in integer ns, at least 1."""
-    return max(1, round(Fraction(NS_PER_S) / Fraction(rate)))
-
-
 def _duration_ns(frames: int, rate: float) -> int:
     return math.floor(Fraction(frames) * NS_PER_S / Fraction(rate))
 
@@ -147,7 +142,7 @@ def _work(inputs: Mapping[str, Any], params: WindowsParams) -> dict[str, Any]:
             end_ns=numpy.array(ends, dtype=numpy.int64),
             label=numpy.arange(len(starts), dtype=numpy.int64),
             clock_id=_clock_of(source),
-            time_step_ns=step_ns(source.sampling_rate),
+            time_step_ns=series.step_ns(source.sampling_rate),
         )
     }
 

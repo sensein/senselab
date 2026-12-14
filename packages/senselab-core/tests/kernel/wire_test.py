@@ -116,7 +116,9 @@ def test_metric1_refused() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("retired", ["transcript@1.0", "transcript@2.0", "intervals@1.0", "events@1.0"])
+@pytest.mark.parametrize(
+    "retired", ["transcript@1.0", "transcript@2.0", "intervals@1.0", "intervals@2.0", "events@1.0"]
+)
 def test_formats_before_the_time_step_refused(retired: str) -> None:
     """Wire forms of `transcript@1` and `@2`, `intervals@1` and `events@1`, which declare no step, are refused."""
     node = TranscriptNode(text="hi", span=Span(start_ns=0, end_ns=5, clock_id="c"))

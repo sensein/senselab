@@ -11,21 +11,16 @@ from pydantic import Field, model_validator
 from scipy import ndimage
 from scipy import signal as scipy_signal
 from senselab_core.kernel.declare import TaskParams, task
-from senselab_core.kernel.signals import AUDIO_DTYPE, AUDIO_UNITS, ChannelInfo, RegularSeries
+from senselab_core.kernel.signals import AUDIO_UNITS, ChannelInfo, RegularSeries
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
+from senselab.signal.tasks.floor import FLOOR_AMPLITUDE
 
 WORKER_MODULE = "senselab.signal.tasks.envelope"
 Method = Literal["hilbert", "rms"]
 Units = Literal["linear", "dbfs"]
 DBFS_UNITS = "dBFS"
-_FLOOR_AMPLITUDE = float(numpy.finfo(AUDIO_DTYPE).eps)
-FLOOR_DBFS = float(20.0 * numpy.log10(_FLOOR_AMPLITUDE))
-"""The level of a `dbfs` sample whose envelope is at or under float32's spacing at full scale (about -138.47 dBFS).
-
-A choice, not a limit of float32: such a sample has no decibel value and reads this level. Mask samples
-equal to `numpy.float32(FLOOR_DBFS)` before taking a statistic over a `dbfs` envelope."""
 
 
 class EnvelopeParams(TaskParams):
@@ -101,7 +96,7 @@ def envelope(x: numpy.ndarray, rate: float, method: str, smooth_s: float | None,
             out = ndimage.median_filter(out, size=(1, kernel), mode="nearest")
     if units == "linear":
         return numpy.asarray(out)
-    return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, _FLOOR_AMPLITUDE)))
+    return numpy.asarray(20.0 * numpy.log10(numpy.maximum(out, FLOOR_AMPLITUDE)))
 
 
 def load(init: dict[str, Any]) -> None:

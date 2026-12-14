@@ -49,6 +49,13 @@ def _bool_column(v: object) -> numpy.ndarray:
     return a
 
 
+def _value_matrix(v: object) -> numpy.ndarray:
+    a = as_numeric_array(v, 2)
+    if a.shape[1] == 0:
+        raise ValueError("value columns are named, and at least one: leave `values` None for none")
+    return require_finite(a, "value columns")
+
+
 def _check_lengths(**columns: numpy.ndarray | None) -> None:
     lengths = {name: len(c) for name, c in columns.items() if c is not None}
     if len(set(lengths.values())) > 1:
@@ -96,10 +103,11 @@ class Intervals(Formatted):
     """Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.
 
     `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;
-    a time need not be a multiple of it.
+    a time need not be a multiple of it. `values` are optional finite measurements of each span, one column per entry
+    of `value_names`, in `value_units`.
     """
 
-    format: FormatTag = "intervals@2.0"
+    format: FormatTag = "intervals@3.0"
     clock_fields: ClassVar[tuple[str, ...]] = ("start_ns", "end_ns")
 
     start_ns: NsArray
@@ -107,12 +115,31 @@ class Intervals(Formatted):
     label: LabelArray
     clock_id: NonEmptyStr
     time_step_ns: TimeStep
+    value_names: tuple[NonEmptyStr, ...] = ()
+    value_units: tuple[NonEmptyStr, ...] = ()
+    values: (
+        Annotated[
+            numpy.ndarray,
+            BeforeValidator(_value_matrix),
+            ArrayForm(("number",), 2, None, "One row per span, one finite column per value name."),
+        ]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def _check_columns(self) -> "Intervals":
         _check_lengths(start_ns=self.start_ns, end_ns=self.end_ns, label=self.label)
         if numpy.any(self.end_ns < self.start_ns):
             raise ValueError("an interval ends before it starts")
+        names = self.value_names
+        if self.values is None:
+            if names or self.value_units:
+                raise ValueError("value names and units are given without values")
+            return self
+        if len(set(names)) != len(names) or len(self.value_units) != len(names):
+            raise ValueError("value names are unique, each with one unit")
+        if self.values.shape != (len(self.start_ns), len(names)):
+            raise ValueError(f"values are {self.values.shape}, expected {(len(self.start_ns), len(names))}")
         return self
 
 

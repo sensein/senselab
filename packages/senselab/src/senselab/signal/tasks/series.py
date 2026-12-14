@@ -5,6 +5,7 @@ item's inputs and the validated params to its output values.
 """
 
 from collections.abc import Callable, Mapping
+from fractions import Fraction
 from typing import Any
 
 import numpy
@@ -16,6 +17,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
 
 __all__ = [
     "READER",
@@ -23,6 +25,7 @@ __all__ = [
     "clocks_of",
     "host_backend",
     "like_series",
+    "step_ns",
     "run_items",
     "samples_of",
     "series_of",
@@ -101,6 +104,11 @@ def like_series(
         return kind(groups={kind.GROUP: group}, anchor=anchor, identity=identity)
     except ValueError as exc:
         raise ContentFault(f"the result is not {type(source).__name__.lower()}: {exc}") from exc
+
+
+def step_ns(rate: float) -> int:
+    """Return the sample step at `rate` Hz in integer ns, at least 1."""
+    return max(1, round(Fraction(NS_PER_S) / Fraction(rate)))
 
 
 def clocks_of(series: Any) -> frozenset[str]:  # noqa: ANN401
