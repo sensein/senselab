@@ -274,7 +274,7 @@ class FakeClassifierModel:
 def test_the_classifier_loads_float32_at_the_commit_and_names_its_labels_by_id(monkeypatch: pytest.MonkeyPatch) -> None:
     """The model loads by its 40-hex commit as float32 with its loading info checked; labels are in id order."""
     torch = pytest.importorskip("torch")
-    import transformers
+    transformers = pytest.importorskip("transformers")
 
     seen: dict[str, Any] = {}
     monkeypatch.setattr(transformers, "AutoModelForAudioClassification", FakeClassifierModel)
