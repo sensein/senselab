@@ -838,8 +838,12 @@ are declared (backend `numpy`, host), and the values of a node's profile slices 
   no drift. A line through the lags of the windows that count is the map:
   `t_ref = (t - alpha) / (1 + beta)` for lag `alpha + beta * t`, so `offset_ns` and `drift_ppm` are exact in that form.
   `uncertainty_ns` is the largest distance of a window's lag from the line, at least one sample step. A true lag beyond
-  `max_offset_s` matches nowhere in range (the best lags of 600 s of noise at 1 s, 2.5 s and 1.2 s were interior and
-  correlated 0.08 to 0.13), so no window counts and the pair is refused (R-355, closed). Neither param has a default.
+  `max_offset_s` of broadband signal matches nowhere in range (the best lags of 600 s of noise at 1 s, 2.5 s and 1.2 s
+  were interior and correlated 0.08 to 0.13), so no window counts. A signal that repeats itself (gait, a narrowband
+  signal) has an alias in range, one period from the best, that correlates near 1: a window counts only when the lags
+  at or above `max_sidelobe_ratio` (0.5) of its peak are one stretch, so a periodic window is refused in range too, as
+  its lag is known only to a period. With fewer than two windows that count the pair is refused with a `ContentFault`
+  naming `max_offset_s` and the periodicity (R-355). Neither param has a default.
 - **Impute.** `series` and `gaps` (`Intervals` on the series' clock; one beyond the series or on another clock is a
   `ContentFault`) give the series with its samples inside the gaps filled, and `filled`, an `Intervals` of the gaps that
   were. A gap holds the samples at or after its start and before its end; gaps that touch or overlap are one gap, and a gap of
@@ -863,9 +867,12 @@ are declared (backend `numpy`, host), and the values of a node's profile slices 
   zero phase (`signal.filter`'s bandpass), `scipy.signal.find_peaks` keeps peaks at least `prominence` high within
   `wlen_s` and `refractory_s` apart, and a series with more than `max_rate_hz` peaks a second keeps the most
   prominent. It is read in blocks of 2^20 samples with a halo of the filter's settling length
-  (`filter.settle_samples`: the impulse response of one pass to float32's resolution), half `wlen_s` and the spacing, so
-  a block gives the whole series' peaks and memory is bounded (a prominence without `wlen_s` searched to the next higher
-  peak, which on equal heights is quadratic). `peaks` is an `Events` whose value is
+  (`filter.settle_samples`: the impulse response of one pass to float32's resolution) and half `wlen_s`; each block gives
+  the local maxima of its core that are `prominence` high within `wlen_s`, and the refractory rule then runs once over all
+  of them (highest first, a removed peak removes no neighbour), so the peaks do not depend on the block size and memory is
+  bounded. `refractory_s` therefore applies among the peaks that pass the prominence (scipy applied it to every local
+  maximum first, a rule that is not local: a chain of rising maxima under the spacing selected differently per block).
+  A prominence without `wlen_s` searched to the next higher peak, which on equal heights is quadratic. `peaks` is an `Events` whose value is
   the band-limited amplitude, and `prominences` an `Events` at the same times; `Events` has one value column, so the two
   are two ports (R-352). The task declares `dataset.fitted.peaks.{profile}` with a plan-time check: the slice must give
   every value the profile leaves `null` (`prominence`; a missing one is a `MissingProfileSlice`), may override any other,
@@ -875,8 +882,8 @@ are declared (backend `numpy`, host), and the values of a node's profile slices 
   replace: C-26's two members are not migrated or Phase 5.
 - **Contracts.** A param that declares a `contract_probe` takes it whether or not it has a default, a declared slice
   has a sample value in `SLICE_PROBES` and travels as `slices` in every contract request, and `Recording` is a wire input
-  (one irregular accelerometer channel). The contract `RegularSeries` input is a chirp, which matches itself at one lag
-  only, so a pair of them is synchronisable.
+  (one irregular accelerometer channel). The contract `RegularSeries` input is white noise, which matches itself at one
+  lag only, so a pair of them is synchronisable.
 
 ## 5. Packaging (P-13, P-22, P-25)
 
