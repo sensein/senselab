@@ -2159,7 +2159,7 @@ categories are a Phase 5 task, its triage members are deferred.
   `test_membership_change_does_not_rekey_classify`; `test_batch_invariant_ast`, `test_batch_invariant_yamnet`;
   `test_defaults_declared_per_member`; review, commit, CI green; C-6 closed (its Phase 5 members aside). The batch-invariance
   tests are the generated `test_batch_invariant[...]` cases of `audio.classify/transformers` (AST) and `yamnet`; the
-  C-6 group stays open for `emotion2vec` and `hear_events` (Phase 5), and R-359 and R-360 are the owner's.
+  C-6 group stays open for `emotion2vec` and `hear_events` (Phase 5), and R-359 is provisional and R-360 is resolved by the split of `classify_emotions`. The parity reference is alpha `c4bb902b71725dd758dfad92b9f6fc182c71fef6`, the 1.x parent of the Task 1 mark (a 2.x commit that cannot run `classify_golden_1x.py`).
 
 ### Task 17: Speech enhancement (SepFormer)
 
