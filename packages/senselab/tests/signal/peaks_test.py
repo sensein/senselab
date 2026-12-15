@@ -73,22 +73,16 @@ def _within_samples(found: Events, planted: numpy.ndarray, rate: float, samples:
 
 
 @pytest.mark.logic
-def test_detect_peaks_one_engine_all_profiles(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
-    """R waves and steps go through the one `detect`; the profiles differ in data, with the same fields."""
-    calls: list[str] = []
-    real = peaks.detect
-
-    def counted(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
-        calls.append("detect")
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(peaks, "detect", counted)
-    ecg, beats = _ecg()
-    walking, strides = _steps()
-    r_waves, _ = _detect(run, ecg, "ecg_rpeak", {"prominence": 0.1})
-    step_events, _ = _detect(run, walking, "accel_step", {"prominence": 0.3})
-    assert calls == ["detect", "detect"]
-    assert _within_samples(r_waves, beats, ECG_RATE, 2) and _within_samples(step_events, strides, STEP_RATE, 2)
+def test_detect_peaks_one_engine_all_profiles(run: Run) -> None:
+    """R waves and steps are `detect` over a profile's values: the task adds nothing of its own per profile."""
+    cases = [(_ecg(), "ecg_rpeak", 0.1, ECG_RATE), (_steps(), "accel_step", 0.3, STEP_RATE)]
+    for (source, planted), name, prominence, rate in cases:
+        found, _ = _detect(run, source, name, {"prominence": prominence})
+        assert _within_samples(found, planted, rate, 2)
+        index, _, _ = peaks.detect(
+            source.read()[0].astype(numpy.float64), rate, {**peaks.profile(name), "prominence": prominence}
+        )
+        assert found.time_ns.tolist() == [series_helpers.ns_at(int(i), rate) for i in index]
     fields = {name: set(peaks.profile(name)) for name in peaks.PROFILES}
     assert len(fields) == 2 and len({frozenset(f) for f in fields.values()}) == 1
     assert len(REGISTRY.backends("signal.detect_peaks")) == 1
