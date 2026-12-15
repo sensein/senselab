@@ -1,0 +1,168 @@
+"""`signal.synchronize`: the `TimeMap` from one series' clock to another's, by cross-correlation in windows.
+
+The backend `numpy` and its worker (`load`, `handle`) are this module; `window_lag` is the estimate of one window.
+"""
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+import numpy
+from pydantic import Field
+from scipy import signal as scipy_signal
+from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.signals import RegularSeries
+from senselab_core.kernel.time import TimeMap
+from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.units import NS_PER_S
+
+from senselab.signal.tasks import series
+
+WORKER_MODULE = "senselab.signal.tasks.synchronize"
+MIN_WINDOWS = 2
+"""A drift is a slope, which two windows apart are the least to give."""
+MIN_WINDOW_SAMPLES = 2
+"""A window has a mean and a variation only from two samples."""
+
+
+class SynchronizeParams(TaskParams):
+    """Params of `signal.synchronize`: the window each lag is measured over and the offset searched either way."""
+
+    window_s: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+        description="The length of each window of the reference, in seconds; the windows tile the series.",
+        examples=[30.0],
+        json_schema_extra={"contract_probe": 0.25},
+    )
+    max_offset_s: float = Field(
+        gt=0,
+        allow_inf_nan=False,
+        description="The largest lag, either way, searched in each window, in seconds.",
+        examples=[1.0],
+        json_schema_extra={"contract_probe": 0.01},
+    )
+
+
+@task(name="signal.synchronize", version="1", kind="transform")
+class Synchronize:
+    """The `TimeMap` from the clock of `other` to the clock of `reference`, with its uncertainty.
+
+    The reference is cut into windows of `window_s`, each at least `max_offset_s` from the series' ends. Each window
+    is cross-correlated with `other` over lags of at most `max_offset_s`, normalised by `other`'s energy under the
+    window, and its peak, refined by a parabola through it, is that window's lag. A line through the lags of the
+    windows that hold signal gives the offset and the drift. `uncertainty_ns` is the largest distance of a window's
+    lag from the line, at least one sample. A true lag beyond `max_offset_s` reads as a peak at the search bound.
+    Both series have one channel and one rate; resample or take a mean first (`signal.resample`, `signal.channels`).
+    Fewer than two windows, or fewer than two holding signal, give no drift and are refused.
+    """
+
+    inputs = {"reference": RegularSeries, "other": RegularSeries}
+    outputs = {"timemap": TimeMap}
+    Params = SynchronizeParams
+
+
+@series.host_backend("signal.synchronize", WORKER_MODULE, requirements=("numpy", "scipy"))
+class Numpy:
+    """Windowed normalised cross-correlation in numpy and scipy."""
+
+
+def window_lag(reference: numpy.ndarray, other: numpy.ndarray) -> float | None:
+    """Return the lag, in samples, at which `other` best matches `reference`; None when either has no variation.
+
+    `other` is `reference`'s span widened by the search range either way, so its length less `reference`'s is twice
+    the range. The lag is positive where `other` leads: `reference[i]` matches `other[i + lag]`.
+    """
+    centred = reference - reference.mean()
+    energy = float(centred @ centred)
+    width = reference.size
+    reach = (other.size - width) // 2
+    if energy <= 0.0:
+        return None
+    cumulative = numpy.concatenate(([0.0], numpy.cumsum(other)))
+    squares = numpy.concatenate(([0.0], numpy.cumsum(other * other)))
+    total = cumulative[width:] - cumulative[:-width]
+    spread = (squares[width:] - squares[:-width]) - total * total / width
+    top = scipy_signal.correlate(other, centred, mode="valid", method="fft")
+    similar = numpy.divide(
+        top, numpy.sqrt(energy * numpy.maximum(spread, 0.0)), out=numpy.zeros_like(top), where=spread > 0
+    )
+    best = int(numpy.argmax(similar))
+    if similar[best] <= 0.0:
+        return None
+    refined = float(best)
+    if 0 < best < similar.size - 1:
+        before, here, after = similar[best - 1], similar[best], similar[best + 1]
+        curve = before - 2.0 * here + after
+        refined += 0.0 if curve == 0.0 else 0.5 * (before - after) / curve
+    return refined - reach
+
+
+def load(init: dict[str, Any]) -> None:
+    """Check `init`, which may hold `array_dir`, `device` and `model`; the backend holds no state.
+
+    Raises:
+        ValueError: on any other key.
+    """
+    series.check_init("numpy", init)
+
+
+def _one_channel(name: str, given: Any) -> None:  # noqa: ANN401 - a series
+    if len(given.channels) != 1:
+        raise UnsupportedInput(
+            f"signal.synchronize reads one channel, {name} has {len(given.channels)}; "
+            "take their mean with signal.channels"
+        )
+
+
+def _lags(reference: Any, other: Any, params: SynchronizeParams) -> tuple[list[float], list[float]]:  # noqa: ANN401
+    """Return the centre time and the lag, in seconds, of each window of `reference` that holds signal."""
+    rate = reference.sampling_rate
+    width = math.floor(series.samples_in(params.window_s, rate))
+    reach = math.floor(series.samples_in(params.max_offset_s, rate))
+    frames = min(reference.frames, other.frames)
+    starts = range(reach, frames - width - reach + 1, width)
+    if width < MIN_WINDOW_SAMPLES or len(starts) < MIN_WINDOWS:
+        raise UnsupportedInput(
+            f"{frames} samples at {rate} Hz hold {len(starts)} windows of {params.window_s} s, each "
+            f"{params.max_offset_s} s from the ends; a drift needs {MIN_WINDOWS}"
+        )
+    times, lags = [], []
+    for first in starts:
+        ref = series.samples_of(reference, series.ns_at(first, rate), series.ns_at(first + width, rate))[0]
+        near = series.samples_of(other, series.ns_at(first - reach, rate), series.ns_at(first + width + reach, rate))[0]
+        lag = window_lag(ref.astype(numpy.float64), near.astype(numpy.float64))
+        if lag is not None:
+            times.append((first + (width - 1) / 2) / rate)
+            lags.append(lag / rate)
+    return times, lags
+
+
+def _work(inputs: Mapping[str, Any], params: SynchronizeParams) -> dict[str, Any]:
+    reference, other = series.series_of(inputs["reference"]), series.series_of(inputs["other"])
+    for name, given in (("reference", reference), ("other", other)):
+        _one_channel(name, given)
+    if reference.sampling_rate != other.sampling_rate:
+        raise UnsupportedInput(
+            f"the series are at {reference.sampling_rate} Hz and {other.sampling_rate} Hz; resample one first "
+            "(signal.resample)"
+        )
+    times, lags = _lags(reference, other, params)
+    if len(times) < MIN_WINDOWS:
+        raise ContentFault(f"{len(times)} windows hold signal in both series; a drift needs {MIN_WINDOWS}")
+    slope, intercept = numpy.polyfit(times, lags, 1)
+    spread = float(numpy.max(numpy.abs(numpy.asarray(lags) - (intercept + slope * numpy.asarray(times)))))
+    scale = 1.0 + float(slope)
+    timemap = TimeMap(
+        source=series.clock_of(other),
+        target=series.clock_of(reference),
+        offset_ns=round(-float(intercept) / scale * NS_PER_S),
+        drift_ppm=(1.0 / scale - 1.0) * 1e6,
+        uncertainty_ns=max(series.step_ns(reference.sampling_rate), math.ceil(spread * NS_PER_S)),
+    )
+    return {"timemap": timemap}
+
+
+def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one `{"outputs": {"timemap": <wire form>}}` per item, or its error."""
+    return series.run_items(items, params, SynchronizeParams, _work)

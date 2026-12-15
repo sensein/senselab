@@ -13,28 +13,36 @@ __all__ = [
     "Activity",
     "Channels",
     "Crop",
+    "DetectPeaks",
     "Envelope",
     "Filter",
+    "Impute",
     "Place",
     "Qc",
+    "Regularize",
     "Resample",
     "Rescale",
     "Spans",
     "Spectrum",
     "Summarize",
+    "Synchronize",
     "Windows",
     "activity",
     "channels",
     "crop",
+    "detect_peaks",
     "envelope",
     "filter",
+    "impute",
     "place",
     "qc",
+    "regularize",
     "resample",
     "rescale",
     "spans",
     "spectrum",
     "summarize",
+    "synchronize",
     "windows",
 ]
 
@@ -44,28 +52,36 @@ if TYPE_CHECKING:
     Activity = _namespace.Activity
     Channels = _namespace.Channels
     Crop = _namespace.Crop
+    DetectPeaks = _namespace.DetectPeaks
     Envelope = _namespace.Envelope
     Filter = _namespace.Filter
+    Impute = _namespace.Impute
     Place = _namespace.Place
     Qc = _namespace.Qc
+    Regularize = _namespace.Regularize
     Resample = _namespace.Resample
     Rescale = _namespace.Rescale
     Spans = _namespace.Spans
     Spectrum = _namespace.Spectrum
     Summarize = _namespace.Summarize
+    Synchronize = _namespace.Synchronize
     Windows = _namespace.Windows
     activity = _namespace.activity
     channels = _namespace.channels
     crop = _namespace.crop
+    detect_peaks = _namespace.detect_peaks
     envelope = _namespace.envelope
     filter = _namespace.filter
+    impute = _namespace.impute
     place = _namespace.place
     qc = _namespace.qc
+    regularize = _namespace.regularize
     resample = _namespace.resample
     rescale = _namespace.rescale
     spans = _namespace.spans
     spectrum = _namespace.spectrum
     summarize = _namespace.summarize
+    synchronize = _namespace.synchronize
     windows = _namespace.windows
 
 

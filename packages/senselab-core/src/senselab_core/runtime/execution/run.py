@@ -25,11 +25,12 @@ from typing import Any, Literal, TypeVar, cast
 from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel.dataset import IgnoredReason, InputManifest, Record
+from senselab_core.kernel.dataset_profile import keyed_value
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
 from senselab_core.kernel.graph import PATH_SEPARATOR, LeafGraph, mapped_nodes, order, split
 from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
-from senselab_core.kernel.plan import LogicalPlan
+from senselab_core.kernel.plan import LogicalPlan, slice_identity
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.rounds import round_of
 from senselab_core.kernel.signals import StaleSource
@@ -387,14 +388,7 @@ def load_plan(run_dir: Path) -> Plan:
         RunPrivate: the run is another account's, so its placement and inputs are not readable.
         RunFileUnreadable: `plan.json` or `inputs.json` is not the document it should be.
     """
-    logical, manifest, plan_hash = _parsed(
-        Path(run_dir) / PLAN_FILE,
-        lambda d: (
-            LogicalPlan.model_validate(d["logical"]),
-            InputManifest.model_validate(d["manifest"]),
-            d["plan_hash"],
-        ),
-    )
+    logical, manifest, plan_hash, slices = _parsed(Path(run_dir) / PLAN_FILE, _plan_parts)
     inputs = Path(run_dir) / INPUTS_FILE
     try:
         return Plan(
@@ -403,10 +397,36 @@ def load_plan(run_dir: Path) -> Plan:
             placement=latest_placement(run_dir),
             hash=plan_hash,
             sources=_parsed(inputs, lambda document: document) if inputs.is_file() else {},
+            slice_values=slices,
             ignored=latest_ignored(run_dir),
         )
     except PermissionError as err:
         raise RunPrivate(run_dir) from err
+
+
+def _plan_parts(
+    document: Mapping[str, Any],
+) -> tuple[LogicalPlan, InputManifest, str, dict[str, dict[str, Any]]]:
+    logical = LogicalPlan.model_validate(document["logical"])
+    manifest = InputManifest.model_validate(document["manifest"])
+    return logical, manifest, document["plan_hash"], _slice_values(document["slices"], logical)
+
+
+def _slice_values(stored: Mapping[str, Mapping[str, Any]], logical: LogicalPlan) -> dict[str, dict[str, Any]]:
+    """Return `stored`, each node's slice values by name, after checking each has the identity `logical` holds.
+
+    Raises:
+        ValueError: a node's slices are not the plan's, or a value does not have its identity.
+    """
+    found = {node: dict(values) for node, values in stored.items()}
+    for node, identities in logical.profile_slices.items():
+        values = found.get(node, {})
+        if set(values) != set(identities):
+            raise ValueError(f"node {node!r} stores slices {sorted(values)}, the plan declares {sorted(identities)}")
+        for name, value in values.items():
+            if slice_identity(keyed_value(name, value)) != identities[name]:
+                raise ValueError(f"the stored value of slice {name!r} of node {node!r} is not the planned one")
+    return found
 
 
 def _memory(source: object) -> str | None:
@@ -1032,6 +1052,7 @@ def _plan_document(placed: Plan) -> dict[str, object]:
         "plan_hash": placed.hash,
         "logical": placed.logical.model_dump(mode="json"),
         "manifest": placed.manifest.model_dump(mode="json"),
+        "slices": {node: dict(values) for node, values in placed.slice_values.items() if values},
     }
 
 

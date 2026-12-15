@@ -195,7 +195,14 @@ def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
     if node.task_version != spec.version:
         raise ValueError(f"{node.task!r} is declared at version {spec.version!r}, not {node.task_version!r}")
     params = TaskCall.parse_params(node.task, node.params, registry)
-    return Call(spec, params, {}, placed.logical.models[node_id], placed.logical.profile_slices[node_id])
+    return Call(
+        spec,
+        params,
+        {},
+        placed.logical.models[node_id],
+        placed.logical.profile_slices[node_id],
+        slice_values=placed.slice_values.get(node_id, {}),
+    )
 
 
 def node_request_size(placed: Plan, node: str, placement: NodePlacement | None = None) -> int:

@@ -1,6 +1,7 @@
 """Dataset profiles in a plan: slices key only their readers, an unfitted slice is absent at plan time (fake stack)."""
 
 import argparse
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -20,8 +21,10 @@ from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.datasets import from_records, load_dataset_profile
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.fragments import node_call
 from senselab_core.runtime.execution.nodes import input_refs, node_inputs, plan_nodes
-from senselab_core.runtime.execution.run import bind_sources, load_plan, prepare
+from senselab_core.runtime.execution.run import RunFileUnreadable, bind_sources, load_plan, prepare
+from senselab_core.runtime.execution.warm import request_params
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import UndeclaredSlice, declared_slices
 from senselab_core.runtime.planner import Plan, plan, plan_absent
@@ -242,3 +245,51 @@ def test_a_profile_file_loads_through_its_layers(tmp_path: Path) -> None:
         load_dataset_profile(nameless)
     with pytest.raises(ValidationError):
         load_dataset_profile(child, overrides={"lexicons": {"words": ["a"]}})
+
+
+def test_a_plan_holds_the_value_of_each_declared_slice_by_its_resolved_name() -> None:
+    """The values a node declares travel with the plan beside their identities, a templated name filled from params."""
+    placed = _planned(_peaks({"band_hz": 300.0}, {"band_hz": 2000.0}), PEAK_NODES)
+    assert dict(placed.slice_values["s"]) == {"dataset.fitted.peaks.speech": {"band_hz": 300.0}}
+    assert dict(placed.slice_values["c"]) == {"dataset.fitted.peaks.cough": {"band_hz": 2000.0}}
+    plain = _planned(FITTED)
+    assert dict(plain.slice_values["o"]) == {"dataset.fitted.onset": 0.25} and dict(plain.slice_values["n"]) == {}
+
+
+def test_slice_values_are_not_part_of_the_plan_identity() -> None:
+    """The values enter no hash of their own: a plan's hash is its identities'."""
+    base = _planned(_peaks({"band_hz": 300.0}, {"band_hz": 2000.0}), PEAK_NODES)
+    assert plan_hash(base.logical) == base.hash
+
+
+def test_slice_values_survive_the_run_directory(tmp_path: Path) -> None:
+    """`load_plan` returns the values `prepare` wrote, each matching its identity."""
+    placed = _planned(_peaks({"band_hz": 300.0}, {"band_hz": 2000.0}), PEAK_NODES)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    prepare(placed, run_dir, tmp_path / "store", tmp_path / "pool")
+    loaded = load_plan(run_dir)
+    assert {n: dict(v) for n, v in loaded.slice_values.items()} == {n: dict(v) for n, v in placed.slice_values.items()}
+
+
+def test_a_stored_slice_value_that_is_not_the_planned_one_is_refused(tmp_path: Path) -> None:
+    """A run directory whose stored value is no longer its plan's identity is unreadable, never run with another."""
+    placed = _planned(_peaks({"band_hz": 300.0}, {"band_hz": 2000.0}), PEAK_NODES)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    prepare(placed, run_dir, tmp_path / "store", tmp_path / "pool")
+    path = run_dir / "plan.json"
+    document = json.loads(path.read_text())
+    document["slices"]["s"]["dataset.fitted.peaks.speech"] = {"band_hz": 301.0}
+    path.write_text(json.dumps(document))
+    with pytest.raises(RunFileUnreadable, match="dataset.fitted.peaks.speech"):
+        load_plan(run_dir)
+
+
+def test_a_node_call_and_its_request_carry_the_slice_values() -> None:
+    """The call of a node holds its slices' values, and a request sends them as `slices` only when there are some."""
+    placed = _planned(_peaks({"band_hz": 300.0}, {"band_hz": 2000.0}), PEAK_NODES)
+    call = node_call(placed, "s", REGISTRY)
+    assert dict(call.slice_values) == {"dataset.fitted.peaks.speech": {"band_hz": 300.0}}
+    assert request_params(call, {})["slices"] == {"dataset.fitted.peaks.speech": {"band_hz": 300.0}}
+    assert "slices" not in request_params(node_call(_planned(FITTED), "n", REGISTRY), {})

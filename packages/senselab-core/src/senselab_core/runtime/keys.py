@@ -28,6 +28,8 @@ class Call:
     """A task call: the task, its params, input identities, resolved model and profile slices.
 
     `service` is the attestation of the service answering a server backend's call, None for any other backend.
+    `slice_values` are the values of the declared profile slices by resolved name, which the body reads; they are not
+    part of the key, their identities (`profile_slices`) are.
     """
 
     task: TaskSpec
@@ -36,6 +38,7 @@ class Call:
     model: ResolvedModel | None = None
     profile_slices: Mapping[str, ProfileSliceIdentity] = field(default_factory=dict)
     service: Attestation | None = None
+    slice_values: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
 
 class MissingProfileSlice(LookupError):
@@ -103,19 +106,23 @@ def declared_slices(
     return DeclaredSlices(task.name, cut)
 
 
+def slice_identities(cut: Mapping[str, Any]) -> dict[str, ProfileSliceIdentity]:
+    """Return each slice of `cut` (`declared_slices`), by name, as the `slice_identity` of its `keyed_value`."""
+    return {name: slice_identity(keyed_value(name, value)) for name, value in cut.items()}
+
+
 def profile_slices(
     task: TaskSpec,
     settings: Mapping[str, Any],
     dataset_profile: DatasetProfile | None = None,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, ProfileSliceIdentity]:
-    """Return each slice `task` declares (`declared_slices`), by name, as the `slice_identity` of its `keyed_value`.
+    """Return the identities of the slices `task` declares (`declared_slices`, `slice_identities`).
 
     Raises:
         MissingProfileSlice, ValueError: as `declared_slices`.
     """
-    cut = declared_slices(task, settings, dataset_profile, params)
-    return {name: slice_identity(keyed_value(name, value)) for name, value in cut.items()}
+    return slice_identities(declared_slices(task, settings, dataset_profile, params))
 
 
 SINGLE = "single"

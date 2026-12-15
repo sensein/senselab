@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from senselab_core.kernel import plan as kernel_plan
+from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import DATA_LOSS, Dataset, IgnoredReason, InputManifest, ManifestRow
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
@@ -70,7 +71,7 @@ from senselab_core.runtime.explain import (
     waits,
 )
 from senselab_core.runtime.hardware import HardwareInfo
-from senselab_core.runtime.keys import profile_slices
+from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import check_licenses, node_licenses, place_nodes
@@ -512,12 +513,16 @@ def plan_absent(logical: LogicalPlan) -> dict[str, Absent]:
 
 @dataclass(frozen=True)
 class Resolved:
-    """A resolved plan with what it runs over: its input manifest, the sources its inputs are read from, live values."""
+    """A resolved plan with what it runs over: its input manifest, input sources, live values and slice values.
+
+    `slice_values` maps each task node to the value of each profile slice it declares, by resolved name.
+    """
 
     logical: LogicalPlan
     manifest: InputManifest
     sources: Mapping[str, Any]
     live: Mapping[InputIdentity, object]
+    slice_values: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 def resolve(  # noqa: PLR0913 - the target and records, then keyword-only resolution inputs
@@ -604,7 +609,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     nodes = leaf_graph(graph).nodes
     specs = {n.id: registry.spec(n.task) for n in nodes}
     models = {n.id: _pinned(specs[n.id], n.node, catalogue, resolver, admit) for n in nodes}
-    slices = {n.id: profile_slices(specs[n.id], config.settings, dataset_profile, n.node.params) for n in nodes}
+    values = {n.id: declared_slices(specs[n.id], config.settings, dataset_profile, n.node.params) for n in nodes}
+    slices = {node: slice_identities(cut) for node, cut in values.items()}
     manifest, sources, live, bound = _manifest(graph, dataset, call, spec, bind or {}, inputs or {})
     record_groups(graph, manifest)
     plan = LogicalPlan(
@@ -615,7 +621,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         bind=bound,
         reuse=config.reuse,
     )
-    return Resolved(plan, manifest, sources, live)
+    return Resolved(plan, manifest, sources, live, {node: thawed(dict(cut)) for node, cut in values.items()})
 
 
 @dataclass(frozen=True)
@@ -660,7 +666,8 @@ class Plan:
 
     Beside the documents it holds what running it needs, none of which is part of its identity: the execution
     profile and run config it was placed under, the sources its inputs are read from (`_manifest`), the values
-    of the inputs given as objects (`live`), which only this process holds. The explicit placement values
+    of the inputs given as objects (`live`), which only this process holds, and the values of the profile slices
+    its nodes declare (`slice_values`, each held by the identity in `logical`). The explicit placement values
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session holds its result
     store (`store`) and run root (`run_root`), which `explain` and `placement_request` read by default.
@@ -674,6 +681,7 @@ class Plan:
     config: RunConfig | None = field(default=None, compare=False, repr=False)
     sources: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
     live: Mapping[InputIdentity, object] = field(default_factory=dict, compare=False, repr=False)
+    slice_values: Mapping[str, Mapping[str, Any]] = field(default_factory=dict, compare=False, repr=False)
     overrides: Mapping[str, PlacementValues] = field(default_factory=dict, compare=False, repr=False)
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
     store: Path | None = field(default=None, compare=False, repr=False)
@@ -1002,6 +1010,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         config=config,
         sources=found.sources,
         live=found.live,
+        slice_values=found.slice_values,
         overrides=overrides,
         hook=placement_hook,
         store=store,

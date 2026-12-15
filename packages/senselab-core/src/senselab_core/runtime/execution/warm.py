@@ -65,7 +65,7 @@ from senselab_core.runtime.execution.providers import (
 )
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.execution_settings import ResourceClass, is_service_class
-from senselab_core.runtime.keys import MIXED, fixed_formation
+from senselab_core.runtime.keys import MIXED, Call, fixed_formation
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -175,10 +175,7 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         if isinstance(job, FaultRecord):
             found[index] = _failed((InputGap if job.gap else ItemFailed)(job))
             continue
-        params = {
-            **job.call.params.model_dump(mode="json"),
-            "backend_params": carry.placement.backend_params.model_dump(mode="json"),
-        }
+        params = request_params(job.call, carry.placement.backend_params.model_dump(mode="json"))
         sent.setdefault(json.dumps(params, sort_keys=True), []).append((index, carry, job))
     for request, members in sent.items():
         started = datetime.now(timezone.utc)
@@ -193,6 +190,15 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         for (index, carry, job), result in zip(members, results, strict=True):
             found[index] = _settled(carry, job, result, started)
     return found
+
+
+def request_params(call: Call, backend_params: Mapping[str, typing.Any]) -> dict[str, typing.Any]:
+    """Return the params of a request for `call`: its task params, `backend_params`, and its `slices` if it has any."""
+    return {
+        **call.params.model_dump(mode="json"),
+        "backend_params": dict(backend_params),
+        **({"slices": dict(call.slice_values)} if call.slice_values else {}),
+    }
 
 
 def _failed(exc: ItemFailed) -> ItemFailed:
