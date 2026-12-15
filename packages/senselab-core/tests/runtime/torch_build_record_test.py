@@ -88,6 +88,7 @@ def test_no_index_url_in_any_readable_record(tmp_path: Path) -> None:
     assert handle.torch_index == "https://mirror.internal/whl/cu128"
     shared = tmp_path / "measures"
     entry = env_entry({**handle.context_fields(), "platform": "linux", "numerics": {"device": "cpu"}, "threads": {}})
+    assert handle.context_fields()["driver"]["env_group"] and "env_group" not in entry["driver"]
     unit = MeasureUnit.model_validate(
         {**UNIT.model_dump(), "env": MeasureEnv.model_validate({**entry, "decoder": None}).model_dump()}
     )

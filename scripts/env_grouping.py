@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Propose which backend envs could share one env, and write ``data/env_grouping.yaml`` (``env-grouping@1``).
+"""Propose which backend envs could share one env and write the proposal (``artifacts/env-grouping-proposal.yaml``).
 
     uv run python scripts/env_grouping.py [NAME ...] [--out PATH]
 
 Every pair of envs in ``env_locks/inputs.yaml`` is resolved as the union of their requirements (the same resolution a
 lock uses, `compile_lock`), and a pair is compatible when the union resolves, both use one Python and one CUDA ceiling.
-Groups are then built greedily in name order, each member added only when the whole group still resolves. The file
-records the proposal; no env is merged by it. Needs network: submit it to ORCD.
+Groups are then built greedily in name order, each member added only when the whole group still resolves. The proposal
+merges nothing: copy a group's ``name`` and ``envs`` into ``data/env_grouping.yaml`` (``env-grouping@1``) and run
+``scripts/lock_envs.py`` to adopt it. Needs network: submit it to ORCD.
 """
 
 from __future__ import annotations
@@ -15,17 +16,16 @@ import argparse
 import itertools
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import yaml
-from senselab_core.runtime.envs import LockInputs, compile_lock, lock_pins, read_lock_inputs
+from senselab_core.runtime.envs import EnvLockError, LockInputs, compile_lock, lock_pins, read_lock_inputs, union_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "packages/senselab/src/senselab/data"
-FORMAT = "env-grouping@1"
+FORMAT = "env-grouping-proposal@1"
 
 Resolve = Callable[[LockInputs], str]
 """Lock text for the inputs, or a ``RuntimeError`` / ``ValueError`` naming why they do not resolve."""
@@ -33,14 +33,10 @@ Resolve = Callable[[LockInputs], str]
 
 def union(envs: Mapping[str, LockInputs], names: tuple[str, ...]) -> LockInputs | str:
     """The inputs of the envs `names` resolved together, or the reason they cannot share one."""
-    members = [envs[n] for n in names]
-    if len({e.python for e in members}) > 1:
-        return f"python differs: {sorted({e.python for e in members})}"
-    if len({e.max_cuda for e in members}) > 1:
-        return f"max_cuda differs: {sorted({str(e.max_cuda) for e in members})}"
-    requirements = tuple(dict.fromkeys(r for e in members for r in e.requirements))
-    excluded = tuple(dict.fromkeys(x for e in members for x in e.excluded))
-    return replace(members[0], name="+".join(names), requirements=requirements, excluded=excluded)
+    try:
+        return union_inputs("-".join(names), [envs[n] for n in names])
+    except EnvLockError as error:
+        return str(error)
 
 
 def resolve_group(envs: Mapping[str, LockInputs], names: tuple[str, ...], resolve: Resolve) -> dict[str, str] | str:
@@ -87,6 +83,7 @@ def propose(envs: Mapping[str, LockInputs], resolve: Resolve = compile_lock) -> 
         "pairs": pairs,
         "groups": [
             {
+                "name": "-".join(members),
                 "envs": members,
                 "packages": len(group(tuple(members))),
                 "separate_packages": sum(len(separate[m]) for m in members),
@@ -100,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     """Write the proposal for the named envs, or every env in `inputs.yaml`."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("names", nargs="*")
-    parser.add_argument("--out", type=Path, default=DATA / "env_grouping.yaml")
+    parser.add_argument("--out", type=Path, default=ROOT / "artifacts" / "env-grouping-proposal.yaml")
     args = parser.parse_args(argv)
     inputs = read_lock_inputs(DATA / "env_locks" / "inputs.yaml")
     unknown = [n for n in args.names if n not in inputs]
@@ -108,7 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unknown env names: {unknown}; known: {sorted(inputs)}", file=sys.stderr)
         return 2
     chosen = {n: inputs[n] for n in args.names or inputs}
-    body = {"format": FORMAT, "generated": date.today().isoformat(), "adopted": False, **propose(chosen)}
+    body = {"format": FORMAT, "generated": date.today().isoformat(), **propose(chosen)}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(yaml.safe_dump(body, sort_keys=False, width=120))
     print(f"wrote {args.out}: {len(body['groups'])} groups over {len(chosen)} envs")
     return 0

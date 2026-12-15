@@ -27,7 +27,7 @@ import tomllib
 import urllib.request
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -64,6 +64,7 @@ DEFAULT_MAX_CUDA = CUDA_INDEXES["cu128"]
 PYTHON_PREFERENCE = "only-managed"
 ENV_RECORD_FORMAT = "env-record@1.0"
 WHEEL_SET_TAG = "wheel-set@1"
+_ENV_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _PYTHON_VERSION = re.compile(r"^\d+\.\d+t?$")
 _NO_WHEEL = re.compile(
     r"(?:no matching distribution(?: found)?(?: for)?|could not find a (?:version|distribution)"
@@ -76,6 +77,7 @@ OVERLAY_DIGEST_TAG = "env-overlay@1"
 LOCK_DIGEST_TAG = "env-lock@1"
 """The `identity_digest` tag of a lock's inputs, recorded in its `# identity-digest:` header line."""
 LOCK_INPUTS_FORMAT = "env-lock-inputs@2.0"
+ENV_GROUPING_FORMAT = "env-grouping@1"
 TORCH_PACKAGES = frozenset({"torch", "torchaudio"})
 _TORCH_VARIANTS = ("nvidia-", "triton", "pytorch-triton", "cuda-")
 _LOCK_LINE = re.compile(r"^([A-Za-z0-9._-]+)(\[[^\]]*\])?\s*(==|@)\s*([^\s;#\\]+)")
@@ -190,7 +192,8 @@ class EnvHandle:
 
     `lock_sha` is the lock file's sha256, `wheel_set` the digest of the installed distributions, `torch_index` the
     URL torch came from without its userinfo (None for a torch-free env), `python_version` the interpreter's
-    (`t` for free-threaded), `lock` the lock file it was built from (None for a host env).
+    (`t` for free-threaded), `lock` the lock file it was built from (None for a host env) and `group` the name of
+    the env group it is built for (None for a host env).
     """
 
     python: str
@@ -199,10 +202,16 @@ class EnvHandle:
     wheel_set: str
     torch_index: str | None
     lock: Path | None = None
+    group: str | None = None
 
     def context_fields(self) -> dict[str, Any]:
-        """Return the `ExecutionContext` fields this env decides: `env_lock`, `wheel_set` and `driver`."""
+        """Return the `ExecutionContext` fields this env decides: `env_lock`, `wheel_set` and `driver`.
+
+        The driver names the env's group (`env_group`) and, for a torch env, its build (`torch_build`).
+        """
         driver = {"torch_build": torch_build(self.torch_index)} if self.torch_index else {}
+        if self.group:
+            driver["env_group"] = self.group
         return {"env_lock": self.lock_sha, "wheel_set": self.wheel_set, "driver": driver}
 
 
@@ -332,7 +341,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     wanted = (lock_sha, without_userinfo(index.url) if index else None)
     current = _read_record(root, stem)
     if current is not None and (current.lock_sha, current.torch_index) == wanted:
-        return _handle(root, current, parsed.path)
+        return _handle(root, current, parsed.path, env.name)
     with locks.lease(
         root / stem,
         settings=locks.settings_on(lease, root),
@@ -348,7 +357,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
                 logger.warning("env %s: its build lease was lost; the build is used here and not published", stem)
             else:
                 write_atomically(root / f"{stem}.json", current.model_dump_json().encode())
-    return _handle(root, current, parsed.path)
+    return _handle(root, current, parsed.path, env.name)
 
 
 def _stem(
@@ -385,7 +394,7 @@ def current_env(  # noqa: PLR0913 - the env, its lock, root, profile settings, d
     wanted = (lock_file_sha(parsed.path), without_userinfo(index.url) if index else None)
     if current is None or (current.lock_sha, current.torch_index) != wanted:
         return None
-    return _handle(Path(root), current, parsed.path)
+    return _handle(Path(root), current, parsed.path, env.name)
 
 
 def env_built(  # noqa: PLR0913 - as `current_env`
@@ -405,7 +414,7 @@ def env_built(  # noqa: PLR0913 - as `current_env`
     return current_env(env, lock, root, settings=settings, device=device, workers=workers) is not None
 
 
-def _handle(root: Path, record: EnvRecord, lock: Path) -> EnvHandle:
+def _handle(root: Path, record: EnvRecord, lock: Path, group: str | None) -> EnvHandle:
     return EnvHandle(
         python=str(_python(root / record.directory)),
         python_version=record.python_version,
@@ -413,6 +422,7 @@ def _handle(root: Path, record: EnvRecord, lock: Path) -> EnvHandle:
         wheel_set=record.wheel_set,
         torch_index=record.torch_index,
         lock=lock,
+        group=group,
     )
 
 
@@ -609,6 +619,105 @@ def read_lock_inputs(path: Path) -> dict[str, LockInputs]:
             quarantined=quarantined,
             base=base,
         )
+    return out
+
+
+def _group_entry(entry: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
+    """Return a grouping entry's name and members, refusing other keys, a bad name and an empty group."""
+    if set(entry) != {"name", "envs"}:
+        raise EnvLockError(f"env grouping: a group has keys {sorted(entry)}, not ['envs', 'name']")
+    name, members = str(entry["name"]), tuple(str(m) for m in entry["envs"])
+    if bad := [n for n in (name, *members) if not _ENV_NAME.fullmatch(n)]:
+        raise EnvLockError(f"env grouping: name {bad[0]!r} is not lower-case letters, digits and hyphens")
+    if not members:
+        raise EnvLockError(f"env grouping: group {name!r} has no envs")
+    return name, members
+
+
+@dataclass(frozen=True)
+class EnvGrouping:
+    """Which envs share one env: `groups` maps a group's name, which names its lock, to its member envs.
+
+    An env in no group is its own group. Read the packaged file with `parse`; `resolve` turns a backend's declared
+    env into its group's.
+    """
+
+    groups: Mapping[str, tuple[str, ...]]
+
+    @classmethod
+    def parse(cls, text: str) -> "EnvGrouping":
+        """Read an `env-grouping@1` document: `groups`, a list of `{name, envs}`.
+
+        Raises:
+            EnvLockError: the format is another, a name is not lower-case letters, digits and hyphens, a group is
+                empty or repeated, an env is in two groups, or a group's name is another group's member.
+        """
+        raw = load_yaml(text, "env grouping")
+        if raw.get("format") != ENV_GROUPING_FORMAT or set(raw) != {"format", "groups"}:
+            raise EnvLockError(f"env grouping: format is {raw.get('format')!r}, not {ENV_GROUPING_FORMAT!r}")
+        groups: dict[str, tuple[str, ...]] = {}
+        owner: dict[str, str] = {}
+        for entry in raw["groups"]:
+            name, members = _group_entry(entry)
+            if name in groups:
+                raise EnvLockError(f"env grouping: group {name!r} is listed twice")
+            for member in members:
+                if member in owner:
+                    raise EnvLockError(f"env grouping: env {member!r} is in more than one group")
+                owner[member] = name
+            groups[name] = members
+        for name in groups:
+            if owner.get(name, name) != name:
+                raise EnvLockError(f"env grouping: group {name!r} shadows the env of that name in {owner[name]!r}")
+        return cls(groups)
+
+    def group_of(self, name: str) -> str:
+        """Return the group env `name` belongs to: its own name when it is in none."""
+        return next((g for g, members in self.groups.items() if name in members), name)
+
+    def resolve(self, env: Env) -> Env:
+        """Return `env` as its group's env of the same kind; a host env is unchanged."""
+        if env.name is None:
+            return env
+        return env.model_copy(update={"name": self.group_of(env.name)})
+
+
+def union_inputs(name: str, members: Sequence[LockInputs]) -> LockInputs:
+    """Return the inputs of the env `name` that holds every requirement of `members`.
+
+    The upload cutoff is the latest of the members'.
+
+    Raises:
+        EnvLockError: the members differ in Python or CUDA ceiling, so no one env serves them.
+    """
+    if len({e.python for e in members}) > 1:
+        raise EnvLockError(f"python differs: {sorted({e.python for e in members})}")
+    if len({e.max_cuda for e in members}) > 1:
+        raise EnvLockError(f"max_cuda differs: {sorted({str(e.max_cuda) for e in members})}")
+    return replace(
+        members[0],
+        name=name,
+        requirements=tuple(dict.fromkeys(r for e in members for r in e.requirements)),
+        excluded=tuple(dict.fromkeys(x for e in members for x in e.excluded)),
+        exclude_newer=max(e.exclude_newer for e in members),
+    )
+
+
+def grouped_inputs(inputs: Mapping[str, LockInputs], grouping: EnvGrouping) -> dict[str, LockInputs]:
+    """Return the lock inputs of each group of `grouping` over `inputs`, and of each env in no group, by group name.
+
+    Raises:
+        EnvLockError: a group names an env `inputs` lacks, or its members cannot share one env (`union_inputs`).
+    """
+    grouped = {m for members in grouping.groups.values() for m in members}
+    if missing := sorted(grouped - set(inputs)):
+        raise EnvLockError(f"env grouping names {missing}, which have no lock inputs")
+    out = {name: i for name, i in inputs.items() if name not in grouped}
+    for group, members in grouping.groups.items():
+        try:
+            out[group] = union_inputs(group, [inputs[m] for m in members])
+        except EnvLockError as error:
+            raise EnvLockError(f"group {group!r}: {error}") from error
     return out
 
 
@@ -870,11 +979,13 @@ __all__ = [
     "CPU_INDEX",
     "CUDA_INDEXES",
     "DEFAULT_MAX_CUDA",
+    "ENV_GROUPING_FORMAT",
     "ENV_RECORD_FORMAT",
     "LOCK_DIGEST_TAG",
     "LOCK_INPUTS_FORMAT",
     "PYTHON_PREFERENCE",
     "CudaCompatibilityError",
+    "EnvGrouping",
     "EnvHandle",
     "EnvLock",
     "EnvLockError",
@@ -888,11 +999,13 @@ __all__ = [
     "current_env",
     "ensure_env",
     "host_lock_gaps",
+    "grouped_inputs",
     "installed_gaps",
     "lock_digest",
     "lock_identity_digest",
     "pick_torch_index",
     "read_lock_inputs",
     "torch_build",
+    "union_inputs",
     "without_userinfo",
 ]

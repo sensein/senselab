@@ -228,11 +228,12 @@ def env_name(backend: BackendSpec) -> str:
     return HOST_ENV if backend.env.kind == "host" else str(backend.env.name)
 
 
-def lock_records_from(text: str) -> LockRecords:
+def lock_records_from(text: str, group_of: Callable[[str], str] = str) -> LockRecords:
     """Return the provider of ``package -> License`` over the ``env-licenses`` document `text`.
 
     The document is written by ``scripts/check_licenses.py --lock NAME`` (or ``--host``) from package metadata; its
-    envs are the lock names, and ``host`` for the root lock.
+    envs are the lock names, and ``host`` for the root lock. A backend's records are those of the lock
+    `group_of` names for its env.
 
     Raises:
         ValueError: if the format is not ``env-licenses@1.0``, or (from the provider) a backend's env has no records.
@@ -243,7 +244,7 @@ def lock_records_from(text: str) -> LockRecords:
     envs = raw["envs"]
 
     def records(backend: BackendSpec) -> dict[str, License | None]:
-        name = env_name(backend)
+        name = group_of(env_name(backend))
         if name not in envs:
             raise ValueError(f"no license records for env {name!r}; run scripts/check_licenses.py --lock {name}")
         return {
@@ -256,14 +257,16 @@ def lock_records_from(text: str) -> LockRecords:
     return records
 
 
-def packaged_lock_records(package: str) -> LockRecords:
-    """Return the provider over ``data/env_licenses.yaml`` of `package`, read on its first use."""
+def packaged_lock_records(package: str, group_of: Callable[[str], str] = str) -> LockRecords:
+    """Return `lock_records_from` over ``data/env_licenses.yaml`` of `package`, read on its first use."""
     read: list[LockRecords] = []
 
     def records(backend: BackendSpec) -> dict[str, License | None]:
         if not read:
             read.append(
-                lock_records_from(resources.files(package).joinpath("data", "env_licenses.yaml").read_text("utf-8"))
+                lock_records_from(
+                    resources.files(package).joinpath("data", "env_licenses.yaml").read_text("utf-8"), group_of
+                )
             )
         return dict(read[0](backend))
 
