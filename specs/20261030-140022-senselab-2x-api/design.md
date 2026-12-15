@@ -1243,17 +1243,29 @@ R-n in [`review-register.md`](review-register.md).
 - 2026-12-12: `close` is the default identity policy (Phase 4 Task 4b-4 Step 4); a frame tolerance is a hashed run-config threshold, `thresholds.<type>.frames`, 0 under an exact config (P2-95; ADR-006 amendment 2026-12-12).
 - 2026-12-12: Phase 4 ports general, non-duplicate tasks: audio_analysis is not migrated, triage is rebuilt later off the updated triage stack (H-R52 amended), video and the cross-modal pipeline are deferred, and the P-12 exit runs on the public fixture and a synthetic cohort without B2AI (owner decision 33; §4.6, §6.2, §6.3, §7, §8).
 
-*Amended 2026-12-15 (Phase 4 Task 13).* `audio.voice_features` is declared (backends `praat`, `opensmile`, each isolated):
-- **Ports.** `audio` in; `features: Intervals` and `tracks: list[RegularSeries]` out. The output not asked for is
-  `Absent` (`not-measured`). The optional `Intervals` input is not declared (no optional port exists, and the contract
-  run feeds spans outside its audio); spans of a recording are `signal.crop`, then this task.
+*Amended 2026-12-15 (Phase 4 Task 13, fix round 1).* `audio.voice_features` is declared (backends `praat`, `opensmile`,
+each isolated):
+- **Ports.** `audio` in; `features: Intervals` and `tracks: Recording` out. The output not asked for is `Absent`
+  (`not-measured`). The optional `Intervals` input is not declared (no optional port exists, and the contract run feeds
+  spans outside its audio); spans of a recording are `signal.crop`, then this task.
+- **Missing values (owner, 2026-12-15).** `intervals@3` value columns may hold NaN, the canonical quiet NaN, meaning
+  "missing for this row and column"; amended in place, never released. The comparison already reads NaN as absent, so a
+  missing value agrees with a missing value and not with a number; `signal.summarize` leaves it out of every statistic
+  and of `count`, and a group with none measured reads NaN in a column that is not a level.
 - **Summary.** One row `[0, length)` on the audio's clock, one named column with a unit per feature. `praat` offers the
-  37 summary names of 1.x's composite; `opensmile` the 88 eGeMAPSv02 functionals. A feature a recording leaves undefined
-  faults the item and is named, since `Intervals` holds only finite values.
-- **Tracks.** `praat` gives `f0_hz`, `f0_strength`, `hnr_db`, `f1_hz`..`f4_hz`, `b1_hz`..`b4_hz` at `k * hop_length_s`
-  from 0, each sample its nearest Praat frame's, 0 outside and where Praat places none (a regular group holds no NaN).
-- **Plan-time.** `opensmile` fixes its framing: `supports` refuses `output="track"`, an f0 range, a window or a hop.
-  `features` is checked in the worker (`UnsupportedInput`); `supports` takes whole values, not subsets.
-- **Licenses.** `praat-parselmouth` is GPL-3.0-or-later in its own env; the openSMILE core in the `opensmile` wheel is
-  the audEERING Research License (`LicenseRef-audEERING-Research`, though the package classifier reads MIT). The
-  `env-lock` policy allows `copyleft-ok` and `research-license`; no senselab distribution does.
+  37 summary names of 1.x's composite, each group measured on its own: a feature Praat leaves undefined is NaN, as in
+  1.x, and the f0 range is derived only for the groups that read it. A given `f0_range_hz` is echoed in
+  `pitch_floor` and `pitch_ceiling`; `pitch_frames` and `pitch_range_fell_back` are then NaN. `opensmile` offers the 88
+  eGeMAPSv02 functionals.
+- **Tracks (owner, 2026-12-15).** `praat` gives one `recording@3.0` of irregular groups at Praat's own frame times in
+  whole ns (1.x's shape): `f0` (`f0_hz`, `f0_strength`), `hnr` (`hnr_db`) and `formants` (`f1_hz`..`f4_hz`,
+  `b1_hz`..`b4_hz`). A frame with no value is NaN; Praat's 0 Hz and -200 dB placeholders are not values.
+- **Plan-time.** `BackendSpec.offers` (`Offers(param, by, values)`) lists, for each value of `output`, the `features` a
+  backend gives, and `unsupported()` names a feature outside it, so a typo fails at plan time. `opensmile` fixes its
+  framing: `supports` refuses `output="track"`, an f0 range, a window or a hop.
+- **Licenses (owner, 2026-12-15: ship opensmile, flagged).** `praat-parselmouth` is GPL-3.0-or-later in its own env.
+  The `opensmile` wheel's license file is the audEERING Research License (`LicenseRef-audEERING-Research`, in the
+  non-commercial group; `commercial_use: no`), recorded by a policy `overrides` entry over the package classifier,
+  which reads MIT; a policy that refuses the id refuses the backend at plan time. The GPL and research allowances are
+  `env-lock/praat` and `env-lock/opensmile` only. `praat` is the default backend; the reference lists each backend's
+  env license, commercial use and copyleft.

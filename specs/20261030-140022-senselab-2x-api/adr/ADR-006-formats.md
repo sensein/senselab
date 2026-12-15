@@ -1068,6 +1068,6 @@ while its class bodies did not move (Task 11a review). The baseline is the commi
 
 | Name | Kind | Change |
 |---|---|---|
-| `intervals@3.0` | data format | Replaces `@2.0`: `Intervals` adds optional finite value columns, `values` (one row per span, one column per name) with `value_names` and `value_units`. Non-additive for a reader that drops them, so `intervals@2` is retired and refused on the wire. |
+| `intervals@3.0` | data format | Replaces `@2.0`: `Intervals` adds optional value columns, `values` (one row per span, one column per name; a NaN, held as the canonical quiet NaN, is a missing value, amended in place 2026-12-15) with `value_names` and `value_units`. Non-additive for a reader that drops them, so `intervals@2` is retired and refused on the wire. |
 | `comparison@1.0` | data format | Unchanged format; `intervals@3` compares `values` under the `value` threshold and `value_names` and `value_units` exact. |
 | `identity-policies@2.0` | data format | Unchanged format; its `close` key becomes `intervals@3`. |

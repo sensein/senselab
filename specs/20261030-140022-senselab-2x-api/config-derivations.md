@@ -268,15 +268,15 @@ runtime-exception: GPL-3.0-or-later with the GCC Runtime Library Exception, whic
 
 weak-copyleft-ok: File-level or library-level copyleft: changes to the licensed files, or to the library itself, are shared under the same license, and linking from other code is permitted. MPL-2.0 is file-level, LGPL is library-level (libsndfile, libquadmath).
 
-copyleft-ok: Strong copyleft: the GPL and AGPL families. No shipped package may need these today; the set is named so a policy can opt in to it. The `env-lock` distribution allows it (2026-12-15) for the `praat` env, whose praat-parselmouth is GPL-3.0-or-later. The env is isolated: a worker process imports it and no senselab distribution links it; a policy that forbids copyleft removes the set from `env-lock` and the `praat` backend is then refused at plan time.
+copyleft-ok: Strong copyleft: the GPL and AGPL families. No shipped package may need these today; the set is named so a policy can opt in to it. Only the `env-lock/praat` entry allows it (2026-12-15), because praat-parselmouth is GPL-3.0-or-later. The env is isolated: a worker process imports it and no senselab distribution links it. A GPL or AGPL package in any other env's lock fails the `licenses` gate.
 
 non-commercial-ok: Licenses that forbid commercial use. Not allowed for any shipped distribution; named so a policy can opt in.
 
-research-license: Licenses that allow research and non-commercial use and require a commercial license for the rest. Today only `LicenseRef-audEERING-Research`, the audEERING Research License Agreement that the openSMILE core library (`libSMILEapi`) of the `opensmile` wheel carries in its `licenses/LICENSE`, though the package's trove classifier reads MIT. The `env-lock` distribution allows it so the `opensmile` backend runs and its license record shows the research condition; the user's policy decides whether a commercial run may use it.
+research-license: Licenses that allow research and non-commercial use and require a commercial license for the rest. Today only `LicenseRef-audEERING-Research`, the audEERING Research License Agreement that the openSMILE core library (`libSMILEapi`) of the `opensmile` wheel carries in its `licenses/LICENSE`, though the package's trove classifier reads MIT. Only the `env-lock/opensmile` entry allows it. The license is in the env's records (`commercial_use: no`), so a run whose policy refuses `LicenseRef-audEERING-Research` is refused the `opensmile` backend at plan time; the owner decided on 2026-12-15 to ship it, flagged.
 
 ### distributions
 
-The sets each 2.x distribution allows for its locked runtime dependencies, and `allow_bundled` for the native libraries its wheels bundle. senselab-worker, senselab-core and senselab allow the permissive sets and weak copyleft; the env locks also allow the vendor EULAs, which senselab never redistributes (P-23).
+The sets each 2.x distribution allows for its locked runtime dependencies, and `allow_bundled` for the native libraries its wheels bundle. senselab-worker, senselab-core and senselab allow the permissive sets and weak copyleft; the env locks also allow the vendor EULAs, which senselab never redistributes (P-23). A lock is checked as `env-lock/<name>` when that entry exists and as `env-lock` otherwise, so a license one env needs (`env-lock/praat`: the GPL; `env-lock/opensmile`: the audEERING research license) is allowed in that env's lock alone.
 
 ### aliases
 
@@ -289,6 +289,10 @@ Trove license classifiers mapped to SPDX ids, for packages whose metadata carrie
 ### manual
 
 Dated records for a package whose installed metadata names no license, or that is not installed on every platform; each names its source and how it was verified. A manual record is the fallback and never overrides metadata.
+
+### overrides
+
+A dated record that stands in place of the license a package's metadata declares, where the package's own license file says otherwise: `opensmile` 2.6.0 declares MIT in its trove classifier, and its wheel's `licenses/LICENSE` is the audEERING Research License Agreement, which grants non-commercial use only. The file is what binds a user, so it wins.
 
 ### bundled_libraries
 
@@ -725,15 +729,15 @@ The causes under which the run could not produce the value now: `awaiting-review
 
 ### features
 
-`None` is every feature of the backend's list for the chosen `output`. The `praat` summary names are 1.x's output names of `extract_praat_parselmouth_features_from_audios`, so a 1.x column and a 2.x column are the same word; `pitch_failed` is not a feature, because a failed analysis is a fault of the item. The `opensmile` names are the 88 eGeMAPSv02 functionals in the library's order (opensmile 2.6.0), each with the unit its rule in the worker gives (`F0semitone` in semitones, loudness and spectral flux dimensionless, `*stddevNorm` dimensionless, slopes per second).
+`None` is every feature of the backend's list for the chosen `output`, and a name outside that list is refused at plan time (`BackendSpec.offers`). A feature Praat leaves undefined for a recording is NaN, as in 1.x, and the others of the item stay: a group that fails fails alone. The `praat` summary names are 1.x's output names of `extract_praat_parselmouth_features_from_audios`, so a 1.x column and a 2.x column are the same word; `pitch_failed` is not a feature, because a failed analysis is a fault of the item. The `opensmile` names are the 88 eGeMAPSv02 functionals in the library's order (opensmile 2.6.0), each with the unit its rule in the worker gives (`F0semitone` in semitones, loudness and spectral flux dimensionless, `*stddevNorm` dimensionless, rising and falling slopes per second). The `slope*` functionals, the slope of the log spectrum, are `1/Hz`: on noise shaped to a known exponential spectrum they scale per Hz (measured 0.027 and 0.056 for slopes of 0.004 and 0.010 per Hz of the natural-log power), so a per-Hz unit is established; the logarithm's base is the library's and is not stated in its configuration. Praat's `spectral_tilt` is `dB/Hz` (its report says so), and `spectral_slope`, a difference of band means, `dB`.
 
 ### output
 
-`summary` is 1.x's one row per recording; `track` is the phonation tracks of 1.x (`f0_track`, `hnr_track`, `formant_track`). A track is sampled at `k * hop_length_s` from 0, each sample its nearest Praat frame's value and 0 outside the frames, because a regular group holds no NaN: Praat reports an unvoiced frame as 0 Hz, and 1.x's NaN for a missing formant is 0 here.
+`summary` is 1.x's one row per recording; `track` is the phonation tracks of 1.x (`f0_track`, `hnr_track`, `formant_track`). A track is one `recording@3.0` of irregular groups at Praat's own frame times in whole ns (1.x's shape): `f0` holds `f0_hz` and `f0_strength`, `hnr` holds `hnr_db`, `formants` holds `f1_hz` to `f4_hz` and `b1_hz` to `b4_hz`. A frame with no value is NaN: Praat's 0 Hz for an unvoiced frame and its -200 dB for a silent one are not values. Where the wide search places no pitch, the f0 and hnr groups run over the search range and every f0 is NaN.
 
 ### f0_range_hz
 
-`None` derives the recording's own range as 1.x does (`derive_f0_range`): a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params. A given range replaces the derivation.
+`None` derives the recording's own range as 1.x does (`derive_f0_range`): a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params, and only for the groups that read it (not `duration`, not the formant track). A given range replaces the derivation: `pitch_floor` and `pitch_ceiling` echo it, and `pitch_frames` and `pitch_range_fell_back`, which describe the derivation, are NaN.
 
 ### win_length_s, hop_length_s
 
