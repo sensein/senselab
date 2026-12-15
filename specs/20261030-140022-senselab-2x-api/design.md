@@ -824,16 +824,22 @@ are declared (backend `numpy`, host), and the values of a node's profile slices 
   `Call` carries its node's values (`slice_values`, not part of the key) and a request sends them as the param `slices`
   when the task declares any. `signal.*` workers find them under `inputs[series.SLICES]` (`series.declared_slice`); a
   slice a request did not send is a `LookupError`, an infrastructure gap. A one-shot `sl.call` has no dataset profile, so a
-  task that declares a slice is called through `plan` (R-354).
+  task that declares a slice is called through `plan` (R-354). A task may declare a plan-time check of a slice
+  (`task(slice_checks={slice: "module:function"})`): `function(value, params)` raising `LookupError` for a value the
+  slice lacks is a `MissingProfileSlice`, raising `ValueError` for an entry it should not have an
+  `InvalidProfileSlice`, once, when the plan is made. `unfitted(value)` and `UNFITTED` are the kernel's.
 - **Synchronize.** `reference` and `other`, one channel each at one rate (`UnsupportedInput` otherwise: resample or take
   the mean first), give a `TimeMap` from `other`'s clock to `reference`'s. The reference is tiled into windows of
   `window_s`, each at least `max_offset_s` from either end and read with that margin of `other` on both sides, so a long
   recording is read a window at a time. A window's lag is the peak of the energy-normalised cross-correlation, refined by
-  a parabola through its three samples; a window without variation is skipped, and fewer than two windows (too short:
-  `UnsupportedInput`) or fewer than two with signal (`ContentFault`) give no drift. A line through the lags is the map:
+  a parabola through its three samples. A window counts only when its series vary, its peak is inside the search range
+  and not at either end, and its correlation is at least `min_correlation` (`data/synchronize.yaml`, 0.5); fewer than
+  two windows (too short: `UnsupportedInput`) or fewer than two that count (`ContentFault` naming `max_offset_s`) give
+  no drift. A line through the lags of the windows that count is the map:
   `t_ref = (t - alpha) / (1 + beta)` for lag `alpha + beta * t`, so `offset_ns` and `drift_ppm` are exact in that form.
   `uncertainty_ns` is the largest distance of a window's lag from the line, at least one sample step. A true lag beyond
-  `max_offset_s` reads as a peak at the search bound and is not detected (R-355). Neither param has a default.
+  `max_offset_s` matches nowhere in range (the best lags of 600 s of noise at 1 s, 2.5 s and 1.2 s were interior and
+  correlated 0.08 to 0.13), so no window counts and the pair is refused (R-355, closed). Neither param has a default.
 - **Impute.** `series` and `gaps` (`Intervals` on the series' clock; one beyond the series or on another clock is a
   `ContentFault`) give the series with its samples inside the gaps filled, and `filled`, an `Intervals` of the gaps that
   were. A gap holds the samples at or after its start and before its end; gaps that touch or overlap are one gap, and a gap of
@@ -841,27 +847,36 @@ are declared (backend `numpy`, host), and the values of a node's profile slices 
   the end for `linear`, a longer gap and an unfilled gap are left as they are and are not in `filled`. With `by_channel` a
   gap's label is its channel index (as `signal.qc` labels them); otherwise a gap is in every channel. The result is of the
   series' class (`like`).
-- **Regularize.** A recording of one irregular group (`UnsupportedInput` otherwise) gives `regular`, a `RegularSeries` at
-  `rate` whose first sample is at the first timestamp and whose grid ends at the last, linearly interpolated from the
+- **Regularize.** A recording of one irregular group (`UnsupportedInput` otherwise) gives `regular`, a recording at
+  `rate` (accelerometry or audio by its channels; others are `UnsupportedInput`) whose first sample is at the first
+  timestamp and whose grid ends at the last, on a clock of its own whose absolute start is the recording's plus the
+  first timestamp, and `timemap`, from that clock to the recording's (offset: the first timestamp), so the result is
+  placed in time. The grid is linearly interpolated from the
   channel's non-NaN samples, and `gaps`, an `Intervals` on `regular`'s clock labelled by channel index: each stretch longer
   than `max_gap_s` between two samples of a channel, or between the grid's start or end and its first or last sample.
   Samples inside a gap are the line across it and carry no information; nothing is zero-filled. A channel with no sample
   is a `ContentFault`. The grid times are exact integer ns. It is not `like=` its input: there is no `IrregularSeries`
-  port type yet, so the input is a `Recording` and the output a `RegularSeries` (R-353).
+  port type yet, so the input is a `Recording` and the output a `RegularSeries` (R-353); it keeps the clock.
 - **Detect peaks.** `profile` (default `ecg_rpeak`; `default_profile(channel_type)` is the profile of a channel type, chosen
   when a node is built) names one of `signal/data/peak_profiles/{accel_step,ecg_rpeak}.yaml`: `channel_type`, `band`,
-  `refractory_s`, `max_rate_hz` and `prominence`. One engine reads every profile: the series is band-passed in zero phase
-  (`signal.filter`'s bandpass), `scipy.signal.find_peaks` keeps peaks at least `prominence` high and `refractory_s` apart,
-  and a series with more than `max_rate_hz` peaks a second keeps the most prominent. `peaks` is an `Events` whose value is
+  `wlen_s`, `refractory_s`, `max_rate_hz` and `prominence`. One engine reads every profile: the series is band-passed in
+  zero phase (`signal.filter`'s bandpass), `scipy.signal.find_peaks` keeps peaks at least `prominence` high within
+  `wlen_s` and `refractory_s` apart, and a series with more than `max_rate_hz` peaks a second keeps the most
+  prominent. It is read in blocks of 2^20 samples with a halo of the filter's settling length
+  (`filter.settle_samples`: the impulse response of one pass to float32's resolution), half `wlen_s` and the spacing, so
+  a block gives the whole series' peaks and memory is bounded (a prominence without `wlen_s` searched to the next higher
+  peak, which on equal heights is quadratic). `peaks` is an `Events` whose value is
   the band-limited amplitude, and `prominences` an `Events` at the same times; `Events` has one value column, so the two
-  are two ports (R-352). The task declares `dataset.fitted.peaks.{profile}`: entries of that slice override the profile's,
-  an unknown entry is `UnsupportedInput`, and a `null` at any depth is `Absent` (`unfitted`) at plan time (Task 8), or from
-  the body when no plan ran. A series of several channels, or of another channel type than the profile's, is refused.
+  are two ports (R-352). The task declares `dataset.fitted.peaks.{profile}` with a plan-time check: the slice must give
+  every value the profile leaves `null` (`prominence`; a missing one is a `MissingProfileSlice`), may override any other,
+  and may give no key the profile lacks (an `InvalidProfileSlice`); a `null` at any depth is `Absent` (`unfitted`) at plan
+  time (Task 8). The body runs the same check and refuses an unfitted value that reaches it (`ContentFault`). A series of several channels, or of another channel type than the profile's, is refused.
   `speech_syllable`, `cough_onset` and `breath` are not shipped (owner decision 33). 1.x has no peak detector the profiles
   replace: C-26's two members are not migrated or Phase 5.
 - **Contracts.** A param that declares a `contract_probe` takes it whether or not it has a default, a declared slice
   has a sample value in `SLICE_PROBES` and travels as `slices` in every contract request, and `Recording` is a wire input
-  (one irregular accelerometer channel).
+  (one irregular accelerometer channel). The contract `RegularSeries` input is a chirp, which matches itself at one lag
+  only, so a pair of them is synchronisable.
 
 ## 5. Packaging (P-13, P-22, P-25)
 
