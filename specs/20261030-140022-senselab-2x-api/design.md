@@ -602,7 +602,8 @@ typed error at the boundary naming the attribute path and the type (H-R29, H-R30
   - Merging changes the recorded execution context (the env's lock and its group, `driver.env_group`). Under the
     default `context` mode it never changes the key; under `keyed` the lock is a key input (owner decision 25), so
     adopting a group is a new key for each member. Reuse then follows the reuse policy (ADR-002).
-  - A persistent worker in a merged env serves several modalities.
+  - A group shares one env, one build and one interpreter; each worker module still runs its own process, so a
+    persistent worker serving several modalities, and the resident-memory saving it brings, are deferred (R-356).
   - A single vLLM or vLLM-omni service can answer ALM, VLM and text-LLM nodes, where the run config
     chooses it.
 
