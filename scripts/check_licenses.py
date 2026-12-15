@@ -5,9 +5,10 @@ transitive ones included. Each package's license is read from the metadata insta
 order: the PEP 639 ``License-Expression``, a one-line ``License`` field that parses, a trove classifier, a dated
 manual record. A package not installed here (a platform-only dependency) has only the manual record. The native
 libraries a wheel bundles are found in its ``RECORD`` and each needs a record of its own, declared under that package. The policy, with the
-named license sets, the set each distribution allows and ``on_missing``, is ``scripts/data/license_policy.yaml``.
+named license sets, the set each distribution allows and ``on_missing``, is ``scripts/data/license_policy.yaml``, whose ``overrides`` stand in place of a package's declared license.
 
-Env locks (``--lock NAME``, ``--host``) are read the same way over the pinned packages of a lock in
+Env locks (``--lock NAME``, ``--host``) are checked as ``env-lock``, or as ``env-lock/NAME`` when the policy has that
+entry, which is how one lock is allowed a license no other lock is. They are read the same way over the pinned packages of a lock in
 ``data/env_locks/``, or of the root lock for ``--host``. A package's metadata comes from ``--site`` (the
 site-packages of a built env) or, without it, from the PyPI JSON of its pinned version. ``--write`` merges the records
 into ``data/env_licenses.yaml``.
@@ -72,6 +73,7 @@ class Policy(NamedTuple):
     manual: dict[str, Record]
     bundled: dict[str, dict[str, Record]]
     vendored: dict[str, Vendored]
+    overrides: dict[str, Record] = {}  # noqa: RUF012 - read only
 
 
 class Vendored(NamedTuple):
@@ -120,6 +122,7 @@ def load_policy(path: Path = POLICY) -> Policy:
         _norm(package): {lib: _record(entry, f"bundled {package} {lib}") for lib, entry in libraries.items()}
         for package, libraries in (raw.get("bundled_libraries") or {}).items()
     }
+    overrides = {_norm(m["package"]): _record(m, f"manual {m['package']}") for m in raw.get("overrides") or []}
     vendored = {
         name: Vendored(e["distribution"], e["expression"], ROOT / e["license_file"], ROOT / e["source"])
         for name, e in (raw.get("vendored") or {}).items()
@@ -134,6 +137,7 @@ def load_policy(path: Path = POLICY) -> Policy:
         manual,
         bundled,
         vendored,
+        overrides,
     )
 
 
@@ -228,12 +232,18 @@ def _judge(  # noqa: PLR0913 - the subject, its record and users, the policy, an
     return Finding(subject, version, record.expression, record.how, users, "")
 
 
+def installer_of(lock: str, policy: "Policy") -> str:
+    """Return the distribution a lock is checked as: `env-lock/<lock>` when the policy names it, else `env-lock`."""
+    scoped = f"{INSTALLER}/{lock}"
+    return scoped if scoped in policy.distributions else INSTALLER
+
+
 def check(closure: dict[str, set[str]], policy: Policy, installed: dict[str, metadata.Distribution]) -> list[Finding]:
     """One finding per locked package and one per native library its wheel bundles."""
     out = []
     for name in sorted(closure):
         dist = installed.get(_norm(name))
-        record = read_license(dist, policy) if dist else None
+        record = policy.overrides.get(_norm(name)) or (read_license(dist, policy) if dist else None)
         record = record or policy.manual.get(_norm(name))
         out.append(_judge(name, record, closure[name], policy, dist.version if dist else "not installed"))
         for lib, file in sorted(bundled_libraries(dist).items() if dist else []):
@@ -381,7 +391,8 @@ def main(argv: list[str]) -> int:
         )
         installed = {_norm(d.metadata["Name"]): d for d in scan if d.metadata["Name"]}
         dists = pinned_dists(pins, installed)
-        findings = check({n: {INSTALLER} for n in pins}, policy, dists)
+        installer = installer_of(args.lock, policy) if args.lock else INSTALLER
+        findings = check({n: {installer} for n in pins}, policy, dists)
         if args.write and not failures(findings, policy):
             records = env_records(findings, date.today().isoformat())
             if args.host:

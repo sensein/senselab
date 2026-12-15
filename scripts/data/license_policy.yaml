@@ -42,7 +42,11 @@ distributions:
   senselab:
     allow: [permissive, runtime-exception, weak-copyleft-ok]
   env-lock:
-    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok, research-license]
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
+  env-lock/praat:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
+  env-lock/opensmile:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, research-license]
 
 # Spellings of a license in a package's `License` field, and in its trove classifiers, mapped to SPDX.
 # The field is used only when it is one line and parses as an expression of known ids or aliases.
@@ -104,6 +108,14 @@ manual:
   source: https://pypi.org/pypi/httpx2-jsfetch/1.0/json (license_expression BSD-3-Clause)
   verified: {date: '2026-11-01', how: manual}
   reason: Installed on Emscripten only (an httpx2 dependency), so the CI environment has no metadata for it.
+
+# Dated records that stand in place of the license a package's metadata declares, where the two disagree.
+overrides:
+- package: opensmile
+  expression: LicenseRef-audEERING-Research
+  source: opensmile 2.6.0 wheel licenses/LICENSE, the audEERING Research License Agreement; the package classifier reads MIT
+  verified: {date: '2026-12-15', how: manual}
+  reason: The wheel's license file grants non-commercial use only and covers the Python package, not only its bundled core.
 
 # Third-party code vendored into a distribution's source, by name: the distribution that ships it, its license, its
 # license file and its source record. Its `host` env record names the record's commit and license blob.

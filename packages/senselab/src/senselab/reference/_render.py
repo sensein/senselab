@@ -76,13 +76,27 @@ def _supports(supports: dict[str, list[Any]]) -> str:
     return "; ".join(f"`{k}`: {', '.join(repr(v) for v in vs)}" for k, vs in supports.items()) or "every value"
 
 
+def _env_license(record: Mapping[str, Any] | None) -> tuple[str, str, str]:
+    """A backend env's license as its expression, commercial use and copyleft; `unrecorded` when it has none."""
+    if record is None:
+        return ("unrecorded", "unknown", "unknown")
+    return (record["expression"], record["commercial_use"], record["copyleft"])
+
+
 def _task_section(name: str, registry: Registry, catalogue: Catalogue) -> str:
     d = describe(name, registry, catalogue)
     function = d["callable"]["function"]
     backends = table(
-        ["Backend", "Version", "Stack", "Devices", "Supports"],
+        ["Backend", "Version", "Stack", "Devices", "Supports", "Env license", "Commercial use", "Copyleft"],
         [
-            (f"`{b['name']}`", b["version"], b["stack"], ", ".join(b["devices"]), _supports(b["supports"]))
+            (
+                f"`{b['name']}`",
+                b["version"],
+                b["stack"],
+                ", ".join(b["devices"]),
+                _supports(b["supports"]),
+                *_env_license(b["license"]),
+            )
             for b in d["backends"]
         ],
     )

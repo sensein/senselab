@@ -670,11 +670,11 @@ envs:
         how: pep639
       version: 2.5.3
     opensmile:
-      expression: MIT
-      source: opensmile 2.6.0 classifier
+      expression: LicenseRef-audEERING-Research
+      source: opensmile 2.6.0 manual
       verified:
         date: '2026-12-15'
-        how: classifier
+        how: manual
       version: 2.6.0
     oyaml:
       expression: MIT
