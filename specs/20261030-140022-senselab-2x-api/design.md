@@ -839,11 +839,15 @@ are declared (backend `numpy`, host), and the values of a node's profile slices 
   `t_ref = (t - alpha) / (1 + beta)` for lag `alpha + beta * t`, so `offset_ns` and `drift_ppm` are exact in that form.
   `uncertainty_ns` is the largest distance of a window's lag from the line, at least one sample step. A true lag beyond
   `max_offset_s` of broadband signal matches nowhere in range (the best lags of 600 s of noise at 1 s, 2.5 s and 1.2 s
-  were interior and correlated 0.08 to 0.13), so no window counts. A signal that repeats itself (gait, a narrowband
-  signal) has an alias in range, one period from the best, that correlates near 1: a window counts only when the lags
-  at or above `max_sidelobe_ratio` (0.5) of its peak are one stretch, so a periodic window is refused in range too, as
-  its lag is known only to a period. With fewer than two windows that count the pair is refused with a `ContentFault`
-  naming `max_offset_s` and the periodicity (R-355). Neither param has a default.
+  were interior and correlated 0.08 to 0.13), so no window counts. A signal that repeats itself, or holds a delayed
+  copy of itself, has its lag only modulo the repeat: with a period inside the range an alias one period from the best
+  correlates near 1; with a period beyond it (a 0.6 Hz tone at 1 s, breathing at 0.25 Hz) a lag past the range has one
+  alias in range, unique there. A window therefore counts only when the lags at or above `max_sidelobe_ratio` (0.4) of
+  its cross-correlation peak are one stretch and the reference window's own autocorrelation, over lags to half the
+  window, has one stretch at that level too; a periodic window is refused in range as well. A repeat longer than half a
+  window is not seen, so a window should be at least twice the longest period. With fewer than two windows that count
+  the pair is refused with a `ContentFault` naming `max_offset_s` and the periodicity (R-355). Neither param has a
+  default.
 - **Impute.** `series` and `gaps` (`Intervals` on the series' clock; one beyond the series or on another clock is a
   `ContentFault`) give the series with its samples inside the gaps filled, and `filled`, an `Intervals` of the gaps that
   were. A gap holds the samples at or after its start and before its end; gaps that touch or overlap are one gap, and a gap of
@@ -870,7 +874,9 @@ are declared (backend `numpy`, host), and the values of a node's profile slices 
   (`filter.settle_samples`: the impulse response of one pass to float32's resolution) and half `wlen_s`; each block gives
   the local maxima of its core that are `prominence` high within `wlen_s`, and the refractory rule then runs once over all
   of them (highest first, a removed peak removes no neighbour), so the peaks do not depend on the block size and memory is
-  bounded. `refractory_s` therefore applies among the peaks that pass the prominence (scipy applied it to every local
+  bounded; peaks are ordered by height at float32's resolution and then by position, so peaks within it of each
+  other are ordered the same at every block size (measured: 0 of 140 block sizes differed on tied chains of beats
+  at spacings 23, 30, 37 and 45 samples). `refractory_s` therefore applies among the peaks that pass the prominence (scipy applied it to every local
   maximum first, a rule that is not local: a chain of rising maxima under the spacing selected differently per block).
   A prominence without `wlen_s` searched to the next higher peak, which on equal heights is quadratic. `peaks` is an `Events` whose value is
   the band-limited amplitude, and `prominences` an `Events` at the same times; `Events` has one value column, so the two
