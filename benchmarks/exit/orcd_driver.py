@@ -340,6 +340,7 @@ ENV_IMPORTS = {
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),
     "vllm-server": ("server", ["vllm"]),
+    "yamnet": ("isolated", ["tensorflow", "huggingface_hub"]),
 }
 
 

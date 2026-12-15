@@ -1,19 +1,21 @@
 """The runtime catalogue: the models a task can name, each pinned by identity and carrying its license (`catalogue@2`).
 
-An entry is `{id, revision, tasks, backends, stacks, license, default_for}`. `revision` is a 40-hex commit or a
-64-hex weights digest, never a ref. `license.expression` is an SPDX expression; its flags are derived
+An entry is `{id, revision, tasks, backends, stacks, license, default_for}`, and may hold `max_input` (the longest
+audio it takes) and `files` (the sha256 of files its revision holds, which a loader checks). `revision` is a 40-hex
+commit or a 64-hex weights digest, never a ref. `license.expression` is an SPDX expression; its flags are derived
 (`senselab_core.runtime.licenses`) and a flag written in the file must equal the derived one. `Catalogue.load` takes
 YAML text or a `Path`; the packaged catalogue belongs to `senselab`.
 """
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 from senselab_worker.digest import COMMIT_HEX, SHA256_HEX
+from senselab_worker.units import NS_PER_S
 
-from senselab_core.kernel._base import Frozen, NonEmptyStr, ignoring_unknown_fields, value_digest
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, ignoring_unknown_fields, value_digest
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.formats import (
     CATALOGUE_FORMAT,
@@ -71,6 +73,25 @@ def _license(raw: Mapping[str, Any]) -> License:
     return license_record(expression, source=source, verified=verified, gated=gated, flags=given)
 
 
+def _digests(files: Mapping[str, str]) -> Mapping[str, str]:
+    bad = sorted(name for name, digest in files.items() if not SHA256_HEX.fullmatch(digest))
+    if bad:
+        raise ValueError(f"files {bad} are not 64-hex sha256 digests")
+    return files
+
+
+class MaxInput(Frozen):
+    """The longest audio a model takes: `samples` at `sampling_rate` Hz."""
+
+    samples: int = Field(gt=0)
+    sampling_rate: int = Field(gt=0)
+
+    @property
+    def seconds_ns(self) -> int:
+        """The length in whole ns, rounded down."""
+        return self.samples * NS_PER_S // self.sampling_rate
+
+
 class CatalogueEntry(Frozen):
     """One model: its hub id, pinned identity, the tasks, backends and stacks that serve it, and its license."""
 
@@ -81,6 +102,8 @@ class CatalogueEntry(Frozen):
     stacks: tuple[NonEmptyStr, ...]
     license: License
     default_for: tuple[NonEmptyStr, ...] = ()
+    max_input: MaxInput | None = None
+    files: Annotated[Mapping[NonEmptyStr, str], AfterValidator(_digests)] = FrozenMapping({})
 
     @model_validator(mode="before")
     @classmethod

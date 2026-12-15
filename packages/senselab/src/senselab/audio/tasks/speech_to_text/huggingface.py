@@ -18,12 +18,12 @@ from senselab_core.kernel.declare import BackendParams, Env, backend
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
-from senselab_core.runtime.audio_io import READER
 from senselab_worker.fake import FakeFaults, injected, without_fault
 from senselab_worker.faults import FaultClass, classify
 from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
+from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     capture_token_confidence,
     merge_confidence_blocks,
@@ -36,13 +36,7 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     MIN_INPUT_NS,
     time_step_ns,
 )
-from senselab.item_faults import (
-    clamp_ns,
-    init_model,
-    mono_check,
-    raise_injected,
-    wire_audio,
-)
+from senselab.item_faults import clamp_ns, init_model
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
@@ -200,13 +194,7 @@ class _Prepared:
 
 
 def _prepare(state: State, item: dict[str, Any], faults: FakeFaults) -> _Prepared:
-    raise_injected(item["id"], faults)
-    value = item["inputs"]["audio"]
-    if isinstance(value, dict):
-        samples, rate, clock_id = wire_audio(value)
-    else:
-        samples, rate, clock_id = value.read(reader=READER), float(value.sampling_rate), str(value.anchor.clock_id)
-    samples, clock_id = mono_check(samples, rate, clock_id, state.sampling_rate, "whisper", MIN_INPUT_NS)
+    samples, clock_id = mono_item_samples(item, faults, state.sampling_rate, "whisper", MIN_INPUT_NS)
     return _Prepared(samples, clock_id, round(samples.size / state.sampling_rate * NS_PER_S))
 
 

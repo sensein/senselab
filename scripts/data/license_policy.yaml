@@ -92,6 +92,7 @@ manual:
 - {package: nvidia-cutlass-dsl-libs-core, expression: LicenseRef-NVIDIA-Software-License-Agreement, source: 'PyPI classifier License :: Other/Proprietary License; part of the nvidia-cutlass-dsl 4.7.1 product', verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: nvidia-cutlass-dsl-libs-cu12, expression: LicenseRef-NVIDIA-Software-License-Agreement, source: 'PyPI classifier License :: Other/Proprietary License; part of the nvidia-cutlass-dsl 4.7.1 product', verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: nvidia-cutlass-dsl-libs-cu13, expression: LicenseRef-NVIDIA-Software-License-Agreement, source: 'PyPI classifier License :: Other/Proprietary License; part of the nvidia-cutlass-dsl 4.7.1 product', verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
+- {package: namex, expression: Apache-2.0, source: 'namex 0.1.0 wheel dist-info/licenses/LICENSE (Apache License, Version 2.0)', verified: {date: '2026-12-15', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - package: colorama
   expression: BSD-3-Clause
   source: https://github.com/tartley/colorama/blob/master/LICENSE.txt

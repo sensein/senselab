@@ -33,6 +33,9 @@ import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
 import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.audio.tasks.embeddings.transformers_backend
+import senselab.audio.tasks.classify.transformers_backend
+import senselab.audio.tasks.classify.yamnet_backend
+import senselab.labels.tasks.membership
 import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.vllm_backend
 
@@ -53,6 +56,7 @@ from typing import Any, Literal
 
 __all__ = [
     "audio",
+    "labels",
     "metrics",
     "signal",
     "text",
@@ -334,6 +338,182 @@ class audio:
             pool=pool,
             backend_params=backend_params,
         )(audio)
+
+    class Classify(ConfiguredTask):
+        """The configured, immutable task audio.classify v1 (transform): audio -> scores."""
+
+        name = "audio.classify"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            win_length_s: float | None = None,
+            hop_length_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "win_length_s": win_length_s,
+                    "hop_length_s": hop_length_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            win_length_s: float | None = UNSET,
+            hop_length_s: float | None = UNSET,
+        ) -> "audio.Classify":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "win_length_s": win_length_s,
+                    "hop_length_s": hop_length_s,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def classify(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        win_length_s: float | None = None,
+        hop_length_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.Classify` on the inputs: exactly `audio.Classify(model, **params)(...)`."""
+        return _audio_Classify(
+            model,
+            win_length_s=win_length_s,
+            hop_length_s=hop_length_s,
+            backend_params=backend_params,
+        )(audio)
+
+
+class labels:
+    """The `labels.*` tasks."""
+
+    class Membership(ConfiguredTask):
+        """The configured, immutable task labels.membership v1 (transform): scores -> labels."""
+
+        name = "labels.membership"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            top_k: int = 1,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "top_k": top_k,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            top_k: int = UNSET,
+        ) -> "labels.Membership":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "top_k": top_k,
+                },
+            )
+
+        def call(
+            self,
+            scores: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "scores": scores,
+                },
+            )
+
+        def __call__(
+            self,
+            scores: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "scores": scores,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def membership(
+        scores: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        top_k: int = 1,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `labels.Membership` on the inputs: exactly `labels.Membership(model, **params)(...)`."""
+        return _labels_Membership(
+            model,
+            top_k=top_k,
+            backend_params=backend_params,
+        )(scores)
 
 
 class metrics:
@@ -2452,9 +2632,11 @@ class text:
         )(text)
 
 
+_audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
 _audio_Embeddings = audio.Embeddings
 _audio_SpeechToText = audio.SpeechToText
+_labels_Membership = labels.Membership
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_ResampleError = metrics.ResampleError

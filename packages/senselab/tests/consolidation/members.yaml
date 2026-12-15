@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: a4a8a22a761ab5d013057abd2d728c050035c9720255f21b0168f97178cfd4fe
+    sha256: 713f53b40ec76514441546475187eff8381dee5d3a64cc9aefd3708970090e0d
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1027,7 +1027,7 @@ groups:
 - id: C-6
   replacement: audio.classify
   version: '1'
-  owner: '16'
+  owner: Phase 5
   status: open
   members:
   - name: classify_audios
@@ -1041,7 +1041,7 @@ groups:
     source: src/senselab/audio/tasks/classification/api.py
     sha256: 08f28f25c8b7057083be76c37ed25d68d2dfb59eacd1d550c8d3984b760239ea
     owner: '16'
-    status: open
+    status: ported
     former_defaults:
       win_length: None
       hop_length: None
@@ -1050,26 +1050,65 @@ groups:
     task: audio.classify
     params: {}
     backend: yamnet
-    model: yamnet
+    model: jh4574/yamnet
     replaces: src/senselab/audio/tasks/classification/yamnet.py:<module>
     line: 1
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/classification/yamnet.py
     sha256: 01c9ef2d8adb32150c06f4d8afed03436d94f70f1d99a6313620efdb5f46ff93
     owner: '16'
-    status: open
+    status: ported
     former_defaults: {}
   - name: classify_emotions
     task: audio.classify
     params: {}
     backend: transformers
-    model:
+    model: superb/wav2vec2-base-superb-er
     replaces: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py:classify_emotions_from_speech
     line: 605
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py
     sha256: 226183b01fcb1a30e846a89c1215ca575ec5beb215da5662d900eef54f92e9cb
     owner: '16'
+    status: ported
+    former_defaults: {}
+  - name: classify_emotions_speechbrain
+    task: audio.classify
+    params: {}
+    backend: speechbrain
+    model:
+    replaces: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py:_classify_speechbrain_ser
+    line: 943
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py
+    sha256: 226183b01fcb1a30e846a89c1215ca575ec5beb215da5662d900eef54f92e9cb
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: classify_emotions_custom_head
+    task: audio.classify
+    params: {}
+    backend: transformers
+    model:
+    replaces: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py:_classify_wav2vec2_speech_cls_ser
+    line: 741
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py
+    sha256: 226183b01fcb1a30e846a89c1215ca575ec5beb215da5662d900eef54f92e9cb
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: classify_emotions_regression
+    task: audio.classify
+    params: {}
+    backend: transformers
+    model:
+    replaces: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py:_classify_continuous_ser_venv
+    line: 669
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/classification/speech_emotion_recognition/api.py
+    sha256: 226183b01fcb1a30e846a89c1215ca575ec5beb215da5662d900eef54f92e9cb
+    owner: Phase 5
     status: open
     former_defaults: {}
   - name: classify_emotions_emotion2vec
@@ -1119,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: a4a8a22a761ab5d013057abd2d728c050035c9720255f21b0168f97178cfd4fe
+    sha256: 713f53b40ec76514441546475187eff8381dee5d3a64cc9aefd3708970090e0d
     owner: 1b
     status: open
     former_defaults: {}
@@ -1771,7 +1810,7 @@ groups:
 - id: C-17
   replacement: labels.membership
   version: '1'
-  owner: '16'
+  owner: deferred (triage)
   status: open
   members:
   - name: label_membership
@@ -1801,7 +1840,7 @@ groups:
     source: src/senselab/audio/tasks/classification/label_scores.py
     sha256: 8e89f18dfd95dece91f6223e1781f957984ed37c69a3f61ffb86f03c92cf50c7
     owner: '16'
-    status: open
+    status: ported
     former_defaults: {}
   - name: level_probe_top_k_labels
     task: labels.membership
@@ -1815,7 +1854,7 @@ groups:
     source: src/senselab/audio/tasks/classification/level_probe.py
     sha256: 507b55d10e413d621b475b4c8c6cb9b04524d860a865cd826b6b3e6e03597da4
     owner: '16'
-    status: open
+    status: ported
     former_defaults: {}
   - name: classification_window_top1
     task: labels.membership
@@ -2076,7 +2115,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: a4a8a22a761ab5d013057abd2d728c050035c9720255f21b0168f97178cfd4fe
+    sha256: 713f53b40ec76514441546475187eff8381dee5d3a64cc9aefd3708970090e0d
     owner: 1b
     status: open
     former_defaults: {}

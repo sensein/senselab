@@ -570,6 +570,18 @@ def test_the_parity_step_pins_the_1x_commit_and_ends_every_path_in_its_one_verdi
 
 
 @pytest.mark.logic
+def test_the_classify_step_defaults_to_alpha_and_refuses_a_checkout_that_is_not_1x() -> None:
+    """The 1.x reference is alpha `c4bb902b`, pinned, and a checkout that cannot import 1.x's classification exits 3."""
+    commands = _commands(STEPS / "step-classify.sh")
+    text = "\n".join(commands)
+    assert 'REF_1X_SHA="${REF_1X_SHA:-c4bb902b71725dd758dfad92b9f6fc182c71fef6}"' in text
+    assert '[[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]]' in text and '"$(git -C "$WORK/checkout-1x" rev-parse HEAD)"' in text
+    refusal = [c for c in commands if "senselab.audio.tasks.classification" in c]
+    assert len(refusal) == 1 and '"$CLASSIFY_1X_PYTHON" -c' in refusal[0] and "exit 3" in refusal[0]
+    assert text.index(refusal[0]) < text.index("uv run --no-sync pytest")
+
+
+@pytest.mark.logic
 def test_a_failed_stage_stops_its_own_chain_and_no_other(tmp_path: Path) -> None:
     """`stage` returns the failure, keeps the first nonzero status, and leaves the verdict to the script's end."""
     text = (STEPS / "step-parity.sh").read_text(encoding="utf-8")

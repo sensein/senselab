@@ -74,6 +74,22 @@ SCORE = TaskSpec(
     outputs={"value": "json"},
     params=_Params,
 )
+
+
+class _Window(TaskParams):
+    """Params of a task whose `win_s` the model's input bounds."""
+
+    win_s: float | None = None
+
+
+BOUNDED = SCORE.model_copy(
+    update={
+        "name": "planner_test.bounded",
+        "outputs": {"bounded": "json"},
+        "params": _Window,
+        "bounded_by_input": ("win_s",),
+    }
+)
 READS = SCORE.model_copy(
     update={
         "name": "planner_test.reads",
@@ -108,11 +124,12 @@ ISOLATED = SCORE.model_copy(update={"name": "planner_test.isolated", "outputs": 
 CAPPED = SCORE.model_copy(update={"name": "planner_test.capped", "outputs": {"capped": "json"}})
 
 REGISTRY = Registry()
-for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED):
+for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED, BOUNDED):
     REGISTRY.add_task(_task)
 REGISTRY.add_backend(_backend("alpha", SCORE))
 REGISTRY.add_backend(_backend("beta", SCORE))
 REGISTRY.add_backend(_backend("alpha", READS))
+REGISTRY.add_backend(_backend("alpha", BOUNDED))
 REGISTRY.add_backend(_backend("gamma", TAIL))
 REGISTRY.add_backend(_backend("cuda-only", GPU_ONLY, devices=("cuda",)))
 REGISTRY.add_backend(_backend("boxed", ISOLATED, env=Env.isolated("boxed")))
@@ -124,10 +141,11 @@ format: catalogue@2.0
 entries:
 - id: {TOY}
   revision: {PIN}
-  tasks: [{SCORE.name}]
+  tasks: [{SCORE.name}, {BOUNDED.name}]
   backends: [alpha]
   stacks: [alpha]
-  default_for: [{SCORE.name}]
+  default_for: [{SCORE.name}, {BOUNDED.name}]
+  max_input: {{samples: 160, sampling_rate: 16}}
   license:
     expression: MIT
     source: toy card
@@ -606,6 +624,16 @@ def test_unsupported_param_value_refused_at_plan() -> None:
     with pytest.raises(UnsupportedParams, match=r"node 'call'.*'capped'.*w=2 \(supports 1\)"):
         _plan(_call(CAPPED, params={"w": 2}), _records("x"))
     assert _plan(_call(CAPPED, params={"w": 1}), _records("x")).placement.nodes[CALL_NODE].backend == "capped"
+
+
+@pytest.mark.logic
+def test_a_param_bounded_by_the_models_input_is_refused_above_it_at_plan_time() -> None:
+    """`win_s` over the 10 s the model's `max_input` allows is refused naming node, param and limit; at it, it plans."""
+    with pytest.raises(UnsupportedParams, match=r"node 'call'.*win_s=10\.5.*10 s"):
+        _plan(_call(BOUNDED, params={"win_s": 10.5}), _records("x"))
+    for ok in (10.0, 1.0, None):
+        assert _plan(_call(BOUNDED, params={"win_s": ok}), _records("x")).placement.nodes[CALL_NODE].backend == "alpha"
+    _plan(_call(SCORE, params={"w": 100}), _records("x"))
 
 
 @pytest.mark.logic

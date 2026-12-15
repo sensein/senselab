@@ -1,8 +1,8 @@
-"""Samples of the catalogue's batch-invariance evidence, for the value contracts."""
+"""Samples of the parts of the catalogue, its batch-invariance evidence and input limits, for the value contracts."""
 
 from collections.abc import Callable
 
-from senselab_core.runtime.catalogue import BatchEvidence
+from senselab_core.runtime.catalogue import BatchEvidence, MaxInput
 
 Register = Callable[..., None]
 """`values.register_samples`."""
@@ -24,8 +24,13 @@ def batch_evidence(**changed: object) -> BatchEvidence:
     return BatchEvidence.model_validate(fields | changed)
 
 
-def register_batch_evidence_samples(register: Register) -> None:
-    """Register the samples of `BatchEvidence` through `register`."""
+def register_catalogue_part_samples(register: Register) -> None:
+    """Register the samples of `BatchEvidence` and `MaxInput` through `register`."""
+    register(
+        MaxInput,
+        lambda: [MaxInput(samples=164080, sampling_rate=16000), MaxInput(samples=1, sampling_rate=8000)],
+        invalid_updates=[{"samples": 0}, {"sampling_rate": 0}],
+    )
     register(
         BatchEvidence,
         lambda: [batch_evidence(), batch_evidence(model=None, device="cpu")],
