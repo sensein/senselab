@@ -286,9 +286,11 @@ runtime-exception: GPL-3.0-or-later with the GCC Runtime Library Exception, whic
 
 weak-copyleft-ok: File-level or library-level copyleft: changes to the licensed files, or to the library itself, are shared under the same license, and linking from other code is permitted. MPL-2.0 is file-level, LGPL is library-level (libsndfile, libquadmath).
 
-copyleft-ok: Strong copyleft: the GPL and AGPL families. No shipped package may need these today; the set is named so a policy can opt in to it.
+copyleft-ok: Strong copyleft: the GPL and AGPL families. No shipped package may need these today; the set is named so a policy can opt in to it. The `env-lock` distribution allows it (2026-12-15) for the `praat` env, whose praat-parselmouth is GPL-3.0-or-later. The env is isolated: a worker process imports it and no senselab distribution links it; a policy that forbids copyleft removes the set from `env-lock` and the `praat` backend is then refused at plan time.
 
 non-commercial-ok: Licenses that forbid commercial use. Not allowed for any shipped distribution; named so a policy can opt in.
+
+research-license: Licenses that allow research and non-commercial use and require a commercial license for the rest. Today only `LicenseRef-audEERING-Research`, the audEERING Research License Agreement that the openSMILE core library (`libSMILEapi`) of the `opensmile` wheel carries in its `licenses/LICENSE`, though the package's trove classifier reads MIT. The `env-lock` distribution allows it so the `opensmile` backend runs and its license record shows the research condition; the user's policy decides whether a commercial run may use it.
 
 ### distributions
 
@@ -308,7 +310,7 @@ Dated records for a package whose installed metadata names no license, or that i
 
 ### bundled_libraries
 
-The license of each native library a wheel bundles, found from the wheel's RECORD, keyed by the bundling package; each names its source and how it was verified.
+The license of each native library a wheel bundles, found from the wheel's RECORD, keyed by the bundling package; each names its source and how it was verified. `opensmile`.`SMILEapi` is the openSMILE core, `LicenseRef-audEERING-Research`, from the wheel's licenses/LICENSE (opensmile 2.6.0); `audresample`.`audresample` is MIT (audresample 1.3.6 licenses/LICENSE), a dependency of opensmile.
 
 ### vendored
 
@@ -560,7 +562,7 @@ The worker runtime (senselab_worker.codec and every backend's arrays) imports nu
 
 ### envs
 
-Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and optional CUDA ceiling (`max_cuda`). The requirements are the backend's own; `exclude_newer` pins the resolution so a relock reproduces it; vllm-server caps CUDA at 13.0, the newest index its wheel supports. Every field enters the lock digest.
+Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and optional CUDA ceiling (`max_cuda`). The requirements are the backend's own; `exclude_newer` pins the resolution so a relock reproduces it; vllm-server caps CUDA at 13.0, the newest index its wheel supports. `praat` and `opensmile` (2026-12-15) bound their one library to the major series that resolved at the cutoff (praat-parselmouth 0.4.7, opensmile 2.6.0) and need no torch. Every field enters the lock digest.
 
 ## packages/senselab/src/senselab/data/env_grouping.yaml
 
@@ -795,3 +797,33 @@ The causes under which an item cannot have the value, so the absence is itself a
 ### environment
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
+
+## audio.voice_features (params and backend params, not a data file)
+
+### features
+
+`None` is every feature of the backend's list for the chosen `output`. The `praat` summary names are 1.x's output names of `extract_praat_parselmouth_features_from_audios`, so a 1.x column and a 2.x column are the same word; `pitch_failed` is not a feature, because a failed analysis is a fault of the item. The `opensmile` names are the 88 eGeMAPSv02 functionals in the library's order (opensmile 2.6.0), each with the unit its rule in the worker gives (`F0semitone` in semitones, loudness and spectral flux dimensionless, `*stddevNorm` dimensionless, slopes per second).
+
+### output
+
+`summary` is 1.x's one row per recording; `track` is the phonation tracks of 1.x (`f0_track`, `hnr_track`, `formant_track`). A track is sampled at `k * hop_length_s` from 0, each sample its nearest Praat frame's value and 0 outside the frames, because a regular group holds no NaN: Praat reports an unvoiced frame as 0 Hz, and 1.x's NaN for a missing formant is 0 here.
+
+### f0_range_hz
+
+`None` derives the recording's own range as 1.x does (`derive_f0_range`): a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params. A given range replaces the derivation.
+
+### win_length_s, hop_length_s
+
+`None` takes `praat`'s 0.025 s window and 0.005 s step, the defaults of 1.x's `extract_praat_parselmouth_features_from_audios` (`window_length`, `time_step`). `opensmile` fixes its own framing and refuses both.
+
+### praat backend params
+
+`search_floor_hz` 50 and `search_ceiling_hz` 600 are 1.x's wide search. `pitch_floor_divisor` 1.5, `pitch_ceiling_quartile_multiplier` 2.5, `pitch_pinned_percentile` 95, `pitch_excursion_multiplier` 1.5 and `pitch_pinned_octave_ratio` 2.0 are 1.x's `DEFAULT_PITCH_*` constants, taken from Hirst (2011) and the senselab triage derivation (`praat_features` in `specs/20260817-triage-workflow-dag/config-derivations.md`). `max_formants` 5, `maximum_formant_hz` 5000 and `pre_emphasis_from_hz` 50 are 1.x's `measure_f1f2_formants_bandwidths` defaults, Praat's own for an adult voice. The percentiles of the narrowing (5 and 75) and the arguments Praat's own commands take (the 0.0001 s, 0.02 s and 1.3 period limits of jitter and shimmer, the 1.6 amplitude factor, the harmonicity silence threshold 0.1 and 4.5 periods per window, the long-term-average-spectrum and slope bands) are Praat's documented defaults, copied from 1.x and constants of the worker.
+
+### minimum input
+
+3 periods of the 50 Hz search floor, 60 ms: Praat's pitch analysis window. `opensmile` takes the same minimum.
+
+### members left open
+
+`praat_speech_rate`, `praat_cpp_descriptors` and `phonation_period_marks` are not ported in this task. Their 1.x implementations carry their own thresholds (the syllable-nucleus script's 25 dB silence and 4 dB dip, the cepstrogram's 14 settings) which need a derivation each, and the period marks are irregular events, not a series. The group stays open.

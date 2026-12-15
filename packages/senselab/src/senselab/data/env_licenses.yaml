@@ -577,6 +577,189 @@ envs:
         date: '2026-11-04'
         how: pep639
       version: 2.6.3
+  opensmile:
+    asttokens:
+      expression: Apache-2.0
+      source: asttokens 3.0.2 license-field
+      verified:
+        date: '2026-12-15'
+        how: license-field
+      version: 3.0.2
+    audeer:
+      expression: MIT
+      source: audeer 2.6.0 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 2.6.0
+    audformat:
+      expression: MIT
+      source: audformat 1.4.2 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 1.4.2
+    audinterface:
+      expression: MIT
+      source: audinterface 1.4.0 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 1.4.0
+    audiofile:
+      expression: MIT
+      source: audiofile 1.6.1 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 1.6.1
+    audmath:
+      expression: MIT
+      source: audmath 1.4.4 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 1.4.4
+    audobject:
+      expression: MIT
+      source: audobject 0.7.13 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 0.7.13
+    audresample:
+      expression: MIT
+      source: audresample 1.3.6 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 1.3.6
+    cffi:
+      expression: MIT-0
+      source: cffi 2.1.1 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 2.1.1
+    colorama:
+      expression: BSD-3-Clause
+      source: colorama 0.4.6 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 0.4.6
+    iso3166:
+      expression: MIT
+      source: iso3166 3.0.0 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 3.0.0
+    iso639-lang:
+      expression: MIT
+      source: iso639-lang 2.6.3 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 2.6.3
+    numpy:
+      expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+      source: numpy 2.5.3 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 2.5.3
+    opensmile:
+      expression: MIT
+      source: opensmile 2.6.0 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 2.6.0
+    oyaml:
+      expression: MIT
+      source: oyaml 1.0 license-field
+      verified:
+        date: '2026-12-15'
+        how: license-field
+      version: '1.0'
+    packaging:
+      expression: Apache-2.0 OR BSD-2-Clause
+      source: packaging 26.3 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: '26.3'
+    pandas:
+      expression: BSD-3-Clause
+      source: pandas 3.0.6 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 3.0.6
+    pyarrow:
+      expression: Apache-2.0
+      source: pyarrow 25.0.1 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 25.0.1
+    pycparser:
+      expression: BSD-3-Clause
+      source: pycparser 3.0 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: '3.0'
+    python-dateutil:
+      expression: Apache-2.0
+      source: python-dateutil 2.9.0.post0 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 2.9.0.post0
+    pyyaml:
+      expression: MIT
+      source: pyyaml 6.0.3 license-field
+      verified:
+        date: '2026-12-15'
+        how: license-field
+      version: 6.0.3
+    six:
+      expression: MIT
+      source: six 1.17.0 license-field
+      verified:
+        date: '2026-12-15'
+        how: license-field
+      version: 1.17.0
+    soundfile:
+      expression: BSD-3-Clause
+      source: soundfile 0.14.0 license-field
+      verified:
+        date: '2026-12-15'
+        how: license-field
+      version: 0.14.0
+    tqdm:
+      expression: MPL-2.0 AND MIT
+      source: tqdm 4.70.1 license-field
+      verified:
+        date: '2026-12-15'
+        how: license-field
+      version: 4.70.1
+    typing-extensions:
+      expression: PSF-2.0
+      source: typing-extensions 4.16.0 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 4.16.0
+    tzdata:
+      expression: Apache-2.0
+      source: tzdata 2026.4 license-field
+      verified:
+        date: '2026-12-15'
+        how: license-field
+      version: '2026.4'
   pii-spans:
     accelerate:
       expression: Apache-2.0
@@ -879,6 +1062,21 @@ envs:
         date: '2026-11-01'
         how: classifier
       version: 1.2.0
+  praat:
+    numpy:
+      expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+      source: numpy 2.5.3 License-Expression
+      verified:
+        date: '2026-12-15'
+        how: pep639
+      version: 2.5.3
+    praat-parselmouth:
+      expression: GPL-3.0-or-later
+      source: praat-parselmouth 0.4.7 classifier
+      verified:
+        date: '2026-12-15'
+        how: classifier
+      version: 0.4.7
   pyannote:
     aiohappyeyeballs:
       expression: PSF-2.0

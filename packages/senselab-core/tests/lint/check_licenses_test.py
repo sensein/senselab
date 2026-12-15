@@ -219,7 +219,7 @@ def test_a_bundled_record_holds_only_for_the_package_that_declares_it(package: s
     file = f"{package}.libs/lib{lib}-0a1b2c3d.so.1"
     for owner, expected in [(package, ""), (impostor, "no license record")]:
         dist = FakeDist(owner, {"License-Expression": "MIT"}, [file.replace(package, owner, 1)])
-        found = lic.check({owner: {"senselab-core"}}, POLICY, {owner: dist})
+        found = lic.check({owner: {"env-lock"}}, POLICY, {owner: dist})
         assert [f.problem for f in found] == ["", expected], (owner, found)
 
 
