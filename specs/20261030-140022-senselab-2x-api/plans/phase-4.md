@@ -2138,8 +2138,11 @@ the run config (`run.pipelines.<name>`):
 **Depends on:** Tasks 0b, 1b, 12c.
 
 **Files:** written from 1.x `classification/` (with `label_scores.py` and `level_probe.py`; not moved):
-`audio/tasks/classify/{transformers,transformers_backend,yamnet,yamnet_backend}.py`, `audio/tasks/classify/
-data/yamnet_class_names.json`, `labels/membership.py`; YAMNet env (TensorFlow); catalogue pinned by commit.
+`audio/tasks/classify/{common,transformers,transformers_backend,yamnet,yamnet_backend}.py`,
+`labels/tasks/membership.py` (a module `labels/membership.py` collides with the generated function), and
+`audio/tasks/item_audio.py` (the reader `speech_to_text` and `classify` share); no `yamnet_class_names.json` (an
+isolated worker places Python modules only; the pinned archive carries its class map); YAMNet env (TensorFlow);
+catalogue pinned by commit.
 `labels.ontology` (C-18) and `labels/data/ontologies/` leave Phase 4 (owner decision 33): its AudioSet source
 categories are a Phase 5 task, its triage members are deferred.
 
@@ -2151,10 +2154,12 @@ categories are a Phase 5 task, its triage members are deferred.
   (from the kept members `top_label` and `top_k_labels`; the triage member's `floor` is not a parameter). Host task;
   changing it never reruns the model.
 
-- [ ] **Step 1–3:** contract tests; `test_member_<name>_parity` per C-6 member (1.x `classify_audios` with AST, YAMNet
+- [x] **Step 1–3 (PR 712; the ORCD runs, review and CI are owed):** contract tests; `test_member_<name>_parity` per C-6 member (1.x `classify_audios` with AST, YAMNet
   and an emotion model at the Task 1 mark; `top_label` and `top_k_labels` for C-17) on the fixture (ORCD);
   `test_membership_change_does_not_rekey_classify`; `test_batch_invariant_ast`, `test_batch_invariant_yamnet`;
-  `test_defaults_declared_per_member`; review, commit, CI green; C-6 closed (its Phase 5 members aside).
+  `test_defaults_declared_per_member`; review, commit, CI green; C-6 closed (its Phase 5 members aside). The batch-invariance
+  tests are the generated `test_batch_invariant[...]` cases of `audio.classify/transformers` (AST) and `yamnet`; the
+  C-6 group stays open for `emotion2vec` and `hear_events` (Phase 5), and R-359 and R-360 are the owner's.
 
 ### Task 17: Speech enhancement (SepFormer)
 
