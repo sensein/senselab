@@ -40,6 +40,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.embeddings.transformers_backend",
     "senselab.audio.tasks.classify.transformers_backend",
     "senselab.audio.tasks.classify.yamnet_backend",
+    "senselab.audio.tasks.enhancement.speechbrain_backend",
+    "senselab.audio.tasks.scene_quality.brouhaha_backend",
     "senselab.labels.tasks.membership",
     "senselab.text.tasks.pii_spans.transformers_backend",
     "senselab.text.tasks.pii_spans.vllm_backend",
@@ -163,6 +165,25 @@ class Membership:
     inputs = {"scores": Intervals}
     outputs = {"labels": Intervals}
     Params = MembershipParams
+
+
+@task(name="audio.enhance", version="1", kind="transform", data_sources=_PROFILE)
+class Enhance:
+    """Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock."""
+
+    inputs = {"audio": Audio}
+    outputs = {"enhanced": Audio}
+
+
+@task(name="audio.scene_quality", version="1", kind="transform", data_sources=_PROFILE)
+class SceneQuality:
+    """Estimate the speech activity, signal-to-noise ratio and room clarity of mono audio, frame by frame.
+
+    The `frames` are `Intervals`, a row per model frame and the columns `vad` (probability), `snr` (dB) and `c50` (dB).
+    """
+
+    inputs = {"audio": Audio}
+    outputs = {"frames": Intervals}
 
 
 class PiiSpansParams(TaskParams):

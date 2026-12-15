@@ -10,6 +10,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
+from senselab.audio.tasks import pinned_speechbrain as pinned
 from senselab.audio.tasks.embeddings import speechbrain as sb
 from senselab.audio.tasks.embeddings import (
     speechbrain_backend,  # noqa: F401 - declares the backend
@@ -167,7 +168,7 @@ def test_snapshot_files_that_are_links_into_blobs_are_pinned(tmp_path: Path) -> 
         "elsewhere": str(tmp_path / "elsewhere.ckpt"),
         "hub": f"{sb.MODEL_ID}/embedding_model.ckpt",
     }
-    assert set(sb.unpinned_paths(paths, str(snapshot))) == {"foreign_blob", "elsewhere", "hub"}
+    assert set(pinned.unpinned_paths(paths, str(snapshot))) == {"foreign_blob", "elsewhere", "hub"}
 
 
 @pytest.mark.logic
@@ -194,7 +195,7 @@ def test_xet_blobs_behind_the_snapshot_and_savedir_links_are_pinned(tmp_path: Pa
     (savedir / "embedding_model.ckpt").symlink_to(Path(linked) / "embedding_model.ckpt")
     (savedir / "stray.ckpt").symlink_to(hub / "blobs" / "ed" / "other")
     paths = {"embedding_model": str(savedir / "embedding_model.ckpt"), "stray": str(savedir / "stray.ckpt")}
-    assert set(sb.unpinned_paths(paths, linked)) == {"stray"}
+    assert set(pinned.unpinned_paths(paths, linked)) == {"stray"}
 
 
 @pytest.mark.logic
@@ -202,7 +203,7 @@ def test_checkpoint_paths_outside_the_pinned_snapshot_are_named() -> None:
     """A path still addressed to the hub repo, as the packaged `hyperparams.yaml` leaves it, is outside the snapshot."""
     snapshot = "/cache/models--speechbrain--spkrec-ecapa-voxceleb/snapshots/" + "a" * 40
     paths = {"embedding_model": f"{snapshot}/embedding_model.ckpt", "hub": f"{sb.MODEL_ID}/embedding_model.ckpt"}
-    assert sb.unpinned_paths(paths, snapshot) == {"hub": f"{sb.MODEL_ID}/embedding_model.ckpt"}
+    assert pinned.unpinned_paths(paths, snapshot) == {"hub": f"{sb.MODEL_ID}/embedding_model.ckpt"}
 
 
 @pytest.mark.logic

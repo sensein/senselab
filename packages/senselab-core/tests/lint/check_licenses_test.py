@@ -304,11 +304,12 @@ def test_env_records_keep_the_package_findings_that_hold_a_record_with_how_it_wa
         "a": FakeDist("a", {"License-Expression": "MIT"}),
         "b": FakeDist("b", {"License": "ISC License"}),
         "c": FakeDist("c"),
-        "colorama": FakeDist("colorama"),
     }
-    found = lic.check({n: {lic.INSTALLER} for n in dists}, POLICY, dists)
-    records = lic.env_records(found, "2026-11-02")
+    found = lic.check({n: {lic.INSTALLER} for n in [*dists, "colorama"]}, POLICY, dists)
+    records = lic.env_records(found, "2026-11-02", {"colorama": "0.4.6"})
     assert sorted(records) == ["a", "b", "colorama"]
+    assert records["colorama"]["version"] == "0.4.6" and "0.4.6" in records["colorama"]["source"]
+    assert records["a"]["version"] == dists["a"].version
     assert records["a"]["verified"] == {"date": "2026-11-02", "how": "pep639"}
     assert records["b"]["verified"] == {"date": "2026-11-02", "how": "license-field"}
     assert records["colorama"]["verified"] == {"date": "2026-11-01", "how": "manual"}

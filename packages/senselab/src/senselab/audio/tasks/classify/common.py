@@ -33,10 +33,11 @@ def scores_wire(  # noqa: PLR0913 - the windows' times, their scores and names, 
     names: Sequence[str],
     clock_id: str,
     step_ns: int,
+    units: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Return the `intervals@3.0` wire form of windows `[starts_ns, ends_ns)` holding `scores` `(windows, labels)`.
 
-    Row `i` is labelled `i`; column `j` is named `names[j]`.
+    Row `i` is labelled `i`; column `j` is named `names[j]`, in `units[j]` (`SCORE_UNIT` for each when none are given).
     """
     return {
         "format": "intervals@3.0",
@@ -46,6 +47,6 @@ def scores_wire(  # noqa: PLR0913 - the windows' times, their scores and names, 
         "clock_id": clock_id,
         "time_step_ns": step_ns,
         "value_names": list(names),
-        "value_units": [SCORE_UNIT] * len(names),
+        "value_units": [SCORE_UNIT] * len(names) if units is None else list(units),
         "values": numpy.asarray(scores, dtype=numpy.float64).reshape(len(starts_ns), len(names)),
     }

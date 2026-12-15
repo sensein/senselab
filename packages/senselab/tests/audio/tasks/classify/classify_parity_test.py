@@ -1,8 +1,5 @@
 """`audio.classify` and `labels.membership` against 1.x `classify_audios` and the label readers on LibriSpeech."""
 
-import json
-import os
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -20,6 +17,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, Threshold
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.testing.consolidation import load_inventory
+from senselab_core.testing.golden import check_reference, reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
 
 HERE = Path(__file__).resolve().parent
@@ -33,6 +31,8 @@ NS = 1_000_000_000
 RATE = 16_000
 ONE_X_PYTHON = "CLASSIFY_1X_PYTHON"
 """The variable naming the interpreter of the synced 1.x checkout of `REFERENCE_1X`."""
+MODULE_1X = "senselab.audio.tasks.classification"
+"""The 1.x module a reference interpreter imports and a 2.x one lacks."""
 REFERENCE_1X = "c4bb902b71725dd758dfad92b9f6fc182c71fef6"
 """The alpha commit the parity runs against: the 1.x parent of the Task 1 mark, which is a 2.x commit."""
 
@@ -133,32 +133,11 @@ def compare_top_k_labels(golden: Sequence[Mapping[str, Any]], got: Intervals, bo
     return shared
 
 
-def check_reference(python: str) -> str:
-    """Return `python` once it imports 1.x's `senselab.audio.tasks.classification`.
-
-    Raises:
-        AssertionError: the interpreter belongs to a 2.x checkout, which has no such module.
-    """
-    probe = subprocess.run(  # noqa: S603 - the interpreter the run names
-        [python, "-c", "import senselab.audio.tasks.classification"], capture_output=True, text=True, check=False
-    )
-    assert probe.returncode == 0, f"{python} is not a 1.x interpreter (alpha {REFERENCE_1X}): {probe.stderr[-200:]}"
-    return python
-
-
 def _golden(kind: str, model: str, revision: str, device: str, directory: Path) -> dict[str, Any]:
-    python = os.environ.get(ONE_X_PYTHON)
-    assert python, f"set {ONE_X_PYTHON} to the interpreter of a synced checkout of alpha {REFERENCE_1X}"
-    check_reference(python)
+    python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULE_1X)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     reference = directory / f"{kind}-{device}.json"
-    subprocess.run(  # noqa: S603 - the 1.x interpreter and our generator, both named by the run
-        [python, str(GENERATOR), str(reference), str(archive), str(UTTERANCES), kind, model, revision, device],
-        check=True,
-    )
-    golden: dict[str, Any] = json.loads(reference.read_text())
-    assert len(golden["items"]) == UTTERANCES
-    return golden
+    return run_golden(python, GENERATOR, archive, UTTERANCES, reference, kind, model, revision, device)
 
 
 def _samples(item: Mapping[str, Any]) -> numpy.ndarray:
@@ -284,7 +263,7 @@ FULL, HALF, TAIL = (0, 2 * NS), (NS, 3 * NS), (2 * NS, 3 * NS)
 def test_a_2x_interpreter_is_refused_as_the_1x_reference() -> None:
     """This environment is 2.x: it has no `senselab.audio.tasks.classification`, so it is not a reference."""
     with pytest.raises(AssertionError, match=REFERENCE_1X):
-        check_reference(sys.executable)
+        check_reference(sys.executable, REFERENCE_1X, MODULE_1X)
 
 
 @pytest.mark.logic

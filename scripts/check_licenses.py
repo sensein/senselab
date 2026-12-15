@@ -44,6 +44,7 @@ ENV_LOCKS = ROOT / "packages/senselab/src/senselab/data/env_locks"
 ENV_LICENSES = ROOT / "packages/senselab/src/senselab/data/env_licenses.yaml"
 ENV_LICENSES_FORMAT = "env-licenses@1.0"
 INSTALLER = "env-lock"
+NOT_INSTALLED = "not installed"
 POLICY_FORMAT = "license-policy@2.0"
 DISTRIBUTIONS = ("senselab", "senselab-core", "senselab-worker")
 ON_MISSING = ("raise", "warn")
@@ -235,7 +236,7 @@ def check(closure: dict[str, set[str]], policy: Policy, installed: dict[str, met
         dist = installed.get(_norm(name))
         record = read_license(dist, policy) if dist else None
         record = record or policy.manual.get(_norm(name))
-        out.append(_judge(name, record, closure[name], policy, dist.version if dist else "not installed"))
+        out.append(_judge(name, record, closure[name], policy, dist.version if dist else NOT_INSTALLED))
         for lib, file in sorted(bundled_libraries(dist).items() if dist else []):
             record = policy.bundled.get(_norm(name), {}).get(lib)
             out.append(_judge(f"{name} bundles {lib} ({file})", record, closure[name], policy, bundled=True))
@@ -304,18 +305,22 @@ def pinned_dists(
     return out
 
 
-def env_records(findings: list[Finding], today: str) -> dict[str, dict[str, Any]]:
-    """The ``env-licenses`` entries of the package findings that hold a record, in name order."""
+def env_records(findings: list[Finding], today: str, pins: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """The ``env-licenses`` entries of the package findings that hold a record, in name order.
+
+    A package not installed here (a platform-only one, or one locked by a git commit) is at its pin in `pins`.
+    """
     out = {}
     for f in findings:
         if " bundles " in f.subject or not f.expression:
             continue
         how, _, when = f.how.partition(" ")
         pep639 = how == "pep639"
+        version = pins[_norm(f.subject)] if f.version == NOT_INSTALLED else f.version
         out[_norm(f.subject)] = {
-            "version": f.version,
+            "version": version,
             "expression": f.expression,
-            "source": f"{f.subject} {f.version} {'License-Expression' if pep639 else how}",
+            "source": f"{f.subject} {version} {'License-Expression' if pep639 else how}",
             "verified": {"date": when or today, "how": how},
         }
     return out
@@ -383,7 +388,7 @@ def main(argv: list[str]) -> int:
         dists = pinned_dists(pins, installed)
         findings = check({n: {INSTALLER} for n in pins}, policy, dists)
         if args.write and not failures(findings, policy):
-            records = env_records(findings, date.today().isoformat())
+            records = env_records(findings, date.today().isoformat(), pins)
             if args.host:
                 records |= vendored_records(policy, date.today().isoformat())
             write_env_records(ENV_LICENSES, args.lock or "host", records)
