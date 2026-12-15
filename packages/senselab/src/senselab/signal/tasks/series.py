@@ -4,13 +4,15 @@ A worker module defines `load` (`check_init`) and `handle` (`run_items`) over it
 item's inputs and the validated params to its output values.
 """
 
-from collections.abc import Callable, Mapping
+import math
+from collections.abc import Callable, Mapping, Sequence
 from fractions import Fraction
 from typing import Any
 
 import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import Env, TaskParams, backend
+from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, Recording, RegularGroup, RegularRecording, SourceReader
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -22,13 +24,20 @@ from senselab_worker.units import NS_PER_S
 __all__ = [
     "READER",
     "check_init",
+    "clock_of",
     "clocks_of",
     "host_backend",
+    "intervals_of",
     "like_series",
-    "step_ns",
+    "merge_runs",
+    "ns_at",
     "run_items",
+    "samples_in",
     "samples_of",
+    "seconds_ns",
     "series_of",
+    "step_ns",
+    "true_runs",
 ]
 _INIT_KEYS = frozenset({"array_dir", "device", "model"})
 Work = Callable[[Mapping[str, Any], Any], Mapping[str, Any]]
@@ -109,6 +118,76 @@ def like_series(
 def step_ns(rate: float) -> int:
     """Return the sample step at `rate` Hz in integer ns, at least 1."""
     return max(1, round(Fraction(NS_PER_S) / Fraction(rate)))
+
+
+def ns_at(frame: int, rate: float) -> int:
+    """Return the time of sample `frame` at `rate` Hz in integer ns, floored; `signal.crop` reads it back as `frame`."""
+    return math.floor(Fraction(frame) * NS_PER_S / Fraction(rate))
+
+
+def seconds_ns(seconds: float) -> int:
+    """Return `seconds` as integer ns, to the nearest: a user's `0.001` is 1 000 000 ns, not 1 000 000.0000000000208."""
+    return round(Fraction(seconds) * NS_PER_S)
+
+
+def samples_in(seconds: float, rate: float) -> Fraction:
+    """Return how many samples at `rate` Hz last `seconds`, the duration taken to the nearest ns."""
+    return Fraction(seconds_ns(seconds)) * Fraction(rate) / NS_PER_S
+
+
+def merge_runs(
+    starts: numpy.ndarray, ends: numpy.ndarray, gap: int
+) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
+    """Return the runs `[starts[i], ends[i])` joined where the next starts at most `gap` after the reach so far.
+
+    The result is the start and end of each joined run and the index in the input of its first member, in start order.
+    `gap` is in the unit of the starts and ends; 0 joins runs that touch or overlap.
+    """
+    order = numpy.argsort(starts, kind="stable")
+    s, e = starts[order], ends[order]
+    if not s.size:
+        return s, e, order
+    reach = numpy.maximum.accumulate(e)
+    heads = numpy.flatnonzero(numpy.concatenate(([True], s[1:] > reach[:-1] + gap)))
+    return s[heads], numpy.maximum.reduceat(e, heads), order[heads]
+
+
+def clock_of(source: Any) -> str:  # noqa: ANN401 - a `RegularSeries`
+    """Return the clock a series' times are on: a recording's anchor, a bare group's content identity."""
+    if isinstance(source, Recording):
+        return source.anchor.clock_id
+    return RegularRecording.identity_of({RegularRecording.GROUP: source})
+
+
+def true_runs(mask: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return the first index and the index after the last of each maximal run of True in `mask`, as int64."""
+    edges = numpy.flatnonzero(numpy.diff(numpy.concatenate(([False], mask, [False])).astype(numpy.int8)))
+    return edges[::2].astype(numpy.int64), edges[1::2].astype(numpy.int64)
+
+
+def intervals_of(  # noqa: PLR0913 - one argument per column of the result
+    source: Any,  # noqa: ANN401 - a `RegularSeries`
+    firsts: Sequence[int],
+    stops: Sequence[int],
+    labels: Sequence[int] | None = None,
+    *,
+    columns: Sequence[tuple[str, str]] = (),
+    values: numpy.ndarray | None = None,
+) -> Intervals:
+    """Return the sample ranges `[firsts[i], stops[i])` of `source` as intervals on its clock, at its sample step.
+
+    `columns` are the name and unit of each column of `values`, one row per range.
+    """
+    return Intervals(
+        start_ns=numpy.array([ns_at(int(f), source.sampling_rate) for f in firsts], dtype=numpy.int64),
+        end_ns=numpy.array([ns_at(int(s), source.sampling_rate) for s in stops], dtype=numpy.int64),
+        label=numpy.arange(len(firsts), dtype=numpy.int64) if labels is None else numpy.asarray(labels, numpy.int64),
+        clock_id=clock_of(source),
+        time_step_ns=step_ns(source.sampling_rate),
+        value_names=tuple(n for n, _ in columns),
+        value_units=tuple(u for _, u in columns),
+        values=values,
+    )
 
 
 def clocks_of(series: Any) -> frozenset[str]:  # noqa: ANN401

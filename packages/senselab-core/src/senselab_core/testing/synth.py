@@ -75,14 +75,26 @@ ACCEL_TONE_G = 0.1
 """The amplitude, in g, of the optional tone on the first synthetic axis."""
 
 
-def accelerometry(seconds: float, rate: float, seed: int = 0, tone_hz: float | None = None) -> Accelerometry:
-    """Return `seconds` of three-axis accelerometry in g at `rate` Hz: 1 g on z, seeded noise, an optional tone on x."""
+def accelerometry(  # noqa: PLR0913 - one argument per property of the synthetic recording
+    seconds: float,
+    rate: float,
+    seed: int = 0,
+    tone_hz: float | None = None,
+    noise_g: float = ACCEL_NOISE_G,
+    step_g: float | None = None,
+) -> Accelerometry:
+    """Return `seconds` of three-axis accelerometry in g at `rate` Hz: 1 g on z, seeded noise, an optional tone on x.
+
+    With `step_g` every sample is rounded to a multiple of it, as a converter of that resolution reports it.
+    """
     rng = numpy.random.default_rng(seed)
     t = numpy.arange(round(seconds * rate)) / rate
-    data = rng.standard_normal((len(ACCEL_AXES), t.size)) * ACCEL_NOISE_G
+    data = rng.standard_normal((len(ACCEL_AXES), t.size)) * noise_g
     data[-1] += 1.0
     if tone_hz is not None:
         data[0] += ACCEL_TONE_G * numpy.sin(2 * numpy.pi * tone_hz * t)
+    if step_g is not None:
+        data = numpy.round(data / step_g) * step_g
     channels = tuple(ChannelInfo(name=a, type=ACCEL_TYPE, units="g") for a in ACCEL_AXES)
     return Accelerometry.from_group(
         RegularGroup(channels=channels, sampling_rate=rate, data=data.astype(numpy.float32))
