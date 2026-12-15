@@ -117,7 +117,7 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 |---|---|---|
 | the stack on #607 (#607, #608, #609, #612, #613, #618, #627, #628, #633, #634, #635, #637, #638, #639, #642) | `audio/workflows/triage/`, `scripts/` | not ported in Phase 4 (owner decision 33, 2026-12-12): triage is rebuilt later off this stack once it separates dataset config; `T` and `2x/alpha-stack-ref` are retired; decision layer stays on 1.x; B2AI modules leave senselab (#639) |
 | #660 | `audio/tasks/preprocessing/`, `utils/` | already carried by `signal.resample` |
-| #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head (Phase 4 Task 14); reconciled on merge |
+| #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head `e785d91580676a880976f6461ceaa4505d4952d2` (Phase 4 Task 14, PR 711); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
 | #646, #636, #625 | `video/tasks/` | deferred with video (owner, 2026-12-12): not ported in Phase 4 |
 | #645 | `utils/evaluation/`, `utils/data_structures/events*` | left on 1.x; events superseded by kernel `Events`/`Intervals` |

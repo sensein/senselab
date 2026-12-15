@@ -2097,10 +2097,12 @@ decision 8); alpha PR #649's behaviour. **Depends on:** Tasks 1b, 11c, 12c.
 moved); `audio/tasks/embeddings/windowing.py` deleted, windows from `signal.windows` (one windowing engine; the
 speechbrain outputs stay byte-equal, so no key changes).
 
-**Interfaces:** the `transformers` backend declares `supports={"layers": ("last", "all", <int tuples>), "pool": ("mean",
-"none")}`; encoder-decoder models use the encoder only (#649).
+**Interfaces:** the `transformers` backend returns one vector, the mean over frames of the output layer
+(`layers="output"`, `pool="mean"`, the one-vector ruling of 2026-11-29), so it declares no `supports`; encoder-decoder
+models use the encoder only (#649). The brief's wider `supports` (`last`, `all`, integer tuples, `none`) needs an
+unpooled output type and is R-358; `extract_ssl_embeddings` (every layer, unpooled) moves to Phase 5.
 
-- [ ] **Step 1–3:** contract tests; `test_encoder_decoder_uses_encoder_only` (tiny config, no download);
+- [x] **Step 1–3 (PR 711; the ORCD runs, review and C-1 closing are owed):** contract tests; `test_encoder_decoder_uses_encoder_only` (tiny config, no download);
   `test_member_ssl_embeddings_parity` (1.x, ORCD, cpu and H100); `test_speechbrain_outputs_unchanged_by_signal_windows`;
   `test_batch_invariant_transformers_embeddings`; review, commit, CI green; C-1 closed; ledger (if #649 is open, the row
   names the PR head SHA and Task 1 reconciles on merge).
