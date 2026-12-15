@@ -158,7 +158,7 @@ def test_torch_index_recorded_in_context(tmp_path: Path, uv_log: Path) -> None:
         model_source=None,
         env_license=None,
     )
-    assert context.driver == {"torch_build": "cu128"}
+    assert context.driver == {"torch_build": "cu128", "env_group": "demo"}
     assert context.env_lock == handle.lock_sha
     assert context.wheel_set == handle.wheel_set
     torch_free = ensure_env(
@@ -171,7 +171,7 @@ def test_torch_index_recorded_in_context(tmp_path: Path, uv_log: Path) -> None:
         uv=FAKE_UV,
     )
     assert torch_free.torch_index is None
-    assert torch_free.context_fields()["driver"] == {}
+    assert torch_free.context_fields()["driver"] == {"env_group": "plain"}
 
 
 _DRIVER = """

@@ -6,7 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from senselab_core.runtime.envs import LockInputs
+import yaml
+from senselab_core.runtime.envs import EnvGrouping, LockInputs
 
 pytestmark = pytest.mark.logic
 
@@ -50,7 +51,7 @@ def test_groups_are_greedy_in_name_order_and_each_member_resolves_with_the_whole
     """`c` is refused by the group `a, b` because `a` and `c` clash, so it starts its own group."""
     got = eg.propose(ENVS, _resolver({frozenset({"a", "c"})}))
     assert [g["envs"] for g in got["groups"]] == [["a", "b"], ["c"]]
-    assert got["groups"][0] == {"envs": ["a", "b"], "packages": 3, "separate_packages": 4}
+    assert got["groups"][0] == {"name": "a-b", "envs": ["a", "b"], "packages": 3, "separate_packages": 4}
 
 
 @pytest.mark.parametrize(
@@ -63,3 +64,11 @@ def test_envs_on_another_python_or_cuda_ceiling_never_share_an_env(other: LockIn
     got = eg.propose(envs, _resolver(set()))
     assert not got["pairs"][0]["compatible"]
     assert got["pairs"][0]["conflict"].startswith(reason)
+
+
+def test_a_group_of_the_proposal_is_an_entry_the_grouping_file_accepts() -> None:
+    """Each proposed group carries the `name` and `envs` of an `env-grouping@1` entry, and adopting them parses."""
+    got = eg.propose(ENVS, _resolver({frozenset({"a", "c"})}))
+    assert [g["name"] for g in got["groups"]] == ["a-b", "c"]
+    adopted = {"format": "env-grouping@1", "groups": [{"name": g["name"], "envs": g["envs"]} for g in got["groups"]]}
+    assert EnvGrouping.parse(yaml.safe_dump(adopted)).group_of("b") == "a-b"

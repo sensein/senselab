@@ -3,9 +3,10 @@
 
     uv run python scripts/lock_envs.py [NAME ...] [--check]
 
-With no NAME, every env in `inputs.yaml` is used. The default compiles each lock at the pinned `exclude_newer` (needs
-network: submit it to ORCD). `--check` compiles nothing and exits non-zero when a lock's `# identity-digest:` is
-missing or does not match its inputs.
+A NAME is a group of `env_grouping.yaml`, or an env of `inputs.yaml` in no group; with no NAME, every one is used.
+A group is locked from the union of its members' requirements. The default compiles each lock at the pinned
+`exclude_newer` (needs network: submit it to ORCD). `--check` compiles nothing and exits non-zero when a lock's
+`# identity-digest:` is missing or does not match its inputs, or, with no NAME, a lock file belongs to no group.
 """
 
 from __future__ import annotations
@@ -16,14 +17,18 @@ from pathlib import Path
 
 from senselab_core.runtime.envs import (
     LOCK_DIGEST_TAG,
+    EnvGrouping,
     EnvLockError,
     compile_lock,
+    grouped_inputs,
     lock_digest,
     lock_identity_digest,
     read_lock_inputs,
 )
 
-LOCK_DIR = Path(__file__).resolve().parents[1] / "packages/senselab/src/senselab/data/env_locks"
+DATA = Path(__file__).resolve().parents[1] / "packages/senselab/src/senselab/data"
+LOCK_DIR = DATA / "env_locks"
+GROUPING = DATA / "env_grouping.yaml"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,13 +37,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("names", nargs="*")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
-    inputs = read_lock_inputs(LOCK_DIR / "inputs.yaml")
+    try:
+        grouping = EnvGrouping.parse(GROUPING.read_text("utf-8"))
+        inputs = grouped_inputs(read_lock_inputs(LOCK_DIR / "inputs.yaml"), grouping)
+    except EnvLockError as error:
+        print(f"FAILED  {error}", file=sys.stderr)
+        return 2
     names = args.names or sorted(inputs)
     unknown = [n for n in names if n not in inputs]
     if unknown:
         print(f"unknown env names: {unknown}; known: {sorted(inputs)}", file=sys.stderr)
         return 2
     failed = 0
+    if args.check and not args.names:
+        orphans = sorted(p.stem for p in LOCK_DIR.glob("*.txt") if p.stem not in inputs)
+        failed += len(orphans)
+        for orphan in orphans:
+            print(f"ORPHAN  {orphan}: no group or env of that name")
     for name in names:
         path = LOCK_DIR / f"{name}.txt"
         try:

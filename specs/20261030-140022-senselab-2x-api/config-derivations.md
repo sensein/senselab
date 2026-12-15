@@ -562,6 +562,12 @@ The worker runtime (senselab_worker.codec and every backend's arrays) imports nu
 
 Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and optional CUDA ceiling (`max_cuda`). The requirements are the backend's own; `exclude_newer` pins the resolution so a relock reproduces it; vllm-server caps CUDA at 13.0, the newest index its wheel supports. Every field enters the lock digest.
 
+## packages/senselab/src/senselab/data/env_grouping.yaml
+
+### groups
+
+Which backend envs share one env and one lock (P-24, owner decision 3). An env in no group is its own group, so the empty list is one env per backend; no pair has been adopted yet, because adoption needs the resolution report of `scripts/env_grouping.py` (network, run on ORCD) and a group is added only where it shows the union resolves. A group's lock is compiled from the union of its members' requirements at the latest member's upload cutoff, and members must share one Python and one CUDA ceiling. A group's name names its lock and may not be another group's member.
+
 ## packages/senselab/src/senselab/signal/data/resample.yaml
 
 `signal.resample`@3 reproduces 1.x `resample_audios` as 1.x PR #660 (`87401965`) computes it: torchaudio's `kaiser_best` resampling in float64, output float32. The owner ruled the kernel on 2026-12-01 after the Task 1b Step 8 parity run (job 31045362) found the @2 Kaiser design (A = 80 dB, 10 % transition) 3e-3 away on speech, far beyond the `samples` bound of 1e-6, and ruled float64 after the review found the float32 run of `c4bb902b` 3e-6 to 1e-5 away from the kernel at 44.1, 22.05 and 11.025 kHz (float32 kernel evaluation, a difference between CPU vendors that #660 measured). The kernel's three parameters are torchaudio's constants as 1.x passes them (`RESAMPLE_KAISER_PARAMS`). The output differs from @2, so the task and backend are version 3 and a result keyed under 2 is not reused; the output dtype is float32 whatever the input's.

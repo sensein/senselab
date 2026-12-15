@@ -78,7 +78,9 @@ T = TypeVar("T")
 
 DRIVER_KEYS = frozenset({"torch_build", "engine", "engine_version"})
 """The driver entries a measure holds."""
-_UNMEASURED_DRIVER_KEYS = frozenset({"launch_env", "served_model", "model_identity", "config_digest", "observed"})
+_UNMEASURED_DRIVER_KEYS = frozenset(
+    {"env_group", "launch_env", "served_model", "model_identity", "config_digest", "observed"}
+)
 
 Formation = Annotated[str, Field(pattern=r"^(mixed|single|bucket:\S+)$")]
 """How a backend forms batches: `mixed`, `single`, or `bucket:<grid id>`."""
