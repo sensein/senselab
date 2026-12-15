@@ -96,7 +96,8 @@ class DetectPeaks:
 
     The series is band-passed in zero phase (`signal.filter`'s bandpass) over the profile's `band`, and a peak is a
     local maximum of the result at least `prominence` above its surroundings within `wlen_s` and at least
-    `refractory_s` from a larger one; a series with more than `max_rate_hz` peaks a second on average keeps the most
+    `refractory_s` from a larger such one; a series with more than `max_rate_hz` peaks a second on average keeps the
+    most
     prominent. `peaks` holds the band-limited value at each peak as its `value` and `prominences` the prominence, in
     the series' units. It is read in blocks with a halo of the filter's settling length and the prominence window, so
     its memory does not grow with the series' length and a block gives what the whole series would.
@@ -131,14 +132,31 @@ def _window(rate: float, values: Mapping[str, Any]) -> int:
 
 
 def halo_samples(rate: float, values: Mapping[str, Any], frames: int) -> int:
-    """Return the samples read either side of a block's core: settling, half the prominence window, the spacing.
+    """Return the samples read either side of a block's core: the filter's settling and half the prominence window.
 
-    A peak of the core is then decided by samples that the filter has settled on, within its prominence window and
-    refractory spacing, as it is in the whole series.
+    A candidate peak of the core, and its prominence, are then decided by samples that the filter has settled on and
+    within its prominence window, as they are in the whole series.
     """
     edges = (values["band"]["low_hz"], values["band"]["high_hz"])
-    settle = band_filter.settle_samples(rate, "bandpass", edges, None, frames)
-    return settle + _window(rate, values) // 2 + _spacing(rate, values)
+    return band_filter.settle_samples(rate, "bandpass", edges, None, frames) + _window(rate, values) // 2
+
+
+def _spaced(index: numpy.ndarray, height: numpy.ndarray, distance: int) -> numpy.ndarray:
+    """Return which peaks at sorted `index` stay when each, highest first, removes those under `distance` from it.
+
+    A peak removed by a higher one removes no neighbour of its own. This is `find_peaks`' `distance` rule, over all the
+    peaks at once.
+    """
+    keep = numpy.ones(index.size, dtype=bool)
+    for i in numpy.argsort(height, kind="stable")[::-1]:
+        if keep[i]:
+            keep[
+                numpy.searchsorted(index, index[i] - distance, side="right") : numpy.searchsorted(
+                    index, index[i] + distance
+                )
+            ] = False
+            keep[i] = True
+    return keep
 
 
 def detect(
@@ -152,12 +170,12 @@ def detect(
 
     `read(first, stop)` gives samples `[first, stop)`. `values` are a profile's `band`, `wlen_s`, `refractory_s`,
     `max_rate_hz` and `prominence`, none of them `null`. The series is filtered and searched in blocks of `block`
-    samples, each read with a halo of the filter's settling length, half the prominence window and the refractory
-    spacing, and keeps the peaks of its core. Peaks are kept at least `refractory_s` apart, larger first; more than
+    samples, each read with a halo of the filter's settling length and half the prominence window, and contributes the
+    local maxima of its core that are `prominence` high within `wlen_s`. Among all of those, each, highest first,
+    removes the others under `refractory_s` from it, so the result does not depend on `block`; then more than
     `max_rate_hz` times the series' length keeps the most prominent of them.
     """
     edges = (values["band"]["low_hz"], values["band"]["high_hz"])
-    spacing = _spacing(rate, values)
     window = _window(rate, values)
     halo = halo_samples(rate, values, frames)
     parts = []
@@ -165,12 +183,12 @@ def detect(
         stop = min(core + block, frames)
         first, last = max(0, core - halo), min(frames, stop + halo)
         banded = band_filter.filtered(read(first, last)[None, :], rate, "bandpass", edges, None)[0]
-        index, props = scipy_signal.find_peaks(
-            banded, distance=spacing, prominence=(values["prominence"], None), wlen=window
-        )
+        index, props = scipy_signal.find_peaks(banded, prominence=(values["prominence"], None), wlen=window)
         mine = (index + first >= core) & (index + first < stop)
         parts.append((index[mine] + first, banded[index[mine]], props["prominences"][mine]))
     index, amplitude, prominence = (numpy.concatenate(found) for found in zip(*parts, strict=True))
+    keep = _spaced(index, amplitude, _spacing(rate, values))
+    index, amplitude, prominence = index[keep], amplitude[keep], prominence[keep]
     most = math.floor(values["max_rate_hz"] * frames / rate)
     if index.size > most:
         kept = numpy.sort(numpy.argsort(prominence, kind="stable")[index.size - most :])

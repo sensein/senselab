@@ -31,19 +31,47 @@ STEP_G = 3.9e-3
 """A 12-bit converter at +-8 g."""
 
 
+GAIT_HZ = 1.8
+SEGMENT_S = 20.0
+KINDS = ("broadband", "gait", "sine", "narrowband", "mostly_periodic")
+
+
 @functools.cache
-def _world(seed: int = 3) -> Any:  # noqa: ANN401 - a function of time
-    """Return a smooth band-limited signal as a function of time in seconds, defined well past `SECONDS`."""
+def _world(seed: int = 3, low: float = 0.3, high: float = 8.0) -> Any:  # noqa: ANN401 - a function of time
+    """Return smooth noise of band `low` to `high` Hz as a function of time in seconds, defined well past `SECONDS`."""
     rng = numpy.random.default_rng(seed)
     fine = 1000.0
     n = int((SECONDS + 10) * fine)
     spectrum = numpy.fft.rfft(rng.standard_normal(n))
     freqs = numpy.fft.rfftfreq(n, 1 / fine)
-    spectrum[(freqs < 0.3) | (freqs > 8.0)] = 0
+    spectrum[(freqs < low) | (freqs > high)] = 0
     signal = numpy.fft.irfft(spectrum, n)
     signal /= numpy.abs(signal).max()
     times = numpy.arange(n) / fine
     return lambda t: numpy.interp(t, times, signal)
+
+
+@functools.cache
+def _signal(kind: str) -> Any:  # noqa: ANN401 - a function of time
+    """Return the signal of `kind` as a function of time: broadband noise, or one that repeats itself.
+
+    `gait` is a 1.8 Hz sine with a little broadband noise, `sine` the sine alone, `narrowband` noise of 1.7 to 1.9 Hz,
+    and `mostly_periodic` the sine in three of every four 20 s segments and broadband noise in the fourth.
+    """
+    broad = _world()
+
+    def sine(t: Any) -> Any:  # noqa: ANN401 - times in seconds
+        return numpy.sin(2 * numpy.pi * GAIT_HZ * t)
+
+    if kind == "broadband":
+        return broad
+    if kind == "gait":
+        return lambda t: sine(t) + 0.05 * broad(t)
+    if kind == "sine":
+        return sine
+    if kind == "narrowband":
+        return _world(4, 1.7, 1.9)
+    return lambda t: numpy.where((t // SEGMENT_S) % 4 == 3, broad(t), sine(t))
 
 
 def _group(values: numpy.ndarray, rate: float = RATE, channels: int = 1) -> RegularGroup:
@@ -51,15 +79,20 @@ def _group(values: numpy.ndarray, rate: float = RATE, channels: int = 1) -> Regu
     return RegularGroup(channels=info, sampling_rate=rate, data=numpy.tile(values.astype(numpy.float32), (channels, 1)))
 
 
-def _pair(
-    offset_s: float = OFFSET_S, drift_ppm: float = DRIFT_PPM, *, step: float | None = None, seconds: int = SECONDS
+def _pair(  # noqa: PLR0913 - one argument per property of the planted pair
+    offset_s: float = OFFSET_S,
+    drift_ppm: float = DRIFT_PPM,
+    *,
+    step: float | None = None,
+    seconds: int = SECONDS,
+    kind: str = "broadband",
 ) -> tuple[RegularGroup, RegularGroup]:
     """Return a reference and an `other` that reads the reference `offset_s` later, drifting by `drift_ppm`.
 
     `other` at its time `t` is the world at `t + offset_s + drift_ppm * 1e-6 * t`, so its map onto the reference's
     clock is `t + offset_s + drift * t`.
     """
-    world = _world()
+    world = _signal(kind)
     t = numpy.arange(int(seconds * RATE)) / RATE
     reference, other = world(t), world(t + offset_s + drift_ppm * 1e-6 * t)
     if step is not None:
@@ -207,19 +240,63 @@ def test_windows_that_match_less_than_the_floor_do_not_count(noise_share: float,
     assert 0.41 < synchronize.MIN_CORRELATION < 0.82
 
 
-@settings(max_examples=25, deadline=None)
-@given(offset_s=st.floats(-3.0, 3.0), drift_ppm=st.floats(-300.0, 300.0))
-@pytest.mark.logic
-def test_whenever_a_map_is_returned_its_error_is_within_its_uncertainty(offset_s: float, drift_ppm: float) -> None:
-    """Over offsets in and out of the search range, a returned map is within its `uncertainty_ns` at both ends."""
-    reference, other = _pair(offset_s, drift_ppm, seconds=120)
-    params = synchronize.SynchronizeParams(window_s=10.0, max_offset_s=MAX_OFFSET_S)
+def _honest(kind: str, offset_s: float, drift_ppm: float, seconds: int = 120, window_s: float = 10.0) -> TimeMap | None:
+    """Synchronise the planted pair and return its map, or None when it is refused; a map must hold its bound."""
+    reference, other = _pair(offset_s, drift_ppm, seconds=seconds, kind=kind)
+    params = synchronize.SynchronizeParams(window_s=window_s, max_offset_s=MAX_OFFSET_S)
     try:
         found = synchronize._work({"reference": reference, "other": other}, params)["timemap"]  # noqa: SLF001
     except (ContentFault, UnsupportedInput):
-        return
-    for t in (0, 120_000_000_000):
-        assert abs(found.map(t) - _truth(t, offset_s, drift_ppm)) <= found.uncertainty_ns
+        return None
+    for t in (0, seconds * 1_000_000_000):
+        assert abs(found.map(t) - _truth(t, offset_s, drift_ppm)) <= found.uncertainty_ns, (kind, offset_s)
+    assert isinstance(found, TimeMap)
+    return found
+
+
+@settings(max_examples=40, deadline=None)
+@given(kind=st.sampled_from(KINDS), offset_s=st.floats(-3.0, 3.0), drift_ppm=st.floats(-300.0, 300.0))
+@pytest.mark.logic
+def test_whenever_a_map_is_returned_its_error_is_within_its_uncertainty(
+    kind: str, offset_s: float, drift_ppm: float
+) -> None:
+    """Over broadband, periodic and narrowband signals and offsets in and out of range, a map holds its bound."""
+    _honest(kind, offset_s, drift_ppm)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("kind", "offset_s"),
+    [("gait", 1.2), ("sine", 1.2), ("narrowband", 1.2), ("narrowband", 2.5), ("gait", 2.5), ("mostly_periodic", 1.2)],
+)
+def test_a_period_apart_alias_in_range_is_not_taken_for_a_lag_out_of_range(kind: str, offset_s: float) -> None:
+    """A lag past `max_offset_s` of a periodic signal has an alias in range: no map, or one within its bound."""
+    _honest(kind, offset_s, 0.0, seconds=300, window_s=WINDOW_S)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("kind", "offset_s"), [("gait", 1.2), ("sine", 1.2), ("narrowband", 1.2), ("gait", 2.5)])
+def test_a_signal_that_repeats_itself_is_too_periodic_to_align(kind: str, offset_s: float, refused: Refused) -> None:
+    """The reviewer's probes are refused, in range or not, and the error says why."""
+    reference, other = _pair(offset_s, 0.0, kind=kind)
+    error = refused(synchronize, {"window_s": WINDOW_S, "max_offset_s": MAX_OFFSET_S}, reference=reference, other=other)
+    assert isinstance(error, ContentFault) and "max_offset_s" in str(error) and "periodic" in str(error)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("kind", ["gait", "sine"])
+def test_a_periodic_signal_is_refused_in_range_too(kind: str, refused: Refused) -> None:
+    """A lag of a periodic signal is known only to a period, so correlation does not resolve it even in range."""
+    reference, other = _pair(0.35, 0.0, kind=kind)
+    error = refused(synchronize, {"window_s": WINDOW_S, "max_offset_s": MAX_OFFSET_S}, reference=reference, other=other)
+    assert isinstance(error, ContentFault) and "periodic" in str(error)
+
+
+@pytest.mark.logic
+def test_a_mostly_periodic_signal_is_mapped_by_its_aperiodic_windows() -> None:
+    """Windows in the noise segments are unambiguous and map the pair; those in the periodic ones are left out."""
+    found = _honest("mostly_periodic", 0.35, 100.0, seconds=300, window_s=10.0)
+    assert found is not None and abs(found.map(0) - _truth(0, 0.35, 100.0)) < STEP_NS
 
 
 @pytest.mark.logic

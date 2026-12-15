@@ -275,17 +275,52 @@ def test_blocks_of_a_slow_band_give_the_whole_series_result() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize(
-    ("over", "reach_s"),
-    [({}, 0.0), ({"wlen_s": 10.0}, 5.0), ({"refractory_s": 3.0}, 3.0), ({"wlen_s": 20.0, "refractory_s": 3.0}, 13.0)],
-)
-def test_the_halo_covers_the_filter_the_prominence_window_and_the_spacing(
-    over: dict[str, float], reach_s: float
-) -> None:
-    """A block is read with the filter's settling, half the window and the spacing either side of its core."""
+@pytest.mark.parametrize(("over", "reach_s"), [({}, 0.0), ({"wlen_s": 10.0}, 5.0), ({"wlen_s": 20.0}, 10.0)])
+def test_the_halo_covers_the_filter_and_the_prominence_window(over: dict[str, float], reach_s: float) -> None:
+    """A block is read with the filter's settling and half the prominence window either side of its core."""
     values = {**peaks.profile("ecg_rpeak"), "prominence": 0.1, **over}
     settle = flt.settle_samples(ECG_RATE, "bandpass", (5.0, 15.0), None, 10**7)
     assert peaks.halo_samples(ECG_RATE, values, 10**7) >= settle + int(reach_s * ECG_RATE)
+
+
+def _rising_beats(seconds: int) -> RegularGroup:
+    """Return identical beats every 45 samples at 250 Hz, under the 50 of the refractory period, each 1e-4 taller."""
+    n = int(seconds * ECG_RATE)
+    beat = numpy.arange(n) // 45
+    t = (numpy.arange(n) % 45 - 22) / ECG_RATE
+    x = (1.0 + 1e-4 * beat) * numpy.exp(-0.5 * (t / 0.012) ** 2)
+    return RegularGroup(
+        channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),),
+        sampling_rate=ECG_RATE,
+        data=x.astype(numpy.float32)[None],
+    )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("block", [997, 4096, 20000])
+def test_a_chain_of_rising_maxima_under_the_refractory_period_selects_as_the_whole_series_does(block: int) -> None:
+    """Which beat of a rising run survives the refractory spacing depends on the whole run, not on a block of it."""
+    group = _rising_beats(300)
+    whole = _blocked(group, "ecg_rpeak", 0.01, group.frames)
+    blocked = _blocked(group, "ecg_rpeak", 0.01, block)
+    assert len(whole[0]) > 500 and whole[0].tolist() == blocked[0].tolist()
+    assert numpy.allclose(whole[2], blocked[2], rtol=1e-6)
+
+
+@pytest.mark.logic
+def test_the_refractory_period_is_applied_among_the_peaks_that_pass_the_prominence() -> None:
+    """A peak too low to pass the prominence removes no neighbour, and the taller of two close ones that pass stays."""
+    t = numpy.arange(2500) / ECG_RATE
+    x = numpy.zeros(2500)
+    for centre, height in ((2.0, 1.0), (2.1, 0.5), (4.0, 0.02), (4.1, 1.5), (6.0, 1.0), (6.1, 1.2)):
+        x += height * numpy.exp(-0.5 * ((t - centre) / 0.012) ** 2)
+    group = RegularGroup(
+        channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),),
+        sampling_rate=ECG_RATE,
+        data=x.astype(numpy.float32)[None],
+    )
+    index = _blocked(group, "ecg_rpeak", 0.05, group.frames)[0] / ECG_RATE
+    assert numpy.allclose(index[[0, 1, 2]], [2.0, 4.1, 6.1], atol=0.02) and len(index) == 3
 
 
 @pytest.mark.logic

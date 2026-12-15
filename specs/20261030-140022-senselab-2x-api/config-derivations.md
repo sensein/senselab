@@ -638,6 +638,10 @@ One entry per channel type; `signal.qc` refuses a type with none. Every value is
 
 0.5: the normalised correlation a window's best lag must reach to count as evidence of a lag. A window of matching signal reads near 1 at its true lag; windows of unrelated band-limited signal read 0.08 to 0.13 at their best lag over a search range of a second (600 s of noise at 100 Hz, 30 s windows), so a lag beyond the search range, which matches nowhere in it, reads far under the floor. 0.5 is a correlation of two signals with equal power in the match and the noise, a factor of four above what chance gave and half the way to a perfect match. A design choice, not a fit to any recording; a recording whose two sensors share less than that is not synchronisable by correlation.
 
+### max_sidelobe_ratio
+
+0.5: a window's lag is taken only when the lags at or above this share of its correlation peak are one stretch, the peak's own main lobe. A signal that repeats itself (a gait at 1.8 steps a second, a narrowband 1.7 to 1.9 Hz signal) correlates with itself one period away at 0.9 or more of the peak, so a second stretch is an alias that is as good, and the lag is known only to a period; correlation cannot resolve it, in the search range or beyond it, so the window is left out. Windows of broadband signal have sidelobes of 0.08 to 0.13 against a peak near 1 (600 s of noise at 100 Hz, 1 s of search), so half the peak is four times what chance gave and half the way to a perfect repeat. One number and no separate minimum separation: the main lobe is as wide as the signal's bandwidth makes it, so it is read from the correlation itself, where a fixed separation would split a lowpass signal's wide lobe or merge a wideband one's neighbours. A design choice, not a fit to any recording.
+
 ## packages/senselab/src/senselab/signal/data/peak_profiles/ecg_rpeak.yaml
 
 One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. A `null` is a value the dataset fits (`dataset.fitted.peaks.ecg_rpeak.<key>`): a node whose dataset has none is `Absent` (`unfitted`) at plan time. Every other value is a convention, not a fit to any recording.
