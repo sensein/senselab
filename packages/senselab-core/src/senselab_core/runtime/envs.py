@@ -694,11 +694,14 @@ def union_inputs(name: str, members: Sequence[LockInputs]) -> LockInputs:
         raise EnvLockError(f"python differs: {sorted({e.python for e in members})}")
     if len({e.max_cuda for e in members}) > 1:
         raise EnvLockError(f"max_cuda differs: {sorted({str(e.max_cuda) for e in members})}")
+    if len({frozenset(_normalize(x) for x in e.excluded) for e in members}) > 1:
+        raise EnvLockError(
+            "excluded differs: a distribution left out of one member's lock may be another's requirement"
+        )
     return replace(
         members[0],
         name=name,
         requirements=tuple(dict.fromkeys(r for e in members for r in e.requirements)),
-        excluded=tuple(dict.fromkeys(x for e in members for x in e.excluded)),
         exclude_newer=max(e.exclude_newer for e in members),
     )
 
@@ -707,11 +710,14 @@ def grouped_inputs(inputs: Mapping[str, LockInputs], grouping: EnvGrouping) -> d
     """Return the lock inputs of each group of `grouping` over `inputs`, and of each env in no group, by group name.
 
     Raises:
-        EnvLockError: a group names an env `inputs` lacks, or its members cannot share one env (`union_inputs`).
+        EnvLockError: a group names an env `inputs` lacks, is named like an env it does not hold, or its members
+            cannot share one env (`union_inputs`).
     """
     grouped = {m for members in grouping.groups.values() for m in members}
     if missing := sorted(grouped - set(inputs)):
         raise EnvLockError(f"env grouping names {missing}, which have no lock inputs")
+    if clash := sorted(g for g, members in grouping.groups.items() if g in inputs and g not in members):
+        raise EnvLockError(f"groups {clash} are named like envs they do not hold, and would replace those envs' locks")
     out = {name: i for name, i in inputs.items() if name not in grouped}
     for group, members in grouping.groups.items():
         try:

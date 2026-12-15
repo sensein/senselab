@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, TaskParams, TaskSpec
-from senselab_core.kernel.identity import ExecutionContext, IdentityPolicy
+from senselab_core.kernel.identity import EnvLock, ExecutionContext, IdentityPolicy
 from senselab_core.runtime.envs import (
     EnvGrouping,
     EnvLockError,
@@ -156,3 +156,26 @@ def test_group_change_changes_recorded_context_not_key(tmp_path: Path) -> None:
     assert call_identity_of(call, _placement(grouped.resolve(placement.backend.env))).digest() == key
     for context in (before, after):
         assert environment_input(IdentityPolicy(name="p"), placement, context.env_lock) is None
+    keyed = IdentityPolicy(name="k", environment={"b": "keyed"})
+    keys = [environment_input(keyed, placement, c.env_lock) for c in (before, after)]
+    assert keys[0] == EnvLock(digest=before.env_lock) and keys[0] != keys[1]
+
+
+def test_a_group_named_like_an_env_outside_it_is_refused() -> None:
+    """A group may take a member's name, never that of an env it does not hold, or it would replace that env's lock."""
+    envs = {"a": _env("a", "x"), "b": _env("b", "y"), "c": _env("c", "z")}
+    refused = EnvGrouping.parse("format: env-grouping@1\ngroups:\n- {name: c, envs: [a, b]}\n")
+    with pytest.raises(EnvLockError, match="'c'"):
+        grouped_inputs(envs, refused)
+    allowed = EnvGrouping.parse("format: env-grouping@1\ngroups:\n- {name: a, envs: [a, b]}\n")
+    assert sorted(grouped_inputs(envs, allowed)) == ["a", "c"]
+
+
+def test_envs_that_leave_out_different_distributions_cannot_be_one_group() -> None:
+    """A distribution one member leaves out of its lock would be left out of a member that requires it."""
+    leaving = LockInputs("a", ("x",), "3.12", "2026-10-02T00:00:00Z", excluded=("onnxruntime",))
+    grouping = EnvGrouping.parse("format: env-grouping@1\ngroups:\n- {name: ab, envs: [a, b]}\n")
+    with pytest.raises(EnvLockError, match="excluded"):
+        grouped_inputs({"a": leaving, "b": _env("b", "onnxruntime")}, grouping)
+    same = LockInputs("b", ("y",), "3.12", "2026-10-02T00:00:00Z", excluded=("onnxruntime",))
+    assert grouped_inputs({"a": leaving, "b": same}, grouping)["ab"].excluded == ("onnxruntime",)
