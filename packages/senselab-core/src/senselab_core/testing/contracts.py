@@ -53,8 +53,8 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode, Trials
-from senselab_core.kernel.signals import PlainText
-from senselab_core.kernel.time import Span
+from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
+from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare, holds_content
 from senselab_core.runtime.keys import SINGLE, Call, Placement, call_identity_of, fixed_formation, request_components
@@ -106,10 +106,27 @@ AUDIO_FRAMES = 1_600
 """The length of the contract audio, 100 ms: above the declared minimum of every audio backend."""
 
 
+NOISE_LAG_SAMPLES = 100
+"""The most samples one contract series of `_noise` lags another: under `signal.synchronize`'s probe range."""
+
+
 def _tone(item: str, port: str, frames: int) -> numpy.ndarray:
     """Return `frames` samples of a tone, its phase set by the item and port."""
     phase = int(identity_digest("contract-probe@1", [item, port])[:8], 16) % 1000
     return numpy.sin(2.0 * numpy.pi * (numpy.arange(frames) + phase) / 40.0).astype(numpy.float32)
+
+
+def _noise(item: str, port: str, frames: int) -> numpy.ndarray:
+    """Return `frames` samples of white noise, started up to `NOISE_LAG_SAMPLES` samples late.
+
+    Series of it differ only by that lag, and noise matches itself at one lag only, so a pair is synchronisable.
+    """
+    lag = _digits(item, port) % NOISE_LAG_SAMPLES
+    return (
+        numpy.random.default_rng(0)
+        .standard_normal(frames + NOISE_LAG_SAMPLES)
+        .astype(numpy.float32)[lag : lag + frames]
+    )
 
 
 def _group(samples: numpy.ndarray) -> dict[str, Any]:
@@ -126,8 +143,8 @@ def _group(samples: numpy.ndarray) -> dict[str, Any]:
 
 
 def _regular_series(item: str, port: str, frames: int = AUDIO_RATE) -> dict[str, Any]:
-    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`, in g: a second at 16 kHz."""
-    group = _group(_tone(item, port, frames))
+    """Return the wire form of a one-channel regular group of `frames` samples of `_noise`, in g: a second at 16 kHz."""
+    group = _group(_noise(item, port, frames))
     return {**group, "channels": [{**group["channels"][0], "name": "x", "type": "accel", "units": "g"}]}
 
 
@@ -187,6 +204,17 @@ def _intervals(item: str, port: str) -> dict[str, Any]:
     )
 
 
+def _recording(item: str, port: str) -> dict[str, Any]:
+    """Return the wire form of a recording of one irregular accelerometer channel: 200 samples 5 to 15 ms apart."""
+    rng = numpy.random.default_rng(_digits(item, port))
+    times = numpy.cumsum(rng.integers(5_000_000, 15_000_000, 200)).astype(numpy.int64)
+    channel = ChannelInfo(name="x", type="accel", units="g")
+    group = IrregularGroup(channels=(channel,), timestamps_ns=times, data=_tone(item, port, 200)[None, :])
+    return wire_form(
+        Recording(groups={"motion": group}, anchor=TimeAnchor(clock_id="contract-clock", absolute_start_ns=None))
+    )
+
+
 def _trials(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of four trials, two of each kind, over three-dimensional embeddings."""
     rng = numpy.random.default_rng(_digits(item, port))
@@ -216,6 +244,7 @@ def _timed(item: str, port: str) -> list[object]:
 WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "json": lambda item, port: f"{item}:{port}",
     "RegularSeries": _regular_series,
+    "Recording": _recording,
     "Audio": _audio,
     "Text": _text,
     "Transcript": _transcript,
@@ -356,10 +385,7 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
     if not backend.batch_invariant:
         raise unittest.SkipTest(f"{backend.name!r} declares no batch invariance, so it is never batched")
     items = _batch_items(task, max(sizes), speech)
-    params = {
-        **probe_params(task).model_dump(mode="json"),
-        "backend_params": backend.params().model_dump(mode="json"),
-    }
+    params = {**probe_request(task), "backend_params": backend.params().model_dump(mode="json")}
     bounds = thresholds if thresholds is not None else RunConfigFile.load().thresholds
     with start(task, backend) as worker:
         alone = [worker.run([item], params)[0] for item in items]
@@ -377,22 +403,37 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
 
 
 PROBE_KEY = "contract_probe"
-"""The `json_schema_extra` key under which a required param declares the sample value contract cases build it with."""
+"""The `json_schema_extra` key under which a param declares the sample value contract cases build it with."""
+
+SLICE_PROBES: Mapping[str, Any] = {"dataset.fitted.peaks.{profile}": {"prominence": 0.0}}
+"""The sample value of each declared profile slice, by its declared name, that contract requests carry."""
 
 
 def probe_params(task: TaskSpec) -> TaskParams:
-    """Return the task's params built from defaults, each required field taking its declared `PROBE_KEY` sample.
+    """Return the task's params built from defaults, a field that declares a `PROBE_KEY` sample taking it.
 
     Raises:
         AssertionError: if a required field declares no sample.
     """
     probes: dict[str, Any] = {}
     for name, field in task.params.model_fields.items():
-        if field.is_required():
-            extra = field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
-            assert PROBE_KEY in extra, f"required param {name!r} of {task.name!r} declares no {PROBE_KEY!r} sample"
+        extra = field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
+        if PROBE_KEY in extra:
             probes[name] = extra[PROBE_KEY]
+        else:
+            assert not field.is_required(), f"required param {name!r} of {task.name!r} declares no {PROBE_KEY!r} sample"
     return task.params.model_validate(probes)
+
+
+def probe_request(task: TaskSpec) -> dict[str, Any]:
+    """Return the params of a contract request: `probe_params`, and `slices` with each declared slice's sample.
+
+    A declared slice with no entry in `SLICE_PROBES` is sent no value.
+    """
+    params = probe_params(task).model_dump(mode="json")
+    names = zip(task.profile_slices, task.resolved_slices(params), strict=True)
+    slices = {name: SLICE_PROBES[declared] for declared, name in names if declared in SLICE_PROBES}
+    return {**params, **({"slices": slices} if slices else {})}
 
 
 def _task_cases(task: TaskSpec) -> list[tuple[str, Callable[[TaskSpec], None]]]:
@@ -658,7 +699,7 @@ def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
     items = [
         {"id": i, "inputs": {port: WIRE_INPUTS[t](i, port) for port, t in task.inputs.items()}} for i in ("a", "b", "c")
     ]
-    params = probe_params(task).model_dump(mode="json")
+    params = probe_request(task)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch:
         with _stub_worker(backend, Path(scratch)) as w:
             clean = w.run(items, params)
@@ -688,7 +729,7 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
     if not ports:
         raise unittest.SkipTest(f"{task.name!r} has no output like a RegularSeries")
     sources = {"audio": _audio("a", "series", AUDIO_RATE), "accelerometry": wire_form(accelerometry(1.0, 1000.0))}
-    params = probe_params(task).model_dump(mode="json")
+    params = probe_request(task)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
         for out_port, in_port in ports.items():
             kept = []
@@ -722,7 +763,7 @@ def _input_below_minimum(task: TaskSpec, backend: BackendSpec) -> None:
         inputs = {p: WIRE_INPUTS[t]("a", p) for p, t in task.inputs.items()}
         return {"id": "a", "inputs": inputs | {p: _audio("a", p, frames) for p in ports}}
 
-    params = probe_params(task).model_dump(mode="json")
+    params = probe_request(task)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
         [short] = w.run([item(minimum - 1)], params)
         [enough] = w.run([item(minimum)], params)

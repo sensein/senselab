@@ -25,6 +25,8 @@ DESIGN: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_DESIGN_
 Kind = Literal["lowpass", "highpass", "bandpass", "bandstop", "notch", "detrend"]
 CUTOFFS: dict[str, int] = {"lowpass": 1, "highpass": 1, "bandpass": 2, "bandstop": 2, "notch": 1, "detrend": 0}
 """How many cutoff frequencies each kind takes: the band edges, the notch frequency, or none."""
+_FIRST_PROBE = 1024
+"""The length of the first impulse response `settle_samples` looks at; it doubles until the response has died."""
 BAND_TYPE = {"lowpass": "lowpass", "highpass": "highpass", "bandpass": "bandpass", "bandstop": "bandstop"}
 """The Butterworth design of each kind that is a plain filter."""
 
@@ -101,6 +103,39 @@ def _detrended(x: numpy.ndarray, degree: int) -> numpy.ndarray:
     return numpy.stack([row - numpy.polynomial.Polynomial.fit(t, row, degree)(t) for row in x])
 
 
+def _design(rate: float, kind: str, cutoff_hz: tuple[float, ...], order: int | None) -> tuple[numpy.ndarray, int]:
+    """Return the second-order sections of the Butterworth filter of `kind` and its order.
+
+    Raises:
+        ContentFault: a cutoff is not below the Nyquist frequency.
+    """
+    n = default_order(kind) if order is None else order
+    btype, edges = _band(kind, cutoff_hz)
+    if max(edges) >= rate / 2:
+        raise ContentFault(f"cutoff {max(edges)} Hz is not below the Nyquist frequency {rate / 2} Hz of this series")
+    return scipy_signal.butter(n, edges if len(edges) > 1 else edges[0], btype=btype, fs=rate, output="sos"), n
+
+
+def settle_samples(rate: float, kind: str, cutoff_hz: tuple[float, ...], order: int | None, limit: int) -> int:
+    """Return how many samples either side of a sample `filtered` reads, to float64's resolution, at most `limit`.
+
+    A sample of the zero-phase result is changed by no sample further than this: the impulse response of one pass of
+    the filter is below `eps` of float64 times its peak beyond it.
+    """
+    sos, _ = _design(rate, kind, cutoff_hz, order)
+    eps = float(numpy.finfo(numpy.float64).eps)
+    length = _FIRST_PROBE
+    while True:
+        length = min(length, limit)
+        impulse = numpy.zeros(length)
+        impulse[0] = 1.0
+        response = numpy.abs(scipy_signal.sosfilt(sos, impulse))
+        reach = int(numpy.flatnonzero(response > eps * response.max())[-1]) + 1
+        if reach < length or length >= limit:
+            return min(reach, limit)
+        length *= 2
+
+
 def filtered(
     x: numpy.ndarray, rate: float, kind: str, cutoff_hz: tuple[float, ...], order: int | None
 ) -> numpy.ndarray:
@@ -109,13 +144,9 @@ def filtered(
     Raises:
         ContentFault: a cutoff is not below the Nyquist frequency, or `x` is not longer than the filter's padding.
     """
-    n = default_order(kind) if order is None else order
     if kind == "detrend":
-        return _detrended(x, n)
-    btype, edges = _band(kind, cutoff_hz)
-    if max(edges) >= rate / 2:
-        raise ContentFault(f"cutoff {max(edges)} Hz is not below the Nyquist frequency {rate / 2} Hz of this series")
-    sos = scipy_signal.butter(n, edges if len(edges) > 1 else edges[0], btype=btype, fs=rate, output="sos")
+        return _detrended(x, default_order(kind) if order is None else order)
+    sos, n = _design(rate, kind, cutoff_hz, order)
     padding = 3 * (2 * sos.shape[0] + 1)
     if x.shape[1] <= padding:
         raise ContentFault(f"{x.shape[1]} samples are too few to filter at order {n}; it needs more than {padding}")

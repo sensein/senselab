@@ -23,12 +23,15 @@ from senselab_worker.units import NS_PER_S
 
 __all__ = [
     "READER",
+    "SLICES",
     "check_init",
     "clock_of",
     "clocks_of",
+    "declared_slice",
     "host_backend",
     "intervals_of",
     "like_series",
+    "recording_of",
     "merge_runs",
     "ns_at",
     "run_items",
@@ -39,6 +42,8 @@ __all__ = [
     "step_ns",
     "true_runs",
 ]
+SLICES = "slices"
+"""The request param, and the key of a work function's `inputs`, that holds the values of a task's profile slices."""
 _INIT_KEYS = frozenset({"array_dir", "device", "model"})
 Work = Callable[[Mapping[str, Any], Any], Mapping[str, Any]]
 """One item's input values by port and the validated params, to its output values by port."""
@@ -104,15 +109,26 @@ def like_series(
         group = RegularGroup(channels=channels, sampling_rate=rate, data=numpy.asarray(samples, dtype=numpy.float32))
         if not isinstance(source, RegularRecording):
             return group
-        kind = type(source)
-        identity = kind.identity_of({kind.GROUP: group})
-        anchor = source.anchor
-        if start_ns is not None:
-            start = anchor.absolute_start_ns
-            anchor = TimeAnchor(clock_id=identity, absolute_start_ns=None if start is None else start + start_ns)
-        return kind(groups={kind.GROUP: group}, anchor=anchor, identity=identity)
+        return recording_of(type(source), group, source.anchor, start_ns)
     except ValueError as exc:
         raise ContentFault(f"the result is not {type(source).__name__.lower()}: {exc}") from exc
+
+
+def recording_of(
+    kind: type[RegularRecording], group: RegularGroup, anchor: TimeAnchor, start_ns: int | None = None
+) -> Any:  # noqa: ANN401 - a `RegularRecording` of `kind`
+    """Return `group` as a `kind` on `anchor`'s clock, or with `start_ns` on a clock of its own, the group's identity.
+
+    That clock's zero is `start_ns` after `anchor`'s, and its absolute start is `anchor`'s plus `start_ns`.
+
+    Raises:
+        ValueError: `group` is not one `kind` holds.
+    """
+    identity = kind.identity_of({kind.GROUP: group})
+    if start_ns is not None:
+        start = anchor.absolute_start_ns
+        anchor = TimeAnchor(clock_id=identity, absolute_start_ns=None if start is None else start + start_ns)
+    return kind(groups={kind.GROUP: group}, anchor=anchor, identity=identity)
 
 
 def step_ns(rate: float) -> int:
@@ -206,6 +222,18 @@ def check_init(backend: str, init: Mapping[str, Any]) -> None:
         raise ValueError(f"{backend} init takes only {sorted(_INIT_KEYS)}, got {unknown}")
 
 
+def declared_slice(inputs: Mapping[str, Any], name: str) -> Any:  # noqa: ANN401 - a slice's JSON value
+    """Return the value of profile slice `name` that the request sent, a task's `inputs` as `run_items` gives them.
+
+    Raises:
+        LookupError: the request carries no such slice: the task does not declare it, or nothing delivered it.
+    """
+    sent = inputs[SLICES]
+    if name not in sent:
+        raise LookupError(f"the request carries no profile slice {name!r}; the task declares it in profile_slices")
+    return sent[name]
+
+
 def _wired(value: object) -> object:
     if isinstance(value, list):
         return [_wired(v) for v in value]
@@ -215,15 +243,21 @@ def _wired(value: object) -> object:
 def run_items(
     items: list[dict[str, Any]], params: dict[str, Any], model: type[TaskParams], work: Work
 ) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {port: wire form}}` per item, or `{"error": exc}`, running `work` on each in turn."""
-    parsed = model.model_validate({k: v for k, v in without_fault(params).items() if k != "backend_params"})
+    """Return one `{"outputs": {port: wire form}}` per item, or `{"error": exc}`, running `work` on each in turn.
+
+    `work` finds the request's profile slice values, by resolved name, under `inputs[SLICES]` (`declared_slice`).
+    """
+    reserved = ("backend_params", SLICES)
+    parsed = model.model_validate({k: v for k, v in without_fault(params).items() if k not in reserved})
+    slices = dict(params.get(SLICES, {}))
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
         try:
             if item["id"] in faults.fail_items:
                 raise ContentFault(f"injected failure for item {item['id']}")
-            results.append({"outputs": {port: _wired(v) for port, v in work(item["inputs"], parsed).items()}})
+            given = {**item["inputs"], SLICES: slices}
+            results.append({"outputs": {port: _wired(v) for port, v in work(given, parsed).items()}})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's error
             results.append({"error": exc})
     return results

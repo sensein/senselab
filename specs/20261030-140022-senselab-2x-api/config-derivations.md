@@ -632,6 +632,72 @@ One entry per channel type; `signal.qc` refuses a type with none. Every value is
 
 `range` -16 to 16 in `g`: the widest of the selectable ranges (2, 4, 8 and 16 g) of the motion sensors worn on a body, so a sensor of a smaller range sets `valid_range`; a reading beyond it is a sensor fault, not a movement. No `clip` entry: ClipDaT takes a sample within 0.995 of the extreme as part of the clip, which is relative to zero, so on an axis holding 1 g every sample at the gravity level counts and a quantised sensor at rest reads 95 % clipped. The method is unmeasured off audio, so `clipped_fraction` is refused on `accel` and `out_of_range_fraction` is its ceiling measure. `gap_min_s` 0.5 and `flatline_min_s` 1.0: 50 and 100 samples at 100 Hz; a worn sensor reports gravity and noise, so exact zeros for half a second are a dropped stream and one repeated value for a second a stuck one; a design choice. `discontinuity_local_factor` 10: as for `audio`. `discontinuity_window_s` 0.5: the accelerometry hop of `spectrum.yaml`, the shortest stretch of movement that has a variation. `snr_frame_s` 1: half the 2 s accelerometry transform, so a window of a few seconds has several frames. `snr_noise_percentile` 10: as for `audio`. `line_half_width_hz` 1: as for `audio`; a mains line is at 50 or 60 Hz, which needs a rate above 102 Hz to measure.
 
+## packages/senselab/src/senselab/signal/data/synchronize.yaml
+
+### min_correlation
+
+0.5: the normalised correlation a window's best lag must reach to count as evidence of a lag. A window of matching signal reads near 1 at its true lag; windows of unrelated band-limited signal read 0.08 to 0.13 at their best lag over a search range of a second (600 s of noise at 100 Hz, 30 s windows), so a lag beyond the search range, which matches nowhere in it, reads far under the floor. 0.5 is a correlation of two signals with equal power in the match and the noise, a factor of four above what chance gave and half the way to a perfect match. A design choice, not a fit to any recording; a recording whose two sensors share less than that is not synchronisable by correlation.
+
+### max_sidelobe_ratio
+
+0.4: a window's lag is taken only when the lags at or above this share of a correlation peak are one stretch, the peak's own main lobe, in two correlations. In the cross-correlation of the window with the other series over the search range, a signal that repeats itself with a period inside the range has an alias one period from the best that reads 0.9 or more of the peak, so the lag is known only to a period. In the reference window's own autocorrelation, over lags to half the window, a second stretch means the signal repeats at a period beyond the search range (a 0.6 Hz tone at a search of 1 s, breathing at 0.25 Hz) or holds a delayed copy of itself (a signal and its echo read 0.5 at the echo's delay, so the ratio must be under it), and a lag past the search range then has an alias inside it that is unique there and correlates near 1. Correlation cannot resolve a lag known only modulo a repeat, in range or not, so the window is left out. Windows of broadband signal have sidelobes of 0.08 to 0.13 in the cross-correlation against a peak near 1 (600 s of noise at 100 Hz, 1 s of search) and about 0.05 in the autocorrelation of a 30 s window, so 0.4 is three times what chance gave and four-fifths of the way to the echo of equal gain. One number and no separate minimum separation: the main lobe is as wide as the signal's bandwidth makes it, so it is read from the correlation itself, where a fixed separation would split a lowpass signal's wide lobe or merge a wideband one's neighbours. The check sees repeats up to half a window (`window_s / 2`); a repeat longer than that is not seen. A design choice, not a fit to any recording.
+
+## packages/senselab/src/senselab/signal/data/peak_profiles/ecg_rpeak.yaml
+
+One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. A `null` is a value the dataset fits (`dataset.fitted.peaks.ecg_rpeak.<key>`): a node whose dataset has none is `Absent` (`unfitted`) at plan time. Every other value is a convention, not a fit to any recording.
+
+### channel_type
+
+`ecg`: the channel type the profile reads; a series of another type is refused.
+
+### band
+
+5 to 15 Hz: the pass band Pan and Tompkins chose to keep the energy of the QRS complex and drop the P and T waves and baseline wander (IEEE Trans. Biomed. Eng. 32 (1985) 230-236). The detector applies it as `signal.filter`'s zero-phase bandpass, so the peak stays at its sample.
+
+### wlen_s
+
+1.0, five refractory periods: the window, centred on a peak, in which its prominence is measured. It holds several beats (a resting R-R interval is 3 to 5 refractory periods), so a base is the trough between beats and not a distant one, and a prominence is local, so a block of the series computes the one the whole series would. A design choice.
+
+### refractory_s
+
+0.2: the ventricular refractory period, the dead time Pan and Tompkins also use; two R waves are never nearer.
+
+### max_rate_hz
+
+200 beats a minute, 10/3 Hz: the highest sustained heart rate of all but the youngest healthy adults (about 220 less the age in years). A series with more peaks a second on average keeps the most prominent, so a noisy stretch cannot read as a tachycardia; a recording of a younger subject or a bird sets it in its dataset profile.
+
+### prominence
+
+`null`, fitted: a prominence is in the units of the recording (mV, a count, a gain), so no packaged number holds across sensors.
+
+## packages/senselab/src/senselab/signal/data/peak_profiles/accel_step.yaml
+
+One profile of `signal.detect_peaks`, the steps of walking and running in the magnitude of a body-worn accelerometer. `null` and the other values are as for `ecg_rpeak.yaml`.
+
+### channel_type
+
+`accel`: the channel type the profile reads; take the magnitude of three axes with `signal.channels` first.
+
+### band
+
+0.5 to 3 Hz: `signal/data/spectrum.yaml`'s accelerometry `locomotion` band, which holds the step and stride rate of walking and running (about 1 to 3 Hz) and drops gravity and the slow posture changes.
+
+### wlen_s
+
+1.25, five refractory periods: the window in which a step's prominence is measured, as for `ecg_rpeak.yaml`; at 1.8 steps a second it holds two steps either side. A design choice.
+
+### refractory_s
+
+0.25: no step follows another within a quarter of a second, a cadence of 4 steps a second, above any sustained run; a design choice.
+
+### max_rate_hz
+
+3.5 steps a second, 210 a minute: above the cadence of a fast run (about 3 steps a second) and below the point where a stride is no longer a step; a design choice, not a fit.
+
+### prominence
+
+`null`, fitted: as for `ecg_rpeak.yaml`, in the sensor's units and the wearer's gait.
+
 ## packages/senselab/src/senselab/signal/data/units.yaml
 
 ### families

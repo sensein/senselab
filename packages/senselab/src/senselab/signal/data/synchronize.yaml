@@ -1,0 +1,6 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# The least normalised correlation at which a window's best lag counts as evidence of a lag.
+min_correlation: 0.5
+# A window's lag is ambiguous when lags outside the main lobe of its correlation peak, or of the reference window's own
+# autocorrelation, reach this share of the peak.
+max_sidelobe_ratio: 0.4

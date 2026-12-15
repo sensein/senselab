@@ -19,6 +19,10 @@ import senselab.signal.tasks.activity
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
+import senselab.signal.tasks.synchronize
+import senselab.signal.tasks.impute
+import senselab.signal.tasks.regularize
+import senselab.signal.tasks.peaks
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
@@ -41,7 +45,7 @@ from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, Trials
-from senselab_core.kernel.signals import Audio, RegularSeries, Text
+from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.run import ResultSet
 from typing import Any, Literal
@@ -1987,6 +1991,372 @@ class signal:
             backend_params=backend_params,
         )(measures)
 
+    class Synchronize(ConfiguredTask):
+        """The configured, immutable task signal.synchronize v1 (transform): reference, other -> timemap."""
+
+        name = "signal.synchronize"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            window_s: float,
+            max_offset_s: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "window_s": window_s,
+                    "max_offset_s": max_offset_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            window_s: float = UNSET,
+            max_offset_s: float = UNSET,
+        ) -> "signal.Synchronize":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "window_s": window_s,
+                    "max_offset_s": max_offset_s,
+                },
+            )
+
+        def call(
+            self,
+            reference: RegularSeries | str | PathLike[str],
+            other: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "other": other,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: RegularSeries | str | PathLike[str],
+            other: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "other": other,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def synchronize(
+        reference: RegularSeries | str | PathLike[str],
+        other: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        window_s: float,
+        max_offset_s: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Synchronize` on the inputs: exactly `signal.Synchronize(model, **params)(...)`."""
+        return _signal_Synchronize(
+            model,
+            window_s=window_s,
+            max_offset_s=max_offset_s,
+            backend_params=backend_params,
+        )(reference, other)
+
+    class Impute(ConfiguredTask):
+        """The configured, immutable task signal.impute v1 (transform): series, gaps -> imputed, filled."""
+
+        name = "signal.impute"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            method: Literal["linear", "hold"],
+            max_gap_s: float,
+            by_channel: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "method": method,
+                    "max_gap_s": max_gap_s,
+                    "by_channel": by_channel,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            method: Literal["linear", "hold"] = UNSET,
+            max_gap_s: float = UNSET,
+            by_channel: bool = UNSET,
+        ) -> "signal.Impute":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "method": method,
+                    "max_gap_s": max_gap_s,
+                    "by_channel": by_channel,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            gaps: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                    "gaps": gaps,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            gaps: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                    "gaps": gaps,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def impute(
+        series: RegularSeries | str | PathLike[str],
+        gaps: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        method: Literal["linear", "hold"],
+        max_gap_s: float,
+        by_channel: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Impute` on the inputs: exactly `signal.Impute(model, **params)(...)`."""
+        return _signal_Impute(
+            model,
+            method=method,
+            max_gap_s=max_gap_s,
+            by_channel=by_channel,
+            backend_params=backend_params,
+        )(series, gaps)
+
+    class Regularize(ConfiguredTask):
+        """The configured, immutable task signal.regularize v1 (transform): recording -> regular, gaps, timemap."""
+
+        name = "signal.regularize"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            rate: float,
+            max_gap_s: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "rate": rate,
+                    "max_gap_s": max_gap_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            rate: float = UNSET,
+            max_gap_s: float = UNSET,
+        ) -> "signal.Regularize":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "rate": rate,
+                    "max_gap_s": max_gap_s,
+                },
+            )
+
+        def call(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def __call__(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def regularize(
+        recording: Recording | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        rate: float,
+        max_gap_s: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Regularize` on the inputs: exactly `signal.Regularize(model, **params)(...)`."""
+        return _signal_Regularize(
+            model,
+            rate=rate,
+            max_gap_s=max_gap_s,
+            backend_params=backend_params,
+        )(recording)
+
+    class DetectPeaks(ConfiguredTask):
+        """The configured, immutable task signal.detect_peaks v1 (transform): series -> peaks, prominences."""
+
+        name = "signal.detect_peaks"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            profile: str = "ecg_rpeak",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "profile": profile,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            profile: str = UNSET,
+        ) -> "signal.DetectPeaks":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "profile": profile,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def detect_peaks(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        profile: str = "ecg_rpeak",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.DetectPeaks` on the inputs: exactly `signal.DetectPeaks(model, **params)(...)`."""
+        return _signal_DetectPeaks(
+            model,
+            profile=profile,
+            backend_params=backend_params,
+        )(series)
+
 
 class text:
     """The `text.*` tasks."""
@@ -2092,14 +2462,18 @@ _metrics_Wer = metrics.Wer
 _signal_Activity = signal.Activity
 _signal_Channels = signal.Channels
 _signal_Crop = signal.Crop
+_signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
+_signal_Impute = signal.Impute
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
+_signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
 _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize
+_signal_Synchronize = signal.Synchronize
 _signal_Windows = signal.Windows
 _text_PiiSpans = text.PiiSpans

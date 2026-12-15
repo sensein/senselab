@@ -106,6 +106,7 @@ types:
       label*: exact
       score: {close: score}
   timemap@1:
+    holds: source
     fields:
       format: exact
       source: exact
