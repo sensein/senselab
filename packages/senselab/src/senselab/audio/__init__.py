@@ -13,9 +13,11 @@ __all__ = [
     "Diarize",
     "Embeddings",
     "SpeechToText",
+    "VoiceFeatures",
     "diarize",
     "embeddings",
     "speech_to_text",
+    "voice_features",
 ]
 
 if TYPE_CHECKING:
@@ -24,9 +26,11 @@ if TYPE_CHECKING:
     Diarize = _namespace.Diarize
     Embeddings = _namespace.Embeddings
     SpeechToText = _namespace.SpeechToText
+    VoiceFeatures = _namespace.VoiceFeatures
     diarize = _namespace.diarize
     embeddings = _namespace.embeddings
     speech_to_text = _namespace.speech_to_text
+    voice_features = _namespace.voice_features
 
 
 def __getattr__(name: str) -> Any:

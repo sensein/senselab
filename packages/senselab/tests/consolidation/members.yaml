@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cd23e64b8030809bd2b5bdaa5e3417d3fe50436e270944deb6ad6ae22cb9a150
+    sha256: 47cb6c53bffb5de9db8de1181bef68a2492d4f08275d0c4010c85959d20d84ce
     owner: 1b
     status: ported
     former_defaults: {}
@@ -713,7 +713,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults:
       search_floor_hz: '50.0'
       search_ceiling_hz: '600.0'
@@ -734,7 +734,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults:
       frame_shift: '0.005'
       unit: "'Hertz'"
@@ -750,7 +750,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_harmonicity_descriptors
     task: audio.voice_features
@@ -764,7 +764,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_slope_tilt
     task: audio.voice_features
@@ -778,7 +778,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_cpp_descriptors
     task: audio.voice_features
@@ -807,7 +807,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults:
       max_formants: '5'
       maximum_formant_hz: '5000.0'
@@ -825,7 +825,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_audio_duration
     task: audio.voice_features
@@ -839,7 +839,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_jitter
     task: audio.voice_features
@@ -853,7 +853,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_shimmer
     task: audio.voice_features
@@ -867,7 +867,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_praat_parselmouth_features_from_audios
     task: audio.voice_features
@@ -881,7 +881,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults:
       time_step: '0.005'
       window_length: '0.025'
@@ -921,7 +921,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/opensmile.py
     sha256: d7d84724bade9dda33c1dd567926b44e35214f61c1a6e5ce8972de1c2a90e855
     owner: '13'
-    status: open
+    status: ported
     former_defaults:
       feature_set: "'eGeMAPSv02'"
       feature_level: "'Functionals'"
@@ -939,7 +939,7 @@ groups:
     source: src/senselab/audio/tasks/phonation/api.py
     sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: phonation_period_marks
     task: audio.voice_features
@@ -971,7 +971,7 @@ groups:
     source: src/senselab/audio/tasks/phonation/api.py
     sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: phonation_formant_track
     task: audio.voice_features
@@ -987,7 +987,7 @@ groups:
     source: src/senselab/audio/tasks/phonation/api.py
     sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: torchaudio_pitch
     task: audio.voice_features
@@ -1119,7 +1119,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cd23e64b8030809bd2b5bdaa5e3417d3fe50436e270944deb6ad6ae22cb9a150
+    sha256: 47cb6c53bffb5de9db8de1181bef68a2492d4f08275d0c4010c85959d20d84ce
     owner: 1b
     status: open
     former_defaults: {}
@@ -2076,7 +2076,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cd23e64b8030809bd2b5bdaa5e3417d3fe50436e270944deb6ad6ae22cb9a150
+    sha256: 47cb6c53bffb5de9db8de1181bef68a2492d4f08275d0c4010c85959d20d84ce
     owner: 1b
     status: open
     former_defaults: {}
