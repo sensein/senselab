@@ -1242,3 +1242,18 @@ R-n in [`review-register.md`](review-register.md).
 - 2026-12-11: a time a model produced on its frame grid compares within N frames of that grid, not within an absolute time (owner ruling): `transcript@3`, `intervals@2` and `events@2` carry `time_step_ns`, and comparison.yaml's `{close: frames, frames: 1}` reads it; the `close` identity buckets by the same step (§4.1, §4.8; ADR-006 amendment 2026-12-11; Phase 4 Task 4b-4).
 - 2026-12-12: `close` is the default identity policy (Phase 4 Task 4b-4 Step 4); a frame tolerance is a hashed run-config threshold, `thresholds.<type>.frames`, 0 under an exact config (P2-95; ADR-006 amendment 2026-12-12).
 - 2026-12-12: Phase 4 ports general, non-duplicate tasks: audio_analysis is not migrated, triage is rebuilt later off the updated triage stack (H-R52 amended), video and the cross-modal pipeline are deferred, and the P-12 exit runs on the public fixture and a synthetic cohort without B2AI (owner decision 33; §4.6, §6.2, §6.3, §7, §8).
+
+*Amended 2026-12-15 (Phase 4 Task 13).* `audio.voice_features` is declared (backends `praat`, `opensmile`, each isolated):
+- **Ports.** `audio` in; `features: Intervals` and `tracks: list[RegularSeries]` out. The output not asked for is
+  `Absent` (`not-measured`). The optional `Intervals` input is not declared (no optional port exists, and the contract
+  run feeds spans outside its audio); spans of a recording are `signal.crop`, then this task.
+- **Summary.** One row `[0, length)` on the audio's clock, one named column with a unit per feature. `praat` offers the
+  37 summary names of 1.x's composite; `opensmile` the 88 eGeMAPSv02 functionals. A feature a recording leaves undefined
+  faults the item and is named, since `Intervals` holds only finite values.
+- **Tracks.** `praat` gives `f0_hz`, `f0_strength`, `hnr_db`, `f1_hz`..`f4_hz`, `b1_hz`..`b4_hz` at `k * hop_length_s`
+  from 0, each sample its nearest Praat frame's, 0 outside and where Praat places none (a regular group holds no NaN).
+- **Plan-time.** `opensmile` fixes its framing: `supports` refuses `output="track"`, an f0 range, a window or a hop.
+  `features` is checked in the worker (`UnsupportedInput`); `supports` takes whole values, not subsets.
+- **Licenses.** `praat-parselmouth` is GPL-3.0-or-later in its own env; the openSMILE core in the `opensmile` wheel is
+  the audEERING Research License (`LicenseRef-audEERING-Research`, though the package classifier reads MIT). The
+  `env-lock` policy allows `copyleft-ok` and `research-license`; no senselab distribution does.
