@@ -375,6 +375,8 @@ ds = ds.filter(task="reading-passage")
   None at or under the resolved path makes the node `Absent(content, unfitted)` at plan time. An artifact
   slice names one whole artifact and is keyed by its sha256, never its location (Task 8 review
   ruling, 2026-12-13).
+  The values of a node's slices reach its body beside their identities, outside every hash: the plan holds them,
+  `plan.json` stores them and a load checks each against its identity (Task 12b, design 4.15).
 - **Moving B2AI out.** All of section 2's dataset coupling moves into a `b2ai-voice` dataset
   profile.
 
@@ -812,6 +814,54 @@ take fitted profiles.
   none reads `FLOOR_DBFS` for `mean` and `median`, 0 for the rest. Intervals without value columns or rows are refused.
 - **Contracts.** The generated contract's `Intervals` input carries one value column, and `list[Intervals]` is a wire
   input (two intervals on one clock), so tasks that read values and tasks that take lists are exercised.
+
+*Amended 2026-12-14 (Phase 4 Task 12b).* `signal.synchronize`, `signal.impute`, `signal.regularize` and `signal.detect_peaks`
+are declared (backend `numpy`, host), and the values of a node's profile slices reach its body:
+- **Slice delivery.** `LogicalPlan.profile_slices` holds identities; the values are carried beside it, outside every
+  hash. `resolve_bound` returns each task node's values by resolved name (`Resolved.slice_values`), a plan holds them
+  (`Plan.slice_values`), `prepare` writes them to `plan.json` under `slices`, and `load_plan` reads them back and refuses a
+  run directory whose value has not the identity its plan holds, so a resumed run never runs with another value. A job's
+  `Call` carries its node's values (`slice_values`, not part of the key) and a request sends them as the param `slices`
+  when the task declares any. `signal.*` workers find them under `inputs[series.SLICES]` (`series.declared_slice`); a
+  slice a request did not send is a `LookupError`, an infrastructure gap. A one-shot `sl.call` has no dataset profile, so a
+  task that declares a slice is called through `plan` (R-354).
+- **Synchronize.** `reference` and `other`, one channel each at one rate (`UnsupportedInput` otherwise: resample or take
+  the mean first), give a `TimeMap` from `other`'s clock to `reference`'s. The reference is tiled into windows of
+  `window_s`, each at least `max_offset_s` from either end and read with that margin of `other` on both sides, so a long
+  recording is read a window at a time. A window's lag is the peak of the energy-normalised cross-correlation, refined by
+  a parabola through its three samples; a window without variation is skipped, and fewer than two windows (too short:
+  `UnsupportedInput`) or fewer than two with signal (`ContentFault`) give no drift. A line through the lags is the map:
+  `t_ref = (t - alpha) / (1 + beta)` for lag `alpha + beta * t`, so `offset_ns` and `drift_ppm` are exact in that form.
+  `uncertainty_ns` is the largest distance of a window's lag from the line, at least one sample step. A true lag beyond
+  `max_offset_s` reads as a peak at the search bound and is not detected (R-355). Neither param has a default.
+- **Impute.** `series` and `gaps` (`Intervals` on the series' clock; one beyond the series or on another clock is a
+  `ContentFault`) give the series with its samples inside the gaps filled, and `filled`, an `Intervals` of the gaps that
+  were. A gap holds the samples at or after its start and before its end; gaps that touch or overlap are one gap, and a gap of
+  at most `max_gap_s` is filled by `linear` (the samples either side) or `hold` (the one before). A gap at the start, or at
+  the end for `linear`, a longer gap and an unfilled gap are left as they are and are not in `filled`. With `by_channel` a
+  gap's label is its channel index (as `signal.qc` labels them); otherwise a gap is in every channel. The result is of the
+  series' class (`like`).
+- **Regularize.** A recording of one irregular group (`UnsupportedInput` otherwise) gives `regular`, a `RegularSeries` at
+  `rate` whose first sample is at the first timestamp and whose grid ends at the last, linearly interpolated from the
+  channel's non-NaN samples, and `gaps`, an `Intervals` on `regular`'s clock labelled by channel index: each stretch longer
+  than `max_gap_s` between two samples of a channel, or between the grid's start or end and its first or last sample.
+  Samples inside a gap are the line across it and carry no information; nothing is zero-filled. A channel with no sample
+  is a `ContentFault`. The grid times are exact integer ns. It is not `like=` its input: there is no `IrregularSeries`
+  port type yet, so the input is a `Recording` and the output a `RegularSeries` (R-353).
+- **Detect peaks.** `profile` (default `ecg_rpeak`; `default_profile(channel_type)` is the profile of a channel type, chosen
+  when a node is built) names one of `signal/data/peak_profiles/{accel_step,ecg_rpeak}.yaml`: `channel_type`, `band`,
+  `refractory_s`, `max_rate_hz` and `prominence`. One engine reads every profile: the series is band-passed in zero phase
+  (`signal.filter`'s bandpass), `scipy.signal.find_peaks` keeps peaks at least `prominence` high and `refractory_s` apart,
+  and a series with more than `max_rate_hz` peaks a second keeps the most prominent. `peaks` is an `Events` whose value is
+  the band-limited amplitude, and `prominences` an `Events` at the same times; `Events` has one value column, so the two
+  are two ports (R-352). The task declares `dataset.fitted.peaks.{profile}`: entries of that slice override the profile's,
+  an unknown entry is `UnsupportedInput`, and a `null` at any depth is `Absent` (`unfitted`) at plan time (Task 8), or from
+  the body when no plan ran. A series of several channels, or of another channel type than the profile's, is refused.
+  `speech_syllable`, `cough_onset` and `breath` are not shipped (owner decision 33). 1.x has no peak detector the profiles
+  replace: C-26's two members are not migrated or Phase 5.
+- **Contracts.** A param that declares a `contract_probe` takes it whether or not it has a default, a declared slice
+  has a sample value in `SLICE_PROBES` and travels as `slices` in every contract request, and `Recording` is a wire input
+  (one irregular accelerometer channel).
 
 ## 5. Packaging (P-13, P-22, P-25)
 

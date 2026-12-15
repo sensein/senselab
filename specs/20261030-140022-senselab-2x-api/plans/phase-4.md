@@ -2045,6 +2045,11 @@ span algebra, QC as measures, statistics over windows); merge C-4. **Depends on:
   `test_regularize_never_zero_fills`, `test_detect_peaks_profile_by_channel_type`, `test_unfitted_peak_value_is_absent`,
   `test_detect_peaks_one_engine_all_profiles`; contract tests; review, commit, CI green.
 
+*Built 2026-12-14 (design 4.15 amendment).* `profile` defaults to `ecg_rpeak` and `default_profile(channel_type)` is the
+choice by channel type when a node is built; `signal.detect_peaks` gives two `Events` ports (`peaks`, `prominences`,
+R-352); `signal.regularize` takes a `Recording` and gives a `RegularSeries`, not `like=` (R-353); the values of a node's
+slices reach its body (design 4.15).
+
 ### Task 12c: Environment grouping mechanism (P-24)
 
 **Model:** sonnet implements; opus reviews (env identity). **Tier:** logic, contract. **Implements:** design §4.11,
