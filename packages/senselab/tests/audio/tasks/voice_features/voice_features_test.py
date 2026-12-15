@@ -18,7 +18,7 @@ from senselab.audio.tasks.voice_features import opensmile as osm
 from senselab.audio.tasks.voice_features import praat as pr
 from senselab.audio.tasks.voice_features.declaration import VoiceFeaturesParams
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, BackendParams
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, IrregularGroup, Recording
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -92,13 +92,21 @@ def _item(name: str, audio: Audio) -> dict[str, Any]:
     return {"id": name, "inputs": {"audio": wire_form(audio)}}
 
 
-def _params(**given: Any) -> dict[str, Any]:  # noqa: ANN401
-    return {**VoiceFeaturesParams().model_dump(mode="json"), "backend_params": {}, **given}
+def _params(backend: str, **given: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Return a request's params as the runtime builds them: the task's and the backend's, each default-filled."""
+    declared = {"praat": praat_backend.PraatParams, "opensmile": BackendParams}[backend]
+    return {
+        **VoiceFeaturesParams().model_dump(mode="json"),
+        "backend_params": declared().model_dump(mode="json"),
+        **given,
+    }
 
 
 def _run(backend: str, items: list[dict[str, Any]], **given: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     module = BACKENDS[backend]
-    results: list[dict[str, Any]] = module.handle(module.load({"stub": True, "device": "cpu"}), items, _params(**given))
+    results: list[dict[str, Any]] = module.handle(
+        module.load({"stub": True, "device": "cpu"}), items, _params(backend, **given)
+    )
     return results
 
 
@@ -453,7 +461,7 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
 
 
 def _real(real_worker: RealWorkers, backend: str, audio: Audio, **given: Any) -> dict[str, Any]:  # noqa: ANN401
-    [result] = real_worker("audio.voice_features", backend).run([_item("a", audio)], _params(**given))
+    [result] = real_worker("audio.voice_features", backend).run([_item("a", audio)], _params(backend, **given))
     assert "outputs" in result, result.get("error")
     return dict(result["outputs"])
 

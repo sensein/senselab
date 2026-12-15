@@ -249,7 +249,7 @@
             "sources": {
                 "senselab.audio.tasks.voice_features.common": "ef981b48e43a8655a950dc302bf1e79954617199c040839de4f4a1a9ae5d7da0",
                 "senselab.audio.tasks.voice_features.declaration": "e89175b30a6e73d5c41f7caf8069ba7b2af04b492e82070b01d96079fb922698",
-                "senselab.audio.tasks.voice_features.praat": "e6e752d10840551a1c4117ae519d08743a161b4765517ba623c6c9ac8f778205",
+                "senselab.audio.tasks.voice_features.praat": "99e3e182e27e803314ec57cd80dba1c62baf7707c2f2516899e41d0615a77552",
                 "senselab.audio.tasks.voice_features.praat_backend": "b5c21180db1f62bfd78a7f06a2f46b2ba40729d7fd2a7d7ccc34b1586dd26339",
                 "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",

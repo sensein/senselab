@@ -118,6 +118,19 @@ class Undefined(Exception):  # noqa: N818 - a state of the recording, not a fail
     """A feature the recording does not define: Praat has nothing to measure, as 1.x's NaN."""
 
 
+def require_backend_params(backend: Mapping[str, Any]) -> None:
+    """Raise unless `backend` holds every param of `BACKEND_PARAMS`, which the runtime sends with their defaults.
+
+    Raises:
+        ValueError: naming each missing param.
+    """
+    missing = sorted(set(BACKEND_PARAMS) - set(backend))
+    if missing:
+        raise ValueError(
+            f"backend params {missing} are missing: the runtime sends every declared param with its default"
+        )
+
+
 class NoPitch(Undefined):
     """The wide pitch search placed no voiced frame, so the recording has no f0 range of its own."""
 
@@ -223,6 +236,7 @@ class PraatEngine:
         The f0 range is derived only when a requested group reads it and none is given. Where it cannot be derived,
         the groups that read it are NaN and `duration` is not.
         """
+        require_backend_params(settings.backend)
         snd = self.sound(samples)
         wanted = {SUMMARY[f][0] for f in features}
         found: dict[str, float] = {}
@@ -417,6 +431,7 @@ class PraatEngine:
         Raises:
             ContentFault: if Praat fails on the recording.
         """
+        require_backend_params(settings.backend)
         try:
             return self.frames(samples, features, settings)
         except self.parselmouth.PraatError as exc:
