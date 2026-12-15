@@ -1,6 +1,6 @@
 """The `transformers` backend of `audio.embeddings`: one vector per item from a self-supervised or Whisper encoder."""
 
-import math
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -21,6 +21,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
+from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.fake import FAULT_KEY
@@ -30,6 +31,7 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 
 LOCK_RECORDS = packaged_lock_records("senselab")
+MEMBERS = Path(__file__).resolve().parents[3] / "consolidation" / "members.yaml"
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
 PARAMS: dict[str, Any] = {"layers": "output", "pool": "mean", "backend_params": {}}
 RATE = 16_000
@@ -74,8 +76,8 @@ def _wav2vec2() -> tf.Encoder:
     return tf.Encoder(transformers.Wav2Vec2Model(config), extractor, "cpu")
 
 
-def _whisper() -> tf.Encoder:
-    """A random Whisper with two encoder layers and hidden size 16, over the real 30 s, 80-mel feature extractor."""
+def _whisper_parts() -> tuple[Any, Any]:
+    """A random Whisper with two encoder layers and hidden size 16, and the real 30 s, 80-mel feature extractor."""
     torch.manual_seed(0)
     config = transformers.WhisperConfig(
         vocab_size=64, num_mel_bins=80, max_source_positions=WHISPER_POSITIONS, max_target_positions=32,
@@ -84,7 +86,11 @@ def _whisper() -> tf.Encoder:
         encoder_ffn_dim=32, decoder_ffn_dim=32,
     )  # fmt: skip
     extractor = transformers.WhisperFeatureExtractor(feature_size=80, sampling_rate=RATE, chunk_length=WHISPER_WINDOW_S)
-    return tf.Encoder(transformers.WhisperModel(config), extractor, "cpu")
+    return transformers.WhisperModel(config), extractor
+
+
+def _whisper() -> tf.Encoder:
+    return tf.Encoder(*_whisper_parts(), "cpu")
 
 
 def _samples(seconds: float, seed: int = 0) -> numpy.ndarray:
@@ -187,19 +193,42 @@ def test_wav2vec2_vector_is_the_time_mean_of_the_output_layer() -> None:
 
 
 @pytest.mark.logic
-def test_encoder_decoder_uses_encoder_only() -> None:
-    """A Whisper-style model runs its encoder and never its decoder; the vector is its encoder frames' mean."""
-    encoder = _whisper()
+@pytest.mark.parametrize("samples", [2 * RATE, 2 * RATE + 7], ids=["whole-frames", "partial-frame"])
+def test_encoder_decoder_uses_encoder_only(samples: int) -> None:
+    """A Whisper-style model runs its encoder and never its decoder; the vector is its encoder frames' mean.
+
+    A length that is not a multiple of the 320 samples of a frame keeps the frame it only partly covers.
+    """
+    model, extractor = _whisper_parts()
     called: list[str] = []
-    encoder.model.get_decoder().register_forward_hook(lambda *_: called.append("decoder"))
-    samples = _samples(2.0)
-    vector = encoder.embed(samples)
-    features = encoder.extractor(samples, sampling_rate=RATE, return_tensors="pt").input_features
-    frames = math.ceil(samples.size * WHISPER_POSITIONS / (WHISPER_WINDOW_S * RATE))
+    model.get_decoder().register_forward_hook(lambda *_: called.append("decoder"))
+    audio = _samples(samples / RATE)
+    vector = tf.Encoder(model, extractor, "cpu").embed(audio)
+    features = extractor(audio, sampling_rate=RATE, return_tensors="pt").input_features
+    frames = -(-audio.size * WHISPER_POSITIONS // (WHISPER_WINDOW_S * RATE))
     with torch.inference_mode():
-        expected = encoder.model.get_encoder()(features).last_hidden_state[0, :frames].mean(dim=0).numpy()
+        expected = model.get_encoder()(features).last_hidden_state[0, :frames].mean(dim=0).numpy()
     assert called == [] and vector.shape == (HIDDEN,)
     numpy.testing.assert_allclose(vector, expected, rtol=1e-6, atol=1e-7)
+
+
+@pytest.mark.logic
+def test_a_model_with_a_decoder_holds_and_is_charged_for_its_encoder_only() -> None:
+    """The counted bytes are four per encoder parameter (float32): the decoder is not kept."""
+    model, extractor = _whisper_parts()
+    encoder_parameters = sum(p.numel() for p in model.get_encoder().parameters())
+    assert sum(p.numel() for p in model.parameters()) > encoder_parameters
+    held = tf.Encoder(model, extractor, "cpu")
+    assert tf.state_bytes(State(held, "tiny")) == 4 * encoder_parameters
+    assert sum(p.numel() for p in held.model.parameters()) == encoder_parameters
+
+
+@pytest.mark.logic
+def test_speaker_embedding_windows_stays_open_for_phase_5() -> None:
+    """Windowed vectors are another output type: the member is open, owned by Phase 5, and `windowing` is gone."""
+    inventory = load_inventory(MEMBERS)
+    (member,) = [m for g in inventory.groups for m in g.members if m.name == "speaker_embedding_windows"]
+    assert (member.status, member.owner) == ("open", "Phase 5")
 
 
 @pytest.mark.logic

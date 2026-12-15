@@ -42,8 +42,8 @@ groups:
     mark: tree
     source: packages/senselab/src/senselab/signal/tasks/windows.py
     sha256: a9df1e457d097fedb71ecb6267efcfb31c3758e94094cd4b993b5a213e0b84b5
-    owner: '14'
-    status: ported
+    owner: Phase 5
+    status: open
     former_defaults:
       window_s: '1.0'
       hop_s: '0.5'

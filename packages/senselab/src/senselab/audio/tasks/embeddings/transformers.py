@@ -42,7 +42,7 @@ class Encoder:
     """A transformers audio model and its feature extractor on one device, embedding one item at a time."""
 
     def __init__(self, model: Any, extractor: Any, device: str) -> None:  # noqa: ANN401 - transformers objects
-        """Put `model` on `device` in eval mode.
+        """Put `model`, or its encoder alone when it has a decoder, on `device` in eval mode.
 
         Raises:
             ValueError: when the extractor's rate is not `EXPECTED_RATE`, or the model has a decoder and the extractor
@@ -55,6 +55,7 @@ class Encoder:
             if not hasattr(extractor, "n_samples"):
                 raise ValueError("a model with a decoder runs its encoder over windows; the extractor has no n_samples")
             self.window = int(extractor.n_samples)
+            model = model.get_encoder()
         self.model = model.to(device).eval()
         self.extractor = extractor
         self.device = device
@@ -80,7 +81,6 @@ class Encoder:
         """
         import torch  # noqa: PLC0415 - loads when the encoder is built
 
-        encoder = self.model if self.window is None else self.model.get_encoder()
         step = samples.size if self.window is None else self.window
         pieces = []
         with torch.inference_mode():
@@ -88,7 +88,7 @@ class Encoder:
                 chunk = samples[start : start + step]
                 inputs = self.extractor(chunk, sampling_rate=EXPECTED_RATE, return_tensors="pt")
                 features = inputs[self.extractor.model_input_names[0]].to(self.device)
-                hidden = encoder(features).last_hidden_state[0]
+                hidden = self.model(features).last_hidden_state[0]
                 if self.window is not None:
                     hidden = hidden[: math.ceil(chunk.size * hidden.shape[0] / self.window)]
                 pieces.append(hidden.float().cpu().numpy())

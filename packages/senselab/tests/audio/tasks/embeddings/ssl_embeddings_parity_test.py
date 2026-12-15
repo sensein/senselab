@@ -55,7 +55,9 @@ def test_member_ssl_embeddings_parity(model: str, device: str, tmp_path: Path) -
         [python, str(GENERATOR), str(reference), str(archive), str(UTTERANCES), model, entry.revision, device],
         check=True,
     )
-    items = json.loads(reference.read_text())["items"]
+    golden = json.loads(reference.read_text())
+    assert golden["dtype"] == "torch.float32"
+    items = golden["items"]
     assert len(items) == UTTERANCES
     state = tf.load({"model": {"source": "hf", "id": model, "identity": entry.revision}, "device": device})
     bound = RunConfigFile.load().thresholds.by_name["embedding"]
