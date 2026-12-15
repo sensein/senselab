@@ -54,6 +54,8 @@ def loaded_dtype(models: Mapping[str, Any]) -> str:
 
 
 def _hex(values: Any) -> str:  # noqa: ANN401 - an array or a tensor
+    if isinstance(values, torch.Tensor):
+        values = values.detach().cpu().numpy()
     return numpy.asarray(values, dtype="<f8").tobytes().hex()
 
 

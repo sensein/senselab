@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy
@@ -38,7 +39,9 @@ pull request that makes 1.x run a Whisper-style model's encoder only."""
 @pytest.mark.model
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("model", list(ONE_X_PYTHON))
-def test_member_ssl_embeddings_parity(model: str, device: str, tmp_path: Path) -> None:
+def test_member_ssl_embeddings_parity(
+    model: str, device: str, tmp_path: Path, record_property: Callable[[str, object], None]
+) -> None:
     """The vector is the time mean of the output layer 1.x returns, on each device, within the run config's threshold.
 
     1.x gives every layer's frames of the item. `extract_ssl_embeddings` is the member this reduces: its last layer's
@@ -61,6 +64,7 @@ def test_member_ssl_embeddings_parity(model: str, device: str, tmp_path: Path) -
     assert len(items) == UTTERANCES
     state = tf.load({"model": {"source": "hf", "id": model, "identity": entry.revision}, "device": device})
     bound = RunConfigFile.load().thresholds.by_name["embedding"]
+    worst_abs = worst_rel = 0.0
     for item in items:
         samples = numpy.frombuffer(bytes.fromhex(item["samples"]), dtype="<f8").astype(numpy.float32)
         assert state.model.states(samples).shape[0] == item["frames"], item["id"]
@@ -72,4 +76,9 @@ def test_member_ssl_embeddings_parity(model: str, device: str, tmp_path: Path) -
         got = from_wire_form(result["outputs"]["embedding"])
         assert isinstance(got, Embedding)
         expected = numpy.frombuffer(bytes.fromhex(item["vector"]), dtype="<f8")
+        worst_abs = max(worst_abs, float(numpy.abs(got.vector - expected).max()))
+        worst_rel = max(worst_rel, float((numpy.abs(got.vector - expected) / numpy.abs(expected)).max()))
         assert numpy.isclose(got.vector, expected, rtol=bound.rtol, atol=bound.atol).all(), item["id"]
+    record_property("max_abs_difference", worst_abs)
+    record_property("max_rel_difference", worst_rel)
+    print(f"parity {model} {device}: max abs {worst_abs:.3e}, max rel {worst_rel:.3e}")

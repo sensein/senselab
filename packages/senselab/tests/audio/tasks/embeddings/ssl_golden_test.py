@@ -46,3 +46,11 @@ def test_the_recorded_dtype_is_the_one_every_loaded_model_has_and_a_mix_is_refus
         golden.loaded_dtype({})
     with pytest.raises(ValueError, match="dtype"):
         golden.loaded_dtype({**same, "c": SimpleNamespace(dtype=torch.float16)})
+
+
+@pytest.mark.logic
+def test_hex_of_a_tensor_that_requires_grad_is_its_values() -> None:
+    """A tensor still attached to autograd, as the 1.x model's output is, is written as its values."""
+    tensor = torch.tensor([1.5, -2.0], requires_grad=True) * 2
+    assert tensor.requires_grad
+    assert bytes.fromhex(_golden()._hex(tensor)) == torch.tensor([3.0, -4.0], dtype=torch.float64).numpy().tobytes()
