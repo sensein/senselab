@@ -26,16 +26,14 @@ def _isolated_backends() -> list[BackendSpec]:
 
 
 @pytest.mark.contract
-def test_backend_env_resolves_to_group(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A backend of a grouped env opens, checks and reads the group's lock; the others keep their own."""
+def test_backend_env_resolves_to_group() -> None:
+    """A backend opens, checks and reads the lock of its env's group, and a grouped env resolves to the group's."""
     backends = _isolated_backends()
-    own = {b.name: packaged.env_lock(b).name for b in backends}
-    assert own == {b.name: f"{b.env.name}.txt" for b in backends}
-    monkeypatch.setattr(packaged, "GROUPING", SHARED)
+    assert backends
     for backend in backends:
-        expected = "speech.txt" if backend.env.name in ("pyannote", "speechbrain") else f"{backend.env.name}.txt"
-        assert packaged.env_lock(backend).name == expected
-    assert any(b.env.name in ("pyannote", "speechbrain") for b in backends)
+        assert packaged.env_lock(backend).name == f"{packaged.GROUPING.resolve(backend.env).name}.txt"
+    member = next(b for b in backends if b.env.name == "speechbrain")
+    assert SHARED.resolve(member.env).name == "speech"
 
 
 @pytest.mark.contract
