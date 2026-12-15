@@ -33,7 +33,9 @@ environments.
   are annotation layers), or records from rows, a mapping, a frame or Hugging Face rows; `groups(by)` is closed
   under an entity. `Accelerometry` is a recording of one regular group of one or three `accel` channels in g or m/s^2;
   CSV and Parquet files open as series (`open_series`), regular ones stamped and read lazily, timed ones held with
-  their timestamps. Pipelines are not ported yet.
+  their timestamps. `audio.classify` scores each window of a recording against a model's labels (AST and emotion
+  models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each
+  window; changing `top_k` never reruns the model. Pipelines are not ported yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.

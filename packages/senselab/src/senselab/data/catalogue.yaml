@@ -47,6 +47,39 @@ entries:
     source: speechbrain/spkrec-ecapa-voxceleb README.md at 0f99f2d0ebe89ac095bcc5903c4dd8f72b367286
     verified: {date: 2026-11-01, how: hf-card}
     gated: false
+- id: MIT/ast-finetuned-audioset-10-10-0.4593
+  revision: f826b80d28226b62986cc218e5cec390b1096902
+  tasks: [audio.classify]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: [audio.classify]
+  license:
+    expression: BSD-3-Clause
+    source: MIT/ast-finetuned-audioset-10-10-0.4593 README.md at f826b80d28226b62986cc218e5cec390b1096902
+    verified: {date: 2026-12-15, how: hf-card}
+    gated: false
+- id: superb/wav2vec2-base-superb-er
+  revision: 441a7599c3b22107314dcbd9166621c5c83f2cc5
+  tasks: [audio.classify]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: superb/wav2vec2-base-superb-er README.md at 441a7599c3b22107314dcbd9166621c5c83f2cc5
+    verified: {date: 2026-12-15, how: hf-card}
+    gated: false
+- id: jh4574/yamnet
+  revision: da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7
+  tasks: [audio.classify]
+  backends: [yamnet]
+  stacks: [tensorflow]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: jh4574/yamnet README.md at da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7
+    verified: {date: 2026-12-15, how: hf-card}
+    gated: false
 - id: google/gemma-4-31B-it-qat-w4a16-ct
   revision: 52f3f65bc7a02d555763bc923bd1d9094898219d
   tasks: [text.pii_spans]

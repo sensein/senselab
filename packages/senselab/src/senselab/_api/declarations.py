@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import ParamsOrdered, TaskParams, task
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
@@ -37,6 +37,9 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
     "senselab.audio.tasks.speaker_diarization.pyannote_backend",
     "senselab.audio.tasks.embeddings.speechbrain_backend",
+    "senselab.audio.tasks.classify.transformers_backend",
+    "senselab.audio.tasks.classify.yamnet_backend",
+    "senselab.labels.tasks.membership",
     "senselab.text.tasks.pii_spans.transformers_backend",
     "senselab.text.tasks.pii_spans.vllm_backend",
 )
@@ -100,6 +103,55 @@ class Embeddings:
     inputs = {"audio": Audio}
     outputs = {"embedding": Embedding}
     Params = EmbeddingsParams
+
+
+class ClassifyParams(TaskParams):
+    """Params of `audio.classify`: windows of `win_length_s` every `hop_length_s`; none scores the whole audio."""
+
+    win_length_s: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Window length in seconds; None scores the whole audio as one window.",
+        examples=[1.0],
+    )
+    hop_length_s: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Seconds between window starts; None is half of `win_length_s`.",
+        examples=[0.5],
+    )
+
+    @model_validator(mode="after")
+    def _hop_needs_a_window(self) -> "ClassifyParams":
+        if self.hop_length_s is not None and self.win_length_s is None:
+            raise ValueError("hop_length_s needs win_length_s; whole-audio scoring has no hop")
+        return self
+
+
+@task(name="audio.classify", version="1", kind="transform", data_sources=_PROFILE)
+class Classify:
+    """Score mono speech against a model's labels: one `Intervals` row per window, a column per label."""
+
+    inputs = {"audio": Audio}
+    outputs = {"scores": Intervals}
+    Params = ClassifyParams
+
+
+class MembershipParams(TaskParams):
+    """Params of `labels.membership`: `top_k`, the labels kept per window."""
+
+    top_k: int = Field(default=1, ge=1, description="Labels kept per window, best first.", examples=[3])
+
+
+@task(name="labels.membership", version="1", kind="transform", data_sources=_PROFILE)
+class Membership:
+    """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept label."""
+
+    inputs = {"scores": Intervals}
+    outputs = {"labels": Intervals}
+    Params = MembershipParams
 
 
 class PiiSpansParams(TaskParams):

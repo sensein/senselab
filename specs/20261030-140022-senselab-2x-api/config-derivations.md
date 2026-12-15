@@ -795,3 +795,33 @@ The causes under which an item cannot have the value, so the absence is itself a
 ### environment
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 16)
+
+### MIT/ast-finetuned-audioset-10-10-0.4593, superb/wav2vec2-base-superb-er, jh4574/yamnet
+
+The three models `audio.classify` serves, pinned by the commit the hub reported on 2026-12-15 (f826b80d28…, 441a7599c3…, da4cc123b2…). The AST AudioSet model is the scene classifier 1.x's analysis config names, and is `default_for` the task; the SUPERB IEMOCAP model is a categorical emotion model that loads under `AutoModelForAudioClassification` with its own head, the one emotion route this task carries. YAMNet has no hub-hosted original: Google publishes it on TF Hub, whose archives carry no commit, so the entry is the hub repository `jh4574/yamnet`, whose README says it is a copy of `tfhub.dev/google/yamnet/1` and whose `yamnet_1.tar` is that archive. Its weights are the same only if the Task 16 parity run on ORCD agrees with 1.x's TF Hub load; the commit is what a later change to the mirror cannot move. None of the three repositories ships a license file, so each license is its README's `license:` field at the pinned commit (`bsd-3-clause`, `apache-2.0`, `apache-2.0`), recorded `hf-card`, verified 2026-12-15.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 16)
+
+### envs.yamnet
+
+Python 3.12 and the `exclude_newer` of the other envs, so the locks compiled together agree on the index state. `tensorflow>=2.16` loads a SavedModel with `tf.saved_model.load` and needs no `tensorflow-hub`, whose `pkg_resources` import 1.x worked around with `setuptools<70`; `huggingface-hub>=1.0` downloads the pinned archive. There is no torch: the env is the one 1.x built for YAMNet, less TF Hub.
+
+## packages/senselab/src/senselab/audio/tasks/classify/transformers.py (Task 16)
+
+FRAME_MS 25 and SHIFT_MS 10: the kaldi fbank frame length and shift of the AST feature extractor. 400 samples at 16 kHz is also the receptive field of the wav2vec2 feature encoder (derived under `audio.embeddings` from its kernels and strides), so MIN_INPUT_NS is one frame, 25 ms, for both models; shorter input yields no frame, and 1.x refused it as `AudioTooShortForAST`. A window of `max_length` fbank frames (AST's `max_length` is 1024) spans FRAME_SAMPLES + (max_length - 1) × SHIFT_SAMPLES samples, 164 080 or 10.255 s. The extractor cuts longer input to it without a word, so a longer window is refused, naming the limit, rather than scored on its first 10 s as 1.x did. `function_to_apply` `softmax` is 1.x's `classify_audios` default, applied to every model, AST's multi-label head included; `sigmoid` and `none` are the other values the transformers pipeline takes. `hop_length_s` None is half of `win_length_s`, 1.x's `win_length / 2`. Windows are `signal.windows` with `tail="pin"`: whole windows from the start and one more ending at the audio's end when the hop does not tile it, where 1.x added shorter and shorter windows to the end; a window starts at the first sample at or after its start. Each window is scored alone, a forward pass of one, so its scores do not depend on its neighbours, the batch or the number of windows. Weights load float32, the dtype the 1.x parity reference is loaded in (`benchmarks/classify_golden_1x.py` records it), not the checkpoint's own. A head weight the checkpoint did not fill fails the load: 1.x's `SENSELAB_STRICT_HEAD_LOAD` default, with its switch to a warning dropped.
+
+## packages/senselab/src/senselab/audio/tasks/classify/yamnet.py (Task 16)
+
+PATCH_NS 960 000 000 and HOP_NS 480 000 000: YAMNet's `patch_window_seconds` 0.96 and `patch_hop_seconds` 0.48, which 1.x wrote as `WINDOW_SECONDS` and `HOP_SECONDS`. A frame starts at k × HOP_NS and ends PATCH_NS later, clamped to the audio. MIN_SAMPLES 15 600: the model pads a waveform to `patch_window + stft_window - stft_hop` = 0.96 + 0.025 - 0.010 s, then to a whole number of hops, so `frame_count` is one patch and one frame per further hop, rounded up; the Task 16 env run checks the real model's count against it at several lengths. The window and hop are not params of this backend. `min_input_ns` is not declared: the model pads any input.
+
+## packages/senselab/src/senselab/labels/tasks/membership.py (Task 16)
+
+`top_k` 1: 1.x's `top_label` is the top of a window and `top_k_labels` its first k; the triage member's `floor` is not a parameter. A tie is broken by the earlier column, so the kept labels are the same on every host. Columns in different units are refused, not ranked.
+
+## scripts/data/license_policy.yaml (Task 16)
+
+### namex
+
+The yamnet env's lock pulls in `namex` 0.1.0 (a keras dependency), whose installed metadata and PyPI release name no license; its wheel ships `dist-info/licenses/LICENSE`, the Apache License 2.0, recorded manually on 2026-12-15.
