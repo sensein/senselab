@@ -14,6 +14,7 @@ PHASE_2_MODELS = (
     "speechbrain/spkrec-ecapa-voxceleb",
     "google/gemma-4-31B-it-qat-w4a16-ct",
 )
+PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 
 
 def _packaged() -> Catalogue:
@@ -22,15 +23,18 @@ def _packaged() -> Catalogue:
 
 @pytest.mark.contract
 def test_packaged_catalogue_loads() -> None:
-    """Every Phase 2 model is an entry pinned by identity, with a default per task and an allowlist of its hubs."""
+    """Every Phase 2 and 4 model is an entry pinned by identity; each task has a default; the hubs are allowlisted."""
     catalogue = _packaged()
-    assert {e.id for e in catalogue.entries} == set(PHASE_2_MODELS)
+    assert {e.id for e in catalogue.entries} == set(PHASE_2_MODELS + PHASE_4_MODELS)
     for task in ("audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
     assert catalogue.entry("openai/whisper-large-v3-turbo").license.commercial_use == "yes"
     assert catalogue.entry("nyralabs/CrisperWhisper2.0_turbo").license.commercial_use == "no"
     assert catalogue.entry("pyannote/speaker-diarization-community-1").license.gated
-    assert catalogue.sources() == ("google", "nyralabs", "openai", "pyannote", "speechbrain")
+    for model in PHASE_4_MODELS:
+        assert catalogue.entry(model).license.commercial_use == "yes"
+        assert catalogue.entry(model).tasks == ("audio.embeddings",)
+    assert catalogue.sources() == ("facebook", "google", "nyralabs", "openai", "pyannote", "speechbrain")
 
 
 @pytest.mark.contract

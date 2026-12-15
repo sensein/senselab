@@ -5,23 +5,20 @@
 length. Imports are stdlib, numpy and `senselab_worker`; `torch` and the library load when the model is built.
 """
 
-import hashlib
 import os
 import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 import numpy
-from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
-from senselab.item_faults import init_model, mono_samples
+from senselab.audio.tasks.embeddings.common import State, StubModel, handle_items
+from senselab.item_faults import init_model
 
 WORKER_MODULE = "senselab.audio.tasks.embeddings.speechbrain"
 MODEL_ID = "speechbrain/spkrec-ecapa-voxceleb"
 EXPECTED_RATE = 16_000
-STUB_DIMENSION = 192
 FBANK_HOP_SAMPLES = 160
 ENCODER_KERNELS_DILATIONS = ((5, 1), (3, 2), (3, 3), (3, 4), (1, 1))
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
@@ -29,15 +26,6 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 
 MIN_INPUT_FRAMES = max(d * (k - 1) // 2 for k, d in ENCODER_KERNELS_DILATIONS) + 1
 MIN_INPUT_NS = (MIN_INPUT_FRAMES - 1) * FBANK_HOP_SAMPLES * NS_PER_S // EXPECTED_RATE
-
-
-class StubModel:
-    """The fake stack's model: a vector derived from the samples, so different audio gives different vectors."""
-
-    def embed(self, samples: numpy.ndarray) -> numpy.ndarray:
-        """Return a finite `STUB_DIMENSION` vector seeded by the digest of `samples`."""
-        seed = int.from_bytes(hashlib.sha256(samples.tobytes()).digest()[:8], "big")
-        return numpy.random.default_rng(seed).standard_normal(STUB_DIMENSION).astype(numpy.float32)
 
 
 def unpinned_paths(paths: Mapping[str, str], snapshot: str) -> dict[str, str]:
@@ -89,14 +77,6 @@ class Encoder:
         return numpy.asarray(vector.reshape(-1).detach().cpu().numpy(), dtype=numpy.float32)
 
 
-@dataclass(frozen=True)
-class State:
-    """A loaded backend: the model (a stub or the encoder) and the space its vectors live in."""
-
-    model: Any  # noqa: ANN401 - a StubModel or an Encoder
-    space: str
-
-
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
@@ -118,17 +98,4 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     Raises:
         ValueError: on a backend param; this backend takes none.
     """
-    if params.get("backend_params"):
-        raise ValueError(f"unknown backend params {sorted(params['backend_params'])}; known: []")
-    faults = injected(params)
-    results: list[dict[str, Any]] = []
-    for item in items:
-        try:
-            samples, _ = mono_samples(item, faults, EXPECTED_RATE, "speechbrain", MIN_INPUT_NS)
-            vector = state.model.embed(samples)
-            results.append(
-                {"outputs": {"embedding": {"format": "embedding@1.0", "vector": vector, "space": state.space}}}
-            )
-        except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
-            results.append({"error": exc})
-    return results
+    return handle_items(state, items, params, "speechbrain", EXPECTED_RATE, MIN_INPUT_NS)
