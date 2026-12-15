@@ -112,12 +112,46 @@ def test_the_range_is_derived_once_and_only_for_the_groups_that_read_it() -> Non
 
 @pytest.mark.logic
 def test_one_group_praat_fails_on_is_missing_and_the_others_are_numbers() -> None:
-    """A Praat error, a value error or a zero division in one group makes that group's features NaN only."""
-    for error in (PraatError("boom"), ValueError("no pulse"), ZeroDivisionError()):
+    """A Praat error or a value the recording does not define makes that group's features NaN only."""
+    for error in (PraatError("boom"), pr.Undefined("no pulse"), pr.NoPitch("none")):
         engine = Scripted(group_raises={"intensity": error})
         got = _summary(engine, ["mean_f0_hertz", "mean_intensity_db", "std_intensity_db", "mean_hnr_db"])
         assert numpy.isnan([got["mean_intensity_db"], got["std_intensity_db"]]).all()
         assert got["mean_f0_hertz"] == 80.0 and got["mean_hnr_db"] == 20.0
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("error", [ValueError("broken report"), ZeroDivisionError(), KeyError("x")])
+def test_any_other_error_is_a_failure_of_the_item_and_never_a_missing_value(error: Exception) -> None:
+    """A parse that breaks or a bug in a group is not an undefined feature: it propagates."""
+    with pytest.raises(type(error)):
+        _summary(Scripted(group_raises={"intensity": error}), ["mean_intensity_db"])
+
+
+class _IntensityLibrary:
+    """A Praat whose intensity has the minimum and maximum its test gives."""
+
+    def __init__(self, low: float, high: float) -> None:
+        """Hold the extremes."""
+        self.values = {"Get minimum": low, "Get maximum": high, "Get mean": 60.0, "Get standard deviation": 5.0}
+
+    def call(self, obj: Any, command: str, *args: Any) -> float:  # noqa: ANN401, ARG002
+        """Answer a Praat command from `values`."""
+        return self.values[command]
+
+
+@pytest.mark.logic
+def test_an_intensity_with_a_zero_minimum_has_no_ratio_and_raises_undefined() -> None:
+    """A ratio over a zero minimum is undefined for the recording, as 1.x's NaN; a non-zero one is a number."""
+    snd = SimpleNamespace(to_intensity=lambda **_: object())
+    for low, high, want in ((0.0, 50.0, None), (25.0, 50.0, 2.0)):
+        engine = pr.PraatEngine(LIBRARY)
+        engine.call = _IntensityLibrary(low, high).call
+        if want is None:
+            with pytest.raises(pr.Undefined):
+                engine.intensity(snd, 75.0, 0.005)
+        else:
+            assert engine.intensity(snd, 75.0, 0.005)["range_ratio_intensity_db"] == want
 
 
 @pytest.mark.logic

@@ -290,7 +290,7 @@ PRAAT_UNITS = (
     ("dda_shimmer", "1"),
 )
 """Each praat summary feature and its unit, written out by hand from what Praat measures."""
-OPENSMILE_UNIT_COUNTS = {"1": 47, "dB": 12, "1/s": 6, "Hz": 6, "semitone": 5, "semitone/s": 4, "1/Hz": 4, "s": 4}
+OPENSMILE_UNIT_COUNTS = {"1": 47, "dB": 12, "1/s": 6, "Hz": 6, "semitone": 5, "semitone/s": 4, "dB/Hz": 4, "s": 4}
 """How many of the 88 functionals have each unit: counted by hand from the eGeMAPSv02 configuration."""
 
 
@@ -304,7 +304,7 @@ def test_each_summary_column_carries_its_own_unit() -> None:
     assert picked.value_units == ("dB/Hz", "s")
     smile = _intervals(_run("opensmile", [item])[0]["outputs"]["features"])
     assert {u: smile.value_units.count(u) for u in set(smile.value_units)} == OPENSMILE_UNIT_COUNTS
-    assert dict(zip(smile.value_names, smile.value_units, strict=True))["slopeV0-500_sma3nz_amean"] == "1/Hz"
+    assert dict(zip(smile.value_names, smile.value_units, strict=True))["slopeV0-500_sma3nz_amean"] == "dB/Hz"
 
 
 @pytest.mark.logic

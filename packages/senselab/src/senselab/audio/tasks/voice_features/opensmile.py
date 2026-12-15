@@ -94,7 +94,7 @@ EGEMAPS_FEATURES: tuple[str, ...] = (
 """The 88 functionals of eGeMAPSv02, in the library's column order."""
 _BASE_UNITS = (
     (r"^F0semitone", "semitone"),
-    (r"^slope", "1/Hz"),
+    (r"^slope", "dB/Hz"),
     (r"^(jitterLocal|spectralFlux|mfcc|loudness)", "1"),
     (r"^(shimmerLocaldB|HNRdBACF|logRelF0|F\damplitude|alphaRatio|hammarbergIndex|equivalentSoundLevel)", "dB"),
     (r"^F\d(frequency|bandwidth)", "Hz"),

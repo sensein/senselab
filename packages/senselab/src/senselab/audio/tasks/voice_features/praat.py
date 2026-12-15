@@ -114,7 +114,11 @@ BACKEND_PARAMS = (
 )
 
 
-class NoPitch(ValueError):
+class Undefined(Exception):  # noqa: N818 - a state of the recording, not a failure
+    """A feature the recording does not define: Praat has nothing to measure, as 1.x's NaN."""
+
+
+class NoPitch(Undefined):
     """The wide pitch search placed no voiced frame, so the recording has no f0 range of its own."""
 
 
@@ -176,7 +180,7 @@ class PraatEngine:
         """Return `measure()`, or nothing where Praat fails or the recording has no such value."""
         try:
             return measure()
-        except (self.parselmouth.PraatError, ValueError, ZeroDivisionError):
+        except (self.parselmouth.PraatError, Undefined):
             return {}
 
     def derive_range(self, snd: Any, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401
@@ -273,6 +277,8 @@ class PraatEngine:
         intensity = snd.to_intensity(minimum_pitch=floor, time_step=hop_s, subtract_mean=True)
         low = float(self.call(intensity, "Get minimum", 0, 0, "parabolic"))
         high = float(self.call(intensity, "Get maximum", 0, 0, "parabolic"))
+        if low == 0.0:
+            raise Undefined("the intensity minimum is 0, so its ratio to the maximum is undefined")
         return {
             "mean_intensity_db": float(self.call(intensity, "Get mean", 0, 0, "energy")),
             "std_intensity_db": float(self.call(intensity, "Get standard deviation", 0, 0)),
@@ -312,14 +318,14 @@ class PraatEngine:
         """Return the mean and standard deviation of F1, F2 and their bandwidths at the glottal pulses.
 
         Raises:
-            ValueError: if the recording has no glottal pulse in the f0 range.
+            Undefined: if the recording has no glottal pulse in the f0 range.
         """
         formants = self.formant_object(snd, settings)
         pitch = snd.to_pitch_cc(time_step=settings.hop_s, pitch_floor=floor, pitch_ceiling=ceiling)
         pulses = self.call([snd, pitch], "To PointProcess (cc)")
         count = int(self.call(pulses, "Get number of points"))
         if count == 0:
-            raise ValueError("no glottal pulse in the f0 range; formants at pulses are undefined")
+            raise Undefined("no glottal pulse in the f0 range; formants at pulses are undefined")
         times = [self.call(pulses, "Get time from index", i + 1) for i in range(count)]
         hertz = self.parselmouth.FormantUnit.HERTZ
         out: dict[str, float] = {}
