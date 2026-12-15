@@ -5,6 +5,7 @@ The backend `numpy` and its worker (`load`, `handle`) are this module; `window_l
 
 import math
 from collections.abc import Mapping
+from importlib import resources
 from typing import Any
 
 import numpy
@@ -13,12 +14,17 @@ from scipy import signal as scipy_signal
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.signals import RegularSeries
 from senselab_core.kernel.time import TimeMap
+from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.synchronize"
+_SETTINGS_FILE = "signal/data/synchronize.yaml"
+MIN_CORRELATION: float = float(
+    load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "synchronize.yaml")["min_correlation"]
+)
 MIN_WINDOWS = 2
 """A drift is a slope, which two windows apart are the least to give."""
 MIN_WINDOW_SAMPLES = 2
@@ -44,17 +50,19 @@ class SynchronizeParams(TaskParams):
     )
 
 
-@task(name="signal.synchronize", version="1", kind="transform")
+@task(name="signal.synchronize", version="1", kind="transform", data_sources=(_SETTINGS_FILE,))
 class Synchronize:
     """The `TimeMap` from the clock of `other` to the clock of `reference`, with its uncertainty.
 
     The reference is cut into windows of `window_s`, each at least `max_offset_s` from the series' ends. Each window
     is cross-correlated with `other` over lags of at most `max_offset_s`, normalised by `other`'s energy under the
-    window, and its peak, refined by a parabola through it, is that window's lag. A line through the lags of the
-    windows that hold signal gives the offset and the drift. `uncertainty_ns` is the largest distance of a window's
-    lag from the line, at least one sample. A true lag beyond `max_offset_s` reads as a peak at the search bound.
-    Both series have one channel and one rate; resample or take a mean first (`signal.resample`, `signal.channels`).
-    Fewer than two windows, or fewer than two holding signal, give no drift and are refused.
+    window, and its peak, refined by a parabola through it, is that window's lag. A window counts only when its peak
+    is inside the search range, not at its end, and its correlation is at least `MIN_CORRELATION`
+    (`data/synchronize.yaml`). A line through the lags of the windows that count gives the offset and the drift, and
+    `uncertainty_ns` is the largest distance of a lag from the line, at least one sample. A true lag beyond
+    `max_offset_s` matches nowhere in range, so no window counts and the series is refused. Both series have one
+    channel and one rate; resample or take a mean first (`signal.resample`, `signal.channels`). Fewer than two windows,
+    or fewer than two that count, give no drift and are refused.
     """
 
     inputs = {"reference": RegularSeries, "other": RegularSeries}
@@ -62,13 +70,18 @@ class Synchronize:
     Params = SynchronizeParams
 
 
-@series.host_backend("signal.synchronize", WORKER_MODULE, requirements=("numpy", "scipy"))
+@series.host_backend(
+    "signal.synchronize", WORKER_MODULE, requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
+)
 class Numpy:
     """Windowed normalised cross-correlation in numpy and scipy."""
 
 
 def window_lag(reference: numpy.ndarray, other: numpy.ndarray) -> float | None:
-    """Return the lag, in samples, at which `other` best matches `reference`; None when either has no variation.
+    """Return the lag, in samples, at which `other` best matches `reference`; None when the window is no evidence.
+
+    A window is none when either series has no variation, when the best match is at either end of the search range
+    (the true lag may lie beyond it), or when its normalised correlation is under `MIN_CORRELATION`.
 
     `other` is `reference`'s span widened by the search range either way, so its length less `reference`'s is twice
     the range. The lag is positive where `other` leads: `reference[i]` matches `other[i + lag]`.
@@ -88,14 +101,11 @@ def window_lag(reference: numpy.ndarray, other: numpy.ndarray) -> float | None:
         top, numpy.sqrt(energy * numpy.maximum(spread, 0.0)), out=numpy.zeros_like(top), where=spread > 0
     )
     best = int(numpy.argmax(similar))
-    if similar[best] <= 0.0:
+    if not 0 < best < similar.size - 1 or similar[best] < MIN_CORRELATION:
         return None
-    refined = float(best)
-    if 0 < best < similar.size - 1:
-        before, here, after = similar[best - 1], similar[best], similar[best + 1]
-        curve = before - 2.0 * here + after
-        refined += 0.0 if curve == 0.0 else 0.5 * (before - after) / curve
-    return refined - reach
+    before, here, after = similar[best - 1], similar[best], similar[best + 1]
+    curve = before - 2.0 * here + after
+    return best + (0.0 if curve == 0.0 else 0.5 * (before - after) / curve) - reach
 
 
 def load(init: dict[str, Any]) -> None:
@@ -149,7 +159,10 @@ def _work(inputs: Mapping[str, Any], params: SynchronizeParams) -> dict[str, Any
         )
     times, lags = _lags(reference, other, params)
     if len(times) < MIN_WINDOWS:
-        raise ContentFault(f"{len(times)} windows hold signal in both series; a drift needs {MIN_WINDOWS}")
+        raise ContentFault(
+            f"{len(times)} windows match in both series within max_offset_s ({params.max_offset_s} s) at a correlation "
+            f"of {MIN_CORRELATION} or more; a drift needs {MIN_WINDOWS}, so widen max_offset_s if the lag is larger"
+        )
     slope, intercept = numpy.polyfit(times, lags, 1)
     spread = float(numpy.max(numpy.abs(numpy.asarray(lags) - (intercept + slope * numpy.asarray(times)))))
     scale = 1.0 + float(slope)

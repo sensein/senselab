@@ -2186,7 +2186,7 @@ class signal:
         )(series, gaps)
 
     class Regularize(ConfiguredTask):
-        """The configured, immutable task signal.regularize v1 (transform): recording -> regular, gaps."""
+        """The configured, immutable task signal.regularize v1 (transform): recording -> regular, gaps, timemap."""
 
         name = "signal.regularize"
 

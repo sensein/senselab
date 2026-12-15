@@ -4,6 +4,7 @@ channel_type: accel
 band:
   low_hz: 0.5
   high_hz: 3.0
+wlen_s: 1.25
 refractory_s: 0.25
 max_rate_hz: 3.5
 prominence:

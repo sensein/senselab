@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel._base import thawed
-from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.absent import UNFITTED, Absent
 from senselab_core.kernel.dataset import DATA_LOSS, Dataset, IgnoredReason, InputManifest, ManifestRow
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec
@@ -491,10 +491,6 @@ def _pinned(
         return model
     ref = ModelRef(source="hf", id=model.ref.id, ref=model.identity)
     return ResolvedModel(ref=ref, identity=model.identity, license=model.license)
-
-
-UNFITTED = Absent(cause_class="content", cause="unfitted")
-"""The `Absent` of every job of a node that declares a fitted slice holding None."""
 
 
 def plan_absent(logical: LogicalPlan) -> dict[str, Absent]:

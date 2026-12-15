@@ -9,8 +9,8 @@ from senselab.signal.tasks import regularize
 from senselab.signal.tasks import series as series_helpers
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording, RegularGroup
-from senselab_core.kernel.time import TimeAnchor
+from senselab_core.kernel.signals import Accelerometry, ChannelInfo, IrregularGroup, Recording, RegularGroup
+from senselab_core.kernel.time import TimeAnchor, TimeMap
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
@@ -20,19 +20,25 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 NS = 1_000_000_000
 
 
-def _recording(times_s: Any, data: Any) -> Recording:  # noqa: ANN401
-    """Return a recording of one irregular group of `data` `(channels, samples)` at `times_s`."""
+ABSOLUTE_NS = 1_700_000_000_000_000_000
+
+
+def _recording(times_s: Any, data: Any, absolute_start_ns: int | None = None, kind: str = "accel") -> Recording:  # noqa: ANN401
+    """Return a recording on clock `device` of one irregular group of `data` `(channels, samples)` at `times_s`."""
     values = numpy.atleast_2d(numpy.asarray(data, dtype=numpy.float64))
-    channels = tuple(ChannelInfo(name=f"c{i}", type="accel", units="g") for i in range(values.shape[0]))
+    units = "g" if kind == "accel" else "bpm"
+    channels = tuple(ChannelInfo(name=f"c{i}", type=kind, units=units) for i in range(values.shape[0]))
     group = IrregularGroup(
         channels=channels, timestamps_ns=numpy.round(numpy.asarray(times_s) * NS).astype(numpy.int64), data=values
     )
-    return Recording(groups={"motion": group}, anchor=TimeAnchor(clock_id="device", absolute_start_ns=None))
+    return Recording(
+        groups={"motion": group}, anchor=TimeAnchor(clock_id="device", absolute_start_ns=absolute_start_ns)
+    )
 
 
-def _regularize(run: Run, recording: Recording, **params: Any) -> tuple[RegularGroup, Intervals]:  # noqa: ANN401
+def _regularize(run: Run, recording: Recording, **params: Any) -> tuple[Accelerometry, Intervals]:  # noqa: ANN401
     out = run(regularize, {"rate": 10.0, "max_gap_s": 0.5, **params}, recording=recording)
-    assert isinstance(out["regular"], RegularGroup) and isinstance(out["gaps"], Intervals)
+    assert isinstance(out["regular"], Accelerometry) and isinstance(out["gaps"], Intervals)
     return out["regular"], out["gaps"]
 
 
@@ -76,10 +82,10 @@ def test_a_stretch_within_max_gap_is_interpolated_and_not_recorded(run: Run) -> 
 def test_a_nan_is_a_missing_sample_of_its_channel_only(run: Run) -> None:
     """A channel's NaN stretch is that channel's gap, labelled by its index, and the other channel is whole."""
     times = numpy.arange(0, 6, 0.1)
-    data = numpy.vstack([numpy.ones(times.size), numpy.full(times.size, 2.0)])
+    data = numpy.vstack([numpy.ones(times.size), numpy.full(times.size, 2.0), numpy.full(times.size, 3.0)])
     data[1, 20:40] = numpy.nan
     regular, gaps = _regularize(run, _recording(times, data), max_gap_s=0.5)
-    assert numpy.allclose(regular.read(), numpy.vstack([numpy.ones(60), numpy.full(60, 2.0)]))
+    assert numpy.allclose(regular.read(), numpy.vstack([numpy.ones(60), numpy.full(60, 2.0), numpy.full(60, 3.0)]))
     assert _rows(gaps) == [(1_900_000_000, 4_000_000_000)] and gaps.label.tolist() == [1]
 
 
@@ -87,7 +93,7 @@ def test_a_nan_is_a_missing_sample_of_its_channel_only(run: Run) -> None:
 def test_the_gaps_at_the_ends_of_one_channel_are_recorded(run: Run) -> None:
     """A channel whose first and last samples are missing has a gap to the grid's start and one to its end."""
     times = numpy.arange(0, 6, 0.1)
-    data = numpy.vstack([numpy.ones(times.size), numpy.full(times.size, 2.0)])
+    data = numpy.vstack([numpy.ones(times.size), numpy.full(times.size, 2.0), numpy.full(times.size, 3.0)])
     data[1, :10] = numpy.nan
     data[1, 50:] = numpy.nan
     regular, gaps = _regularize(run, _recording(times, data), max_gap_s=0.5)
@@ -96,10 +102,45 @@ def test_the_gaps_at_the_ends_of_one_channel_are_recorded(run: Run) -> None:
 
 
 @pytest.mark.logic
+def test_the_regular_series_keeps_the_recordings_origin_and_its_map_to_the_clock(run: Run) -> None:
+    """A recording on clock `device` whose first sample is at 3600 s gives a series whose zero is 3600 s on."""
+    times = 3600.0 + numpy.arange(0, 5, 0.1)
+    out = run(
+        regularize, {"rate": 10.0, "max_gap_s": 0.5}, recording=_recording(times, numpy.ones(times.size), ABSOLUTE_NS)
+    )
+    regular, gaps, timemap = out["regular"], out["gaps"], out["timemap"]
+    assert isinstance(regular, Accelerometry) and isinstance(timemap, TimeMap)
+    assert regular.anchor.absolute_start_ns == ABSOLUTE_NS + 3600 * NS
+    assert (timemap.source, timemap.target) == (regular.anchor.clock_id, "device")
+    assert timemap.map(0) == 3600 * NS and timemap.map(2 * NS) == 3602 * NS and timemap.uncertainty_ns == 0
+    assert gaps.clock_id == regular.anchor.clock_id
+
+
+@pytest.mark.logic
+def test_an_unknown_absolute_start_stays_unknown(run: Run) -> None:
+    """A recording with no absolute start gives a series with none, and the map still relates its clock to `device`."""
+    times = 3600.0 + numpy.arange(0, 5, 0.1)
+    out = run(regularize, {"rate": 10.0, "max_gap_s": 0.5}, recording=_recording(times, numpy.ones(times.size)))
+    assert out["regular"].anchor.absolute_start_ns is None and out["timemap"].offset_ns == 3600 * NS
+
+
+@pytest.mark.logic
+def test_channels_no_regular_recording_type_holds_are_refused(refused: Refused) -> None:
+    """Heart-rate channels have no regular recording type yet: the output could not keep its clock, so it is refused."""
+    times = numpy.arange(0, 5, 0.1)
+    error = refused(
+        regularize,
+        {"rate": 10.0, "max_gap_s": 0.5},
+        recording=_recording(times, numpy.ones(times.size), kind="hr"),
+    )
+    assert isinstance(error, UnsupportedInput) and "hr" in str(error)
+
+
+@pytest.mark.logic
 def test_a_channel_with_no_sample_at_all_is_refused(refused: Refused) -> None:
     """A channel that is NaN throughout has nothing to put on a grid."""
     times = numpy.arange(0, 3, 0.1)
-    data = numpy.vstack([numpy.ones(times.size), numpy.full(times.size, numpy.nan)])
+    data = numpy.vstack([numpy.ones(times.size), numpy.full(times.size, numpy.nan), numpy.ones(times.size)])
     error = refused(regularize, {"rate": 10.0, "max_gap_s": 0.5}, recording=_recording(times, data))
     assert isinstance(error, ContentFault) and "c1" in str(error)
 

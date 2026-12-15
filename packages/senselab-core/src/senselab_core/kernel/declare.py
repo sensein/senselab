@@ -232,7 +232,9 @@ class TaskSpec(Frozen):
     `absent` gives the mode of each input port that does not propagate an `Absent`; a `fill` port's value is the
     params field `fill_<port>`. `like` maps an output port to the input port whose concrete type it takes in a graph:
     the output is declared as that input's type, or a list of it, and the worker returns the input's class.
-    `data_sources` names the packaged files its implementation reads (`DataPath`).
+    `data_sources` names the packaged files its implementation reads (`DataPath`). `slice_checks` maps a declared
+    slice to the `module:function` that checks its value at plan time: `function(value, params)` raises `LookupError`
+    for a value the slice lacks and `ValueError` for one it should not have.
     """
 
     name: NonEmptyStr
@@ -246,6 +248,7 @@ class TaskSpec(Frozen):
     absent: AbsentModes = FrozenMapping({})
     like: StrMap = FrozenMapping({})
     data_sources: tuple[DataPath, ...] = ()
+    slice_checks: StrMap = FrozenMapping({})
 
     @model_validator(mode="after")
     def _like_names_an_input_of_the_output_type(self) -> "TaskSpec":
@@ -272,6 +275,13 @@ class TaskSpec(Frozen):
             unknown = sorted(set(re.findall(SLICE_PLACEHOLDER, name)) - set(self.params.model_fields))
             if unknown:
                 raise ValueError(f"{self.name}: slice {name!r} names {unknown}, which are not params of the task")
+        return self
+
+    @model_validator(mode="after")
+    def _checks_name_declared_slices(self) -> "TaskSpec":
+        unknown = sorted(set(self.slice_checks) - set(self.profile_slices))
+        if unknown:
+            raise ValueError(f"{self.name}: slice_checks name {unknown}, which are not in its profile_slices")
         return self
 
     def resolved_slices(self, params: Mapping[str, Any]) -> tuple[str, ...]:
@@ -698,6 +708,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     like: Mapping[str, str] = FrozenMapping({}),
     replaces: tuple[str, ...] = (),
     data_sources: tuple[str, ...] = (),
+    slice_checks: Mapping[str, str] = FrozenMapping({}),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -705,7 +716,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     A package declares such classes in the registry its `register` is given, with `declare_module`. `absent` maps an
     input port to the mode it takes an `Absent` in (`TaskSpec.absent`); `like` maps an output port to the input port
     whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`);
-    `data_sources` the packaged files it reads (`TaskSpec.data_sources`).
+    `data_sources` the packaged files it reads (`TaskSpec.data_sources`); `slice_checks` the plan-time checks of its
+    slices (`TaskSpec.slice_checks`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -729,6 +741,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             absent=absent,
             like=like,
             data_sources=data_sources,
+            slice_checks=slice_checks,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

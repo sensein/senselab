@@ -63,12 +63,13 @@ def keyed_value(name: str, value: Any) -> Any:  # noqa: ANN401 - a slice's JSON 
     """
     if name.startswith(ARTIFACT_SLICE):
         return value["sha256"]
-    return None if name.startswith(FITTED_SLICE) and _unfitted(value) else value
+    return None if name.startswith(FITTED_SLICE) and unfitted(value) else value
 
 
-def _unfitted(value: object) -> bool:
+def unfitted(value: object) -> bool:
+    """Whether `value` is a fitted value not yet fitted: a None, or a mapping holding one at any depth."""
     if isinstance(value, Mapping):
-        return any(_unfitted(v) for v in value.values())
+        return any(unfitted(v) for v in value.values())
     return value is None
 
 

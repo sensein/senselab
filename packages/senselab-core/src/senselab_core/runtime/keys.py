@@ -1,5 +1,6 @@
 """A call and its placement to the call's identity, and the env lock a policy keys (ADR-002, ADR-004)."""
 
+import importlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
@@ -43,6 +44,10 @@ class Call:
 
 class MissingProfileSlice(LookupError):
     """A task declares a profile slice that neither the run config's settings nor the dataset profile holds."""
+
+
+class InvalidProfileSlice(ValueError):
+    """A declared profile slice holds an entry its task's check refuses."""
 
 
 class UndeclaredSlice(LookupError, Refused):
@@ -103,7 +108,26 @@ def declared_slices(
                 raise MissingProfileSlice(f"{task.name!r} reads profile slice {name!r}; there is {given}")
             value = value[part]
         cut[name] = value
+    for declared, name in zip(task.profile_slices, task.resolved_slices(params or {}), strict=True):
+        if declared in task.slice_checks:
+            _checked(task, name, task.slice_checks[declared], cut[name], params or {})
     return DeclaredSlices(task.name, cut)
+
+
+def _checked(task: TaskSpec, name: str, check: str, value: Any, params: Mapping[str, Any]) -> None:  # noqa: ANN401
+    """Run the `module:function` `check` of slice `name` on `value`.
+
+    Raises:
+        MissingProfileSlice: the check says the slice lacks a value.
+        InvalidProfileSlice: the check says the slice gives an entry it should not.
+    """
+    module, _, function = check.partition(":")
+    try:
+        getattr(importlib.import_module(module), function)(value, params)
+    except LookupError as err:
+        raise MissingProfileSlice(f"{task.name!r} reads profile slice {name!r}, which {err}") from err
+    except ValueError as err:
+        raise InvalidProfileSlice(f"{task.name!r} reads profile slice {name!r}, which {err}") from err
 
 
 def slice_identities(cut: Mapping[str, Any]) -> dict[str, ProfileSliceIdentity]:

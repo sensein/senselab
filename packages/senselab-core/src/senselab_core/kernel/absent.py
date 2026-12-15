@@ -30,3 +30,7 @@ class Absent(Formatted):
 
     digest_excluded: ClassVar[frozenset[str]] = frozenset({"source"})
     port_value: ClassVar[bool] = False
+
+
+UNFITTED = Absent(cause_class="content", cause="unfitted")
+"""The `Absent` of every job of a node that declares a fitted slice holding None."""

@@ -26,7 +26,7 @@ from senselab_core.runtime.execution.nodes import input_refs, node_inputs, plan_
 from senselab_core.runtime.execution.run import RunFileUnreadable, bind_sources, load_plan, prepare
 from senselab_core.runtime.execution.warm import request_params
 from senselab_core.runtime.hardware import HardwareInfo
-from senselab_core.runtime.keys import UndeclaredSlice, declared_slices
+from senselab_core.runtime.keys import InvalidProfileSlice, MissingProfileSlice, UndeclaredSlice, declared_slices
 from senselab_core.runtime.planner import Plan, plan, plan_absent
 from senselab_core.runtime.profiles import ExecutionProfile
 
@@ -58,9 +58,19 @@ PLAIN = _spec("plain")
 NODES = {"o": ONSET, "p": PEAK, "a": AGE, "n": PLAIN}
 PEAKS = _spec("peaks", "dataset.fitted.peaks.{profile}", params=PeakParams)
 STORED = _spec("stored", "dataset.artifacts.peaks")
+CHECKED = TaskSpec(
+    name="profile_test.checked",
+    version="1",
+    kind="transform",
+    inputs={"text": "json"},
+    outputs={"checked": "json"},
+    params=PeakParams,
+    profile_slices=("dataset.fitted.checked.{profile}",),
+    slice_checks={"dataset.fitted.checked.{profile}": "slice_check_fixture:check"},
+)
 
 REGISTRY = Registry()
-for _task in (*NODES.values(), PEAKS, STORED):
+for _task in (*NODES.values(), PEAKS, STORED, CHECKED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
@@ -293,3 +303,34 @@ def test_a_node_call_and_its_request_carry_the_slice_values() -> None:
     assert dict(call.slice_values) == {"dataset.fitted.peaks.speech": {"band_hz": 300.0}}
     assert request_params(call, {})["slices"] == {"dataset.fitted.peaks.speech": {"band_hz": 300.0}}
     assert "slices" not in request_params(node_call(_planned(FITTED), "n", REGISTRY), {})
+
+
+def _checked(entry: Any) -> Any:  # noqa: ANN401 - a fitted value or mapping
+    profile = DatasetProfile(name="toy", fitted={"checked": {"speech": entry}})
+    return _planned(profile, {"c": {"task": CHECKED.name, "params": {"profile": "speech"}}})
+
+
+def test_a_slice_its_checker_accepts_plans_and_a_none_in_it_is_unfitted() -> None:
+    """A slice the declared checker accepts is planned; a `None` in it is absent as for any fitted slice."""
+    assert dict(_checked({"level": 0.3, "note": 1.0}).absent) == {}
+    assert dict(_checked({"level": None}).absent) == {"c": Absent(cause_class="content", cause="unfitted")}
+
+
+def test_a_missing_value_is_refused_at_plan_time_once() -> None:
+    """A slice that leaves out what its checker requires is a `MissingProfileSlice`, naming the task and the slice."""
+    with pytest.raises(MissingProfileSlice, match=r"profile_test\.checked.*dataset\.fitted\.checked\.speech.*level"):
+        _checked({})
+    with pytest.raises(MissingProfileSlice):
+        _checked({"note": 1.0})
+
+
+def test_an_unknown_entry_is_refused_at_plan_time_once() -> None:
+    """A slice that gives what the profile does not have is an `InvalidProfileSlice`, not a job that fails per item."""
+    with pytest.raises(InvalidProfileSlice, match="bogus"):
+        _checked({"level": 0.3, "bogus": 1.0})
+
+
+def test_a_slice_check_names_a_declared_slice() -> None:
+    """A check of a slice the task does not declare is refused when the task is declared."""
+    with pytest.raises(ValidationError, match="slice_checks"):
+        TaskSpec(**{**CHECKED.model_dump(), "slice_checks": {"dataset.fitted.other": "slice_check_fixture:check"}})

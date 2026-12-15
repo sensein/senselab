@@ -106,10 +106,23 @@ AUDIO_FRAMES = 1_600
 """The length of the contract audio, 100 ms: above the declared minimum of every audio backend."""
 
 
+CHIRP_LAG_SAMPLES = 100
+"""The most samples one contract series of `_chirp` lags another: under `signal.synchronize`'s probe range."""
+
+
 def _tone(item: str, port: str, frames: int) -> numpy.ndarray:
     """Return `frames` samples of a tone, its phase set by the item and port."""
     phase = int(identity_digest("contract-probe@1", [item, port])[:8], 16) % 1000
     return numpy.sin(2.0 * numpy.pi * (numpy.arange(frames) + phase) / 40.0).astype(numpy.float32)
+
+
+def _chirp(item: str, port: str, frames: int) -> numpy.ndarray:
+    """Return `frames` samples of a chirp from 100 Hz rising 2000 Hz a second, started up to 100 samples late.
+
+    Series of it differ only by that lag, and the chirp matches itself at one lag only, so a pair is synchronisable.
+    """
+    t = (numpy.arange(frames) + _digits(item, port) % CHIRP_LAG_SAMPLES) / AUDIO_RATE
+    return numpy.sin(2.0 * numpy.pi * (100.0 * t + 1000.0 * t * t)).astype(numpy.float32)
 
 
 def _group(samples: numpy.ndarray) -> dict[str, Any]:
@@ -126,8 +139,8 @@ def _group(samples: numpy.ndarray) -> dict[str, Any]:
 
 
 def _regular_series(item: str, port: str, frames: int = AUDIO_RATE) -> dict[str, Any]:
-    """Return the wire form of a one-channel regular group of `frames` samples of `_tone`, in g: a second at 16 kHz."""
-    group = _group(_tone(item, port, frames))
+    """Return the wire form of a one-channel regular group of `frames` samples of `_chirp`, in g: a second at 16 kHz."""
+    group = _group(_chirp(item, port, frames))
     return {**group, "channels": [{**group["channels"][0], "name": "x", "type": "accel", "units": "g"}]}
 
 

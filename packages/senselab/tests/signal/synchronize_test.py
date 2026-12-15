@@ -1,9 +1,12 @@
 """`signal.synchronize`: the `TimeMap` from one series' clock to another's, against planted offsets and drifts."""
 
+import functools
 from typing import Any
 
 import numpy
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.signal.tasks import series as series_helpers
 from senselab.signal.tasks import synchronize
@@ -28,6 +31,7 @@ STEP_G = 3.9e-3
 """A 12-bit converter at +-8 g."""
 
 
+@functools.cache
 def _world(seed: int = 3) -> Any:  # noqa: ANN401 - a function of time
     """Return a smooth band-limited signal as a function of time in seconds, defined well past `SECONDS`."""
     rng = numpy.random.default_rng(seed)
@@ -164,6 +168,58 @@ def test_a_fractional_sample_offset_is_recovered_below_a_sample(run: Run) -> Non
     reference, other = _pair(0.3537, 0.0)
     found = _sync(run, reference, other)
     assert abs(found.map(0) - _truth(0, 0.3537, 0.0)) < STEP_NS // 10
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("offset_s", [2.5, 1.2, -1.7])
+def test_a_lag_beyond_the_search_range_is_refused_not_mapped(refused: Refused, offset_s: float) -> None:
+    """Series 2.5 s, 1.2 s or -1.7 s apart match nowhere within 1 s: no window counts, and the error names the range."""
+    reference, other = _pair(offset_s, 0.0)
+    error = refused(synchronize, {"window_s": WINDOW_S, "max_offset_s": MAX_OFFSET_S}, reference=reference, other=other)
+    assert isinstance(error, ContentFault) and "max_offset_s" in str(error)
+
+
+@pytest.mark.logic
+def test_a_pair_whose_lags_cross_the_search_bound_maps_by_the_windows_inside_it() -> None:
+    """A drift that carries the lag out of range part way maps by the windows still inside, within its bound."""
+    reference, other = _pair(0.9, 600.0, seconds=300)
+    params = synchronize.SynchronizeParams(window_s=WINDOW_S, max_offset_s=MAX_OFFSET_S)
+    found = synchronize._work({"reference": reference, "other": other}, params)["timemap"]  # noqa: SLF001
+    for t in (0, 150_000_000_000):
+        assert abs(found.map(t) - _truth(t, 0.9, 600.0)) <= found.uncertainty_ns
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("noise_share", "accepted"), [(0.5, True), (5.0, False)])
+def test_windows_that_match_less_than_the_floor_do_not_count(noise_share: float, accepted: bool) -> None:
+    """Noise of `noise_share` times the signal's variance leaves a correlation of 0.82 or 0.41; the floor is between."""
+    reference, other = _pair(seconds=120)
+    noise = (
+        numpy.random.default_rng(5).standard_normal(other.frames) * numpy.sqrt(noise_share) * float(other.read().std())
+    )
+    noisy = _group(other.read()[0] + noise)
+    params = synchronize.SynchronizeParams(window_s=10.0, max_offset_s=MAX_OFFSET_S)
+    if accepted:
+        synchronize._work({"reference": reference, "other": noisy}, params)  # noqa: SLF001
+    else:
+        with pytest.raises(ContentFault, match="max_offset_s"):
+            synchronize._work({"reference": reference, "other": noisy}, params)  # noqa: SLF001
+    assert 0.41 < synchronize.MIN_CORRELATION < 0.82
+
+
+@settings(max_examples=25, deadline=None)
+@given(offset_s=st.floats(-3.0, 3.0), drift_ppm=st.floats(-300.0, 300.0))
+@pytest.mark.logic
+def test_whenever_a_map_is_returned_its_error_is_within_its_uncertainty(offset_s: float, drift_ppm: float) -> None:
+    """Over offsets in and out of the search range, a returned map is within its `uncertainty_ns` at both ends."""
+    reference, other = _pair(offset_s, drift_ppm, seconds=120)
+    params = synchronize.SynchronizeParams(window_s=10.0, max_offset_s=MAX_OFFSET_S)
+    try:
+        found = synchronize._work({"reference": reference, "other": other}, params)["timemap"]  # noqa: SLF001
+    except (ContentFault, UnsupportedInput):
+        return
+    for t in (0, 120_000_000_000):
+        assert abs(found.map(t) - _truth(t, offset_s, drift_ppm)) <= found.uncertainty_ns
 
 
 @pytest.mark.logic

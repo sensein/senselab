@@ -6,6 +6,7 @@ from typing import Any
 import numpy
 import pytest
 from pydantic import ValidationError
+from senselab.signal.tasks import filter as flt
 from senselab.signal.tasks import peaks
 from senselab.signal.tasks import series as series_helpers
 from senselab_core.kernel.absent import Absent
@@ -14,6 +15,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Events
 from senselab_core.kernel.signals import ChannelInfo, RegularGroup
 from senselab_core.runtime.call import RunConfig, TaskCall
+from senselab_core.runtime.keys import InvalidProfileSlice, MissingProfileSlice
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.planner import plan
 from senselab_core.testing.contracts import contract_cases
@@ -79,9 +81,7 @@ def test_detect_peaks_one_engine_all_profiles(run: Run) -> None:
     for (source, planted), name, prominence, rate in cases:
         found, _ = _detect(run, source, name, {"prominence": prominence})
         assert _within_samples(found, planted, rate, 2)
-        index, _, _ = peaks.detect(
-            source.read()[0].astype(numpy.float64), rate, {**peaks.profile(name), "prominence": prominence}
-        )
+        index = _blocked(source, name, prominence, source.frames)[0]
         assert found.time_ns.tolist() == [series_helpers.ns_at(int(i), rate) for i in index]
     fields = {name: set(peaks.profile(name)) for name in peaks.PROFILES}
     assert len(fields) == 2 and len({frozenset(f) for f in fields.values()}) == 1
@@ -157,50 +157,166 @@ def test_the_declared_slice_is_named_by_the_params_profile() -> None:
     assert spec.resolved_slices({"profile": "accel_step"}) == (STEP_SLICE,)
 
 
-@pytest.mark.logic
-def test_unfitted_peak_value_is_absent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A dataset whose profile has no prominence yet plans the node `Absent(content, unfitted)`; fitted, it runs."""
+def _planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fitted: Any) -> Any:  # noqa: ANN401 - a Plan
+    """Plan `signal.detect_peaks`, accel_step profile, over a dataset whose `fitted.peaks.accel_step` is `fitted`."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     walking, _ = _steps(seconds=10)
     call = TaskCall(
         task="signal.detect_peaks", task_version="1", inputs={"series": walking}, params={"profile": "accel_step"}
     )
+    profile = DatasetProfile(name="walk", fitted={"peaks": {"accel_step": fitted}})
+    return plan(call, config=RunConfig(), dataset_profile=profile)
 
-    def planned(prominence: float | None) -> Any:  # noqa: ANN401 - a Plan
-        profile = DatasetProfile(name="walk", fitted={"peaks": {"accel_step": {"prominence": prominence}}})
-        return plan(call, config=RunConfig(), dataset_profile=profile)
 
-    unfitted = planned(None)
+@pytest.mark.logic
+def test_unfitted_peak_value_is_absent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dataset whose profile has a null prominence plans the node `Absent(content, unfitted)`; fitted, it runs."""
+    unfitted = _planned(tmp_path, monkeypatch, {"prominence": None})
     assert dict(unfitted.absent) == {"call": Absent(cause_class="content", cause="unfitted")}
-    assert dict(planned(0.3).absent) == {} and unfitted.hash != planned(0.3).hash
-    assert dict(planned(0.3).slice_values["call"]) == {STEP_SLICE: {"prominence": 0.3}}
+    fitted = _planned(tmp_path, monkeypatch, {"prominence": 0.3})
+    assert dict(fitted.absent) == {} and unfitted.hash != fitted.hash
+    assert dict(fitted.slice_values["call"]) == {STEP_SLICE: {"prominence": 0.3}}
+    nested = _planned(tmp_path, monkeypatch, {"prominence": 0.3, "band": {"low_hz": None}})
+    assert dict(nested.absent) == dict(unfitted.absent)
 
 
 @pytest.mark.logic
-def test_a_profile_value_no_one_fitted_gives_unfitted_outputs(run: Run) -> None:
-    """A packaged `null` that the dataset's slice does not give is `Absent(content, unfitted)` on both ports."""
-    walking, _ = _steps(seconds=20)
-    out = run(peaks, {"profile": "accel_step", "slices": {STEP_SLICE: {}}}, series=walking)
-    assert out == {"peaks": peaks.UNFITTED, "prominences": peaks.UNFITTED}
+@pytest.mark.parametrize("fitted", [{}, {"band": {"low_hz": 1.0}}, {"refractory_s": 0.3}])
+def test_a_dataset_slice_that_leaves_the_prominence_out_is_refused_at_plan_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fitted: Any,  # noqa: ANN401 - a fitted mapping
+) -> None:
+    """No job is planned for a dataset that does not say its prominence, null or a number: the plan refuses it once."""
+    with pytest.raises(
+        MissingProfileSlice, match=r"signal\.detect_peaks.*dataset\.fitted\.peaks\.accel_step.*prominence"
+    ):
+        _planned(tmp_path, monkeypatch, fitted)
 
 
 @pytest.mark.logic
-def test_a_null_over_a_nested_value_is_unfitted_too(run: Run) -> None:
-    """`null` where the packaged profile has a mapping, as at any depth, is unfitted."""
-    walking, _ = _steps(seconds=20)
-    for fitted in ({"prominence": 0.3, "band": None}, {"prominence": 0.3, "band": {"low_hz": None}}):
-        out = run(peaks, {"profile": "accel_step", "slices": {STEP_SLICE: fitted}}, series=walking)
-        assert out == {"peaks": peaks.UNFITTED, "prominences": peaks.UNFITTED}
+def test_an_entry_the_profile_does_not_have_is_refused_at_plan_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key that names no value of the profile is one refusal at plan time, not an error per item at run time."""
+    with pytest.raises(InvalidProfileSlice, match="bogus"):
+        _planned(tmp_path, monkeypatch, {"prominence": 0.3, "bogus": 1.0})
+    with pytest.raises(InvalidProfileSlice, match="low_hz|hz_low"):
+        _planned(tmp_path, monkeypatch, {"prominence": 0.3, "band": {"hz_low": 1.0}})
 
 
 @pytest.mark.logic
-def test_a_value_the_profile_does_not_have_is_refused(refused: Refused) -> None:
-    """A fitted key that names no value of the profile is a defect of the dataset profile."""
+def test_a_dataset_value_over_a_packaged_one_plans_and_a_null_there_is_unfitted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An override the profile has is accepted; a null for a value that is packaged is unfitted as well."""
+    assert dict(_planned(tmp_path, monkeypatch, {"prominence": 0.3, "refractory_s": 0.3}).absent) == {}
+    assert dict(_planned(tmp_path, monkeypatch, {"prominence": 0.3, "refractory_s": None}).absent) != {}
+
+
+@pytest.mark.logic
+def test_an_unfitted_value_that_reaches_the_body_is_a_content_fault(refused: Refused) -> None:
+    """Plan-time absence keeps an unfitted value from a body; one that arrives anyway is refused, never run."""
     walking, _ = _steps(seconds=20)
-    error = refused(
-        peaks, {"profile": "accel_step", "slices": {STEP_SLICE: {"prominence": 0.3, "bandwidth": 1.0}}}, series=walking
+    for fitted in ({"prominence": None}, {"prominence": 0.3, "band": {"low_hz": None}}):
+        error = refused(peaks, {"profile": "accel_step", "slices": {STEP_SLICE: fitted}}, series=walking)
+        assert isinstance(error, ContentFault) and "unfitted" in str(error)
+
+
+@pytest.mark.logic
+def test_the_body_checks_the_slice_as_the_plan_does(refused: Refused) -> None:
+    """A body called without a plan has the same check: a missing prominence and an unknown key are refused."""
+    walking, _ = _steps(seconds=20)
+    missing = refused(peaks, {"profile": "accel_step", "slices": {STEP_SLICE: {}}}, series=walking)
+    assert isinstance(missing, LookupError) and "prominence" in str(missing)
+    unknown = refused(
+        peaks, {"profile": "accel_step", "slices": {STEP_SLICE: {"prominence": 0.3, "bogus": 1}}}, series=walking
     )
-    assert isinstance(error, UnsupportedInput) and "bandwidth" in str(error)
+    assert isinstance(unknown, ValueError) and "bogus" in str(unknown)
+
+
+def _pulses(seconds: int) -> RegularGroup:
+    """Return identical pulses every 200 samples at 250 Hz, noise-free: every peak the same height."""
+    t = (numpy.arange(int(seconds * ECG_RATE)) % 200 - 100) / ECG_RATE
+    x = numpy.exp(-0.5 * (t / 0.012) ** 2)
+    return RegularGroup(
+        channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),),
+        sampling_rate=ECG_RATE,
+        data=x.astype(numpy.float32)[None],
+    )
+
+
+def _blocked(group: RegularGroup, name: str, prominence: float, block: int) -> tuple[Any, Any, Any]:
+    data = group.read()[0].astype(numpy.float64)
+    values = {**peaks.profile(name), "prominence": prominence}
+    return peaks.detect(lambda a, b: data[a:b], data.size, group.sampling_rate, values, block=block)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("block", [2000, 1999, 3001])
+@pytest.mark.parametrize("kind", ["jittered", "tied"])
+def test_blocks_with_a_halo_give_the_whole_series_result(kind: str, block: int) -> None:
+    """Peaks, amplitudes and prominences read in blocks equal the whole series', ties and block edges too."""
+    group = _ecg()[0] if kind == "jittered" else _pulses(SECONDS)
+    whole = _blocked(group, "ecg_rpeak", 0.1, group.frames)
+    blocked = _blocked(group, "ecg_rpeak", 0.1, block)
+    assert len(whole[0]) > 0 and whole[0].tolist() == blocked[0].tolist()
+    assert numpy.allclose(whole[1], blocked[1], rtol=1e-6) and numpy.allclose(whole[2], blocked[2], rtol=1e-6)
+
+
+@pytest.mark.logic
+def test_blocks_of_a_slow_band_give_the_whole_series_result() -> None:
+    """A 0.5 Hz lower edge settles over many seconds; its halo is that long, and blocks of 16 s still agree."""
+    walking, _ = _steps()
+    whole = _blocked(walking, "accel_step", 0.3, walking.frames)
+    blocked = _blocked(walking, "accel_step", 0.3, 800)
+    assert len(whole[0]) > 50 and whole[0].tolist() == blocked[0].tolist()
+    assert numpy.allclose(whole[2], blocked[2], rtol=1e-6)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("over", "reach_s"),
+    [({}, 0.0), ({"wlen_s": 10.0}, 5.0), ({"refractory_s": 3.0}, 3.0), ({"wlen_s": 20.0, "refractory_s": 3.0}, 13.0)],
+)
+def test_the_halo_covers_the_filter_the_prominence_window_and_the_spacing(
+    over: dict[str, float], reach_s: float
+) -> None:
+    """A block is read with the filter's settling, half the window and the spacing either side of its core."""
+    values = {**peaks.profile("ecg_rpeak"), "prominence": 0.1, **over}
+    settle = flt.settle_samples(ECG_RATE, "bandpass", (5.0, 15.0), None, 10**7)
+    assert peaks.halo_samples(ECG_RATE, values, 10**7) >= settle + int(reach_s * ECG_RATE)
+
+
+@pytest.mark.logic
+def test_a_value_of_the_wrong_kind_is_refused(refused: Refused) -> None:
+    """A mapping where the profile has a number, and a number where it has a mapping, are refused."""
+    walking, _ = _steps(seconds=20)
+    for fitted in ({"prominence": 0.3, "refractory_s": {"x": 1}}, {"prominence": 0.3, "band": 5.0}):
+        error = refused(peaks, {"profile": "accel_step", "slices": {STEP_SLICE: fitted}}, series=walking)
+        assert isinstance(error, ValueError)
+
+
+@pytest.mark.logic
+def test_every_profile_bounds_its_prominence_window() -> None:
+    """A profile states `wlen_s`, so a peak's prominence is a local measure and a block can compute it."""
+    assert all(peaks.profile(name)["wlen_s"] > peaks.profile(name)["refractory_s"] for name in peaks.PROFILES)
+
+
+@pytest.mark.logic
+def test_the_series_is_read_in_blocks_with_a_halo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No read asks for more than a block and its two halos, however long the series."""
+    group = _pulses(240)
+    data = group.read()[0].astype(numpy.float64)
+    asked: list[int] = []
+
+    def read(a: int, b: int) -> numpy.ndarray:
+        asked.append(b - a)
+        return numpy.asarray(data[a:b])
+
+    values = {**peaks.profile("ecg_rpeak"), "prominence": 0.1}
+    peaks.detect(read, data.size, ECG_RATE, values, block=4000)
+    assert len(asked) > 10 and max(asked) < 4000 + 2 * 1000 and max(asked) < data.size // 4
 
 
 @pytest.mark.logic
