@@ -20,7 +20,7 @@ from senselab.audio.tasks.voice_features.declaration import VoiceFeaturesParams
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, RegularGroup
+from senselab_core.kernel.signals import Audio, IrregularGroup, Recording
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
@@ -63,10 +63,16 @@ def _intervals(wire: Any) -> Intervals:  # noqa: ANN401 - a wire form
     return value
 
 
-def _group(wire: Any) -> RegularGroup:  # noqa: ANN401 - a wire form
+def _recording(wire: Any) -> Recording:  # noqa: ANN401 - a wire form
     value = from_wire_form(wire)
-    assert isinstance(value, RegularGroup)
+    assert isinstance(value, Recording)
     return value
+
+
+def _irregular(recording: Recording, name: str) -> IrregularGroup:
+    group = recording.groups[name]
+    assert isinstance(group, IrregularGroup)
+    return group
 
 
 def _backend(task: str, name: str) -> Any:  # noqa: ANN401 - a BackendSpec
@@ -111,9 +117,9 @@ def _plain(value: object) -> object:
     return value
 
 
-def golden_array(values: list[float | None]) -> numpy.ndarray:
-    """Return a golden's list, its None a NaN, as floats."""
-    return numpy.array([numpy.nan if v is None else v for v in values], dtype=numpy.float64)
+def golden_array(hexed: str) -> numpy.ndarray:
+    """Return the float64 array a golden holds as the hex of its little-endian bytes."""
+    return numpy.frombuffer(bytes.fromhex(hexed), dtype="<f8")
 
 
 def _array(key: str) -> numpy.ndarray:
@@ -133,6 +139,7 @@ def test_summary_is_one_interval_of_named_unit_columns(backend: str) -> None:
     assert summary.start_ns.tolist() == [0] and summary.end_ns.tolist() == [1_500_000_000]
     assert summary.clock_id == audio.anchor.clock_id and summary.value_names == tuple(names)
     assert summary.values is not None and summary.values.shape == (1, 2) and numpy.isfinite(summary.values).all()
+    assert summary.time_step_ns == (5_000_000 if backend == "praat" else 62_500)
 
 
 @pytest.mark.logic
@@ -144,44 +151,49 @@ def test_summary_end_is_the_exact_integer_ns_of_the_length() -> None:
 
 
 @pytest.mark.logic
-def test_track_output_is_one_regular_series_per_feature_and_summary_is_absent() -> None:
-    """A track is sampled every `hop_length_s` from 0; each is a one-channel group of its feature's name and unit."""
+def test_track_output_is_one_recording_of_irregular_groups_on_the_audios_clock() -> None:
+    """Channels sharing frame times share a group; each channel keeps its name and unit; the summary is `Absent`."""
     audio = _audio(_tone(1.0))
-    out = _run("praat", [_item("a", audio)], output="track", features=["f0_hz", "hnr_db", "b2_hz"])[0]["outputs"]
-    assert isinstance(from_wire_form(out["features"]), Absent)
-    groups = [_group(g) for g in out["tracks"]]
-    assert [(g.channels[0].name, g.channels[0].units) for g in groups] == [
-        ("f0_hz", "Hz"),
-        ("hnr_db", "dB"),
-        ("b2_hz", "Hz"),
-    ]
-    assert all(g.sampling_rate == 200.0 and g.data is not None and g.data.shape == (1, 200) for g in groups)
+    out = _run("praat", [_item("a", audio)], output="track", features=["f0_hz", "f0_strength", "hnr_db", "b2_hz"])[0]
+    assert isinstance(from_wire_form(out["outputs"]["features"]), Absent)
+    recording = _recording(out["outputs"]["tracks"])
+    assert recording.anchor.clock_id == audio.anchor.clock_id and list(recording.groups) == ["f0", "hnr", "formants"]
+    f0, hnr, formants = (_irregular(recording, n) for n in ("f0", "hnr", "formants"))
+    assert [(c.name, c.units) for c in f0.channels] == [("f0_strength", "1"), ("f0_hz", "Hz")][::-1]
+    assert [(c.name, c.units) for c in hnr.channels] == [("hnr_db", "dB")]
+    assert [(c.name, c.units) for c in formants.channels] == [("b2_hz", "Hz")]
+    assert numpy.isnan(f0.data[:, 0]).sum() == 2 and numpy.isfinite(f0.data[:, 1:]).all()
+    assert f0.timestamps_ns.dtype == numpy.int64 and (numpy.diff(f0.timestamps_ns) > 0).all()
 
 
 @pytest.mark.logic
-def test_hop_length_sets_the_track_rate() -> None:
-    """A hop of 0.01 s gives 100 samples a second over 1 s: one at each instant `k * hop` inside the audio."""
-    out = _run("praat", [_item("a", _audio(_tone(1.0)))], output="track", features=["f0_hz"], hop_length_s=0.01)
-    (group,) = [_group(g) for g in out[0]["outputs"]["tracks"]]
-    assert group.sampling_rate == 100.0 and group.data is not None and group.data.shape == (1, 100)
+def test_hop_length_is_the_step_of_the_frame_times_in_exact_ns() -> None:
+    """A hop of 0.01 s puts the frames 10_000_000 ns apart, and a hop that is no whole ns rounds each time alone."""
+    audio = _audio(_tone(1.0))
+    out = _run("praat", [_item("a", audio)], output="track", features=["f0_hz"], hop_length_s=0.01)
+    group = _irregular(_recording(out[0]["outputs"]["tracks"]), "f0")
+    assert (
+        numpy.unique(numpy.diff(group.timestamps_ns)).tolist() == [10_000_000] and group.timestamps_ns[0] == 5_000_000
+    )
+    assert common.ns_of(0.0012345678) == 1_234_568 and common.ns_of(0.0012345674) == 1_234_567
 
 
 @pytest.mark.logic
-def test_grid_places_each_frame_on_its_nearest_instant_and_zero_outside() -> None:
-    """Frames at 0.01, 0.02, 0.03 s on a 0.01 s grid of 5 instants: the first and last instants lie outside."""
-    got = common.on_grid(numpy.array([0.01, 0.02, 0.03]), numpy.array([1.0, 2.0, 3.0]), 0.01, 5)
-    assert got.tolist() == [0.0, 1.0, 2.0, 3.0, 0.0]
-    shifted = common.on_grid(numpy.array([0.012, 0.022]), numpy.array([1.0, 2.0]), 0.01, 3)
-    assert shifted.tolist() == [0.0, 1.0, 2.0]
-    assert common.on_grid(numpy.array([]), numpy.array([]), 0.01, 3).tolist() == [0.0, 0.0, 0.0]
-
-
-@pytest.mark.logic
-def test_grid_length_counts_the_instants_inside_the_audio() -> None:
-    """A second at 0.005 s has 200 instants; a sample over a whole number of hops adds one."""
-    assert common.grid_length(16000, 16000.0, 0.005) == 200
-    assert common.grid_length(16001, 16000.0, 0.005) == 201
-    assert common.grid_length(1, 16000.0, 0.005) == 1
+def test_recording_wire_holds_whole_ns_times_nan_and_one_unit_per_channel() -> None:
+    """Frames at fractional ns are rounded; a NaN stays; the anchor is the audio's, passed through."""
+    wire = common.recording_wire(
+        {
+            "g": (
+                numpy.array([0.0000000004, 0.0150000006]),
+                {"a": numpy.array([1.0, numpy.nan]), "b": numpy.array([3.0, 4.0])},
+            )
+        },
+        {"a": "Hz", "b": "dB"},
+        {"clock_id": "clk", "absolute_start_ns": None},
+    )
+    group = _irregular(_recording(wire), "g")
+    assert group.timestamps_ns.tolist() == [0, 15_000_001] and [c.units for c in group.channels] == ["Hz", "dB"]
+    assert numpy.isnan(group.data[0, 1]) and group.data[1].tolist() == [3.0, 4.0]
 
 
 @pytest.mark.logic
@@ -208,6 +220,91 @@ def test_opensmile_refuses_what_it_fixes_at_plan_time() -> None:
     for given in ({"output": "track"}, {"f0_range_hz": (75.0, 500.0)}, {"win_length_s": 0.02}, {"hop_length_s": 0.01}):
         assert len(spec.unsupported(VoiceFeaturesParams(**given))) == 1, given
     assert _backend("audio.voice_features", "praat").unsupported(VoiceFeaturesParams(output="track")) == []
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("backend", "given", "named"),
+    [
+        ("praat", {"features": ("mean_f0",)}, "mean_f0"),
+        ("praat", {"features": ("mean_f0_hertz", "f0_hz")}, "f0_hz"),
+        ("praat", {"output": "track", "features": ("mean_f0_hertz",)}, "mean_f0_hertz"),
+        ("opensmile", {"features": ("mean_f0_hertz",)}, "mean_f0_hertz"),
+    ],
+)
+def test_a_feature_the_backend_does_not_offer_is_refused_at_plan_time(
+    backend: str, given: dict[str, Any], named: str
+) -> None:
+    """`unsupported` names the features outside the list the backend offers for the chosen output."""
+    refused = _backend("audio.voice_features", backend).unsupported(VoiceFeaturesParams(**given))
+    assert len(refused) == 1 and named in refused[0] and "offers" in refused[0]
+
+
+@pytest.mark.logic
+def test_every_feature_a_backend_lists_is_accepted_at_plan_time() -> None:
+    """The lists a backend offers are the lists its worker takes; the default `None` takes all of them."""
+    praat, opensmile = (_backend("audio.voice_features", n) for n in ("praat", "opensmile"))
+    for output in ("summary", "track"):
+        assert praat.unsupported(VoiceFeaturesParams(output=output, features=pr.OFFERED[output])) == []
+    assert opensmile.unsupported(VoiceFeaturesParams(features=osm.EGEMAPS_FEATURES)) == []
+    assert praat.unsupported(VoiceFeaturesParams()) == [] and opensmile.unsupported(VoiceFeaturesParams()) == []
+
+
+PRAAT_UNITS = (
+    ("duration", "s"),
+    ("pitch_floor", "Hz"),
+    ("pitch_ceiling", "Hz"),
+    ("pitch_frames", "1"),
+    ("pitch_range_fell_back", "1"),
+    ("mean_f0_hertz", "Hz"),
+    ("std_f0_hertz", "Hz"),
+    ("mean_intensity_db", "dB"),
+    ("std_intensity_db", "dB"),
+    ("range_ratio_intensity_db", "1"),
+    ("mean_hnr_db", "dB"),
+    ("std_hnr_db", "dB"),
+    ("spectral_slope", "dB"),
+    ("spectral_tilt", "dB/Hz"),
+    ("mean_f1_loc", "Hz"),
+    ("std_f1_loc", "Hz"),
+    ("mean_b1_loc", "Hz"),
+    ("std_b1_loc", "Hz"),
+    ("mean_f2_loc", "Hz"),
+    ("std_f2_loc", "Hz"),
+    ("mean_b2_loc", "Hz"),
+    ("std_b2_loc", "Hz"),
+    ("spectral_gravity", "Hz"),
+    ("spectral_std_dev", "Hz"),
+    ("spectral_skewness", "1"),
+    ("spectral_kurtosis", "1"),
+    ("local_jitter", "1"),
+    ("localabsolute_jitter", "s"),
+    ("rap_jitter", "1"),
+    ("ppq5_jitter", "1"),
+    ("ddp_jitter", "1"),
+    ("local_shimmer", "1"),
+    ("localDB_shimmer", "dB"),
+    ("apq3_shimmer", "1"),
+    ("apq5_shimmer", "1"),
+    ("apq11_shimmer", "1"),
+    ("dda_shimmer", "1"),
+)
+"""Each praat summary feature and its unit, written out by hand from what Praat measures."""
+OPENSMILE_UNIT_COUNTS = {"1": 47, "dB": 12, "1/s": 6, "Hz": 6, "semitone": 5, "semitone/s": 4, "1/Hz": 4, "s": 4}
+"""How many of the 88 functionals have each unit: counted by hand from the eGeMAPSv02 configuration."""
+
+
+@pytest.mark.logic
+def test_each_summary_column_carries_its_own_unit() -> None:
+    """The units of a call are the columns' own, in the columns' order, for both backends."""
+    item = _item("a", _audio(_tone(1.0)))
+    summary = _intervals(_run("praat", [item])[0]["outputs"]["features"])
+    assert tuple(zip(summary.value_names, summary.value_units, strict=True)) == PRAAT_UNITS
+    picked = _intervals(_run("praat", [item], features=["spectral_tilt", "duration"])[0]["outputs"]["features"])
+    assert picked.value_units == ("dB/Hz", "s")
+    smile = _intervals(_run("opensmile", [item])[0]["outputs"]["features"])
+    assert {u: smile.value_units.count(u) for u in set(smile.value_units)} == OPENSMILE_UNIT_COUNTS
+    assert dict(zip(smile.value_names, smile.value_units, strict=True))["slopeV0-500_sma3nz_amean"] == "1/Hz"
 
 
 @pytest.mark.logic
@@ -369,10 +466,11 @@ def test_praat_known_tone_f0(real_worker: RealWorkers) -> None:
     audio = _audio(numpy.asarray(tone))
     summary = _intervals(_real(real_worker, "praat", audio, features=["mean_f0_hertz"])["features"])
     assert summary.values is not None and abs(summary.values[0, 0] - 200.0) < 1.0
-    track = _group(_real(real_worker, "praat", audio, output="track", features=["f0_hz"])["tracks"][0])
-    assert track.data is not None
-    voiced = track.data[0][track.data[0] > 0]
-    assert abs(float(numpy.median(voiced)) - 200.0) < 1.0
+    group = _irregular(
+        _recording(_real(real_worker, "praat", audio, output="track", features=["f0_hz"])["tracks"]), "f0"
+    )
+    voiced = group.data[0][~numpy.isnan(group.data[0])]
+    assert voiced.size > 100 and abs(float(numpy.median(voiced)) - 200.0) < 1.0
 
 
 @pytest.mark.env
@@ -496,33 +594,123 @@ def test_member_opensmile_features_parity(real_worker: RealWorkers) -> None:
     assert summary.values[0].tolist() == pytest.approx(GOLDEN["opensmile"], rel=1e-6, abs=1e-9)
 
 
-def _track(real_worker: RealWorkers, name: str) -> numpy.ndarray:
-    out = _real(real_worker, "praat", _audio(voice_signals.voiced()), output="track", features=[name])
-    track = _group(out["tracks"][0])
-    assert track.data is not None
-    return numpy.asarray(track.data[0], dtype=numpy.float64)
+def _golden_frames(reference: dict[str, Any], frames: str, name: str) -> tuple[list[int], numpy.ndarray]:
+    """Return 1.x's frame times in whole ns and the values of track `name` at them, a missing one NaN."""
+    times = golden_array(reference["tracks"][frames])
+    values = golden_array(reference["tracks"][name])
+    if name == "hnr_db":
+        values = numpy.where(values == pr.HNR_UNDEFINED_DB, numpy.nan, values)
+    return [common.ns_of(float(t)) for t in times], values
 
 
-def _golden_on_grid(frames: str, key: str, count: int) -> numpy.ndarray:
-    on_grid = common.on_grid(_array(frames), numpy.nan_to_num(_array(key), nan=0.0), 0.005, count)
-    return numpy.asarray(on_grid.astype(numpy.float32), dtype=numpy.float64)
+def _track_of(real_worker: RealWorkers, audio: Audio, group: str, name: str) -> tuple[list[int], numpy.ndarray]:
+    out = _real(real_worker, "praat", audio, output="track", features=[name])
+    found = _irregular(_recording(out["tracks"]), group)
+    row = [c.name for c in found.channels].index(name)
+    return found.timestamps_ns.tolist(), numpy.asarray(found.data[row], dtype=numpy.float64)
+
+
+TRACK_FRAMES = [("f0", "f0_hz", "f0_times"), ("f0", "f0_strength", "f0_times"), ("hnr", "hnr_db", "hnr_times")] + [
+    ("formants", f"{p}{k}_hz", "formant_times") for p in ("f", "b") for k in range(1, 5)
+]
+"""Each track: its group, its channel and the 1.x frame times it was taken at."""
+
+
+def _same_frames(real_worker: RealWorkers, reference: dict[str, Any], audio: Audio, which: set[str]) -> None:
+    for group, name, frames in TRACK_FRAMES:
+        if group not in which:
+            continue
+        times, values = _track_of(real_worker, audio, group, name)
+        want_times, want = _golden_frames(reference, frames, name)
+        assert times == want_times, name
+        assert numpy.array_equal(values, want, equal_nan=True), name
 
 
 @pytest.mark.env
 def test_member_phonation_f0_track_parity(real_worker: RealWorkers) -> None:
-    """The f0 and strength tracks are 1.x's frames on the `k * hop` grid, 0 where 1.x had NaN."""
-    assert numpy.array_equal(_track(real_worker, "f0_hz"), _golden_on_grid("f0_times", "f0_hz", 400))
-    assert numpy.array_equal(_track(real_worker, "f0_strength"), _golden_on_grid("f0_times", "f0_strength", 400))
+    """The f0 and strength tracks are 1.x's frames at 1.x's frame times, NaN where 1.x had NaN."""
+    _same_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"f0"})
 
 
 @pytest.mark.env
 def test_member_phonation_hnr_track_parity(real_worker: RealWorkers) -> None:
-    """The harmonics-to-noise track is 1.x's frames on the `k * hop` grid."""
-    assert numpy.array_equal(_track(real_worker, "hnr_db"), _golden_on_grid("hnr_times", "hnr_db", 400))
+    """The harmonics-to-noise track is 1.x's frames at 1.x's frame times, Praat's -200 dB a missing value."""
+    _same_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"hnr"})
 
 
 @pytest.mark.env
 def test_member_phonation_formant_track_parity(real_worker: RealWorkers) -> None:
-    """F1 to F4 and their bandwidths are 1.x's frames on the `k * hop` grid, 0 where 1.x had NaN."""
-    for key in [f"{p}{k}_hz" for p in ("f", "b") for k in range(1, 5)]:
-        assert numpy.array_equal(_track(real_worker, key), _golden_on_grid("formant_times", key, 400)), key
+    """F1 to F4 and their bandwidths are 1.x's frames at 1.x's frame times, NaN where 1.x had NaN."""
+    _same_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"formants"})
+
+
+ODD_SAMPLES = 16_021
+"""A length that is not a whole number of hops, as in the reference of `GOLDEN["odd"]`."""
+
+
+@pytest.mark.env
+def test_tracks_and_summary_of_a_length_off_the_hop_equal_1x_frame_for_frame(real_worker: RealWorkers) -> None:
+    """At 16021 samples Praat's frames sit off the `k * hop` instants; the times and values are still 1.x's."""
+    audio = _audio(voice_signals.voiced()[:ODD_SAMPLES])
+    _same_frames(real_worker, GOLDEN["odd"], audio, {"f0", "hnr", "formants"})
+    summary = _intervals(_real(real_worker, "praat", audio)["features"])
+    assert summary.values is not None
+    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    assert got == pytest.approx({f: GOLDEN["odd"]["summary"][f] for f in pr.SUMMARY}, rel=1e-9)
+
+
+def _burst() -> numpy.ndarray:
+    """A 40 ms voiced burst in 2 s of near silence."""
+    x = 1e-4 * numpy.random.default_rng(1).standard_normal(32000)
+    t = numpy.arange(640) / 16000
+    x[16000:16640] += 0.3 * numpy.sin(2 * numpy.pi * 150 * t) + 0.1 * numpy.sin(2 * numpy.pi * 300 * t)
+    return x
+
+
+@pytest.mark.env
+def test_a_short_burst_in_silence_leaves_only_what_is_undefined_missing(real_worker: RealWorkers) -> None:
+    """The features the burst defines are numbers; the undefined ones, whichever they are, are NaN, and none faults."""
+    summary = _intervals(_real(real_worker, "praat", _audio(_burst()))["features"])
+    assert summary.values is not None
+    row = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    assert row["duration"] == 2.0 and numpy.isfinite(row["mean_intensity_db"])
+    assert numpy.isnan(list(row.values())).any() and numpy.isfinite(list(row.values())).sum() > len(row) // 2
+
+
+@pytest.mark.env
+def test_white_noise_has_a_duration_and_nothing_that_needs_a_pitch(real_worker: RealWorkers) -> None:
+    """Noise has no pitch: every feature that takes the f0 range is NaN, and `duration`, which does not, is a number."""
+    noise = 0.1 * numpy.random.default_rng(2).standard_normal(32000)
+    summary = _intervals(_real(real_worker, "praat", _audio(noise))["features"])
+    assert summary.values is not None
+    row = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    assert row["duration"] == 2.0
+    assert all(numpy.isnan(v) for k, v in row.items() if k != "duration")
+    only = _intervals(
+        _real(real_worker, "praat", _audio(noise), features=["duration", "mean_intensity_db"])["features"]
+    )
+    assert only.values is not None and only.values[0].tolist()[0] == 2.0 and numpy.isnan(only.values[0, 1])
+
+
+@pytest.mark.env
+def test_formant_tracks_of_unvoiced_audio_need_no_pitch_and_f0_is_missing_throughout(real_worker: RealWorkers) -> None:
+    """Noise gives formant frames with values; its f0 track exists at Praat's frames, every f0 NaN."""
+    audio = _audio(0.1 * numpy.random.default_rng(3).standard_normal(32000))
+    _, formant = _track_of(real_worker, audio, "formants", "f1_hz")
+    times, f0 = _track_of(real_worker, audio, "f0", "f0_hz")
+    assert numpy.isfinite(formant).any() and len(times) > 100 and numpy.isnan(f0).all()
+
+
+@pytest.mark.env
+def test_a_given_f0_range_runs_the_default_features_and_echoes_the_range(real_worker: RealWorkers) -> None:
+    """With `f0_range_hz` the range columns are the given range, the derivation's own columns are missing."""
+    t = numpy.arange(32000) / 16000
+    tone = 0.2 * sum(numpy.sin(2 * numpy.pi * 200.0 * k * t) / k for k in range(1, 6))
+    summary = _intervals(
+        _real(real_worker, "praat", _audio(numpy.asarray(tone)), f0_range_hz=[75.0, 500.0])["features"]
+    )
+    assert summary.values is not None
+    row = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    assert (row["pitch_floor"], row["pitch_ceiling"]) == (75.0, 500.0)
+    assert numpy.isnan(row["pitch_frames"]) and numpy.isnan(row["pitch_range_fell_back"])
+    assert abs(row["mean_f0_hertz"] - 200.0) < 1.0

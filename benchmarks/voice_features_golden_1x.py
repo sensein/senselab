@@ -13,7 +13,6 @@ import argparse
 import importlib.util
 import io
 import json
-import math
 import sys
 import tarfile
 import types
@@ -29,6 +28,8 @@ PHONATION = "src/senselab/audio/tasks/phonation/api.py"
 OPENSMILE = "src/senselab/audio/tasks/features_extraction/opensmile.py"
 SUMMARY_FLAGS = {"speech_rate": False, "cpp_descriptors": False}
 RATE = 16_000
+ODD_SAMPLES = 16_021
+"""A length that is not a whole number of hops, so Praat's frames sit off the `k * hop` instants."""
 HOP_S = 0.005
 HNR_SILENCE_THRESHOLD = 0.1
 HNR_PERIODS_PER_WINDOW = 4.5
@@ -101,9 +102,9 @@ def _load(name: str, path: Path) -> types.ModuleType:
     return module
 
 
-def _array(values: object) -> list[float | None]:
-    """Return `values` as floats, a NaN as None: JSON has no NaN."""
-    return [None if math.isnan(v) else float(v) for v in numpy.asarray(values, dtype=numpy.float64)]
+def _array(values: object) -> str:
+    """Return `values` as the hex of their little-endian float64 bytes, so a NaN and every digit survive."""
+    return numpy.asarray(values, dtype="<f8").tobytes().hex()
 
 
 def _reference(
@@ -164,7 +165,9 @@ def main(checkout: Path, out: Path, archive: Path | None = None, count: int = 0)
     phonation = _load("senselab.audio.tasks.phonation.api", checkout / PHONATION)
     smile = _load("senselab.audio.tasks.features_extraction.opensmile", checkout / OPENSMILE)
     if archive is None:
-        golden = _reference(praat, phonation, smile, signals.voiced(), signals.RATE)
+        voiced = signals.voiced()
+        golden = _reference(praat, phonation, smile, voiced, signals.RATE)
+        golden["odd"] = _reference(praat, phonation, smile, voiced[:ODD_SAMPLES], signals.RATE)
     else:
         golden = {
             "items": [

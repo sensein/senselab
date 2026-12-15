@@ -60,9 +60,9 @@ class Summarize:
 
     The result is one `Intervals` with a row per group, from the group's first start to its last end, labelled by the
     group (0 with no key), and a value column `<column>.<stat>` for each column, then each statistic in the order given,
-    in the column's unit and `1` for `count`. A reading of a `dB` or `dBFS` column at `FLOOR_DBFS` has no power: it is
-    left out of every statistic and of `count`, and a group with none measured reads `FLOOR_DBFS` for `mean` and
-    `median` and 0 for the rest.
+    in the column's unit and `1` for `count`. A missing reading (NaN) is left out of every statistic and of `count`,
+    and so is a reading of a `dB` or `dBFS` column at `FLOOR_DBFS`, which has no power. A group with none measured
+    reads `FLOOR_DBFS` for `mean` and `median` and 0 for the rest in such a column, and NaN in any other.
     """
 
     inputs = {"measures": Intervals}
@@ -75,14 +75,22 @@ class Numpy:
     """The statistics in numpy."""
 
 
+_EMPTY = {(False, True): float("nan"), (False, False): float("nan"), (True, True): FLOOR_DBFS, (True, False): 0.0}
+"""What a statistic reads over no measured reading, by whether the column is a `level` and the statistic a location."""
+
+
 def statistic(x: numpy.ndarray, stat: Stat, level: bool) -> float:
-    """Return `stat` of `x`, floor-valued readings of a `level` column left out; `FLOOR_DBFS` if none remain."""
+    """Return `stat` of `x`, missing readings and floor-valued ones of a `level` column left out.
+
+    With none left, a `level` column reads `FLOOR_DBFS` for `mean` and `median` and 0 for the rest; another is NaN.
+    """
+    x = x[~numpy.isnan(x)]
     if level:
         x = x[x != FLOOR_DBFS]
     if stat is Stat.COUNT:
         return float(x.size)
     if not x.size:
-        return FLOOR_DBFS if stat in (Stat.MEAN, Stat.MEDIAN) else 0.0
+        return _EMPTY[level, stat in (Stat.MEAN, Stat.MEDIAN)]
     if stat is Stat.MEAN:
         return float(x.mean())
     if stat is Stat.MEDIAN:

@@ -53,7 +53,7 @@ def _value_matrix(v: object) -> numpy.ndarray:
     a = as_numeric_array(v, 2)
     if a.shape[1] == 0:
         raise ValueError("value columns are named, and at least one: leave `values` None for none")
-    return require_finite(a, "value columns")
+    return require_finite(a, "value columns", nan_is_missing=True)
 
 
 def _check_lengths(**columns: numpy.ndarray | None) -> None:
@@ -103,8 +103,8 @@ class Intervals(Formatted):
     """Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.
 
     `time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;
-    a time need not be a multiple of it. `values` are optional finite measurements of each span, one column per entry
-    of `value_names`, in `value_units`.
+    a time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of
+    `value_names`, in `value_units`; a NaN is a missing one.
     """
 
     format: FormatTag = "intervals@3.0"
@@ -121,7 +121,7 @@ class Intervals(Formatted):
         Annotated[
             numpy.ndarray,
             BeforeValidator(_value_matrix),
-            ArrayForm(("number",), 2, None, "One row per span, one finite column per value name."),
+            ArrayForm(("number",), 2, None, "One row per span, one column per value name; a NaN is a missing value."),
         ]
         | None
     ) = None

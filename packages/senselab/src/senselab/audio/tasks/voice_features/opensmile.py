@@ -2,7 +2,7 @@
 
 `load` takes `{"stub": True}` for the stub engine or `{"device": ...}` for openSMILE; `handle` answers one
 `intervals@3.0` summary per item, or its typed fault. Imports are stdlib, numpy, `senselab_worker` and `common`;
-`opensmile` loads when the engine is built.
+`opensmile` loads when the engine is built. A functional openSMILE leaves undefined is NaN.
 """
 
 import hashlib
@@ -94,7 +94,8 @@ EGEMAPS_FEATURES: tuple[str, ...] = (
 """The 88 functionals of eGeMAPSv02, in the library's column order."""
 _BASE_UNITS = (
     (r"^F0semitone", "semitone"),
-    (r"^(jitterLocal|spectralFlux|mfcc|slope|loudness)", "1"),
+    (r"^slope", "1/Hz"),
+    (r"^(jitterLocal|spectralFlux|mfcc|loudness)", "1"),
     (r"^(shimmerLocaldB|HNRdBACF|logRelF0|F\damplitude|alphaRatio|hammarbergIndex|equivalentSoundLevel)", "dB"),
     (r"^F\d(frequency|bandwidth)", "Hz"),
 )
@@ -146,17 +147,13 @@ class OpenSmileEngine:
         """Return the value of each feature.
 
         Raises:
-            ContentFault: if openSMILE fails on the recording or a feature is not finite.
+            ContentFault: if openSMILE fails on the recording.
         """
         try:
             frame = self.smile.process_signal(samples.astype(numpy.float32), int(rate))
         except Exception as exc:  # noqa: BLE001 - openSMILE raises untyped errors on audio it cannot analyse
             raise ContentFault(f"opensmile failed: {exc}") from exc
-        row = {name: float(frame[name].iloc[0]) for name in features}
-        undefined = [name for name, value in row.items() if not numpy.isfinite(value)]
-        if undefined:
-            raise ContentFault(f"undefined for this recording: {undefined}; leave them out of `features`")
-        return [row[name] for name in features]
+        return [v if numpy.isfinite(v := float(frame[name].iloc[0])) else float("nan") for name in features]
 
 
 def load(init: dict[str, Any]) -> State:

@@ -4,9 +4,9 @@ from collections.abc import Callable, Mapping
 from typing import Literal
 
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import BackendParams, Env, TaskParams, backend, task
+from senselab_core.kernel.declare import BackendParams, Env, Offers, TaskParams, backend, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, RegularSeries
+from senselab_core.kernel.signals import Audio, Recording
 
 from senselab.audio.tasks.voice_features.common import MIN_INPUT_NS
 
@@ -23,7 +23,7 @@ class VoiceFeaturesParams(TaskParams):
     )
     output: Literal["summary", "track"] = Field(
         default="summary",
-        description="`summary`: one value per feature over the recording; `track`: one series per feature.",
+        description="`summary`: one value per feature over the recording; `track`: each feature at its frame times.",
         examples=["summary"],
     )
     f0_range_hz: tuple[float, float] | None = Field(
@@ -51,13 +51,14 @@ class VoiceFeaturesParams(TaskParams):
 class VoiceFeatures:
     """Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column of each.
 
-    Under `output="track"`, `features` is `Absent` (`not-measured`) and `tracks` holds one series per feature, sampled
-    at `hop_length_s`; under `summary`, `tracks` is `Absent`. A feature the recording leaves undefined is refused
-    and named. Measure spans of a recording by cropping it first.
+    Under `output="track"`, `features` is `Absent` (`not-measured`) and `tracks` is one recording of irregular groups,
+    one per analysis, at its frame times, a missing frame NaN; under `summary`, `tracks` is `Absent`. A feature the
+    recording leaves undefined is NaN (a missing value). `praat` takes mono 16 kHz audio, so resample first, and is the
+    default backend; `opensmile` is not for commercial use. Measure spans of a recording by cropping it first.
     """
 
     inputs = {"audio": Audio}
-    outputs = {"features": Intervals, "tracks": list[RegularSeries]}
+    outputs = {"features": Intervals, "tracks": Recording}
     Params = VoiceFeaturesParams
 
 
@@ -65,10 +66,14 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
     name: str,
     worker: str,
     sources: Mapping[str, str],
+    offers: Mapping[str, tuple[str, ...]],
     params: type[BackendParams] = BackendParams,
     supports: Mapping[str, tuple[object, ...]] | None = None,
 ) -> Callable[[type], type]:
-    """Return the decorator that declares backend `name` of `audio.voice_features`: isolated, CPU, batch invariant."""
+    """Return the decorator that declares backend `name` of `audio.voice_features`: isolated, CPU, batch invariant.
+
+    `offers` lists the `features` the backend gives for each `output`; a call naming another fails at plan time.
+    """
     return backend(
         task="audio.voice_features",
         name=name,
@@ -83,4 +88,5 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
         devices=("cpu",),
         batch_invariant=True,
         supports=supports or {},
+        offers=Offers(param="features", by="output", values=offers),
     )

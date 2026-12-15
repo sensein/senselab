@@ -7,22 +7,16 @@ from pathlib import Path
 
 import numpy
 import pytest
-from senselab.audio.tasks.voice_features import common
 from senselab.audio.tasks.voice_features import praat as pr
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.testing.workers import RealWorkers
-from voice_features_test import _audio, _group, _intervals, _real, golden_array
+from voice_features_test import _audio, _intervals, _real, _same_frames, golden_array
 
 HERE = Path(__file__).resolve().parent
 LIBRISPEECH = HERE.parents[5] / "benchmarks" / "manifests" / "librispeech-test-clean.yaml"
 GENERATOR = HERE.parents[5] / "benchmarks" / "voice_features_golden_1x.py"
 UTTERANCES = 3
 """How many LibriSpeech utterances the parity run compares."""
-HOP = 0.005
-TRACKS = [("f0_hz", "f0_times"), ("f0_strength", "f0_times"), ("hnr_db", "hnr_times")] + [
-    (f"{p}{k}_hz", "formant_times") for p in ("f", "b") for k in range(1, 5)
-]
-"""Each track and the frame times 1.x gives it."""
 
 
 @pytest.mark.usecase
@@ -41,20 +35,9 @@ def test_member_features_librispeech_parity(real_worker: RealWorkers, tmp_path: 
     items = json.loads(reference.read_text())["items"]
     assert len(items) == UTTERANCES
     for item in items:
-        samples = golden_array(item["samples"]).astype(numpy.float32)
-        audio = _audio(samples)
+        audio = _audio(golden_array(item["samples"]).astype(numpy.float32))
         summary = _intervals(_real(real_worker, "praat", audio)["features"])
         assert summary.values is not None
         got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
-        assert got == pytest.approx({f: item["summary"][f] for f in pr.SUMMARY}, rel=1e-9), item["id"]
-        count = common.grid_length(samples.size, 16000.0, HOP)
-        for name, frames in TRACKS:
-            track = _group(_real(real_worker, "praat", audio, output="track", features=[name])["tracks"][0])
-            assert track.data is not None
-            want = common.on_grid(
-                golden_array(item["tracks"][frames]),
-                numpy.nan_to_num(golden_array(item["tracks"][name]), nan=0.0),
-                HOP,
-                count,
-            )
-            assert numpy.array_equal(track.data[0], want.astype(numpy.float32)), (item["id"], name)
+        assert got == pytest.approx({f: item["summary"][f] for f in pr.SUMMARY}, rel=1e-9, nan_ok=True), item["id"]
+        _same_frames(real_worker, item, audio, {"f0", "hnr", "formants"})

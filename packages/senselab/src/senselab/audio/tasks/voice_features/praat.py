@@ -1,12 +1,13 @@
 """Worker of backend `praat` of `audio.voice_features`: Praat through parselmouth, a summary or tracks per item.
 
 `load` takes `{"stub": True}` for the stub engine or `{"device": ...}` for Praat; `handle` answers one `intervals@3.0`
-summary or one `regular-group@3.0` list per item, or its typed fault. Imports are stdlib, numpy, `senselab_worker` and
-`common`; `parselmouth` loads when the engine is built.
+summary or one `recording@3.0` of irregular groups at Praat's frame times per item, or its typed fault. A feature
+Praat leaves undefined is NaN. Imports are stdlib, numpy, `senselab_worker` and `common`; `parselmouth` loads when the
+engine is built.
 """
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,10 +23,8 @@ from senselab.audio.tasks.voice_features.common import (
     check_init,
     chosen,
     duration_ns,
-    grid_length,
     intervals_wire,
-    on_grid,
-    track_wire,
+    recording_wire,
 )
 from senselab.item_faults import mono_samples
 
@@ -39,6 +38,8 @@ PITCH_FLOOR_PERCENTILE = 5.0
 PITCH_CEILING_QUARTILE = 75.0
 HNR_SILENCE_THRESHOLD = 0.1
 HNR_PERIODS_PER_WINDOW = 4.5
+HNR_UNDEFINED_DB = -200.0
+"""What Praat's harmonicity holds in a frame it judges silent."""
 PERIOD_LIMITS = (0.0001, 0.02, 1.3)
 """Praat's `shortest period`, `longest period` and `maximum period factor` for jitter and shimmer."""
 AMPLITUDE_FACTOR = 1.6
@@ -61,7 +62,7 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "mean_hnr_db": ("harmonicity", "dB"),
     "std_hnr_db": ("harmonicity", "dB"),
     "spectral_slope": ("slope", "dB"),
-    "spectral_tilt": ("slope", "dB"),
+    "spectral_tilt": ("slope", "dB/Hz"),
     "mean_f1_loc": ("formants", "Hz"),
     "std_f1_loc": ("formants", "Hz"),
     "mean_b1_loc": ("formants", "Hz"),
@@ -87,15 +88,17 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "dda_shimmer": ("shimmer", "1"),
 }
 """Each summary feature's group and unit; a group is computed once for all its requested features."""
+READS_RANGE = frozenset({"pitch", "intensity", "harmonicity", "slope", "formants", "moments", "jitter", "shimmer"})
+"""The summary groups that take the f0 range; `duration` does not, and `range` is the range itself."""
 FORMANT_ORDERS = (1, 2, 3, 4)
-TRACKS: dict[str, str] = {
-    "f0_hz": "Hz",
-    "f0_strength": "1",
-    **{f"f{k}_hz": "Hz" for k in FORMANT_ORDERS},
-    **{f"b{k}_hz": "Hz" for k in FORMANT_ORDERS},
-    "hnr_db": "dB",
+TRACKS: dict[str, tuple[str, str]] = {
+    "f0_hz": ("f0", "Hz"),
+    "f0_strength": ("f0", "1"),
+    "hnr_db": ("hnr", "dB"),
+    **{f"f{k}_hz": ("formants", "Hz") for k in FORMANT_ORDERS},
+    **{f"b{k}_hz": ("formants", "Hz") for k in FORMANT_ORDERS},
 }
-"""Each track feature and its unit. A frame with no value reads 0, as Praat reports an unvoiced frame."""
+"""Each track feature's group, whose channels share Praat's frame times, and its unit; a frame with no value is NaN."""
 OFFERED = {"summary": tuple(SUMMARY), "track": tuple(TRACKS)}
 BACKEND_PARAMS = (
     "search_floor_hz",
@@ -111,6 +114,10 @@ BACKEND_PARAMS = (
 )
 
 
+class NoPitch(ValueError):
+    """The wide pitch search placed no voiced frame, so the recording has no f0 range of its own."""
+
+
 @dataclass(frozen=True)
 class Settings:
     """One call's analysis settings: the task's window, hop and f0 range, and the backend's params."""
@@ -121,6 +128,10 @@ class Settings:
     backend: Mapping[str, Any]
 
 
+Frames = tuple[numpy.ndarray, dict[str, numpy.ndarray]]
+"""A track group: its frame times in seconds and each channel's values at them."""
+
+
 class StubEngine:
     """The fake stack's engine: each feature is a finite number derived from the samples and its name."""
 
@@ -128,11 +139,16 @@ class StubEngine:
         """Return one finite value per feature."""
         return [self._value(samples, name) for name in features]
 
-    def tracks(
-        self, samples: numpy.ndarray, features: Sequence[str], settings: Settings, count: int
-    ) -> dict[str, numpy.ndarray]:
-        """Return `count` finite samples of each track."""
-        return {name: self._value(samples, name) + numpy.arange(count, dtype=numpy.float64) for name in features}
+    def tracks(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> dict[str, Frames]:
+        """Return each requested group at `hop_s` steps from half a step, its first value missing."""
+        count = max(2, int(samples.size / EXPECTED_RATE / settings.hop_s))
+        times = (numpy.arange(count) + 0.5) * settings.hop_s
+        out: dict[str, Frames] = {}
+        for name in features:
+            values = self._value(samples, name) + numpy.arange(count, dtype=numpy.float64)
+            values[0] = numpy.nan
+            out.setdefault(TRACKS[name][0], (times, {}))[1][name] = values
+        return out
 
     @staticmethod
     def _value(samples: numpy.ndarray, name: str) -> float:
@@ -141,31 +157,40 @@ class StubEngine:
 
 
 class PraatEngine:
-    """Praat through parselmouth."""
+    """Praat through parselmouth; `library` is the parselmouth module."""
 
-    def __init__(self) -> None:
-        """Import parselmouth."""
-        import parselmouth  # noqa: PLC0415 - loads when the engine is built
+    def __init__(self, library: Any = None) -> None:  # noqa: ANN401 - the parselmouth module, or a stand-in
+        """Import parselmouth unless `library` is given."""
+        if library is None:
+            import parselmouth  # noqa: PLC0415 - loads when the engine is built
 
-        self.parselmouth = parselmouth
-        self.call = parselmouth.praat.call
+            library = parselmouth
+        self.parselmouth = library
+        self.call = library.praat.call
 
     def sound(self, samples: numpy.ndarray) -> Any:  # noqa: ANN401 - a parselmouth Sound
         """Return `samples` as a Praat sound at `EXPECTED_RATE`."""
         return self.parselmouth.Sound(samples.astype(numpy.float64), sampling_frequency=float(EXPECTED_RATE))
 
+    def attempt(self, measure: Callable[[], Mapping[str, float]]) -> Mapping[str, float]:
+        """Return `measure()`, or nothing where Praat fails or the recording has no such value."""
+        try:
+            return measure()
+        except (self.parselmouth.PraatError, ValueError, ZeroDivisionError):
+            return {}
+
     def derive_range(self, snd: Any, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401
         """Return `pitch_floor`, `pitch_ceiling`, `pitch_frames` and `pitch_range_fell_back` of the recording.
 
         Raises:
-            ContentFault: if the wide search places no pitch.
+            NoPitch: if the wide search places no voiced frame.
         """
         search_floor, search_ceiling = float(backend["search_floor_hz"]), float(backend["search_ceiling_hz"])
         wide = snd.to_pitch_ac(time_step=RANGE_STEP_SECONDS, pitch_floor=search_floor, pitch_ceiling=search_ceiling)
         voiced = wide.selected_array["frequency"]
         voiced = voiced[voiced != 0]
         if voiced.size == 0:
-            raise ContentFault(f"no pitch in [{search_floor}, {search_ceiling}] Hz; pass `f0_range_hz`")
+            raise NoPitch(f"no pitch in [{search_floor}, {search_ceiling}] Hz")
         low, upper_quartile, high = numpy.percentile(
             voiced, [PITCH_FLOOR_PERCENTILE, PITCH_CEILING_QUARTILE, float(backend["pitch_pinned_percentile"])]
         )
@@ -189,37 +214,51 @@ class PraatEngine:
         }
 
     def summary(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> list[float]:
-        """Return the value of each feature, computing each group once.
+        """Return the value of each feature, NaN where it is undefined; each group is computed once and on its own.
 
-        Raises:
-            ContentFault: if Praat fails on the recording, or a feature is undefined for it.
+        The f0 range is derived only when a requested group reads it and none is given. Where it cannot be derived,
+        the groups that read it are NaN and `duration` is not.
         """
         snd = self.sound(samples)
         wanted = {SUMMARY[f][0] for f in features}
         found: dict[str, float] = {}
-        try:
-            derived = self.derive_range(snd, settings.backend) if settings.f0_range_hz is None else None
-            floor, ceiling = settings.f0_range_hz or (derived["pitch_floor"], derived["pitch_ceiling"])  # type: ignore[index]
-            found.update(derived or {})
-            groups = {
-                "duration": lambda: {"duration": float(snd.duration)},
-                "pitch": lambda: self.pitch(snd, floor, ceiling, settings.hop_s),
-                "intensity": lambda: self.intensity(snd, floor, settings.hop_s),
-                "harmonicity": lambda: self.harmonicity(snd, floor, settings.hop_s),
-                "slope": lambda: self.slope(snd, floor, ceiling),
-                "formants": lambda: self.formants(snd, floor, ceiling, settings),
-                "moments": lambda: self.moments(snd, floor, ceiling, settings),
-                "jitter": lambda: self.jitter(snd, floor, ceiling),
-                "shimmer": lambda: self.shimmer(snd, floor, ceiling),
-            }
-            for group in sorted(wanted - {"range"}):
-                found.update(groups[group]())
-        except self.parselmouth.PraatError as exc:
-            raise ContentFault(f"praat failed: {exc}") from exc
-        undefined = [f for f in features if not numpy.isfinite(found[f])]
-        if undefined:
-            raise ContentFault(f"undefined for this recording: {undefined}; leave them out of `features`")
-        return [float(found[f]) for f in features]
+        floor = ceiling = None
+        if settings.f0_range_hz is not None:
+            floor, ceiling = settings.f0_range_hz
+            found |= {"pitch_floor": floor, "pitch_ceiling": ceiling}
+        elif wanted & (READS_RANGE | {"range"}):
+            derived = self.attempt(lambda: self.derive_range(snd, settings.backend))
+            found |= derived
+            floor, ceiling = derived.get("pitch_floor"), derived.get("pitch_ceiling")
+        for group in sorted(wanted - {"range"}):
+            if group in READS_RANGE and floor is None:
+                continue
+            found |= self.attempt(lambda group=group: self.measure(group, snd, floor, ceiling, settings))  # type: ignore[misc]
+        return [float(v) if (v := found.get(f)) is not None and numpy.isfinite(v) else float("nan") for f in features]
+
+    def measure(
+        self,
+        group: str,
+        snd: Any,  # noqa: ANN401 - a parselmouth Sound
+        floor: float | None,
+        ceiling: float | None,
+        settings: Settings,
+    ) -> Mapping[str, float]:
+        """Return the features of summary `group`."""
+        if group == "duration":
+            return {"duration": float(snd.duration)}
+        assert floor is not None and ceiling is not None  # noqa: S101 - `summary` skips a group that reads the range without one
+        hop = settings.hop_s
+        return {
+            "pitch": lambda: self.pitch(snd, floor, ceiling, hop),
+            "intensity": lambda: self.intensity(snd, floor, hop),
+            "harmonicity": lambda: self.harmonicity(snd, floor, hop),
+            "slope": lambda: self.slope(snd, floor, ceiling),
+            "formants": lambda: self.formants(snd, floor, ceiling, settings),
+            "moments": lambda: self.moments(snd, floor, ceiling, settings),
+            "jitter": lambda: self.jitter(snd, floor, ceiling),
+            "shimmer": lambda: self.shimmer(snd, floor, ceiling),
+        }[group]()
 
     def pitch(self, snd: Any, floor: float, ceiling: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401
         """Return the mean and standard deviation of f0 in Hz."""
@@ -273,21 +312,14 @@ class PraatEngine:
         """Return the mean and standard deviation of F1, F2 and their bandwidths at the glottal pulses.
 
         Raises:
-            ContentFault: if the recording has no glottal pulse in the f0 range.
+            ValueError: if the recording has no glottal pulse in the f0 range.
         """
-        p = settings.backend
-        formants = snd.to_formant_burg(
-            time_step=settings.hop_s,
-            max_number_of_formants=int(p["max_formants"]),
-            maximum_formant=float(p["maximum_formant_hz"]),
-            window_length=settings.window_s,
-            pre_emphasis_from=float(p["pre_emphasis_from_hz"]),
-        )
+        formants = self.formant_object(snd, settings)
         pitch = snd.to_pitch_cc(time_step=settings.hop_s, pitch_floor=floor, pitch_ceiling=ceiling)
         pulses = self.call([snd, pitch], "To PointProcess (cc)")
         count = int(self.call(pulses, "Get number of points"))
         if count == 0:
-            raise ContentFault("no glottal pulse in the f0 range; formants at pulses are undefined")
+            raise ValueError("no glottal pulse in the f0 range; formants at pulses are undefined")
         times = [self.call(pulses, "Get time from index", i + 1) for i in range(count)]
         hertz = self.parselmouth.FormantUnit.HERTZ
         out: dict[str, float] = {}
@@ -301,6 +333,17 @@ class PraatEngine:
                 f"std_b{order}_loc": float(numpy.nanstd(b)),
             }
         return out
+
+    def formant_object(self, snd: Any, settings: Settings) -> Any:  # noqa: ANN401
+        """Return Praat's Burg formant analysis of `snd` under the backend's formant params."""
+        p = settings.backend
+        return snd.to_formant_burg(
+            time_step=settings.hop_s,
+            max_number_of_formants=int(p["max_formants"]),
+            maximum_formant=float(p["maximum_formant_hz"]),
+            window_length=settings.window_s,
+            pre_emphasis_from=float(p["pre_emphasis_from_hz"]),
+        )
 
     def moments(self, snd: Any, floor: float, ceiling: float, settings: Settings) -> dict[str, float]:  # noqa: ANN401
         """Return the mean over voiced frames of the spectral centre of gravity, deviation, skewness and kurtosis."""
@@ -359,59 +402,75 @@ class PraatEngine:
             )
         }
 
-    def tracks(
-        self, samples: numpy.ndarray, features: Sequence[str], settings: Settings, count: int
-    ) -> dict[str, numpy.ndarray]:
-        """Return each requested track as `count` samples at `k * hop_s`.
+    def tracks(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> dict[str, Frames]:
+        """Return each requested track group at Praat's own frame times, NaN where a frame has no value.
+
+        The f0 range is derived only for the f0 and hnr groups; where the wide search places no pitch, they run over
+        the search range and their f0 is missing throughout.
 
         Raises:
-            ContentFault: if Praat fails on the recording or no f0 range can be derived.
+            ContentFault: if Praat fails on the recording.
         """
-        snd, hop = self.sound(samples), settings.hop_s
         try:
-            floor, ceiling = settings.f0_range_hz or tuple(
-                self.derive_range(snd, settings.backend)[k] for k in ("pitch_floor", "pitch_ceiling")
-            )
-            out: dict[str, numpy.ndarray] = {}
-            if {"f0_hz", "f0_strength"} & set(features):
-                pitch = snd.to_pitch_cc(time_step=hop, pitch_floor=floor, pitch_ceiling=ceiling)
-                times = numpy.asarray(pitch.xs(), dtype=numpy.float64)
-                frames = pitch.selected_array
-                out["f0_hz"] = on_grid(times, numpy.asarray(frames["frequency"], dtype=numpy.float64), hop, count)
-                out["f0_strength"] = on_grid(times, numpy.asarray(frames["strength"], dtype=numpy.float64), hop, count)
-            if "hnr_db" in features:
-                harmonicity = snd.to_harmonicity_cc(
-                    time_step=hop,
-                    minimum_pitch=floor,
-                    silence_threshold=HNR_SILENCE_THRESHOLD,
-                    periods_per_window=HNR_PERIODS_PER_WINDOW,
-                )
-                values = numpy.asarray(harmonicity.values, dtype=numpy.float64).squeeze(0)
-                out["hnr_db"] = on_grid(numpy.asarray(harmonicity.xs(), dtype=numpy.float64), values, hop, count)
-            if any(f.startswith(("f", "b")) and f.endswith("_hz") and f[1].isdigit() for f in features):
-                out |= self.formant_tracks(snd, settings, count)
+            return self.frames(samples, features, settings)
         except self.parselmouth.PraatError as exc:
             raise ContentFault(f"praat failed: {exc}") from exc
-        return {f: out[f] for f in features}
 
-    def formant_tracks(self, snd: Any, settings: Settings, count: int) -> dict[str, numpy.ndarray]:  # noqa: ANN401
-        """Return F1 to F4 and their bandwidths as `count` samples at `k * hop_s`, 0 where Praat places none."""
-        p, hop = settings.backend, settings.hop_s
-        formants = snd.to_formant_burg(
-            time_step=hop,
-            max_number_of_formants=int(p["max_formants"]),
-            maximum_formant=float(p["maximum_formant_hz"]),
-            window_length=settings.window_s,
-            pre_emphasis_from=float(p["pre_emphasis_from_hz"]),
-        )
+    def frames(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> dict[str, Frames]:
+        """Return `tracks`, leaving a Praat error to its caller."""
+        snd, hop, p = self.sound(samples), settings.hop_s, settings.backend
+        wanted = {TRACKS[f][0] for f in features}
+        out: dict[str, Frames] = {}
+        if wanted & {"f0", "hnr"}:
+            if settings.f0_range_hz is not None:
+                floor, ceiling = settings.f0_range_hz
+            else:
+                try:
+                    derived = self.derive_range(snd, p)
+                    floor, ceiling = derived["pitch_floor"], derived["pitch_ceiling"]
+                except NoPitch:
+                    floor, ceiling = float(p["search_floor_hz"]), float(p["search_ceiling_hz"])
+        if "f0" in wanted:
+            pitch = snd.to_pitch_cc(time_step=hop, pitch_floor=floor, pitch_ceiling=ceiling)
+            frames = pitch.selected_array
+            f0 = numpy.asarray(frames["frequency"], dtype=numpy.float64)
+            out["f0"] = (
+                numpy.asarray(pitch.xs(), dtype=numpy.float64),
+                {
+                    "f0_hz": numpy.where(f0 == 0.0, numpy.nan, f0),
+                    "f0_strength": numpy.asarray(frames["strength"], dtype=numpy.float64),
+                },
+            )
+        if "hnr" in wanted:
+            harmonicity = snd.to_harmonicity_cc(
+                time_step=hop,
+                minimum_pitch=floor,
+                silence_threshold=HNR_SILENCE_THRESHOLD,
+                periods_per_window=HNR_PERIODS_PER_WINDOW,
+            )
+            hnr = numpy.asarray(harmonicity.values, dtype=numpy.float64).squeeze(0)
+            out["hnr"] = (
+                numpy.asarray(harmonicity.xs(), dtype=numpy.float64),
+                {"hnr_db": numpy.where(hnr == HNR_UNDEFINED_DB, numpy.nan, hnr)},
+            )
+        if "formants" in wanted:
+            out["formants"] = self.formant_tracks(snd, settings)
+        return {
+            g: (times, {c: v for c, v in channels.items() if c in features}) for g, (times, channels) in out.items()
+        }
+
+    def formant_tracks(self, snd: Any, settings: Settings) -> Frames:  # noqa: ANN401
+        """Return F1 to F4 and their bandwidths at the formant frames, NaN where Praat places none."""
+        formants = self.formant_object(snd, settings)
         times = numpy.asarray(formants.xs(), dtype=numpy.float64)
         hertz = self.parselmouth.FormantUnit.HERTZ
-        out: dict[str, numpy.ndarray] = {}
+        channels: dict[str, numpy.ndarray] = {}
         for order in FORMANT_ORDERS:
             for prefix, read in (("f", formants.get_value_at_time), ("b", formants.get_bandwidth_at_time)):
-                values = numpy.array([read(order, t, unit=hertz) for t in times], dtype=numpy.float64)
-                out[f"{prefix}{order}_hz"] = on_grid(times, numpy.nan_to_num(values, nan=0.0), hop, count)
-        return out
+                channels[f"{prefix}{order}_hz"] = numpy.array(
+                    [read(order, t, unit=hertz) for t in times], dtype=numpy.float64
+                )
+        return times, channels
 
 
 def load(init: dict[str, Any]) -> State:
@@ -461,21 +520,19 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             outputs: dict[str, Any]
             if output == "summary":
                 values = state.engine.summary(samples, features, settings)
-                units = [SUMMARY[f][1] for f in features]
                 step = round(settings.hop_s * NS_PER_S)
                 length = duration_ns(samples.size, EXPECTED_RATE)
                 outputs = {
-                    "features": intervals_wire(features, units, values, clock_id, length, step),
+                    "features": intervals_wire(
+                        features, [SUMMARY[f][1] for f in features], values, clock_id, length, step
+                    ),
                     "tracks": NOT_MEASURED,
                 }
             else:
-                count = grid_length(samples.size, EXPECTED_RATE, settings.hop_s)
-                found = state.engine.tracks(samples, features, settings, count)
-                rate = 1.0 / settings.hop_s
-                outputs = {
-                    "features": NOT_MEASURED,
-                    "tracks": [track_wire(f, TRACKS[f], found[f], rate) for f in features],
-                }
+                found = state.engine.tracks(samples, features, settings)
+                anchor = dict(item["inputs"]["audio"]["anchor"])
+                units = {f: TRACKS[f][1] for f in features}
+                outputs = {"features": NOT_MEASURED, "tracks": recording_wire(found, units, anchor)}
             results.append({"outputs": outputs})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

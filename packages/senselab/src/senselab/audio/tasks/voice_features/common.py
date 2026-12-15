@@ -87,33 +87,33 @@ def intervals_wire(  # noqa: PLR0913 - the columns, their values, and where the 
     }
 
 
-def track_wire(name: str, unit: str, samples: numpy.ndarray, rate: float) -> dict[str, Any]:
-    """Return the `regular-group@3.0` wire form of the one-channel track `samples` at `rate` Hz."""
-    return {
-        "format": "regular-group@3.0",
-        "channels": [{"name": name, "type": TRACK_CHANNEL_TYPE, "units": unit, "placement": None, "reference": None}],
-        "sampling_rate": float(rate),
-        "data": numpy.asarray(samples, dtype=numpy.float32).reshape(1, -1),
-        "source": None,
-        "source_stamp": None,
-        "decoded": None,
-    }
+def ns_of(seconds: float) -> int:
+    """Return `seconds` in whole ns, to the nearest ns."""
+    return round(seconds * NS_PER_S)
 
 
-def grid_length(frames: int, rate: float, hop_s: float) -> int:
-    """Return how many instants `k * hop_s`, `k >= 0`, lie inside `frames` samples at `rate` Hz (at least one)."""
-    return max(1, math.ceil(Fraction(frames) / Fraction(rate) / Fraction(hop_s)))
+def recording_wire(
+    groups: Mapping[str, tuple[numpy.ndarray, Mapping[str, numpy.ndarray]]],
+    units: Mapping[str, str],
+    anchor: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return the `recording@3.0` wire form of irregular `groups` on `anchor`'s clock.
 
-
-def on_grid(times: numpy.ndarray, values: numpy.ndarray, hop_s: float, count: int) -> numpy.ndarray:
-    """Return `values` of frames at `times` as `count` samples at `k * hop_s`: each is its nearest frame's, 0 outside.
-
-    A frame covers half a frame step either side of its time.
+    Each group is `(frame times in seconds, {channel: values})`; a channel's unit is `units[channel]`, its values NaN
+    where the frame has none, and the times are held in whole ns.
     """
-    if times.size == 0:
-        return numpy.zeros(count)
-    step = float(times[1] - times[0]) if times.size > 1 else hop_s
-    at = numpy.arange(count) * hop_s
-    nearest = numpy.clip(numpy.rint((at - times[0]) / step).astype(numpy.int64), 0, times.size - 1)
-    inside = numpy.abs(at - times[nearest]) <= step / 2.0
-    return numpy.where(inside, values[nearest], 0.0)
+    return {
+        "format": "recording@3.0",
+        "groups": {
+            name: {
+                "channels": [
+                    {"name": c, "type": TRACK_CHANNEL_TYPE, "units": units[c], "placement": None, "reference": None}
+                    for c in channels
+                ],
+                "timestamps_ns": numpy.array([ns_of(t) for t in times], dtype=numpy.int64),
+                "data": numpy.vstack([numpy.asarray(v, dtype=numpy.float64) for v in channels.values()]),
+            }
+            for name, (times, channels) in groups.items()
+        },
+        "anchor": dict(anchor),
+    }

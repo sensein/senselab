@@ -6,7 +6,7 @@ from pydantic import Field
 from senselab_core.kernel.declare import BackendParams
 
 from senselab.audio.tasks.voice_features.declaration import voice_backend
-from senselab.audio.tasks.voice_features.praat import WORKER_MODULE
+from senselab.audio.tasks.voice_features.praat import OFFERED, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -44,6 +44,9 @@ class PraatParams(BackendParams):
     pre_emphasis_from_hz: float = Field(default=50.0, gt=0, description="Praat's pre-emphasis corner.")
 
 
-@voice_backend("praat", WORKER_MODULE, _WORKER_SOURCES, params=PraatParams)
+@voice_backend("praat", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams)
 class Praat:
-    """Praat's pitch, intensity, harmonicity, spectral, formant, jitter and shimmer measures of mono 16 kHz audio."""
+    """Praat's pitch, intensity, harmonicity, spectral, formant, jitter and shimmer measures of mono 16 kHz audio.
+
+    The default backend. parselmouth is GPL-3.0-or-later and runs only in this backend's own env.
+    """

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from senselab.audio.tasks.voice_features.declaration import voice_backend
-from senselab.audio.tasks.voice_features.opensmile import WORKER_MODULE
+from senselab.audio.tasks.voice_features.opensmile import EGEMAPS_FEATURES, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -17,7 +17,13 @@ _WORKER_SOURCES = {
     "opensmile",
     WORKER_MODULE,
     _WORKER_SOURCES,
+    {"summary": EGEMAPS_FEATURES},
     supports={"output": ("summary",), "f0_range_hz": (None,), "win_length_s": (None,), "hop_length_s": (None,)},
 )
 class OpenSmile:
-    """The 88 eGeMAPSv02 functionals of mono audio at any rate, over its own framing."""
+    """The 88 eGeMAPSv02 functionals of mono audio at any rate, over its own framing.
+
+    Not for commercial use: the openSMILE core is under the audEERING Research License, which grants non-commercial
+    use and requires a license from audEERING for the rest. A run whose license policy refuses
+    `LicenseRef-audEERING-Research` is refused this backend at plan time.
+    """

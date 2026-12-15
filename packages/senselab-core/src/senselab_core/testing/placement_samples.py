@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 
 from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.declare import Offers
 from senselab_core.kernel.license import License, LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.runtime.execution.events import ClassActuals, PlacementRecord
@@ -56,11 +57,23 @@ def _node(device: str = "cpu", resource_class: str = "cpu") -> NodePlacement:
 def register_placement_samples(register: Register, license_: License) -> None:
     """Register the samples of every type here through `register` (`values.register_samples`)."""
     _register_kernel(register, license_)
+    _register_offers(register)
     _register_settings(register)
     _register_sections(register)
     _register_sizing(register)
     _register_sizings(register)
     _register_site(register)
+
+
+def _register_offers(register: Register) -> None:
+    register(
+        Offers,
+        lambda: [
+            Offers(param="picks", by="kind", values={"a": ("x", "y"), "b": ("z",)}),
+            Offers(param="p", by="q", values={}),
+        ],
+        invalid_updates=[{"param": ""}, {"by": ""}, {"values": 1}, {"values": {"a": ("",)}}],
+    )
 
 
 def _register_kernel(register: Register, license_: License) -> None:
