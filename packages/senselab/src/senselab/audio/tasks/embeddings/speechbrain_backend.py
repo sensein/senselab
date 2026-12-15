@@ -9,6 +9,7 @@ from senselab.audio.tasks.embeddings.speechbrain import MIN_INPUT_NS, MODEL_ID, 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "speechbrain.py"),
+    "senselab.audio.tasks.embeddings.common": str(_HERE / "common.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
 }
 

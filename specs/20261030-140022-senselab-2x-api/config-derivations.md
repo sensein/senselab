@@ -795,3 +795,13 @@ The causes under which an item cannot have the value, so the absence is itself a
 ### environment
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 14)
+
+### facebook/wav2vec2-base, openai/whisper-large-v3
+
+The two models the `transformers` backend of `audio.embeddings` serves, pinned by the commit the hub reported on 2026-12-15 (0b5b8e868dd8…, 06f233fe06e7…; the latter is the revision alpha PR 649 pins). wav2vec2-base is 1.x's documented SSL example (`ssl_embeddings/doc.md`); whisper-large-v3 is the model PR 649 makes 1.x embed through its encoder. Neither repository ships a license file, so each license is its README's `license:` field at the pinned commit (`apache-2.0` for both), recorded `hf-card`, verified 2026-12-15. Neither is `default_for`: the default `audio.embeddings` model stays the speaker model, and a call to the `transformers` backend names its model.
+
+## packages/senselab/src/senselab/audio/tasks/embeddings/transformers.py (Task 14)
+
+CONV_KERNELS (10, 3, 3, 3, 3, 2, 2) and CONV_STRIDES (5, 2, 2, 2, 2, 2, 2): the `conv_kernel` and `conv_stride` of `Wav2Vec2Config`, the feature encoder shared by wav2vec2, HuBERT and WavLM. The samples one output frame depends on are 1 + Σ (kernel − 1) × (product of the strides before it) = 400, so MIN_INPUT_NS is 400 samples at 16 kHz, 25 ms; an input shorter yields no frame. Whisper's encoder pads to its 30 s window and needs no minimum, so the one declared minimum is the stricter. EXPECTED_RATE 16000: the `sampling_rate` of both models' feature extractors; the worker refuses an extractor of another rate at load. The vector is the mean over frames of the output layer (`last_hidden_state`) in float32, the one-vector configuration of `audio.embeddings` (`layers="output"`, `pool="mean"`); a model with a decoder runs its encoder over consecutive windows of the extractor's `n_samples`, a window's frames cut to the samples it holds (`ceil(samples × frames / window)`), as alpha PR 649 does.
