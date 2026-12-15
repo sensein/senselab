@@ -174,3 +174,40 @@ widths and logistic-equivalent sigmas; `ppg_boundary_probability` gives a contin
 `phone_rate_by_speaker`, `phone_class_duration_stats`, `turn_transition_timing` and `filler_support`
 summarise events against speaker spans. Definitions and measurements:
 `specs/20261017-104500-sparse-ppg-boundaries/design.md`.
+
+### Praat: pitch-range rule, CPP method, and recomputing the B2AI v4.0.0 values
+
+Every Praat measure that needs a pitch range (pitch, intensity, HNR, slope and tilt, formants,
+spectral moments, jitter, shimmer) takes it from `extract_pitch_values`, which offers three rules:
+
+| `pitch_range_rule` | Range |
+|---|---|
+| `"narrowing"` (default) | From this recording's own percentiles inside `search_floor_hz`–`search_ceiling_hz` |
+| `"binned"` | senselab 1.3: 60–250 Hz if the trimmed mean of a 50–600 Hz pass is below 170 Hz, otherwise 100–500 Hz (`binned_*` settings) |
+| `"fixed"` | `search_floor_hz`–`search_ceiling_hz` itself, e.g. 50–1200 Hz |
+
+`cpp_method="frames"` (default) pools every frame with `extract_cpp_descriptors`;
+`cpp_method="voiced_intervals"` is senselab 1.3's method, Praat's own `Get CPPS` per voiced interval
+with values of 4 dB or less dropped (`extract_cpp_descriptors_voiced_intervals`,
+`VoicedIntervalCppSettings`).
+
+The B2AI v4.0.0 release was computed with senselab 1.3.0. To recompute its Praat values from the same
+16 kHz audio, follow b2aiprep 4.0.0's steps and pass `V4_PRAAT_SETTINGS`:
+
+```python
+from senselab.audio.tasks.features_extraction.praat_parselmouth import (
+    V4_PRAAT_SETTINGS,
+    extract_praat_parselmouth_features_from_audios,
+)
+from senselab.audio.tasks.preprocessing import downmix_audios_to_mono, resample_audios
+
+audio = downmix_audios_to_mono([Audio(filepath=path)])[0]
+audio = resample_audios([audio], 16000, lowcut=7900.0)[0]  # 1.3.0 low-passed at 7.9 kHz even at 16 kHz
+[features] = extract_praat_parselmouth_features_from_audios(
+    [audio], time_step=0.01, window_length=0.025, **V4_PRAAT_SETTINGS
+)
+```
+
+Through `extract_features_from_audios`, pass `parselmouth={"time_step": 0.01, "window_length": 0.025,
+**V4_PRAAT_SETTINGS}`. The settings are part of the extractor's cache key, so one `cache_dir` can hold
+results under several settings.
