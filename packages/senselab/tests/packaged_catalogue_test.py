@@ -15,6 +15,7 @@ PHASE_2_MODELS = (
     "google/gemma-4-31B-it-qat-w4a16-ct",
 )
 CLASSIFY_MODELS = ("MIT/ast-finetuned-audioset-10-10-0.4593", "superb/wav2vec2-base-superb-er", "jh4574/yamnet")
+PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 
 
 def _packaged() -> Catalogue:
@@ -23,19 +24,32 @@ def _packaged() -> Catalogue:
 
 @pytest.mark.contract
 def test_packaged_catalogue_loads() -> None:
-    """Every Phase 2 model is an entry pinned by identity, with a default per task and an allowlist of its hubs."""
+    """Every Phase 2 and 4 model is an entry pinned by identity; each task has a default; the hubs are allowlisted."""
     catalogue = _packaged()
-    assert {e.id for e in catalogue.entries} == set(PHASE_2_MODELS + CLASSIFY_MODELS)
+    assert {e.id for e in catalogue.entries} == set(PHASE_2_MODELS + PHASE_4_MODELS + CLASSIFY_MODELS)
     for task in ("audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
     assert catalogue.entry("openai/whisper-large-v3-turbo").license.commercial_use == "yes"
     assert catalogue.entry("nyralabs/CrisperWhisper2.0_turbo").license.commercial_use == "no"
     assert catalogue.entry("pyannote/speaker-diarization-community-1").license.gated
+    for model in PHASE_4_MODELS:
+        assert catalogue.entry(model).license.commercial_use == "yes"
+        assert catalogue.entry(model).tasks == ("audio.embeddings",)
     for model in CLASSIFY_MODELS:
         assert catalogue.entry(model).license.commercial_use == "yes"
         assert catalogue.entry(model).tasks == ("audio.classify",)
     assert catalogue.default("audio.classify").id == CLASSIFY_MODELS[0]
-    assert catalogue.sources() == ("MIT", "google", "jh4574", "nyralabs", "openai", "pyannote", "speechbrain", "superb")
+    assert catalogue.sources() == (
+        "MIT",
+        "facebook",
+        "google",
+        "jh4574",
+        "nyralabs",
+        "openai",
+        "pyannote",
+        "speechbrain",
+        "superb",
+    )
 
 
 @pytest.mark.contract

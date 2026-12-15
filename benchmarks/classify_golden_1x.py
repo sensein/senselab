@@ -1,6 +1,6 @@
 """Write the 1.x classifications of LibriSpeech utterances: the goldens `audio.classify` and `labels.membership` meet.
 
-Usage, in the environment of a synced 1.x checkout at the Task 1 mark::
+Usage, in the environment of a synced 1.x checkout of alpha `c4bb902b71725dd758dfad92b9f6fc182c71fef6`::
 
     python benchmarks/classify_golden_1x.py OUT.json ARCHIVE COUNT KIND MODEL REVISION DEVICE
 
@@ -13,67 +13,19 @@ samples as the hex of little-endian float64, and per window its span in seconds 
 """
 
 import argparse
-import io
 import json
-import tarfile
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-import numpy
 import torch
+from golden_1x import RATE, float32_loads, hex_of, loaded_dtype, utterances
 
-RATE = 16_000
 WIN_S = 2.0
 HOP_S = 1.0
 TOP_K = 3
 ALL_LABELS = 100_000
 """A `top_k` past every model's label count, so each window keeps all of them."""
 KINDS = ("ast", "yamnet", "emotion")
-
-
-def float32_loads(auto_model: Any) -> None:  # noqa: ANN401 - the transformers `AutoModel` class
-    """Make `auto_model.from_pretrained` load float32 weights, as 2.x does, not the checkpoint's own dtype."""
-    original = auto_model.from_pretrained
-
-    def load(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - the third-party signature
-        return original(*args, **{**kwargs, "dtype": torch.float32})
-
-    auto_model.from_pretrained = load
-
-
-def loaded_dtype(pipelines: Mapping[str, Any]) -> str | None:
-    """Return the one dtype of the models of the loaded `pipelines`, None for none (YAMNet loads no torch model).
-
-    Raises:
-        ValueError: when the models differ in dtype.
-    """
-    kinds = {str(p.model.dtype) for p in pipelines.values()}
-    if len(kinds) > 1:
-        raise ValueError(f"expected one model dtype, found {sorted(kinds)}")
-    return kinds.pop() if kinds else None
-
-
-def _hex(values: Any) -> str:  # noqa: ANN401 - an array or a tensor
-    return numpy.asarray(values, dtype="<f8").tobytes().hex()
-
-
-def _utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
-    """Return the first `count` utterances of the LibriSpeech `archive` as `(name, 16 kHz samples)`."""
-    import soundfile  # noqa: PLC0415 - read only here
-
-    found: list[tuple[str, numpy.ndarray]] = []
-    with tarfile.open(archive, "r|gz") as tar:
-        for member in tar:
-            handle = tar.extractfile(member) if member.name.endswith(".flac") else None
-            if handle is None:
-                continue
-            samples, rate = soundfile.read(io.BytesIO(handle.read()), dtype="float32")
-            assert rate == RATE, f"{member.name} is at {rate} Hz"
-            found.append((Path(member.name).stem, samples))
-            if len(found) == count:
-                break
-    return found
 
 
 def _windows(kind: str, audio: Any, model: Any, device: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - 1.x objects
@@ -111,13 +63,13 @@ def main(  # noqa: PLR0913 - the output, the archive and count, and what to clas
     float32_loads(AutoModelForAudioClassification)
     model = None if kind == "yamnet" else HFModel(path_or_uri=model_id, revision=revision)
     items = []
-    for name, samples in _utterances(archive, count):
+    for name, samples in utterances(archive, count):
         audio = Audio(waveform=torch.from_numpy(samples)[None, :], sampling_rate=RATE)
         windows = _windows(kind, audio, model, DeviceType(device))
         items.append(
             {
                 "id": name,
-                "samples": _hex(samples),
+                "samples": hex_of(samples),
                 "windows": [
                     {
                         "start": w["start"],
@@ -137,7 +89,9 @@ def main(  # noqa: PLR0913 - the output, the archive and count, and what to clas
                 "model": model_id,
                 "revision": revision,
                 "device": device,
-                "dtype": loaded_dtype(HuggingFaceAudioClassifier._pipelines),
+                "dtype": None
+                if kind == "yamnet"
+                else loaded_dtype({k: v.model for k, v in HuggingFaceAudioClassifier._pipelines.items()}),
                 "win_length": WIN_S if kind == "ast" else None,
                 "hop_length": HOP_S if kind == "ast" else None,
                 "top_k": TOP_K,

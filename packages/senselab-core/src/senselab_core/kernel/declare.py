@@ -234,7 +234,8 @@ class TaskSpec(Frozen):
     the output is declared as that input's type, or a list of it, and the worker returns the input's class.
     `data_sources` names the packaged files its implementation reads (`DataPath`). `slice_checks` maps a declared
     slice to the `module:function` that checks its value at plan time: `function(value, params)` raises `LookupError`
-    for a value the slice lacks and `ValueError` for one it should not have.
+    for a value the slice lacks and `ValueError` for one it should not have. `bounded_by_input` names the params that
+    are durations in seconds the model's `max_input` bounds, which a plan refuses above it.
     """
 
     name: NonEmptyStr
@@ -249,6 +250,7 @@ class TaskSpec(Frozen):
     like: StrMap = FrozenMapping({})
     data_sources: tuple[DataPath, ...] = ()
     slice_checks: StrMap = FrozenMapping({})
+    bounded_by_input: tuple[NonEmptyStr, ...] = ()
 
     @model_validator(mode="after")
     def _like_names_an_input_of_the_output_type(self) -> "TaskSpec":
@@ -275,6 +277,13 @@ class TaskSpec(Frozen):
             unknown = sorted(set(re.findall(SLICE_PLACEHOLDER, name)) - set(self.params.model_fields))
             if unknown:
                 raise ValueError(f"{self.name}: slice {name!r} names {unknown}, which are not params of the task")
+        return self
+
+    @model_validator(mode="after")
+    def _bounds_name_params(self) -> "TaskSpec":
+        unknown = sorted(set(self.bounded_by_input) - set(self.params.model_fields))
+        if unknown:
+            raise ValueError(f"{self.name}: bounded_by_input names {unknown}, which are not params of the task")
         return self
 
     @model_validator(mode="after")
@@ -709,6 +718,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     replaces: tuple[str, ...] = (),
     data_sources: tuple[str, ...] = (),
     slice_checks: Mapping[str, str] = FrozenMapping({}),
+    bounded_by_input: tuple[str, ...] = (),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -717,7 +727,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     input port to the mode it takes an `Absent` in (`TaskSpec.absent`); `like` maps an output port to the input port
     whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`);
     `data_sources` the packaged files it reads (`TaskSpec.data_sources`); `slice_checks` the plan-time checks of its
-    slices (`TaskSpec.slice_checks`).
+    slices (`TaskSpec.slice_checks`); `bounded_by_input` the params bounded by the model's input (`TaskSpec`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -742,6 +752,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             like=like,
             data_sources=data_sources,
             slice_checks=slice_checks,
+            bounded_by_input=bounded_by_input,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

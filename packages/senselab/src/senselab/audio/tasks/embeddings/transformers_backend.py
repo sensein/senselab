@@ -1,0 +1,17 @@
+"""Backend `transformers` of `audio.embeddings`: a transformers audio encoder in the host env."""
+
+from senselab_core.kernel.declare import backend
+
+from senselab.audio.tasks.embeddings.transformers import MIN_INPUT_NS, WAV2VEC2_MODEL, WHISPER_MODEL, WORKER_MODULE
+from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
+
+
+@backend(
+    task="audio.embeddings",
+    models=(WAV2VEC2_MODEL, WHISPER_MODEL),
+    worker=WORKER_MODULE,
+    min_input_ns=MIN_INPUT_NS,
+    **TRANSFORMERS_HOST,
+)
+class Transformers:
+    """A transformers audio encoder over the pinned catalogue model it is called with; each item is encoded alone."""

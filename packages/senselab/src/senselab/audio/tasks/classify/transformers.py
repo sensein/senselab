@@ -6,14 +6,17 @@ scored alone, so a window's scores do not depend on its neighbours or on the bat
 when the classifier is built.
 """
 
+import functools
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import resources
 from typing import Any, Final, Literal
 
 import numpy
 from senselab_core.kernel.declare import BackendParams
 from senselab_core.kernel.signals import frame_at
+from senselab_core.runtime.catalogue import Catalogue
 from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
@@ -31,11 +34,9 @@ EMOTION_MODEL = "superb/wav2vec2-base-superb-er"
 EXPECTED_RATE = 16_000
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 FRAME_MS: Final = 25  # invariant: the kaldi fbank frame length of the AST feature extractor, fixed in its code
-SHIFT_MS: Final = 10  # invariant: the kaldi fbank frame shift of the AST feature extractor, fixed in its code
 FRAME_SAMPLES = EXPECTED_RATE * FRAME_MS // 1000
 """One fbank frame of the AST extractor and the receptive field of the wav2vec2 feature encoder: 400 samples."""
 MIN_INPUT_NS = FRAME_SAMPLES * NS_PER_S // EXPECTED_RATE
-SHIFT_SAMPLES = EXPECTED_RATE * SHIFT_MS // 1000
 HEAD_PREFIXES = ("classifier.", "head.", "score.", "out_proj.", "projector.")
 """The weight names of a classification head; one the checkpoint did not fill leaves it random."""
 Function = Literal["softmax", "sigmoid", "none"]
@@ -74,14 +75,27 @@ def check_head(loading_info: Mapping[str, Any], who: str) -> None:
         )
 
 
-def max_samples_of(extractor: Any) -> int | None:  # noqa: ANN401 - a transformers feature extractor
-    """Return the longest window `extractor` takes in samples, None when it declares no limit.
+@functools.cache
+def _catalogue() -> Catalogue:
+    return Catalogue.load(resources.files("senselab").joinpath("data", "catalogue.yaml").read_text("utf-8"))
 
-    An extractor of `max_length` fbank frames, as AST's, takes one frame of `FRAME_SAMPLES` and `SHIFT_SAMPLES` more
-    for each further frame; it cuts longer input.
+
+def catalogued_max_samples(model: str, revision: str) -> int | None:
+    """Return the longest window in samples the catalogue declares for `model` at `revision`, None for none.
+
+    Raises:
+        ValueError: the limit is at another rate than `EXPECTED_RATE`.
     """
-    frames = getattr(extractor, "max_length", None)
-    return None if frames is None else FRAME_SAMPLES + (int(frames) - 1) * SHIFT_SAMPLES
+    catalogue = _catalogue()
+
+    entry = next((e for e in catalogue.entries if (e.id, e.revision) == (model, revision)), None)
+    if entry is None or entry.max_input is None:
+        return None
+    if entry.max_input.sampling_rate != EXPECTED_RATE:
+        raise ValueError(
+            f"{model} takes at most {entry.max_input.samples} samples at {entry.max_input.sampling_rate} Hz"
+        )
+    return entry.max_input.samples
 
 
 class StubModel:
@@ -99,8 +113,14 @@ class StubModel:
 class Classifier:
     """A transformers audio classifier and its feature extractor on one device, scoring one window at a time."""
 
-    def __init__(self, model: Any, extractor: Any, device: str) -> None:  # noqa: ANN401 - transformers objects
-        """Put `model` on `device` in eval mode and name its labels by id.
+    def __init__(  # noqa: PLR0913 - the model, its extractor, the device and the longest window
+        self,
+        model: Any,  # noqa: ANN401 - transformers objects
+        extractor: Any,  # noqa: ANN401
+        device: str,
+        max_samples: int | None = None,
+    ) -> None:
+        """Put `model` on `device` in eval mode, name its labels by id and keep the longest window it takes.
 
         Raises:
             ValueError: when the extractor's rate is not `EXPECTED_RATE`, or two labels share a name.
@@ -112,7 +132,7 @@ class Classifier:
         self.model = model.to(device).eval()
         self.extractor = extractor
         self.device = device
-        self.max_samples = max_samples_of(extractor)
+        self.max_samples = max_samples
 
     @classmethod
     def pinned(cls, model: Mapping[str, Any], device: str) -> "Classifier":
@@ -129,7 +149,8 @@ class Classifier:
             name, revision=commit, dtype=torch.float32, output_loading_info=True
         )
         check_head(info, name)
-        return cls(loaded, AutoFeatureExtractor.from_pretrained(name, revision=commit), device)  # type: ignore[no-untyped-call]
+        extractor = AutoFeatureExtractor.from_pretrained(name, revision=commit)  # type: ignore[no-untyped-call]
+        return cls(loaded, extractor, device, catalogued_max_samples(name, commit))
 
     def logits(self, samples: numpy.ndarray) -> numpy.ndarray:
         """Return the model's float32 logits over the labels for one window of `samples`."""
@@ -169,10 +190,16 @@ def state_bytes(state: State) -> int:
     return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
 
 
-def windows_of_item(frames: int, task: ClassifyParams) -> tuple[list[int], list[int]]:
-    """Return the start and end in ns of each window over `frames` samples: one over all, or `task`'s windows."""
+def windows_of_item(frames: int, task: ClassifyParams, max_samples: int | None) -> tuple[list[int], list[int]]:
+    """Return the start and end in ns of each window over `frames` samples.
+
+    Given `win_length_s` the windows are its, with the hop half of it unless given. Without one, a model that takes at
+    most `max_samples` gets tiling windows of that length, and a model with no limit one window over all.
+    """
     if task.win_length_s is None:
-        return [0], [series.ns_at(frames, EXPECTED_RATE)]
+        if max_samples is None:
+            return [0], [series.ns_at(frames, EXPECTED_RATE)]
+        return windows_of(frames, EXPECTED_RATE, WindowsParams(length_s=max_samples / EXPECTED_RATE))
     hop = task.win_length_s / 2 if task.hop_length_s is None else task.hop_length_s
     return windows_of(frames, EXPECTED_RATE, WindowsParams(length_s=task.win_length_s, hop_s=hop))
 
@@ -184,7 +211,7 @@ def _score(  # noqa: PLR0913 - the model, the audio and its clock, and the two s
     task: ClassifyParams,
     function: Function,
 ) -> dict[str, Any]:
-    starts, ends = windows_of_item(samples.size, task)
+    starts, ends = windows_of_item(samples.size, task, model.max_samples)
     rows = []
     for start, end in zip(starts, ends, strict=True):
         window = samples[frame_at(start, EXPECTED_RATE) : frame_at(end, EXPECTED_RATE)]

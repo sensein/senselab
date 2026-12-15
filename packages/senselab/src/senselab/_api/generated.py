@@ -32,6 +32,7 @@ import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
 import senselab.audio.tasks.embeddings.speechbrain_backend
+import senselab.audio.tasks.embeddings.transformers_backend
 import senselab.audio.tasks.classify.transformers_backend
 import senselab.audio.tasks.classify.yamnet_backend
 import senselab.labels.tasks.membership

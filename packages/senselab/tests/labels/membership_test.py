@@ -177,6 +177,11 @@ def test_defaults_declared_per_member() -> None:
     assert MembershipParams.model_validate(given) == MembershipParams()
     for name in ("classify_audios", "classify_audios_yamnet", "classify_emotions"):
         assert members[name].task == "audio.classify" and members[name].status == "ported"
+    routes = ("classify_emotions_speechbrain", "classify_emotions_custom_head", "classify_emotions_regression")
+    for name in routes:
+        assert (members[name].task, members[name].status, members[name].owner) == ("audio.classify", "open", "Phase 5")
+        assert members[name].source == members["classify_emotions"].source
+    assert members["classify_emotions"].model == "superb/wav2vec2-base-superb-er"
     assert members["classify_audios"].former_defaults == {"win_length": "None", "hop_length": "None", "top_k": "None"}
     assert (ClassifyParams().win_length_s, ClassifyParams().hop_length_s) == (None, None)
 

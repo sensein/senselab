@@ -245,3 +245,25 @@ def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
     assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
     with pytest.raises(ValueError, match="catalogue@2.1"):
         Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
+
+
+@pytest.mark.logic
+def test_an_entry_may_declare_its_maximum_input_and_the_digests_of_its_files() -> None:
+    """`max_input` is a positive sample count at a positive rate, `files` names to sha256 digests; both are optional."""
+    plain = Catalogue.load(_text(_entry()))
+    assert plain.entry("org/m").max_input is None and dict(plain.entry("org/m").files) == {}
+    given = Catalogue.load(
+        _text(_entry(extra=f"max_input: {{samples: 164080, sampling_rate: 16000}}\n    files: {{a/b.pb: {DIGEST}}}"))
+    )
+    entry = given.entry("org/m")
+    assert (entry.max_input.samples, entry.max_input.sampling_rate) == (164080, 16000)  # type: ignore[union-attr]
+    assert entry.max_input.seconds_ns == 10_255_000_000  # type: ignore[union-attr]
+    assert dict(entry.files) == {"a/b.pb": DIGEST}
+    for bad in (
+        "max_input: {samples: 0, sampling_rate: 16000}",
+        "max_input: {samples: 5, sampling_rate: -1}",
+        "max_input: {samples: 5}",
+        "files: {a: nothex}",
+    ):
+        with pytest.raises(ValidationError):
+            Catalogue.load(_text(_entry(extra=bad)))

@@ -37,6 +37,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
     "senselab.audio.tasks.speaker_diarization.pyannote_backend",
     "senselab.audio.tasks.embeddings.speechbrain_backend",
+    "senselab.audio.tasks.embeddings.transformers_backend",
     "senselab.audio.tasks.classify.transformers_backend",
     "senselab.audio.tasks.classify.yamnet_backend",
     "senselab.labels.tasks.membership",
@@ -112,7 +113,11 @@ class ClassifyParams(TaskParams):
         default=None,
         gt=0,
         allow_inf_nan=False,
-        description="Window length in seconds; None scores the whole audio as one window.",
+        description=(
+            "Window length in seconds, at most the model's maximum input (10.255 s for the default AST model). "
+            "None: windows of the model's maximum input, tiling the audio, or the whole audio as one window for a "
+            "model with no limit."
+        ),
         examples=[1.0],
     )
     hop_length_s: float | None = Field(
@@ -130,7 +135,13 @@ class ClassifyParams(TaskParams):
         return self
 
 
-@task(name="audio.classify", version="1", kind="transform", data_sources=_PROFILE)
+@task(
+    name="audio.classify",
+    version="1",
+    kind="transform",
+    data_sources=_PROFILE,
+    bounded_by_input=("win_length_s",),
+)
 class Classify:
     """Score mono speech against a model's labels: one `Intervals` row per window, a column per label."""
 

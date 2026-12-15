@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,9 @@ UTTERANCES = 3
 NS = 1_000_000_000
 RATE = 16_000
 ONE_X_PYTHON = "CLASSIFY_1X_PYTHON"
-"""The variable naming the interpreter of the synced 1.x checkout at the Task 1 mark."""
+"""The variable naming the interpreter of the synced 1.x checkout of `REFERENCE_1X`."""
+REFERENCE_1X = "c4bb902b71725dd758dfad92b9f6fc182c71fef6"
+"""The alpha commit the parity runs against: the 1.x parent of the Task 1 mark, which is a 2.x commit."""
 
 
 def _device_params() -> list[str]:
@@ -130,9 +133,23 @@ def compare_top_k_labels(golden: Sequence[Mapping[str, Any]], got: Intervals, bo
     return shared
 
 
+def check_reference(python: str) -> str:
+    """Return `python` once it imports 1.x's `senselab.audio.tasks.classification`.
+
+    Raises:
+        AssertionError: the interpreter belongs to a 2.x checkout, which has no such module.
+    """
+    probe = subprocess.run(  # noqa: S603 - the interpreter the run names
+        [python, "-c", "import senselab.audio.tasks.classification"], capture_output=True, text=True, check=False
+    )
+    assert probe.returncode == 0, f"{python} is not a 1.x interpreter (alpha {REFERENCE_1X}): {probe.stderr[-200:]}"
+    return python
+
+
 def _golden(kind: str, model: str, revision: str, device: str, directory: Path) -> dict[str, Any]:
     python = os.environ.get(ONE_X_PYTHON)
-    assert python, f"set {ONE_X_PYTHON} to the interpreter of a synced 1.x checkout at the Task 1 mark"
+    assert python, f"set {ONE_X_PYTHON} to the interpreter of a synced checkout of alpha {REFERENCE_1X}"
+    check_reference(python)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     reference = directory / f"{kind}-{device}.json"
     subprocess.run(  # noqa: S603 - the 1.x interpreter and our generator, both named by the run
@@ -261,6 +278,13 @@ def _window(span: tuple[int, int], scores: dict[str, float], k: int = 2) -> dict
 
 BOUND = Threshold(rtol=0.0, atol=0.01)
 FULL, HALF, TAIL = (0, 2 * NS), (NS, 3 * NS), (2 * NS, 3 * NS)
+
+
+@pytest.mark.logic
+def test_a_2x_interpreter_is_refused_as_the_1x_reference() -> None:
+    """This environment is 2.x: it has no `senselab.audio.tasks.classification`, so it is not a reference."""
+    with pytest.raises(AssertionError, match=REFERENCE_1X):
+        check_reference(sys.executable)
 
 
 @pytest.mark.logic

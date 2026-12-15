@@ -4,17 +4,19 @@
 # usecase tests of packages/senselab/tests/audio/tasks/classify/ and packages/senselab/tests/labels/ on the cpu device;
 # the YAMNet env is built from its lock on first use. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the orcd-remote
 # allocation guard, run first): the same tests on cpu and cuda, then the generated batch-invariance case of each backend.
-# The usecase tests compare the first LibriSpeech test-clean utterances with a live 1.x run: REF_1X_SHA is the Task 1
-# mark of the 1.x tree (40-hex, pushed), cloned and `uv sync`ed in its own checkout, whose interpreter runs
-# benchmarks/classify_golden_1x.py. At most 900 s per test. Never `-n`.
+# The usecase tests compare the first LibriSpeech test-clean utterances with a live 1.x run: REF_1X_SHA is a commit of
+# alpha (40-hex, pushed; default c4bb902b71725dd758dfad92b9f6fc182c71fef6, the 1.x parent of the Task 1 mark), cloned
+# and `uv sync`ed in its own checkout, whose interpreter runs benchmarks/classify_golden_1x.py. A checkout that cannot
+# import `senselab.audio.tasks.classification` (a 2.x commit) is refused with exit 3 before pytest.
+# At most 900 s per test. Never `-n`.
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --dependency=afterok:<prepare job> --partition="$CPU_PARTITION" --cpus-per-task=8 --mem=32G --time=03:00:00 \
 #          --job-name=orcd-classify-cpu --output="$WORK_ROOT/orcd-classify-cpu-%j.out" \
-#          --export=ALL,TIER=cpu,SHA=<40-hex>,REF_1X_SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
+#          --export=ALL,TIER=cpu,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
 #          step-classify.sh
 #   sbatch --dependency=afterok:<prepare job> --partition="$GPU_PARTITION" --gres=gpu:h100:1 --cpus-per-task=8 --mem=64G \
 #          --time=04:00:00 --job-name=orcd-classify-gpu --output="$WORK_ROOT/orcd-classify-gpu-%j.out" \
-#          --export=ALL,TIER=gpu,ALLOC_GUARD=<guard>,SHA=<40-hex>,REF_1X_SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
+#          --export=ALL,TIER=gpu,ALLOC_GUARD=<guard>,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
 #          step-classify.sh
 # Optional: REF_1X_SRC (clone source of the 1.x checkout; default CHECKOUT_SRC, else GitHub), SYNC_ARGS_1X (default
 # `--locked --all-extras`).
@@ -24,7 +26,7 @@
 # score is within the run config's `probability` threshold of 1.x's.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
-orcd_need REF_1X_SHA
+REF_1X_SHA="${REF_1X_SHA:-c4bb902b71725dd758dfad92b9f6fc182c71fef6}"
 [[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
 TIER="${TIER:?TIER is cpu or gpu}"
 case "$TIER" in
@@ -47,6 +49,7 @@ set +e
 } 2>&1 | tee "$OUT/sync-1x.log"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "the 1.x checkout did not sync" >&2; exit 3; }
 export CLASSIFY_1X_PYTHON="$WORK/checkout-1x/.venv/bin/python"
+"$CLASSIFY_1X_PYTHON" -c "import senselab.audio.tasks.classification" || { echo "REF_1X_SHA is not a 1.x commit" >&2; exit 3; }
 TESTS=(packages/senselab/tests/audio/tasks/classify packages/senselab/tests/labels)
 if [ "$TIER" = gpu ]; then
   TESTS+=(

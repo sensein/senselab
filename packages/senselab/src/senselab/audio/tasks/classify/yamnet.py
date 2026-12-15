@@ -11,9 +11,10 @@ import hashlib
 import io
 import tarfile
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import numpy
 from senselab_worker.fake import injected
@@ -37,6 +38,12 @@ MIN_SAMPLES = PATCH_SAMPLES + STFT_OVERLAP_SAMPLES
 """The audio one frame needs, 0.975 s; the model pads shorter audio to it."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 STUB_LABELS = 3
+FILES: Final = {
+    "assets/yamnet_class_map.csv": "cdf24d193e196d9e95912a2667051ae203e92a2ba09449218ccb40ef787c6df2",
+    "saved_model.pb": "672af6e1e34fe15a42d45d70217fd39f97e10aef9b0effbf9b0bf7826fccd462",
+    "variables/variables.data-00000-of-00001": "d6753f22f173b2a8b1ce78918eaae79bf0a41ca61f4cfe9a1b948c97ff094ddc",
+    "variables/variables.index": "0bc2ca10e56e8a71b96a2cad26adbbabff927e9344fbd2df8ae7275ddf76ae1e",
+}  # invariant: the sha256 of each file of the pinned archive, the catalogue's `files` for this model
 
 
 def frame_count(samples: int) -> int:
@@ -72,6 +79,20 @@ def unpack(archive: Path, target: Path) -> Path:
     return found[0].parent
 
 
+def verify_files(root: Path, expected: Mapping[str, str]) -> None:
+    """Check each file of `expected` (name under `root` to sha256) is there with that digest.
+
+    Raises:
+        ValueError: a file is missing or its digest differs; the load must not run on it.
+    """
+    for name, digest in expected.items():
+        path = root / name
+        if not path.is_file():
+            raise ValueError(f"{name} is missing from the archive")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{name} is not the pinned file: its sha256 differs from the catalogue's")
+
+
 class StubModel:
     """The fake stack's model: scores derived from the samples, one row per frame of the real model's count."""
 
@@ -94,6 +115,7 @@ class Yamnet:
         archive = hf_hub_download(str(model["id"]), ARCHIVE, revision=str(model["identity"]))
         self._directory = tempfile.TemporaryDirectory(prefix="senselab-yamnet-")
         root = unpack(Path(archive), Path(self._directory.name))
+        verify_files(root, FILES)
         self._tf = tf
         self.model = tf.saved_model.load(str(root))
         self.names = class_names(Path(self.model.class_map_path().numpy().decode("utf-8")).read_text("utf-8"))

@@ -1,8 +1,11 @@
 """The `yamnet` backend of `audio.classify`: its frames and times, class names, archive and isolated declaration."""
 
+import hashlib
 import io
+import sys
 import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -178,6 +181,51 @@ def test_the_archive_unpacks_to_the_directory_holding_the_saved_model(tmp_path: 
     with pytest.raises(tarfile.TarError):
         ym.unpack(_archive(tmp_path / "evil.tar", {"../escape": b"x", "saved_model.pb": b"x"}), tmp_path / "d")
     assert not (tmp_path / "escape").exists()
+
+
+@pytest.mark.logic
+def test_the_unpacked_files_must_be_the_pinned_ones(tmp_path: Path) -> None:
+    """Each file is checked against its recorded sha256: a changed byte or a missing file refuses the load."""
+    files = {"a.pb": b"graph", "variables/v.index": b"index"}
+    for name, data in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(data)
+    expected = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    ym.verify_files(tmp_path, expected)
+    (tmp_path / "variables" / "v.index").write_bytes(b"indeX")
+    with pytest.raises(ValueError, match="variables/v.index"):
+        ym.verify_files(tmp_path, expected)
+    (tmp_path / "a.pb").unlink()
+    with pytest.raises(ValueError, match="a.pb"):
+        ym.verify_files(tmp_path, {"a.pb": expected["a.pb"]})
+
+
+@pytest.mark.logic
+def test_the_model_does_not_load_from_an_archive_that_is_not_the_pinned_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An archive whose files differ from the catalogue's is refused before TensorFlow reads it."""
+    loaded: list[str] = []
+    fake = SimpleNamespace(saved_model=SimpleNamespace(load=loaded.append), constant=None)
+    monkeypatch.setitem(sys.modules, "tensorflow", fake)
+    archive = _archive(tmp_path / "other.tar", {"saved_model.pb": b"not yamnet"})
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", lambda *args, **kwargs: str(archive))
+    with pytest.raises(ValueError, match="saved_model.pb|missing"):
+        ym.Yamnet({"id": ym.MODEL_ID, "identity": "a" * 40})
+    assert loaded == []
+
+
+@pytest.mark.contract
+def test_the_catalogue_records_the_sha256_of_each_file_of_the_archive_and_the_worker_checks_them() -> None:
+    """The four member files of Google's archive are the catalogue's `files`, and the worker holds the same digests."""
+    recorded = dict(CATALOGUE.entry(ym.MODEL_ID).files)
+    assert sorted(recorded) == [
+        "assets/yamnet_class_map.csv",
+        "saved_model.pb",
+        "variables/variables.data-00000-of-00001",
+        "variables/variables.index",
+    ]
+    assert ym.FILES == recorded
 
 
 @pytest.mark.contract

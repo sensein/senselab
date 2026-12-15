@@ -1,10 +1,12 @@
 """The `transformers` backend of `audio.classify`: its windows, scores, faults, model loading and declaration."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import numpy
 import pytest
+import soundfile
 from pydantic import ValidationError
 from senselab._api.declarations import ClassifyParams
 from senselab._api.packaged import CATALOGUE
@@ -12,7 +14,7 @@ from senselab.audio.tasks.classify import transformers as tf
 from senselab.audio.tasks.classify import (
     transformers_backend,  # noqa: F401 - declares the backend
 )
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, UnsupportedParams
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -20,6 +22,8 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, ResourceFault
+
+import senselab as sl
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 RATE = 16_000
@@ -171,14 +175,31 @@ def test_input_shorter_than_the_minimum_and_a_window_shorter_than_it_are_content
 
 
 @pytest.mark.logic
+def test_without_a_window_a_long_recording_is_scored_in_windows_of_the_models_input() -> None:
+    """A model taking `max_samples` gets tiling windows of that length, the last pinned to the end; none is longer."""
+    model = Probe(max_samples=164_080)
+    out = _scores(_run([_item("a", _ramp(12.0))], model)[0])
+    assert [w.size for w in model.windows] == [164_080, 164_080]
+    assert out.start_ns.tolist() == [0, 1_745_000_000] and out.end_ns.tolist() == [10_255_000_000, 12_000_000_000]
+    short = Probe(max_samples=164_080)
+    assert (
+        _scores(_run([_item("a", _ramp(5.0))], short)[0]).start_ns.tolist() == [0] and short.windows[0].size == 80_000
+    )
+    long = Probe(max_samples=164_080)
+    tiled = _scores(_run([_item("a", _ramp(25.0))], long)[0])
+    assert tiled.start_ns.tolist() == [0, 10_255_000_000, 14_745_000_000] and {w.size for w in long.windows} == {
+        164_080
+    }
+    exact = Probe(max_samples=164_080)
+    assert len(_scores(_run([_item("a", _ramp(10.255))], exact)[0]).start_ns) == 1
+
+
+@pytest.mark.logic
 def test_a_window_longer_than_the_models_input_is_refused_not_cut() -> None:
-    """A model that takes `max_samples` refuses a longer window, naming the limit; at the limit it scores."""
-    model = Probe(max_samples=16000)
-    over, at = _run([_item("o", _ramp(1.0001)), _item("a", _ramp(1.0))], model)
+    """The worker refuses an explicit window past `max_samples`, naming the limit; at the limit it scores."""
+    over, at = _run([_item("o", _ramp(1.5)), _item("a", _ramp(1.0))], Probe(max_samples=16000), win_length_s=1.0001)
     assert isinstance(over["error"], ContentFault) and "16000" in str(over["error"])
     assert "outputs" in at
-    windowed = _run([_item("o", _ramp(1.0001))], Probe(max_samples=16000), win_length_s=1.0)
-    assert "outputs" in windowed[0]
 
 
 @pytest.mark.logic
@@ -235,13 +256,6 @@ def test_a_head_the_checkpoint_did_not_fill_is_refused() -> None:
             tf.check_head(info, "org/model")
 
 
-@pytest.mark.logic
-def test_the_models_input_limit_is_read_from_its_extractor() -> None:
-    """An extractor of `max_length` fbank frames takes 400 + 160 per further frame samples; none declares no limit."""
-    assert tf.max_samples_of(SimpleNamespace(max_length=1024, sampling_rate=RATE)) == 164_080
-    assert tf.max_samples_of(SimpleNamespace(sampling_rate=RATE)) is None
-
-
 class FakeClassifierModel:
     """Stands in for `AutoModelForAudioClassification`: records its load, answers `logits`."""
 
@@ -295,7 +309,11 @@ def test_the_classifier_loads_float32_at_the_commit_and_names_its_labels_by_id(m
     }
     assert seen["extractor"] == ("org/m", {"revision": commit})
     assert classifier.names == ("angry", "calm", "happy") and classifier.model.training is False
-    assert classifier.model.device == "cpu"
+    assert classifier.model.device == "cpu" and classifier.max_samples is None
+    ast = CATALOGUE.entry(tf.AST_MODEL)
+    assert tf.Classifier.pinned({"id": tf.AST_MODEL, "identity": ast.revision}, "cpu").max_samples == 164_080
+    emotion = CATALOGUE.entry(tf.EMOTION_MODEL)
+    assert tf.Classifier.pinned({"id": tf.EMOTION_MODEL, "identity": emotion.revision}, "cpu").max_samples is None
 
 
 @pytest.mark.logic
@@ -341,3 +359,30 @@ def test_licenses_are_the_readme_fields_at_the_pinned_commits() -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and backend satisfy the generated contract, the worker running on its load stub."""
     case()
+
+
+@pytest.mark.contract
+def test_the_catalogue_declares_ast_input_and_the_task_bounds_its_window_by_it() -> None:
+    """AST takes 164 080 samples at 16 kHz; `win_length_s` is the param that bound limits, and says so."""
+    limit = CATALOGUE.entry(tf.AST_MODEL).max_input
+    assert limit is not None and (limit.samples, limit.sampling_rate) == (164_080, RATE)
+    assert CATALOGUE.entry(tf.EMOTION_MODEL).max_input is None
+    assert REGISTRY.spec("audio.classify").bounded_by_input == ("win_length_s",)
+    assert "10.255" in str(ClassifyParams.model_fields["win_length_s"].description)
+
+
+@pytest.mark.logic
+def test_a_window_above_the_models_input_is_refused_at_plan_time(tmp_path: Path) -> None:
+    """`win_length_s` over AST's 10.255 s is refused at plan time, naming the limit; at it, or unlimited, it plans."""
+    path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
+    path.parent.mkdir(parents=True)
+    soundfile.write(path, numpy.zeros(160, dtype=numpy.float32), RATE)
+    dataset = sl.Dataset.layout(tmp_path / "bids")
+    with pytest.raises(UnsupportedParams, match=r"win_length_s=11.*10\.255"):
+        sl.plan(sl.audio.Classify(win_length_s=11.0), dataset)
+    sl.plan(sl.audio.Classify(win_length_s=10.255), dataset)
+    sl.plan(sl.audio.Classify(), dataset)
+    sl.plan(
+        sl.audio.Classify(win_length_s=30.0, model=f"{tf.EMOTION_MODEL}@{CATALOGUE.entry(tf.EMOTION_MODEL).revision}"),
+        dataset,
+    )
