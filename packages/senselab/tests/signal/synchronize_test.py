@@ -33,7 +33,20 @@ STEP_G = 3.9e-3
 
 GAIT_HZ = 1.8
 SEGMENT_S = 20.0
-KINDS = ("broadband", "gait", "sine", "narrowband", "mostly_periodic")
+KINDS = (
+    "broadband",
+    "locomotion",
+    "gait",
+    "sine",
+    "narrowband",
+    "mostly_periodic",
+    "slow_tone",
+    "metronome",
+    "breathing",
+    "echo",
+    "weak_echo",
+)
+REPEATING = ("gait", "sine", "narrowband", "slow_tone", "metronome", "breathing", "echo", "weak_echo")
 
 
 @functools.cache
@@ -51,27 +64,34 @@ def _world(seed: int = 3, low: float = 0.3, high: float = 8.0) -> Any:  # noqa: 
     return lambda t: numpy.interp(t, times, signal)
 
 
+def _tone(hz: float, t: Any) -> Any:  # noqa: ANN401 - times in seconds
+    return numpy.sin(2 * numpy.pi * hz * t)
+
+
 @functools.cache
 def _signal(kind: str) -> Any:  # noqa: ANN401 - a function of time
     """Return the signal of `kind` as a function of time: broadband noise, or one that repeats itself.
 
     `gait` is a 1.8 Hz sine with a little broadband noise, `sine` the sine alone, `narrowband` noise of 1.7 to 1.9 Hz,
-    and `mostly_periodic` the sine in three of every four 20 s segments and broadband noise in the fourth.
+    `mostly_periodic` the sine in three of every four 20 s segments and broadband noise in the fourth, `slow_tone` a
+    0.6 Hz tone, `metronome` 0.7 Hz with a harmonic, `breathing` 0.25 Hz, `echo` noise and its copy 2 s later and
+    `weak_echo` noise and 0.9 of its copy 1.3 s later; `locomotion` is noise of 0.5 to 3 Hz.
     """
     broad = _world()
-
-    def sine(t: Any) -> Any:  # noqa: ANN401 - times in seconds
-        return numpy.sin(2 * numpy.pi * GAIT_HZ * t)
-
-    if kind == "broadband":
-        return broad
-    if kind == "gait":
-        return lambda t: sine(t) + 0.05 * broad(t)
-    if kind == "sine":
-        return sine
-    if kind == "narrowband":
-        return _world(4, 1.7, 1.9)
-    return lambda t: numpy.where((t // SEGMENT_S) % 4 == 3, broad(t), sine(t))
+    table: dict[str, Any] = {
+        "broadband": broad,
+        "locomotion": _world(5, 0.5, 3.0),
+        "narrowband": _world(4, 1.7, 1.9),
+        "sine": lambda t: _tone(GAIT_HZ, t),
+        "gait": lambda t: _tone(GAIT_HZ, t) + 0.05 * broad(t),
+        "slow_tone": lambda t: _tone(0.6, t) + 0.2 * broad(t),
+        "metronome": lambda t: _tone(0.7, t) + 0.3 * _tone(1.4, t) + 0.1 * broad(t),
+        "breathing": lambda t: _tone(0.25, t) + 0.05 * broad(t),
+        "echo": lambda t: broad(t) + broad(t - 2.0),
+        "weak_echo": lambda t: broad(t) + 0.9 * broad(t - 1.3),
+        "mostly_periodic": lambda t: numpy.where((t // SEGMENT_S) % 4 == 3, broad(t), _tone(GAIT_HZ, t)),
+    }
+    return table[kind]
 
 
 def _group(values: numpy.ndarray, rate: float = RATE, channels: int = 1) -> RegularGroup:
@@ -275,16 +295,33 @@ def test_a_period_apart_alias_in_range_is_not_taken_for_a_lag_out_of_range(kind:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize(("kind", "offset_s"), [("gait", 1.2), ("sine", 1.2), ("narrowband", 1.2), ("gait", 2.5)])
-def test_a_signal_that_repeats_itself_is_too_periodic_to_align(kind: str, offset_s: float, refused: Refused) -> None:
-    """The reviewer's probes are refused, in range or not, and the error says why."""
+@pytest.mark.parametrize(
+    ("kind", "offset_s", "max_offset_s"),
+    [
+        ("gait", 1.2, 1.0),
+        ("sine", 1.2, 1.0),
+        ("narrowband", 1.2, 1.0),
+        ("gait", 2.5, 1.0),
+        ("slow_tone", 1.5, 1.0),
+        ("slow_tone", 3.0, 1.0),
+        ("metronome", 1.2, 1.0),
+        ("metronome", 3.0, 1.0),
+        ("breathing", 3.0, 2.0),
+        ("echo", 1.2, 1.0),
+        ("weak_echo", 1.2, 1.0),
+    ],
+)
+def test_a_signal_that_repeats_itself_is_too_periodic_to_align(
+    kind: str, offset_s: float, max_offset_s: float, refused: Refused
+) -> None:
+    """Repeats shorter and longer than the search range, and a delayed echo, are refused, and the error says why."""
     reference, other = _pair(offset_s, 0.0, kind=kind)
-    error = refused(synchronize, {"window_s": WINDOW_S, "max_offset_s": MAX_OFFSET_S}, reference=reference, other=other)
+    error = refused(synchronize, {"window_s": WINDOW_S, "max_offset_s": max_offset_s}, reference=reference, other=other)
     assert isinstance(error, ContentFault) and "max_offset_s" in str(error) and "periodic" in str(error)
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("kind", ["gait", "sine"])
+@pytest.mark.parametrize("kind", ["gait", "sine", "slow_tone", "echo"])
 def test_a_periodic_signal_is_refused_in_range_too(kind: str, refused: Refused) -> None:
     """A lag of a periodic signal is known only to a period, so correlation does not resolve it even in range."""
     reference, other = _pair(0.35, 0.0, kind=kind)
@@ -349,3 +386,36 @@ def test_params_have_no_default_window_or_search_range() -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and backend satisfy the generated contract."""
     case()
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("kind", ["broadband", "locomotion"])
+def test_ordinary_broadband_and_locomotion_band_data_still_map_exactly_in_range(kind: str, run: Run) -> None:
+    """Noise of 0.3 to 8 Hz and of the locomotion band 0.5 to 3 Hz, 0.35 s apart and drifting, map within a sample."""
+    reference, other = _pair(kind=kind)
+    found = _sync(run, reference, other)
+    end_ns = SECONDS * 1_000_000_000
+    assert all(abs(found.map(t) - _truth(t)) < STEP_NS // 10 for t in (0, end_ns))
+
+
+@pytest.mark.logic
+def test_a_window_whose_own_autocorrelation_has_a_second_lobe_is_not_evidence() -> None:
+    """The reference window is tested by itself: a repeat longer than the search range makes its lag a modulus."""
+    t = numpy.arange(3000) / RATE
+    rng = numpy.random.default_rng(1)
+    noise = rng.standard_normal(3400)
+    tone = numpy.sin(2 * numpy.pi * 0.6 * numpy.arange(3400) / RATE)
+    near = tone + 0.2 * noise
+    assert synchronize.window_lag(near[200:3200], near) is None
+    assert synchronize.window_lag(noise[200:3200], noise) == pytest.approx(0.0, abs=0.01) and t.size == 3000
+
+
+@pytest.mark.logic
+def test_an_other_series_with_an_echo_the_reference_lacks_is_not_unique() -> None:
+    """Two peaks of the cross-correlation, 0.6 s apart, are as good: `other` has a reflection, so no lag is taken."""
+    broad = _world()
+    t = numpy.arange(3400) / RATE
+    reference = broad(t + 5.0)[200:3200]
+    other = broad(t + 5.0 + 0.35) + broad(t + 5.0 - 0.25)
+    assert synchronize.window_lag(reference, other) is None
+    assert synchronize.window_lag(reference, broad(t + 5.0 + 0.35)) is not None

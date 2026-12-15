@@ -283,12 +283,12 @@ def test_the_halo_covers_the_filter_and_the_prominence_window(over: dict[str, fl
     assert peaks.halo_samples(ECG_RATE, values, 10**7) >= settle + int(reach_s * ECG_RATE)
 
 
-def _rising_beats(seconds: int) -> RegularGroup:
-    """Return identical beats every 45 samples at 250 Hz, under the 50 of the refractory period, each 1e-4 taller."""
+def _beats(seconds: int, period: int, rise: float) -> RegularGroup:
+    """Return identical beats every `period` samples at 250 Hz, each `rise` taller than the last: ties when it is 0."""
     n = int(seconds * ECG_RATE)
-    beat = numpy.arange(n) // 45
-    t = (numpy.arange(n) % 45 - 22) / ECG_RATE
-    x = (1.0 + 1e-4 * beat) * numpy.exp(-0.5 * (t / 0.012) ** 2)
+    beat = numpy.arange(n) // period
+    t = (numpy.arange(n) % period - period // 2) / ECG_RATE
+    x = (1.0 + rise * beat) * numpy.exp(-0.5 * (t / 0.012) ** 2)
     return RegularGroup(
         channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),),
         sampling_rate=ECG_RATE,
@@ -296,11 +296,17 @@ def _rising_beats(seconds: int) -> RegularGroup:
     )
 
 
+BLOCKS = [900, 990, 997, 4096, 20000, 65536]
+
+
 @pytest.mark.logic
-@pytest.mark.parametrize("block", [997, 4096, 20000])
-def test_a_chain_of_rising_maxima_under_the_refractory_period_selects_as_the_whole_series_does(block: int) -> None:
-    """Which beat of a rising run survives the refractory spacing depends on the whole run, not on a block of it."""
-    group = _rising_beats(300)
+@pytest.mark.parametrize("block", BLOCKS)
+@pytest.mark.parametrize(("period", "rise"), [(45, 1e-4), (45, 0.0), (30, 0.0)])
+def test_chains_of_rising_and_of_tied_maxima_select_as_the_whole_series_does(
+    period: int, rise: float, block: int
+) -> None:
+    """Beats under the refractory period, rising or tied, some on block edges (900 and 990), pick the whole's peaks."""
+    group = _beats(300, period, rise)
     whole = _blocked(group, "ecg_rpeak", 0.01, group.frames)
     blocked = _blocked(group, "ecg_rpeak", 0.01, block)
     assert len(whole[0]) > 500 and whole[0].tolist() == blocked[0].tolist()
@@ -333,6 +339,14 @@ def test_a_value_of_the_wrong_kind_is_refused(refused: Refused) -> None:
 
 
 @pytest.mark.logic
+def test_peaks_of_one_height_are_ordered_by_position() -> None:
+    """Of two equal peaks under the spacing the earlier stays, and a height within float32's step is equal."""
+    index = numpy.array([100, 130, 400, 430])
+    height = numpy.array([1.0, 1.0 + 1e-9, 2.0, 2.0])
+    assert peaks._spaced(index, height, 50).tolist() == [True, False, True, False]  # noqa: SLF001
+
+
+@pytest.mark.logic
 def test_every_profile_bounds_its_prominence_window() -> None:
     """A profile states `wlen_s`, so a peak's prominence is a local measure and a block can compute it."""
     assert all(peaks.profile(name)["wlen_s"] > peaks.profile(name)["refractory_s"] for name in peaks.PROFILES)
@@ -351,7 +365,8 @@ def test_the_series_is_read_in_blocks_with_a_halo(monkeypatch: pytest.MonkeyPatc
 
     values = {**peaks.profile("ecg_rpeak"), "prominence": 0.1}
     peaks.detect(read, data.size, ECG_RATE, values, block=4000)
-    assert len(asked) > 10 and max(asked) < 4000 + 2 * 1000 and max(asked) < data.size // 4
+    halo = peaks.halo_samples(ECG_RATE, values, data.size)
+    assert len(asked) > 10 and max(asked) <= 4000 + 2 * halo and max(asked) < data.size // 4
 
 
 @pytest.mark.logic

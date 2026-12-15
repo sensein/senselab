@@ -117,13 +117,13 @@ def _design(rate: float, kind: str, cutoff_hz: tuple[float, ...], order: int | N
 
 
 def settle_samples(rate: float, kind: str, cutoff_hz: tuple[float, ...], order: int | None, limit: int) -> int:
-    """Return how many samples either side of a sample `filtered` reads, to float32's resolution, at most `limit`.
+    """Return how many samples either side of a sample `filtered` reads, to float64's resolution, at most `limit`.
 
     A sample of the zero-phase result is changed by no sample further than this: the impulse response of one pass of
-    the filter is below `eps` of float32 times its peak beyond it.
+    the filter is below `eps` of float64 times its peak beyond it.
     """
     sos, _ = _design(rate, kind, cutoff_hz, order)
-    eps = float(numpy.finfo(numpy.float32).eps)
+    eps = float(numpy.finfo(numpy.float64).eps)
     length = _FIRST_PROBE
     while True:
         length = min(length, limit)

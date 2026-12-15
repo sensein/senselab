@@ -184,13 +184,13 @@ def test_every_kind_has_a_default_order_in_the_packaged_data() -> None:
 def test_a_filtered_sample_depends_on_no_sample_further_than_the_settle_length(
     rate: float, edges: tuple[float, float]
 ) -> None:
-    """An impulse moves the zero-phase result no further than `settle_samples` either side, to float32's resolution."""
+    """An impulse moves the zero-phase result no further than `settle_samples` either side, to float64's resolution."""
     reach = flt.settle_samples(rate, "bandpass", edges, None, limit=10**7)
     n = 6 * reach
     impulse = numpy.zeros((1, n))
     impulse[0, n // 2] = 1.0
     response = numpy.abs(flt.filtered(impulse, rate, "bandpass", edges, None)[0])
-    resolution = float(numpy.finfo(numpy.float32).eps) * response.max()
+    resolution = float(numpy.finfo(numpy.float64).eps) * response.max()
     outside = numpy.r_[response[: n // 2 - reach], response[n // 2 + reach + 1 :]]
     assert 0 < reach < n // 6 + 1 and outside.max() <= resolution
     assert response[n // 2 - reach // 4 : n // 2 + reach // 4].max() > 100 * resolution

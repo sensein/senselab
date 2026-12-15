@@ -97,10 +97,10 @@ class DetectPeaks:
     The series is band-passed in zero phase (`signal.filter`'s bandpass) over the profile's `band`, and a peak is a
     local maximum of the result at least `prominence` above its surroundings within `wlen_s` and at least
     `refractory_s` from a larger such one; a series with more than `max_rate_hz` peaks a second on average keeps the
-    most
-    prominent. `peaks` holds the band-limited value at each peak as its `value` and `prominences` the prominence, in
-    the series' units. It is read in blocks with a halo of the filter's settling length and the prominence window, so
-    its memory does not grow with the series' length and a block gives what the whole series would.
+    most prominent. `peaks` holds the band-limited value at each peak as its `value` and `prominences` the prominence,
+    in the series' units. It is read in blocks with a halo of the filter's settling length and the prominence window, so
+    its memory does not grow with the series' length and a block gives what the whole series would, up to peaks whose
+    heights differ by less than float32's resolution, which are ordered by position.
 
     The packaged profile leaves `prominence` to the dataset: the task reads the slice `dataset.fitted.peaks.<profile>`,
     which must give it (a missing one is a `MissingProfileSlice` at plan time, a `null` one an `Absent` (`unfitted`)
@@ -141,14 +141,20 @@ def halo_samples(rate: float, values: Mapping[str, Any], frames: int) -> int:
     return band_filter.settle_samples(rate, "bandpass", edges, None, frames) + _window(rate, values) // 2
 
 
+def _most_first(index: numpy.ndarray, height: numpy.ndarray) -> numpy.ndarray:
+    """Return the order of the peaks at `index` from the highest: at float32's resolution, ties to the earlier."""
+    return numpy.lexsort((index, -height.astype(numpy.float32)))
+
+
 def _spaced(index: numpy.ndarray, height: numpy.ndarray, distance: int) -> numpy.ndarray:
     """Return which peaks at sorted `index` stay when each, highest first, removes those under `distance` from it.
 
     A peak removed by a higher one removes no neighbour of its own. This is `find_peaks`' `distance` rule, over all the
-    peaks at once.
+    peaks at once. Heights are compared at float32's resolution and ties go to the earlier peak, so a block's rounding
+    in the last bits of a height does not decide the order.
     """
     keep = numpy.ones(index.size, dtype=bool)
-    for i in numpy.argsort(height, kind="stable")[::-1]:
+    for i in _most_first(index, height):
         if keep[i]:
             keep[
                 numpy.searchsorted(index, index[i] - distance, side="right") : numpy.searchsorted(
@@ -172,7 +178,8 @@ def detect(
     `max_rate_hz` and `prominence`, none of them `null`. The series is filtered and searched in blocks of `block`
     samples, each read with a halo of the filter's settling length and half the prominence window, and contributes the
     local maxima of its core that are `prominence` high within `wlen_s`. Among all of those, each, highest first,
-    removes the others under `refractory_s` from it, so the result does not depend on `block`; then more than
+    removes the others under `refractory_s` from it, so the result does not depend on `block`, up to peaks whose heights
+    are within float32's resolution of each other; then more than
     `max_rate_hz` times the series' length keeps the most prominent of them.
     """
     edges = (values["band"]["low_hz"], values["band"]["high_hz"])
@@ -191,7 +198,7 @@ def detect(
     index, amplitude, prominence = index[keep], amplitude[keep], prominence[keep]
     most = math.floor(values["max_rate_hz"] * frames / rate)
     if index.size > most:
-        kept = numpy.sort(numpy.argsort(prominence, kind="stable")[index.size - most :])
+        kept = numpy.sort(_most_first(index, prominence)[:most])
         index, amplitude, prominence = index[kept], amplitude[kept], prominence[kept]
     return index, amplitude, prominence
 

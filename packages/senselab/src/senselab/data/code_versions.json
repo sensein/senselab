@@ -724,8 +724,8 @@
         "signal.detect_peaks": {
             "version": "1",
             "sources": {
-                "senselab.signal.tasks.filter": "65da661b193e7342368458d2da13fa5444cc94f2145df0c9c3594eb36ebbeabf",
-                "senselab.signal.tasks.peaks": "1bce5ec12432db488a4bcabee3cac3e1a202b9384762efecae68d8fd5ba0ca79",
+                "senselab.signal.tasks.filter": "3b6d8f3cb8508e200bee05099a760e97561f25e69bbfb1c44dfd71d88ea2ad4e",
+                "senselab.signal.tasks.peaks": "fba2b5b6b9c3c1ff691d6421cf8b4bc1e1979f98c7dc160cb52c14bf83239a34",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
                 "senselab/signal/data/peak_profiles/accel_step.yaml": "8ce0762d1c90e8d7f49c1cf64fb835067d4a623c4ffb6853dbcd1e0192a6d769",
@@ -759,8 +759,8 @@
         "signal.detect_peaks/numpy": {
             "version": "1",
             "sources": {
-                "senselab.signal.tasks.filter": "65da661b193e7342368458d2da13fa5444cc94f2145df0c9c3594eb36ebbeabf",
-                "senselab.signal.tasks.peaks": "1bce5ec12432db488a4bcabee3cac3e1a202b9384762efecae68d8fd5ba0ca79",
+                "senselab.signal.tasks.filter": "3b6d8f3cb8508e200bee05099a760e97561f25e69bbfb1c44dfd71d88ea2ad4e",
+                "senselab.signal.tasks.peaks": "fba2b5b6b9c3c1ff691d6421cf8b4bc1e1979f98c7dc160cb52c14bf83239a34",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
                 "senselab/signal/data/peak_profiles/accel_step.yaml": "8ce0762d1c90e8d7f49c1cf64fb835067d4a623c4ffb6853dbcd1e0192a6d769",
@@ -856,7 +856,7 @@
         "signal.filter": {
             "version": "1",
             "sources": {
-                "senselab.signal.tasks.filter": "65da661b193e7342368458d2da13fa5444cc94f2145df0c9c3594eb36ebbeabf",
+                "senselab.signal.tasks.filter": "3b6d8f3cb8508e200bee05099a760e97561f25e69bbfb1c44dfd71d88ea2ad4e",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -888,7 +888,7 @@
         "signal.filter/numpy": {
             "version": "1",
             "sources": {
-                "senselab.signal.tasks.filter": "65da661b193e7342368458d2da13fa5444cc94f2145df0c9c3594eb36ebbeabf",
+                "senselab.signal.tasks.filter": "3b6d8f3cb8508e200bee05099a760e97561f25e69bbfb1c44dfd71d88ea2ad4e",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -1491,8 +1491,8 @@
             "version": "1",
             "sources": {
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
-                "senselab.signal.tasks.synchronize": "7264e8149bfbea08af0b34582164421fdd2f7b1dbd8fa4c5094a8e99a699084d",
-                "senselab/signal/data/synchronize.yaml": "0542f7d104376b5259d3e525002c42adfdc7c523e8efd42374108ee4026e467d",
+                "senselab.signal.tasks.synchronize": "465cce076eecda3c2f99269ccc34577cc4dfa5f1c45dbdf16c74b89602664a82",
+                "senselab/signal/data/synchronize.yaml": "34c615d3dbf2e98c55105a0109b611cd0d48cad1154e5147f3e98390d299e9ce",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
                 "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
@@ -1523,8 +1523,8 @@
             "version": "1",
             "sources": {
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
-                "senselab.signal.tasks.synchronize": "7264e8149bfbea08af0b34582164421fdd2f7b1dbd8fa4c5094a8e99a699084d",
-                "senselab/signal/data/synchronize.yaml": "0542f7d104376b5259d3e525002c42adfdc7c523e8efd42374108ee4026e467d",
+                "senselab.signal.tasks.synchronize": "465cce076eecda3c2f99269ccc34577cc4dfa5f1c45dbdf16c74b89602664a82",
+                "senselab/signal/data/synchronize.yaml": "34c615d3dbf2e98c55105a0109b611cd0d48cad1154e5147f3e98390d299e9ce",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
                 "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
