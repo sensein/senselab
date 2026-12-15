@@ -41,7 +41,12 @@ def host_lock() -> Path | None:
 
 
 def open_env(
-    backend: BackendSpec, profile: ExecutionProfile, device: str, *, grouping: EnvGrouping = GROUPING
+    backend: BackendSpec,
+    profile: ExecutionProfile,
+    device: str,
+    *,
+    grouping: EnvGrouping = GROUPING,
+    registry: Registry | None = None,
 ) -> EnvHandle:
     """Open the env `backend` declares, for workers on `device`.
 
@@ -65,7 +70,7 @@ def open_env(
             requirements=backend.requirements,
             network=profile.network,
         )
-    group, env_lock, workers = _built_from(backend, grouping)
+    group, env_lock, workers = _built_from(backend, grouping, registry)
     return ensure_env(
         group,
         env_lock,
@@ -78,7 +83,7 @@ def open_env(
     )
 
 
-def env_lock(backend: BackendSpec, *, grouping: EnvGrouping = GROUPING) -> Path:
+def env_lock(backend: BackendSpec, *, grouping: EnvGrouping = GROUPING, registry: Registry | None = None) -> Path:
     """Return the lock `backend`'s env is built or checked from: the senselab lock for a host env, else its own.
 
     An isolated or server env's lock is its group's, under `data/env_locks/`.
@@ -91,10 +96,12 @@ def env_lock(backend: BackendSpec, *, grouping: EnvGrouping = GROUPING) -> Path:
         if lock is None:
             raise LookupError(f"the host env of backend {backend.name!r} has no senselab lock in this install")
         return lock
-    return _built_from(backend, grouping)[1]
+    return _built_from(backend, grouping, registry)[1]
 
 
-def _built_from(backend: BackendSpec, grouping: EnvGrouping) -> tuple[Env, Path, dict[str, Path]]:
+def _built_from(
+    backend: BackendSpec, grouping: EnvGrouping, registry: Registry | None
+) -> tuple[Env, Path, dict[str, Path]]:
     """Return the group env of an isolated or server backend, its lock and the worker modules overlaid on it.
 
     The overlay holds the worker modules of every backend in the group, so its members share one build.
@@ -104,12 +111,12 @@ def _built_from(backend: BackendSpec, grouping: EnvGrouping) -> tuple[Env, Path,
     """
     group = grouping.resolve(backend.env)
     env_lock = Path(str(_DATA.joinpath("env_locks", f"{group.name}.txt")))
-    registry = PACKAGED.registry
+    declared = PACKAGED.registry if registry is None else registry
     members = [backend] + [
         b
-        for task in registry.tasks()
-        for b in registry.backends(task.name)
-        if b.env.name is not None and grouping.resolve(b.env).name == group.name and b.name != backend.name
+        for task in declared.tasks()
+        for b in declared.backends(task.name)
+        if b.env.name is not None and grouping.resolve(b.env).name == group.name
     ]
     if len({b.env.kind for b in members}) > 1:
         raise EnvLockError(f"group {group.name!r} holds backends of more than one env kind; one lock builds one kind")
@@ -121,7 +128,14 @@ def _built_from(backend: BackendSpec, grouping: EnvGrouping) -> tuple[Env, Path,
     return group, env_lock, workers
 
 
-def is_built(backend: BackendSpec, profile: ExecutionProfile, device: str, *, grouping: EnvGrouping = GROUPING) -> bool:
+def is_built(
+    backend: BackendSpec,
+    profile: ExecutionProfile,
+    device: str,
+    *,
+    grouping: EnvGrouping = GROUPING,
+    registry: Registry | None = None,
+) -> bool:
     """Return whether the env `backend` declares is built under `profile` for `device`; a host env always is.
 
     Raises:
@@ -129,13 +143,18 @@ def is_built(backend: BackendSpec, profile: ExecutionProfile, device: str, *, gr
     """
     if backend.env.kind == "host":
         return True
-    group, env_lock, workers = _built_from(backend, grouping)
+    group, env_lock, workers = _built_from(backend, grouping, registry)
     root = profile.env_root(backend.env.kind)
     return env_built(group, env_lock, root, settings=profile.envs, device=device, workers=workers)
 
 
 def read_env(
-    backend: BackendSpec, profile: ExecutionProfile, device: str, *, grouping: EnvGrouping = GROUPING
+    backend: BackendSpec,
+    profile: ExecutionProfile,
+    device: str,
+    *,
+    grouping: EnvGrouping = GROUPING,
+    registry: Registry | None = None,
 ) -> EnvHandle | None:
     """Return the handle of the env `backend` declares if it is built for `device`, else None; builds nothing.
 
@@ -147,7 +166,7 @@ def read_env(
     try:
         if backend.env.kind == "host":
             return open_env(backend, profile, device)
-        group, env_lock, workers = _built_from(backend, grouping)
+        group, env_lock, workers = _built_from(backend, grouping, registry)
         root = profile.env_root(backend.env.kind)
         return current_env(group, env_lock, root, settings=profile.envs, device=device, workers=workers)
     except (EnvLockError, ManagedPythonMissing, CudaCompatibilityError, OSError, RuntimeError, LookupError) as err:

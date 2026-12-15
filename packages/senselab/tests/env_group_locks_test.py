@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from senselab._api import packaged
-from senselab_core.kernel.declare import BackendSpec
+from senselab_core.kernel.declare import BackendSpec, Registry
 from senselab_core.runtime.envs import (
     LOCK_DIGEST_TAG,
     EnvGrouping,
@@ -70,10 +70,8 @@ def test_two_members_of_one_group_open_one_env(tmp_path: Path, monkeypatch: pyte
     assert read is not None and read.python == first.python
     assert len([d for d in (tmp_path / "isolated").glob("pyannote-*-*") if d.is_dir()]) == 1
     for module in (one.worker_sources, two.worker_sources):
-        assert all(
-            (Path(first.python).parents[1] / "lib").glob(f"python*/site-packages/{m.replace('.', '/')}.py")
-            for m in module
-        )
+        site = Path(first.python).parents[1] / "lib"
+        assert all(list(site.glob(f"python*/site-packages/{m.replace('.', '/')}.py")) for m in module)
 
 
 @pytest.mark.contract
@@ -112,3 +110,34 @@ def test_license_records_are_read_under_the_group_name() -> None:
     backend = next(b for b in _isolated_backends() if b.env.name == "speechbrain")
     provider = lock_records_from("format: env-licenses@1.0\nenvs:\n  speech: {}\n", SHARED.group_of)
     assert provider(backend) == {}
+
+
+@pytest.mark.contract
+def test_every_backend_resolves_a_lock_under_the_packaged_grouping() -> None:
+    """Every backend has a lock under the adopted grouping, so no group mixes env kinds or declares a module twice."""
+    for backend in _isolated_backends():
+        assert packaged.env_lock(backend).is_file(), backend.name
+
+
+@pytest.mark.contract
+def test_backends_of_one_name_in_two_tasks_share_one_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Backend names recur across tasks, so two `transformers` backends of one env get one overlay and one build."""
+    _fake_uv(tmp_path, monkeypatch)
+    source = packaged.PACKAGED.registry
+    first = next(b for b in source.backends("text.pii_spans") if b.name == "transformers")
+    other_task = source.spec("audio.embeddings")
+    extra = tmp_path / "extra_worker.py"
+    extra.write_text("")
+    second = first.model_copy(
+        update={"task": other_task.name, "worker_sources": {**first.worker_sources, "extra_worker": str(extra)}}
+    )
+    registry = Registry()
+    registry.add_task(source.spec("text.pii_spans"))
+    registry.add_task(other_task)
+    registry.add_backend(first)
+    registry.add_backend(second)
+    profile = _profile(tmp_path)
+    one = packaged.open_env(first, profile, "cpu", registry=registry)
+    two = packaged.open_env(second, profile, "cpu", registry=registry)
+    assert one.python == two.python
+    assert len([d for d in (tmp_path / "isolated").glob("pii-spans-*-*") if d.is_dir()]) == 1
