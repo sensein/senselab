@@ -592,9 +592,13 @@ typed error at the boundary naming the attribute path and the type (H-R29, H-R30
 
   Bridge tasks live in `sl.multimodal`.
 - **Environments are grouped by dependency set,** not by modality.
-  - A lock-time tool merges backends into the fewest envs whose combined requirements resolve, and
-    records the grouping as data.
-  - Merging changes the recorded execution context. Reuse then follows the reuse policy (ADR-002).
+  - `scripts/env_grouping.py` (network, ORCD) proposes the fewest envs whose combined requirements resolve; a group
+    is adopted by an entry in `data/env_grouping.yaml` (`env-grouping@1`), and `scripts/lock_envs.py` locks one env
+    per group from the union of its members' requirements. An env in no group is its own group.
+  - A backend still declares its own env; `runtime/envs.py` resolves it to its group's for the lock, the build
+    and the license records.
+  - Merging changes the recorded execution context (the env's lock and its group, `driver.env_group`) and never
+    the key. Reuse then follows the reuse policy (ADR-002).
   - A persistent worker in a merged env serves several modalities.
   - A single vLLM or vLLM-omni service can answer ALM, VLM and text-LLM nodes, where the run config
     chooses it.
@@ -1135,7 +1139,7 @@ Each cut keeps its interface or hook, and is added when a measurement or a use c
 
 | Cut or deferred | 2.0 instead | Added when |
 |---|---|---|
-| Env-merging solver (P-24 grouping) | one env per backend; the grouping report is still produced | the env count or resident memory is measured as a problem |
+| Automatic env merging (P-24 grouping) | groups are adopted by an entry in `env_grouping.yaml` (owner decision 3), from the report `scripts/env_grouping.py` produces; none is merged without one | the env count or resident memory is measured as a problem |
 | Packed store tier; GPU token arbiter | the plain store; static caps; OOM as a resource fault | the scale ladder shows inode or OOM pressure |
 | User-defined license-set combinators (union, intersection) | the packaged named sets; taint propagation (I-9) stays in 2.0 | a user needs a custom set |
 | pixi (conda-forge) envs | uv venvs only | the first R or Java backend is ported |

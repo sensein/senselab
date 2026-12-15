@@ -501,6 +501,12 @@ No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is sta
 
 `accelerometry@1` compares its samples `exact`, not under the run config's `samples` threshold: that threshold is audio's, in full-scale units, and means a different physical tolerance in `g` and in `m/s^2` (see identity_policies.yaml, R-346).
 
+## packages/senselab/src/senselab/data/env_grouping.yaml
+
+### groups
+
+Which backend envs share one env and one lock (P-24, owner decision 3). An env in no group is its own group, so the empty list is one env per backend; no pair has been adopted yet, because adoption needs the resolution report of `scripts/env_grouping.py` (network, run on ORCD) and a group is added only where it shows the union resolves. A group's lock is compiled from the union of its members' requirements at the latest member's upload cutoff, and members must share one Python and one CUDA ceiling. A group's name names its lock and may not be another group's member.
+
 ## packages/senselab/src/senselab/signal/data/resample.yaml
 
 ### kaiser
