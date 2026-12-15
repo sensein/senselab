@@ -191,22 +191,25 @@ spectral moments, jitter, shimmer) takes it from `extract_pitch_values`, which o
 with values of 4 dB or less dropped (`extract_cpp_descriptors_voiced_intervals`,
 `VoicedIntervalCppSettings`).
 
-The B2AI v4.0.0 release was computed with senselab 1.3.0. To recompute its Praat values from the same
-16 kHz audio, follow b2aiprep 4.0.0's steps and pass `V4_PRAAT_SETTINGS`:
+The B2AI v4.0.0 release was computed with senselab 1.3.0. `V4_PRAAT_SETTINGS` applies that version's
+Praat feature rules (the binned pitch range and voiced-interval CPP) to whatever audio it is given:
 
 ```python
 from senselab.audio.tasks.features_extraction.praat_parselmouth import (
     V4_PRAAT_SETTINGS,
     extract_praat_parselmouth_features_from_audios,
 )
-from senselab.audio.tasks.preprocessing import downmix_audios_to_mono, resample_audios
 
-audio = downmix_audios_to_mono([Audio(filepath=path)])[0]
-audio = resample_audios([audio], 16000, lowcut=7900.0)[0]  # 1.3.0 low-passed at 7.9 kHz even at 16 kHz
 [features] = extract_praat_parselmouth_features_from_audios(
     [audio], time_step=0.01, window_length=0.025, **V4_PRAAT_SETTINGS
 )
 ```
+
+These settings cover feature extraction only. senselab 1.3.0's `resample_audios` also low-passed every
+signal at 7.9 kHz, even from 16 kHz to 16 kHz; that audio-conversion change is intentional and is not
+part of `V4_PRAAT_SETTINGS`. So the values match the released ones exactly only on audio prepared the
+v4.0.0 way (`resample_audios(..., 16000, lowcut=7900.0)`); on audio from the current conversion they
+follow the v4.0.0 rules but differ by the conversion.
 
 Through `extract_features_from_audios`, pass `parselmouth={"time_step": 0.01, "window_length": 0.025,
 **V4_PRAAT_SETTINGS}`. The settings are part of the extractor's cache key, so one `cache_dir` can hold
