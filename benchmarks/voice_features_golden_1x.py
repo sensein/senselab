@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 SIGNALS = HERE.parent / "packages/senselab/tests/audio/tasks/voice_features/voice_signals_fixture.py"
 PRAAT = "src/senselab/audio/tasks/features_extraction/praat_parselmouth.py"
 PHONATION = "src/senselab/audio/tasks/phonation/api.py"
+OPENSMILE = "src/senselab/audio/tasks/features_extraction/opensmile.py"
 SUMMARY_FLAGS = {"speech_rate": False, "cpp_descriptors": False}
 RATE = 16_000
 HOP_S = 0.005
@@ -56,9 +57,16 @@ def _module(name: str, **attributes: object) -> types.ModuleType:
     return module
 
 
+class _Wave(numpy.ndarray):
+    """A waveform with the `numpy()` of the 1.x tensor."""
+
+    def numpy(self) -> numpy.ndarray:
+        return numpy.asarray(self)
+
+
 class _Audio:
     def __init__(self, waveform: numpy.ndarray, sampling_rate: int) -> None:
-        self.waveform = waveform
+        self.waveform = waveform.view(_Wave)
         self.sampling_rate = sampling_rate
 
 
@@ -99,9 +107,9 @@ def _array(values: object) -> list[float | None]:
 
 
 def _reference(
-    praat: types.ModuleType, phonation: types.ModuleType, samples: numpy.ndarray, rate: int
+    praat: types.ModuleType, phonation: types.ModuleType, smile: types.ModuleType, samples: numpy.ndarray, rate: int
 ) -> dict[str, Any]:
-    """Return the 1.x summary and phonation tracks of `samples`."""
+    """Return the 1.x summary, eGeMAPS functionals and phonation tracks of `samples`."""
     audio = _Audio(samples[None, :], rate)
     summary = praat.extract_praat_parselmouth_features_from_audios([audio], **SUMMARY_FLAGS)[0]
     floor, ceiling = phonation.derive_f0_range(audio, **RANGE_SETTINGS)
@@ -115,6 +123,7 @@ def _reference(
     )
     formants = phonation.formant_track(audio, **FORMANT_SETTINGS)
     return {
+        "opensmile": [float(v) for v in smile.extract_opensmile_features_from_audios([audio])[0].values()],
         "summary": {k: float(v) for k, v in summary.items()},
         "tracks": {
             "f0_times": _array(times),
@@ -153,12 +162,13 @@ def main(checkout: Path, out: Path, archive: Path | None = None, count: int = 0)
     signals = _load("voice_signals", SIGNALS)
     praat = _load("senselab.audio.tasks.features_extraction.praat_parselmouth", checkout / PRAAT)
     phonation = _load("senselab.audio.tasks.phonation.api", checkout / PHONATION)
+    smile = _load("senselab.audio.tasks.features_extraction.opensmile", checkout / OPENSMILE)
     if archive is None:
-        golden = _reference(praat, phonation, signals.voiced(), signals.RATE)
+        golden = _reference(praat, phonation, smile, signals.voiced(), signals.RATE)
     else:
         golden = {
             "items": [
-                {"id": name, "samples": _array(samples), **_reference(praat, phonation, samples, RATE)}
+                {"id": name, "samples": _array(samples), **_reference(praat, phonation, smile, samples, RATE)}
                 for name, samples in _utterances(archive, count)
             ]
         }

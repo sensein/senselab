@@ -489,17 +489,11 @@ def test_member_praat_praat_parselmouth_features_from_audios_parity(real_worker:
 
 @pytest.mark.env
 def test_member_opensmile_features_parity(real_worker: RealWorkers) -> None:
-    """The functionals are the library's eGeMAPSv02 on the same samples, to float32 precision."""
-    import opensmile  # noqa: PLC0415 - the test env of ORCD has the library through the lock
-
-    audio = _audio(voice_signals.voiced())
-    reference = opensmile.Smile(
-        feature_set=opensmile.FeatureSet.eGeMAPSv02, feature_level=opensmile.FeatureLevel.Functionals
-    ).process_signal(voice_signals.voiced(), 16000)
-    summary = _intervals(_real(real_worker, "opensmile", audio)["features"])
-    assert summary.values is not None and summary.values[0] == pytest.approx(
-        reference.iloc[0].to_numpy(), rel=1e-6, abs=1e-9
-    )
+    """The functionals, in the library order, equal 1.x `extract_opensmile_features_from_audios` on the same samples."""
+    summary = _intervals(_real(real_worker, "opensmile", _audio(voice_signals.voiced()))["features"])
+    assert summary.values is not None
+    assert hashlib.sha256("\n".join(summary.value_names).encode()).hexdigest() == EGEMAPS_DIGEST
+    assert summary.values[0].tolist() == pytest.approx(GOLDEN["opensmile"], rel=1e-6, abs=1e-9)
 
 
 def _track(real_worker: RealWorkers, name: str) -> numpy.ndarray:
