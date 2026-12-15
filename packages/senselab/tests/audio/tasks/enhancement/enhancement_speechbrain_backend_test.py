@@ -42,8 +42,21 @@ def _item(name: str, audio: Audio) -> dict[str, Any]:
     return {"id": name, "inputs": {"audio": wire_form(audio)}}
 
 
-def _run(items: list[dict[str, Any]], faults: dict[str, Any] | None = None, **backend: Any) -> list[dict[str, Any]]:  # noqa: ANN401
-    state = sf.load({"stub": True, "device": "cpu"})
+class Shorter:
+    """A model that drops the last sample of every segment."""
+
+    def separate(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return `samples` without the last one."""
+        return samples[:-1]
+
+
+def _run(  # noqa: PLR0913 - the items, the injected faults, the model and the backend params
+    items: list[dict[str, Any]],
+    faults: dict[str, Any] | None = None,
+    model: object | None = None,
+    **backend: Any,  # noqa: ANN401
+) -> list[dict[str, Any]]:
+    state = sf.load({"stub": True, "device": "cpu"}) if model is None else sf.State(model)
     params = {"backend_params": {**DEFAULTS, **backend}, **({FAULT_KEY: faults} if faults else {})}
     return sf.handle(state, items, params)
 
@@ -128,12 +141,11 @@ def test_the_output_never_exceeds_the_inputs_peak() -> None:
 
 
 @pytest.mark.logic
-def test_a_quieter_output_is_not_amplified(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_quieter_output_is_not_amplified() -> None:
     """The gain only attenuates: a model output below the input's peak is returned as the model gave it."""
-    monkeypatch.setattr(sf.StubModel, "gain", 0.25)
     x = _signal(8_000)
-    out = _enhanced(_run([_item("a", _audio(x))])[0]).read()[0]
-    assert numpy.array_equal(out, _stub(x))
+    out = _enhanced(_run([_item("a", _audio(x))], model=sf.StubModel(0.25))[0]).read()[0]
+    assert numpy.array_equal(out, sf.StubModel(0.25).separate(x))
 
 
 @pytest.mark.logic
@@ -149,18 +161,16 @@ def test_silent_input_gives_exact_silence_and_just_above_the_threshold_does_not(
 
 
 @pytest.mark.logic
-def test_an_output_of_zero_peak_is_returned_unscaled(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_output_of_zero_peak_is_returned_unscaled() -> None:
     """A model that returns silence for audible input is not divided by its zero peak."""
-    monkeypatch.setattr(sf.StubModel, "gain", 0.0)
-    out = _enhanced(_run([_item("a", _audio(2_000))])[0]).read()
+    out = _enhanced(_run([_item("a", _audio(2_000))], model=sf.StubModel(0.0))[0]).read()
     assert not out.any()
 
 
 @pytest.mark.logic
-def test_an_output_of_another_length_than_its_segment_is_a_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_output_of_another_length_than_its_segment_is_a_fault() -> None:
     """A model that drops samples would shift every later one: it fails the item rather than return a shorter audio."""
-    monkeypatch.setattr(sf.StubModel, "separate", lambda self, samples: samples[:-1])  # noqa: ARG005
-    [result] = _run([_item("a", _audio(2_000))])
+    [result] = _run([_item("a", _audio(2_000))], model=Shorter())
     assert isinstance(result["error"], ValueError)
     assert "the model returned 1999 samples for a segment of 2000" in str(result["error"])
 

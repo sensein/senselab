@@ -90,7 +90,9 @@ def match_peak(enhanced: numpy.ndarray, input_peak: float, silence_peak: float) 
 class StubModel:
     """The fake stack's model: each segment reversed and scaled by `gain`, so a segment's samples decide its output."""
 
-    gain = 2.0
+    def __init__(self, gain: float = 2.0) -> None:
+        """Scale by `-gain`."""
+        self.gain = gain
 
     def separate(self, samples: numpy.ndarray) -> numpy.ndarray:
         """Return `samples` reversed in time and scaled by `-gain`, as float32."""

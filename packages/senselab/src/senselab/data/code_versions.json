@@ -256,7 +256,7 @@
         "audio.enhance/sepformer": {
             "version": "1",
             "sources": {
-                "senselab.audio.tasks.enhancement.speechbrain": "a29c06edb8b2f39432b8c02195fb5ea2e99ea0202f3c3e490b468cbd1e2311a3",
+                "senselab.audio.tasks.enhancement.speechbrain": "2fe752b56c2a48686457d3b0eff2e6f22b31d79fcb373968751038cf2a6210cb",
                 "senselab.audio.tasks.enhancement.speechbrain_backend": "3653c6d49b54420737937bfc1480185ddb995638f6891b0858f0f0512a70e4d0",
                 "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
                 "senselab.audio.tasks.pinned_speechbrain": "342991d48eb7f6f496c11a261fa23c0f1fe90ceba3847c432460ebce1d49cab4",

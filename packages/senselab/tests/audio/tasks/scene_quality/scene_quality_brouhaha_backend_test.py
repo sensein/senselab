@@ -39,8 +39,27 @@ def _item(name: str, audio: Audio) -> dict[str, Any]:
     return {"id": name, "inputs": {"audio": wire_form(audio)}}
 
 
-def _run(items: list[dict[str, Any]], faults: dict[str, Any] | None = None, **backend: Any) -> list[dict[str, Any]]:  # noqa: ANN401
-    state = bh.load({"stub": True, "device": "cpu"})
+class Frames:
+    """A model that returns `frames` for every audio, on the real model's frame step."""
+
+    step_samples = bh.FRAME_STEP_SAMPLES
+
+    def __init__(self, frames: numpy.ndarray) -> None:
+        """Hold the `frames` every audio gets."""
+        self._frames = frames
+
+    def frames(self, samples: numpy.ndarray) -> numpy.ndarray:  # noqa: ARG002
+        """Return the held frames."""
+        return self._frames
+
+
+def _run(  # noqa: PLR0913 - the items, the injected faults, the model and the backend params
+    items: list[dict[str, Any]],
+    faults: dict[str, Any] | None = None,
+    model: object | None = None,
+    **backend: Any,  # noqa: ANN401
+) -> list[dict[str, Any]]:
+    state = bh.load({"stub": True, "device": "cpu"}) if model is None else bh.State(model)
     return bh.handle(state, items, {"backend_params": backend, **({FAULT_KEY: faults} if faults else {})})
 
 
@@ -135,37 +154,30 @@ def test_the_backend_takes_no_params() -> None:
 
 @pytest.mark.logic
 @pytest.mark.parametrize("bad", [numpy.nan, numpy.inf])
-def test_a_model_output_that_is_not_finite_is_a_fault_not_a_value(bad: float, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_model_output_that_is_not_finite_is_a_fault_not_a_value(bad: float) -> None:
     """A NaN or infinite frame fails the item: nothing stands in for the missing measurement."""
-
-    def frames(self: Any, samples: numpy.ndarray) -> numpy.ndarray:  # noqa: ANN401, ARG001
-        out = numpy.zeros((5, 3))
-        out[2, 1] = bad
-        return out
-
-    monkeypatch.setattr(bh.StubModel, "frames", frames)
-    [result] = _run([_item("a", _audio(2_000))])
+    out = numpy.zeros((5, 3))
+    out[2, 1] = bad
+    [result] = _run([_item("a", _audio(2_000))], model=Frames(out))
     assert isinstance(result["error"], ValueError) and "finite" in str(result["error"])
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize("shape", [(0, 3), (5, 2), (5,), (5, 4)])
-def test_a_model_output_of_another_shape_is_a_fault(shape: tuple[int, ...], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_model_output_of_another_shape_is_a_fault(shape: tuple[int, ...]) -> None:
     """No frames, or not the three columns, fails the item."""
-    monkeypatch.setattr(bh.StubModel, "frames", lambda self, samples: numpy.zeros(shape))  # noqa: ARG005
-    [result] = _run([_item("a", _audio(2_000))])
+    [result] = _run([_item("a", _audio(2_000))], model=Frames(numpy.zeros(shape)))
     assert isinstance(result["error"], ValueError) and str(shape) in str(result["error"])
 
 
 @pytest.mark.logic
-def test_a_frame_that_starts_past_the_audio_is_a_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_frame_that_starts_past_the_audio_is_a_fault() -> None:
     """The frames tile the audio; one more than it holds would start at its end, and fails the item."""
     count = bh.StubModel.frame_count(3_000)
-    monkeypatch.setattr(bh.StubModel, "frames", lambda self, samples: numpy.zeros((count + 1, 3)))  # noqa: ARG005
-    [result] = _run([_item("a", _audio(3_000))])
+    [result] = _run([_item("a", _audio(3_000))], model=Frames(numpy.zeros((count + 1, 3))))
     assert isinstance(result["error"], ValueError) and "past the end" in str(result["error"])
-    monkeypatch.setattr(bh.StubModel, "frames", lambda self, samples: numpy.zeros((count, 3)))  # noqa: ARG005
-    assert len(_frames(_run([_item("a", _audio(3_000))])[0]).start_ns) == count
+    [fits] = _run([_item("a", _audio(3_000))], model=Frames(numpy.zeros((count, 3))))
+    assert len(_frames(fits).start_ns) == count
 
 
 @pytest.mark.logic
