@@ -2168,14 +2168,18 @@ categories are a Phase 5 task, its triage members are deferred.
 0b, 1b, 12c.
 
 **Files:** `audio/tasks/enhancement/{speechbrain,speechbrain_backend}.py` written from 1.x `speech_enhancement/` (not
-moved), in the speechbrain env group.
+moved), in the speechbrain env group; `audio/tasks/scene_quality/{brouhaha,brouhaha_backend}.py` from 1.x
+`scene_quality/brouhaha.py`, with the env lock `env_locks/brouhaha.txt`; `audio/tasks/pinned_speechbrain.py` (the pinned
+snapshot load the `speechbrain` embeddings worker and `sepformer` share) and `audio/tasks/isolated_host.py`.
 
 **Interfaces:** `audio.enhance` (`Audio` → `Audio`, the input's rate and length); backend `sepformer`. The `residual`
 port had only triage readers and is not declared (owner decision 33). Task 17 also ports Brouhaha as
 `audio.scene_quality` (`Audio` → `Intervals` of per-frame VAD, SNR and C50; backend `brouhaha`, isolated).
 
-- [ ] **Step 1–3:** contract tests (length and rate preserved); ORCD parity against 1.x on the fixture;
-  `test_batch_invariant_sepformer`; review, commit, CI green, ledger rows.
+- [x] **Step 1–3 (PR 713; the ORCD runs, review and CI are owed):** contract tests (length and rate preserved); parity against 1.x on the
+  fixture (`test_member_enhance_audios_parity`, `test_brouhaha_frames_parity`); the generated `test_batch_invariant_sepformer` and
+  `test_batch_invariant_brouhaha`; review, commit, CI green. C-24 stays open for `spectral-mask`, `clearvoice` and `driftse`
+  (Phase 5); R-361 and R-362 are the owner's.
 
 ### Task 18: The NeMo stack: Sortformer and Canary-Qwen (C-7)
 

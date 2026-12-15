@@ -794,3 +794,35 @@ PATCH_NS 960 000 000 and HOP_NS 480 000 000: YAMNet's `patch_window_seconds` 0.9
 ### namex
 
 The yamnet env's lock pulls in `namex` 0.1.0 (a keras dependency), whose installed metadata and PyPI release name no license; its wheel ships `dist-info/licenses/LICENSE`, the Apache License 2.0, recorded manually on 2026-12-15.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 17)
+
+### speechbrain/sepformer-wham16k-enhancement, pyannote/brouhaha
+
+The two models `audio.enhance` and `audio.scene_quality` serve, each the default of its task, pinned by the commit the hub reported on 2026-12-15 (90b3c5c3ff…, c93c9b5376…). The SepFormer entry runs in the `speechbrain` env, the one `audio.embeddings` uses, so it adds no lock. 1.x loaded it as `revision="main"`; the commit is the one `main` resolved to on that date. Neither repository ships a license file, so each license is its README's `license:` field at the pinned commit, recorded `hf-card`, verified 2026-12-15: `apache-2.0` for SepFormer and `openrail` for Brouhaha. Brouhaha's repository is gated (`auto`: the account accepts the conditions on the hub, and `HF_TOKEN` names it), and its card does not reproduce the OpenRAIL text, so the record is `LicenseRef-openrail`, whose commercial use the license table leaves unknown.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 17)
+
+### envs.brouhaha
+
+Python 3.11, the CUDA ceiling 12.1 and the `torch>=2.0,<2.3` and `torchaudio>=2.0,<2.3` pins are 1.x's (`_BROUHAHA_PYTHON`, `_BROUHAHA_MAX_CUDA_VERSION`, `_BROUHAHA_REQUIREMENTS`): `brouhaha-vad` requires `pyannote.audio>=3.1,<3.3.1`, `speechbrain<1.0` and `numpy<2.0`, and the PyTorch wheels below 2.3 are served only on the `cu121` index and older, so a newer ceiling leaves no installable pair. The lock resolves them to pyannote.audio 3.3.0, speechbrain 0.5.16, numpy 1.26.4 and torch 2.2.2. `huggingface-hub>=0.19,<0.24` keeps the `use_auth_token` argument pyannote 3.x still passes to the hub. `brouhaha` is the package `brouhaha-vad` builds, pinned to commit 9132cbe62a… of its repository, the head of its default branch on 2026-12-15, where 1.x installed the branch unpinned. The package is not on PyPI, so its record is manual (`scripts/data/license_policy.yaml`). `exclude_newer` is the other envs' cutoff.
+
+## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 17)
+
+### LicenseRef-openrail
+
+A group of its own: the generic OpenRAIL license a hub card names `openrail`. It is use-based, so the grant depends on behavioural restrictions its text states and the card does not reproduce; commercial use is unknown and a redistribution keeps the notice.
+
+## packages/senselab/src/senselab/audio/tasks/enhancement/speechbrain.py (Task 17)
+
+`DEFAULT_SEGMENT_SECONDS` 60 is 1.x's `MAX_DURATION_SECONDS`: an item longer than it is cut into segments of that length, each enhanced alone and joined, because SepFormer's memory grows with the item. It is a backend param (`segment_s`), since the cuts decide the output near a boundary. A last segment under `MIN_INPUT_SAMPLES` joins the one before it; 1.x appended such a tail unenhanced. `ENCODER_KERNEL_SAMPLES` 16 is `kernel_size` of the encoder in the model's `hyperparams.yaml`, the shortest audio it convolves, so `min_input_ns` is 1 ms and a segment is never shorter. `DEFAULT_SILENCE_PEAK` 1e-4, about -80 dBFS, is 1.x's `silence_threshold`: SepFormer can return speech-shaped output for silence, so an input whose peak is under it returns exact silence. The output is limited to the input's peak by a gain of at most 1, never amplified, as 1.x did, because the model's output scale is arbitrary and can exceed full scale; an output of zero peak is returned as it is. The model loads float32, the dtype of the 1.x parity reference (`benchmarks/enhance_scene_golden_1x.py` records it). 1.x's other SpeechBrain route, `SpectralMaskEnhancement` (MetricGAN+ and MTL-mimic), is not carried and stays an open member. `residual` is not declared (owner decision 33).
+
+## packages/senselab/src/senselab/audio/tasks/scene_quality/brouhaha.py (Task 17)
+
+`FRAME_STEP_SAMPLES` 270 and `RECEPTIVE_FIELD_SAMPLES` 991: the frame step and receptive field of the SincNet front end the pyannote segmentation models share (strides 10 × 3 × 3 × 3, 16.875 ms and 61.9 ms at 16 kHz), which Brouhaha's own model reports as `receptive_field.step` and `.duration`; the load refuses a model whose step is not a whole number of samples or whose field is not 991, so rows are never placed on a grid the model does not have. A row is the step cell from its frame's start, `[i × step, (i + 1) × step)`, the last ending with the audio; the model's field is longer, and 1.x read frame `i` as that cell (`BrouhahaFrames.mean_in_window`). Brouhaha's sliding inference tiles an audio shorter than its 6 s window, so a model returns frames for audio of any length, measured as `ceil(n / 270)` frames at 991, 992, 1 260, 1 261, 16 000 and 100 001 samples; `min_input_ns` is one receptive field, the least audio a frame reads whole, and 1.x refused nothing. The columns are `vad` (probability), `snr` (dB) and `c50` (dB), the model's three outputs in its order; a value that is not finite fails the item. The checkpoint is downloaded at the pinned commit and built from that local file; 1.x passed the model name and relied on a staged cache.
+
+## scripts/data/license_policy.yaml (Task 17)
+
+### brouhaha, antlr4-python3-runtime
+
+`brouhaha` 0.9.0 is built from a git commit, so the lock carries no version to read its metadata by; its wheel ships `dist-info/licenses/LICENSE`, the MIT License, recorded manually on 2026-12-15. `antlr4-python3-runtime` 4.9.3 (a pyannote 3.x dependency, built from its sdist) names the license `BSD` with no version; the ANTLR project's `LICENSE.txt` at tag 4.9.3 is the BSD 3-clause license, recorded manually on 2026-12-15.
