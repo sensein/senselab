@@ -596,9 +596,12 @@ typed error at the boundary naming the attribute path and the type (H-R29, H-R30
     is adopted by an entry in `data/env_grouping.yaml` (`env-grouping@1`), and `scripts/lock_envs.py` locks one env
     per group from the union of its members' requirements. An env in no group is its own group.
   - A backend still declares its own env; `runtime/envs.py` resolves it to its group's for the lock, the build
-    and the license records.
-  - Merging changes the recorded execution context (the env's lock and its group, `driver.env_group`) and never
-    the key. Reuse then follows the reuse policy (ADR-002).
+    and the license records. A group's build overlays the worker modules of every backend in it, so its members
+    share one build and one interpreter; one lock builds one env kind, so a group of isolated and server backends
+    is refused.
+  - Merging changes the recorded execution context (the env's lock and its group, `driver.env_group`). Under the
+    default `context` mode it never changes the key; under `keyed` the lock is a key input (owner decision 25), so
+    adopting a group is a new key for each member. Reuse then follows the reuse policy (ADR-002).
   - A persistent worker in a merged env serves several modalities.
   - A single vLLM or vLLM-omni service can answer ALM, VLM and text-LLM nodes, where the run config
     chooses it.

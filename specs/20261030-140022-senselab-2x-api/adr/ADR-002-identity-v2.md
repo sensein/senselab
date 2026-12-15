@@ -166,6 +166,9 @@ Rulings P2-23, P2-43, P2-60, P2-83, P2-89 (Phase 2 Task 21; R-112, R-155). This 
 
 ## Amendment log
 
+- 2026-12-15: an env group changes the recorded context (`driver.env_group` and the lock) and, under the
+  `keyed` environment mode of owner decision 25 (one checksum per lock), the key of each member; under `context`
+  it never changes the key (Phase 4 Task 12c).
 - 2026-12-01: one identity rule; upstream inputs keyed by content identity under the identity policy,
   the policy slice in the key (`logical-key@8`), `senselab-identity@3` (Phase 4 Task 4b-2).
 - 2026-11-07: a server backend's key holds the attestation of the service answering the call (`service`,
