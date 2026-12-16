@@ -1,6 +1,6 @@
 #!/bin/bash
-# Step voice (Task 13): the `audio.voice_features` suite on a CPU node, its `praat` and `opensmile` envs built from their
-# locks by the real workers, and the LibriSpeech parity against 1.x. The logic, contract and env tests of
+# Step voice (Tasks 13 and 13b): the `audio.voice_features` suite on a CPU node, its `praat` (FCPE and Praat) and
+# `opensmile` envs built from their locks by the real workers, and the LibriSpeech parity against 1.x. The logic, contract and env tests of
 # packages/senselab/tests/audio/tasks/voice_features/ run, then its usecase test, which compares the first LibriSpeech
 # test-clean utterances with a live 1.x run: REF_1X_SHA (40-hex, pushed) is cloned and `uv sync`ed in its own checkout,
 # and its interpreter runs benchmarks/voice_features_golden_1x.py. At most 900 s per test. Never `-n`.

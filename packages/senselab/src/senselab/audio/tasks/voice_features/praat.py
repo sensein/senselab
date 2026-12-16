@@ -1,14 +1,15 @@
-"""Worker of backend `praat` of `audio.voice_features`: Praat through parselmouth, a summary or tracks per item.
+"""Worker of backend `praat` of `audio.voice_features`: FCPE for pitch, Praat through parselmouth for the rest.
 
-`load` takes `{"stub": True}` for the stub engine or `{"device": ...}` for Praat; `handle` answers one `intervals@3.0`
-summary or one `recording@3.0` of irregular groups at Praat's frame times per item, or its typed fault. A feature
-Praat leaves undefined is NaN. Imports are stdlib, numpy, `senselab_worker` and `common`; `parselmouth` loads when the
-engine is built.
+`load` takes `{"stub": True}` for the stub engine or `{"device": ...}` for FCPE and Praat; `handle` answers one
+`intervals@3.0` summary or one `recording@3.0` of irregular groups per item, or its typed fault: the f0 group at FCPE's
+frame times, the others at Praat's. A feature the recording leaves undefined is NaN. Imports are stdlib, numpy,
+`senselab_worker` and `common`; `parselmouth` and `torchfcpe` load when the engine is built.
 """
 
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy
@@ -36,6 +37,9 @@ RANGE_STEP_SECONDS = 0.005
 """The frame step of the wide pitch pass the f0 range is derived from."""
 PITCH_FLOOR_PERCENTILE = 5.0
 PITCH_CEILING_QUARTILE = 75.0
+FCPE_WEIGHTS_SHA256 = "b9aeaeb673436eeda50ceafd632aa681aa63417e52eae4207503d180c9b10015"
+"""The sha256 of `fcpe_c_v001.pt`, the weights bundled in the torchfcpe wheel."""
+FCPE_WEIGHTS_FILE = "fcpe_c_v001.pt"
 HNR_SILENCE_THRESHOLD = 0.1
 HNR_PERIODS_PER_WINDOW = 4.5
 HNR_UNDEFINED_DB = -200.0
@@ -55,7 +59,7 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "pitch_frames": ("range", "1"),
     "pitch_frames_outside_range": ("range", "1"),
     "pitch_range_fell_back": ("range", "1"),
-    "pitch_range_widened": ("range", "1"),
+    "pitch_range_from_fcpe": ("range", "1"),
     "mean_f0_hertz": ("pitch", "Hz"),
     "std_f0_hertz": ("pitch", "Hz"),
     "mean_intensity_db": ("intensity", "dB"),
@@ -90,8 +94,8 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "dda_shimmer": ("shimmer", "1"),
 }
 """Each summary feature's group and unit; a group is computed once for all its requested features."""
-READS_RANGE = frozenset({"pitch", "intensity", "harmonicity", "slope", "formants", "moments", "jitter", "shimmer"})
-"""The summary groups that take the f0 range; `duration` does not, and `range` is the range itself."""
+READS_RANGE = frozenset({"intensity", "harmonicity", "slope", "formants", "moments", "jitter", "shimmer"})
+"""The Praat summary groups that take the f0 range; `duration` does not, `pitch` is FCPE's, `range` is the range."""
 FORMANT_ORDERS = (1, 2, 3, 4)
 TRACKS: dict[str, tuple[str, str]] = {
     "f0_hz": ("f0", "Hz"),
@@ -110,7 +114,10 @@ BACKEND_PARAMS = (
     "pitch_pinned_percentile",
     "pitch_excursion_multiplier",
     "pitch_pinned_octave_ratio",
-    "pitch_range_margin",
+    "fcpe_voicing_threshold",
+    "fcpe_range_low_percentile",
+    "fcpe_range_high_percentile",
+    "fcpe_range_margin",
     "max_formants",
     "maximum_formant_hz",
     "pre_emphasis_from_hz",
@@ -152,6 +159,63 @@ Frames = tuple[numpy.ndarray, dict[str, numpy.ndarray]]
 """A track group: its frame times in seconds and each channel's values at them."""
 
 
+@dataclass(frozen=True)
+class PitchTrack:
+    """FCPE's frames: their times in seconds, the f0 in Hz of each and the confidence of its voicing."""
+
+    times_s: numpy.ndarray
+    f0_hz: numpy.ndarray
+    confidence: numpy.ndarray
+
+    def voiced(self, threshold: float, bounds: tuple[float, float] | None = None) -> numpy.ndarray:
+        """Return which frames are voiced: confidence over `threshold`, an f0 above 0, inside `bounds` where given."""
+        mask = (self.confidence > threshold) & (self.f0_hz > 0)
+        if bounds is not None:
+            mask &= (self.f0_hz >= bounds[0]) & (self.f0_hz <= bounds[1])
+        return mask
+
+
+def verify_weights(path: Path, expected: str) -> None:
+    """Raise unless the sha256 of the file at `path` is `expected`.
+
+    Raises:
+        ValueError: naming the file and both digests.
+    """
+    found = hashlib.sha256(path.read_bytes()).hexdigest()
+    if found != expected:
+        raise ValueError(f"{path.name} has sha256 {found}, not the pinned {expected}")
+
+
+class TorchFcpe:
+    """FCPE through torchfcpe on the CPU, its bundled weights checked against `FCPE_WEIGHTS_SHA256`."""
+
+    def __init__(self) -> None:
+        """Load the bundled model.
+
+        Raises:
+            ValueError: if the weights are not the pinned ones.
+        """
+        import torch  # noqa: PLC0415 - loads when the engine is built
+        import torchfcpe  # noqa: PLC0415
+
+        verify_weights(Path(torchfcpe.__file__).parent / "assets" / FCPE_WEIGHTS_FILE, FCPE_WEIGHTS_SHA256)
+        self.torch = torch
+        self.model = torchfcpe.spawn_bundled_infer_model(device="cpu")
+        self.hop_s = int(self.model.get_hop_size()) / int(self.model.get_model_sr())
+
+    def track(self, samples: numpy.ndarray) -> PitchTrack:
+        """Return the local-argmax f0 of every frame and the peak of its latent as the confidence of its voicing."""
+        torch = self.torch
+        with torch.no_grad():
+            wave = torch.from_numpy(samples.astype(numpy.float32))[None, :, None]
+            latent = self.model.model(self.model.wav2mel(wave, EXPECTED_RATE))
+            cents = self.model.model.latent2cents_local_decoder(latent, mask=False)
+            f0 = self.model.model.cent_to_f0(cents)[0, :, 0]
+            confidence = latent.max(dim=-1).values[0]
+        f0_hz, peak = (x.numpy().astype(numpy.float64) for x in (f0, confidence))
+        return PitchTrack(numpy.arange(f0_hz.size) * self.hop_s, f0_hz, peak)
+
+
 class StubEngine:
     """The fake stack's engine: each feature is a finite number derived from the samples and its name."""
 
@@ -177,16 +241,22 @@ class StubEngine:
 
 
 class PraatEngine:
-    """Praat through parselmouth; `library` is the parselmouth module."""
+    """FCPE for pitch and the f0 range, Praat through parselmouth for the rest; `library` is the parselmouth module."""
 
-    def __init__(self, library: Any = None) -> None:  # noqa: ANN401 - the parselmouth module, or a stand-in
-        """Import parselmouth unless `library` is given."""
+    def __init__(self, library: Any, fcpe: Any) -> None:  # noqa: ANN401 - the parselmouth module and a `TorchFcpe`, or stand-ins
+        """Hold the libraries; `library` None imports parselmouth."""
         if library is None:
             import parselmouth  # noqa: PLC0415 - loads when the engine is built
 
             library = parselmouth
         self.parselmouth = library
         self.call = library.praat.call
+        self.fcpe = fcpe
+
+    @staticmethod
+    def voiced(track: PitchTrack, settings: Settings) -> numpy.ndarray:
+        """Return which frames of `track` are voiced: over the backend's threshold, inside the given f0 range."""
+        return track.voiced(float(settings.backend["fcpe_voicing_threshold"]), settings.f0_range_hz)
 
     def sound(self, samples: numpy.ndarray) -> Any:  # noqa: ANN401 - a parselmouth Sound
         """Return `samples` as a Praat sound at `EXPECTED_RATE`."""
@@ -199,71 +269,98 @@ class PraatEngine:
         except (self.parselmouth.PraatError, Undefined):
             return {}
 
-    def derive_range(self, snd: Any, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401
-        """Return the f0 range of the recording and how it was derived.
+    def derive_range(self, snd: Any, voiced: numpy.ndarray, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401
+        """Return the f0 range of the recording and where it came from.
 
-        The range is 1.x's narrowing of the wide pass (`pitch_range_fell_back` says it was not narrowed). With
-        `pitch_range_margin` set it is then widened to cover every voiced frame of the wide pass with that margin to
-        spare, inside the search range; `pitch_range_widened` says the widening moved it. `pitch_frames_outside_range`
-        counts the voiced frames of the wide pass that lie outside the range returned.
+        The range is the `fcpe_range_low_percentile` and `fcpe_range_high_percentile` of FCPE's `voiced` f0, divided and
+        multiplied by `fcpe_range_margin`, inside the search range. Without a voiced frame it is 1.x's narrowing of a
+        wide pass (`pitch_range_fell_back` says that was not narrowed). `pitch_frames` counts the voiced frames of the
+        source and `pitch_frames_outside_range` those outside the range returned; `pitch_range_from_fcpe` is 1 for FCPE.
 
         Raises:
-            NoPitch: if the wide search places no voiced frame.
+            NoPitch: if neither FCPE nor the wide search places a voiced frame.
         """
         search_floor, search_ceiling = float(backend["search_floor_hz"]), float(backend["search_ceiling_hz"])
+        from_fcpe = voiced.size > 0
+        if from_fcpe:
+            low, high = numpy.percentile(
+                voiced, [float(backend["fcpe_range_low_percentile"]), float(backend["fcpe_range_high_percentile"])]
+            )
+            margin = float(backend["fcpe_range_margin"])
+            floor, ceiling = max(search_floor, float(low) / margin), min(search_ceiling, float(high) * margin)
+            fell_back, source = 0.0, voiced
+        else:
+            source = self.wide_voiced(snd, search_floor, search_ceiling)
+            floor, ceiling, fell_back = self.narrowed(source, backend, search_floor, search_ceiling)
+        return {
+            "pitch_floor": floor,
+            "pitch_ceiling": ceiling,
+            "pitch_frames": float(source.size),
+            "pitch_frames_outside_range": float(((source < floor) | (source > ceiling)).sum()),
+            "pitch_range_fell_back": fell_back,
+            "pitch_range_from_fcpe": float(from_fcpe),
+        }
+
+    @staticmethod
+    def wide_voiced(snd: Any, search_floor: float, search_ceiling: float) -> numpy.ndarray:  # noqa: ANN401
+        """Return the f0 of the voiced frames of a wide autocorrelation pass over the search range.
+
+        Raises:
+            NoPitch: if the pass places no voiced frame.
+        """
         wide = snd.to_pitch_ac(time_step=RANGE_STEP_SECONDS, pitch_floor=search_floor, pitch_ceiling=search_ceiling)
-        voiced = wide.selected_array["frequency"]
-        voiced = voiced[voiced != 0]
+        frames = numpy.asarray(wide.selected_array["frequency"], dtype=numpy.float64)
+        voiced: numpy.ndarray = frames[frames != 0]
         if voiced.size == 0:
             raise NoPitch(f"no pitch in [{search_floor}, {search_ceiling}] Hz")
+        return voiced
+
+    @staticmethod
+    def narrowed(
+        voiced: numpy.ndarray, backend: Mapping[str, Any], search_floor: float, search_ceiling: float
+    ) -> tuple[float, float, float]:
+        """Return 1.x's narrowing of the search range to `voiced`: the floor, the ceiling and 1 where it was pinned."""
         low, upper_quartile, high = numpy.percentile(
             voiced, [PITCH_FLOOR_PERCENTILE, PITCH_CEILING_QUARTILE, float(backend["pitch_pinned_percentile"])]
         )
         if float(high) < float(backend["pitch_pinned_octave_ratio"]) * search_floor:
-            floor, ceiling, fell_back = search_floor, search_ceiling, 1.0
-        else:
-            floor = max(search_floor, float(low) / float(backend["pitch_floor_divisor"]))
-            ceiling = min(
-                search_ceiling,
-                max(
-                    float(upper_quartile) * float(backend["pitch_ceiling_quartile_multiplier"]),
-                    float(high) * float(backend["pitch_excursion_multiplier"]),
-                ),
-            )
-            fell_back = 0.0
-        margin = backend["pitch_range_margin"]
-        wide_floor, wide_ceiling = floor, ceiling
-        if margin is not None and not fell_back:
-            wide_floor = max(search_floor, min(floor, float(voiced.min()) / float(margin)))
-            wide_ceiling = min(search_ceiling, max(ceiling, float(voiced.max()) * float(margin)))
-        return {
-            "pitch_floor": wide_floor,
-            "pitch_ceiling": wide_ceiling,
-            "pitch_frames": float(voiced.size),
-            "pitch_frames_outside_range": float(((voiced < wide_floor) | (voiced > wide_ceiling)).sum()),
-            "pitch_range_fell_back": fell_back,
-            "pitch_range_widened": float((wide_floor, wide_ceiling) != (floor, ceiling)),
-        }
+            return search_floor, search_ceiling, 1.0
+        floor = max(search_floor, float(low) / float(backend["pitch_floor_divisor"]))
+        ceiling = min(
+            search_ceiling,
+            max(
+                float(upper_quartile) * float(backend["pitch_ceiling_quartile_multiplier"]),
+                float(high) * float(backend["pitch_excursion_multiplier"]),
+            ),
+        )
+        return floor, ceiling, 0.0
 
     def summary(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> list[float]:
         """Return the value of each feature, NaN where it is undefined; each group is computed once and on its own.
 
-        The f0 range is derived only when a requested group reads it and none is given. Where it cannot be derived,
-        the groups that read it are NaN and `duration` is not.
+        FCPE runs once, for the `pitch` group and for the f0 range, which is derived only when a requested group reads
+        it and none is given. Where it cannot be derived, the groups that read it are NaN and `duration` is not.
         """
         require_backend_params(settings.backend)
         snd = self.sound(samples)
         wanted = {SUMMARY[f][0] for f in features}
+        derive = settings.f0_range_hz is None and bool(wanted & (READS_RANGE | {"range"}))
+        voiced = numpy.empty(0)
+        if derive or "pitch" in wanted:
+            track = self.fcpe.track(samples)
+            voiced = track.f0_hz[self.voiced(track, settings)]
         found: dict[str, float] = {}
         floor = ceiling = None
         if settings.f0_range_hz is not None:
             floor, ceiling = settings.f0_range_hz
             found |= {"pitch_floor": floor, "pitch_ceiling": ceiling}
-        elif wanted & (READS_RANGE | {"range"}):
-            derived = self.attempt(lambda: self.derive_range(snd, settings.backend))
+        elif derive:
+            derived = self.attempt(lambda: self.derive_range(snd, voiced, settings.backend))
             found |= derived
             floor, ceiling = derived.get("pitch_floor"), derived.get("pitch_ceiling")
-        for group in sorted(wanted - {"range"}):
+        if "pitch" in wanted:
+            found |= self.attempt(lambda: self.pitch(voiced))
+        for group in sorted(wanted - {"range", "pitch"}):
             if group in READS_RANGE and floor is None:
                 continue
             found |= self.attempt(lambda group=group: self.measure(group, snd, floor, ceiling, settings))  # type: ignore[misc]
@@ -277,13 +374,12 @@ class PraatEngine:
         ceiling: float | None,
         settings: Settings,
     ) -> Mapping[str, float]:
-        """Return the features of summary `group`."""
+        """Return the features of Praat summary `group`."""
         if group == "duration":
             return {"duration": float(snd.duration)}
         assert floor is not None and ceiling is not None  # noqa: S101 - `summary` skips a group that reads the range without one
         hop = settings.hop_s
         return {
-            "pitch": lambda: self.pitch(snd, floor, ceiling, hop),
             "intensity": lambda: self.intensity(snd, floor, hop),
             "harmonicity": lambda: self.harmonicity(snd, floor, hop),
             "slope": lambda: self.slope(snd, floor, ceiling),
@@ -293,12 +389,18 @@ class PraatEngine:
             "shimmer": lambda: self.shimmer(snd, floor, ceiling),
         }[group]()
 
-    def pitch(self, snd: Any, floor: float, ceiling: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401
-        """Return the mean and standard deviation of f0 in Hz."""
-        pitch = snd.to_pitch_ac(time_step=hop_s, pitch_floor=floor, pitch_ceiling=ceiling)
+    @staticmethod
+    def pitch(voiced: numpy.ndarray) -> dict[str, float]:
+        """Return the mean and the sample standard deviation of the voiced f0 in Hz.
+
+        Raises:
+            Undefined: if no frame is voiced.
+        """
+        if voiced.size == 0:
+            raise Undefined("no voiced frame; the f0 summary is undefined")
         return {
-            "mean_f0_hertz": float(self.call(pitch, "Get mean", 0, 0, "Hertz")),
-            "std_f0_hertz": float(self.call(pitch, "Get standard deviation", 0, 0, "Hertz")),
+            "mean_f0_hertz": float(voiced.mean()),
+            "std_f0_hertz": float(voiced.std(ddof=1)) if voiced.size > 1 else float("nan"),
         }
 
     def intensity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401
@@ -438,10 +540,10 @@ class PraatEngine:
         }
 
     def tracks(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> dict[str, Frames]:
-        """Return each requested track group at Praat's own frame times, NaN where a frame has no value.
+        """Return each requested track group, NaN where a frame has no value: f0 at FCPE's frames, the rest at Praat's.
 
-        The f0 range is derived only for the f0 and hnr groups; where the wide search places no pitch, they run over
-        the search range and their f0 is missing throughout.
+        The f0 range is derived only for the hnr group; where neither FCPE nor the wide search places a pitch it runs
+        over the search range.
 
         Raises:
             ContentFault: if Praat fails on the recording.
@@ -457,27 +559,24 @@ class PraatEngine:
         snd, hop, p = self.sound(samples), settings.hop_s, settings.backend
         wanted = {TRACKS[f][0] for f in features}
         out: dict[str, Frames] = {}
-        if wanted & {"f0", "hnr"}:
-            if settings.f0_range_hz is not None:
-                floor, ceiling = settings.f0_range_hz
-            else:
-                try:
-                    derived = self.derive_range(snd, p)
-                    floor, ceiling = derived["pitch_floor"], derived["pitch_ceiling"]
-                except NoPitch:
-                    floor, ceiling = float(p["search_floor_hz"]), float(p["search_ceiling_hz"])
+        derive = "hnr" in wanted and settings.f0_range_hz is None
+        track = self.fcpe.track(samples) if "f0" in wanted or derive else None
         if "f0" in wanted:
-            pitch = snd.to_pitch_cc(time_step=hop, pitch_floor=floor, pitch_ceiling=ceiling)
-            frames = pitch.selected_array
-            f0 = numpy.asarray(frames["frequency"], dtype=numpy.float64)
+            assert track is not None  # noqa: S101 - fetched above for the f0 group
+            voiced = self.voiced(track, settings)
             out["f0"] = (
-                numpy.asarray(pitch.xs(), dtype=numpy.float64),
-                {
-                    "f0_hz": numpy.where(f0 == 0.0, numpy.nan, f0),
-                    "f0_strength": numpy.asarray(frames["strength"], dtype=numpy.float64),
-                },
+                track.times_s,
+                {"f0_hz": numpy.where(voiced, track.f0_hz, numpy.nan), "f0_strength": track.confidence},
             )
         if "hnr" in wanted:
+            if settings.f0_range_hz is not None:
+                floor = settings.f0_range_hz[0]
+            else:
+                assert track is not None  # noqa: S101 - fetched above for the range
+                try:
+                    floor = self.derive_range(snd, track.f0_hz[self.voiced(track, settings)], p)["pitch_floor"]
+                except NoPitch:
+                    floor = float(p["search_floor_hz"])
             harmonicity = snd.to_harmonicity_cc(
                 time_step=hop,
                 minimum_pitch=floor,
@@ -516,7 +615,7 @@ def load(init: dict[str, Any]) -> State:
         ValueError: on an unknown key or a `model`.
         ModuleNotFoundError: if parselmouth is not installed.
     """
-    return State(StubEngine() if check_init(init, "praat") else PraatEngine())
+    return State(StubEngine() if check_init(init, "praat") else PraatEngine(None, TorchFcpe()))
 
 
 def _settings(params: Mapping[str, Any]) -> Settings:

@@ -538,12 +538,12 @@
             }
         },
         "audio.voice_features/praat": {
-            "version": "3",
+            "version": "4",
             "sources": {
                 "senselab.audio.tasks.voice_features.common": "ef981b48e43a8655a950dc302bf1e79954617199c040839de4f4a1a9ae5d7da0",
                 "senselab.audio.tasks.voice_features.declaration": "c3cf899901afde91343bf10b24805dc0a089303434b64c35100a8e2ecddb32cf",
-                "senselab.audio.tasks.voice_features.praat": "266fe23acfb97b66ff4cd39e101dd0d732e430d6c94ab9ad7991c312eab90975",
-                "senselab.audio.tasks.voice_features.praat_backend": "5feb84bd272178bfa86fe06f1d276c64b559953b1d64e7014fdd929be82c891a",
+                "senselab.audio.tasks.voice_features.praat": "b946d1d61feb6c5c595e169254ed80e91c2a1631bb7b72648faed82ade15a665",
+                "senselab.audio.tasks.voice_features.praat_backend": "b49fee7f060ac4b04d2119290e0b2eb4eaa8cc1731970c808e447218622c8f80",
                 "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",

@@ -19,16 +19,42 @@ BACKEND = PraatParams().model_dump()
 SETTINGS = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=None, backend=BACKEND)
 SAMPLES = numpy.zeros(16000, dtype=numpy.float32)
 FRAME_TIMES = numpy.array([0.0125, 0.0175, 0.0225])
+FCPE_F0 = numpy.array([100.0, 110.0, 120.0, 130.0, 0.0])
+FCPE_CONFIDENCE = numpy.array([0.9, 0.8, 0.7, 0.6, 0.1])
+
+
+class ScriptedFcpe:
+    """FCPE whose track is the test's: frames with their f0 and confidence, counting the calls."""
+
+    def __init__(
+        self,
+        f0: Sequence[float] | numpy.ndarray = FCPE_F0,
+        confidence: Sequence[float] | numpy.ndarray = FCPE_CONFIDENCE,
+    ) -> None:
+        """Hold the track."""
+        self.f0 = numpy.asarray(f0, dtype=numpy.float64)
+        self.confidence = numpy.asarray(confidence, dtype=numpy.float64)
+        self.calls = 0
+
+    def track(self, samples: numpy.ndarray) -> pr.PitchTrack:  # noqa: ARG002
+        """The scripted track."""
+        self.calls += 1
+        return pr.PitchTrack(numpy.arange(self.f0.size) * 0.01, self.f0, self.confidence)
 
 
 class Scripted(pr.PraatEngine):
     """An engine whose Praat is a script: what `derive_range` and each group give, or raise, is set by the test."""
 
     def __init__(
-        self, *, range_raises: Exception | None = None, group_raises: Mapping[str, Exception] | None = None
+        self,
+        *,
+        range_raises: Exception | None = None,
+        group_raises: Mapping[str, Exception] | None = None,
+        fcpe: ScriptedFcpe | None = None,
     ) -> None:
-        """Script what `derive_range` raises and which groups fail."""
-        super().__init__(LIBRARY)
+        """Script what `derive_range` raises and which groups fail, over `fcpe`."""
+        self.scripted_fcpe = fcpe or ScriptedFcpe()
+        super().__init__(LIBRARY, self.scripted_fcpe)
         self.range_raises = range_raises
         self.group_raises = dict(group_raises or {})
         self.ran: list[str] = []
@@ -38,16 +64,12 @@ class Scripted(pr.PraatEngine):
         """The scripted `sound`."""
         return SimpleNamespace(duration=samples.size / pr.EXPECTED_RATE)
 
-    def derive_range(self, snd: Any, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401, ARG002
+    def derive_range(self, snd: Any, voiced: numpy.ndarray, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401, ARG002
         """The scripted `derive_range`."""
         self.derived += 1
         if self.range_raises is not None:
             raise self.range_raises
         return {"pitch_floor": 80.0, "pitch_ceiling": 300.0, "pitch_frames": 7.0, "pitch_range_fell_back": 0.0}
-
-    def pitch(self, snd: Any, floor: float, ceiling: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401, ARG002
-        """The scripted `pitch`."""
-        return self._group("pitch", {"mean_f0_hertz": floor, "std_f0_hertz": ceiling})
 
     def intensity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401, ARG002
         """The scripted `intensity`."""
@@ -104,10 +126,11 @@ def test_the_range_is_derived_once_and_only_for_the_groups_that_read_it() -> Non
     """Two groups that read the range share one derivation; a given range is never derived."""
     engine = Scripted()
     got = _summary(engine, ["mean_f0_hertz", "mean_hnr_db"])
-    assert engine.derived == 1 and got == {"mean_f0_hertz": 80.0, "mean_hnr_db": 20.0}
+    assert engine.derived == 1 and got == {"mean_f0_hertz": 115.0, "mean_hnr_db": 20.0}
+    assert engine.scripted_fcpe.calls == 1
     given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
     engine = Scripted()
-    assert _summary(engine, ["mean_f0_hertz"], given) == {"mean_f0_hertz": 75.0} and engine.derived == 0
+    assert _summary(engine, ["mean_f0_hertz"], given) == {"mean_f0_hertz": 115.0} and engine.derived == 0
 
 
 @pytest.mark.logic
@@ -117,7 +140,7 @@ def test_one_group_praat_fails_on_is_missing_and_the_others_are_numbers() -> Non
         engine = Scripted(group_raises={"intensity": error})
         got = _summary(engine, ["mean_f0_hertz", "mean_intensity_db", "std_intensity_db", "mean_hnr_db"])
         assert numpy.isnan([got["mean_intensity_db"], got["std_intensity_db"]]).all()
-        assert got["mean_f0_hertz"] == 80.0 and got["mean_hnr_db"] == 20.0
+        assert got["mean_f0_hertz"] == 115.0 and got["mean_hnr_db"] == 20.0
 
 
 @pytest.mark.logic
@@ -145,7 +168,7 @@ def test_an_intensity_with_a_zero_minimum_has_no_ratio_and_raises_undefined() ->
     """A ratio over a zero minimum is undefined for the recording, as 1.x's NaN; a non-zero one is a number."""
     snd = SimpleNamespace(to_intensity=lambda **_: object())
     for low, high, want in ((0.0, 50.0, None), (25.0, 50.0, 2.0)):
-        engine = pr.PraatEngine(LIBRARY)
+        engine = pr.PraatEngine(LIBRARY, ScriptedFcpe())
         engine.call = _IntensityLibrary(low, high).call
         if want is None:
             with pytest.raises(pr.Undefined):
@@ -170,24 +193,21 @@ def test_the_default_features_run_under_a_given_range() -> None:
     """Every summary feature, with a range given, comes back as a number or NaN, never an error."""
     given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
     got = _summary(Scripted(group_raises={"slope": PraatError("x")}), list(pr.SUMMARY), given)
-    assert set(got) == set(pr.SUMMARY) and got["duration"] == 1.0 and got["mean_f0_hertz"] == 75.0
+    assert set(got) == set(pr.SUMMARY) and got["duration"] == 1.0 and got["mean_f0_hertz"] == 115.0
 
 
 class FakeSound:
-    """A sound whose pitch analyses record the range they were asked for."""
+    """A sound whose harmonicity analysis records the pitch floor it was asked for."""
 
     def __init__(self) -> None:
         """Script the engine."""
-        self.asked: list[tuple[float, float]] = []
+        self.asked: list[float] = []
         self.duration = 1.0
 
-    def to_pitch_cc(self, *, time_step: float, pitch_floor: float, pitch_ceiling: float) -> Any:  # noqa: ANN401
-        """The scripted `to_pitch_cc`."""
-        self.asked.append((pitch_floor, pitch_ceiling))
-        return SimpleNamespace(
-            xs=lambda: FRAME_TIMES,
-            selected_array={"frequency": numpy.array([0.0, 0.0, 0.0]), "strength": numpy.array([0.1, 0.2, 0.3])},
-        )
+    def to_harmonicity_cc(self, *, minimum_pitch: float, **_: float) -> Any:  # noqa: ANN401
+        """The scripted `to_harmonicity_cc`."""
+        self.asked.append(minimum_pitch)
+        return SimpleNamespace(values=numpy.array([[20.0, -200.0, 21.0]]), xs=lambda: FRAME_TIMES)
 
 
 class TrackEngine(Scripted):
@@ -208,102 +228,40 @@ class TrackEngine(Scripted):
 
 
 @pytest.mark.logic
-def test_formant_tracks_derive_no_range() -> None:
-    """Formants need no f0 range, so a recording with no pitch still has them."""
+def test_formant_tracks_derive_no_range_and_run_no_fcpe() -> None:
+    """Formants need no f0 range, so a recording with no pitch still has them, and FCPE is not run for them."""
     engine = TrackEngine(range_raises=pr.NoPitch("none"))
     found = engine.tracks(SAMPLES, ["f1_hz"], SETTINGS)
-    assert engine.derived == 0 and list(found) == ["formants"] and numpy.isnan(found["formants"][1]["f1_hz"][1])
+    assert engine.derived == 0 and engine.scripted_fcpe.calls == 0
+    assert list(found) == ["formants"] and numpy.isnan(found["formants"][1]["f1_hz"][1])
 
 
 @pytest.mark.logic
-def test_f0_runs_over_the_search_range_where_the_wide_search_places_no_pitch_and_is_missing_throughout() -> None:
-    """No pitch means no range of its own: the f0 group takes the search range and every f0 is NaN, never 0."""
+def test_the_f0_track_is_fcpes_frames_nan_where_unvoiced_and_its_confidence_is_the_strength() -> None:
+    """f0 sits at FCPE's own frame times; a frame under the threshold is NaN, never 0; strength is the confidence."""
+    engine = TrackEngine()
+    times, channels = engine.tracks(SAMPLES, ["f0_hz", "f0_strength"], SETTINGS)["f0"]
+    assert times.tolist() == (numpy.arange(5) * 0.01).tolist()
+    assert channels["f0_strength"].tolist() == FCPE_CONFIDENCE.tolist()
+    assert channels["f0_hz"][:4].tolist() == FCPE_F0[:4].tolist() and numpy.isnan(channels["f0_hz"][4])
+    assert engine.derived == 0
+
+
+@pytest.mark.logic
+def test_hnr_runs_from_the_floor_of_the_range_derived_from_fcpe() -> None:
+    """The harmonicity floor is the derived range's, and the f0 range is derived once for hnr and f0 together."""
+    engine = TrackEngine()
+    engine.tracks(SAMPLES, ["f0_hz", "hnr_db"], SETTINGS)
+    assert engine.snd.asked == [80.0] and engine.derived == 1 and engine.scripted_fcpe.calls == 1
+    engine = TrackEngine()
+    engine.tracks(SAMPLES, ["hnr_db"], pr.Settings(0.025, 0.005, (70.0, 400.0), BACKEND))
+    assert engine.snd.asked == [70.0] and engine.derived == 0 and engine.scripted_fcpe.calls == 0
+
+
+@pytest.mark.logic
+def test_hnr_runs_over_the_search_range_where_no_pitch_is_found() -> None:
+    """No pitch means no range of its own: the hnr group takes the search range, and Praat's -200 dB is NaN."""
     engine = TrackEngine(range_raises=pr.NoPitch("none"))
-    found = engine.tracks(SAMPLES, ["f0_hz", "f0_strength"], SETTINGS)
-    times, channels = found["f0"]
-    assert engine.snd.asked == [(BACKEND["search_floor_hz"], BACKEND["search_ceiling_hz"])]
-    assert numpy.isnan(channels["f0_hz"]).all() and channels["f0_strength"].tolist() == [0.1, 0.2, 0.3]
-    assert times.tolist() == FRAME_TIMES.tolist()
-
-
-class WideSound:
-    """A sound whose wide pitch pass finds the given f0 values, 0 for unvoiced frames."""
-
-    def __init__(self, frames: Sequence[float]) -> None:
-        """Hold the wide pass's frames."""
-        self.frames = numpy.asarray(frames, dtype=numpy.float64)
-
-    def to_pitch_ac(self, **_: float) -> Any:  # noqa: ANN401
-        """Return the wide pass: its frames as a pitch's `selected_array`."""
-        return SimpleNamespace(selected_array={"frequency": self.frames})
-
-
-def _range(frames: Sequence[float], **backend: float) -> dict[str, float]:
-    return pr.PraatEngine(LIBRARY).derive_range(WideSound(frames), {**BACKEND, **backend})
-
-
-STEADY_WITH_EXCURSIONS = [120.0] * 96 + [330.0] * 2 + [62.0] * 2
-"""Percentiles 5, 75 and 95 are all 120 Hz: the narrowed range is [80, 300] Hz, and the excursions lie outside it."""
-
-
-@pytest.mark.logic
-def test_the_narrowed_range_is_widened_to_cover_every_voiced_frame_of_the_wide_pass() -> None:
-    """With a margin of 1.0 the range reaches the lowest and highest voiced frame; a larger one reaches past them."""
-    got = _range(STEADY_WITH_EXCURSIONS, pitch_range_margin=1.0)
-    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (62.0, 330.0, 1.0)
-    got = _range(STEADY_WITH_EXCURSIONS, pitch_range_margin=1.2)
-    assert got["pitch_floor"] == pytest.approx(62.0 / 1.2) and got["pitch_ceiling"] == pytest.approx(330.0 * 1.2)
-    assert got["pitch_range_widened"] == 1.0 and got["pitch_frames"] == 100.0 and got["pitch_range_fell_back"] == 0.0
-
-
-@pytest.mark.logic
-def test_the_default_range_is_the_narrowing_and_counts_the_voiced_frames_outside_it() -> None:
-    """With no margin the range is 1.x's [80, 300] Hz and frames outside it are counted; widened, none are."""
-    got = _range(STEADY_WITH_EXCURSIONS)
-    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (80.0, 300.0, 0.0)
-    assert got["pitch_frames_outside_range"] == 4.0
-    got = _range(STEADY_WITH_EXCURSIONS, pitch_range_margin=1.0)
-    assert got["pitch_frames_outside_range"] == 0.0
-    assert _range([120.0] * 98 + [330.0] * 2)["pitch_frames_outside_range"] == 2.0
-    assert _range([120.0] * 100)["pitch_frames_outside_range"] == 0.0
-
-
-@pytest.mark.logic
-def test_the_widened_range_stays_inside_the_search_range() -> None:
-    """Frames at 55 and 590 Hz would widen to 45.8 and 708 Hz; the search range of 50 to 600 Hz clamps both."""
-    got = _range([120.0] * 96 + [590.0] * 2 + [55.0] * 2, pitch_range_margin=1.2)
-    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (50.0, 600.0, 1.0)
-
-
-@pytest.mark.logic
-def test_a_range_that_already_covers_the_voiced_frames_is_not_widened() -> None:
-    """Voiced frames at 120 Hz lie inside the narrowed range [80, 300] with margin to spare: 1.x's range, unflagged."""
-    got = _range([120.0] * 100, pitch_range_margin=1.2)
-    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (80.0, 300.0, 0.0)
-
-
-@pytest.mark.logic
-def test_widening_moves_only_the_side_a_frame_reaches_past() -> None:
-    """A frame above the narrowed ceiling raises the ceiling and leaves the floor at the narrowed floor."""
-    got = _range([120.0] * 98 + [330.0] * 2, pitch_range_margin=1.0)
-    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (80.0, 330.0, 1.0)
-
-
-@pytest.mark.logic
-def test_the_fallback_and_the_no_pitch_branches_keep_their_behaviour() -> None:
-    """Low voiced frames fall back to the search range, never widened; no voiced frame is `NoPitch`."""
-    got = _range([60.0] * 100, pitch_range_margin=1.2)
-    assert (got["pitch_floor"], got["pitch_ceiling"]) == (50.0, 600.0)
-    assert (got["pitch_range_fell_back"], got["pitch_range_widened"]) == (1.0, 0.0)
-    with pytest.raises(pr.NoPitch):
-        _range([0.0] * 10)
-
-
-@pytest.mark.logic
-def test_a_given_range_is_used_exactly_and_is_not_widened() -> None:
-    """With `f0_range_hz` the engine measures at that range, and `pitch_range_widened` is missing."""
-    given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
-    names = ["pitch_floor", "pitch_ceiling", "pitch_range_widened", "pitch_frames_outside_range", "mean_f0_hertz"]
-    got = _summary(Scripted(), names, given)
-    assert (got["pitch_floor"], got["pitch_ceiling"], got["mean_f0_hertz"]) == (75.0, 500.0, 75.0)
-    assert numpy.isnan([got["pitch_range_widened"], got["pitch_frames_outside_range"]]).all()
+    _, channels = engine.tracks(SAMPLES, ["hnr_db"], SETTINGS)["hnr"]
+    assert engine.snd.asked == [BACKEND["search_floor_hz"]]
+    assert channels["hnr_db"][0] == 20.0 and numpy.isnan(channels["hnr_db"][1])
