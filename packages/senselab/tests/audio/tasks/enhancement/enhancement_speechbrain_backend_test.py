@@ -60,7 +60,8 @@ def _run(  # noqa: PLR0913 - the items, the injected faults, the model and the b
 ) -> list[dict[str, Any]]:
     state = sf.load({"stub": True, "device": "cpu"}) if model is None else sf.State(model)
     params = {"backend_params": {**DEFAULTS, **backend}, **({FAULT_KEY: faults} if faults else {})}
-    return sf.handle(state, items, params)
+    results: list[dict[str, Any]] = sf.handle(state, items, params)
+    return results
 
 
 def _enhanced(result: dict[str, Any]) -> Audio:
@@ -71,7 +72,8 @@ def _enhanced(result: dict[str, Any]) -> Audio:
 
 def _stub(x: numpy.ndarray) -> numpy.ndarray:
     """What the stub model returns for one segment."""
-    return sf.StubModel().separate(x)
+    separated: numpy.ndarray = sf.StubModel().separate(x)
+    return separated
 
 
 @pytest.mark.contract
@@ -419,7 +421,7 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
 def test_cuda_peak_of_one_segment_with_real_weights(
     real_worker: RealWorkers, record_property: Callable[[str, object], None]
 ) -> None:
-    """One segment of 10, 20, 30 and 60 s reports the device peak it allocated, which grows with the segment."""
+    """One segment of 10, 20, 30 and 60 s reports its device peak and the bytes allocated after it, the loaded model."""
     worker = real_worker("audio.enhance", "sepformer")
     peaks = []
     for seconds in (10, 20, 30, 60):
@@ -429,5 +431,6 @@ def test_cuda_peak_of_one_segment_with_real_weights(
         assert "outputs" in result, result.get("error")
         assert reports[-1].device is not None, "the worker reported no device peak"
         record_property(f"peak_bytes_{seconds}s", reports[-1].device[0])
+        record_property(f"allocated_bytes_{seconds}s", reports[-1].device[1])
         peaks.append(reports[-1].device[0])
     assert peaks == sorted(peaks)

@@ -27,7 +27,7 @@
 # Numbers it must show: every enhanced sample within the run config's `samples` threshold of 1.x's, and every Brouhaha
 # frame count equal to 1.x's with its values within the `value` threshold, on cpu and on cuda.
 # It also records the device peak of one SepFormer segment of 10, 20, 30 and 60 s on the H100 (junit properties
-# `peak_bytes_<s>s`), which grows with the segment; the 10 s default rests on the cpu measurements until then.
+# `peak_bytes_<s>s`, with `allocated_bytes_<s>s`, the loaded model, to read the peak above it), which grows with the segment; the 10 s default rests on the cpu measurements until then.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 REF_1X_SHA="${REF_1X_SHA:-c4bb902b71725dd758dfad92b9f6fc182c71fef6}"
