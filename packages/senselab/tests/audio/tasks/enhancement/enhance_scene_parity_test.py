@@ -154,6 +154,7 @@ def test_brouhaha_frames_parity(
 ) -> None:
     """The frames equal 1.x `extract_brouhaha_frames`, count and values, within the value threshold, on each device."""
     golden = _golden("scene", bh.MODEL_ID, CATALOGUE.entry(bh.MODEL_ID).revision, device, tmp_path)
+    assert golden["device"] == device and all(i["worker_cuda"] == (device == "cuda") for i in golden["items"])
     worker = worker_on("audio.scene_quality", "brouhaha", device)
     bound = RunConfigFile.load().thresholds.by_name["value"]
     worst = 0.0

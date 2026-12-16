@@ -119,3 +119,19 @@ def test_an_offline_load_is_staged_for_a_commit_never_for_a_ref(tmp_path: Path, 
     helper.offline_load_of(tmp_path, "org/m", "b" * 40, environ)
     assert (tmp_path / "models--org--m" / "refs" / "main").read_text() == "b" * 40
     assert environ == {"PYANNOTE_CACHE": str(tmp_path)}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("device", "cuda_available", "refused"), [
+    ("cuda", True, False), ("cpu", False, False), ("cuda", False, True), ("cpu", True, True),
+])  # fmt: skip
+def test_a_reference_worker_must_see_cuda_exactly_when_the_device_is_cuda(
+    device: str, cuda_available: bool, refused: bool
+) -> None:
+    """A 1.x worker that falls back to cpu silently is refused, so a recorded device is the one that ran."""
+    helper = _helper()
+    if refused:
+        with pytest.raises(RuntimeError, match=device):
+            helper.require_worker_device(device, cuda_available)
+    else:
+        helper.require_worker_device(device, cuda_available)

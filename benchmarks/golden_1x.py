@@ -80,3 +80,16 @@ def offline_load_of(hub_cache: Path, model_id: str, commit: str, environ: Mutabl
     staged.write_text(commit)
     staged.replace(ref)
     environ["PYANNOTE_CACHE"] = str(hub_cache)
+
+
+def require_worker_device(device: str, cuda_available: bool) -> None:
+    """Refuse a reference worker whose torch sees cuda unless `device` is `cuda`, so a recorded device is the one used.
+
+    Raises:
+        RuntimeError: `device` is `cuda` and torch cannot use it (1.x workers fall back to cpu silently), or
+            `device` is `cpu` and it can.
+    """
+    if cuda_available != (device == "cuda"):
+        raise RuntimeError(
+            f"the reference worker is asked for {device} and torch.cuda.is_available() is {cuda_available}"
+        )
