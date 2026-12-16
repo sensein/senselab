@@ -1520,8 +1520,7 @@ groups:
   members:
   - name: detect_voice_activity
     task: pipelines/voice_activity.py
-    params:
-      strategy: diarization
+    params: {}
     backend:
     model:
     replaces: src/senselab/audio/tasks/voice_activity_detection/api.py:detect_human_voice_activity_in_audios
@@ -1530,13 +1529,12 @@ groups:
     source: src/senselab/audio/tasks/voice_activity_detection/api.py
     sha256: 14a79f9ec948132936537abd84eb478b54db64f1175f4355a83fe7600b87488b
     owner: 19b
-    status: open
+    status: ported
     former_defaults:
       model: None
   - name: loudness_confidence_track
     task: pipelines/voice_activity.py
-    params:
-      strategy: energy
+    params: {}
     backend:
     model:
     replaces: src/senselab/audio/workflows/audio_analysis/acoustic.py:loudness_confidence_track
@@ -1550,8 +1548,7 @@ groups:
       hop_s: '0.1'
   - name: adaptive_speech_posteriors
     task: pipelines/voice_activity.py
-    params:
-      strategy: diarization
+    params: {}
     backend:
     model:
     replaces: src/senselab/audio/workflows/audio_analysis/adaptive/backends.py:speech_posteriors
@@ -1564,8 +1561,7 @@ groups:
     former_defaults: {}
   - name: qc_voice_activity_detection
     task: pipelines/voice_activity.py
-    params:
-      strategy: diarization
+    params: {}
     backend:
     model:
     replaces: src/senselab/audio/tasks/quality_control/metrics.py:voice_activity_detection_metric

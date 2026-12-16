@@ -936,3 +936,11 @@ A group of its own: the generic OpenRAIL license a hub card names `openrail`. It
 ### brouhaha, antlr4-python3-runtime
 
 `brouhaha` 0.9.0 is built from a git commit, so the lock carries no version to read its metadata by; its wheel ships `dist-info/licenses/LICENSE`, the MIT License, recorded manually on 2026-12-15. `antlr4-python3-runtime` 4.9.3 (a pyannote 3.x dependency, built from its sdist) names the license `BSD` with no version; the ANTLR project's `LICENSE.txt` at tag 4.9.3 is the BSD 3-clause license, recorded manually on 2026-12-15.
+
+## packages/senselab/src/senselab/pipelines/voice_activity.py (Task 19b)
+
+`op="union"` with no `gap_s` and no `duration_s`: the pipeline reports the times at which any speaker is heard. 1.x `detect_human_voice_activity_in_audios` closed no gap and dropped no segment, so what it returned, each diarization segment relabelled `VOICE`, covers the times the union of the segments covers; a gap closed or a duration cut here would be a threshold nothing measured. The `exclusive` param of `audio.diarize` keeps its default, true, which is the view 1.x read (`diarize_audios_with_pyannote(exclusive=True)`). `model` has no default of its own: 1.x's `model=None` is the diarization model of the catalogue, `pyannote/speaker-diarization-community-1`, which `audio.diarize` reads when its node names none, and 1.x passed no speaker count.
+
+## packages/senselab/tests/pipelines/voice_activity_parity_test.py (Task 19b)
+
+`RECORDINGS` 2: recording `i` is the first utterance of speaker `i` followed at once by that of speaker `i + 1` (the first three speakers of LibriSpeech test-clean: 9.8 s and 23.7 s), so each holds a change of speaker. Pyannote's partition left a gap at every change on the six recordings tried (no touching or overlapping pair among 29 segments), so the union merges nothing on this fixture and the comparison is of the pipeline against 1.x's segments; the merge of touching turns is tested on the turns of the `pyannote` stub worker (`test_the_union_merges_the_touching_turns_the_diarization_worker_gives`). The boundary bound is the run config's `time_ns` threshold, never restated.
