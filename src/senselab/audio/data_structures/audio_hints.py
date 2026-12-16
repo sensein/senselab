@@ -126,6 +126,21 @@ class TargetSpeakerEmbedding(BaseModel):
     distribution: Optional[EmbeddingDistribution] = None
 
 
+class TargetSpeaker(BaseModel):
+    """One person whose voice a recording's task asks for.
+
+    Attributes:
+        id: Who it is, unique in the corpus: the participant's id, or a role-qualified one (``sub-07:child``).
+        role: Their part in the recording -- ``participant``, ``examiner``, ``partner``, ``caregiver`` -- or None.
+        embedding: Their voice, where the caller has one; it outranks an enrollment estimated from the
+            participant's recordings.
+    """
+
+    id: str = Field(min_length=1)
+    role: Optional[str] = None
+    embedding: Optional[TargetSpeakerEmbedding] = None
+
+
 class AudioHints(BaseModel):
     """What a recording was declared to contain.
 
@@ -142,10 +157,24 @@ class AudioHints(BaseModel):
         expected_speech: Ordered prompts for a read task. Ordered and separate rather than one
             concatenated string, because "which sentence was skipped" is a different question
             from "how close was the whole thing".
-        target_speaker: The declared target speaker's embedding, with provenance.
+        target_speaker: The declared target speaker's embedding, with provenance: the voice of the one target speaker
+            where ``target_speakers`` names none.
+        target_speakers: Whose voices the task asks for, where that is not simply the participant: a list, so an
+            interaction can declare each of its speakers. Empty means one target, the participant.
         instructions: What the participant was told to do, verbatim, or None.
         speech_type: What kind of speech the task asks for, as the corpus names it (``read``,
             ``recall``, ``free``, ``non-lexical`` ...), or None.
+        task: The task the recording was asked to perform, by its name in the dataset's task list, or None.
+            Named exactly: nothing derives it from a file name.
+        task_variant: The task's declared variants, e.g. ``{"route": "mouth"}`` for a breathing task done
+            through the mouth; empty where the task has none.
+        task_take: Which take of the task this is, counting from 1, where the protocol repeats it; or None.
+        item_category: The category a word-generation task asked for (``Animals``), where it names one per
+            recording; or None. It names one of the categories the task's entry in the task list gives.
+        item_category_from: Where the dataset read ``item_category`` (``instructions``, a questionnaire field), for
+            the record; or None.
+        task_description: What the task asks for, given inline for a dataset with no task list: a mapping in the
+            task list's ``expects`` form (``pattern`` and any other fields). None where ``task`` names an entry.
         metadata: Escape hatch for corpus-specific extras that do not deserve a typed field.
     """
 
@@ -154,6 +183,13 @@ class AudioHints(BaseModel):
     environment: Optional[str] = None
     expected_speech: list[ExpectedSpeech] = Field(default_factory=list)
     target_speaker: Optional[TargetSpeakerEmbedding] = None
+    target_speakers: list[TargetSpeaker] = Field(default_factory=list)
     instructions: Optional[str] = None
     speech_type: Optional[str] = None
+    task: Optional[str] = None
+    task_variant: dict[str, str] = Field(default_factory=dict)
+    task_take: Optional[int] = None
+    item_category: Optional[str] = None
+    item_category_from: Optional[str] = None
+    task_description: Optional[dict[str, Any]] = None
     metadata: dict[str, Any] = Field(default_factory=dict)

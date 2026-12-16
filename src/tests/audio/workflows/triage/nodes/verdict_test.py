@@ -10,7 +10,7 @@ import pytest
 
 from senselab.audio.data_structures import AudioHints
 from senselab.audio.workflows.triage import vocabulary as vocabulary_module
-from senselab.audio.workflows.triage.config import TriageConfig, load_triage_config
+from senselab.audio.workflows.triage.config import ACTIVE, TriageConfig, load_triage_config
 from senselab.audio.workflows.triage.nodes import routing as routing_module
 from senselab.audio.workflows.triage.nodes import verdict as verdict_module
 from senselab.audio.workflows.triage.nodes.branches import BRANCH_FAMILY
@@ -34,6 +34,7 @@ from senselab.audio.workflows.triage.vocabulary import (
     REVIEWER_UNMASKED_ALL,
     REVIEWER_UNMASKED_SOME,
     SCAN_FOUND_NOTHING,
+    SCAN_UNRECORDED,
     TASK,
     TASK_NOT_CONFORMED,
     UNCOMPUTED_READING,
@@ -48,6 +49,7 @@ from senselab.audio.workflows.triage.vocabulary import (
     Triage,
 )
 from senselab.utils.prov_store import Entity, ProvStore
+from tests.audio.workflows.triage.conftest import declared_identity_attributes
 from tests.audio.workflows.triage.nodes.conftest import word_attributes
 
 
@@ -91,7 +93,7 @@ def _hint_config(tmp_path: Path) -> TriageConfig:
     """
     path = tmp_path / "hints.yaml"
     path.write_text("routing:\n  hint_branch_map:\n    cough: AIRWAY\n    read-speech: SPEECH\n")
-    return load_triage_config(path)
+    return load_triage_config(path, profile=ACTIVE)
 
 
 def _evaluation(
@@ -103,7 +105,7 @@ def _evaluation(
 ) -> RouteEvaluation:
     """One ruleset reading, standing in for the reduction the real ROUTING would run."""
     return RouteEvaluation(
-        stem="sub-01",
+        stem="rec-0001",
         family=family,
         routed=routed,
         declared=declared,
@@ -133,6 +135,7 @@ def make_verdict_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calla
         declared: Sequence[str] = (),
         family: str = "",
         recording_path: str | None = None,
+        declared_task: str | None = None,
         words_n: int | None = None,
         scanned: bool | None = None,
         pii_n: int = 0,
@@ -143,12 +146,22 @@ def make_verdict_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Calla
         agent = software_agent(store)
         if recording_path is not None:
             store.entity(
-                prov_type="stream", extent=(0.0, 1.0), attributes={"name": "recording", "path": recording_path}
+                prov_type="stream",
+                extent=(0.0, 1.0),
+                attributes={
+                    "name": "recording",
+                    "path": recording_path,
+                    **(
+                        declared_identity_attributes("p01", "s1", declared_task)
+                        if declared_task
+                        else declared_identity_attributes()
+                    ),
+                },
             )
         if route:
             reading = _evaluation(tuple(routed), route_state, unavailable or {}, tuple(declared), family)
             monkeypatch.setattr(routing_module, "evaluate_live_routes", lambda *a, **k: reading)
-            routing(store, None, config or load_triage_config(), hint, run_dir=tmp_path)
+            routing(store, None, config or load_triage_config(profile=ACTIVE), hint, run_dir=tmp_path)
         for node, outcome, kind in concluded:
             activity = store.activity(node=node, step="seed", parameters={})
             store.was_associated_with(activity, agent)
@@ -590,11 +603,12 @@ class TestHintsAreReadThroughRoutingsMap:
     def test_a_declared_task_no_decision_survived_to_read_is_named_without_any_hint(
         self, make_verdict_store: Callable[..., ProvStore], config: TriageConfig, tmp_path: Path
     ) -> None:
-        """ROUTING errored on a BIDS-named recording: the declaration exists and went unread."""
+        """ROUTING errored on a recording whose hint declared a task: the declaration exists and went unread."""
         store = make_verdict_store(
             concluded=[("ADMIT", Outcome.PASS, None)],
             route=False,
-            recording_path="sub-01_ses-1_task-voluntary-cough.wav",
+            recording_path="rec-0001.wav",
+            declared_task="voluntary-cough",
         )
         result = verdict_module.verdict(store, None, config, run_dir=tmp_path)
         assert result.file_verdict.hints == {}
@@ -603,7 +617,7 @@ class TestHintsAreReadThroughRoutingsMap:
     def test_a_stem_declaring_no_task_and_no_hint_is_not_an_unread_declaration(
         self, make_verdict_store: Callable[..., ProvStore], config: TriageConfig, tmp_path: Path
     ) -> None:
-        """The control: without a task token on the path there was no declaration to lose."""
+        """The control: a hint declaring no task left no declaration to lose."""
         store = make_verdict_store(
             concluded=[("ADMIT", Outcome.PASS, None)], route=False, recording_path="some-recording.wav"
         )
@@ -616,7 +630,7 @@ class TestHintsAreReadThroughRoutingsMap:
         """ROUTING recorded the typo on every decision; the fold names it beside the empty discard."""
         path = tmp_path / "typo.yaml"
         path.write_text("routing:\n  hint_branch_map:\n    cough: AIRWY\n")
-        typo_config = load_triage_config(path)
+        typo_config = load_triage_config(path, profile=ACTIVE)
         hint = AudioHints(may_contain=["cough"])
         store = make_verdict_store(
             concluded=[("ADMIT", Outcome.PASS, None)],
@@ -666,6 +680,30 @@ class TestTheReleaseAxis:
         assert result.file_verdict.release is Release.AS_IS
         assert result.file_verdict.release_ground == SCAN_FOUND_NOTHING
         assert _file_verdict_entity(store).attributes["release_ground"] == SCAN_FOUND_NOTHING
+
+    def test_a_scan_whose_detectors_all_failed_is_unchecked_not_clean(
+        self, make_verdict_store: Callable[..., ProvStore], config: TriageConfig, tmp_path: Path
+    ) -> None:
+        """A scan record with no detector that ran is not "found nothing": the release is unknown, not as is.
+
+        A dataset's canary run (2026-11-10) ran with its PII detectors unreachable: every record read
+        ``scanned_by: []`` and the recordings were released as is on ``scan_found_nothing``.
+        """
+        store = make_verdict_store(concluded=BASE, routed=ROUTED_PAIR, words_n=42, scanned=None)
+        store.entity(
+            prov_type="measurement",
+            extent=None,
+            attributes={
+                "name": "pii_scan",
+                "signal": "consensus_transcript",
+                "scanned_by": [],
+                "failed": ["pii_subprocess"],
+                "missing": ["gliner", "presidio", "rules"],
+            },
+        )
+        result = verdict_module.verdict(store, None, config, run_dir=tmp_path)
+        assert result.file_verdict.release is None
+        assert result.file_verdict.release_ground == SCAN_UNRECORDED
 
     def test_a_declined_scan_is_determined(
         self, make_verdict_store: Callable[..., ProvStore], config: TriageConfig, tmp_path: Path
@@ -738,11 +776,11 @@ def _policy_config(tmp_path: Path, yaml_text: str) -> TriageConfig:
     Returns:
         The merged configuration.
     """
-    from senselab.audio.workflows.triage.config import load_triage_config
+    from senselab.audio.workflows.triage.config import ACTIVE, load_triage_config
 
     path = tmp_path / "policy.yaml"
     path.write_text(yaml_text, encoding="utf-8")
-    return load_triage_config(path)
+    return load_triage_config(path, profile=ACTIVE)
 
 
 def _annotate(store: ProvStore, **attributes: Any) -> str:  # noqa: ANN401 — the re-read's own fields
@@ -773,7 +811,7 @@ def _llm_off(tmp_path: Path) -> TriageConfig:
     """The packaged config with the redaction re-read's triage ground switched off."""
     path = tmp_path / "llm-off.yaml"
     path.write_text("verdict:\n  llm_redaction_flags: false\n")
-    return load_triage_config(path)
+    return load_triage_config(path, profile=ACTIVE)
 
 
 class TestTheRedactionReviewerAnnotatesAndThisNodeDecides:
@@ -781,8 +819,8 @@ class TestTheRedactionReviewerAnnotatesAndThisNodeDecides:
 
     def test_the_packaged_config_ships_the_key_and_the_policy_reads_it(self) -> None:
         """A ground with no key is an unmeasured decision with no way to see or turn it off."""
-        assert load_triage_config().require("verdict.llm_redaction_flags") is True
-        assert FoldPolicy.from_config(load_triage_config()).llm_redaction_flags is True
+        assert load_triage_config(profile=ACTIVE).require("verdict.llm_redaction_flags") is True
+        assert FoldPolicy.from_config(load_triage_config(profile=ACTIVE)).llm_redaction_flags is True
 
     def test_a_flagged_re_read_does_not_withhold_the_release(
         self, make_verdict_store: Callable[..., ProvStore], config: TriageConfig, tmp_path: Path
@@ -796,9 +834,9 @@ class TestTheRedactionReviewerAnnotatesAndThisNodeDecides:
 
     def test_the_weighting_key_ships_off_and_unfitted(self) -> None:
         """132 recordings and 41 disagreements is not a fit; the shipped default changes nothing."""
-        from senselab.audio.workflows.triage.config import load_triage_config
+        from senselab.audio.workflows.triage.config import ACTIVE, load_triage_config
 
-        assert load_triage_config().require("verdict.llm_redaction_withholds") is False
+        assert load_triage_config(profile=ACTIVE).require("verdict.llm_redaction_withholds") is False
 
     def test_the_weighting_may_withhold_a_recording_redact_passed(
         self, make_verdict_store: Callable[..., ProvStore], tmp_path: Path
@@ -846,8 +884,8 @@ class TestTheRedactionReviewerAnnotatesAndThisNodeDecides:
 
     def test_the_reset_key_ships_on(self) -> None:
         """Owner, 2026-09-27: a reading's release entries unmask the words they name."""
-        assert load_triage_config().require("verdict.llm_reset_redactions") is True
-        assert FoldPolicy.from_config(load_triage_config()).llm_reset_redactions is True
+        assert load_triage_config(profile=ACTIVE).require("verdict.llm_reset_redactions") is True
+        assert FoldPolicy.from_config(load_triage_config(profile=ACTIVE)).llm_reset_redactions is True
 
     @staticmethod
     def _mask(
@@ -1092,9 +1130,9 @@ class TestTheRedactionReviewerAnnotatesAndThisNodeDecides:
         assert (condition["texts"], condition["state"], condition["condition_kind"]) == (
             ["essential", "tremors"],
             "released_condition",
-            "cohort",
+            "recruited",
         )
-        assert ledger.attributes["cohort_diagnoses"] == ["essential_tremor"]
+        assert ledger.attributes["recruited_diagnoses"] == ["essential_tremor"]
 
     def test_a_condition_inside_a_detector_mask_is_released(
         self, make_verdict_store: Callable[..., ProvStore], tmp_path: Path
@@ -1596,7 +1634,7 @@ class TestTheGatesDecideTheDeclaredTask:
 
         Args:
             tmp_path: Unused; kept so every builder here takes the same first argument.
-            family: The declared task family, written onto the recording's path.
+            family: The declared task family, recorded in the recording's identity.
             branch: The reporting node.
             readings: Measurement name to value.
             in_family: What the report says about its own mode.
@@ -1611,7 +1649,11 @@ class TestTheGatesDecideTheDeclaredTask:
         store.entity(
             prov_type="stream",
             extent=(0.0, 12.0),
-            attributes={"name": "recording", "path": f"sub-a_ses-1_task-{family}.wav"},
+            attributes={
+                "name": "recording",
+                "path": "rec-0001.wav",
+                **declared_identity_attributes("p01", "s1", family),
+            },
         )
         activity = store.activity(node=branch, step="seed", parameters={})
         store.was_associated_with(activity, agent)
@@ -1886,7 +1928,7 @@ class TestTheGatesDecideTheDeclaredTask:
             "carrier_f0_spread_semitones": 1.0,
             "carrier_continuity": 0.8,
         }
-        settings = load_triage_config(override)
+        settings = load_triage_config(override, profile=ACTIVE)
         special = self._gated_store(tmp_path, family="maximum-phonation-time", branch="VOICE", readings=readings)
         sibling = self._gated_store(tmp_path, family="maximum-phonation-time-v2", branch="VOICE", readings=readings)
         applied = {
@@ -1922,7 +1964,7 @@ class TestTheGatesDecideTheDeclaredTask:
                 "carrier_continuity": 0.8,
             },
         )
-        result = verdict_module.verdict(store, None, load_triage_config(override), run_dir=tmp_path)
+        result = verdict_module.verdict(store, None, load_triage_config(override, profile=ACTIVE), run_dir=tmp_path)
         assert result.file_verdict.conformance["VOICE"] == UNDETERMINED
         assert result.file_verdict.unmeasured["VOICE"] == ["verdict.gates.by_group.SUSTAINED.production_min_s"]
 
@@ -1962,7 +2004,11 @@ class TestAnotherSpeakerInsideTheTaskExtentIsAFlag:
         store.entity(
             prov_type="stream",
             extent=(0.0, 12.0),
-            attributes={"name": "recording", "path": f"sub-a_ses-1_task-{family}.wav"},
+            attributes={
+                "name": "recording",
+                "path": "rec-0001.wav",
+                **declared_identity_attributes("p01", "s1", family),
+            },
         )
         activity = store.activity(node="SPEECH", step="seed", parameters={})
         store.was_associated_with(activity, agent)
@@ -2098,15 +2144,14 @@ class TestTheTaskEvidenceProfiles:
         assert verdict_module.minimum_duration_s(None) is None
 
     def test_a_cough_family_reads_its_own_event_tokens_and_no_filler(self) -> None:
-        """[cough] and the Chinese [咳] name a cough task's event; [um] names none; a speech task has none."""
+        """[cough] and the Chinese [咳] name a cough task's event; [um] names none; a breath task has none."""
         tokens = verdict_module._airway_event_tokens()
-        assert {"cough", "咳"} <= tokens["respiration-and-cough-cough"]
-        assert "um" not in tokens["respiration-and-cough-cough"]
-        assert "respiration-and-cough-fivebreaths" not in tokens, "a [breath] token is context, never evidence"
-        assert "harvard-sentences-list" not in tokens
+        assert {"cough", "咳"} <= tokens["cough"]
+        assert "um" not in tokens["cough"]
+        assert "breath" not in tokens, "a [breath] token is context, never evidence"
 
     def test_every_breath_family_is_decided_on_a_detected_breath_and_no_other_family_is(self) -> None:
-        """``data/airway_event_requirements.yaml`` names the breath and the cough families and only them."""
+        """The task list's breath and cough kinds are decided on their own events, and no other task is."""
         breath = {
             "breath-sounds",
             "respiration-and-cough-breath",
@@ -2207,3 +2252,38 @@ class TestTheOwnerCouldLook:
         }
         absent = verdict_module._owner_absent_inputs(self._store(), ("VOICE",), record)
         assert absent == ("VOICE:voiced_fraction_min",)
+
+
+class TestScanState:
+    """``scan_state``: complete only where a detector ran and none failed or went unattempted."""
+
+    def test_a_complete_scan_is_true(self) -> None:
+        """A detector ran, none failed, none missing."""
+        assert verdict_module.scan_state([{"scanned_by": ["rules", "gliner"], "failed": [], "missing": []}]) is True
+
+    def test_a_declined_scan_is_false(self) -> None:
+        """Nothing beyond the stimulus to scan."""
+        assert verdict_module.scan_state([{"scanned": False}]) is False
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            {"scanned_by": [], "failed": ["pii_subprocess"], "missing": ["gliner", "presidio", "rules"]},
+            {"scanned_by": ["rules"], "failed": ["gliner"], "missing": []},
+            {"scanned_by": ["rules"], "failed": [], "missing": ["presidio"]},
+            {"scanned_by": []},
+            {},
+        ],
+    )
+    def test_an_incomplete_scan_is_unknown(self, record: dict[str, Any]) -> None:
+        """A failed, unattempted or empty detector set leaves the scan unknown."""
+        assert verdict_module.scan_state([record]) is None
+
+    def test_one_complete_record_stands_beside_an_incomplete_one(self) -> None:
+        """A later all-missing record does not undo an earlier complete one."""
+        records = [{"scanned_by": ["rules"], "failed": [], "missing": []}, {"scanned_by": [], "missing": ["rules"]}]
+        assert verdict_module.scan_state(records) is True
+
+    def test_no_record_is_unknown(self) -> None:
+        """No scan record at all."""
+        assert verdict_module.scan_state([]) is None

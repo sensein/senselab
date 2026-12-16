@@ -38,7 +38,7 @@ Total 10,358,336 recording-seconds, 2,877 task-hours, over a 51.72 h array windo
 routed-branch profiles, timed with the corpus driver's own instrumentation. No node was skipped and
 no node was cheaper for having run before. 2,285.4 s originally, 2,607.4 s re-run — 1.14 overall,
 per recording between 0.90 and 1.61, a spread dominated by node heterogeneity rather than by reuse:
-the twelve originally ran on ten different `mit_preemptable` nodes and the re-run on one `pi_satra`
+the twelve originally ran on ten different `mit_preemptable` nodes and the re-run on one `${CPU_PARTITION}`
 node whose load average was 19 at the start and 21 at the end, shared with the corpus array's last
 slice and with the second probe below. PREPROCESS was 93.9% of the re-run, against 90.4%
 corpus-wide.
@@ -140,18 +140,26 @@ under the run's own `run/` directory. A finished run root holds `run/store.jsonl
 | VOICE | `derivatives/phonation_tracks.npz`, `hint.metadata["task_token"]` | store + sidecar | yes |
 | QUALITY | `clip_amplitude`, the `recording` stream | store + `streams/` | yes |
 | REDACT | SPEECH's live `pii` entities, the `recording` stream, `hint.expected_speech` | store + `streams/` + hint | yes |
+| REVIEW | the residue, the consensus words, `hint` (task context) | store + hint | yes |
 | VERDICT | every node's verdict/report, `ruleset_routing`, `hint`, `ran` | store + hint | yes; `ran` from the driver |
 | REPORT | the whole store, sidecar paths | store + `run/` | yes |
 
 Two things are not in the store and must be supplied by the driver.
 
-**`hint`.** `AudioHints` is a `run_triage` parameter that ADMIT accepts and does not store
-(`nodes/admit.py:53`, "Unread"). routing, AIRWAY, SPEECH, VOICE, REDACT and VERDICT all read fields
-off it. Nothing in `store.jsonl` or `run.json` reconstructs it. The corpus run built it from the
-BIDS sidecar beside each recording with its own `build_hint`, which is deterministic given the
-sidecar, so the replay rebuilds it the same way — 0.021 s per recording, measured. This is the one
-genuine gap in the run's self-description and it is closed by re-reading the input tree, not by the
-store.
+**`hint`.** `AudioHints` is a `run_triage` parameter. As written, ADMIT accepted it and did not store
+it: nothing in `store.jsonl` or `run.json` reconstructed it, and the replay rebuilt it from the BIDS
+sidecar beside each recording with the same `build_hint` (0.021 s per recording, measured).
+
+*Updated 2026-10-23 (`specs/20261022-triage-dataset-profile/plan.md`, step 3).* ADMIT now records the
+hint, a digest of each of its fields, and the identity it declares (`hint_record.py`, `identity.py`),
+and every stage reads the task from that record. A replay may be given a hint that differs from the
+recorded one: that is the caller's correction, and it is accepted. The replay records the new hint as
+the run's, rebuilds the stimulus alignment where the expected speech moved, and names the changed
+fields on its marker. Without `--hints` it reuses the recorded hint. It refuses a recording whose bytes
+differ from ADMIT's digest, a profile of another name, and a store that records no hint unless
+`--no-hint` is given (`extend.check_replay_inputs`). The marker is keyed on the hint digest as well as
+the configuration and commit, so a replay after a sidecar correction runs rather than reading as done.
+A re-fold refuses a changed hint: it would fold branch reports made under the old one.
 
 **`enrollment`.** Also a `run_triage` parameter with no serialized form. It was `None` for every
 recording in the corpus run, so the replay passes `None`. A corpus run that used enrollment could
@@ -159,7 +167,7 @@ not be replayed without carrying it in the manifest.
 
 The table above is read off the code. It was then run: all twelve probe recordings — three duration
 strata across four routed-branch profiles — were re-entered at TAXONOMY against their finished
-stores on `pi_satra`, and every node either completed or was skipped by routing. Zero node errors,
+stores on `${CPU_PARTITION}`, and every node either completed or was skipped by routing. Zero node errors,
 and both REPORT products rendered on all twelve. The replayed graph cost 0.8 s to 35.6 s per
 recording, 162.8 s in total, against 2,288 s for the same twelve through the full graph — 14.1
 times cheaper on these recordings, against the 10.4 the corpus-wide node table predicts.
@@ -180,8 +188,16 @@ defaults to it.
 It is not usable for the 2026-09-19 corpus, whose tree must not be modified. The driver therefore
 takes `--out-root`, under which each run gets a fresh root that reads through to the finished one:
 
-- `run/derivatives` is a symlink to the finished run's `derivatives/` — nothing among the replayed
-  nodes writes there, only TAXONOMY, AIRWAY and VOICE read from it.
+- `run/derivatives` is a real directory holding a symlink per entry of the finished run's
+  `derivatives/`, and the sidecar writers a replay runs remove the entry before writing.
+
+  **This paragraph originally said `run/derivatives` was a symlink because nothing among the replayed
+  nodes writes there.** BACKGROUND does: it rewrites `background_view.npz` (`nodes/background.py`,
+  `write_view_arrays`), and the rebuilt stimulus alignment writes `stimulus_alignment.npz`. Through the
+  directory link both writes landed in the finished tree, and a replay with `--out-root` rewrote
+  `background_view.npz` in every finished run it touched. The per-file links
+  and the remove-before-write in both writers (as `write_stream` already does) close it, and
+  `extend_replay_decisions_test.py` checks that a mirror's rewrites leave the finished tree byte-identical.
 - `run/streams` is a real directory seeded with a symlink per finished stream **that the replay only
   reads**. REDACT writes into `streams/` (`redact.py:803-804`, `write_stream(redacted, run_dir,
   STREAM_NAME)`) and so, when separation is configured, does SPEECH (`speech.py:1975`). Those two
@@ -204,7 +220,7 @@ symlink. REDACT's write into the mirror therefore resolved through the link and 
 in the corpus tree — the exact outcome `--out-root` exists to prevent.
 
 **Measured after the 2026-09-22 corpus replay, in the window after it began: 17,924 `redacted.flac`
-files under `/orcd/scratch/bcs/002/satra/triage_design_20260919/run/out/` were overwritten.** That
+files under `${ORCD_GROUP_SCRATCH}/triage_design_20260919/run/out/` were overwritten.** That
 is exactly the count of recordings where REDACT ran. Stores and every other stream were untouched —
 0 in the same window — so the damage is confined to a derived, regenerable artefact, and the design
 run's redacted audio is in any case superseded by the replay's own REDACT output. It is not being
@@ -297,7 +313,7 @@ and belongs in a second, GPU-partitioned driver, for three reasons.
 **Concurrency.** The replay is CPU-only and sized by `MaxTRESPU cpu=1024` on `mit_preemptable` —
 128 concurrent tasks at 8 CPUs, which is the ceiling the corpus run itself hit (measured maximum
 instantaneous concurrency 132, p95 128). The GPU ceiling on the same partition is
-`gres/gpu=4` per user, and on `pi_satra` the group pool is `gres/gpu=6`. Folding the LLM check into
+`gres/gpu=4` per user, and on `${CPU_PARTITION}` the group pool is `gres/gpu=6`. Folding the LLM check into
 the replay would put all 62,548 recordings behind a 4-to-6-way GPU gate instead of a 128-way CPU
 one, for the benefit of the 21% that need it.
 
