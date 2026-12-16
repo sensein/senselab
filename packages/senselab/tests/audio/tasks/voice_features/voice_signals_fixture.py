@@ -1,9 +1,8 @@
-"""The synthetic voices the 1.x goldens of the voice features were taken on; numpy and scipy only."""
+"""The synthetic voices the 1.x goldens of the voice features were taken on; numpy only."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import numpy
-from scipy.signal import lfilter
 
 RATE = 16_000
 SECONDS = 2.0
@@ -48,6 +47,28 @@ EXCURSIONS = {
 """Each excursion: the f0 of the voice, the f0 of the brief excursion and when it starts, in seconds."""
 
 
+def iir(b: Sequence[float], a: Sequence[float], x: numpy.ndarray) -> numpy.ndarray:
+    """Return `x` through the filter `b / a`, `a[0]` being 1, as `scipy.signal.lfilter` (direct form II transposed)."""
+    order = max(len(a), len(b)) - 1
+    num = [*b, *[0.0] * (order + 1 - len(b))]
+    den = [*a, *[0.0] * (order + 1 - len(a))]
+    state = [0.0] * (order + 1)
+    out = numpy.empty(len(x), dtype=numpy.float64)
+    for i, value in enumerate(x.tolist()):
+        y = num[0] * value + state[0]
+        for k in range(order):
+            state[k] = state[k + 1] + num[k + 1] * value - den[k + 1] * y
+        out[i] = y
+    return out
+
+
+def resonator(centre: float, bandwidth: float) -> tuple[list[float], list[float]]:
+    """Return the numerator and denominator of the two-pole resonator at `centre` Hz of `bandwidth` Hz."""
+    r = numpy.exp(-numpy.pi * bandwidth / RATE)
+    theta = 2.0 * numpy.pi * centre / RATE
+    return [float(1 - 2 * r * numpy.cos(theta) + r * r)], [1.0, float(-2.0 * r * numpy.cos(theta)), float(r * r)]
+
+
 def pulse_voice(
     period_at: Callable[[float], float], seed: int = 0, seconds: float = EXCURSION_SECONDS
 ) -> numpy.ndarray:
@@ -65,11 +86,9 @@ def pulse_voice(
         source[i] += 1 - fraction
         source[i + 1] += fraction
         t += period_at(t) * (1 + JITTER * rng.standard_normal())
-    x = lfilter([1.0], [1.0, -GLOTTAL_TILT], source[:n])
+    x = iir([1.0], [1.0, -GLOTTAL_TILT], source[:n])
     for centre, bandwidth in EXCURSION_RESONANCES_HZ:
-        r = numpy.exp(-numpy.pi * bandwidth / RATE)
-        theta = 2.0 * numpy.pi * centre / RATE
-        x = lfilter([1 - 2 * r * numpy.cos(theta) + r * r], [1.0, -2.0 * r * numpy.cos(theta), r * r], x)
+        x = iir(*resonator(centre, bandwidth), x)
     x = PULSE_PEAK * x / numpy.abs(x).max()
     x = x + rng.standard_normal(n) * numpy.std(x) * 10.0 ** (-SNR_DB / 20.0)
     return numpy.asarray(x, dtype=numpy.float32)

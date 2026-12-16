@@ -23,6 +23,7 @@ from senselab_core.kernel.declare import REGISTRY, BackendParams
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, IrregularGroup, Recording
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.compare import RunConfigFile, compare
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
@@ -37,6 +38,8 @@ GOLDEN = json.loads((HERE / "data" / "praat_1x.json").read_text())
 EGEMAPS_DIGEST = "09a99dccd5995f20d3979302ad705c0d07d45c5a3e339f27d0cfd20e9893a3d5"
 """The sha256 of the 88 functionals of opensmile 2.6.0's eGeMAPSv02, joined by newlines in the library's order."""
 NS = 1_000_000_000
+CROSS_HOST = RunConfigFile.load(HERE / "data" / "cross_host.yaml").thresholds
+"""The bounds a golden taken on another host is compared under: the packaged ones, loosened where hosts differ."""
 BACKENDS = {"praat": pr, "opensmile": osm}
 OWNED = {
     "praat_pitch_values",
@@ -497,13 +500,50 @@ def _golden_summary(real_worker: RealWorkers, features: list[str]) -> Intervals:
     return _intervals(out["features"])
 
 
+def _agrees_with_summary(
+    real_worker: RealWorkers,
+    reference: dict[str, Any],
+    audio: Audio,
+    features: list[str],
+    **given: Any,  # noqa: ANN401
+) -> None:
+    """The summary of `features` agrees with the committed golden `reference` under `CROSS_HOST`."""
+    actual = _real(real_worker, "praat", audio, features=features, **given)["features"]
+    expected = common.intervals_wire(
+        features,
+        actual["value_units"],
+        [reference[f] for f in features],
+        actual["clock_id"],
+        int(actual["end_ns"][0]),
+        int(actual["time_step_ns"]),
+    )
+    found = compare({"features": expected}, {"features": actual}, CROSS_HOST)
+    assert found.agree, [(d.path, d.detail) for d in found.differences]
+
+
+def _agrees_with_frames(real_worker: RealWorkers, reference: dict[str, Any], audio: Audio, which: set[str]) -> None:
+    """Each track group of `which` has the committed golden's frame times exactly and its values under `CROSS_HOST`."""
+    for group in ("f0", "hnr", "formants"):
+        rows = [(name, frames) for g, name, frames in TRACK_FRAMES if g == group]
+        if group not in which:
+            continue
+        names = [n for n, _ in rows]
+        actual = _real(real_worker, "praat", audio, output="track", features=names)["tracks"]
+        golden = {n: _golden_frames(reference, frames, n)[1] for n, frames in rows}
+        channels = {c["name"]: golden[c["name"]] for c in actual["groups"][group]["channels"]}
+        times = golden_array(reference["tracks"][rows[0][1]])
+        expected = common.recording_wire(
+            {group: (times, channels)}, {n: pr.TRACKS[n][1] for n in names}, actual["anchor"]
+        )
+        assert actual["groups"][group]["timestamps_ns"].tolist() == [common.ns_of(float(t)) for t in times], group
+        found = compare({"tracks": expected}, {"tracks": actual}, CROSS_HOST)
+        assert found.agree, (group, [(d.path, d.detail) for d in found.differences][:3])
+
+
 def _parity(real_worker: RealWorkers, members: set[str], features: list[str]) -> None:
     inventory = {m.name: m for g in load_inventory(MEMBERS).groups for m in g.members}
     assert {inventory[n].status for n in members} == {"ported"}
-    summary = _golden_summary(real_worker, features)
-    assert summary.values is not None
-    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
-    assert got == pytest.approx({f: GOLDEN["summary"][f] for f in features}, rel=1e-9)
+    _agrees_with_summary(real_worker, GOLDEN["summary"], _audio(voice_signals.voiced()), features)
 
 
 def _ported(features: Sequence[str]) -> list[str]:
@@ -660,19 +700,19 @@ def _same_frames(real_worker: RealWorkers, reference: dict[str, Any], audio: Aud
 @pytest.mark.env
 def test_member_phonation_f0_track_parity(real_worker: RealWorkers) -> None:
     """The f0 and strength tracks are 1.x's frames at 1.x's frame times, NaN where 1.x had NaN."""
-    _same_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"f0"})
+    _agrees_with_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"f0"})
 
 
 @pytest.mark.env
 def test_member_phonation_hnr_track_parity(real_worker: RealWorkers) -> None:
     """The harmonics-to-noise track is 1.x's frames at 1.x's frame times, Praat's -200 dB a missing value."""
-    _same_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"hnr"})
+    _agrees_with_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"hnr"})
 
 
 @pytest.mark.env
 def test_member_phonation_formant_track_parity(real_worker: RealWorkers) -> None:
     """F1 to F4 and their bandwidths are 1.x's frames at 1.x's frame times, NaN where 1.x had NaN."""
-    _same_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"formants"})
+    _agrees_with_frames(real_worker, GOLDEN, _audio(voice_signals.voiced()), {"formants"})
 
 
 ODD_SAMPLES = 16_021
@@ -683,14 +723,10 @@ ODD_SAMPLES = 16_021
 def test_tracks_and_summary_of_a_length_off_the_hop_equal_1x_frame_for_frame(real_worker: RealWorkers) -> None:
     """At 16021 samples Praat's frames sit off the `k * hop` instants; the times and values are still 1.x's."""
     audio = _audio(voice_signals.voiced()[:ODD_SAMPLES])
-    _same_frames(real_worker, GOLDEN["odd"], audio, {"f0", "hnr", "formants"})
-    summary = _intervals(_real(real_worker, "praat", audio)["features"])
-    assert summary.values is not None
-    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
-    assert got["pitch_range_widened"] == 0.0
-    assert {f: got[f] for f in _ported(list(pr.SUMMARY))} == pytest.approx(
-        {f: GOLDEN["odd"]["summary"][f] for f in _ported(list(pr.SUMMARY))}, rel=1e-9
-    )
+    _agrees_with_frames(real_worker, GOLDEN["odd"], audio, {"f0", "hnr", "formants"})
+    summary = _intervals(_real(real_worker, "praat", audio, features=["pitch_range_widened"])["features"])
+    assert summary.values is not None and summary.values[0, 0] == 0.0
+    _agrees_with_summary(real_worker, GOLDEN["odd"]["summary"], audio, _ported(list(pr.SUMMARY)))
 
 
 def _burst() -> numpy.ndarray:
@@ -797,13 +833,34 @@ def test_over_one_explicit_range_pass_2_and_the_f0_track_equal_1x(real_worker: R
     audio = _audio(voice_signals.excursion(name))
     given = {"f0_range_hz": reference["range"]}
     features = [f for f in pr.SUMMARY if f in reference["summary"]]
-    summary = _intervals(_real(real_worker, "praat", audio, features=features, **given)["features"])
-    assert summary.values is not None
-    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
-    assert got == pytest.approx({f: reference["summary"][f] for f in features}, rel=1e-9, nan_ok=True)
-    out = _real(real_worker, "praat", audio, output="track", features=["f0_hz"], **given)
-    group = _irregular(_recording(out["tracks"]), "f0")
-    assert group.timestamps_ns.tolist() == [
-        common.ns_of(float(t)) for t in golden_array(reference["tracks"]["f0_times"])
-    ]
-    assert numpy.array_equal(group.data[0], golden_array(reference["tracks"]["f0_hz"]), equal_nan=True)
+    _agrees_with_summary(real_worker, reference["summary"], audio, features, **given)
+    track = _real(real_worker, "praat", audio, output="track", features=["f0_hz"], **given)["tracks"]
+    times = golden_array(reference["tracks"]["f0_times"])
+    wanted = common.recording_wire(
+        {"f0": (times, {"f0_hz": golden_array(reference["tracks"]["f0_hz"])})}, {"f0_hz": "Hz"}, track["anchor"]
+    )
+    assert track["groups"]["f0"]["timestamps_ns"].tolist() == [common.ns_of(float(t)) for t in times]
+    found = compare({"tracks": wanted}, {"tracks": track}, CROSS_HOST)
+    assert found.agree, [(d.path, d.detail) for d in found.differences][:3]
+
+
+def _row(value: float, time_ns: int = 1_000_000) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return a summary and a one-frame track holding `value`, the track's frame at `time_ns`."""
+    summary = common.intervals_wire(["x"], ["Hz"], [value], "c", NS, 5_000_000)
+    anchor = {"clock_id": "c", "absolute_start_ns": None}
+    track = common.recording_wire(
+        {"g": (numpy.array([time_ns / NS]), {"y": numpy.array([value])})}, {"y": "Hz"}, anchor
+    )
+    return summary, track
+
+
+@pytest.mark.logic
+def test_the_cross_host_bounds_accept_what_hosts_differ_by_and_refuse_more_and_any_time() -> None:
+    """A summary within 1e-3 and a track within 0.1 agree; 1% of a summary and 30% of a track not; times are exact."""
+    summary, track = _row(100.0)
+    near_summary, near_track = _row(100.05)
+    assert compare({"s": summary, "t": track}, {"s": near_summary, "t": _row(105.0)[1]}, CROSS_HOST).agree
+    assert compare({"s": summary}, {"s": _row(101.0)[0]}, CROSS_HOST).agree is False
+    assert compare({"t": track}, {"t": _row(130.0)[1]}, CROSS_HOST).agree is False
+    assert compare({"t": track}, {"t": _row(100.0, time_ns=1_000_001)[1]}, CROSS_HOST).agree is False
+    assert compare({"s": summary}, {"s": near_summary}, RunConfigFile.load().thresholds).agree is False

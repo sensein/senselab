@@ -802,6 +802,25 @@ The causes under which an item cannot have the value, so the absence is itself a
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
 
+## packages/senselab/tests/audio/tasks/voice_features/data/cross_host.yaml
+
+### thresholds
+
+The run-config bounds under which a golden committed from one host (1.x on macOS, Praat 6.1.38) is compared with the result of another (Linux), instead of the packaged bounds (`value` rtol 1e-6, `samples` atol 1e-6, `time_ns` atol 1 ms). They loosen `value` and `samples` and tighten `time_ns`; every other bound, and every rule of `comparison.yaml` (which fields are close and which exact), are the packaged ones, so the comparison is `senselab_core.runtime.compare.compare`, the one users run. Bitwise equality is asserted only against a live 1.x run on the same host (the LibriSpeech usecase test).
+
+Measured on 2026-12-15 (ORCD job 33193059, Linux x86_64 CPU, the same Praat 0.4.7 build, against the committed macOS golden; the 2 s fixture voice and the same voice cut at 16021 samples):
+
+| | 2 s voice | 16021 samples |
+|---|---|---|
+| summary, 37 features, largest relative difference | 3.2e-5 (`std_intensity_db`; every other feature below 6e-7) | 3.8e-4 (`std_b1_loc`; 15 of 37 beyond 1e-6) |
+| f0 track, largest relative difference | 9e-12 | 1.0e-7 |
+| hnr track | 3e-13 | 4.2e-4 |
+| formant and bandwidth tracks | 6e-11 | 4.1e-2 (`b4_hz`; F2 differs by 22 Hz at most) |
+| frame times, whole ns | equal | equal |
+| frame counts and NaN positions | equal | equal |
+
+`value` is 1e-3 relative, 2.6 times the largest measured summary difference (3.8e-4). `samples` is 0.1 relative, 2.4 times the largest measured track difference (4.1e-2); the absolute part stays at the packaged 1e-6. `time_ns` is 0: the frame times of every track agreed to the ns, so any difference in a time is a defect, not a host. Under the packaged bounds the Linux result of the 2 s voice differs in one summary feature, and that of the 16021-sample voice in 15 summary features and every track group (register R-365).
+
 ## audio.voice_features (params and backend params, not a data file)
 
 ### features

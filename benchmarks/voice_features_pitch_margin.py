@@ -4,7 +4,7 @@ Usage::
 
     python benchmarks/voice_features_pitch_margin.py
 
-Run it in an environment with numpy, scipy and praat-parselmouth. For each synthetic voice and each candidate `m` it
+Run it in an environment with numpy and praat-parselmouth. For each synthetic voice and each candidate `m` it
 derives the narrowed range of the wide pass (the 1.x rule), widens it to `min_voiced / m` and `max_voiced * m` inside
 the search range, runs pitch pass 2 over it, and counts the frames the wide pass found voiced that pass 2 lost or put
 more than `FACTOR` from the wide value. Frames within `EDGE` seconds of a jump of the true f0 are not compared: the

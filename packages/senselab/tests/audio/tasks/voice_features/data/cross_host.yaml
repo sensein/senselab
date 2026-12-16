@@ -1,0 +1,13 @@
+format: run-config@2.3
+# The bounds under which a committed golden, taken on one host, is compared with a result on another.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+thresholds:
+  time_ns:
+    rtol: 0.0
+    atol: 0.0
+  samples:
+    rtol: 0.1
+    atol: 1.0e-06
+  value:
+    rtol: 1.0e-03
+    atol: 1.0e-09
