@@ -2136,7 +2136,7 @@ class signal:
         )(series)
 
     class Spans(ConfiguredTask):
-        """The configured, immutable task signal.spans v1 (transform): spans -> spans."""
+        """The configured, immutable task signal.spans v2 (transform): spans -> spans."""
 
         name = "signal.spans"
 
@@ -2147,6 +2147,7 @@ class signal:
             op: Literal["union", "intersect", "subtract", "merge_gaps", "min_duration"],
             gap_s: float | None = None,
             duration_s: float | None = None,
+            label: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -2156,6 +2157,7 @@ class signal:
                     "op": op,
                     "gap_s": gap_s,
                     "duration_s": duration_s,
+                    "label": label,
                 },
                 backend_params,
             )
@@ -2166,6 +2168,7 @@ class signal:
             op: Literal["union", "intersect", "subtract", "merge_gaps", "min_duration"] = UNSET,
             gap_s: float | None = UNSET,
             duration_s: float | None = UNSET,
+            label: str | None = UNSET,
         ) -> "signal.Spans":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -2173,6 +2176,7 @@ class signal:
                     "op": op,
                     "gap_s": gap_s,
                     "duration_s": duration_s,
+                    "label": label,
                 },
             )
 
@@ -2219,6 +2223,7 @@ class signal:
         op: Literal["union", "intersect", "subtract", "merge_gaps", "min_duration"],
         gap_s: float | None = None,
         duration_s: float | None = None,
+        label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.Spans` on the inputs: exactly `signal.Spans(model, **params)(...)`."""
@@ -2227,6 +2232,7 @@ class signal:
             op=op,
             gap_s=gap_s,
             duration_s=duration_s,
+            label=label,
             backend_params=backend_params,
         )(spans)
 

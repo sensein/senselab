@@ -1,8 +1,8 @@
 """`voice_activity`: where a recording holds human voice, as the union of its diarization's speaker turns.
 
 `build()` takes one `Audio` (`audio`) and gives one `Intervals` (`voice`): `audio.diarize`, then `signal.spans` with
-`op="union"`. The run config's `pipelines.voice_activity` mapping may name the diarization `model`; with none the
-task's catalogue default is used.
+`op="union"`, every row labelled `voice`. The run config's `pipelines.voice_activity` mapping may name the
+diarization `model`; with none the task's catalogue default is used.
 """
 
 from collections.abc import Mapping
@@ -13,6 +13,8 @@ from senselab_core.runtime.layers import LoadedProfile
 import senselab as sl
 
 NAME = "voice_activity"
+LABEL = "voice"
+"""The label of every interval of `voice`."""
 SETTINGS = ("model",)
 """The keys of `pipelines.voice_activity` that `build` reads."""
 
@@ -53,6 +55,6 @@ def build(config: LoadedProfile | None = None) -> Pipeline:
     """
     pipeline = Pipeline(NAME)
     turns = pipeline.add(sl.audio.Diarize(_model(config)), audio=pipeline.input("audio", "Audio"))
-    union = pipeline.add(sl.signal.Spans(op="union"), spans=[turns.out.turns])
+    union = pipeline.add(sl.signal.Spans(op="union", label=LABEL), spans=[turns.out.turns])
     pipeline.output(voice=union.out.spans)
     return pipeline

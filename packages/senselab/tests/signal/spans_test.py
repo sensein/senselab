@@ -177,6 +177,32 @@ def test_inputs_on_other_clocks_or_in_the_wrong_number_are_refused(refused: Refu
 
 
 @pytest.mark.logic
+def test_a_label_param_names_every_row_of_the_operations_that_keep_the_first_label(run: Run) -> None:
+    """`label` replaces the carried labels of union, intersect, subtract and merge_gaps, whatever the inputs' own."""
+    a = _ms((0, 10), (20, 30), (30, 35))
+    a = a.model_copy(update={"label": numpy.array(["ada", "bo", "cy"])})
+    b = _ms((5, 25))
+    assert _call(run, [a, b], op="union", label="voice").label.tolist() == ["voice"]
+    assert _call(run, [a, b], op="intersect", label="voice").label.tolist() == ["voice", "voice"]
+    assert _call(run, [a, b], op="subtract", label="voice").label.tolist() == ["voice", "voice"]
+    assert _call(run, [a], op="merge_gaps", gap_s=0.0, label="voice").label.tolist() == ["voice", "voice"]
+    assert _call(run, [_ms((0, 4), (8, 9))], op="union", label="v").label.tolist() == ["v", "v"]
+    assert _call(run, [a, b], op="union").label.tolist() == ["ada"]
+
+
+@pytest.mark.logic
+def test_min_duration_keeps_its_rows_labels_and_refuses_a_label() -> None:
+    """`min_duration` keeps whole rows with their labels, so a `label` is refused; so is an empty one."""
+    for bad in (
+        {"op": "min_duration", "duration_s": 0.1, "label": "voice"},
+        {"op": "union", "label": ""},
+    ):
+        with pytest.raises(ValidationError):
+            algebra.SpansParams.model_validate(bad)
+    algebra.SpansParams.model_validate({"op": "union", "label": "voice"})
+
+
+@pytest.mark.logic
 def test_params_name_what_each_operation_needs() -> None:
     """`merge_gaps` needs `gap_s`, `min_duration` needs `duration_s`, and the set operations take neither."""
     for bad in (

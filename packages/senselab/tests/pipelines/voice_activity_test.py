@@ -43,7 +43,7 @@ def test_build_is_diarize_then_the_union_of_its_turns() -> None:
     assert graph.inputs == {"audio": "Audio"} and graph.outputs == {"voice": "spans.spans"}
     nodes = _nodes()
     assert [(n.id, n.task) for n in nodes.values()] == [("diarize", "audio.diarize"), ("spans", "signal.spans")]
-    assert nodes["spans"].params == {"op": "union", "gap_s": None, "duration_s": None}
+    assert nodes["spans"].params == {"op": "union", "gap_s": None, "duration_s": None, "label": "voice"}
     assert nodes["diarize"].params == {"num_speakers": None, "min_speakers": None, "max_speakers": None}
     assert nodes["diarize"].backend_params == {} and nodes["spans"].backend_params == {}
     assert collected(graph, "spans.spans") == ("diarize.turns",)
@@ -148,9 +148,10 @@ def test_the_union_merges_the_touching_turns_the_diarization_worker_gives() -> N
     [turned] = diarization_worker.handle(diarization_worker.load({"stub": True, "device": "cpu"}), [item], params)
     turns = from_wire_form(turned["outputs"]["turns"])
     assert isinstance(turns, Intervals) and turns.start_ns[1:].tolist() == turns.end_ns[:-1].tolist() != []
-    union: dict[str, Any] = {"op": "union", "gap_s": None, "duration_s": None, "backend_params": {}}
+    union: dict[str, Any] = {**_nodes()["spans"].params, "backend_params": {}}
     [united] = spans_worker.handle(None, [{"id": "a", "inputs": {"spans": [turned["outputs"]["turns"]]}}], union)
     voice = from_wire_form(united["outputs"]["spans"])
     assert isinstance(voice, Intervals)
     assert (voice.start_ns.tolist(), voice.end_ns.tolist()) == ([turns.start_ns[0]], [turns.end_ns[-1]])
     assert voice.clock_id == turns.clock_id and voice.time_step_ns == turns.time_step_ns
+    assert len(set(turns.label.tolist())) == 3 and voice.label.tolist() == ["voice"]
