@@ -29,4 +29,7 @@ _WORKER_SOURCES = {
     **ISOLATED_CUDA_CPU,
 )
 class Sortformer:
-    """NVIDIA Sortformer over the pinned catalogue model: up to four speakers, overlapping turns, no speaker hints."""
+    """NVIDIA Sortformer over the pinned catalogue model: up to four speakers, overlapping turns, no speaker hints.
+
+    The model is CC-BY-NC-4.0: not for commercial use.
+    """

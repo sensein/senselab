@@ -63,3 +63,13 @@ def test_a_group_that_cannot_share_an_env_is_refused(tmp_path: Path, monkeypatch
     locks = _tree(tmp_path, monkeypatch, GROUPS)
     (locks / "inputs.yaml").write_text(INPUTS.replace("b: {python: '3.12'", "b: {python: '3.13'"))
     assert le.main(["--check"]) == 2
+
+
+@pytest.mark.parametrize(
+    "path", ["/var/folders/ab/cd/T/env-lock-x-1/", "/tmp/env-lock-x-1/", "/" + "home/u/t/", "/" + "Users/u/t/"]
+)
+def test_a_compile_directory_is_not_written_into_a_lock(path: str) -> None:
+    """The `-r` and `-c` annotations of a compiled body name their files, not the directory they were compiled in."""
+    body = f"a==1\n    # via -r {path}requirements.in\nb==2\n    #   -c {path}constraints.txt\n"
+    assert le.without_compile_paths(body) == "a==1\n    # via -r requirements.in\nb==2\n    #   -c constraints.txt\n"
+    assert le.without_compile_paths("c==3\n") == "c==3\n"

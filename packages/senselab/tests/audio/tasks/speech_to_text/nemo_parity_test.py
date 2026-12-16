@@ -1,12 +1,15 @@
 """`sortformer` and `canary-qwen` against 1.x `diarize_audios_with_nvidia_sortformer` and `CanaryQwenASR`."""
 
+import importlib.util
+import json
 import sys
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
+import soundfile
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization import sortformer as sf
 from senselab.audio.tasks.speech_to_text import canary_qwen as cq
@@ -28,8 +31,14 @@ ROOT = HERE.parents[5]
 MEMBERS = HERE.parents[2] / "consolidation" / "members.yaml"
 LIBRISPEECH = ROOT / "benchmarks" / "manifests" / "librispeech-test-clean.yaml"
 GENERATOR = ROOT / "benchmarks" / "nemo_golden_1x.py"
+HELPER = ROOT / "benchmarks" / "golden_1x.py"
+CONVERSATION = ROOT / "tutorial_audio_files" / "english_conversation_higgs_audio_v2.wav"
 UTTERANCES = 3
-"""How many LibriSpeech utterances each parity run compares."""
+"""How many LibriSpeech utterances the transcription parity compares, and how many speakers the diarization draws on."""
+GAP = 8_000
+"""Samples of silence between concatenated speakers: half a second."""
+OVERLAP_DELAY = 24_000
+"""Samples by which the second speaker of the overlapped input starts after the first: a second and a half."""
 NS = 1_000_000_000
 RATE = 16_000
 ONE_X_PYTHON = "NEMO_1X_PYTHON"
@@ -45,6 +54,57 @@ DIARIZE_PARAMS: dict[str, Any] = {
     "backend_params": {},
 }
 ASR_PARAMS: dict[str, Any] = {"language": None, "timestamps": "none", "backend_params": {}}
+
+
+def _helper() -> Any:  # noqa: ANN401 - the shared golden helper as a module
+    spec = importlib.util.spec_from_file_location("golden_1x", HELPER)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def multi_speaker_inputs(
+    speakers: Sequence[numpy.ndarray], conversation: numpy.ndarray
+) -> list[tuple[str, numpy.ndarray]]:
+    """Return the inputs with several speakers: `speakers` end to end, the first two overlapped, the conversation.
+
+    The overlap starts the second speaker `OVERLAP_DELAY` samples after the first.
+    """
+    gap = numpy.zeros(GAP, dtype=numpy.float32)
+    pieces = [part for speaker in speakers for part in (speaker, gap)][:-1]
+    first, second = speakers[0], speakers[1]
+    overlap = numpy.zeros(max(first.size, OVERLAP_DELAY + second.size), dtype=numpy.float32)
+    overlap[: first.size] += first
+    overlap[OVERLAP_DELAY : OVERLAP_DELAY + second.size] += second
+    return [("concat", numpy.concatenate(pieces)), ("overlap", overlap), ("conversation", conversation)]
+
+
+def speakers_of(item: Mapping[str, Any]) -> int:
+    """Return how many distinct speakers the 1.x turns of `item` hold."""
+    return len({who for who, _, _ in item["turns"]})
+
+
+def require_overlapping_speakers(golden: Sequence[Mapping[str, Any]], got: Sequence[int]) -> None:
+    """Check that some item has two or more speakers in the 1.x turns and some in the 2.x turns (`got` per item).
+
+    Raises:
+        AssertionError: 1.x or 2.x never separates two speakers, so a constant label would pass.
+    """
+    assert max(speakers_of(i) for i in golden) >= 2, "no 1.x item has two speakers"
+    assert max(got) >= 2, "no 2.x item has two speakers"
+
+
+def check_resolved(golden: Mapping[str, Any], pins: Mapping[str, str]) -> None:
+    """Check that 1.x, loading by `main`, resolved each repository of `pins` to its pinned commit.
+
+    Raises:
+        AssertionError: a repository resolved to another commit, or not at all.
+    """
+    for repo, sha in pins.items():
+        assert golden.get("resolved", {}).get(repo) == sha, (
+            f"1.x resolved {repo} to {golden.get('resolved', {}).get(repo)}, not {sha}"
+        )
 
 
 def _device_params() -> list[str]:
@@ -99,11 +159,27 @@ def compare_text(item: Mapping[str, Any], got: Transcript, bound: Threshold) -> 
     return float(metric.value)
 
 
-def _golden(kind: str, model: str, revision: str, device: str, directory: Path, *extra: str) -> dict[str, Any]:
+def _golden(  # noqa: PLR0913 - the kind, the model and its revision, the device, a directory, extra arguments, a count
+    kind: str, model: str, revision: str, device: str, directory: Path, *extra: str, count: int = UTTERANCES
+) -> dict[str, Any]:
     python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULES_1X)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     out = directory / f"{kind}-{device}.json"
-    return run_golden(python, GENERATOR, archive, UTTERANCES, out, kind, model, revision, device, *extra)
+    return run_golden(python, GENERATOR, archive, count, out, kind, model, revision, device, *extra)
+
+
+def _diarization_inputs(directory: Path) -> tuple[list[str], int]:
+    """Write the diarization inputs to a file and return its `--inputs` arguments and the number of items."""
+    from senselab.signal.tasks.resample import resample_array  # noqa: PLC0415 - read only here
+
+    archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
+    speakers = [samples for _, samples in _helper().first_per_speaker(archive, UTTERANCES)]
+    clip, rate = soundfile.read(CONVERSATION, dtype="float32")
+    conversation = resample_array(clip[None, :], int(rate), RATE)[0].astype(numpy.float32)
+    inputs = [("single", speakers[0]), *multi_speaker_inputs(speakers, conversation)]
+    path = directory / "diarize-inputs.json"
+    path.write_text(json.dumps([{"id": name, "samples": _helper().hex_of(x)} for name, x in inputs]))
+    return ["--inputs", str(path)], len(inputs)
 
 
 def _wire(name: str, samples: numpy.ndarray) -> dict[str, Any]:
@@ -144,17 +220,23 @@ def test_member_diarize_sortformer_parity(
         "audio.diarize",
         "sortformer",
     )
-    golden = _golden("diarize", sf.MODEL_ID, CATALOGUE.entry(sf.MODEL_ID).revision, device, tmp_path)
+    pins = {sf.MODEL_ID: CATALOGUE.entry(sf.MODEL_ID).revision}
+    inputs, count = _diarization_inputs(tmp_path)
+    golden = _golden("diarize", sf.MODEL_ID, pins[sf.MODEL_ID], device, tmp_path, *inputs, count=count)
+    check_resolved(golden, pins)
     worker = worker_on("audio.diarize", "sortformer", device)
     bound = RunConfigFile.load().thresholds.by_name["value"]
-    worst = 0.0
+    worst, counts = 0.0, []
     for item in golden["items"]:
         [result] = worker.run([_wire(item["id"], _floats(item["samples"]).astype(numpy.float32))], DIARIZE_PARAMS)
         assert "outputs" in result, result.get("error")
         got = from_wire_form(result["outputs"]["turns"])
         assert isinstance(got, Intervals)
         worst = max(worst, compare_turns(item, got, bound))
+        counts.append(len(set(got.label.tolist())))
+    require_overlapping_speakers(golden["items"], counts)
     record_property("max_der", worst)
+    record_property("speakers_1x_2x", json.dumps([[speakers_of(i), n] for i, n in zip(golden["items"], counts)]))
 
 
 @pytest.mark.usecase
@@ -171,8 +253,11 @@ def test_member_transcribe_canary_qwen_parity(
         "audio.speech_to_text",
         "canary-qwen",
     )
-    pinned = ("--tokenizer", cq.TOKENIZER["id"], cq.TOKENIZER["identity"])
-    golden = _golden("asr", cq.MODEL_ID, CATALOGUE.entry(cq.MODEL_ID).revision, device, tmp_path, *pinned)
+    pins = {cq.MODEL_ID: CATALOGUE.entry(cq.MODEL_ID).revision, cq.TOKENIZER["id"]: cq.TOKENIZER["identity"]}
+    golden = _golden(
+        "asr", cq.MODEL_ID, pins[cq.MODEL_ID], device, tmp_path, "--pin", cq.TOKENIZER["id"], cq.TOKENIZER["identity"]
+    )
+    check_resolved(golden, pins)
     worker = worker_on("audio.speech_to_text", "canary-qwen", device)
     bound = RunConfigFile.load().thresholds.by_name["value"]
     worst = 0.0
@@ -182,6 +267,7 @@ def test_member_transcribe_canary_qwen_parity(
         got = from_wire_form(result["outputs"]["transcript"])
         assert isinstance(got, Transcript) and got.extent is None
         worst = max(worst, compare_text(item, got, bound))
+        assert " ".join(n.text for n in got.segments) == item["text"], item["id"]
     record_property("max_wer", worst)
 
 
@@ -246,3 +332,50 @@ def test_text_is_compared_by_word_error_rate() -> None:
         compare_text(item, _transcript("this is peter this is jonny"), VALUE)
     with pytest.raises(AssertionError):
         compare_text(item, _transcript(""), VALUE)
+
+
+@pytest.mark.logic
+def test_multi_speaker_inputs_are_a_concatenation_an_overlap_and_the_conversation() -> None:
+    """Three speakers end to end with gaps, two overlapped after a delay, and the conversation clip as it is."""
+    a, b, c, conversation = (
+        numpy.full(n, v, dtype=numpy.float32) for n, v in ((40000, 1), (32000, 2), (8000, 4), (5, 8))
+    )
+    items = dict(multi_speaker_inputs([a, b, c], conversation))
+    assert list(items) == ["concat", "overlap", "conversation"]
+    assert items["concat"].size == a.size + b.size + c.size + 2 * GAP
+    assert items["overlap"].size == max(a.size, OVERLAP_DELAY + b.size)
+    assert items["overlap"][OVERLAP_DELAY - 1] == 1 and items["overlap"][OVERLAP_DELAY] == 3
+    assert items["conversation"] is conversation
+
+
+@pytest.mark.logic
+def test_the_parity_needs_a_turn_list_of_two_speakers_in_both_1x_and_2x() -> None:
+    """One-speaker items alone are refused; a second speaker counts only when 1.x and 2.x both have it."""
+    one = _turns_item([("speaker_0", 0.0, 3.0)])
+    two = _turns_item([("speaker_0", 0.0, 1.0), ("speaker_1", 1.0, 3.0)])
+    assert speakers_of(two) == 2 and speakers_of(one) == 1
+    require_overlapping_speakers([one, two], [1, 2])
+    with pytest.raises(AssertionError, match="1.x"):
+        require_overlapping_speakers([one, one], [1, 2])
+    with pytest.raises(AssertionError, match="2.x"):
+        require_overlapping_speakers([one, two], [1, 1])
+
+
+@pytest.mark.logic
+def test_the_golden_must_have_resolved_the_pins_it_records() -> None:
+    """1.x loads by `main`: the record's resolved revision of each repository must be the pin."""
+    pins = {"org/m": "a" * 40}
+    check_resolved({"resolved": {"org/m": "a" * 40}}, pins)
+    with pytest.raises(AssertionError, match="org/m"):
+        check_resolved({"resolved": {"org/m": "b" * 40}}, pins)
+    with pytest.raises(AssertionError, match="org/m"):
+        check_resolved({"resolved": {}}, pins)
+
+
+@pytest.mark.logic
+def test_a_worker_that_ignores_the_model_fails_against_a_reference_of_several_speakers() -> None:
+    """One speaker over the whole audio, what 1.x gives one-speaker clips, is not what it gives two speakers."""
+    item = _turns_item([("speaker_0", 0.0, 2.0), ("speaker_1", 1.0, 4.0)])
+    constant = _turns([("speaker_0", 0, 4 * NS)])
+    with pytest.raises(AssertionError):
+        compare_turns(item, constant, VALUE)

@@ -159,3 +159,11 @@ def test_no_lock_pins_a_quarantined_lightning_release() -> None:
     assert set(pinned["nemo"]) == {"lightning", "pytorch-lightning"}
     assert [(env, n, v) for env, held in pinned.items() for n, v in held.items() if v in QUARANTINED] == []
     assert set(INPUTS["nemo"].quarantined) == {f"{p}!={QUARANTINED[0]},!={QUARANTINED[1]}" for p in pinned["nemo"]}
+
+
+@pytest.mark.contract
+def test_no_lock_names_a_machine_path() -> None:
+    """A lock names no directory of the machine that compiled it."""
+    for lock in sorted((DATA / "env_locks").glob("*.txt")):
+        text = lock.read_text("utf-8")
+        assert [p for p in ("/var/folders", "/Users/", "/home/", "/tmp/") if p in text] == [], lock.name

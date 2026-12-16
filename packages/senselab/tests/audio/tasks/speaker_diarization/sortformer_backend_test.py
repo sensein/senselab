@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
+import soundfile
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization import sortformer as sf
 from senselab.audio.tasks.speaker_diarization import (
@@ -18,14 +19,16 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime.call import packaged
+from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.hardware import HardwareInfo
-from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
+
+import senselab as sl
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 
@@ -372,3 +375,23 @@ def subprocess_run(argv: list[str]) -> Any:  # noqa: ANN401 - a completed proces
     import subprocess  # noqa: PLC0415 - only the env tier runs one
 
     return subprocess.run(argv, capture_output=True, text=True, check=True, timeout=1200)
+
+
+@pytest.mark.logic
+def test_a_policy_refusing_non_commercial_use_refuses_sortformer_at_plan_time_and_not_pyannote(tmp_path: Path) -> None:
+    """A run that cannot use a non-commercial model plans the default diarizer and is refused Sortformer unrun."""
+    path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
+    path.parent.mkdir(parents=True)
+    soundfile.write(path, numpy.zeros(16000, dtype=numpy.float32), 16000)
+    dataset = sl.Dataset.layout(tmp_path / "bids")
+    refusing = RunConfig(licenses=LicensePolicy(refuse=frozenset({"CC-BY-NC-4.0"})))
+    assert sl.plan(sl.audio.Diarize(), dataset, config=refusing) is not None
+    with pytest.raises(LicenseRefused, match="CC-BY-NC-4.0"):
+        sl.plan(sl.audio.Diarize(f"{sf.MODEL_ID}@{CATALOGUE.entry(sf.MODEL_ID).revision}"), dataset, config=refusing)
+    assert sl.plan(sl.audio.Diarize(f"{sf.MODEL_ID}@{CATALOGUE.entry(sf.MODEL_ID).revision}"), dataset) is not None
+
+
+@pytest.mark.logic
+def test_the_backend_docstring_says_the_model_is_not_for_commercial_use() -> None:
+    """Whoever reads the backend sees that its model's license refuses commercial use."""
+    assert "not for commercial use" in (sortformer_backend.Sortformer.__doc__ or "")
