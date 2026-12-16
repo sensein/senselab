@@ -13,6 +13,7 @@
 #                   first PER_SPEAKER (default 5) PTDB recordings of each speaker. TIER=gpu needs ALLOC_GUARD (the
 #                   orcd-remote allocation guard) and an H100.
 #   STEP=aggregate  score every run: $CAMPAIGN/results/results.{csv,md}.
+# Optional, for a cluster smoke: LIMIT (recordings per dataset), RUNS_DIR and RESULTS_DIR (default under $CAMPAIGN).
 # Array sizes: cpu-light 0-9 (nine trackers and the laryngograph pass), cpu-neural 0-4; gpu runs as one job.
 # Placeholders only (P-28). Example:
 #   sbatch -p "$PARTITION" -c 2 --mem=16G -t 4:00:00 --array=0-9 -o "$CAMPAIGN/logs/%x-%A_%a.out" \
@@ -99,11 +100,12 @@ print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, re
       [ "$SLURM_ARRAY_TASK_ID" -lt "${#TASKS[@]}" ] || { echo "array task $SLURM_ARRAY_TASK_ID: tier has ${#TASKS[@]}" >&2; exit 2; }
       TASKS=("${TASKS[$SLURM_ARRAY_TASK_ID]}")
     fi
-    RUNS="$CAMPAIGN/runs"
+    RUNS="${RUNS_DIR:-$CAMPAIGN/runs}"
+    limit=(${LIMIT:+--limit "$LIMIT"})
     for task in "${TASKS[@]}"; do
       read -r tracker device <<< "$task"
       if [ "$tracker" = lx ]; then
-        for ds in keele ptdb; do py "$BENCH/bench.py" lx --dataset "$ds" --data-root "$DATA_ROOT/$ds" --out "$RUNS"; done
+        for ds in keele ptdb; do py "$BENCH/bench.py" lx --dataset "$ds" --data-root "$DATA_ROOT/$ds" --out "$RUNS" "${limit[@]}"; done
         continue
       fi
       py "$BENCH/bench.py" selfcheck --tracker "$tracker" --device "$device" --out "$RUNS"
@@ -111,13 +113,14 @@ print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, re
         subset=()
         [ "$TIER" = cpu-neural ] && [ "$ds" = ptdb ] && subset=(--per-speaker "${PER_SPEAKER:-5}")
         py "$BENCH/bench.py" run --dataset "$ds" --tracker "$tracker" --device "$device" \
-          --data-root "$DATA_ROOT/$ds" --out "$RUNS" "${subset[@]}"
+          --data-root "$DATA_ROOT/$ds" --out "$RUNS" "${subset[@]}" "${limit[@]}"
       done
     done
     echo "run: done ${TASKS[*]}"
     ;;
   aggregate)
-    py "$BENCH/bench.py" aggregate --data-root "$DATA_ROOT" --runs "$CAMPAIGN/runs" --out "$CAMPAIGN/results"
+    py "$BENCH/bench.py" aggregate --data-root "$DATA_ROOT" --runs "${RUNS_DIR:-$CAMPAIGN/runs}" \
+      --out "${RESULTS_DIR:-$CAMPAIGN/results}"
     ;;
   *) echo "STEP is data, env, run or aggregate" >&2; exit 2 ;;
 esac
