@@ -218,8 +218,10 @@ v4.0.0 release's Praat rules (senselab 1.3.0): the binned pitch range and voiced
 
 They cover feature extraction only. b2aiprep 4.0.0 also passed ``time_step=0.01`` and
 ``window_length=0.025``, which stay the caller's to pass. The released values are matched exactly
-only on audio converted the v4.0.0 way: senselab 1.3.0's ``resample_audios`` low-passed at 7.9 kHz,
-an audio-conversion change made on purpose and not part of these settings. Pass as
+only on the release's own 16 kHz audio prepared the v4.0.0 way: senselab 1.3.0's ``resample_audios``
+low-passed it at 7.9 kHz, an audio-conversion change made on purpose and not part of these settings.
+For other source rates 1.3.0's filter and resampler differ from today's, so exact equality is not
+claimed there. Pass as
 ``parselmouth={**V4_PRAAT_SETTINGS, ...}`` to ``extract_features_from_audios``."""
 
 
@@ -1864,7 +1866,10 @@ def extract_praat_parselmouth_features_from_audios(
     """
 
     # Utility function to extract features per-audio worker
-    def _extract_one(snd: Audio) -> Dict[str, Any]:
+    def _extract_one(snd: Audio, settings_key: str = "") -> Dict[str, Any]:
+        # ``settings_key`` is unused in the body. It is an argument only so joblib hashes it into
+        # the cache key, and this function is the one cached, so a change to its body still clears
+        # the cache.
         # Shared precomputations
         pitch_values_out = extract_pitch_values(
             snd=snd,
@@ -2078,12 +2083,9 @@ def extract_praat_parselmouth_features_from_audios(
         }
     )
 
-    def _extract_keyed(snd: Audio, settings_key: str) -> Dict[str, Any]:
-        return _extract_one(snd)
-
     # optional cache
     memory: Optional[Memory] = Memory(str(cache_dir), verbose=verbose) if cache_dir else None
-    extract = memory.cache(_extract_keyed) if memory else _extract_keyed
+    extract = memory.cache(_extract_one) if memory else _extract_one
 
     # parallel across audios
     return Parallel(

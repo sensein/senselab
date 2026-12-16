@@ -211,12 +211,14 @@ from senselab.audio.tasks.features_extraction.praat_parselmouth import (
 )
 ```
 
-These settings cover feature extraction only. senselab 1.3.0's `resample_audios` also low-passed every
-signal at 7.9 kHz, even from 16 kHz to 16 kHz; that audio-conversion change is intentional and is not
-part of `V4_PRAAT_SETTINGS`. So the values match the released ones exactly only on audio prepared the
-v4.0.0 way (`resample_audios(..., 16000, lowcut=7900.0)`); on audio from the current conversion they
+These settings cover feature extraction only. senselab 1.3.0's `resample_audios` also low-passed the
+release's 16 kHz audio at 7.9 kHz, even from 16 kHz to 16 kHz; that audio-conversion change is
+intentional and is not part of `V4_PRAAT_SETTINGS`. So the values match the released ones exactly
+only on 16 kHz audio prepared the v4.0.0 way (`resample_audios(..., 16000, lowcut=7900.0)`). For other
+source rates 1.3.0 designed that filter at the target rate and used a different resampler, so this
+recipe does not reproduce its conversion there. On audio from the current conversion the features
 follow the v4.0.0 rules but differ by the conversion.
 
 Through `extract_features_from_audios`, pass `parselmouth={"time_step": 0.01, "window_length": 0.025,
-**V4_PRAAT_SETTINGS}`. The settings are part of the extractor's cache key, so one `cache_dir` can hold
-results under several settings.
+**V4_PRAAT_SETTINGS}`. The settings are part of the cache key of both functions, so one `cache_dir`
+can hold results under several settings.

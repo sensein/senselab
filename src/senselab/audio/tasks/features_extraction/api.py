@@ -38,9 +38,9 @@ from .torchaudio_squim import (
 @requires_compatibility("audio.tasks.features_extraction.extract_features_from_audios")
 def extract_features_from_audios(
     audios: List[Audio],
-    opensmile: Union[Dict[str, str], bool] = True,
-    parselmouth: Union[Dict[str, str], bool] = True,
-    torchaudio: Union[Dict[str, str], bool] = True,
+    opensmile: Union[Dict[str, Any], bool] = True,
+    parselmouth: Union[Dict[str, Any], bool] = True,
+    torchaudio: Union[Dict[str, Any], bool] = True,
     torchaudio_squim: Union[Dict[str, Any], bool] = True,
     sparc: Optional[bool] = None,
     ppgs: Optional[bool] = None,
@@ -571,7 +571,24 @@ def extract_features_from_audios(
     if not any([use_opensmile, use_parselmouth, use_torchaudio, use_squim, use_sparc, use_ppgs]):
         return [{} for _ in audios]
 
-    def _extract_one(a: Audio) -> Dict[str, Any]:
+    # Every setting _extract_one reads, passed to the cached call so it is part of the cache key:
+    # joblib hashes a function's code and arguments, not the values a closure captures, so without
+    # this a cache filled under one setting would answer for another.
+    settings_key = repr(
+        {
+            "opensmile": opensmile,
+            "parselmouth": parselmouth,
+            "torchaudio": torchaudio,
+            "torchaudio_squim": torchaudio_squim,
+            "sparc": sparc,
+            "ppgs": ppgs,
+            "device": device,
+            "defaults": (default_opensmile, default_parselmouth, default_torchaudio, default_squim),
+        }
+    )
+
+    def _extract_one(a: Audio, settings_key: str = "") -> Dict[str, Any]:
+        # ``settings_key`` is unused in the body; it is an argument only so joblib hashes it.
         out: Dict[str, Any] = {}
         if use_opensmile:
             my_opensmile = {**default_opensmile, **(opensmile if isinstance(opensmile, dict) else {})}
@@ -601,4 +618,4 @@ def extract_features_from_audios(
         n_jobs=n_jobs,
         backend=backend,
         verbose=verbose,
-    )(delayed(_extract_one)(a) for a in audios)
+    )(delayed(_extract_one)(a, settings_key) for a in audios)
