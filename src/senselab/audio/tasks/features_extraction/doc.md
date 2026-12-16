@@ -191,6 +191,12 @@ spectral moments, jitter, shimmer) takes it from `extract_pitch_values`, which o
 with values of 4 dB or less dropped (`extract_cpp_descriptors_voiced_intervals`,
 `VoicedIntervalCppSettings`).
 
+`pitch_voicing_threshold` and `pitch_silence_threshold` set Praat's voicing and silence thresholds
+for the range's wide pass and for the pass that mean and SD F0 come from. They default to Praat's own
+0.45 and 0.03. A higher voicing threshold calls fewer unvoiced frames voiced: in the B2AI v4.1 tests
+(sensein/b2aiprep#373), 0.65 cut recordings with a wrong mean F0 or an inflated F0 SD, at the cost of
+some dropped voiced frames.
+
 The B2AI v4.0.0 release was computed with senselab 1.3.0. `V4_PRAAT_SETTINGS` applies that version's
 Praat feature rules (the binned pitch range and voiced-interval CPP) to whatever audio it is given:
 

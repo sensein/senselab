@@ -1001,6 +1001,25 @@ class TestV4ReleaseSettings:
         [default] = extract_praat_parselmouth_features_from_audios([audio])
         assert default["cepstral_peak_prominence_mean"] != v4["cepstral_peak_prominence_mean"]
 
+    def test_voicing_defaults_are_praats(self) -> None:
+        """Passing Praat's own voicing and silence thresholds changes nothing."""
+        audio = _buzz(150.0, seconds=2.0)
+        [default] = extract_praat_parselmouth_features_from_audios([audio])
+        [explicit] = extract_praat_parselmouth_features_from_audios(
+            [audio], pitch_voicing_threshold=0.45, pitch_silence_threshold=0.03
+        )
+        assert default["mean_f0_hertz"] == explicit["mean_f0_hertz"]
+        assert default["pitch_frames"] == explicit["pitch_frames"]
+
+    def test_a_higher_voicing_threshold_voices_fewer_noisy_frames(self) -> None:
+        """On a buzz buried in noise, a stricter voicing threshold keeps fewer frames voiced."""
+        rng = np.random.default_rng(0)
+        buzz = _buzz(150.0, seconds=2.0).waveform.numpy()
+        noisy = Audio(waveform=(buzz + rng.normal(0.0, 0.25, buzz.shape)).astype(np.float32), sampling_rate=16000)
+        loose = extract_pitch_values(noisy, pitch_voicing_threshold=0.3)
+        strict = extract_pitch_values(noisy, pitch_voicing_threshold=0.8)
+        assert strict["pitch_frames"] < loose["pitch_frames"]
+
     def test_the_cache_separates_settings(self, tmp_path: Path) -> None:
         """A cache filled under the default settings must not answer for the v4 settings."""
         audio = _buzz(120.0, seconds=2.0)

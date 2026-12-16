@@ -134,6 +134,13 @@ DEFAULT_BINNED_OUTLIER_Z = 2.0
 DEFAULT_BINNED_LOW_RANGE_HZ: Tuple[float, float] = (60.0, 250.0)
 DEFAULT_BINNED_HIGH_RANGE_HZ: Tuple[float, float] = (100.0, 500.0)
 
+# Praat's own defaults for ``To Pitch (ac)``. They decide which frames count as voiced, and the
+# voicing threshold moves mean F0 and F0 SD more than the range rule does (B2AI v4.1 tests,
+# sensein/b2aiprep#373): raising it to 0.65 cut recordings with a wrong mean F0 and an inflated F0 SD
+# on laryngograph-referenced speech, at the cost of some dropped voiced frames.
+DEFAULT_PITCH_VOICING_THRESHOLD = 0.45
+DEFAULT_PITCH_SILENCE_THRESHOLD = 0.03
+
 CppMethod = Literal["frames", "voiced_intervals"]
 """How the cepstral peak prominence scalars are pooled.
 
@@ -551,6 +558,8 @@ def extract_pitch_values(
     binned_outlier_z: float = DEFAULT_BINNED_OUTLIER_Z,
     binned_low_range_hz: Tuple[float, float] = DEFAULT_BINNED_LOW_RANGE_HZ,
     binned_high_range_hz: Tuple[float, float] = DEFAULT_BINNED_HIGH_RANGE_HZ,
+    pitch_voicing_threshold: float = DEFAULT_PITCH_VOICING_THRESHOLD,
+    pitch_silence_threshold: float = DEFAULT_PITCH_SILENCE_THRESHOLD,
 ) -> Dict[str, float]:
     """Derive this recording's own pitch range by narrowing a wide autocorrelation search.
 
@@ -589,6 +598,10 @@ def extract_pitch_values(
             trimmed before the mean.
         binned_low_range_hz (tuple): ``"binned"``: the range for a trimmed mean below the threshold.
         binned_high_range_hz (tuple): ``"binned"``: the range otherwise.
+        pitch_voicing_threshold (float): Praat's voicing threshold for the wide pass, under every
+            rule. Defaults to Praat's 0.45.
+        pitch_silence_threshold (float): Praat's silence threshold for the wide pass. Defaults to
+            Praat's 0.03.
 
     Returns:
         dict: Five float keys, on all three return paths:
@@ -640,7 +653,13 @@ def extract_pitch_values(
         if not isinstance(snd, parselmouth.Sound):
             snd = get_sound(snd)
 
-        pitch_wide = snd.to_pitch_ac(time_step=0.005, pitch_floor=search_floor_hz, pitch_ceiling=search_ceiling_hz)
+        pitch_wide = snd.to_pitch_ac(
+            time_step=0.005,
+            pitch_floor=search_floor_hz,
+            pitch_ceiling=search_ceiling_hz,
+            voicing_threshold=pitch_voicing_threshold,
+            silence_threshold=pitch_silence_threshold,
+        )
         # Other than values above, I'm using default hyperparamters
         # Details: https://www.fon.hum.uva.nl/praat/manual/Sound__To_Pitch__ac____.html
 
@@ -716,6 +735,8 @@ def extract_pitch_descriptors(
     ceiling: float,
     frame_shift: float = 0.005,
     unit: str = "Hertz",
+    voicing_threshold: float = DEFAULT_PITCH_VOICING_THRESHOLD,
+    silence_threshold: float = DEFAULT_PITCH_SILENCE_THRESHOLD,
 ) -> Dict[str, float]:
     """Extract Pitch Features.
 
@@ -730,6 +751,10 @@ def extract_pitch_descriptors(
             Defaults to 0.005.
         unit (str, optional): The unit in which the pitch is returned. Defaults to "Hertz".
             Could be "semitones".
+        voicing_threshold (float): Praat's voicing threshold: frames whose periodicity falls
+            below it are unvoiced. Defaults to Praat's 0.45.
+        silence_threshold (float): Praat's silence threshold, relative to the loudest part of the
+            sound. Defaults to Praat's 0.03.
 
     Returns:
         dict: A dictionary containing the following keys:
@@ -758,7 +783,13 @@ def extract_pitch_descriptors(
             snd = get_sound(snd)
 
         # Extract pitch object
-        pitch = snd.to_pitch_ac(time_step=frame_shift, pitch_floor=floor, pitch_ceiling=ceiling)
+        pitch = snd.to_pitch_ac(
+            time_step=frame_shift,
+            pitch_floor=floor,
+            pitch_ceiling=ceiling,
+            voicing_threshold=voicing_threshold,
+            silence_threshold=silence_threshold,
+        )
         # Other than values above, I'm using default hyperparameters
         # Details: https://www.fon.hum.uva.nl/praat/manual/Sound__To_Pitch__ac____.html
 
@@ -1734,6 +1765,8 @@ def extract_praat_parselmouth_features_from_audios(
     binned_outlier_z: float = DEFAULT_BINNED_OUTLIER_Z,
     binned_low_range_hz: Tuple[float, float] = DEFAULT_BINNED_LOW_RANGE_HZ,
     binned_high_range_hz: Tuple[float, float] = DEFAULT_BINNED_HIGH_RANGE_HZ,
+    pitch_voicing_threshold: float = DEFAULT_PITCH_VOICING_THRESHOLD,
+    pitch_silence_threshold: float = DEFAULT_PITCH_SILENCE_THRESHOLD,
     cpp_method: CppMethod = "frames",
     cpp_voiced_intervals: VoicedIntervalCppSettings = DEFAULT_VOICED_INTERVAL_CPP_SETTINGS,
     speech_rate: bool = True,
@@ -1777,6 +1810,11 @@ def extract_praat_parselmouth_features_from_audios(
         binned_outlier_z (float): Forwarded to :func:`extract_pitch_values`.
         binned_low_range_hz (tuple): Forwarded to :func:`extract_pitch_values`.
         binned_high_range_hz (tuple): Forwarded to :func:`extract_pitch_values`.
+        pitch_voicing_threshold (float): Praat's voicing threshold for the range's wide pass and for
+            the pass mean and SD F0 come from. Defaults to Praat's 0.45. Jitter, shimmer, formants,
+            harmonicity and spectral moments keep their own pitch analyses.
+        pitch_silence_threshold (float): Praat's silence threshold for those same two passes.
+            Defaults to Praat's 0.03.
         cpp_method (CppMethod): ``"frames"`` (default, :func:`extract_cpp_descriptors`) or
             ``"voiced_intervals"`` (senselab 1.3, :func:`extract_cpp_descriptors_voiced_intervals`,
             under the recording's pitch range and ``time_step``).
@@ -1842,6 +1880,8 @@ def extract_praat_parselmouth_features_from_audios(
             binned_outlier_z=binned_outlier_z,
             binned_low_range_hz=binned_low_range_hz,
             binned_high_range_hz=binned_high_range_hz,
+            pitch_voicing_threshold=pitch_voicing_threshold,
+            pitch_silence_threshold=pitch_silence_threshold,
         )
         pitch_floor = pitch_values_out["pitch_floor"]
         pitch_ceiling = pitch_values_out["pitch_ceiling"]
@@ -1856,6 +1896,8 @@ def extract_praat_parselmouth_features_from_audios(
                 ceiling=pitch_ceiling,
                 frame_shift=time_step,
                 unit=pitch_unit,
+                voicing_threshold=pitch_voicing_threshold,
+                silence_threshold=pitch_silence_threshold,
             )
             if pitch
             else None
