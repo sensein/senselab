@@ -41,6 +41,7 @@ gated files into the campaign's hub cache. The 1.x worker runs offline in its ow
 writes `snapshots/<commit>/` and no `refs/`. The 2.x side loads by commit from the hub cache and was not affected.
 
 A first fix at `61118781e` pinned `refs/main` only; job 33193897 failed the same two cases with the same message, and
-the hub cache then held `refs/main`, so the cache directory was the cause. `offline_load_of` in
+the hub cache then held `refs/main`. What remained was the cache directory: `~/.cache/torch/pyannote`, which
+`PYANNOTE_CACHE` defaults to, did not exist. `offline_load_of` in
 `benchmarks/golden_1x.py` writes `refs/main` and sets `PYANNOTE_CACHE` to the hub cache; the golden stages the pinned
 commit and calls it before the 1.x call. `step-enhance.sh` exits 2 when `HF_TOKEN` is unset.
