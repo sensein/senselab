@@ -18,7 +18,15 @@ groups:
   commercial_use: true
   copyleft: none
   attribution: false
-  ids: [MIT-0, 0BSD, Unlicense, CC0-1.0, Zlib]
+  ids: [MIT-0, 0BSD, Unlicense, CC0-1.0, Zlib, LicenseRef-public-domain]
+- derivation: >-
+    The original Artistic License 1.0 as text-unidecode ships it (its LICENSE.txt, offered with the GPL): use and
+    redistribution are allowed, and a modified Package must be marked and made available under the Standard Version
+    terms, so commercial use is allowed and the copyleft is weak. The notice is kept.
+  commercial_use: true
+  copyleft: weak
+  attribution: true
+  ids: [LicenseRef-Artistic-1.0]
 - derivation: >-
     GPL-3.0-or-later with the GCC Runtime Library Exception: the exception removes the copyleft condition for
     the program that uses the runtime libraries, so the combination behaves as a permissive license with notice.

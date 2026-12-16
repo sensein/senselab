@@ -337,6 +337,7 @@ def cmd_suite(args: argparse.Namespace) -> int:
 ENV_IMPORTS = {
     "brouhaha": ("isolated", ["torch", "pyannote.audio", "brouhaha"]),
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
+    "nemo": ("isolated", ["torch", "nemo.collections.asr", "nemo.collections.speechlm2"]),
     "pii-spans": ("isolated", ["torch", "transformers"]),
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),

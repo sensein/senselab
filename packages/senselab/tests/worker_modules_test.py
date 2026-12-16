@@ -18,7 +18,7 @@ for _module in DECLARATION_MODULES:
 
 LOCKS = Path(__file__).parents[1] / "src" / "senselab" / "data" / "env_locks"
 ALWAYS = {"numpy", "senselab_worker"}
-IMPORT_NAMES = {"pyannote_audio": "pyannote"}
+IMPORT_NAMES = {"pyannote_audio": "pyannote", "nemo_toolkit": "nemo"}
 """Import names that differ from their distribution's name."""
 
 

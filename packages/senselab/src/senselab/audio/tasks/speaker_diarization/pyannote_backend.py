@@ -9,6 +9,7 @@ from senselab.audio.tasks.speaker_diarization.pyannote import MIN_INPUT_NS, MODE
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "pyannote.py"),
+    "senselab.audio.tasks.speaker_diarization.turns": str(_HERE / "turns.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
 }
 

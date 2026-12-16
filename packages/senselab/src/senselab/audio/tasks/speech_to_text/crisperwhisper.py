@@ -26,6 +26,7 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
+from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     CHUNK_LENGTH_S,
     MAX_SOURCE_POSITIONS,
@@ -169,35 +170,25 @@ def transcript(decoded: Decoded, timestamps: str, clock_id: str, duration_ns: in
     segment; no words give no segment. A word missing a time starts where the previous ended; spans are integer ns
     clamped to `duration_ns`.
     """
-    doc = functools.partial(_doc, extent=_span(0, duration_ns, clock_id), step_ns=step_ns)
+    over = functools.partial(doc, extent=_span(0, duration_ns, clock_id), step_ns=step_ns)
     text = " ".join(w for w, _, _ in decoded.words).strip()
     if not text:
-        return doc([])
+        return over([])
     mean = None if decoded.mean is None else min(1.0, decoded.mean)
     if timestamps == "none":
-        return doc([_node(text, None, mean, [])])
+        return over([node(text, None, mean, [])])
     floor = 0
     children = []
     for (word, start, end), confidence in zip(decoded.words, decoded.confidences):
         begin, stop = clamp_ns(start, end, floor, duration_ns)
-        children.append(_node(word, _span(begin, stop, clock_id), confidence, []))
+        children.append(node(word, _span(begin, stop, clock_id), confidence, []))
         floor = stop
     whole = _span(children[0]["span"]["start_ns"], children[-1]["span"]["end_ns"], clock_id)
-    return doc([_node(text, whole, mean, children if timestamps == "word" else [])])
-
-
-def _doc(segments: list[dict[str, Any]], *, extent: dict[str, Any], step_ns: int) -> dict[str, Any]:
-    return {"format": "transcript@3.0", "segments": segments, "extent": extent, "time_step_ns": step_ns}
+    return over([node(text, whole, mean, children if timestamps == "word" else [])])
 
 
 def _span(start_ns: int, end_ns: int, clock_id: str) -> dict[str, Any]:
     return {"start_ns": start_ns, "end_ns": end_ns, "clock_id": clock_id}
-
-
-def _node(
-    text: str, span: dict[str, Any] | None, confidence: float | None, children: list[dict[str, Any]]
-) -> dict[str, Any]:
-    return {"text": text, "span": span, "confidence": confidence, "children": children}
 
 
 def _engine(state: State, name: str) -> Any:  # noqa: ANN401 - a StubModel or a Library

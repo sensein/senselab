@@ -62,3 +62,14 @@ envs:
     - numpy<2.0
     - huggingface-hub>=0.19,<0.24
     - soundfile
+  nemo:
+    python: '3.12'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - nemo_toolkit[asr,tts]==3.0.0
+    - peft<=0.18.0
+    - torch>=2.8,<2.9
+    - torchaudio>=2.8,<2.9
+    - pyarrow<18
+    - numba>=0.60
+    - huggingface-hub<2

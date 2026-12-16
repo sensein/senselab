@@ -130,6 +130,40 @@ entries:
     source: pyannote/brouhaha README.md at c93c9b537732dd50c28c0366c73f560c3a7aeb02 (license openrail)
     verified: {date: 2026-12-15, how: hf-card}
     gated: true
+- id: nvidia/diar_sortformer_4spk-v1
+  revision: 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996
+  tasks: [audio.diarize]
+  backends: [sortformer]
+  stacks: [nemo]
+  default_for: []
+  license:
+    expression: CC-BY-NC-4.0
+    source: nvidia/diar_sortformer_4spk-v1 README.md at 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996 (license cc-by-nc-4.0)
+    verified: {date: 2026-12-15, how: hf-card}
+    gated: false
+- id: nvidia/canary-qwen-2.5b
+  revision: b1469e1bba1cfe140205529c79c434ca47180960
+  tasks: [audio.speech_to_text]
+  backends: [canary-qwen]
+  stacks: [nemo]
+  default_for: []
+  max_input: {samples: 640000, sampling_rate: 16000}
+  license:
+    expression: CC-BY-4.0 AND Apache-2.0
+    source: nvidia/canary-qwen-2.5b LICENSES at b1469e1bba1cfe140205529c79c434ca47180960 (the Canary-1B-Flash CC-BY-4.0 text and the Qwen3-1.7B Apache-2.0 notice; README license cc-by-4.0)
+    verified: {date: 2026-12-15, how: manual}
+    gated: false
+- id: Qwen/Qwen3-1.7B
+  revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+  tasks: []
+  backends: []
+  stacks: [nemo]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Qwen/Qwen3-1.7B LICENSE at 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e (the Apache-2.0 text; README license apache-2.0)
+    verified: {date: 2026-12-15, how: manual}
+    gated: false
 - id: google/gemma-4-31B-it-qat-w4a16-ct
   revision: 52f3f65bc7a02d555763bc923bd1d9094898219d
   tasks: [text.pii_spans]

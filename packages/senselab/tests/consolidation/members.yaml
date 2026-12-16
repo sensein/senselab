@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf8621bf6da66d13b530042f2a668154adb9cad9d861765748c23e3b9cc919b1
+    sha256: 512c23f901289f2d3c7331c8023d676cca2d2060e391ff8f0e21aec135c4fe2a
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf8621bf6da66d13b530042f2a668154adb9cad9d861765748c23e3b9cc919b1
+    sha256: 512c23f901289f2d3c7331c8023d676cca2d2060e391ff8f0e21aec135c4fe2a
     owner: 1b
     status: open
     former_defaults: {}
@@ -1190,7 +1190,7 @@ groups:
     source: src/senselab/audio/tasks/speech_to_text/canary_qwen.py
     sha256: fc234ea12e902e5f4c76a15caa5642abcea247518a2da2ef1c32146a8af123f1
     owner: '18'
-    status: open
+    status: ported
     former_defaults: {}
   - name: transcribe_qwen
     task: audio.speech_to_text
@@ -2115,7 +2115,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: cf8621bf6da66d13b530042f2a668154adb9cad9d861765748c23e3b9cc919b1
+    sha256: 512c23f901289f2d3c7331c8023d676cca2d2060e391ff8f0e21aec135c4fe2a
     owner: 1b
     status: open
     former_defaults: {}
@@ -2143,14 +2143,14 @@ groups:
     task: audio.diarize
     params: {}
     backend: sortformer
-    model:
+    model: nvidia/diar_sortformer_4spk-v1
     replaces: src/senselab/audio/tasks/speaker_diarization/nvidia.py:diarize_audios_with_nvidia_sortformer
     line: 118
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/speaker_diarization/nvidia.py
     sha256: 54872170f41c3747bbba480eb8c56ee51371ef63048fd5b36683ed62c6000064
     owner: '18'
-    status: open
+    status: ported
     former_defaults:
       model: None
   - name: diarize_diarizen

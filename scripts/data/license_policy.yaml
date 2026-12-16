@@ -14,9 +14,9 @@ on_missing: raise
 # Named license sets. An id is an SPDX identifier or an `id WITH exception` pair; matching ignores case.
 sets:
   permissive:
-    ids: [MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, ISC, PSF-2.0, Python-2.0, Unlicense, Zlib, CC0-1.0]
+    ids: [MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, ISC, PSF-2.0, Python-2.0, Unlicense, Zlib, CC0-1.0, LicenseRef-public-domain]
   permissive-other:
-    ids: [MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived]
+    ids: [MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, LicenseRef-Artistic-1.0]
   vendor-eula:
     ids: [LicenseRef-NVIDIA-Proprietary, LicenseRef-NVIDIA-Software-License-Agreement]
   runtime-exception:
@@ -95,6 +95,9 @@ manual:
 - {package: namex, expression: Apache-2.0, source: 'namex 0.1.0 wheel dist-info/licenses/LICENSE (Apache License, Version 2.0)', verified: {date: '2026-12-15', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: brouhaha, expression: MIT, source: 'brouhaha 0.9.0 built from commit 9132cbe62ac78f90abdbc21bcf6ec6cfe9bb4891, wheel dist-info/licenses/LICENSE (MIT License, Copyright (c) 2020 CNRS)', verified: {date: '2026-12-15', how: manual}, reason: 'The lock pins it by git commit, so there is no version to read its metadata by.'}
 - {package: antlr4-python3-runtime, expression: BSD-3-Clause, source: antlr4-python3-runtime 4.9.3 METADATA License field BSD; the ANTLR project LICENSE.txt at tag 4.9.3 is the BSD 3-clause license, verified: {date: '2026-12-15', how: manual}, reason: The installed metadata and the PyPI release name the license BSD with no version of it.}
+- {package: overrides, expression: Apache-2.0, source: 'overrides 7.7.0 wheel dist-info/LICENSE (Apache License, Version 2.0)', verified: {date: '2026-12-15', how: manual}, reason: 'The License field reads `Apache License, Version 2.0`, which no alias of the policy spells.'}
+- {package: text-unidecode, expression: GPL-2.0-or-later OR LicenseRef-Artistic-1.0, source: 'text_unidecode 1.3 wheel dist-info/LICENSE.txt: either the GPL or GPLv2+, or the Artistic License (the original text, Package and Standard Version)', verified: {date: '2026-12-15', how: manual}, reason: 'The installed metadata names the license Artistic License and the classifiers three licenses, with no expression.'}
+- {package: wget, expression: LicenseRef-public-domain, source: 'wget 3.2 sdist PKG-INFO: License Public Domain (the sdist ships no license text)', verified: {date: '2026-12-15', how: manual}, reason: 'The package declares Public Domain, which is no SPDX identifier.'}
 - package: colorama
   expression: BSD-3-Clause
   source: https://github.com/tartley/colorama/blob/master/LICENSE.txt
