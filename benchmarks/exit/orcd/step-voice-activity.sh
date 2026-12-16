@@ -24,9 +24,10 @@
 # `--locked --all-extras`).
 # Results in $WORK_ROOT/results/orcd-voice-activity-<tier>-<job>/: pytest.log, junit.xml, sync-1x.log.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: pytest exited 0, tests ran, none failed or errored.
-# Numbers it must show: the pipeline's interval count equal to the union of 1.x's segments, each boundary within the
-# run config's `time_ns` threshold, for both recordings, on cpu and on cuda (junit properties `segments_1x`,
-# `intervals_2x`, `max_boundary_difference_ns`); and `diarize_events` holding as many `finished` as `cache_hit`.
+# Numbers it must show: the pipeline's intervals equal to the union of 1.x's segments, each boundary within the
+# run config's `time_ns` threshold, for each recording, on cpu and on cuda (junit properties `segments_1x`,
+# `intervals_2x` with fewer than `segments_1x` on at least one recording, `max_boundary_difference_ns`); and
+# `diarize_events` holding as many `finished` as `cache_hit`.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 [ -n "${HF_TOKEN:-}" ] || { echo "HF_TOKEN is not set and ~/.cache/huggingface/token is empty: pyannote/speaker-diarization-community-1 is gated, so it must name an account that accepted its conditions" >&2; exit 2; }

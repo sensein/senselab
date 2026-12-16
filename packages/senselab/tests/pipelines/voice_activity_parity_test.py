@@ -32,7 +32,7 @@ ROOT = HERE.parents[3]
 MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 LIBRISPEECH = ROOT / "benchmarks" / "manifests" / "librispeech-test-clean.yaml"
 GENERATOR = ROOT / "benchmarks" / "voice_activity_golden_1x.py"
-RECORDINGS = 2
+RECORDINGS = 3
 """How many two-speaker recordings each parity run compares."""
 NS = 1_000_000_000
 RATE = EXPECTED_RATE
@@ -79,6 +79,17 @@ def compare_voice(item_id: str, expected: Sequence[Sequence[float]], got: Interv
             assert abs(here - there) <= bound.atol + bound.rtol * abs(there), (item_id, here, there)
             worst = max(worst, abs(here - there))
     return worst
+
+
+def require_a_merge(segments_1x: Sequence[int], intervals_2x: Sequence[int]) -> None:
+    """Check that the union merged on at least one item: fewer intervals than 1.x segments, and never more.
+
+    Raises:
+        AssertionError: an item with more intervals than segments, or none with fewer, which would pass a pipeline
+            that dropped the union.
+    """
+    assert all(n <= m for n, m in zip(intervals_2x, segments_1x, strict=True)), (segments_1x, intervals_2x)
+    assert any(n < m for n, m in zip(intervals_2x, segments_1x, strict=True)), (segments_1x, intervals_2x)
 
 
 def _golden(device: str, directory: Path) -> dict[str, Any]:
@@ -143,10 +154,12 @@ def test_member_detect_voice_activity_parity(
         got = from_wire_form(raw)
         assert isinstance(got, Intervals), (item["id"], got)
         worst = max(worst, compare_voice(item["id"], item["segments"], got, bound))
+        assert set(got.label.tolist()) == {voice_activity.LABEL}, item["id"]
         counts.append(len(got.start_ns))
     record_property("max_boundary_difference_ns", worst)
     record_property("segments_1x", [len(i["segments"]) for i in golden["items"]])
     record_property("intervals_2x", counts)
+    require_a_merge([len(i["segments"]) for i in golden["items"]], counts)
 
 
 @pytest.mark.usecase
@@ -197,6 +210,17 @@ def test_the_1x_segments_are_united_before_they_are_compared() -> None:
         (4 * NS, 5 * NS),
     ]
     assert union_ns([[4.0, 5.0], [1.0, 2.0]]) == [(1 * NS, 2 * NS), (4 * NS, 5 * NS)]
+
+
+@pytest.mark.logic
+def test_the_union_must_have_merged_on_some_item() -> None:
+    """Equal counts everywhere, or more intervals than segments anywhere, fail; one merge among others passes."""
+    require_a_merge([3, 7, 7], [3, 6, 7])
+    for segments, intervals in (([3, 7], [3, 7]), ([3, 7], [4, 6]), ([3, 7], [2, 8])):
+        with pytest.raises(AssertionError):
+            require_a_merge(segments, intervals)
+    with pytest.raises(ValueError, match="longer"):
+        require_a_merge([3, 7], [3])
 
 
 @pytest.mark.logic
