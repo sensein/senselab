@@ -1258,7 +1258,7 @@ each isolated):
   so a frame the wide pass found voiced is never cut off; `pitch_range_widened` says it moved, and
   `pitch_frames_outside_range` counts the voiced frames of the wide pass outside the range finally used (NaN where
   `f0_range_hz` is given). A given `f0_range_hz` is used as given. A widened range is a superset of 1.x's (register
-  R-363). `praat` is backend version 2.
+  R-363). `praat` is backend version 3 (version 2 widened by default; version 3 narrows by default).
 - **Summary.** One row `[0, length)` on the audio's clock, one named column with a unit per feature. `praat` offers the
   37 summary names of 1.x's composite, each group measured on its own: a feature Praat leaves undefined is NaN, as in
   1.x, and the f0 range is derived only for the groups that read it. A given `f0_range_hz` is echoed in

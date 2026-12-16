@@ -729,20 +729,22 @@ The causes under which the run could not produce the value now: `awaiting-review
 
 ### thresholds
 
-The run-config bounds under which a golden committed from one host (1.x on macOS, Praat 6.1.38) is compared with the result of another (Linux), instead of the packaged bounds (`value` rtol 1e-6, `samples` atol 1e-6, `time_ns` atol 1 ms). They loosen `value` and `samples` and tighten `time_ns`; every other bound, and every rule of `comparison.yaml` (which fields are close and which exact), are the packaged ones, so the comparison is `senselab_core.runtime.compare.compare`, the one users run. Bitwise equality is asserted only against a live 1.x run on the same host (the LibriSpeech usecase test).
+The run-config bounds of a summary and of frame times, under which a golden committed from one host (1.x on macOS, Praat 6.1.38) is compared with the result of another (Linux). They loosen `value` (rtol 1e-3) and tighten `time_ns` (0); every other bound, and every rule of `comparison.yaml` (which fields are close and which exact), is the packaged one, so the comparison is `senselab_core.runtime.compare.compare`, the one users run. `samples`, the bound of a track's values, is set per group of tracks (`track_groups`). Bitwise equality is asserted only against a live 1.x run on the same host (the LibriSpeech usecase test).
 
-Measured on 2026-12-15 (ORCD job 33193059, Linux x86_64 CPU, the same Praat 0.4.7 build, against the committed macOS golden; the 2 s fixture voice and the same voice cut at 16021 samples):
+Measured on 2026-12-15 (ORCD job 33193059, Linux x86_64 CPU, the same Praat 0.4.7 build, against the committed macOS golden; the 2 s fixture voice and the same voice cut at 16021 samples). Frame times, frame counts and NaN positions agreed exactly on both. The 37 summary features differed by at most 3.2e-5 relative on the 2 s voice (`std_intensity_db`; every other feature below 6e-7) and 3.8e-4 on the 16021-sample voice (`std_b1_loc`; 15 of 37 beyond the packaged rtol 1e-6). `value` is 1e-3, 2.6 times the largest, 3.8e-4. `time_ns` is 0: a frame time that differs at all is a defect, not a host.
 
-| | 2 s voice | 16021 samples |
-|---|---|---|
-| summary, 37 features, largest relative difference | 3.2e-5 (`std_intensity_db`; every other feature below 6e-7) | 3.8e-4 (`std_b1_loc`; 15 of 37 beyond 1e-6) |
-| f0 track, largest relative difference | 9e-12 | 1.0e-7 |
-| hnr track | 3e-13 | 4.2e-4 |
-| formant and bandwidth tracks | 6e-11 | 4.1e-2 (`b4_hz`; F2 differs by 22 Hz at most) |
-| frame times, whole ns | equal | equal |
-| frame counts and NaN positions | equal | equal |
+### track_groups
 
-`value` is 1e-3 relative, 2.6 times the largest measured summary difference (3.8e-4). `samples` is 0.1 relative, 2.4 times the largest measured track difference (4.1e-2); the absolute part stays at the packaged 1e-6. `time_ns` is 0: the frame times of every track agreed to the ns, so any difference in a time is a defect, not a host. Under the packaged bounds the Linux result of the 2 s voice differs in one summary feature, and that of the 16021-sample voice in 15 summary features and every track group (register R-365).
+The `samples` bound (`rtol`, `atol`) each group of tracks is compared under, so that a group whose values hosts agree on closely is not held to the bound of one they do not. Each rtol is about 2.4 times the largest relative difference measured in that group between Linux and macOS (job 33193059), over both voices and every channel of the group; `atol` stays the packaged 1e-6. On the 2 s voice every channel differed by less than 1e-10.
+
+| group | channels | largest measured (16021 samples) | rtol |
+|---|---|---|---|
+| `f0` | `f0_hz` 1.1e-7, `f0_strength` 4.5e-6 | 4.5e-6 | 1e-5 |
+| `hnr` | `hnr_db` | 4.2e-4 | 1e-3 |
+| `formant_frequencies` | `f1_hz` 3.6e-3, `f2_hz` 1.1e-2, `f3_hz` 1.4e-3, `f4_hz` 2.6e-3 | 1.1e-2 | 3e-2 |
+| `formant_bandwidths` | `b1_hz` 1.8e-2, `b2_hz` 1.6e-2, `b3_hz` 1.4e-2, `b4_hz` 4.1e-2 | 4.1e-2 | 1e-1 |
+
+The formant frequencies and bandwidths are split because the bandwidths differ about four times as much as the frequencies. The f0 bound is the tightest because the f0 tracks agree to 1e-7 apart from the strength; a 10% shift of an f0 track is refused (`test_the_cross_host_bounds_accept_what_hosts_differ_by_and_refuse_more_and_any_time`).
 
 ## audio.voice_features (params and backend params, not a data file)
 
