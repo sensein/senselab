@@ -39,12 +39,17 @@ class PraatParams(BackendParams):
         gt=0,
         description="Multiple of the search floor that percentile must clear for the narrowing to apply.",
     )
+    pitch_range_margin: float = Field(
+        default=1.2,
+        ge=1.0,
+        description="The range reaches this factor past the lowest and highest voiced frame of the wide pass.",
+    )
     max_formants: int = Field(default=5, ge=1, description="Praat's maximum number of formants.")
     maximum_formant_hz: float = Field(default=5000.0, gt=0, description="Praat's formant ceiling.")
     pre_emphasis_from_hz: float = Field(default=50.0, gt=0, description="Praat's pre-emphasis corner.")
 
 
-@voice_backend("praat", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams)
+@voice_backend("praat", "2", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams)
 class Praat:
     """Praat's pitch, intensity, harmonicity, spectral, formant, jitter and shimmer measures of mono 16 kHz audio.
 

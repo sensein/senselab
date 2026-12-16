@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -264,6 +265,7 @@ PRAAT_UNITS = (
     ("pitch_ceiling", "Hz"),
     ("pitch_frames", "1"),
     ("pitch_range_fell_back", "1"),
+    ("pitch_range_widened", "1"),
     ("mean_f0_hertz", "Hz"),
     ("std_f0_hertz", "Hz"),
     ("mean_intensity_db", "dB"),
@@ -504,12 +506,31 @@ def _parity(real_worker: RealWorkers, members: set[str], features: list[str]) ->
     assert got == pytest.approx({f: GOLDEN["summary"][f] for f in features}, rel=1e-9)
 
 
+def _ported(features: Sequence[str]) -> list[str]:
+    """Return the features of `features` that 1.x also gives, so that 2.x's `pitch_range_widened` is left out."""
+    return [f for f in features if f in GOLDEN["summary"]]
+
+
 @pytest.mark.env
 def test_member_praat_pitch_values_parity(real_worker: RealWorkers) -> None:
-    """The derived f0 range and the frames it rests on equal 1.x's `extract_pitch_values`."""
-    _parity(
-        real_worker, {"praat_pitch_values"}, ["pitch_floor", "pitch_ceiling", "pitch_frames", "pitch_range_fell_back"]
+    """The frames and the fallback equal 1.x's `extract_pitch_values`; its range is 2.x's, widened where it moved."""
+    names = ["pitch_floor", "pitch_ceiling", "pitch_frames", "pitch_range_fell_back", "pitch_range_widened"]
+    summary = _golden_summary(real_worker, names)
+    assert summary.values is not None
+    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    _is_a_superset_of_the_1x_range(got, GOLDEN["summary"])
+    assert (got["pitch_frames"], got["pitch_range_fell_back"]) == (
+        GOLDEN["summary"]["pitch_frames"],
+        GOLDEN["summary"]["pitch_range_fell_back"],
     )
+    assert got["pitch_range_widened"] == 0.0 and got["pitch_floor"] == GOLDEN["summary"]["pitch_floor"]
+
+
+def _is_a_superset_of_the_1x_range(got: dict[str, float], reference: dict[str, Any]) -> None:
+    """The range 2.x derived holds 1.x's, and `pitch_range_widened` says whether it holds more."""
+    assert got["pitch_floor"] <= reference["pitch_floor"] and got["pitch_ceiling"] >= reference["pitch_ceiling"]
+    moved = (got["pitch_floor"], got["pitch_ceiling"]) != (reference["pitch_floor"], reference["pitch_ceiling"])
+    assert got["pitch_range_widened"] == float(moved)
 
 
 @pytest.mark.env
@@ -590,7 +611,9 @@ def test_member_praat_shimmer_parity(real_worker: RealWorkers) -> None:
 def test_member_praat_praat_parselmouth_features_from_audios_parity(real_worker: RealWorkers) -> None:
     """Every summary feature the task gives by default equals 1.x's composite; the two it leaves out stay open."""
     members = {"praat_praat_parselmouth_features_from_audios"}
-    _parity(real_worker, members, list(pr.SUMMARY))
+    _parity(real_worker, members, _ported(list(pr.SUMMARY)))
+    summary = _golden_summary(real_worker, ["pitch_range_widened"])
+    assert summary.values is not None and summary.values[0, 0] == 0.0
 
 
 @pytest.mark.env
@@ -664,7 +687,10 @@ def test_tracks_and_summary_of_a_length_off_the_hop_equal_1x_frame_for_frame(rea
     summary = _intervals(_real(real_worker, "praat", audio)["features"])
     assert summary.values is not None
     got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
-    assert got == pytest.approx({f: GOLDEN["odd"]["summary"][f] for f in pr.SUMMARY}, rel=1e-9)
+    assert got["pitch_range_widened"] == 0.0
+    assert {f: got[f] for f in _ported(list(pr.SUMMARY))} == pytest.approx(
+        {f: GOLDEN["odd"]["summary"][f] for f in _ported(list(pr.SUMMARY))}, rel=1e-9
+    )
 
 
 def _burst() -> numpy.ndarray:
@@ -720,5 +746,64 @@ def test_a_given_f0_range_runs_the_default_features_and_echoes_the_range(real_wo
     assert summary.values is not None
     row = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
     assert (row["pitch_floor"], row["pitch_ceiling"]) == (75.0, 500.0)
-    assert numpy.isnan(row["pitch_frames"]) and numpy.isnan(row["pitch_range_fell_back"])
+    assert numpy.isnan([row["pitch_frames"], row["pitch_range_fell_back"], row["pitch_range_widened"]]).all()
     assert abs(row["mean_f0_hertz"] - 200.0) < 1.0
+
+
+def _interior(name: str) -> tuple[float, float]:
+    """Return the part of excursion `name` whose analysis windows lie wholly inside the excursion, in seconds."""
+    _, _, start = voice_signals.EXCURSIONS[name]
+    margin = 0.03
+    return start + margin, start + voice_signals.EXCURSION_LENGTH_S - margin
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("name", list(voice_signals.EXCURSIONS))
+def test_a_brief_excursion_stays_voiced_and_is_not_halved_in_the_f0_track(real_worker: RealWorkers, name: str) -> None:
+    """Within the excursion every f0 frame is a number within 5% of its f0: the range reaches past the excursion."""
+    brief = voice_signals.EXCURSIONS[name][1]
+    audio = _audio(voice_signals.excursion(name))
+    group = _irregular(
+        _recording(_real(real_worker, "praat", audio, output="track", features=["f0_hz"])["tracks"]), "f0"
+    )
+    low, high = _interior(name)
+    inside = (group.timestamps_ns >= low * NS) & (group.timestamps_ns < high * NS)
+    f0 = group.data[0][inside]
+    assert f0.size >= 10 and numpy.isfinite(f0).all()
+    assert numpy.abs(f0 / brief - 1.0).max() < 0.05
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("name", list(voice_signals.EXCURSIONS))
+def test_the_range_of_an_excursion_voice_holds_1xs_and_says_it_moved(real_worker: RealWorkers, name: str) -> None:
+    """The narrowed range of 1.x cut the excursion off; 2.x's holds it, and `pitch_range_widened` is 1."""
+    reference = GOLDEN["excursions"][name]
+    names = ["pitch_floor", "pitch_ceiling", "pitch_range_widened"]
+    out = _real(real_worker, "praat", _audio(voice_signals.excursion(name)), features=names)
+    summary = _intervals(out["features"])
+    assert summary.values is not None
+    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    _is_a_superset_of_the_1x_range(got, reference["narrowed"])
+    assert got["pitch_range_widened"] == 1.0
+    brief = voice_signals.EXCURSIONS[name][1]
+    assert got["pitch_floor"] <= brief and got["pitch_ceiling"] >= brief
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("name", list(voice_signals.EXCURSIONS))
+def test_over_one_explicit_range_pass_2_and_the_f0_track_equal_1x(real_worker: RealWorkers, name: str) -> None:
+    """Given 1.x's floor and ceiling, 2.x gives 1.x's pass-2 features and its f0 frames, times and values."""
+    reference = GOLDEN["excursions"][name]
+    audio = _audio(voice_signals.excursion(name))
+    given = {"f0_range_hz": reference["range"]}
+    features = [f for f in pr.SUMMARY if f in reference["summary"]]
+    summary = _intervals(_real(real_worker, "praat", audio, features=features, **given)["features"])
+    assert summary.values is not None
+    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    assert got == pytest.approx({f: reference["summary"][f] for f in features}, rel=1e-9, nan_ok=True)
+    out = _real(real_worker, "praat", audio, output="track", features=["f0_hz"], **given)
+    group = _irregular(_recording(out["tracks"]), "f0")
+    assert group.timestamps_ns.tolist() == [
+        common.ns_of(float(t)) for t in golden_array(reference["tracks"]["f0_times"])
+    ]
+    assert numpy.array_equal(group.data[0], golden_array(reference["tracks"]["f0_hz"]), equal_nan=True)

@@ -64,6 +64,7 @@ class VoiceFeatures:
 
 def voice_backend(  # noqa: PLR0913 - what differs between the two backends
     name: str,
+    version: str,
     worker: str,
     sources: Mapping[str, str],
     offers: Mapping[str, tuple[str, ...]],
@@ -77,7 +78,7 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
     return backend(
         task="audio.voice_features",
         name=name,
-        version="1",
+        version=version,
         stack=name,
         env=Env.isolated(name),
         params=params,

@@ -54,6 +54,7 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "pitch_ceiling": ("range", "Hz"),
     "pitch_frames": ("range", "1"),
     "pitch_range_fell_back": ("range", "1"),
+    "pitch_range_widened": ("range", "1"),
     "mean_f0_hertz": ("pitch", "Hz"),
     "std_f0_hertz": ("pitch", "Hz"),
     "mean_intensity_db": ("intensity", "dB"),
@@ -108,6 +109,7 @@ BACKEND_PARAMS = (
     "pitch_pinned_percentile",
     "pitch_excursion_multiplier",
     "pitch_pinned_octave_ratio",
+    "pitch_range_margin",
     "max_formants",
     "maximum_formant_hz",
     "pre_emphasis_from_hz",
@@ -197,7 +199,11 @@ class PraatEngine:
             return {}
 
     def derive_range(self, snd: Any, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401
-        """Return `pitch_floor`, `pitch_ceiling`, `pitch_frames` and `pitch_range_fell_back` of the recording.
+        """Return the f0 range of the recording and how it was derived.
+
+        The range is 1.x's narrowing of the wide pass (`pitch_range_fell_back` says it was not narrowed), then
+        widened to cover every voiced frame of the wide pass with `pitch_range_margin` to spare, inside the search
+        range; `pitch_range_widened` says the widening moved it.
 
         Raises:
             NoPitch: if the wide search places no voiced frame.
@@ -223,11 +229,15 @@ class PraatEngine:
                 ),
             )
             fell_back = 0.0
+        margin = float(backend["pitch_range_margin"])
+        wide_floor = max(search_floor, min(floor, float(voiced.min()) / margin)) if not fell_back else floor
+        wide_ceiling = min(search_ceiling, max(ceiling, float(voiced.max()) * margin)) if not fell_back else ceiling
         return {
-            "pitch_floor": floor,
-            "pitch_ceiling": ceiling,
+            "pitch_floor": wide_floor,
+            "pitch_ceiling": wide_ceiling,
             "pitch_frames": float(voiced.size),
             "pitch_range_fell_back": fell_back,
+            "pitch_range_widened": float((wide_floor, wide_ceiling) != (floor, ceiling)),
         }
 
     def summary(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> list[float]:

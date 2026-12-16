@@ -1,6 +1,9 @@
-"""The synthetic voiced signal the 1.x goldens of the voice features were taken on; numpy only."""
+"""The synthetic voices the 1.x goldens of the voice features were taken on; numpy and scipy only."""
+
+from collections.abc import Callable
 
 import numpy
+from scipy.signal import lfilter
 
 RATE = 16_000
 SECONDS = 2.0
@@ -27,3 +30,52 @@ def voiced(seconds: float = SECONDS) -> numpy.ndarray:
     x = PEAK * x / numpy.abs(x).max()
     x += NOISE * numpy.random.default_rng(SEED).standard_normal(n)
     return numpy.asarray(x, dtype=numpy.float32)
+
+
+EXCURSION_SECONDS = 3.0
+EXCURSION_LENGTH_S = 0.12
+EXCURSION_RESONANCES_HZ = ((700.0, 80.0), (1200.0, 100.0), (2500.0, 150.0))
+"""The centre and bandwidth of each formant resonator of the pulse-train voice."""
+JITTER = 0.01
+GLOTTAL_TILT = 0.97
+SNR_DB = 35.0
+PULSE_PEAK = 0.5
+EXCURSIONS = {
+    "120 to 330": (120.0, 330.0, 1.4),
+    "120 to 62": (120.0, 62.0, 2.86),
+    "220 to 100": (220.0, 100.0, 1.4),
+}
+"""Each excursion: the f0 of the voice, the f0 of the brief excursion and when it starts, in seconds."""
+
+
+def pulse_voice(
+    period_at: Callable[[float], float], seed: int = 0, seconds: float = EXCURSION_SECONDS
+) -> numpy.ndarray:
+    """Return an impulse train with 1% period jitter through three formant resonators, a glottal tilt and noise.
+
+    `period_at(t)` is the glottal period in seconds at time `t`; pulses sit at fractional sample positions.
+    """
+    rng = numpy.random.default_rng(seed)
+    n = round(seconds * RATE)
+    source = numpy.zeros(n + 4)
+    t = 0.0
+    while t < seconds - 0.01:
+        position = t * RATE
+        i, fraction = int(position), position - int(position)
+        source[i] += 1 - fraction
+        source[i + 1] += fraction
+        t += period_at(t) * (1 + JITTER * rng.standard_normal())
+    x = lfilter([1.0], [1.0, -GLOTTAL_TILT], source[:n])
+    for centre, bandwidth in EXCURSION_RESONANCES_HZ:
+        r = numpy.exp(-numpy.pi * bandwidth / RATE)
+        theta = 2.0 * numpy.pi * centre / RATE
+        x = lfilter([1 - 2 * r * numpy.cos(theta) + r * r], [1.0, -2.0 * r * numpy.cos(theta), r * r], x)
+    x = PULSE_PEAK * x / numpy.abs(x).max()
+    x = x + rng.standard_normal(n) * numpy.std(x) * 10.0 ** (-SNR_DB / 20.0)
+    return numpy.asarray(x, dtype=numpy.float32)
+
+
+def excursion(name: str, seed: int = 0) -> numpy.ndarray:
+    """Return the voice of `EXCURSIONS[name]`: steady at its f0 with a brief excursion of 0.12 s."""
+    base, brief, start = EXCURSIONS[name]
+    return pulse_voice(lambda t: 1.0 / (brief if start <= t < start + EXCURSION_LENGTH_S else base), seed)

@@ -2,7 +2,7 @@
 
 Usage::
 
-    python benchmarks/voice_features_golden_1x.py CHECKOUT_1X OUT.json [LIBRISPEECH_ARCHIVE COUNT]
+    python benchmarks/voice_features_golden_1x.py CHECKOUT_1X OUT.json [LIBRISPEECH_ARCHIVE COUNT [RANGES.json]]
 
 `CHECKOUT_1X` is a 1.x checkout. Run it in an environment with numpy and praat-parselmouth; the 1.x modules load with
 their package imports replaced, so nothing else of 1.x is needed. The signal is `voice_signals.voiced`; with an
@@ -31,6 +31,9 @@ RATE = 16_000
 ODD_SAMPLES = 16_021
 """A length that is not a whole number of hops, so Praat's frames sit off the `k * hop` instants."""
 HOP_S = 0.005
+WINDOW_S = 0.025
+EXCURSION_RANGES = {"120 to 330": (75.0, 400.0), "120 to 62": (50.0, 300.0), "220 to 100": (80.0, 550.0)}
+"""The explicit f0 range each excursion voice is measured over: wide enough for its excursion."""
 HNR_SILENCE_THRESHOLD = 0.1
 HNR_PERIODS_PER_WINDOW = 4.5
 FORMANT_SETTINGS = {
@@ -139,6 +142,54 @@ def _reference(
     }
 
 
+def _at_range(
+    praat: types.ModuleType, phonation: types.ModuleType, audio: _Audio, floor: float, ceiling: float
+) -> dict[str, Any]:
+    """Return the 1.x pass-2 summary and f0 track of `audio` over the f0 range `[floor, ceiling]`, never widened."""
+    snd = praat.get_sound(audio)
+    pitch = praat.extract_pitch_descriptors(snd, floor, ceiling, HOP_S)
+    intensity = praat.extract_intensity_descriptors(snd, floor, HOP_S)
+    harmonicity = praat.extract_harmonicity_descriptors(snd, floor, HOP_S)
+    tilt = praat.extract_slope_tilt(snd, floor, ceiling)
+    formants = praat.measure_f1f2_formants_bandwidths(snd, floor, ceiling, HOP_S)
+    moments = praat.extract_spectral_moments(snd, floor, ceiling, WINDOW_S, HOP_S)
+    summary = {
+        "duration": praat.extract_audio_duration(snd)["duration"],
+        "mean_f0_hertz": pitch["mean_f0_hertz"],
+        "std_f0_hertz": pitch["stdev_f0_hertz"],
+        "mean_intensity_db": intensity["mean_db"],
+        "std_intensity_db": intensity["std_db"],
+        "range_ratio_intensity_db": intensity["range_db_ratio"],
+        "mean_hnr_db": harmonicity["hnr_db_mean"],
+        "std_hnr_db": harmonicity["hnr_db_std_dev"],
+        **tilt,
+        **{f"{s}_f{k}_loc": formants[f"f{k}_{s}"] for k in (1, 2) for s in ("mean", "std")},
+        **{f"{s}_b{k}_loc": formants[f"b{k}_{s}"] for k in (1, 2) for s in ("mean", "std")},
+        **moments,
+        **praat.extract_jitter(snd, floor, ceiling),
+        **praat.extract_shimmer(snd, floor, ceiling),
+    }
+    times, f0, _ = phonation.f0_track(audio, f0_min_hz=floor, f0_max_hz=ceiling, hop_s=HOP_S)
+    return {
+        "summary": {k: float(v) for k, v in summary.items()},
+        "tracks": {"f0_times": _array(times), "f0_hz": _array(f0)},
+    }
+
+
+def _excursions(praat: types.ModuleType, phonation: types.ModuleType, signals: types.ModuleType) -> dict[str, Any]:
+    """Return, for each excursion voice, 1.x's narrowed range and its pass 2 over the explicit `EXCURSION_RANGES`."""
+    out = {}
+    for name, (floor, ceiling) in EXCURSION_RANGES.items():
+        samples = signals.excursion(name)
+        narrowed = praat.extract_pitch_values(praat.get_sound(_Audio(samples[None, :], signals.RATE)))
+        out[name] = {
+            "range": [floor, ceiling],
+            "narrowed": {k: float(narrowed[k]) for k in ("pitch_floor", "pitch_ceiling")},
+            **_at_range(praat, phonation, _Audio(samples[None, :], signals.RATE), floor, ceiling),
+        }
+    return out
+
+
 def _utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
     """Return the first `count` utterances of the LibriSpeech `archive` as `(name, 16 kHz samples)`."""
     import soundfile  # noqa: PLC0415 - only the LibriSpeech mode reads audio files
@@ -157,8 +208,11 @@ def _utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
     return found
 
 
-def main(checkout: Path, out: Path, archive: Path | None = None, count: int = 0) -> None:
-    """Run the 1.x functions of `checkout` on the signal, or on `count` utterances of `archive`; write `out`."""
+def main(checkout: Path, out: Path, archive: Path | None = None, count: int = 0, ranges: Path | None = None) -> None:
+    """Run the 1.x functions of `checkout` on the signal, or on `count` utterances of `archive`; write `out`.
+
+    With `ranges`, a JSON mapping of utterance name to `[floor, ceiling]`, each utterance also gets 1.x's pass 2 there.
+    """
     _install_stubs()
     signals = _load("voice_signals", SIGNALS)
     praat = _load("senselab.audio.tasks.features_extraction.praat_parselmouth", checkout / PRAAT)
@@ -168,10 +222,21 @@ def main(checkout: Path, out: Path, archive: Path | None = None, count: int = 0)
         voiced = signals.voiced()
         golden = _reference(praat, phonation, smile, voiced, signals.RATE)
         golden["odd"] = _reference(praat, phonation, smile, voiced[:ODD_SAMPLES], signals.RATE)
+        golden["excursions"] = _excursions(praat, phonation, signals)
     else:
+        given = json.loads(ranges.read_text()) if ranges else {}
         golden = {
             "items": [
-                {"id": name, "samples": _array(samples), **_reference(praat, phonation, smile, samples, RATE)}
+                {
+                    "id": name,
+                    "samples": _array(samples),
+                    **_reference(praat, phonation, smile, samples, RATE),
+                    **(
+                        {"ranged": _at_range(praat, phonation, _Audio(samples[None, :], RATE), *given[name])}
+                        if name in given
+                        else {}
+                    ),
+                }
                 for name, samples in _utterances(archive, count)
             ]
         }
@@ -184,5 +249,6 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("archive", type=Path, nargs="?")
     parser.add_argument("count", type=int, nargs="?", default=0)
+    parser.add_argument("ranges", type=Path, nargs="?")
     arguments = parser.parse_args()
-    main(arguments.checkout, arguments.out, arguments.archive, arguments.count)
+    main(arguments.checkout, arguments.out, arguments.archive, arguments.count, arguments.ranges)

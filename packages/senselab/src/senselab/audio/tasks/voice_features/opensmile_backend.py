@@ -15,6 +15,7 @@ _WORKER_SOURCES = {
 
 @voice_backend(
     "opensmile",
+    "1",
     WORKER_MODULE,
     _WORKER_SOURCES,
     {"summary": EGEMAPS_FEATURES},

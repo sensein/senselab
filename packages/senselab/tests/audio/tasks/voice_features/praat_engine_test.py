@@ -224,3 +224,73 @@ def test_f0_runs_over_the_search_range_where_the_wide_search_places_no_pitch_and
     assert engine.snd.asked == [(BACKEND["search_floor_hz"], BACKEND["search_ceiling_hz"])]
     assert numpy.isnan(channels["f0_hz"]).all() and channels["f0_strength"].tolist() == [0.1, 0.2, 0.3]
     assert times.tolist() == FRAME_TIMES.tolist()
+
+
+class WideSound:
+    """A sound whose wide pitch pass finds the given f0 values, 0 for unvoiced frames."""
+
+    def __init__(self, frames: Sequence[float]) -> None:
+        """Hold the wide pass's frames."""
+        self.frames = numpy.asarray(frames, dtype=numpy.float64)
+
+    def to_pitch_ac(self, **_: float) -> Any:  # noqa: ANN401
+        """Return the wide pass: its frames as a pitch's `selected_array`."""
+        return SimpleNamespace(selected_array={"frequency": self.frames})
+
+
+def _range(frames: Sequence[float], **backend: float) -> dict[str, float]:
+    return pr.PraatEngine(LIBRARY).derive_range(WideSound(frames), {**BACKEND, **backend})
+
+
+STEADY_WITH_EXCURSIONS = [120.0] * 96 + [330.0] * 2 + [62.0] * 2
+"""Percentiles 5, 75 and 95 are all 120 Hz: the narrowed range is [80, 300] Hz, and the excursions lie outside it."""
+
+
+@pytest.mark.logic
+def test_the_narrowed_range_is_widened_to_cover_every_voiced_frame_of_the_wide_pass() -> None:
+    """With a margin of 1.0 the range reaches the lowest and highest voiced frame; a larger one reaches past them."""
+    got = _range(STEADY_WITH_EXCURSIONS, pitch_range_margin=1.0)
+    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (62.0, 330.0, 1.0)
+    got = _range(STEADY_WITH_EXCURSIONS, pitch_range_margin=1.2)
+    assert got["pitch_floor"] == pytest.approx(62.0 / 1.2) and got["pitch_ceiling"] == pytest.approx(330.0 * 1.2)
+    assert got["pitch_range_widened"] == 1.0 and got["pitch_frames"] == 100.0 and got["pitch_range_fell_back"] == 0.0
+
+
+@pytest.mark.logic
+def test_the_widened_range_stays_inside_the_search_range() -> None:
+    """Frames at 55 and 590 Hz would widen to 45.8 and 708 Hz; the search range of 50 to 600 Hz clamps both."""
+    got = _range([120.0] * 96 + [590.0] * 2 + [55.0] * 2, pitch_range_margin=1.2)
+    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (50.0, 600.0, 1.0)
+
+
+@pytest.mark.logic
+def test_a_range_that_already_covers_the_voiced_frames_is_not_widened() -> None:
+    """Voiced frames at 120 Hz lie inside the narrowed range [80, 300] with margin to spare: 1.x's range, unflagged."""
+    got = _range([120.0] * 100, pitch_range_margin=1.2)
+    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (80.0, 300.0, 0.0)
+
+
+@pytest.mark.logic
+def test_widening_moves_only_the_side_a_frame_reaches_past() -> None:
+    """A frame above the narrowed ceiling raises the ceiling and leaves the floor at the narrowed floor."""
+    got = _range([120.0] * 98 + [330.0] * 2, pitch_range_margin=1.0)
+    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (80.0, 330.0, 1.0)
+
+
+@pytest.mark.logic
+def test_the_fallback_and_the_no_pitch_branches_keep_their_behaviour() -> None:
+    """Low voiced frames fall back to the search range, never widened; no voiced frame is `NoPitch`."""
+    got = _range([60.0] * 100, pitch_range_margin=1.2)
+    assert (got["pitch_floor"], got["pitch_ceiling"]) == (50.0, 600.0)
+    assert (got["pitch_range_fell_back"], got["pitch_range_widened"]) == (1.0, 0.0)
+    with pytest.raises(pr.NoPitch):
+        _range([0.0] * 10)
+
+
+@pytest.mark.logic
+def test_a_given_range_is_used_exactly_and_is_not_widened() -> None:
+    """With `f0_range_hz` the engine measures at that range, and `pitch_range_widened` is missing."""
+    given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
+    got = _summary(Scripted(), ["pitch_floor", "pitch_ceiling", "pitch_range_widened", "mean_f0_hertz"], given)
+    assert (got["pitch_floor"], got["pitch_ceiling"], got["mean_f0_hertz"]) == (75.0, 500.0, 75.0)
+    assert numpy.isnan(got["pitch_range_widened"])
