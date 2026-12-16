@@ -86,7 +86,7 @@ class RetiredTask(UnknownTask):
 
 
 class UnsupportedParams(ValueError):
-    """A call's param value that its placed backend does not support (`BackendSpec.supports`): a configuration error."""
+    """A param value the placed backend does not support (`BackendSpec.supports`, `offers`): a configuration error."""
 
 
 class InconsistentInputs(ContentFault, ValueError):
@@ -414,6 +414,22 @@ class ServerConfig(Frozen):
     settings: Params
 
 
+class Offers(Frozen):
+    """The values a subset-valued task param may hold, for each value of the param that selects the list.
+
+    `param` is a task param holding a tuple of names, or None for all of them; `by` is a task param whose value
+    picks which entry of `values` those names must lie in.
+    """
+
+    param: NonEmptyStr
+    by: NonEmptyStr
+    values: Annotated[
+        Mapping[str, tuple[NonEmptyStr, ...]],
+        AfterValidator(lambda v: FrozenMapping({k: tuple(x) for k, x in v.items()})),
+        PlainSerializer(dict),
+    ]
+
+
 TunableValue = bool | int | float | str
 SupportedValue = bool | int | float | str | None
 Supports = Annotated[
@@ -455,8 +471,9 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum). `supports`
-    maps a task param to the only values this backend takes (every value when the param is absent). `data_sources`
-    names the packaged files its implementation reads (`DataPath`).
+    maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
+    per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
+    packaged files its implementation reads (`DataPath`).
     """
 
     task: NonEmptyStr
@@ -478,6 +495,7 @@ class BackendSpec(Frozen):
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
     supports: Supports = FrozenMapping({})
+    offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
 
     @field_validator("output_affecting")
@@ -512,12 +530,26 @@ class BackendSpec(Frozen):
         return self
 
     def unsupported(self, params: BaseModel) -> list[str]:
-        """Return `name=value (supports a, b)` for each of `params`' values outside `supports`."""
-        return [
+        """Return why each of `params`' values is outside what the backend takes.
+
+        One entry is `name=value (supports a, b)` for a value outside `supports`; another names the entries of the
+        subset-valued param that `offers` does not list for the selecting param's value.
+        """
+        refused = [
             f"{name}={getattr(params, name)!r} (supports {', '.join(repr(v) for v in allowed)})"
             for name, allowed in self.supports.items()
             if not any(_same(getattr(params, name), value) for value in allowed)
         ]
+        offers = self.offers
+        chosen = None if offers is None else getattr(params, offers.param)
+        if offers is not None and chosen is not None:
+            selector = getattr(params, offers.by)
+            offered = offers.values.get(selector, ())
+            outside = [n for n in chosen if n not in offered]
+            if outside:
+                listed = ", ".join(offered) or "nothing"
+                refused.append(f"{offers.param}={outside!r} ({offers.by}={selector!r} offers {listed})")
+        return refused
 
     @model_validator(mode="after")
     def _check_batching(self) -> "BackendSpec":
@@ -588,6 +620,7 @@ class Registry:
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
         _check_supports(spec, self._tasks[spec.task])
+        _check_offers(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
@@ -652,6 +685,15 @@ def backend_label(registry: "Registry", backend: BackendSpec) -> str:
 def _same(a: object, b: object) -> bool:
     """Whether `a` and `b` are the same value of the same type (so `1`, `1.0` and `True` differ)."""
     return type(a) is type(b) and a == b
+
+
+def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
+    """Refuse an `offers` whose `param` or `by` is no param of `task`."""
+    if backend.offers is None:
+        return
+    unknown = sorted({backend.offers.param, backend.offers.by} - set(task.params.model_fields))
+    if unknown:
+        raise ValueError(f"backend {backend.name!r} offers on {unknown}, not params of {task.name!r}")
 
 
 def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:

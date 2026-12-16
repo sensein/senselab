@@ -83,6 +83,7 @@ types:
       denominator: {close: value}
       empty_value: {close: value}
   recording@3:
+    holds: groups*data
     fields: *recording
   regular-group@3:
     holds: data

@@ -105,6 +105,25 @@ def test_floor_valued_decibel_readings_are_unmeasured_and_leave_the_statistics_a
 
 
 @pytest.mark.logic
+def test_missing_values_are_in_no_statistic_and_a_column_with_none_measured_is_missing(run: Run) -> None:
+    """A NaN is not counted and not averaged; a group whose readings are all missing reads NaN, and count 0."""
+    nan = numpy.nan
+    source = _valued(
+        [0, 1, 2, 3],
+        [1, 2, 3, 4],
+        [0, 0, 1, 1],
+        [[1.0, nan], [3.0, nan], [nan, 5.0], [nan, 7.0]],
+        ("a", "b"),
+        ("Hz", "s"),
+    )
+    out = run(summarize, {"stats": ["mean", "median", "count"], "over": "label"}, measures=source)["summary"]
+    got = _columns(out)
+    assert got["a.mean"][0] == 2.0 and got["a.median"][0] == 2.0 and got["a.count"] == [2.0, 0.0]
+    assert numpy.isnan(got["a.mean"][1]) and numpy.isnan(got["a.median"][1])
+    assert got["b.count"] == [0.0, 2.0] and got["b.mean"][1] == 6.0 and numpy.isnan(got["b.mean"][0])
+
+
+@pytest.mark.logic
 def test_a_group_with_no_measured_reading_reads_the_floor_and_a_zero_count(run: Run) -> None:
     """Nothing measured in a `dB` column reads `FLOOR_DBFS` for a level, 0 for a spread and a count; never NaN."""
     source = _valued([0, 1], [1, 2], [0, 0], [[FLOOR_DBFS], [FLOOR_DBFS]], ("level",), ("dB",))

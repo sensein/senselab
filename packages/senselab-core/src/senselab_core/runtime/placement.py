@@ -93,7 +93,7 @@ def place_nodes(
             )
         except (NoBackend, NoDevice) as err:
             raise type(err)(f"node {node.id!r}: {err}") from err
-        refused = placement.backend.supports and placement.backend.unsupported(
+        refused = (placement.backend.supports or placement.backend.offers) and placement.backend.unsupported(
             spec.params.model_validate(dict(node.params))
         )
         if refused:

@@ -5,6 +5,7 @@ from typing import cast
 import numpy
 import pytest
 from pydantic import ValidationError
+from senselab_core.kernel._base import digest_of
 from senselab_core.kernel.results import (
     Annotation,
     Embedding,
@@ -19,6 +20,7 @@ from senselab_core.kernel.results import (
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.compare import RunConfigFile, compare
 
 SPAN = Span(start_ns=0, end_ns=1_000, clock_id="c")
 STEP = 1  # invariant: a nanosecond grid holds every time these tests write
@@ -127,7 +129,7 @@ def test_intervals_carry_named_finite_value_columns_with_units() -> None:
         {"values": numpy.ones((2, 2)), "value_names": ("a",), "value_units": ("1",)},
         {"values": numpy.ones((2, 1)), "value_names": ("a",), "value_units": ()},
         {"values": numpy.ones((2, 2)), "value_names": ("a", "a"), "value_units": ("1", "1")},
-        {"values": numpy.array([[1.0], [numpy.nan]]), "value_names": ("a",), "value_units": ("1",)},
+        {"values": numpy.array([[1.0], [numpy.inf]]), "value_names": ("a",), "value_units": ("1",)},
         {"values": numpy.ones((2, 0)), "value_names": (), "value_units": ()},
         {"values": numpy.ones(2), "value_names": ("a",), "value_units": ("1",)},
         {"value_names": ("a",), "value_units": ("1",)},
@@ -284,3 +286,36 @@ def test_metric_ratio_parts_come_together() -> None:
     ):
         with pytest.raises(ValidationError):
             Metric.model_validate({"name": "wer", "value": 0.5, "unit": "1", "items": 2, **bad})
+
+
+NAN_VALUES = {"value_names": ("a", "b"), "value_units": ("1", "Hz")}
+ONE_ROW = {"start_ns": numpy.array([0]), "end_ns": numpy.array([5]), "label": numpy.array(["a"])}
+
+
+@pytest.mark.logic
+def test_a_nan_value_is_a_missing_reading_held_as_the_one_quiet_nan() -> None:
+    """A NaN in a value column is kept, whatever its payload, and an infinity is still refused."""
+    payload = numpy.array([[1.0, numpy.nan]])
+    payload.view("<u8")[0, 1] = 0x7FF8_0000_0000_00FF
+    held = _spans(values=payload, **ONE_ROW, **NAN_VALUES)
+    plain = _spans(values=numpy.array([[1.0, numpy.nan]]), **ONE_ROW, **NAN_VALUES)
+    assert held.values is not None and plain.values is not None
+    assert numpy.isnan(held.values[0, 1]) and held.values[0, 0] == 1.0
+    assert held.values.view("<u8")[0, 1] == plain.values.view("<u8")[0, 1]
+    assert digest_of(held) == digest_of(plain)
+    assert cast(Intervals, from_wire_form(wire_form(held))) == held
+    with pytest.raises(ValidationError):
+        _spans(values=numpy.array([[1.0, numpy.inf]]), **ONE_ROW, **NAN_VALUES)
+
+
+@pytest.mark.logic
+def test_a_missing_value_agrees_with_a_missing_value_and_not_with_a_number() -> None:
+    """Two outputs agree where both are missing at the same cell, and differ where only one is."""
+
+    def out(second: float) -> dict[str, object]:
+        return {"features": wire_form(_spans(values=numpy.array([[1.0, second]]), **ONE_ROW, **NAN_VALUES))}
+
+    thresholds = RunConfigFile.load().thresholds
+    assert compare(out(numpy.nan), out(numpy.nan), thresholds).agree
+    assert not compare(out(numpy.nan), out(2.0), thresholds).agree
+    assert not compare(out(2.0), out(numpy.nan), thresholds).agree
