@@ -963,3 +963,9 @@ No setting meets 2 frames of MMS: the 6.0 frames at the start of the chosen sett
 ## packages/senselab/tests/audio/tasks/forced_alignment/align_parity_test.py (Task 19)
 
 `ROUND_NS` 500 000 is half of 1 ms: 1.x rounds every word time to the millisecond, so a 2.x time on the model's grid and the 1.x time differ by at most that beyond the frames bound. The frames bound is `transcript@3`'s in `comparison.yaml` (`{close: frames, frames: 1}`), read through `frames_of`, never restated. `UTTERANCES` 3 and `MIN_WORDS` 5: the first three LibriSpeech test-clean utterances hold 8, 9 and 17 words, so a boundary between words is compared on each, and a worker that spreads or stacks its words fails (`test_a_worker_that_spreads_or_stacks_its_words_fails_against_a_reference_of_several_words`).
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 18, lock paths)
+
+### batch_invariance
+
+Removing the compile directory from the `-r` and `-c` annotations of the env locks rewrote only comment lines (every non-comment line of every lock is unchanged, checked against the lock on the integration branch), but a batch-invariance run is bound to the sha of its lock file, so the `env_lock` of the `yamnet`, `sepformer` and `brouhaha` runs is re-bound to the rewritten file. The runs themselves (jobs, commits, devices, params digests) are those of the ORCD run, whose environments installed the same pinned packages.
