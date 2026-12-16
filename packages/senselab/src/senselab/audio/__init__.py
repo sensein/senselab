@@ -10,12 +10,18 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
+    "Classify",
     "Diarize",
     "Embeddings",
+    "Enhance",
+    "SceneQuality",
     "SpeechToText",
     "VoiceFeatures",
+    "classify",
     "diarize",
     "embeddings",
+    "enhance",
+    "scene_quality",
     "speech_to_text",
     "voice_features",
 ]
@@ -23,12 +29,18 @@ __all__ = [
 if TYPE_CHECKING:
     from senselab._api.generated import audio as _namespace
 
+    Classify = _namespace.Classify
     Diarize = _namespace.Diarize
     Embeddings = _namespace.Embeddings
+    Enhance = _namespace.Enhance
+    SceneQuality = _namespace.SceneQuality
     SpeechToText = _namespace.SpeechToText
     VoiceFeatures = _namespace.VoiceFeatures
+    classify = _namespace.classify
     diarize = _namespace.diarize
     embeddings = _namespace.embeddings
+    enhance = _namespace.enhance
+    scene_quality = _namespace.scene_quality
     speech_to_text = _namespace.speech_to_text
     voice_features = _namespace.voice_features
 

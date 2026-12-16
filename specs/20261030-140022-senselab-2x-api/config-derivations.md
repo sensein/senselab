@@ -806,20 +806,22 @@ The causes under which the run could not produce the value now: `awaiting-review
 
 ### thresholds
 
-The run-config bounds under which a golden committed from one host (1.x on macOS, Praat 6.1.38) is compared with the result of another (Linux), instead of the packaged bounds (`value` rtol 1e-6, `samples` atol 1e-6, `time_ns` atol 1 ms). They loosen `value` and `samples` and tighten `time_ns`; every other bound, and every rule of `comparison.yaml` (which fields are close and which exact), are the packaged ones, so the comparison is `senselab_core.runtime.compare.compare`, the one users run. Bitwise equality is asserted only against a live 1.x run on the same host (the LibriSpeech usecase test).
+The run-config bounds of a summary and of frame times, under which a golden committed from one host (1.x on macOS, Praat 6.1.38) is compared with the result of another (Linux). They loosen `value` (rtol 1e-3) and tighten `time_ns` (0); every other bound, and every rule of `comparison.yaml` (which fields are close and which exact), is the packaged one, so the comparison is `senselab_core.runtime.compare.compare`, the one users run. `samples`, the bound of a track's values, is set per group of tracks (`track_groups`). Bitwise equality is asserted only against a live 1.x run on the same host (the LibriSpeech usecase test).
 
-Measured on 2026-12-15 (ORCD job 33193059, Linux x86_64 CPU, the same Praat 0.4.7 build, against the committed macOS golden; the 2 s fixture voice and the same voice cut at 16021 samples):
+Measured on 2026-12-15 (ORCD job 33193059, Linux x86_64 CPU, the same Praat 0.4.7 build, against the committed macOS golden; the 2 s fixture voice and the same voice cut at 16021 samples). Frame times, frame counts and NaN positions agreed exactly on both. The 37 summary features differed by at most 3.2e-5 relative on the 2 s voice (`std_intensity_db`; every other feature below 6e-7) and 3.8e-4 on the 16021-sample voice (`std_b1_loc`; 15 of 37 beyond the packaged rtol 1e-6). `value` is 1e-3, 2.6 times the largest, 3.8e-4. `time_ns` is 0: a frame time that differs at all is a defect, not a host.
 
-| | 2 s voice | 16021 samples |
-|---|---|---|
-| summary, 37 features, largest relative difference | 3.2e-5 (`std_intensity_db`; every other feature below 6e-7) | 3.8e-4 (`std_b1_loc`; 15 of 37 beyond 1e-6) |
-| f0 track, largest relative difference | 9e-12 | 1.0e-7 |
-| hnr track | 3e-13 | 4.2e-4 |
-| formant and bandwidth tracks | 6e-11 | 4.1e-2 (`b4_hz`; F2 differs by 22 Hz at most) |
-| frame times, whole ns | equal | equal |
-| frame counts and NaN positions | equal | equal |
+### track_groups
 
-`value` is 1e-3 relative, 2.6 times the largest measured summary difference (3.8e-4). `samples` is 0.1 relative, 2.4 times the largest measured track difference (4.1e-2); the absolute part stays at the packaged 1e-6. `time_ns` is 0: the frame times of every track agreed to the ns, so any difference in a time is a defect, not a host. Under the packaged bounds the Linux result of the 2 s voice differs in one summary feature, and that of the 16021-sample voice in 15 summary features and every track group (register R-365).
+The `samples` bound (`rtol`, `atol`) each group of tracks is compared under, so that a group whose values hosts agree on closely is not held to the bound of one they do not. Each rtol is about 2.4 times the largest relative difference measured in that group between Linux and macOS (job 33193059), over both voices and every channel of the group; `atol` stays the packaged 1e-6. On the 2 s voice every channel differed by less than 1e-10.
+
+| group | channels | largest measured (16021 samples) | rtol |
+|---|---|---|---|
+| `f0` | `f0_hz` 1.1e-7, `f0_strength` 4.5e-6 | 4.5e-6 | 1e-5 |
+| `hnr` | `hnr_db` | 4.2e-4 | 1e-3 |
+| `formant_frequencies` | `f1_hz` 3.6e-3, `f2_hz` 1.1e-2, `f3_hz` 1.4e-3, `f4_hz` 2.6e-3 | 1.1e-2 | 3e-2 |
+| `formant_bandwidths` | `b1_hz` 1.8e-2, `b2_hz` 1.6e-2, `b3_hz` 1.4e-2, `b4_hz` 4.1e-2 | 4.1e-2 | 1e-1 |
+
+The formant frequencies and bandwidths are split because the bandwidths differ about four times as much as the frequencies. The f0 bound is the tightest because the f0 tracks agree to 1e-7 apart from the strength; a 10% shift of an f0 track is refused (`test_the_cross_host_bounds_accept_what_hosts_differ_by_and_refuse_more_and_any_time`).
 
 ## audio.voice_features (params and backend params, not a data file)
 
@@ -863,3 +865,74 @@ The one voice at 1.2 by cross-correlation (120 to 330 Hz, one seed, one displace
 ### members left open
 
 `praat_speech_rate`, `praat_cpp_descriptors` and `phonation_period_marks` are not ported in this task. Their 1.x implementations carry their own thresholds (the syllable-nucleus script's 25 dB silence and 4 dB dip, the cepstrogram's 14 settings) which need a derivation each, and the period marks are irregular events, not a series. The group stays open.
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 14)
+
+### facebook/wav2vec2-base, openai/whisper-large-v3
+
+The two models the `transformers` backend of `audio.embeddings` serves, pinned by the commit the hub reported on 2026-12-15 (0b5b8e868dd8…, 06f233fe06e7…; the latter is the revision alpha PR 649 pins). wav2vec2-base is 1.x's documented SSL example (`ssl_embeddings/doc.md`); whisper-large-v3 is the model PR 649 makes 1.x embed through its encoder. Neither repository ships a license file, so each license is its README's `license:` field at the pinned commit (`apache-2.0` for both), recorded `hf-card`, verified 2026-12-15. Neither is `default_for`: the default `audio.embeddings` model stays the speaker model, and a call to the `transformers` backend names its model.
+
+## packages/senselab/src/senselab/audio/tasks/embeddings/transformers.py (Task 14)
+
+CONV_KERNELS (10, 3, 3, 3, 3, 2, 2) and CONV_STRIDES (5, 2, 2, 2, 2, 2, 2): the `conv_kernel` and `conv_stride` of `Wav2Vec2Config`, the feature encoder shared by wav2vec2, HuBERT and WavLM. The samples one output frame depends on are 1 + Σ (kernel − 1) × (product of the strides before it) = 400, so MIN_INPUT_NS is 400 samples at 16 kHz, 25 ms; an input shorter yields no frame. Whisper's encoder pads to its 30 s window and needs no minimum, so the one declared minimum is the stricter. EXPECTED_RATE 16000: the `sampling_rate` of both models' feature extractors; the worker refuses an extractor of another rate at load. The vector is the mean over frames of the output layer (`last_hidden_state`) in float32, the one-vector configuration of `audio.embeddings` (`layers="output"`, `pool="mean"`); a model with a decoder runs its encoder over consecutive windows of the extractor's `n_samples`, a window's frames cut to the samples it holds (`ceil(samples × frames / window)`), as alpha PR 649 does. The weights load as float32 by explicit `dtype`, where 1.x (`from_pretrained` with no dtype) used the checkpoint's own: float16 for whisper-large-v3. The 1.x reference of the parity run (`ssl_embeddings_golden_1x.py`) is therefore forced to float32 and records its dtype, so the comparison is float32 against float32; its bound stays the packaged `embedding` threshold, since no float32-against-float32 difference has been measured to derive a tighter one. A model with a decoder keeps its encoder only, so the memory budget counts the encoder's parameters.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 16)
+
+### MIT/ast-finetuned-audioset-10-10-0.4593, superb/wav2vec2-base-superb-er, jh4574/yamnet
+
+The three models `audio.classify` serves, pinned by the commit the hub reported on 2026-12-15 (f826b80d28…, 441a7599c3…, da4cc123b2…). `max_input` is the longest audio a model takes: AST's feature extractor cuts input to `max_length` 1024 fbank frames of 25 ms every 10 ms, 400 + 1023 × 160 = 164 080 samples at 16 kHz, 10.255 s. Features of longer input equal those of its first 164 080 samples, and one sample fewer changes the last frame (probed on the real extractor at transformers 5.22), so the limit is exact; the SUPERB model takes any length and declares none. The AST AudioSet model is the scene classifier 1.x's analysis config names, and is `default_for` the task; the SUPERB IEMOCAP model is a categorical emotion model that loads under `AutoModelForAudioClassification` with its own head, the one emotion route this task carries. YAMNet has no hub-hosted original: Google publishes it on TF Hub, whose archives carry no commit, so the entry is the hub repository `jh4574/yamnet`, whose README says it is a copy of `tfhub.dev/google/yamnet/1` and whose `yamnet_1.tar` is that archive. The tar wrapper is not Google's (a GNU tar of 2020; Google's current archive is a POSIX tar of 2023), but each of its four member files is byte-identical to the one in Google's published archive, downloaded from `https://tfhub.dev/google/yamnet/1?tf-hub-format=compressed` on 2026-12-15 and compared by sha256: `saved_model.pb` 672af6e1…, `variables/variables.data-00000-of-00001` d6753f22…, `variables/variables.index` 0bc2ca10…, `assets/yamnet_class_map.csv` cdf24d19…. The catalogue's `files` records the four full digests and the worker refuses to load a file that differs (the worker holds the same digests, which a test pins to the catalogue, since a worker receives no catalogue). The commit is what a later change to the mirror cannot move, and the digests are what a project-controlled copy must reproduce. YAMNet is published by Google under the Apache License 2.0, which is the mirror's README `license:` as well. None of the three repositories ships a license file, so each license is its README's `license:` field at the pinned commit (`bsd-3-clause`, `apache-2.0`, `apache-2.0`), recorded `hf-card`, verified 2026-12-15.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 16)
+
+### envs.yamnet
+
+Python 3.12 and the `exclude_newer` of the other envs, so the locks compiled together agree on the index state. `tensorflow>=2.16` loads a SavedModel with `tf.saved_model.load` and needs no `tensorflow-hub`, whose `pkg_resources` import 1.x worked around with `setuptools<70`; `huggingface-hub>=1.0` downloads the pinned archive. There is no torch: the env is the one 1.x built for YAMNet, less TF Hub.
+
+## packages/senselab/src/senselab/audio/tasks/classify/transformers.py (Task 16)
+
+FRAME_MS 25: the kaldi fbank frame length of the AST feature extractor. 400 samples at 16 kHz is also the receptive field of the wav2vec2 feature encoder (derived under `audio.embeddings` from its kernels and strides), so MIN_INPUT_NS is one frame, 25 ms, for both models; shorter input yields no frame, and 1.x refused it as `AudioTooShortForAST`. The extractor cuts input longer than the model's catalogued `max_input` without a word, so 1.x scored the first 10.255 s of a longer recording. Here `win_length_s` above the limit is refused at plan time (`TaskSpec.bounded_by_input`), and with no `win_length_s` a model with a limit gets tiling windows of that length, the last pinned to the end, so a long recording has one score set per window; a model with no limit gets one window over all. `function_to_apply` `softmax` is 1.x's `classify_audios` default, applied to every model, AST's multi-label head included; `sigmoid` and `none` are the other values the transformers pipeline takes. `hop_length_s` None is half of `win_length_s`, 1.x's `win_length / 2`. Windows are `signal.windows` with `tail="pin"`: whole windows from the start and one more ending at the audio's end when the hop does not tile it, where 1.x added shorter and shorter windows to the end; a window starts at the first sample at or after its start. Each window is scored alone, a forward pass of one, so its scores do not depend on its neighbours, the batch or the number of windows. Weights load float32, the dtype the 1.x parity reference is loaded in (`benchmarks/classify_golden_1x.py` records it), not the checkpoint's own. A head weight the checkpoint did not fill fails the load: 1.x's `SENSELAB_STRICT_HEAD_LOAD` default, with its switch to a warning dropped.
+
+## packages/senselab/src/senselab/audio/tasks/classify/yamnet.py (Task 16)
+
+PATCH_NS 960 000 000 and HOP_NS 480 000 000: YAMNet's `patch_window_seconds` 0.96 and `patch_hop_seconds` 0.48, which 1.x wrote as `WINDOW_SECONDS` and `HOP_SECONDS`. A frame starts at k × HOP_NS and ends PATCH_NS later, clamped to the audio. MIN_SAMPLES 15 600: the model pads a waveform to `patch_window + stft_window - stft_hop` = 0.96 + 0.025 - 0.010 s, then to a whole number of hops, so `frame_count` is one patch and one frame per further hop, rounded up; the Task 16 env run checks the real model's count against it at several lengths. The window and hop are not params of this backend. The unpacked files are checked against the catalogue's digests before the model loads. `min_input_ns` is not declared: the model pads any input.
+
+## packages/senselab/src/senselab/labels/tasks/membership.py (Task 16)
+
+`top_k` 1: 1.x's `top_label` is the top of a window and `top_k_labels` its first k; the triage member's `floor` is not a parameter. A tie is broken by the earlier column, so the kept labels are the same on every host. Columns in different units are refused, not ranked.
+
+## scripts/data/license_policy.yaml (Task 16)
+
+### namex
+
+The yamnet env's lock pulls in `namex` 0.1.0 (a keras dependency), whose installed metadata and PyPI release name no license; its wheel ships `dist-info/licenses/LICENSE`, the Apache License 2.0, recorded manually on 2026-12-15.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 17)
+
+### speechbrain/sepformer-wham16k-enhancement, pyannote/brouhaha
+
+The two models `audio.enhance` and `audio.scene_quality` serve, each the default of its task, pinned by the commit the hub reported on 2026-12-15 (90b3c5c3ff…, c93c9b5376…). The SepFormer entry runs in the `speechbrain` env, the one `audio.embeddings` uses, so it adds no lock. 1.x loaded it as `revision="main"`; the commit is the one `main` resolved to on that date. Neither repository ships a license file, so each license is its README's `license:` field at the pinned commit, recorded `hf-card`, verified 2026-12-15: `apache-2.0` for SepFormer and `openrail` for Brouhaha. Brouhaha's repository is gated (`auto`: the account accepts the conditions on the hub, and `HF_TOKEN` names it), and its card does not reproduce the OpenRAIL text, so the record is `LicenseRef-openrail`, whose commercial use the license table leaves unknown.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 17)
+
+### envs.brouhaha
+
+Python 3.11, the CUDA ceiling 12.1 and the `torch>=2.0,<2.3` and `torchaudio>=2.0,<2.3` pins are 1.x's (`_BROUHAHA_PYTHON`, `_BROUHAHA_MAX_CUDA_VERSION`, `_BROUHAHA_REQUIREMENTS`): `brouhaha-vad` requires `pyannote.audio>=3.1,<3.3.1`, `speechbrain<1.0` and `numpy<2.0`, and the PyTorch wheels below 2.3 are served only on the `cu121` index and older, so a newer ceiling leaves no installable pair. The lock resolves them to pyannote.audio 3.3.0, speechbrain 0.5.16, numpy 1.26.4 and torch 2.2.2. `huggingface-hub>=0.19,<0.24` keeps the `use_auth_token` argument pyannote 3.x still passes to the hub. `brouhaha` is the package `brouhaha-vad` builds, pinned to commit 9132cbe62a… of its repository, the head of its default branch on 2026-12-15, where 1.x installed the branch unpinned. The package is not on PyPI, so its record is manual (`scripts/data/license_policy.yaml`). `exclude_newer` is the other envs' cutoff.
+
+## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 17)
+
+### LicenseRef-openrail
+
+A group of its own: the generic OpenRAIL license a hub card names `openrail`. It is use-based, so the grant depends on behavioural restrictions its text states and the card does not reproduce; commercial use is unknown and a redistribution keeps the notice.
+
+## packages/senselab/src/senselab/audio/tasks/enhancement/speechbrain.py (Task 17)
+
+`DEFAULT_SEGMENT_SECONDS` 10: an item longer than it is cut into segments of that length, each enhanced alone and joined. 1.x cut at 60 s (`MAX_DURATION_SECONDS`), a size for a large GPU with no measurement behind it. The peak of one CPU `separate()` call above the 0.57 GB loaded model, real weights, was 0.91 GB at 5 s, 1.59 GB at 10 s, 5.56 GB at 20 s and 10.17 GB at 30 s: it grows with the square of the segment (the inter-chunk attention runs over `L / 125` chunks), so a 60 s segment needs about 35 GB. 10 s is the largest measured segment under a budget of about 2 GB per worker above the loaded model, which lets several enhancement workers share a 16 GB host or a GPU shared with other jobs: 1.59 GB at 10 s, against 5.56 GB at 20 s. It is not derived from a grant, since it decides the output and a host-dependent result would key differently. `segment_s` stays the override; the ORCD step measures the CUDA peak of one segment at 10, 20, 30 and 60 s. An item longer than 10 s is cut where 1.x, at 60 s, did not, so the two differ throughout the item: SepFormer's attention spans the whole segment and the peak gain is computed over the whole item. On 20 s of noisy audio, whole against two 10 s segments, the output differs by 1.2 to 2.1 % in seconds 3 to 8, 8 to 13 % in seconds 0 to 2 and 3 to 73 % in seconds 10 to 16; the parity runs both sides at the same `segment_s` (the golden takes it as an argument), and its utterances are under 10 s. It is a backend param, since the cuts decide the output near a boundary. A last segment under `MIN_INPUT_SAMPLES` joins the one before it; 1.x appended such a tail unenhanced. `ENCODER_KERNEL_SAMPLES` 16 is `kernel_size` of the encoder in the model's `hyperparams.yaml`, the shortest audio it convolves, so `min_input_ns` is 1 ms and a segment is never shorter. `DEFAULT_SILENCE_PEAK` 1e-4, about -80 dBFS, is 1.x's `silence_threshold`: SepFormer can return speech-shaped output for silence, so an input whose peak is under it returns exact silence. The output is limited to the input's peak by a gain of at most 1, never amplified, as 1.x did, because the model's output scale is arbitrary and can exceed full scale; an output of zero peak is returned as it is. The model loads float32, the dtype of the 1.x parity reference (`benchmarks/enhance_scene_golden_1x.py` records it). 1.x's other SpeechBrain route, `SpectralMaskEnhancement` (MetricGAN+ and MTL-mimic), is not carried and stays an open member. `residual` is not declared (owner decision 33).
+
+## packages/senselab/src/senselab/audio/tasks/scene_quality/brouhaha.py (Task 17)
+
+`FRAME_STEP_SAMPLES` 270 and `RECEPTIVE_FIELD_SAMPLES` 991: the frame step and receptive field of the SincNet front end the pyannote segmentation models share (strides 10 × 3 × 3 × 3, 16.875 ms and 61.9 ms at 16 kHz), which Brouhaha's own model reports as `receptive_field.step` and `.duration`; the load refuses a model whose step is not a whole number of samples or whose field is not 991, so rows are never placed on a grid the model does not have. A row is the step cell from its frame's start, `[i × step, (i + 1) × step)`, the last ending with the audio; the model's field is longer, and 1.x read frame `i` as that cell (`BrouhahaFrames.mean_in_window`). Brouhaha's sliding inference tiles an audio shorter than its 6 s window, so a model returns frames for audio of any length, measured as `ceil(n / 270)` frames, the step cells of the audio, at most lengths and one more at some (96 000, 96 120, 216 000, 240 000, 288 000 and 432 000 samples among them): that frame starts at or past the audio's end and reads only padding, so it is dropped, and a model returning fewer frames than step cells or more than one extra fails the item. 1.x kept the extra frame at those lengths, so 2.x has one row fewer there; `min_input_ns` is one receptive field, the least audio a frame reads whole, and 1.x refused nothing. The columns are `vad` (probability), `snr` (dB) and `c50` (dB), the model's three outputs in its order; a value that is not finite fails the item. The checkpoint is downloaded at the pinned commit and built from that local file; 1.x passed the model name and relied on a staged cache.
+
+## scripts/data/license_policy.yaml (Task 17)
+
+### brouhaha, antlr4-python3-runtime
+
+`brouhaha` 0.9.0 is built from a git commit, so the lock carries no version to read its metadata by; its wheel ships `dist-info/licenses/LICENSE`, the MIT License, recorded manually on 2026-12-15. `antlr4-python3-runtime` 4.9.3 (a pyannote 3.x dependency, built from its sdist) names the license `BSD` with no version; the ANTLR project's `LICENSE.txt` at tag 4.9.3 is the BSD 3-clause license, recorded manually on 2026-12-15.

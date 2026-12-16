@@ -55,3 +55,20 @@ envs:
     exclude_newer: '2026-10-02T00:00:00Z'
     requirements:
     - opensmile>=2.5,<3
+  yamnet:
+    python: '3.12'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - tensorflow>=2.16
+    - huggingface-hub>=1.0
+  brouhaha:
+    python: '3.11'
+    max_cuda: [12, 1]
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - brouhaha @ git+https://github.com/marianne-m/brouhaha-vad.git@9132cbe62ac78f90abdbc21bcf6ec6cfe9bb4891
+    - torch>=2.0,<2.3
+    - torchaudio>=2.0,<2.3
+    - numpy<2.0
+    - huggingface-hub>=0.19,<0.24
+    - soundfile

@@ -52,7 +52,7 @@ class PraatParams(BackendParams):
     pre_emphasis_from_hz: float = Field(default=50.0, gt=0, description="Praat's pre-emphasis corner.")
 
 
-@voice_backend("praat", "2", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams)
+@voice_backend("praat", "3", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams)
 class Praat:
     """Praat's pitch, intensity, harmonicity, spectral, formant, jitter and shimmer measures of mono 16 kHz audio.
 

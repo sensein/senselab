@@ -9,6 +9,7 @@ from typing import Any
 import numpy
 import pytest
 import voice_signals_fixture as voice_signals
+import yaml
 from pydantic import ValidationError
 from senselab.audio.tasks.voice_features import (
     common,
@@ -38,8 +39,30 @@ GOLDEN = json.loads((HERE / "data" / "praat_1x.json").read_text())
 EGEMAPS_DIGEST = "09a99dccd5995f20d3979302ad705c0d07d45c5a3e339f27d0cfd20e9893a3d5"
 """The sha256 of the 88 functionals of opensmile 2.6.0's eGeMAPSv02, joined by newlines in the library's order."""
 NS = 1_000_000_000
-CROSS_HOST = RunConfigFile.load(HERE / "data" / "cross_host.yaml").thresholds
-"""The bounds a golden taken on another host is compared under: the packaged ones, loosened where hosts differ."""
+_CROSS_HOST_FILE = yaml.safe_load((HERE / "data" / "cross_host.yaml").read_text())
+
+
+def _cross_host(samples: dict[str, float] | None = None) -> Any:  # noqa: ANN401
+    """Return the run-config bounds a golden taken on another host is compared under, `samples` where given."""
+    bounds = dict(_CROSS_HOST_FILE["thresholds"])
+    return RunConfigFile.load(
+        {"format": _CROSS_HOST_FILE["format"], "thresholds": {**bounds, **({"samples": samples} if samples else {})}}
+    ).thresholds
+
+
+CROSS_HOST = _cross_host()
+"""The bounds of a summary and of the frame times: the packaged ones, loosened for `value`, `time_ns` exact."""
+TRACK_BOUNDS = {group: _cross_host(bound) for group, bound in _CROSS_HOST_FILE["track_groups"].items()}
+"""The bounds each group of tracks is compared under, by the group names of `cross_host.yaml`."""
+
+
+def _track_group(channel: str) -> str:
+    """Return the name in `TRACK_BOUNDS` of the bound of track channel `channel`."""
+    return {"f0_hz": "f0", "f0_strength": "f0", "hnr_db": "hnr"}.get(channel) or (
+        "formant_frequencies" if channel.startswith("f") else "formant_bandwidths"
+    )
+
+
 BACKENDS = {"praat": pr, "opensmile": osm}
 OWNED = {
     "praat_pitch_values",
@@ -535,14 +558,22 @@ def _agrees_with_frames(real_worker: RealWorkers, reference: dict[str, Any], aud
         names = [n for n, _ in rows]
         actual = _real(real_worker, "praat", audio, output="track", features=names)["tracks"]
         golden = {n: _golden_frames(reference, frames, n)[1] for n, frames in rows}
-        channels = {c["name"]: golden[c["name"]] for c in actual["groups"][group]["channels"]}
         times = golden_array(reference["tracks"][rows[0][1]])
-        expected = common.recording_wire(
-            {group: (times, channels)}, {n: pr.TRACKS[n][1] for n in names}, actual["anchor"]
-        )
         assert actual["groups"][group]["timestamps_ns"].tolist() == [common.ns_of(float(t)) for t in times], group
-        found = compare({"tracks": expected}, {"tracks": actual}, CROSS_HOST)
-        assert found.agree, (group, [(d.path, d.detail) for d in found.differences][:3])
+        _agrees_with_tracks(group, times, golden, actual)
+
+
+def _agrees_with_tracks(group: str, times: numpy.ndarray, golden: dict[str, numpy.ndarray], actual: Any) -> None:  # noqa: ANN401
+    """Each channel of `actual`'s `group` agrees with `golden` under the bound of its group of `TRACK_BOUNDS`."""
+    found = actual["groups"][group]
+    by_name = {c["name"]: found["data"][i] for i, c in enumerate(found["channels"])}
+    for bound in sorted({_track_group(n) for n in by_name}):
+        names = [n for n in by_name if _track_group(n) == bound]
+        units = {n: pr.TRACKS[n][1] for n in names}
+        want = common.recording_wire({group: (times, {n: golden[n] for n in names})}, units, actual["anchor"])
+        got = common.recording_wire({group: (times, {n: by_name[n] for n in names})}, units, actual["anchor"])
+        result = compare({"tracks": want}, {"tracks": got}, TRACK_BOUNDS[bound])
+        assert result.agree, (group, bound, [(d.path, d.detail) for d in result.differences][:3])
 
 
 def _parity(real_worker: RealWorkers, members: set[str], features: list[str]) -> None:
@@ -842,12 +873,8 @@ def test_over_one_explicit_range_pass_2_and_the_f0_track_equal_1x(real_worker: R
     _agrees_with_summary(real_worker, reference["summary"], audio, features, **given)
     track = _real(real_worker, "praat", audio, output="track", features=["f0_hz"], **given)["tracks"]
     times = golden_array(reference["tracks"]["f0_times"])
-    wanted = common.recording_wire(
-        {"f0": (times, {"f0_hz": golden_array(reference["tracks"]["f0_hz"])})}, {"f0_hz": "Hz"}, track["anchor"]
-    )
     assert track["groups"]["f0"]["timestamps_ns"].tolist() == [common.ns_of(float(t)) for t in times]
-    found = compare({"tracks": wanted}, {"tracks": track}, CROSS_HOST)
-    assert found.agree, [(d.path, d.detail) for d in found.differences][:3]
+    _agrees_with_tracks("f0", times, {"f0_hz": golden_array(reference["tracks"]["f0_hz"])}, track)
 
 
 def _row(value: float, time_ns: int = 1_000_000) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -862,12 +889,14 @@ def _row(value: float, time_ns: int = 1_000_000) -> tuple[dict[str, Any], dict[s
 
 @pytest.mark.logic
 def test_the_cross_host_bounds_accept_what_hosts_differ_by_and_refuse_more_and_any_time() -> None:
-    """A summary within 1e-3 and a track within 0.1 agree; 1% of a summary and 30% of a track not; times are exact."""
+    """A summary within 1e-3 agrees, 1% does not; a 10% f0 and a 30% bandwidth shift do not; times are exact."""
     summary, track = _row(100.0)
     near_summary, near_track = _row(100.05)
-    assert compare({"s": summary, "t": track}, {"s": near_summary, "t": _row(105.0)[1]}, CROSS_HOST).agree
+    assert compare({"s": summary}, {"s": near_summary}, CROSS_HOST).agree
     assert compare({"s": summary}, {"s": _row(101.0)[0]}, CROSS_HOST).agree is False
-    assert compare({"t": track}, {"t": _row(130.0)[1]}, CROSS_HOST).agree is False
+    assert compare({"t": track}, {"t": _row(100.0005)[1]}, TRACK_BOUNDS["f0"]).agree
+    assert compare({"t": track}, {"t": _row(110.0)[1]}, TRACK_BOUNDS["f0"]).agree is False
+    assert compare({"t": track}, {"t": _row(130.0)[1]}, TRACK_BOUNDS["formant_bandwidths"]).agree is False
     assert compare({"t": track}, {"t": _row(100.0, time_ns=1_000_001)[1]}, CROSS_HOST).agree is False
     assert compare({"s": summary}, {"s": near_summary}, RunConfigFile.load().thresholds).agree is False
 

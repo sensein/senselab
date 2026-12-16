@@ -314,11 +314,12 @@ def test_env_records_keep_the_package_findings_that_hold_a_record_with_how_it_wa
         "a": FakeDist("a", {"License-Expression": "MIT"}),
         "b": FakeDist("b", {"License": "ISC License"}),
         "c": FakeDist("c"),
-        "colorama": FakeDist("colorama"),
     }
-    found = lic.check({n: {lic.INSTALLER} for n in dists}, POLICY, dists)
-    records = lic.env_records(found, "2026-11-02")
+    found = lic.check({n: {lic.INSTALLER} for n in [*dists, "colorama"]}, POLICY, dists)
+    records = lic.env_records(found, "2026-11-02", {"colorama": "0.4.6"})
     assert sorted(records) == ["a", "b", "colorama"]
+    assert records["colorama"]["version"] == "0.4.6" and "0.4.6" in records["colorama"]["source"]
+    assert records["a"]["version"] == dists["a"].version
     assert records["a"]["verified"] == {"date": "2026-11-02", "how": "pep639"}
     assert records["b"]["verified"] == {"date": "2026-11-02", "how": "license-field"}
     assert records["colorama"]["verified"] == {"date": "2026-11-01", "how": "manual"}
@@ -390,3 +391,23 @@ def test_a_dated_override_beats_the_metadata_a_package_declares() -> None:
     assert scoped.problem == "" and scoped.expression == "LicenseRef-audEERING-Research"
     other = lic.check({"other": {"env-lock"}}, POLICY, {"other": FakeDist("other", {"License-Expression": "MIT"})})[0]
     assert other.expression == "MIT"
+
+
+def test_a_record_with_a_key_the_loader_does_not_know_is_refused() -> None:
+    """An unquoted comma in a flow mapping makes a stray key; it fails the load instead of being dropped."""
+    entry = {
+        "package": "x",
+        "expression": "MIT",
+        "source": "s",
+        "verified": {"date": "2026-12-15", "how": "manual"},
+        "reason": "r",
+    }
+    assert lic._record(entry, "manual x").expression == "MIT"
+    with pytest.raises(ValueError, match="so there is no version"):
+        lic._record({**entry, "so there is no version": None}, "manual x")
+
+
+def test_every_packaged_manual_record_has_a_whole_reason() -> None:
+    """Each manual record of the packaged policy names its reason as one string."""
+    raw = lic.yaml.safe_load(lic.POLICY.read_text())
+    assert all(isinstance(m.get("reason"), str) and len(m["reason"]) > 20 for m in raw["manual"])

@@ -6,9 +6,11 @@ params; `node_licenses` gives each node the union of its own licenses and its up
 
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import Final
+from fractions import Fraction
+from typing import Any, Final
 
 from pydantic import ValidationError
+from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry, UnsupportedParams
 from senselab_core.kernel.graph import NodePath, TaskNode, leaf_graph, split
@@ -53,6 +55,21 @@ def _params(node: TaskNode, backend: BackendSpec, registry: Registry) -> Backend
         raise BackendParamsMismatch(node.id, backend.name, errors) from err
 
 
+def _check_input_bounds(node: Any, spec: Any, entry: CatalogueEntry | None) -> None:  # noqa: ANN401 - a TaskNode, a TaskSpec
+    """Refuse a param bounded by the model's input that is above it, naming the node, the param and the limit."""
+    if entry is None or entry.max_input is None or not spec.bounded_by_input:
+        return
+    params = spec.params.model_validate(dict(node.params))
+    for name in spec.bounded_by_input:
+        value = getattr(params, name)
+        if value is not None and round(Fraction(value) * NS_PER_S) > entry.max_input.seconds_ns:
+            limit = Fraction(entry.max_input.samples, entry.max_input.sampling_rate)
+            raise UnsupportedParams(
+                f"node {node.id!r}: {name}={value!r} is above the {float(limit):g} s "
+                f"({entry.max_input.samples} samples at {entry.max_input.sampling_rate} Hz) model {entry.id!r} takes"
+            )
+
+
 def place_nodes(
     plan: LogicalPlan, profile: ExecutionProfile, hardware: HardwareInfo, registry: Registry, catalogue: Catalogue
 ) -> dict[NodePath, Placement]:
@@ -84,6 +101,7 @@ def place_nodes(
                 f"node {node.id!r}: backend {placement.backend.name!r} of {node.task!r} "
                 f"does not take {'; '.join(refused)}"
             )
+        _check_input_bounds(node, spec, _entry(catalogue, plan.models[node.id]))
         params = _params(node.node, placement.backend, registry)
         placed[node.id] = replace(placement, backend_params=params, **request_components(placement.backend))
     return placed

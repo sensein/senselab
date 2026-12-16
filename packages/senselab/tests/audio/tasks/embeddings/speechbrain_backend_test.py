@@ -1,5 +1,6 @@
 """The `speechbrain` backend of `audio.embeddings`: its vectors, faults, model and the isolated worker's contract."""
 
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -9,13 +10,15 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
+from senselab.audio.tasks import pinned_speechbrain as pinned
 from senselab.audio.tasks.embeddings import speechbrain as sb
 from senselab.audio.tasks.embeddings import (
     speechbrain_backend,  # noqa: F401 - declares the backend
 )
-from senselab.audio.tasks.embeddings.windowing import embed_windows, slice_audio, window_starts
+from senselab.audio.tasks.embeddings.common import STUB_DIMENSION
+from senselab.signal.tasks import crop, windows
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.results import Embedding, Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.hardware import HardwareInfo
@@ -30,6 +33,8 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
 PARAMS: dict[str, Any] = {"backend_params": {}}
+NS = 1_000_000_000
+RATE = 16_000
 
 
 def _tone(seconds: float = 1.0, rate: int = 16000, channels: int = 1, gain: float = 0.3, hz: float = 220) -> Audio:
@@ -57,7 +62,7 @@ def _vector(result: dict[str, Any]) -> numpy.ndarray:
 def test_output_is_an_embedding_in_the_models_space() -> None:
     """The output round-trips as `embedding@1.0`, finite, in the space the model names."""
     out = from_wire_form(_run([_item("a", _tone())])[0]["outputs"]["embedding"])
-    assert isinstance(out, Embedding) and out.space.endswith(sb.MODEL_ID) and out.vector.shape == (sb.STUB_DIMENSION,)
+    assert isinstance(out, Embedding) and out.space.endswith(sb.MODEL_ID) and out.vector.shape == (STUB_DIMENSION,)
 
 
 @pytest.mark.logic
@@ -86,7 +91,7 @@ def test_input_shorter_than_the_frontend_minimum_is_a_content_fault() -> None:
     n = sb.MIN_INPUT_NS * 16000 // 1_000_000_000
     short, ok = _run([_item("s", _tone((n - 1) / 16000)), _item("o", _tone(n / 16000))])
     assert n == 640 and sb.MIN_INPUT_NS == 40_000_000 and isinstance(short["error"], ContentFault)
-    assert _vector(ok).shape == (sb.STUB_DIMENSION,)
+    assert _vector(ok).shape == (STUB_DIMENSION,)
 
 
 @pytest.mark.logic
@@ -116,29 +121,30 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 
 
 @pytest.mark.logic
-def test_windows_cover_the_audio_and_end_on_its_tail() -> None:
-    """Windows start every hop, the last pinned to the tail; short audio has one; bad sizes none."""
-    assert window_starts(2.0, 1.0, 0.5) == [0.0, 0.5, 1.0]
-    assert window_starts(2.2, 1.0, 0.5) == [0.0, 0.5, 1.0, pytest.approx(1.2)]
-    assert window_starts(0.4, 1.0, 0.5) == [0.0] and window_starts(1.0, 0.0, 0.5) == []
-    assert slice_audio(_tone(2.0), 0.5, 1.5).frames == 16000
-
-
-@pytest.mark.logic
-def test_embed_windows_makes_one_task_call_per_window_in_order() -> None:
-    """A 2 s audio at window 1 s, hop 0.5 s gives three windows, each embedded by its own call on the stub worker."""
-    calls: list[Audio] = []
-
-    def task(audio: Audio) -> Any:  # noqa: ANN401 - a stand-in with a Result's `outputs`
-        calls.append(audio)
-        out = _run([_item("w", audio)])[0]["outputs"]
-        return SimpleNamespace(outputs={"embedding": from_wire_form(out["embedding"])})
-
-    windows = embed_windows(_tone(2.0), task, window_s=1.0, hop_s=0.5)
-    assert [(w.start_s, w.end_s) for w in windows] == [(0.0, 1.0), (0.5, 1.5), (1.0, 2.0)] and len(calls) == 3
-    assert all(c.frames == 16000 for c in calls) and all(w.embedding.space.endswith(sb.MODEL_ID) for w in windows)
-    with pytest.raises(ValueError, match="shorter"):
-        embed_windows(_tone(0.5), task)
+def test_speechbrain_outputs_unchanged_by_signal_windows() -> None:
+    """`signal.windows` then `signal.crop` cut the spans the removed windowing embedded: the same samples, vectors."""
+    assert importlib.util.find_spec("senselab.audio.tasks.embeddings.windowing") is None
+    audio = _tone(2.2)
+    starts, ends = windows.windows_of(audio.frames, audio.sampling_rate, windows.WindowsParams(length_s=1.0, hop_s=0.5))
+    assert [(s / NS, e / NS) for s, e in zip(starts, ends, strict=True)] == [
+        (0.0, 1.0),
+        (0.5, 1.5),
+        (1.0, 2.0),
+        (pytest.approx(1.2), pytest.approx(2.2)),
+    ]
+    spans = Intervals(
+        start_ns=numpy.array(starts, dtype=numpy.int64),
+        end_ns=numpy.array(ends, dtype=numpy.int64),
+        label=numpy.arange(len(starts), dtype=numpy.int64),
+        clock_id=audio.anchor.clock_id,
+        time_step_ns=NS // RATE,
+    )
+    clips, _ = crop.crop_series(audio, spans, 0.0)
+    assert len(clips) == len(starts)
+    for clip, start, end in zip(clips, starts, ends, strict=True):
+        direct = Audio.from_array(audio.read(start, end), audio.sampling_rate)
+        assert numpy.array_equal(clip.read(), direct.read())
+        assert numpy.array_equal(_vector(_run([_item("w", clip)])[0]), _vector(_run([_item("w", direct)])[0]))
 
 
 @pytest.mark.logic
@@ -162,7 +168,7 @@ def test_snapshot_files_that_are_links_into_blobs_are_pinned(tmp_path: Path) -> 
         "elsewhere": str(tmp_path / "elsewhere.ckpt"),
         "hub": f"{sb.MODEL_ID}/embedding_model.ckpt",
     }
-    assert set(sb.unpinned_paths(paths, str(snapshot))) == {"foreign_blob", "elsewhere", "hub"}
+    assert set(pinned.unpinned_paths(paths, str(snapshot))) == {"foreign_blob", "elsewhere", "hub"}
 
 
 @pytest.mark.logic
@@ -189,7 +195,7 @@ def test_xet_blobs_behind_the_snapshot_and_savedir_links_are_pinned(tmp_path: Pa
     (savedir / "embedding_model.ckpt").symlink_to(Path(linked) / "embedding_model.ckpt")
     (savedir / "stray.ckpt").symlink_to(hub / "blobs" / "ed" / "other")
     paths = {"embedding_model": str(savedir / "embedding_model.ckpt"), "stray": str(savedir / "stray.ckpt")}
-    assert set(sb.unpinned_paths(paths, linked)) == {"stray"}
+    assert set(pinned.unpinned_paths(paths, linked)) == {"stray"}
 
 
 @pytest.mark.logic
@@ -197,7 +203,7 @@ def test_checkpoint_paths_outside_the_pinned_snapshot_are_named() -> None:
     """A path still addressed to the hub repo, as the packaged `hyperparams.yaml` leaves it, is outside the snapshot."""
     snapshot = "/cache/models--speechbrain--spkrec-ecapa-voxceleb/snapshots/" + "a" * 40
     paths = {"embedding_model": f"{snapshot}/embedding_model.ckpt", "hub": f"{sb.MODEL_ID}/embedding_model.ckpt"}
-    assert sb.unpinned_paths(paths, snapshot) == {"hub": f"{sb.MODEL_ID}/embedding_model.ckpt"}
+    assert pinned.unpinned_paths(paths, snapshot) == {"hub": f"{sb.MODEL_ID}/embedding_model.ckpt"}
 
 
 @pytest.mark.logic
@@ -241,7 +247,7 @@ def test_the_encoder_loads_at_the_commit_with_its_checkpoints_overridden_to_the_
 @pytest.mark.contract
 def test_backend_serves_the_ecapa_model_and_declares_its_isolated_env() -> None:
     """One isolated backend `speechbrain` over the catalogue's default `audio.embeddings` model."""
-    (spec,) = REGISTRY.backends("audio.embeddings")
+    (spec,) = [b for b in REGISTRY.backends("audio.embeddings") if b.name == "speechbrain"]
     assert spec.name == "speechbrain" and spec.models == (sb.MODEL_ID,) and spec.batch_invariant
     assert spec.min_input_ns == sb.MIN_INPUT_NS
     assert spec.env.kind == "isolated" and spec.env.name == "speechbrain" and spec.worker in spec.worker_sources

@@ -106,7 +106,7 @@ from senselab_core.runtime.retry import RetryPolicy
 from senselab_core.runtime.storage import StorePolicy
 from senselab_core.testing.absent_samples import register_absent_samples
 from senselab_core.testing.calibration_samples import register_calibration_samples
-from senselab_core.testing.catalogue_samples import batch_evidence, register_batch_evidence_samples
+from senselab_core.testing.catalogue_samples import batch_evidence, register_catalogue_part_samples
 from senselab_core.testing.dataset_profile_samples import register_dataset_profile_samples
 from senselab_core.testing.execution_samples import register_execution_samples
 from senselab_core.testing.format_skew import later_minor_ignored
@@ -900,7 +900,7 @@ def _register_catalogue_samples() -> None:
         lambda: [_catalogue_entry(), _catalogue_entry("org/n", _SHA)],
         invalid_updates=[{"revision": "main"}, {"tasks": ("",)}, {"default_for": ("other",)}],
     )
-    register_batch_evidence_samples(register_samples)
+    register_catalogue_part_samples(register_samples)
     register_samples(
         Catalogue,
         lambda: [

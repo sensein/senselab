@@ -65,6 +65,15 @@ groups:
   attribution: true
   ids: [CC-BY-NC-SA-4.0]
 - derivation: >-
+    The generic OpenRAIL license a hub card names `openrail`, with no license file in the repository: a use-based
+    license, so the grant depends on behavioural restrictions its text states and the card does not reproduce.
+    Commercial use is therefore not derivable from the identifier and is unknown; a redistribution carries the license
+    and its restrictions with it, so the notice is kept.
+  commercial_use: unknown
+  copyleft: none
+  attribution: true
+  ids: [LicenseRef-openrail]
+- derivation: >-
     Vendor end-user agreements (NVIDIA CUDA runtime libraries and the CUTLASS DSL): proprietary text whose
     redistribution and commercial-use terms are not derivable from an identifier, so commercial use is unknown.
     No copyleft; the agreement is to be kept with any redistribution.
