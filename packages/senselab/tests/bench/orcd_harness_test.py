@@ -4,6 +4,7 @@ The driver's commands each run against a tiny fake run made by the product itsel
 twice: the second run is the resume), so an API change in the runtime breaks this test and not a queued job.
 """
 
+import ast
 import importlib.util
 import json
 import os
@@ -579,6 +580,37 @@ def test_the_classify_step_defaults_to_alpha_and_refuses_a_checkout_that_is_not_
     refusal = [c for c in commands if "senselab.audio.tasks.classification" in c]
     assert len(refusal) == 1 and '"$CLASSIFY_1X_PYTHON" -c' in refusal[0] and "exit 3" in refusal[0]
     assert text.index(refusal[0]) < text.index("uv run --no-sync pytest")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("tier", ["cpu", "gpu"])
+def test_the_enhance_step_refuses_a_missing_hf_token_before_any_work(tier: str, tmp_path: Path) -> None:
+    """Brouhaha is gated: without HF_TOKEN the step exits 2 naming it, before a setup that clones and syncs."""
+    environment = {"PATH": os.environ["PATH"], "SCRIPTS_DIR": str(STEPS), "TIER": tier, "WORK_ROOT": str(tmp_path)}
+    done = subprocess.run(
+        ["bash", str(STEPS / "step-enhance.sh")],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+        env=environment,
+    )
+    assert done.returncode == 2 and "HF_TOKEN" in done.stderr and "pyannote/brouhaha" in done.stderr, done.stderr
+    assert not (tmp_path / "work").exists()
+
+
+@pytest.mark.logic
+def test_the_brouhaha_golden_pins_the_ref_main_before_the_1x_worker_loads() -> None:
+    """1.x stages the gated model by commit and its offline worker loads `main`, so the script pins `main` first."""
+    tree = ast.parse((EXIT.parent / "enhance_scene_golden_1x.py").read_text(encoding="utf-8"))
+    (scene,) = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_scene"]
+    calls = sorted(
+        (c.lineno, c.func.id if isinstance(c.func, ast.Name) else getattr(c.func, "attr", ""))
+        for c in ast.walk(scene)
+        if isinstance(c, ast.Call)
+    )
+    names = [name for _, name in calls]
+    assert names.index("pin_main_ref") < names.index("extract_brouhaha_frames")
 
 
 @pytest.mark.logic

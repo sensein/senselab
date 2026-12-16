@@ -16,11 +16,12 @@ model loads float32, as 2.x does, and the enhancement record names its dtype. 1.
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import torch
-from golden_1x import RATE, hex_of, utterances
+from golden_1x import RATE, hex_of, pin_main_ref, utterances
 
 KINDS = ("enhance", "scene")
 
@@ -46,8 +47,13 @@ def _enhance(  # noqa: PLR0913 - the audio, the model and its revision, the devi
 
 
 def _scene(audio: Any, model_id: str, revision: str, device: Any) -> dict[str, Any]:  # noqa: ANN401 - 1.x
-    """Return the 1.x Brouhaha frames of `audio`."""
+    """Return the 1.x Brouhaha frames of `audio`, its offline worker loading the commit staged here as `main`."""
+    from huggingface_hub import constants, snapshot_download  # noqa: PLC0415 - 1.x
+
     from senselab.audio.tasks.scene_quality.brouhaha import extract_brouhaha_frames  # noqa: PLC0415 - 1.x
+
+    snapshot_download(model_id, revision=revision, token=os.environ.get("HF_TOKEN"))
+    pin_main_ref(Path(constants.HF_HUB_CACHE), model_id, revision)
 
     frames = extract_brouhaha_frames([audio], device=device, model_id=model_id, revision=revision)[0]
     assert frames is not None, "1.x returned no Brouhaha frames"

@@ -4,6 +4,7 @@ A golden script runs in the environment of a synced 1.x checkout and imports thi
 """
 
 import io
+import re
 import tarfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -60,3 +61,18 @@ def utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
             if len(found) == count:
                 break
     return found
+
+
+def pin_main_ref(hub_cache: Path, model_id: str, commit: str) -> None:
+    """Make `refs/main` of `model_id` in `hub_cache` name `commit`, so an offline load that names no revision finds it.
+
+    Raises:
+        ValueError: `commit` is not a 40-hex commit.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"refs/main is pinned to a 40-hex commit, not {commit!r}")
+    ref = hub_cache / f"models--{model_id.replace('/', '--')}" / "refs" / "main"
+    ref.parent.mkdir(parents=True, exist_ok=True)
+    staged = ref.with_name(f"main.{commit}.tmp")
+    staged.write_text(commit)
+    staged.replace(ref)

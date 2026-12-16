@@ -9,7 +9,7 @@
 # cloned and `uv sync`ed in its own checkout, whose interpreter runs benchmarks/enhance_scene_golden_1x.py; 1.x builds its
 # own Brouhaha subprocess env on first use. A checkout that cannot import `senselab.audio.tasks.speech_enhancement` and
 # `senselab.audio.tasks.scene_quality` (a 2.x commit) is refused with exit 3 before pytest. pyannote/brouhaha is gated:
-# HF_TOKEN names an account that accepted its conditions.
+# HF_TOKEN is required (the step exits 2 without it) and names an account that accepted its conditions.
 # At most 900 s per test. Never `-n`.
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --dependency=afterok:<prepare job> --partition="$CPU_PARTITION" --cpus-per-task=8 --mem=32G --time=03:00:00 \
@@ -30,6 +30,7 @@
 # `peak_bytes_<s>s`, with `allocated_bytes_<s>s`, the loaded model, to read the peak above it), which grows with the segment; the 10 s default rests on the cpu measurements until then.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
+[ -n "${HF_TOKEN:-}" ] || { echo "HF_TOKEN is not set: pyannote/brouhaha is gated, so it must name an account that accepted its conditions" >&2; exit 2; }
 REF_1X_SHA="${REF_1X_SHA:-c4bb902b71725dd758dfad92b9f6fc182c71fef6}"
 [[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
 TIER="${TIER:?TIER is cpu or gpu}"
