@@ -2191,9 +2191,12 @@ on:** Tasks 0b, 1b, 12c.
 (`speaker_diarization/sortformer*.py`) and of `audio.speech_to_text` (`speech_to_text/canary_qwen*.py`), written from
 the 1.x subprocess workers; catalogue, env and model license records.
 
-- [ ] **Step 1–3:** contract tests; `test_no_task_per_backend`; ORCD: env build, parity against 1.x on the fixture (DER
-  for Sortformer, WER and word times for Canary-Qwen) under run-config thresholds; `test_batch_invariant_sortformer`,
-  `test_batch_invariant_canary_qwen`; review, commit, CI green, ledger rows.
+- [x] **Step 1–3 (PR 715; the cuda runs, review and CI are owed):** contract tests; `test_no_task_per_backend`; env
+  `nemo` built and run on cpu; parity against 1.x on the fixture (`test_member_diarize_sortformer_parity` DER 0.0,
+  `test_member_transcribe_canary_qwen_parity` WER 0.0; the model emits no word times, so the brief's word times are
+  `audio.align`'s, Task 19); the generated `test_batch_invariant_sortformer` and `test_batch_invariant_canary-qwen`
+  (the case is named by the backend, which keeps its hyphen); review, commit, CI green. C-7 and C-22 stay open;
+  R-367 to R-370 are the owner's.
 
 ### Task 19: Qwen3-ASR and `audio.align` (Qwen3 aligner, MMS, pasketti-phonetic) (C-7)
 
