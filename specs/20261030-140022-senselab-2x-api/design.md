@@ -1252,6 +1252,10 @@ each isolated):
   "missing for this row and column"; amended in place, never released. The comparison already reads NaN as absent, so a
   missing value agrees with a missing value and not with a number; `signal.summarize` leaves it out of every statistic
   and of `count`, and a group with none measured reads NaN in a column that is not a level.
+- **f0 range (owner, 2026-12-15).** The derived range is 1.x's narrowing, widened to `min_voiced / m` and `max_voiced * m`
+  (`m` is the backend param `pitch_range_margin`, 1.2, measured) inside the search range, so a frame the wide pass
+  found voiced is never cut off; `pitch_range_widened` says it moved. A given `f0_range_hz` is used as given. 2.x
+  ranges are a superset of 1.x's (register R-363). `praat` is backend version 2.
 - **Summary.** One row `[0, length)` on the audio's clock, one named column with a unit per feature. `praat` offers the
   37 summary names of 1.x's composite, each group measured on its own: a feature Praat leaves undefined is NaN, as in
   1.x, and the f0 range is derived only for the groups that read it. A given `f0_range_hz` is echoed in

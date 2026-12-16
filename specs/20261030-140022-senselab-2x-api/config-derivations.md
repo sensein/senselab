@@ -737,7 +737,7 @@ The causes under which the run could not produce the value now: `awaiting-review
 
 ### f0_range_hz
 
-`None` derives the recording's own range as 1.x does (`derive_f0_range`): a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params, and only for the groups that read it (not `duration`, not the formant track). A given range replaces the derivation: `pitch_floor` and `pitch_ceiling` echo it, and `pitch_frames` and `pitch_range_fell_back`, which describe the derivation, are NaN.
+`None` derives the recording's own range as 1.x does (`derive_f0_range`): a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params, and only for the groups that read it (not `duration`, not the formant track). The narrowed range is then widened (owner, 2026-12-15: derive the range, but never cut off frames the wide search found voiced): `floor = max(search_floor, min(narrowed_floor, min_voiced_f0 / m))` and `ceiling = min(search_ceiling, max(narrowed_ceiling, max_voiced_f0 * m))`, `m` being `pitch_range_margin`. The fallback to the search range and the no-pitch case are unchanged, and `pitch_range_widened` is 1 where the widening moved the range. Every group that reads the range reads the widened one. 2.x's range is therefore a superset of 1.x's, and a feature differs from 1.x wherever the widening applies. A given range replaces the derivation and is used exactly: `pitch_floor` and `pitch_ceiling` echo it, and `pitch_frames`, `pitch_range_fell_back` and `pitch_range_widened`, which describe the derivation, are NaN.
 
 ### win_length_s, hop_length_s
 
@@ -746,6 +746,19 @@ The causes under which the run could not produce the value now: `awaiting-review
 ### praat backend params
 
 `search_floor_hz` 50 and `search_ceiling_hz` 600 are 1.x's wide search. `pitch_floor_divisor` 1.5, `pitch_ceiling_quartile_multiplier` 2.5, `pitch_pinned_percentile` 95, `pitch_excursion_multiplier` 1.5 and `pitch_pinned_octave_ratio` 2.0 are 1.x's `DEFAULT_PITCH_*` constants, taken from Hirst (2011) and the senselab triage derivation (`praat_features` in `specs/20260817-triage-workflow-dag/config-derivations.md`). `max_formants` 5, `maximum_formant_hz` 5000 and `pre_emphasis_from_hz` 50 are 1.x's `measure_f1f2_formants_bandwidths` defaults, Praat's own for an adult voice. The percentiles of the narrowing (5 and 75) and the arguments Praat's own commands take (the 0.0001 s, 0.02 s and 1.3 period limits of jitter and shimmer, the 1.6 amplitude factor, the harmonicity silence threshold 0.1 and 4.5 periods per window, the long-term-average-spectrum and slope bands) are Praat's documented defaults, copied from 1.x and constants of the worker.
+
+### pitch_range_margin
+
+`pitch_range_margin` 1.2 is measured (`benchmarks/voice_features_pitch_margin.py`, 8 seeds of 14 synthetic voices of 3 s, pulse trains of 1% period jitter through three formants at 35 dB SNR: steady 80 to 400 Hz, glides 110 to 220 and 200 to 400 Hz, intonation of 120 and 220 Hz at plus and minus 30%, a creaky alternation of 50 and 70 Hz, and brief excursions of 0.12 s in a steady voice: 120 to 330, 120 to 62 and 220 to 100 Hz). For each `m` of 1.0, 1.05, 1.1 and 1.2 it counts the voices in which a frame the wide pass found voiced is lost, or lies a factor above 1.8 from its wide value, in pass 2 over the widened range. Frames within 15 ms of a jump of the true f0 are not compared, because the analysis window there holds two f0.
+
+| m | pass 2 by autocorrelation (summary) | pass 2 by cross-correlation (tracks) |
+|---|---|---|
+| 1.0 | 0 of 112 | 5 of 112 |
+| 1.05 | 1 of 112 | 2 of 112 |
+| 1.1 | 3 of 112 | 1 of 112 |
+| 1.2 | 0 of 112 | 1 of 112 |
+
+The one voice at 1.2 by cross-correlation (120 to 330 Hz, one seed, one displaced frame) fails at every `m`, so it is not a matter of range. The single lost frames at 1.05 and 1.1 by autocorrelation are voicing flicker at an excursion edge that comes and goes with the analysis window the floor sets, and do not occur at 1.0 or 1.2. 1.2 is the smallest `m` whose failures are only that residual, for both methods. The brief excursions in the real-engine tests (`test_a_brief_excursion_stays_voiced_and_is_not_halved_in_the_f0_track`) hold an f0 frame within 5% of the excursion's f0 at 1.2 and, at the narrowed range of 1.x, read it halved.
 
 ### minimum input
 
