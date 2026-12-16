@@ -34,9 +34,13 @@ backend is unbatched until a new run is recorded.
 
 ## Brouhaha 1.x harness failure
 
-The token reached the 1.x parent: it fetched the gated files. 1.x stages the model with `revision=<commit>`, which
-writes `snapshots/<commit>/` and no `refs/`, then runs its worker offline with `Model.from_pretrained(<id>)`, which
-reads `refs/main`. The campaign's `hf/hub/models--pyannote--brouhaha` held the snapshot and no `refs/` directory, so
-the worker found nothing in the cache. The 2.x side loads by the commit and was not affected. The golden script now
-stages the pinned commit and writes `refs/main` before the 1.x call (`pin_main_ref`), and `step-enhance.sh` exits 2
-when `HF_TOKEN` is unset.
+Job 33188287: 1.x returned no Brouhaha frames in both parity cases. The token reached the 1.x parent, which fetched the
+gated files into the campaign's hub cache. The 1.x worker runs offline in its own venv (pyannote 3,
+`huggingface_hub` 0.23) and calls `Model.from_pretrained(<id>)`. That call reads the cache directory `PYANNOTE_CACHE`
+(default under the home directory, where nothing was staged) and loads the ref `main`; 1.x stages by commit, which
+writes `snapshots/<commit>/` and no `refs/`. The 2.x side loads by commit from the hub cache and was not affected.
+
+A first fix at `61118781e` pinned `refs/main` only; job 33193897 failed the same two cases with the same message, and
+the hub cache then held `refs/main`, so the cache directory was the cause. `offline_load_of` in
+`benchmarks/golden_1x.py` writes `refs/main` and sets `PYANNOTE_CACHE` to the hub cache; the golden stages the pinned
+commit and calls it before the 1.x call. `step-enhance.sh` exits 2 when `HF_TOKEN` is unset.

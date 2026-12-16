@@ -600,8 +600,8 @@ def test_the_enhance_step_refuses_a_missing_hf_token_before_any_work(tier: str, 
 
 
 @pytest.mark.logic
-def test_the_brouhaha_golden_pins_the_ref_main_before_the_1x_worker_loads() -> None:
-    """1.x stages the gated model by commit and its offline worker loads `main`, so the script pins `main` first."""
+def test_the_brouhaha_golden_stages_the_offline_load_before_the_1x_worker_runs() -> None:
+    """1.x stages the gated model by commit and its offline pyannote worker loads `main` from its own cache dir."""
     tree = ast.parse((EXIT.parent / "enhance_scene_golden_1x.py").read_text(encoding="utf-8"))
     (scene,) = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_scene"]
     calls = sorted(
@@ -610,7 +610,7 @@ def test_the_brouhaha_golden_pins_the_ref_main_before_the_1x_worker_loads() -> N
         if isinstance(c, ast.Call)
     )
     names = [name for _, name in calls]
-    assert names.index("pin_main_ref") < names.index("extract_brouhaha_frames")
+    assert names.index("offline_load_of") < names.index("extract_brouhaha_frames")
 
 
 @pytest.mark.logic

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from golden_1x import RATE, hex_of, pin_main_ref, utterances
+from golden_1x import RATE, hex_of, offline_load_of, utterances
 
 KINDS = ("enhance", "scene")
 
@@ -47,13 +47,13 @@ def _enhance(  # noqa: PLR0913 - the audio, the model and its revision, the devi
 
 
 def _scene(audio: Any, model_id: str, revision: str, device: Any) -> dict[str, Any]:  # noqa: ANN401 - 1.x
-    """Return the 1.x Brouhaha frames of `audio`, its offline worker loading the commit staged here as `main`."""
+    """Return the 1.x Brouhaha frames of `audio`, its offline worker loading the commit staged here."""
     from huggingface_hub import constants, snapshot_download  # noqa: PLC0415 - 1.x
 
     from senselab.audio.tasks.scene_quality.brouhaha import extract_brouhaha_frames  # noqa: PLC0415 - 1.x
 
     snapshot_download(model_id, revision=revision, token=os.environ.get("HF_TOKEN"))
-    pin_main_ref(Path(constants.HF_HUB_CACHE), model_id, revision)
+    offline_load_of(Path(constants.HF_HUB_CACHE), model_id, revision, os.environ)
 
     frames = extract_brouhaha_frames([audio], device=device, model_id=model_id, revision=revision)[0]
     assert frames is not None, "1.x returned no Brouhaha frames"

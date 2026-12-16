@@ -6,7 +6,7 @@ A golden script runs in the environment of a synced 1.x checkout and imports thi
 import io
 import re
 import tarfile
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
 
@@ -63,8 +63,11 @@ def utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
     return found
 
 
-def pin_main_ref(hub_cache: Path, model_id: str, commit: str) -> None:
-    """Make `refs/main` of `model_id` in `hub_cache` name `commit`, so an offline load that names no revision finds it.
+def offline_load_of(hub_cache: Path, model_id: str, commit: str, environ: MutableMapping[str, str]) -> None:
+    """Let an offline pyannote 3 load of `model_id` find `commit`, staged in `hub_cache`, through `environ`.
+
+    pyannote 3 reads `PYANNOTE_CACHE`, not the hub cache, and loads the ref `main`; this points the first at the hub
+    cache and makes `refs/main` of the model name `commit`.
 
     Raises:
         ValueError: `commit` is not a 40-hex commit.
@@ -76,3 +79,4 @@ def pin_main_ref(hub_cache: Path, model_id: str, commit: str) -> None:
     staged = ref.with_name(f"main.{commit}.tmp")
     staged.write_text(commit)
     staged.replace(ref)
+    environ["PYANNOTE_CACHE"] = str(hub_cache)

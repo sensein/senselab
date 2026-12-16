@@ -85,30 +85,37 @@ def _cached_snapshot(hub: Path, model: str, sha: str) -> None:
 
 
 @pytest.mark.logic
-def test_a_model_staged_by_commit_loads_offline_by_the_ref_main_once_it_is_pinned(tmp_path: Path) -> None:
-    """An offline load naming no revision finds a model staged by commit only once `refs/main` names that commit."""
+def test_a_model_staged_by_commit_loads_offline_through_pyannotes_cache_once_it_is_made_the_hub_cache(
+    tmp_path: Path,
+) -> None:
+    """An offline pyannote 3 load (its own cache dir, no revision) finds a model staged by commit in the hub cache."""
     hf_hub = pytest.importorskip("huggingface_hub")
     errors = pytest.importorskip("huggingface_hub.errors")
     sha = "a" * 40
-    _cached_snapshot(tmp_path, "org/m", sha)
+    hub = tmp_path / "hub"
+    _cached_snapshot(hub, "org/m", sha)
+    environ: dict[str, str] = {}
 
     def load() -> str:
-        return str(hf_hub.hf_hub_download("org/m", "config.json", cache_dir=tmp_path, local_files_only=True))
+        pyannote_cache = environ.get("PYANNOTE_CACHE", str(tmp_path / "torch" / "pyannote"))
+        return str(hf_hub.hf_hub_download("org/m", "config.json", cache_dir=pyannote_cache, local_files_only=True))
 
     with pytest.raises(errors.LocalEntryNotFoundError):
         load()
-    _helper().pin_main_ref(tmp_path, "org/m", sha)
+    _helper().offline_load_of(hub, "org/m", sha, environ)
     assert sha in load()
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize("ref", ["main", "a" * 39, "A" * 40, ""])
-def test_the_ref_main_is_pinned_to_a_commit_never_to_a_ref(tmp_path: Path, ref: str) -> None:
-    """Only a 40-hex commit is written, and a second pin replaces the first."""
+def test_an_offline_load_is_staged_for_a_commit_never_for_a_ref(tmp_path: Path, ref: str) -> None:
+    """Only a 40-hex commit is written, and a second staging replaces the first."""
     helper = _helper()
+    environ: dict[str, str] = {}
     with pytest.raises(ValueError, match="40-hex"):
-        helper.pin_main_ref(tmp_path, "org/m", ref)
-    assert not list(tmp_path.iterdir())
-    helper.pin_main_ref(tmp_path, "org/m", "a" * 40)
-    helper.pin_main_ref(tmp_path, "org/m", "b" * 40)
+        helper.offline_load_of(tmp_path, "org/m", ref, environ)
+    assert not list(tmp_path.iterdir()) and not environ
+    helper.offline_load_of(tmp_path, "org/m", "a" * 40, environ)
+    helper.offline_load_of(tmp_path, "org/m", "b" * 40, environ)
     assert (tmp_path / "models--org--m" / "refs" / "main").read_text() == "b" * 40
+    assert environ == {"PYANNOTE_CACHE": str(tmp_path)}
