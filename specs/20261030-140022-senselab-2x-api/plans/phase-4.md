@@ -2235,9 +2235,11 @@ commit, each with its `bigcode-openrail-m` license record.
 `strategy` parameter: the energy composition had only audio_analysis members and is not migrated (owner decision 33;
 it is `signal.envelope` → `signal.activity`, both 2.x tasks). No `audio.voice_activity` task.
 
-- [ ] **Step 1–3:** `test_member_<name>_parity` per C-11 member on the fixture (ORCD for the diarization strategy);
+- [x] **Step 1–3 (PR 718; the cuda run, review and CI are owed):** `test_member_detect_voice_activity_parity` (the one member this task ports; the other three are not migrated or Phase 5) on two-speaker LibriSpeech recordings against 1.x at alpha `c4bb902b`, cpu;
+  `test_diarization_vad_reuses_pipeline_diarize` (logic: the nested diarize node and a direct `audio.diarize` on the same recordings are one job) and `test_diarization_vad_runs_diarize_once_on_real_weights` (usecase: `finished` twice, `cache_hit` twice); `test_defaults_declared_per_member`; review, commit, CI green. C-11 stays open for the Phase 5 `qc_voice_activity_detection`; R-376 is the owner's.
+  (original text, kept for the record: `test_member_<name>_parity` per C-11 member on the fixture (ORCD for the diarization strategy);
   `test_diarization_vad_reuses_pipeline_diarize` (inside a larger pipeline, diarization runs once);
-  `test_defaults_declared_per_member`; review, commit, CI green; C-11 closed.
+  `test_defaults_declared_per_member`; review, commit, CI green; C-11 closed.)
 
 ### Task 20c: Merge C-10: speaker enrollment and similarity
 

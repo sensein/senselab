@@ -969,3 +969,11 @@ No setting meets 2 frames of MMS: the 6.0 frames at the start of the chosen sett
 ### batch_invariance
 
 Removing the compile directory from the `-r` and `-c` annotations of the env locks rewrote only comment lines (every non-comment line of every lock is unchanged, checked against the lock on the integration branch), but a batch-invariance run is bound to the sha of its lock file, so the `env_lock` of the `yamnet`, `sepformer` and `brouhaha` runs is re-bound to the rewritten file. The runs themselves (jobs, commits, devices, params digests) are those of the ORCD run, whose environments installed the same pinned packages.
+
+## packages/senselab/src/senselab/pipelines/voice_activity.py (Task 19b)
+
+`op="union"` with no `gap_s` and no `duration_s`: the pipeline reports the times at which any speaker is heard. 1.x `detect_human_voice_activity_in_audios` closed no gap and dropped no segment, so what it returned, each diarization segment relabelled `VOICE`, covers the times the union of the segments covers; a gap closed or a duration cut here would be a threshold nothing measured. The `exclusive` param of `audio.diarize` keeps its default, true, which is the view 1.x read (`diarize_audios_with_pyannote(exclusive=True)`). `model` has no default of its own: 1.x's `model=None` is the diarization model of the catalogue, `pyannote/speaker-diarization-community-1`, which `audio.diarize` reads when its node names none, and 1.x passed no speaker count.
+
+## packages/senselab/tests/pipelines/voice_activity_parity_test.py (Task 19b)
+
+`RECORDINGS` 2: recording `i` is the first utterance of speaker `i` followed at once by that of speaker `i + 1` (the first three speakers of LibriSpeech test-clean: 9.8 s and 23.7 s), so each holds a change of speaker. Pyannote's partition left a gap at every change on the six recordings tried (no touching or overlapping pair among 29 segments), so the union merges nothing on this fixture and the comparison is of the pipeline against 1.x's segments; the merge of touching turns is tested on the turns of the `pyannote` stub worker (`test_the_union_merges_the_touching_turns_the_diarization_worker_gives`). The boundary bound is the run config's `time_ns` threshold, never restated.
