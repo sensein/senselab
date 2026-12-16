@@ -89,3 +89,17 @@ No public child-speech corpus with laryngograph or EGG reference pitch was found
 Saarbrücken Voice Database (CC-BY-4.0, raw EGG, sustained vowels and one sentence, mostly adult; no reference f0
 track), the LDC Child Subglottal Resonances Database (LDC2022S02; ages about 7-17, subglottal accelerometer, not EGG;
 LDC licence) and Bridge2AI-Voice pediatric (derived features only, credentialed access).
+
+## FCPE studies (owner decision 2026-12-16: FCPE for pitch, Praat for the rest)
+
+Code: `fcpe_study.py`, on full-corpus FCPE runs on CPU (`TIER=fcpe-study`).
+
+- FCPE's confidence is the peak of its latent; a frame is voiced where it exceeds the threshold (upstream masks at
+  `<=`). The threshold minimising VDE on PTDB-TUG is chosen from `fcpe_study.thresholds` and scored, with the default
+  0.006, on Keele (held out) and PTDB-TUG, with the speaker bootstrap above.
+- Praat range: (i) 1.x narrowing of a wide ac pass; (ii) [p1 / m, p99 * m] of FCPE's voiced f0 at the chosen
+  threshold, clipped to 50-600 Hz, for m in {1.0, 1.1, 1.2}; a recording with no voiced FCPE frame falls back to (i).
+  m is chosen by minimum Praat GPE on PTDB-TUG. For each range: Praat ac f0 (5 ms) against the laryngograph, and 1.x
+  local jitter, local shimmer (`To PointProcess (periodic, cc)`) and mean HNR (`To Harmonicity (cc)`). The change
+  from (i) to (ii) is reported as median and p90 relative change and the count of recordings above 10%; HNR also
+  in absolute dB, since relative change of a dB value near 0 is unbounded.

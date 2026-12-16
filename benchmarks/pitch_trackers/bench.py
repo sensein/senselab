@@ -8,7 +8,8 @@ Usage (from this directory's environment, built from requirements.txt)::
     python bench.py selfcheck --tracker T --device X --out RUNS # frame-time lag on a synthetic glide
     python bench.py aggregate --data-root R --runs RUNS --out RESULTS
 
-TIER is `cpu-light` (Praat, pYIN), `cpu-neural` (neural trackers on CPU) or `gpu` (neural trackers on CUDA).
+TIER is `cpu-light` (Praat, pYIN), `cpu-neural` (neural trackers on CPU), `gpu` (neural trackers on CUDA) or
+`fcpe-study` (FCPE on CPU, for fcpe_study.py).
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ TIERS = {
     "cpu-light": [(n, "cpu") for n, s in trackers.TRACKERS.items() if s.devices == ("cpu",) and n != "swiftf0"],
     "cpu-neural": [(n, "cpu") for n, s in trackers.TRACKERS.items() if "cuda" in s.devices or n == "swiftf0"],
     "gpu": [(n, "cuda") for n, s in trackers.TRACKERS.items() if "cuda" in s.devices],
+    "fcpe-study": [("fcpe", "cpu")],
 }
 
 

@@ -13,6 +13,8 @@
 #                   first PER_SPEAKER (default 5) PTDB recordings of each speaker. TIER=gpu needs ALLOC_GUARD (the
 #                   orcd-remote allocation guard) and an H100.
 #   STEP=aggregate  score every run: $CAMPAIGN/results/results.{csv,md}.
+#   FCPE study (fcpe_study.py): STEP=run TIER=fcpe-study (array 0-1: FCPE on CPU over both corpora, then the
+#   laryngograph pass), STEP=fcpe-threshold, STEP=fcpe-praat (array 0-7: corpus x range rule), STEP=fcpe-report.
 # Optional, for a cluster smoke: LIMIT (recordings per dataset), RUNS_DIR and RESULTS_DIR (default under $CAMPAIGN).
 # Array sizes: cpu-light 0-9 (nine trackers and the laryngograph pass), cpu-neural 0-4; gpu runs as one job.
 # Placeholders only (P-28). Example:
@@ -95,7 +97,7 @@ print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, re
       nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }
     fi
     mapfile -t TASKS < <(py "$BENCH/bench.py" tasks "$TIER")
-    [ "$TIER" = cpu-light ] && TASKS+=("lx cpu")
+    case "$TIER" in cpu-light | fcpe-study) TASKS+=("lx cpu") ;; esac
     if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
       [ "$SLURM_ARRAY_TASK_ID" -lt "${#TASKS[@]}" ] || { echo "array task $SLURM_ARRAY_TASK_ID: tier has ${#TASKS[@]}" >&2; exit 2; }
       TASKS=("${TASKS[$SLURM_ARRAY_TASK_ID]}")
@@ -118,9 +120,27 @@ print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, re
     done
     echo "run: done ${TASKS[*]}"
     ;;
+  fcpe-threshold)
+    py "$BENCH/fcpe_study.py" threshold --data-root "$DATA_ROOT" --runs "${RUNS_DIR:-$CAMPAIGN/runs}" \
+      --out "${RESULTS_DIR:-$CAMPAIGN/results}"
+    ;;
+  fcpe-praat)
+    mapfile -t RULES < <(py "$BENCH/fcpe_study.py" rules)
+    i="${SLURM_ARRAY_TASK_ID:?fcpe-praat runs as an array}"
+    n=${#RULES[@]}
+    [ "$i" -lt $((2 * n)) ] || { echo "array task $i: fcpe-praat has $((2 * n))" >&2; exit 2; }
+    ds=(ptdb keele)
+    py "$BENCH/fcpe_study.py" praat --dataset "${ds[$((i / n))]}" --rule "${RULES[$((i % n))]}" \
+      --data-root "$DATA_ROOT" --runs "${RUNS_DIR:-$CAMPAIGN/runs}" --out "${RESULTS_DIR:-$CAMPAIGN/results}" \
+      ${LIMIT:+--limit "$LIMIT"}
+    ;;
+  fcpe-report)
+    py "$BENCH/fcpe_study.py" report --data-root "$DATA_ROOT" --runs "${RUNS_DIR:-$CAMPAIGN/runs}" \
+      --out "${RESULTS_DIR:-$CAMPAIGN/results}"
+    ;;
   aggregate)
     py "$BENCH/bench.py" aggregate --data-root "$DATA_ROOT" --runs "${RUNS_DIR:-$CAMPAIGN/runs}" \
       --out "${RESULTS_DIR:-$CAMPAIGN/results}"
     ;;
-  *) echo "STEP is data, env, run or aggregate" >&2; exit 2 ;;
+  *) echo "STEP is data, env, run, aggregate, fcpe-threshold, fcpe-praat or fcpe-report" >&2; exit 2 ;;
 esac

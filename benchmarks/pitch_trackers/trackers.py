@@ -298,11 +298,17 @@ def _fcpe(device: str, settings: Mapping[str, Any]) -> tuple[Tracker, dict[str, 
     hop = int(model.get_hop_size()) * rate / int(model.get_model_sr())
 
     def track(samples: numpy.ndarray) -> Track:
-        f0 = model(torch.from_numpy(samples)[None, :, None], rate, "local_argmax", threshold)
+        """The local-argmax f0 of every frame; voiced where the peak of the latent exceeds the threshold."""
+        with torch.no_grad():
+            mel = model.wav2mel(torch.from_numpy(samples)[None, :, None].to(model.tensor_device_marker.device), rate)
+            latent = model.model(mel)
+            cents = model.model.latent2cents_local_decoder(latent, mask=False)
+            f0 = model.model.cent_to_f0(cents)[0, :, 0]
+            conf = latent.max(dim=-1).values[0]
         _sync(device)
-        f0 = f0[0, :, 0].cpu().numpy().astype(numpy.float64)
+        f0, conf = (x.cpu().numpy().astype(numpy.float64) for x in (f0, conf))
         times = numpy.arange(f0.size) * hop / rate
-        return Track(times, f0, f0 > 0, numpy.full(f0.size, numpy.nan))
+        return Track(times, f0, conf > threshold, conf)
 
     weights = Path(torchfcpe.__file__).parent / "assets" / "fcpe_c_v001.pt"
     return track, {"torchfcpe_weights_sha256": _sha256(weights), **_torch_threads()}
