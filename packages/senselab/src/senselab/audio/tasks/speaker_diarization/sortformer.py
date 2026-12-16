@@ -27,8 +27,10 @@ MEL_HOP_SAMPLES = 160
 SUBSAMPLING = 8
 """Mel frames per model frame: its `encoder.subsampling_factor`."""
 FRAME_STEP_NS = frame_step_ns(SUBSAMPLING * MEL_HOP_SAMPLES, EXPECTED_RATE)
-MIN_INPUT_NS = MEL_HOP_SAMPLES * NS_PER_S // EXPECTED_RATE
-"""The shortest audio, in ns, the model takes: two mel frames, below which its first convolution fails."""
+MIN_MEL_FRAMES = 2
+"""The fewest feature frames the model takes: its per-feature normaliser refuses one, which has no spread."""
+MIN_INPUT_NS = MIN_MEL_FRAMES * MEL_HOP_SAMPLES * NS_PER_S // EXPECTED_RATE
+"""The shortest audio, in ns, with `MIN_MEL_FRAMES` feature frames: the model counts `samples // MEL_HOP_SAMPLES`."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 _HINTS = ("num_speakers", "min_speakers", "max_speakers")
 _STUB_SPEAKERS = 2
@@ -91,6 +93,10 @@ class Model:
         step = model_step_ns(int(loaded._cfg.encoder.subsampling_factor), float(loaded._cfg.preprocessor.window_stride))  # noqa: SLF001
         if step != FRAME_STEP_NS:
             raise ValueError(f"the model's frame is {step} ns, not the declared {FRAME_STEP_NS} ns")
+        least = -(-MIN_INPUT_NS * EXPECTED_RATE // NS_PER_S)
+        frames = [int(loaded.preprocessor.featurizer.get_seq_len(torch.tensor([n]))) for n in (least - 1, least)]
+        if frames != [MIN_MEL_FRAMES - 1, MIN_MEL_FRAMES]:
+            raise ValueError(f"the model has {frames} feature frames at the declared minimum less one sample and at it")
         self.model = loaded
         self.time_step_ns = step
 

@@ -115,6 +115,41 @@ def test_turns_are_ordered_by_start_then_end_then_speaker() -> None:
 
 
 @pytest.mark.logic
+def test_a_model_whose_feature_frames_differ_from_the_declared_minimum_is_refused_at_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The load counts the model's own feature frames at the minimum and one sample under it."""
+    for hop, message in ((320, "minimum"), (80, "minimum")):
+
+        class Loaded:
+            _cfg = types.SimpleNamespace(
+                encoder=types.SimpleNamespace(subsampling_factor=8),
+                preprocessor=types.SimpleNamespace(window_stride=0.01),
+            )
+            preprocessor = types.SimpleNamespace(
+                featurizer=types.SimpleNamespace(get_seq_len=lambda lengths, hop=hop: lengths // hop)
+            )
+
+            def eval(self) -> "Loaded":
+                return self
+
+        fakes = {
+            "huggingface_hub": types.SimpleNamespace(hf_hub_download=lambda *a, **k: "/local/model.nemo"),
+            "nemo": types.ModuleType("nemo"),
+            "nemo.collections": types.ModuleType("nemo.collections"),
+            "nemo.collections.asr": types.ModuleType("nemo.collections.asr"),
+            "nemo.collections.asr.models": types.SimpleNamespace(
+                SortformerEncLabelModel=types.SimpleNamespace(restore_from=lambda **k: Loaded())
+            ),
+        }
+        for name, module in fakes.items():
+            monkeypatch.setitem(sys.modules, name, module)
+        pytest.importorskip("torch")
+        with pytest.raises(ValueError, match=message):
+            sf.load({"model": {"source": "hf", "id": sf.MODEL_ID, "identity": "ab" * 20}, "device": "cpu"})
+
+
+@pytest.mark.logic
 def test_a_model_with_another_frame_is_refused_at_load(monkeypatch: pytest.MonkeyPatch) -> None:
     """The frame the load reads from the model must be the declared one: a model of 4 mel hops per frame fails."""
     commit = "ab" * 20
@@ -170,7 +205,8 @@ def test_input_below_the_declared_minimum_is_a_content_fault() -> None:
     """One sample under the declared minimum fails as a content fault; the minimum itself is diarized."""
     n = -(-sf.MIN_INPUT_NS * sf.EXPECTED_RATE // 1_000_000_000)
     short, ok = _run([_item("s", _tone((n - 1) / 16000)), _item("o", _tone(n / 16000))])
-    assert n == 160 and isinstance(short["error"], ContentFault) and "outputs" in ok
+    assert n == 320 == sf.MIN_MEL_FRAMES * sf.MEL_HOP_SAMPLES
+    assert isinstance(short["error"], ContentFault) and "outputs" in ok
 
 
 @pytest.mark.logic
@@ -211,6 +247,9 @@ def test_the_model_file_is_fetched_and_restored_at_the_pinned_commit(monkeypatch
     class Loaded:
         _cfg = types.SimpleNamespace(
             encoder=types.SimpleNamespace(subsampling_factor=8), preprocessor=types.SimpleNamespace(window_stride=0.01)
+        )
+        preprocessor = types.SimpleNamespace(
+            featurizer=types.SimpleNamespace(get_seq_len=lambda lengths: lengths // 160)
         )
 
         def eval(self) -> "Loaded":
@@ -337,8 +376,8 @@ def test_turns_stay_inside_audio_of_every_length_around_a_frame(real_worker: Rea
 
 @pytest.mark.env
 @pytest.mark.model
-def test_declared_minimum_is_the_shortest_audio_the_model_takes(real_worker: RealWorkers) -> None:
-    """The model runs at `MIN_INPUT_NS` and fails inside its convolutions one sample below it."""
+def test_declared_minimum_is_the_least_audio_with_two_feature_frames(real_worker: RealWorkers) -> None:
+    """The loaded model's own frame count is under 2 one sample below `MIN_INPUT_NS` and 2 at it; it runs at it."""
     n = -(-sf.MIN_INPUT_NS * sf.EXPECTED_RATE // 1_000_000_000)
     python = packaged().open_env(SORTFORMER, real_worker.profile, real_worker.device).python
     entry = CATALOGUE.entry(sf.MODEL_ID)
@@ -347,19 +386,26 @@ def test_declared_minimum_is_the_shortest_audio_the_model_takes(real_worker: Rea
         "from huggingface_hub import hf_hub_download\n"
         "from nemo.collections.asr.models import SortformerEncLabelModel\n"
         "path = hf_hub_download(sys.argv[1], sys.argv[2], revision=sys.argv[3])\n"
-        "m = SortformerEncLabelModel.restore_from(restore_path=path, map_location=torch.device('cpu')).eval()\n"
-        "x = numpy.sin(numpy.arange(int(sys.argv[4])) / 7).astype(numpy.float32)\n"
-        "try:\n"
-        "    m.diarize(audio=[x], sample_rate=16000, batch_size=1, num_workers=0, verbose=False)\n"
-        "    print('RAN')\n"
-        "except RuntimeError:\n"
-        "    print('FAILED')\n"
+        "m = SortformerEncLabelModel.restore_from(restore_path=path, map_location=torch.device(sys.argv[5])).eval()\n"
+        "n = int(sys.argv[4])\n"
+        "frames = [int(m.preprocessor.featurizer.get_seq_len(torch.tensor([k]))) for k in (n - 1, n)]\n"
+        "x = numpy.sin(numpy.arange(n) / 7).astype(numpy.float32)\n"
+        "m.diarize(audio=[x], sample_rate=16000, batch_size=1, num_workers=0, verbose=False)\n"
+        "print(frames)\n"
     )
-    outcomes = []
-    for length in (n - 1, n):
-        done = subprocess_run([python, "-c", code, entry.id, sf.NEMO_FILE, entry.revision, str(length)])
-        outcomes.append(done.stdout.split()[-1])
-    assert outcomes == ["FAILED", "RAN"]
+    argv = [python, "-c", code, entry.id, sf.NEMO_FILE, entry.revision, str(n), real_worker.device]
+    assert subprocess_run(argv).stdout.split("\n")[-2] == f"[{sf.MIN_MEL_FRAMES - 1}, {sf.MIN_MEL_FRAMES}]"
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_audio_below_the_minimum_is_refused_before_the_model_on_every_device(real_worker: RealWorkers) -> None:
+    """One sample under the minimum is a content fault of that item, never the library's own error."""
+    n = -(-sf.MIN_INPUT_NS * sf.EXPECTED_RATE // 1_000_000_000)
+    short, ok = real_worker("audio.diarize", "sortformer").run(
+        [_item("short", _tone((n - 1) / 16000)), _item("ok", _tone(n / 16000))], PARAMS
+    )
+    assert short["error"]["fault"] is FaultClass.CONTENT and "outputs" in ok
 
 
 @pytest.mark.env

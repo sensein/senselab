@@ -152,7 +152,7 @@
             "version": "1",
             "sources": {
                 "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
-                "senselab.audio.tasks.speaker_diarization.sortformer": "9502fec9653e360abe4edcb66ff24c110932ce76c8831e397a46004264ec29c4",
+                "senselab.audio.tasks.speaker_diarization.sortformer": "f4087a68a6c984f50205e3c3c7e1757f83baf8879f8023e50395b1e3bb4b7ffd",
                 "senselab.audio.tasks.speaker_diarization.sortformer_backend": "947a1f50bb6c1ed6b13f4795fc121be806186033c3bed0ff8cb7b535a3fd1962",
                 "senselab.audio.tasks.speaker_diarization.turns": "32308ec4a4e06d0299e21832968fe8c8b56d0319f7725aa7c02eebacd9cd5a17",
                 "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
