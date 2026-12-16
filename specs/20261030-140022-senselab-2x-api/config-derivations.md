@@ -887,7 +887,7 @@ One env for both NeMo backends. 1.x had two (`nemo-diarization`, and `nemo-canar
 
 ### overrides, text-unidecode, wget
 
-`overrides` 7.7.0 names its license `Apache License, Version 2.0`, which no alias spells; its wheel ships the Apache License 2.0 text in `dist-info/LICENSE`. `text-unidecode` 1.3 and `wget` 3.2 name their licenses with no expression (see `spdx_licenses.yaml`). The three records were read from the packages' own metadata and files on 2026-12-15. `LicenseRef-public-domain` joins the `permissive` set and `LicenseRef-Artistic-1.0` the `permissive-other` set, which the env-lock distribution allows.
+`overrides` 7.7.0 names its license `Apache License, Version 2.0`, which no alias spells; its wheel ships the Apache License 2.0 text in `dist-info/LICENSE`. `text-unidecode` 1.3 and `wget` 3.2 name their licenses with no expression (see `spdx_licenses.yaml`). The three records were read from the packages' own metadata and files on 2026-12-15. `LicenseRef-public-domain` and `LicenseRef-Artistic-1.0` form the set `nemo-undeclared`, which only `env-lock/nemo` allows: no published distribution and no other env lock accepts them.
 
 ## packages/senselab/src/senselab/audio/tasks/speaker_diarization/sortformer.py (Task 18)
 
