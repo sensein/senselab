@@ -40,7 +40,6 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
@@ -48,8 +47,8 @@ import yaml
 
 from senselab.audio.data_structures import Audio, AudioHints
 from senselab.audio.tasks.redaction.api import RedactionExtent, apply_redactions, plan_redactions
-from senselab.audio.workflows.triage.cohort import COHORT, CONDITION_KINDS, OTHER, load_cohort_profile
 from senselab.audio.workflows.triage.config import TriageConfig
+from senselab.audio.workflows.triage.dataset_profile import data_path, data_values, profile_cache
 from senselab.audio.workflows.triage.nodes.branches import (
     branch_params,
     declared_carrier,
@@ -70,7 +69,16 @@ from senselab.audio.workflows.triage.nodes.common import (
     write_stream,
     write_verdict,
 )
+from senselab.audio.workflows.triage.recruited_conditions import (
+    CONDITION_KINDS,
+    DIAGNOSES_KEY,
+    DIAGNOSIS_KEY,
+    OTHER,
+    RECRUITED,
+    load_recruited_conditions,
+)
 from senselab.audio.workflows.triage.residue import is_content_word, is_name_homograph, is_proper_form
+from senselab.audio.workflows.triage.review_inputs import lexicon_version, redaction_lexicon
 from senselab.audio.workflows.triage.stimulus import NearMatch, near_match, split_prompts
 from senselab.audio.workflows.triage.task_content import task_content_ids, task_events
 from senselab.audio.workflows.triage.task_lexicon import TaskLexicon, declared_names_lexicon, task_lexicon
@@ -102,8 +110,6 @@ from senselab.text.tasks.pii_detection.redaction_policy import (
     state_positions,
 )
 from senselab.text.tasks.pii_detection.redaction_policy import fold as policy_fold
-from senselab.text.tasks.pii_detection.redaction_policy import policy as policy_tables
-from senselab.text.tasks.pii_detection.redaction_policy import version as policy_version
 from senselab.text.tasks.pii_detection.redaction_review import (
     PHRASES_PREDOMINANT,
     PLACE_HISTORICAL,
@@ -865,7 +871,7 @@ def fold_mask_plan(
         padding_ms=padding_ms(config),
         condition_categories=policy.condition_categories,
         protected_categories=policy.trim_protected_categories,
-        cohort_conditions=policy.cohort_conditions,
+        recruited_conditions=policy.recruited_conditions,
         lexicon=task_lexicon(config, declared_task_family(store), hint),
         language=None if hint is None else str(hint.metadata.get("language") or "") or None,
         name_approvals=name_approvals(config, recording_stem(store)),
@@ -1200,8 +1206,6 @@ LOCKS = (LOCK_DATE, LOCK_AGE, LOCK_PLACE, LOCK_PERSON)
 """Why the policy keeps a word masked whatever the reviewer said: a date element, an age, a place below a
 country, or a person's name awaiting a human's approval."""
 
-POLICY_VERSION = policy_version()
-"""The redaction policy the fold applies (``version`` of ``data/redaction_policy.yaml``); recorded on the ledger."""
 
 MASK_UNCHANGED = "unchanged"
 MASK_TRIMMED = "trimmed"
@@ -1269,14 +1273,14 @@ AGREEMENTS = (AGREED_MASKED, AGREED_PLACED, NEW, BY_KIND, COUNTRY_MASKED)
 """Every agreement a reviewer ``redact`` entry can carry."""
 
 
-@lru_cache(maxsize=1)
+@profile_cache
 def _families() -> dict[str, str]:
     """Every category the families file names, mapped to its family.
 
     Returns:
         ``{category: family}``, upper-cased; each family maps to itself.
     """
-    raw = yaml.safe_load(FAMILIES_PATH.read_text()) or {}
+    raw = data_values("pii_category_families.yaml")
     table: dict[str, str] = {}
     for family, members in (raw.get("families") or {}).items():
         for member in [family, *(members or ())]:
@@ -1297,14 +1301,14 @@ def same_extents(one: Sequence[RedactionExtent], other: Sequence[RedactionExtent
     return [(float(e.start), float(e.end)) for e in one] == [(float(e.start), float(e.end)) for e in other]
 
 
-@lru_cache(maxsize=1)
+@profile_cache
 def name_families() -> frozenset[str]:
     """The families whose findings name something by a proper noun.
 
     Returns:
         ``name_families`` from ``data/pii_category_families.yaml``, upper-cased.
     """
-    raw = yaml.safe_load(FAMILIES_PATH.read_text()) or {}
+    raw = data_values("pii_category_families.yaml")
     return frozenset(str(family).upper() for family in raw.get("name_families") or ())
 
 
@@ -1322,7 +1326,6 @@ def category_family(category: str) -> str:
     return _families().get(key, key)
 
 
-TIME_RELEASE_PATH = Path(__file__).parents[1] / "data" / "time_release.yaml"
 """The words of a DATE_TIME-family finding released by kind: times of day and durations."""
 
 DATE_TIME_FAMILY = "DATE_TIME"
@@ -1331,14 +1334,14 @@ _ORDINAL_DIGITS = re.compile(r"^\d+(st|nd|rd|th)$")
 _YEAR_DIGITS = re.compile(r"^\d{4}s?$")
 
 
-@lru_cache(maxsize=1)
+@profile_cache
 def _time_release() -> dict[str, frozenset[str]]:
-    """The lists of ``data/time_release.yaml``, each as a set.
+    """The lists of the dataset profile's ``time_release.yaml``, each as a set.
 
     Returns:
         ``{list name: words}``.
     """
-    raw = yaml.safe_load(TIME_RELEASE_PATH.read_text()) or {}
+    raw = data_values("time_release.yaml")
     return {str(key): frozenset(str(word).lower() for word in value or ()) for key, value in raw.items()}
 
 
@@ -1533,9 +1536,10 @@ class ConditionSpan:
         why: The reviewer's one-sentence reason.
         word_ids: Every word it names, over every place it occurs.
         texts: Their surfaces.
-        condition_kind: :data:`~senselab.audio.workflows.triage.cohort.COHORT` where it names a condition the
-            study recruits for, :data:`~senselab.audio.workflows.triage.cohort.OTHER` otherwise.
-        cohort_diagnosis: The cohort diagnosis its text matches; empty where none does.
+        condition_kind: :data:`~senselab.audio.workflows.triage.recruited_conditions.RECRUITED` where it names a
+            condition the study recruits for, :data:`~senselab.audio.workflows.triage.recruited_conditions.OTHER`
+            otherwise.
+        recruited_diagnosis: The recruited diagnosis its text matches; empty where none does.
     """
 
     text: str
@@ -1543,7 +1547,7 @@ class ConditionSpan:
     word_ids: tuple[str, ...]
     texts: tuple[str, ...]
     condition_kind: str
-    cohort_diagnosis: str = ""
+    recruited_diagnosis: str = ""
 
 
 @dataclass(frozen=True)
@@ -1750,7 +1754,7 @@ class MaskPlan:
         words = [word for mask in self.masks for word in mask.words]
         return {
             "name": PII_LEDGER,
-            "policy_version": POLICY_VERSION,
+            "policy_version": lexicon_version(),
             "language": self.language,
             "release": release,
             "release_ground": release_ground,
@@ -1823,7 +1827,7 @@ class MaskPlan:
                     "texts": list(condition.texts),
                     "state": RELEASED_CONDITION,
                     "condition_kind": condition.condition_kind,
-                    "cohort_diagnosis": condition.cohort_diagnosis,
+                    DIAGNOSIS_KEY: condition.recruited_diagnosis,
                 }
                 for condition in self.conditions
             ],
@@ -1895,8 +1899,8 @@ class MaskPlan:
                 },
             },
             "categories": {state: self.categories(state) for state in WORD_STATES},
-            "cohort_diagnoses": sorted(
-                {condition.cohort_diagnosis for condition in self.conditions if condition.cohort_diagnosis}
+            DIAGNOSES_KEY: sorted(
+                {condition.recruited_diagnosis for condition in self.conditions if condition.recruited_diagnosis}
             ),
         }
 
@@ -2209,9 +2213,13 @@ def _identifier_shaped(text: str) -> bool:
     key = policy_fold(text)
     if not key:
         return False
-    tables = policy_tables()
+    tables = redaction_lexicon()
     words = {"thousand"} | set(tables["ordinal_words"]) | set(tables["age_decades"])
-    return is_number(key) or key in words or any(is_number(piece) or piece in words for piece in key.split("-"))
+    return (
+        is_number(key, lexicon=tables)
+        or key in words
+        or any(is_number(piece, lexicon=tables) or piece in words for piece in key.split("-"))
+    )
 
 
 @dataclass(frozen=True)
@@ -2341,7 +2349,7 @@ def mask_plan(
     padding_ms: int,
     condition_categories: Sequence[str] = ("CONDITION",),
     protected_categories: Sequence[str] = (),
-    cohort_conditions: str | None = None,
+    recruited_conditions: str | None = None,
     lexicon: TaskLexicon | None = None,
     language: str | None = None,
     name_approvals: Sequence[str] = (),
@@ -2389,8 +2397,8 @@ def mask_plan(
             as a reading written before conditions had their own part carries them.
         protected_categories: Upper-cased detector categories under which a marked word written as a
             proper noun counts as content: the trim never releases it.
-        cohort_conditions: The cohort profile a condition's text is read against, as
-            ``verdict.cohort_conditions``; every condition is ``other`` where None.
+        recruited_conditions: The recruited-conditions list a condition's text is read against, as
+            ``verdict.recruited_conditions``; every condition is ``other`` where None.
         lexicon: The declared family's task lexicon; a word inside one of its phrases is task content
             no mask covers. Where None, the family's declared names, compared exactly.
         language: The language the recording declares (its sidecar's ``language``), or None.
@@ -2401,6 +2409,7 @@ def mask_plan(
     Returns:
         The plan.
     """
+    word_lists = redaction_lexicon()
     annotation = find_measurement(store, REDACTION_LLM_ANNOTATION)
     reading = dict(annotation.attributes) if annotation is not None else {}
     entries = list(reading.get("proposal") or ())
@@ -2511,13 +2520,15 @@ def mask_plan(
     ]
     with_task_texts = [text_of(word) for word in with_task]
     task_policy_ids = {
-        with_task[i].id for i in date_positions(with_task_texts) | state_positions(with_task_texts)
+        with_task[i].id
+        for i in date_positions(with_task_texts, lexicon=word_lists)
+        | state_positions(with_task_texts, lexicon=word_lists)
     } & task_text_ids
-    date_ids = {scan[i].id for i in date_positions(scan_texts)}
-    age_ids = {scan[i].id for i in age_positions(scan_texts)}
-    state_ids = {scan[i].id for i in state_positions(scan_texts)}
-    country_ids = {scan[i].id for start, end in country_runs(scan_texts) for i in range(start, end)}
-    kinship_ids = {scan[i].id for i in kinship_positions(scan_texts)}
+    date_ids = {scan[i].id for i in date_positions(scan_texts, lexicon=word_lists)}
+    age_ids = {scan[i].id for i in age_positions(scan_texts, lexicon=word_lists)}
+    state_ids = {scan[i].id for i in state_positions(scan_texts, lexicon=word_lists)}
+    country_ids = {scan[i].id for start, end in country_runs(scan_texts, lexicon=word_lists) for i in range(start, end)}
+    kinship_ids = {scan[i].id for i in kinship_positions(scan_texts, lexicon=word_lists)}
     always_ids = (date_ids | state_ids) - kinship_ids
 
     family_of_word: dict[str, str] = {}
@@ -2536,7 +2547,7 @@ def mask_plan(
         hits = _place_substring(quote, residue)
         return hits, (PLACED_SUBSTRING if hits else "")
 
-    profile = load_cohort_profile(cohort_conditions) if cohort_conditions else None
+    profile = load_recruited_conditions(recruited_conditions) if recruited_conditions else None
     condition_quotes = [
         (str(item.get("text") or ""), str(item.get("why") or ""))
         for item in reading.get("conditions") or ()
@@ -2553,8 +2564,8 @@ def mask_plan(
                 why=why,
                 word_ids=tuple(word.id for word in hits),
                 texts=tuple(text_of(word) for word in hits),
-                condition_kind=COHORT if diagnosis else OTHER,
-                cohort_diagnosis=diagnosis or "",
+                condition_kind=RECRUITED if diagnosis else OTHER,
+                recruited_diagnosis=diagnosis or "",
             )
         )
         condition_ids.update(word.id for word in hits)
@@ -2793,7 +2804,7 @@ def mask_plan(
         and word_id not in kind_cut
         and word_id not in condition_ids
         and not _identifier_shaped(text_of(by_id[word_id]))
-        and not is_state_word(text_of(by_id[word_id]))
+        and not is_state_word(text_of(by_id[word_id]), lexicon=word_lists)
     }
     keepable = {
         word_id
