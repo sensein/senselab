@@ -60,6 +60,9 @@ SIF="$CAMPAIGN/python-3.13-bookworm.sif"
 export HF_HOME="$CAMPAIGN/hf" UV_CACHE_DIR="${UV_CACHE_DIR:-$CAMPAIGN/uv-cache}"
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export APPTAINER_CACHEDIR="$CAMPAIGN/apptainer-cache"
+# Compute nodes carry apptainer only as a module.
+source /etc/profile.d/modules.sh 2>/dev/null || true
+command -v apptainer > /dev/null || module load "${APPTAINER_MODULE:-apptainer/1.4.2}"
 NV=()
 [ "${TIER:-}" = gpu ] && NV=(--nv)
 # box CMD...: CMD inside the pinned container (the venv's interpreter exists only there).
