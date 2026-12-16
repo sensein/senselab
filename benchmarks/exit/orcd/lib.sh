@@ -5,7 +5,7 @@
 # scratch copy of this directory) and PROFILE_SRC (the group's site profile file, copied to scratch; never committed).
 # The site profile names its partitions itself; a variable left unset in it refuses the setup, naming the key.
 # Optional: CHECKOUT_SRC (the campaign checkout, itself cloned from GitHub and pinned at SHA; default GitHub), FFMPEG_LIB,
-# HF_TOKEN, WORKER_TIME_S (see below), SYNC_ARGS, STALL_S (the no-progress bound of orcd_watched, default 1800),
+# HF_TOKEN (else read from ~/.cache/huggingface/token), WORKER_TIME_S (see below), SYNC_ARGS, STALL_S (the no-progress bound of orcd_watched, default 1800),
 # NO_PROGRESS_S (the copy's pool.no_progress_s, for a tier whose tests must fail inside their own budget),
 # GROUP_UV_CACHE (a group's warm uv cache on scratch; default $WORK_ROOT/uv-cache, which step-prepare.sh fills once
 # before the jobs that share it are submitted).
@@ -19,6 +19,9 @@
 set -eo pipefail
 umask 027
 export PATH="$HOME/.local/bin:$PATH" PYTHONUNBUFFERED=1
+# HF_TOKEN: the environment's, else the hub's token file (HF_HOME is moved below, so the library would not find it).
+HF_TOKEN="${HF_TOKEN:-$(cat "$HOME/.cache/huggingface/token" 2>/dev/null || true)}"
+[ -z "$HF_TOKEN" ] || export HF_TOKEN
 
 orcd_need() {
   local v

@@ -113,3 +113,66 @@ def test_a_private_hf_home_resolves_main_to_the_pin_and_shows_no_other_snapshot(
     assert (hub / "snapshots" / pin / "w.bin").read_text() == pin
     with pytest.raises(FileNotFoundError, match="org/x"):
         _helper().private_hf_home(tmp_path / "job2", default, {"org/x": pin})
+
+
+def _cached_snapshot(hub: Path, model: str, sha: str) -> None:
+    """Lay out the cache of `model` staged by commit `sha`: one file under `snapshots/<sha>/`, and no `refs/`."""
+    blob = hub / f"models--{model.replace('/', '--')}" / "blobs" / "b"
+    blob.parent.mkdir(parents=True)
+    blob.write_text("{}")
+    link = hub / f"models--{model.replace('/', '--')}" / "snapshots" / sha / "config.json"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(blob)
+
+
+@pytest.mark.logic
+def test_a_model_staged_by_commit_loads_offline_through_pyannotes_cache_once_it_is_made_the_hub_cache(
+    tmp_path: Path,
+) -> None:
+    """An offline pyannote 3 load (its own cache dir, no revision) finds a model staged by commit in the hub cache."""
+    hf_hub = pytest.importorskip("huggingface_hub")
+    errors = pytest.importorskip("huggingface_hub.errors")
+    sha = "a" * 40
+    hub = tmp_path / "hub"
+    _cached_snapshot(hub, "org/m", sha)
+    environ: dict[str, str] = {}
+
+    def load() -> str:
+        pyannote_cache = environ.get("PYANNOTE_CACHE", str(tmp_path / "torch" / "pyannote"))
+        return str(hf_hub.hf_hub_download("org/m", "config.json", cache_dir=pyannote_cache, local_files_only=True))
+
+    with pytest.raises(errors.LocalEntryNotFoundError):
+        load()
+    _helper().offline_load_of(hub, "org/m", sha, environ)
+    assert sha in load()
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("ref", ["main", "a" * 39, "A" * 40, ""])
+def test_an_offline_load_is_staged_for_a_commit_never_for_a_ref(tmp_path: Path, ref: str) -> None:
+    """Only a 40-hex commit is written, and a second staging replaces the first."""
+    helper = _helper()
+    environ: dict[str, str] = {}
+    with pytest.raises(ValueError, match="40-hex"):
+        helper.offline_load_of(tmp_path, "org/m", ref, environ)
+    assert not list(tmp_path.iterdir()) and not environ
+    helper.offline_load_of(tmp_path, "org/m", "a" * 40, environ)
+    helper.offline_load_of(tmp_path, "org/m", "b" * 40, environ)
+    assert (tmp_path / "models--org--m" / "refs" / "main").read_text() == "b" * 40
+    assert environ == {"PYANNOTE_CACHE": str(tmp_path)}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("device", "cuda_available", "refused"), [
+    ("cuda", True, False), ("cpu", False, False), ("cuda", False, True), ("cpu", True, True),
+])  # fmt: skip
+def test_a_reference_worker_must_see_cuda_exactly_when_the_device_is_cuda(
+    device: str, cuda_available: bool, refused: bool
+) -> None:
+    """A 1.x worker that falls back to cpu silently is refused, so a recorded device is the one that ran."""
+    helper = _helper()
+    if refused:
+        with pytest.raises(RuntimeError, match=device):
+            helper.require_worker_device(device, cuda_available)
+    else:
+        helper.require_worker_device(device, cuda_available)
