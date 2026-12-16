@@ -88,7 +88,13 @@ def _norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+RECORD_KEYS = frozenset({"package", "expression", "source", "verified", "reason"})
+
+
 def _record(entry: dict[str, Any], what: str) -> Record:
+    stray = sorted(map(str, entry.keys() - RECORD_KEYS))
+    if stray:
+        raise ValueError(f"{what}: unknown keys {stray}; a comma in an unquoted value splits it")
     verified = entry.get("verified") or {}
     if not (entry.get("expression") and entry.get("source") and verified.get("date") and verified.get("how")):
         raise ValueError(f"{what}: needs expression, source and verified.date and verified.how")

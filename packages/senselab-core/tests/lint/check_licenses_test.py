@@ -333,3 +333,23 @@ def test_the_env_lock_policy_allows_what_a_shipped_distribution_does_not(express
     assert lic.check({"x": {"env-lock"}}, POLICY, {"x": dist})[0].problem == ""
     for shipped in lic.DISTRIBUTIONS:
         assert lic.check({"x": {shipped}}, POLICY, {"x": dist})[0].problem == f"not allowed for {shipped}"
+
+
+def test_a_record_with_a_key_the_loader_does_not_know_is_refused() -> None:
+    """An unquoted comma in a flow mapping makes a stray key; it fails the load instead of being dropped."""
+    entry = {
+        "package": "x",
+        "expression": "MIT",
+        "source": "s",
+        "verified": {"date": "2026-12-15", "how": "manual"},
+        "reason": "r",
+    }
+    assert lic._record(entry, "manual x").expression == "MIT"
+    with pytest.raises(ValueError, match="so there is no version"):
+        lic._record({**entry, "so there is no version": None}, "manual x")
+
+
+def test_every_packaged_manual_record_has_a_whole_reason() -> None:
+    """Each manual record of the packaged policy names its reason as one string."""
+    raw = lic.yaml.safe_load(lic.POLICY.read_text())
+    assert all(isinstance(m.get("reason"), str) and len(m["reason"]) > 20 for m in raw["manual"])

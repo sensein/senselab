@@ -119,18 +119,23 @@ def load(init: dict[str, Any]) -> State:
 def intervals(values: numpy.ndarray, step_samples: int, samples: int, clock_id: str) -> dict[str, Any]:
     """Return the `intervals@3.0` wire form of `values` `(frames, 3)`: a step cell per frame, the last ending with it.
 
+    The audio has `ceil(samples / step_samples)` step cells. The model may return one frame more, which reads only
+    padding, and it is dropped.
+
     Raises:
-        ValueError: when `values` is not `(frames, 3)` with a frame, holds a value that is not finite, or has a frame
-            starting at or past the end of the audio.
+        ValueError: when `values` is not `(frames, 3)` with a frame, has fewer frames than step cells or more than one
+            extra, or holds a kept value that is not finite.
     """
     if values.ndim != 2 or values.shape[0] < 1 or values.shape[1] != len(COLUMNS):  # noqa: PLR2004 - 2-D (frames, columns)
         raise ValueError(f"the model returned frames of shape {values.shape}, not (frames, {len(COLUMNS)})")
+    cells = -(-samples // step_samples)
+    if not cells <= values.shape[0] <= cells + 1:
+        raise ValueError(f"the model returned {values.shape[0]} frames for {cells} step cells; it may return one more")
+    values = values[:cells]
     if not numpy.isfinite(values).all():
         raise ValueError("the model returned a frame value that is not finite")
     step_ns, duration_ns = step_samples * SAMPLE_NS, samples * SAMPLE_NS
-    starts = numpy.arange(values.shape[0], dtype=numpy.int64) * step_ns
-    if starts[-1] >= duration_ns:
-        raise ValueError(f"the model returned {values.shape[0]} frames, the last starting past the end of the audio")
+    starts = numpy.arange(cells, dtype=numpy.int64) * step_ns
     ends = numpy.minimum(starts + step_ns, duration_ns)
     return scores_wire(starts.tolist(), ends.tolist(), values, COLUMNS, clock_id, step_ns, UNITS)
 

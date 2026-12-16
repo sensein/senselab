@@ -1,5 +1,8 @@
 """Worker of backend `sepformer` of `audio.enhance`: a SpeechBrain SepFormer enhancement model, one audio per item.
 
+The output is polarity-inverted against the input (the model's, as in 1.x): its correlation with the input is
+about -0.98.
+
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one
 `audio@3.0` wire form per item, in the input's rate, length and clock, or one typed fault. An item longer than
 `segment_s` is enhanced in segments, each alone, and joined. The enhanced peak is at most the input's, and an input
@@ -26,7 +29,7 @@ ENCODER_KERNEL_SAMPLES: Final = 16  # invariant: `kernel_size` of the encoder in
 MIN_INPUT_SAMPLES = ENCODER_KERNEL_SAMPLES
 MIN_INPUT_NS = MIN_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE
 BACKEND_PARAMS = ("segment_s", "silence_peak")
-DEFAULT_SEGMENT_SECONDS = 60.0
+DEFAULT_SEGMENT_SECONDS = 10.0
 DEFAULT_SILENCE_PEAK = 1e-4
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 

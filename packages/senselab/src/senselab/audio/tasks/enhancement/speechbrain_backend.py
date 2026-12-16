@@ -61,4 +61,7 @@ class SepformerParams(BackendParams):
     **ISOLATED_CUDA_CPU,
 )
 class Sepformer:
-    """The SpeechBrain SepFormer over the pinned catalogue model it is called with, a long item in segments."""
+    """The SpeechBrain SepFormer over the pinned catalogue model it is called with, a long item in segments.
+
+    The output is polarity-inverted against the input (correlation about -0.98), as in 1.x.
+    """

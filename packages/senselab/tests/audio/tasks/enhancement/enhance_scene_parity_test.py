@@ -78,7 +78,18 @@ def _golden(kind: str, model: str, revision: str, device: str, directory: Path) 
     python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULES_1X)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     reference = directory / f"{kind}-{device}.json"
-    return run_golden(python, GENERATOR, archive, UTTERANCES, reference, kind, model, revision, device)
+    return run_golden(
+        python,
+        GENERATOR,
+        archive,
+        UTTERANCES,
+        reference,
+        kind,
+        model,
+        revision,
+        device,
+        str(sf.DEFAULT_SEGMENT_SECONDS),
+    )
 
 
 def _wire(name: str, samples: numpy.ndarray) -> dict[str, Any]:
@@ -123,7 +134,8 @@ def test_member_enhance_audios_parity(
     worst = 0.0
     for item in golden["items"]:
         samples = _floats(item["samples"]).astype(numpy.float32)
-        [result] = worker.run([_wire(item["id"], samples)], {"backend_params": {}})
+        params = {"backend_params": {"segment_s": sf.DEFAULT_SEGMENT_SECONDS}}
+        [result] = worker.run([_wire(item["id"], samples)], params)
         assert "outputs" in result, result.get("error")
         got = from_wire_form(result["outputs"]["enhanced"])
         assert isinstance(got, Audio)

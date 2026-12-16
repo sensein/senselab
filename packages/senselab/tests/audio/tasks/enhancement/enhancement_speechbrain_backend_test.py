@@ -1,6 +1,7 @@
 """The `sepformer` backend of `audio.enhance`: its enhanced audio, segments, peak, faults, model and worker contract."""
 
 import sys
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,6 +14,7 @@ from senselab.audio.tasks.enhancement.speechbrain_backend import SepformerParams
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime import request_reports
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
@@ -24,7 +26,7 @@ from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 LOCK_RECORDS = packaged_lock_records("senselab")
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
 RATE = 16_000
-DEFAULTS: dict[str, Any] = {"segment_s": 60.0, "silence_peak": 1e-4}
+DEFAULTS: dict[str, Any] = {"segment_s": 10.0, "silence_peak": 1e-4}
 SILENCE_PEAK = 1e-4
 PARAMS: dict[str, Any] = {"backend_params": DEFAULTS}
 
@@ -409,3 +411,23 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
         assert out.frames == audio.frames and numpy.isfinite(samples).all(), name
         assert numpy.abs(samples).max() <= numpy.abs(audio.read()).max() * (1 + 1e-6), name
     assert not _enhanced(worker.run([_item("s", cases["silence"])], params)[0]).read().any()
+
+
+@pytest.mark.limits
+@pytest.mark.gpu
+@pytest.mark.model
+def test_cuda_peak_of_one_segment_with_real_weights(
+    real_worker: RealWorkers, record_property: Callable[[str, object], None]
+) -> None:
+    """One segment of 10, 20, 30 and 60 s reports the device peak it allocated, which grows with the segment."""
+    worker = real_worker("audio.enhance", "sepformer")
+    peaks = []
+    for seconds in (10, 20, 30, 60):
+        params = {"backend_params": {**DEFAULTS, "segment_s": float(seconds)}}
+        with request_reports.collected() as reports:
+            [result] = worker.run([_item(f"{seconds}s", _audio(seconds * RATE))], params)
+        assert "outputs" in result, result.get("error")
+        assert reports[-1].device is not None, "the worker reported no device peak"
+        record_property(f"peak_bytes_{seconds}s", reports[-1].device[0])
+        peaks.append(reports[-1].device[0])
+    assert peaks == sorted(peaks)

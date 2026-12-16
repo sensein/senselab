@@ -156,7 +156,7 @@ def test_the_backend_takes_no_params() -> None:
 @pytest.mark.parametrize("bad", [numpy.nan, numpy.inf])
 def test_a_model_output_that_is_not_finite_is_a_fault_not_a_value(bad: float) -> None:
     """A NaN or infinite frame fails the item: nothing stands in for the missing measurement."""
-    out = numpy.zeros((5, 3))
+    out = numpy.zeros((bh.StubModel.frame_count(2_000), 3))
     out[2, 1] = bad
     [result] = _run([_item("a", _audio(2_000))], model=Frames(out))
     assert isinstance(result["error"], ValueError) and "finite" in str(result["error"])
@@ -170,14 +170,46 @@ def test_a_model_output_of_another_shape_is_a_fault(shape: tuple[int, ...]) -> N
     assert isinstance(result["error"], ValueError) and str(shape) in str(result["error"])
 
 
+class Extra:
+    """A model that returns `extra` more frames than the audio's step cells, on the real model's frame step."""
+
+    step_samples = bh.FRAME_STEP_SAMPLES
+
+    def __init__(self, extra: int) -> None:
+        """Return `extra` frames past the step cells."""
+        self._extra = extra
+
+    def frames(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return one frame per step cell, each of its index, and the extra ones."""
+        rows = bh.StubModel.frame_count(samples.size) + self._extra
+        return numpy.column_stack([numpy.arange(rows), numpy.arange(rows), numpy.arange(rows)]).astype(numpy.float64)
+
+
+SWEEP = [*range(bh.RECEPTIVE_FIELD_SAMPLES, 4_000, 7), 96_000, 96_120, 216_000, 240_000, 288_000, 432_000]
+"""Lengths from the receptive field on in steps of 7, and the six at which the real model returns one frame more."""
+
+
 @pytest.mark.logic
-def test_a_frame_that_starts_past_the_audio_is_a_fault() -> None:
-    """The frames tile the audio; one more than it holds would start at its end, and fails the item."""
-    count = bh.StubModel.frame_count(3_000)
-    [result] = _run([_item("a", _audio(3_000))], model=Frames(numpy.zeros((count + 1, 3))))
-    assert isinstance(result["error"], ValueError) and "past the end" in str(result["error"])
-    [fits] = _run([_item("a", _audio(3_000))], model=Frames(numpy.zeros((count, 3))))
-    assert len(_frames(fits).start_ns) == count
+@pytest.mark.parametrize("extra", [0, 1])
+def test_the_rows_tile_the_audio_whether_or_not_the_model_returns_a_frame_past_the_step_cells(extra: int) -> None:
+    """A frame whose step cell starts at or past the audio's end is dropped: a row per cell, the last ending with it."""
+    step = bh.FRAME_STEP_SAMPLES * SAMPLE_NS
+    for samples in SWEEP:
+        [result] = _run([_item("a", _audio(samples))], model=Extra(extra))
+        out, values = _frames(result), _values(result)
+        cells = bh.StubModel.frame_count(samples)
+        assert list(out.start_ns) == [i * step for i in range(cells)], samples
+        assert out.end_ns[-1] == samples * SAMPLE_NS and out.start_ns[-1] < samples * SAMPLE_NS, samples
+        assert list(values[:, 0]) == list(range(cells)), samples
+    assert len({n % bh.FRAME_STEP_SAMPLES for n in SWEEP}) == bh.FRAME_STEP_SAMPLES
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("extra", [-1, 2, 5])
+def test_fewer_frames_than_step_cells_or_more_than_one_extra_is_a_fault(extra: int) -> None:
+    """Only a frame past the step cells is dropped; a gap or a further surplus is not a grid this task describes."""
+    [result] = _run([_item("a", _audio(3_000))], model=Extra(extra))
+    assert isinstance(result["error"], ValueError) and "step cells" in str(result["error"])
 
 
 @pytest.mark.logic
@@ -322,8 +354,9 @@ def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> N
 def test_the_real_frame_count_and_step_with_real_weights(real_worker: RealWorkers) -> None:
     """The model's frame count at lengths around its receptive field and step is the stub's, and rows tile the audio."""
     worker = real_worker("audio.scene_quality", "brouhaha")
-    for samples in (991, 992, 1_260, 1_261, 16_000, 100_001):
+    for samples in (991, 992, 1_260, 1_261, 16_000, 100_001, 96_000, 96_120, 216_000, 240_000, 288_000, 432_000):
         [result] = worker.run([_item("a", _audio(samples))], PARAMS)
+        assert "outputs" in result, (samples, result.get("error"))
         out = _frames(result)
         assert len(out.start_ns) == bh.StubModel.frame_count(samples), samples
         assert out.end_ns[-1] == samples * SAMPLE_NS

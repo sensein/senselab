@@ -4,13 +4,14 @@
 
 Usage, in the environment of a synced 1.x checkout of alpha `c4bb902b71725dd758dfad92b9f6fc182c71fef6`::
 
-    python benchmarks/enhance_scene_golden_1x.py OUT.json ARCHIVE COUNT KIND MODEL REVISION DEVICE
+    python benchmarks/enhance_scene_golden_1x.py OUT.json ARCHIVE COUNT KIND MODEL REVISION DEVICE SEGMENT_S
 
 Each of the first `COUNT` utterances of the LibriSpeech tarball `ARCHIVE` is processed alone, by `enhance_audios` for
 `KIND` `enhance` and by `extract_brouhaha_frames` for `scene`, on `DEVICE` (`cpu` or `cuda`) with the model at
 `REVISION`. The record holds each utterance's 16 kHz samples as the hex of little-endian float64 and the 1.x result in
 the same form: the enhanced samples, or the `vad`, `snr_db` and `c50_db` frames with their `frame_hop_s`. A SpeechBrain
-model loads float32, as 2.x does, and the enhancement record names its dtype.
+model loads float32, as 2.x does, and the enhancement record names its dtype. 1.x enhances in segments of
+`SEGMENT_S` seconds (its `MAX_DURATION_SECONDS`), the value the 2.x run is given as `segment_s`.
 """
 
 import argparse
@@ -24,12 +25,19 @@ from golden_1x import RATE, hex_of, utterances
 KINDS = ("enhance", "scene")
 
 
-def _enhance(audio: Any, model_id: str, revision: str, device: Any) -> tuple[dict[str, Any], str]:  # noqa: ANN401 - 1.x
+def _enhance(  # noqa: PLR0913 - the audio, the model and its revision, the device and the segment length
+    audio: Any,  # noqa: ANN401 - a 1.x Audio
+    model_id: str,
+    revision: str,
+    device: Any,  # noqa: ANN401 - a 1.x DeviceType
+    segment_s: float,
+) -> tuple[dict[str, Any], str]:
     """Return the 1.x enhanced samples of `audio` and the dtype of the loaded model."""
     from senselab.audio.tasks.speech_enhancement.api import enhance_audios  # noqa: PLC0415 - 1.x
     from senselab.audio.tasks.speech_enhancement.speechbrain import SpeechBrainEnhancer  # noqa: PLC0415 - 1.x
     from senselab.utils.data_structures import SpeechBrainModel  # noqa: PLC0415 - 1.x
 
+    SpeechBrainEnhancer.MAX_DURATION_SECONDS = segment_s
     model = SpeechBrainModel(path_or_uri=model_id, revision=revision)
     enhanced = enhance_audios([audio], model=model, device=device)[0]
     kinds = {str(next(m.mods.parameters()).dtype) for m in SpeechBrainEnhancer._models.values()}
@@ -52,7 +60,7 @@ def _scene(audio: Any, model_id: str, revision: str, device: Any) -> dict[str, A
 
 
 def main(  # noqa: PLR0913 - the output, the archive and count, and what to run and on
-    out: Path, archive: Path, count: int, kind: str, model_id: str, revision: str, device: str
+    out: Path, archive: Path, count: int, kind: str, model_id: str, revision: str, device: str, segment_s: float
 ) -> None:
     """Process `count` utterances of `archive` with 1.x and write the records to `out`."""
     from senselab.audio.data_structures import Audio  # noqa: PLC0415 - 1.x
@@ -63,7 +71,7 @@ def main(  # noqa: PLR0913 - the output, the archive and count, and what to run 
     for name, samples in utterances(archive, count):
         audio = Audio(waveform=torch.from_numpy(samples)[None, :], sampling_rate=RATE)
         if kind == "enhance":
-            result, dtype = _enhance(audio, model_id, revision, DeviceType(device))
+            result, dtype = _enhance(audio, model_id, revision, DeviceType(device), segment_s)
         else:
             result = _scene(audio, model_id, revision, DeviceType(device))
         items.append({"id": name, "samples": hex_of(samples), **result})
@@ -80,6 +88,7 @@ if __name__ == "__main__":
     parser.add_argument("model")
     parser.add_argument("revision")
     parser.add_argument("device", choices=("cpu", "cuda"))
+    parser.add_argument("segment_s", type=float)
     arguments = parser.parse_args()
     main(
         arguments.out,
@@ -89,4 +98,5 @@ if __name__ == "__main__":
         arguments.model,
         arguments.revision,
         arguments.device,
+        arguments.segment_s,
     )
