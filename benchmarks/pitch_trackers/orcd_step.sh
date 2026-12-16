@@ -5,8 +5,8 @@
 # clone detached at SHA), SHA (40-hex, pushed) and DATA_ROOT (the datasets directory: `ptdb/` and `keele/`).
 #   STEP=data       (a transfer partition) download both archives into DATA_ROOT, verify their published checksums
 #                   and keep the source pages they were fetched under. Needs no checkout.
-#   STEP=env        build $CAMPAIGN/venv from requirements.txt (hashes required) and fetch the PENN checkpoint
-#                   at its pinned revision into $CAMPAIGN/hf.
+#   STEP=env        pull the pinned python image to $CAMPAIGN/python-3.13-bookworm.sif, build $CAMPAIGN/venv inside
+#                   it from requirements.txt (hashes required) and fetch the PENN checkpoint at its pinned revision.
 #   STEP=run        TIER=cpu-light|cpu-neural|gpu. Array task N runs line N of `bench.py tasks TIER` (cpu-light adds
 #                   the laryngograph pass as its last line); without an array every line runs in turn. Each
 #                   (tracker, device, dataset) is its own process, so its peak memory is its own. cpu-neural runs the
@@ -27,6 +27,8 @@ PTDB_PAGE="https://www.spsc.tugraz.at/databases-and-tools/ptdb-tug-pitch-trackin
 KEELE_URL="https://zenodo.org/api/records/3920591/files/KEELE.zip/content"
 KEELE_MD5="f5a87014bad14744660b90187de7d43f"
 KEELE_RECORD="https://zenodo.org/api/records/3920591"
+# The wheels need glibc >= 2.34 (torbi) and the cluster runs glibc 2.28: every Python step runs in this image.
+IMAGE="docker://python@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3" # 3.13-slim-bookworm
 
 if [ "$STEP" = data ]; then
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -54,23 +56,30 @@ for v in CAMPAIGN SHA; do [ -n "${!v:-}" ] || { echo "$v is not set" >&2; exit 2
 CHECKOUT="$CAMPAIGN/checkout"
 [ "$(git -C "$CHECKOUT" rev-parse HEAD)" = "$SHA" ] || { echo "checkout is not $SHA" >&2; exit 2; }
 BENCH="$CHECKOUT/benchmarks/pitch_trackers"
-PY="$CAMPAIGN/venv/bin/python"
+SIF="$CAMPAIGN/python-3.13-bookworm.sif"
 export HF_HOME="$CAMPAIGN/hf" UV_CACHE_DIR="${UV_CACHE_DIR:-$CAMPAIGN/uv-cache}"
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export APPTAINER_CACHEDIR="$CAMPAIGN/apptainer-cache"
+NV=()
+[ "${TIER:-}" = gpu ] && NV=(--nv)
+# box CMD...: CMD inside the pinned container (the venv's interpreter exists only there).
+box() { apptainer exec "${NV[@]}" -B /orcd "$SIF" "$@"; }
+py() { box "$CAMPAIGN/venv/bin/python" -I "$@"; }
 echo "sha: $SHA job: ${SLURM_JOB_ID:-local} task: ${SLURM_ARRAY_TASK_ID:-all} partition: ${SLURM_JOB_PARTITION:-} cpus: ${SLURM_CPUS_PER_TASK:-}"
 
 case "$STEP" in
   env)
-    rm -rf "$CAMPAIGN/venv"
-    uv venv -q -p 3.13 "$CAMPAIGN/venv"
-    VIRTUAL_ENV="$CAMPAIGN/venv" uv pip sync -q --require-hashes "$BENCH/requirements.txt"
-    "$PY" -I -c "
+    rm -rf "$CAMPAIGN/venv" "$SIF"
+    apptainer -q pull "$SIF" "$IMAGE"
+    box "$HOME/.local/bin/uv" venv -q -p /usr/local/bin/python3.13 "$CAMPAIGN/venv"
+    box env VIRTUAL_ENV="$CAMPAIGN/venv" "$HOME/.local/bin/uv" pip sync -q --require-hashes "$BENCH/requirements.txt"
+    py -c "
 import huggingface_hub, sys
 sys.path.insert(0, '$BENCH')
 import trackers
 print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, revision=trackers.PENN_REVISION))"
-    "$PY" -I "$BENCH/bench.py" tasks gpu
-    VIRTUAL_ENV="$CAMPAIGN/venv" uv pip freeze > "$CAMPAIGN/venv-freeze.txt"
+    py "$BENCH/bench.py" tasks gpu
+    box env VIRTUAL_ENV="$CAMPAIGN/venv" "$HOME/.local/bin/uv" pip freeze > "$CAMPAIGN/venv-freeze.txt"
     echo "env: ready"
     ;;
   run)
@@ -80,7 +89,7 @@ print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, re
       "$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
       nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }
     fi
-    mapfile -t TASKS < <("$PY" -I "$BENCH/bench.py" tasks "$TIER")
+    mapfile -t TASKS < <(py "$BENCH/bench.py" tasks "$TIER")
     [ "$TIER" = cpu-light ] && TASKS+=("lx cpu")
     if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
       [ "$SLURM_ARRAY_TASK_ID" -lt "${#TASKS[@]}" ] || { echo "array task $SLURM_ARRAY_TASK_ID: tier has ${#TASKS[@]}" >&2; exit 2; }
@@ -90,21 +99,21 @@ print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, re
     for task in "${TASKS[@]}"; do
       read -r tracker device <<< "$task"
       if [ "$tracker" = lx ]; then
-        for ds in keele ptdb; do "$PY" -I "$BENCH/bench.py" lx --dataset "$ds" --data-root "$DATA_ROOT/$ds" --out "$RUNS"; done
+        for ds in keele ptdb; do py "$BENCH/bench.py" lx --dataset "$ds" --data-root "$DATA_ROOT/$ds" --out "$RUNS"; done
         continue
       fi
-      "$PY" -I "$BENCH/bench.py" selfcheck --tracker "$tracker" --device "$device" --out "$RUNS"
+      py "$BENCH/bench.py" selfcheck --tracker "$tracker" --device "$device" --out "$RUNS"
       for ds in keele ptdb; do
         subset=()
         [ "$TIER" = cpu-neural ] && [ "$ds" = ptdb ] && subset=(--per-speaker "${PER_SPEAKER:-5}")
-        "$PY" -I "$BENCH/bench.py" run --dataset "$ds" --tracker "$tracker" --device "$device" \
+        py "$BENCH/bench.py" run --dataset "$ds" --tracker "$tracker" --device "$device" \
           --data-root "$DATA_ROOT/$ds" --out "$RUNS" "${subset[@]}"
       done
     done
     echo "run: done ${TASKS[*]}"
     ;;
   aggregate)
-    "$PY" -I "$BENCH/bench.py" aggregate --data-root "$DATA_ROOT" --runs "$CAMPAIGN/runs" --out "$CAMPAIGN/results"
+    py "$BENCH/bench.py" aggregate --data-root "$DATA_ROOT" --runs "$CAMPAIGN/runs" --out "$CAMPAIGN/results"
     ;;
   *) echo "STEP is data, env, run or aggregate" >&2; exit 2 ;;
 esac
