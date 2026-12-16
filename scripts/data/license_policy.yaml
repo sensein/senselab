@@ -14,9 +14,9 @@ on_missing: raise
 # Named license sets. An id is an SPDX identifier or an `id WITH exception` pair; matching ignores case.
 sets:
   permissive:
-    ids: [MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, ISC, PSF-2.0, Python-2.0, Unlicense, Zlib, CC0-1.0, LicenseRef-public-domain]
+    ids: [MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, ISC, PSF-2.0, Python-2.0, Unlicense, Zlib, CC0-1.0]
   permissive-other:
-    ids: [MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, LicenseRef-Artistic-1.0]
+    ids: [MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived]
   vendor-eula:
     ids: [LicenseRef-NVIDIA-Proprietary, LicenseRef-NVIDIA-Software-License-Agreement]
   runtime-exception:
@@ -27,6 +27,10 @@ sets:
     ids: [GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later]
   non-commercial-ok:
     ids: [CC-BY-NC-4.0, CC-BY-NC-SA-4.0, CC-BY-NC-ND-4.0]
+  research-license:
+    ids: [LicenseRef-audEERING-Research]
+  nemo-undeclared:
+    ids: [LicenseRef-public-domain, LicenseRef-Artistic-1.0]
 
 # The sets each distribution allows. Its locked runtime dependencies, transitive ones included, are checked against it.
 # `allow_bundled` is the sets for the native libraries a wheel bundles, never for packages; absent, it is `allow`.
@@ -41,6 +45,12 @@ distributions:
     allow: [permissive, runtime-exception, weak-copyleft-ok]
   env-lock:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
+  env-lock/praat:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
+  env-lock/opensmile:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, research-license]
+  env-lock/nemo:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, nemo-undeclared]
 
 # Spellings of a license in a package's `License` field, and in its trove classifiers, mapped to SPDX.
 # The field is used only when it is one line and parses as an expression of known ids or aliases.
@@ -109,6 +119,14 @@ manual:
   verified: {date: '2026-11-01', how: manual}
   reason: Installed on Emscripten only (an httpx2 dependency), so the CI environment has no metadata for it.
 
+# Dated records that stand in place of the license a package's metadata declares, where the two disagree.
+overrides:
+- package: opensmile
+  expression: LicenseRef-audEERING-Research
+  source: opensmile 2.6.0 wheel licenses/LICENSE, the audEERING Research License Agreement; the package classifier reads MIT
+  verified: {date: '2026-12-15', how: manual}
+  reason: The wheel's license file grants non-commercial use only and covers the Python package, not only its bundled core.
+
 # Third-party code vendored into a distribution's source, by name: the distribution that ships it, its license, its
 # license file and its source record. Its `host` env record names the record's commit and license blob.
 vendored:
@@ -123,6 +141,16 @@ vendored:
 # architecture. A record holds only for the package it sits under: another package shipping a file of that name has
 # no record. A bundled library with no entry under its package is a missing record.
 bundled_libraries:
+  opensmile:
+    SMILEapi:
+      expression: LicenseRef-audEERING-Research
+      source: opensmile 2.6.0 wheel licenses/LICENSE (audEERING Research License Agreement; the package classifier reads MIT)
+      verified: {date: '2026-12-15', how: manual}
+  audresample:
+    audresample:
+      expression: MIT
+      source: audresample 1.3.6 wheel licenses/LICENSE
+      verified: {date: '2026-12-15', how: manual}
   cffi:
     ffi:
       expression: MIT

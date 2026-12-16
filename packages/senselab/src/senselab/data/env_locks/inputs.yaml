@@ -45,6 +45,16 @@ envs:
     - speechbrain>=1.0,<2
     - torch>=2.8
     - torchaudio>=2.8
+  praat:
+    python: '3.12'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - praat-parselmouth>=0.4.5,<0.5
+  opensmile:
+    python: '3.12'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - opensmile>=2.5,<3
   yamnet:
     python: '3.12'
     exclude_newer: '2026-10-02T00:00:00Z'
