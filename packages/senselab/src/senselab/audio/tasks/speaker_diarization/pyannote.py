@@ -10,13 +10,13 @@ import hashlib
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from fractions import Fraction
 from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
+from senselab.audio.tasks.speaker_diarization.turns import Turns, frame_step_ns, intervals
 from senselab.item_faults import init_model, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speaker_diarization.pyannote"
@@ -29,13 +29,6 @@ SEGMENTATION_RECEPTIVE_FIELD_SAMPLES = 991
 MIN_INPUT_NS = SEGMENTATION_RECEPTIVE_FIELD_SAMPLES * NS_PER_S // EXPECTED_RATE
 SEGMENTATION_STEP_SAMPLES = 270
 """The segmentation model's frame step in samples, the stub's: its SincNet strides, 10 * 3 * 3 * 3."""
-
-Turns = list[tuple[str, float, float]]
-
-
-def frame_step_ns(step_samples: int, rate: int) -> int:
-    """Return a frame step of `step_samples` at `rate` Hz in ns, to the nearest ns."""
-    return round(Fraction(step_samples * NS_PER_S, rate))
 
 
 class StubModel:
@@ -137,18 +130,3 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results
-
-
-def intervals(turns: Turns, clock_id: str, duration_ns: int, step_ns: int) -> dict[str, Any]:
-    """Return the `intervals@3.0` wire form of `turns` on a `step_ns` grid, by start, times clamped to `duration_ns`."""
-    ordered = sorted(turns, key=lambda turn: (turn[1], turn[2], turn[0]))
-    start = [min(duration_ns, max(0, round(s * NS_PER_S))) for _, s, _ in ordered]
-    end = [min(duration_ns, max(b, round(e * NS_PER_S))) for b, (_, _, e) in zip(start, ordered)]
-    return {
-        "format": "intervals@3.0",
-        "start_ns": numpy.array(start, dtype=numpy.int64),
-        "end_ns": numpy.array(end, dtype=numpy.int64),
-        "label": numpy.array([label for label, _, _ in ordered], dtype=str),
-        "clock_id": clock_id,
-        "time_step_ns": step_ns,
-    }

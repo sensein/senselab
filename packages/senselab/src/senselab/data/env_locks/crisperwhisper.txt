@@ -143,7 +143,7 @@ colorama==0.4.6 ; sys_platform == 'win32' \
 crisperwhisper==2.0.1 \
     --hash=sha256:0796e7c2209fbb456e7489eefe4f93cc71ad689f1e7ffc932e66a75e53504cb8 \
     --hash=sha256:c3beac0b1a00585b69d4bc7576417a2084ee9a60d0317272c8200cf7223e806d
-    # via -r /tmp/env-lock-crisperwhisper-jpv1lpu9/requirements.in
+    # via -r requirements.in
 ctranslate2==4.8.2 ; platform_machine != 'x86_64' or sys_platform != 'linux' \
     --hash=sha256:00bc9f44172d05bd2becefe757d2397ab3292fad1695169f9ebb9c16eb497ce2 \
     --hash=sha256:077e96d0c9c7308b989538b6f9955e9c42e87b65cb4c7005817f938ba497b6d4 \
@@ -180,7 +180,7 @@ ctranslate2==4.8.2 ; platform_machine != 'x86_64' or sys_platform != 'linux' \
     --hash=sha256:e563497eafeebb6417678d4fc948edb7995d02cb8d1ef479bdabc4496edd7558 \
     --hash=sha256:f6f0b576c247984d3fc299a372ccc9319b668d6d25b0539f3c861beba15d0504 \
     --hash=sha256:fedda669421a57f8164568ee86ea265727016988d310fcc2e24ca30e9ec457cd
-    # via -r /tmp/env-lock-crisperwhisper-jpv1lpu9/requirements.in
+    # via -r requirements.in
 ctranslate2-crisperwhisper==4.7.1.post3 ; platform_machine == 'x86_64' and sys_platform == 'linux' \
     --hash=sha256:271e3271fbc58c9b6b1a1d78412f58506809ffa4cfce667ed90879e061c4eeb4 \
     --hash=sha256:2b45cd5244f515b4ccf0c125f26ae679ef6f71031cbce78523b3875947217750 \
@@ -426,7 +426,7 @@ numpy==2.5.3 \
     --hash=sha256:fc36dc566135b5eceec4cf89758fcb719266a019ef07dae1754ae7c9f617ef3e \
     --hash=sha256:ffdc76bfcae6b255dff75202c5e7feaf95b40246bc0a17944facc1fecf9f79ab
     # via
-    #   -r /tmp/env-lock-crisperwhisper-jpv1lpu9/requirements.in
+    #   -r requirements.in
     #   accelerate
     #   crisperwhisper
     #   ctranslate2

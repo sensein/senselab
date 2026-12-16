@@ -30,7 +30,9 @@ import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.resample_error
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
+import senselab.audio.tasks.speech_to_text.canary_qwen_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
+import senselab.audio.tasks.speaker_diarization.sortformer_backend
 import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.audio.tasks.voice_features.declaration
 import senselab.audio.tasks.voice_features.praat_backend

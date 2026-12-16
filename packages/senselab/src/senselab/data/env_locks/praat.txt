@@ -73,7 +73,7 @@ numpy==2.5.3 \
     --hash=sha256:fc36dc566135b5eceec4cf89758fcb719266a019ef07dae1754ae7c9f617ef3e \
     --hash=sha256:ffdc76bfcae6b255dff75202c5e7feaf95b40246bc0a17944facc1fecf9f79ab
     # via
-    #   -r /var/folders/jv/83w66lm11dz99vstyvjz63h80000gn/T/env-lock-praat-0ldega9l/requirements.in
+    #   -r requirements.in
     #   praat-parselmouth
 praat-parselmouth==0.4.7 \
     --hash=sha256:00387f2556c57cfc4bf30605d21ec3bb710096b24719dce6aebfdafe1cd64913 \
@@ -176,4 +176,4 @@ praat-parselmouth==0.4.7 \
     --hash=sha256:fd6f1946e463dfc1b29a8ac4ad5b9792f5bb2436db74f42f2ee4b04168220583 \
     --hash=sha256:fe123f5004e77a3a39150fc0b64b8960404c87ca8bb2a2e031c73ebd32d8e548 \
     --hash=sha256:ff6ed2b45740a645c9dd57f8ade2d18f34209593093b9507eae4661189826fba
-    # via -r /var/folders/jv/83w66lm11dz99vstyvjz63h80000gn/T/env-lock-praat-0ldega9l/requirements.in
+    # via -r requirements.in
