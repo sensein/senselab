@@ -53,6 +53,7 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "pitch_floor": ("range", "Hz"),
     "pitch_ceiling": ("range", "Hz"),
     "pitch_frames": ("range", "1"),
+    "pitch_frames_outside_range": ("range", "1"),
     "pitch_range_fell_back": ("range", "1"),
     "pitch_range_widened": ("range", "1"),
     "mean_f0_hertz": ("pitch", "Hz"),
@@ -201,9 +202,10 @@ class PraatEngine:
     def derive_range(self, snd: Any, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401
         """Return the f0 range of the recording and how it was derived.
 
-        The range is 1.x's narrowing of the wide pass (`pitch_range_fell_back` says it was not narrowed), then
-        widened to cover every voiced frame of the wide pass with `pitch_range_margin` to spare, inside the search
-        range; `pitch_range_widened` says the widening moved it.
+        The range is 1.x's narrowing of the wide pass (`pitch_range_fell_back` says it was not narrowed). With
+        `pitch_range_margin` set it is then widened to cover every voiced frame of the wide pass with that margin to
+        spare, inside the search range; `pitch_range_widened` says the widening moved it. `pitch_frames_outside_range`
+        counts the voiced frames of the wide pass that lie outside the range returned.
 
         Raises:
             NoPitch: if the wide search places no voiced frame.
@@ -229,13 +231,16 @@ class PraatEngine:
                 ),
             )
             fell_back = 0.0
-        margin = float(backend["pitch_range_margin"])
-        wide_floor = max(search_floor, min(floor, float(voiced.min()) / margin)) if not fell_back else floor
-        wide_ceiling = min(search_ceiling, max(ceiling, float(voiced.max()) * margin)) if not fell_back else ceiling
+        margin = backend["pitch_range_margin"]
+        wide_floor, wide_ceiling = floor, ceiling
+        if margin is not None and not fell_back:
+            wide_floor = max(search_floor, min(floor, float(voiced.min()) / float(margin)))
+            wide_ceiling = min(search_ceiling, max(ceiling, float(voiced.max()) * float(margin)))
         return {
             "pitch_floor": wide_floor,
             "pitch_ceiling": wide_ceiling,
             "pitch_frames": float(voiced.size),
+            "pitch_frames_outside_range": float(((voiced < wide_floor) | (voiced > wide_ceiling)).sum()),
             "pitch_range_fell_back": fell_back,
             "pitch_range_widened": float((wide_floor, wide_ceiling) != (floor, ceiling)),
         }

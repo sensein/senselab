@@ -257,6 +257,18 @@ def test_the_narrowed_range_is_widened_to_cover_every_voiced_frame_of_the_wide_p
 
 
 @pytest.mark.logic
+def test_the_default_range_is_the_narrowing_and_counts_the_voiced_frames_outside_it() -> None:
+    """With no margin the range is 1.x's [80, 300] Hz and frames outside it are counted; widened, none are."""
+    got = _range(STEADY_WITH_EXCURSIONS)
+    assert (got["pitch_floor"], got["pitch_ceiling"], got["pitch_range_widened"]) == (80.0, 300.0, 0.0)
+    assert got["pitch_frames_outside_range"] == 4.0
+    got = _range(STEADY_WITH_EXCURSIONS, pitch_range_margin=1.0)
+    assert got["pitch_frames_outside_range"] == 0.0
+    assert _range([120.0] * 98 + [330.0] * 2)["pitch_frames_outside_range"] == 2.0
+    assert _range([120.0] * 100)["pitch_frames_outside_range"] == 0.0
+
+
+@pytest.mark.logic
 def test_the_widened_range_stays_inside_the_search_range() -> None:
     """Frames at 55 and 590 Hz would widen to 45.8 and 708 Hz; the search range of 50 to 600 Hz clamps both."""
     got = _range([120.0] * 96 + [590.0] * 2 + [55.0] * 2, pitch_range_margin=1.2)
@@ -291,6 +303,7 @@ def test_the_fallback_and_the_no_pitch_branches_keep_their_behaviour() -> None:
 def test_a_given_range_is_used_exactly_and_is_not_widened() -> None:
     """With `f0_range_hz` the engine measures at that range, and `pitch_range_widened` is missing."""
     given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
-    got = _summary(Scripted(), ["pitch_floor", "pitch_ceiling", "pitch_range_widened", "mean_f0_hertz"], given)
+    names = ["pitch_floor", "pitch_ceiling", "pitch_range_widened", "pitch_frames_outside_range", "mean_f0_hertz"]
+    got = _summary(Scripted(), names, given)
     assert (got["pitch_floor"], got["pitch_ceiling"], got["mean_f0_hertz"]) == (75.0, 500.0, 75.0)
-    assert numpy.isnan(got["pitch_range_widened"])
+    assert numpy.isnan([got["pitch_range_widened"], got["pitch_frames_outside_range"]]).all()

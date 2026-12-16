@@ -106,6 +106,10 @@ def _params(backend: str, **given: Any) -> dict[str, Any]:  # noqa: ANN401
     }
 
 
+WIDENED = {"backend_params": praat_backend.PraatParams(pitch_range_margin=1.2).model_dump(mode="json")}
+"""Params that opt in to widening the derived f0 range, which the default does not."""
+
+
 def _run(backend: str, items: list[dict[str, Any]], **given: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     module = BACKENDS[backend]
     results: list[dict[str, Any]] = module.handle(
@@ -267,6 +271,7 @@ PRAAT_UNITS = (
     ("pitch_floor", "Hz"),
     ("pitch_ceiling", "Hz"),
     ("pitch_frames", "1"),
+    ("pitch_frames_outside_range", "1"),
     ("pitch_range_fell_back", "1"),
     ("pitch_range_widened", "1"),
     ("mean_f0_hertz", "Hz"),
@@ -782,7 +787,8 @@ def test_a_given_f0_range_runs_the_default_features_and_echoes_the_range(real_wo
     assert summary.values is not None
     row = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
     assert (row["pitch_floor"], row["pitch_ceiling"]) == (75.0, 500.0)
-    assert numpy.isnan([row["pitch_frames"], row["pitch_range_fell_back"], row["pitch_range_widened"]]).all()
+    derived = ["pitch_frames", "pitch_frames_outside_range", "pitch_range_fell_back", "pitch_range_widened"]
+    assert numpy.isnan([row[n] for n in derived]).all()
     assert abs(row["mean_f0_hertz"] - 200.0) < 1.0
 
 
@@ -800,7 +806,7 @@ def test_a_brief_excursion_stays_voiced_and_is_not_halved_in_the_f0_track(real_w
     brief = voice_signals.EXCURSIONS[name][1]
     audio = _audio(voice_signals.excursion(name))
     group = _irregular(
-        _recording(_real(real_worker, "praat", audio, output="track", features=["f0_hz"])["tracks"]), "f0"
+        _recording(_real(real_worker, "praat", audio, output="track", features=["f0_hz"], **WIDENED)["tracks"]), "f0"
     )
     low, high = _interior(name)
     inside = (group.timestamps_ns >= low * NS) & (group.timestamps_ns < high * NS)
@@ -812,10 +818,10 @@ def test_a_brief_excursion_stays_voiced_and_is_not_halved_in_the_f0_track(real_w
 @pytest.mark.env
 @pytest.mark.parametrize("name", list(voice_signals.EXCURSIONS))
 def test_the_range_of_an_excursion_voice_holds_1xs_and_says_it_moved(real_worker: RealWorkers, name: str) -> None:
-    """The narrowed range of 1.x cut the excursion off; 2.x's holds it, and `pitch_range_widened` is 1."""
+    """The narrowed range of 1.x cut the excursion off; the widened range holds it, and `pitch_range_widened` is 1."""
     reference = GOLDEN["excursions"][name]
     names = ["pitch_floor", "pitch_ceiling", "pitch_range_widened"]
-    out = _real(real_worker, "praat", _audio(voice_signals.excursion(name)), features=names)
+    out = _real(real_worker, "praat", _audio(voice_signals.excursion(name)), features=names, **WIDENED)
     summary = _intervals(out["features"])
     assert summary.values is not None
     got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
@@ -864,3 +870,15 @@ def test_the_cross_host_bounds_accept_what_hosts_differ_by_and_refuse_more_and_a
     assert compare({"t": track}, {"t": _row(130.0)[1]}, CROSS_HOST).agree is False
     assert compare({"t": track}, {"t": _row(100.0, time_ns=1_000_001)[1]}, CROSS_HOST).agree is False
     assert compare({"s": summary}, {"s": near_summary}, RunConfigFile.load().thresholds).agree is False
+
+
+@pytest.mark.env
+def test_frames_outside_the_range_are_counted_without_widening_and_none_with_it(real_worker: RealWorkers) -> None:
+    """The 120 to 330 Hz excursion lies above the narrowed range: its frames are counted; widening takes them in."""
+    audio = _audio(voice_signals.excursion("120 to 330"))
+    names = ["pitch_ceiling", "pitch_frames_outside_range", "pitch_range_widened"]
+    default = _intervals(_real(real_worker, "praat", audio, features=names)["features"])
+    widened = _intervals(_real(real_worker, "praat", audio, features=names, **WIDENED)["features"])
+    assert default.values is not None and widened.values is not None
+    assert default.values[0, 1] > 0 and default.values[0, 2] == 0.0
+    assert widened.values[0, 1] == 0 and widened.values[0, 2] == 1.0 and widened.values[0, 0] > default.values[0, 0]

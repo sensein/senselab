@@ -39,10 +39,13 @@ class PraatParams(BackendParams):
         gt=0,
         description="Multiple of the search floor that percentile must clear for the narrowing to apply.",
     )
-    pitch_range_margin: float = Field(
-        default=1.2,
+    pitch_range_margin: float | None = Field(
+        default=None,
         ge=1.0,
-        description="The range reaches this factor past the lowest and highest voiced frame of the wide pass.",
+        description=(
+            "Unset, the derived range is the narrowing of the wide pass. Set, the range is widened to reach this "
+            "factor past the lowest and highest voiced frame of the wide pass, inside the search range."
+        ),
     )
     max_formants: int = Field(default=5, ge=1, description="Praat's maximum number of formants.")
     maximum_formant_hz: float = Field(default=5000.0, gt=0, description="Praat's formant ceiling.")

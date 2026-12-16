@@ -249,8 +249,8 @@
             "sources": {
                 "senselab.audio.tasks.voice_features.common": "ef981b48e43a8655a950dc302bf1e79954617199c040839de4f4a1a9ae5d7da0",
                 "senselab.audio.tasks.voice_features.declaration": "c3cf899901afde91343bf10b24805dc0a089303434b64c35100a8e2ecddb32cf",
-                "senselab.audio.tasks.voice_features.praat": "84262717ad05e95a06b4e2f0f750a57eb75f67b49ba16d2b6a55c40ce679c1d7",
-                "senselab.audio.tasks.voice_features.praat_backend": "0dc8dd2c4a88be3c51e323745f72acf908335a7759c09249440425fdb03a5fa6",
+                "senselab.audio.tasks.voice_features.praat": "266fe23acfb97b66ff4cd39e101dd0d732e430d6c94ab9ad7991c312eab90975",
+                "senselab.audio.tasks.voice_features.praat_backend": "82aea90c417166852caef24c23743101d1d35147bd7cd931671cda648f8d1980",
                 "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
