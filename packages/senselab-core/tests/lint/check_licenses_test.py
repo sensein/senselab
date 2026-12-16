@@ -59,6 +59,7 @@ def test_the_policy_file_loads_with_a_set_per_distribution() -> None:
         "env-lock",
         "env-lock/praat",
         "env-lock/opensmile",
+        "env-lock/nemo",
         "env-lock/qwen-asr",
     }
     assert POLICY.on_missing == "raise"
@@ -353,6 +354,8 @@ def test_the_env_lock_policy_allows_what_a_shipped_distribution_does_not(express
         ("speechbrain", "GPL-3.0-or-later"),
         ("opensmile", "GPL-3.0-or-later"),
         ("praat", "LicenseRef-audEERING-Research"),
+        ("pyannote", "LicenseRef-public-domain"),
+        ("pyannote", "GPL-2.0-or-later OR LicenseRef-Artistic-1.0"),
     ],
 )
 def test_copyleft_and_research_licenses_pass_only_in_the_lock_that_is_scoped_to_them(
@@ -365,7 +368,13 @@ def test_copyleft_and_research_licenses_pass_only_in_the_lock_that_is_scoped_to_
 
 
 @pytest.mark.parametrize(
-    ("lock", "expression"), [("praat", "GPL-3.0-or-later"), ("opensmile", "LicenseRef-audEERING-Research")]
+    ("lock", "expression"),
+    [
+        ("praat", "GPL-3.0-or-later"),
+        ("opensmile", "LicenseRef-audEERING-Research"),
+        ("nemo", "LicenseRef-public-domain"),
+        ("nemo", "GPL-2.0-or-later OR LicenseRef-Artistic-1.0"),
+    ],
 )
 def test_each_scoped_lock_allows_its_own_license(lock: str, expression: str) -> None:
     """Praat's lock allows the GPL its parselmouth carries, and opensmile's the audEERING research license."""
@@ -412,3 +421,11 @@ def test_every_packaged_manual_record_has_a_whole_reason() -> None:
     """Each manual record of the packaged policy names its reason as one string."""
     raw = lic.yaml.safe_load(lic.POLICY.read_text())
     assert all(isinstance(m.get("reason"), str) and len(m["reason"]) > 20 for m in raw["manual"])
+
+
+@pytest.mark.parametrize("expression", ["LicenseRef-public-domain", "LicenseRef-Artistic-1.0"])
+def test_no_shipped_distribution_allows_a_license_only_the_nemo_lock_needs(expression: str) -> None:
+    """A host dependency of any published wheel that declares public domain or the Artistic License is refused."""
+    dist = _dist(License_Expression=expression)
+    for shipped in lic.DISTRIBUTIONS:
+        assert lic.check({"x": {shipped}}, POLICY, {"x": dist})[0].problem == f"not allowed for {shipped}"

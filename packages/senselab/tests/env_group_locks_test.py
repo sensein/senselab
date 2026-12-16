@@ -1,6 +1,7 @@
 """The packaged env grouping: backends resolve to their group's lock, and every lock is of the group it is named for."""
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -141,3 +142,28 @@ def test_backends_of_one_name_in_two_tasks_share_one_build(tmp_path: Path, monke
     two = packaged.open_env(second, profile, "cpu", registry=registry)
     assert one.python == two.python
     assert len([d for d in (tmp_path / "isolated").glob("pii-spans-*-*") if d.is_dir()]) == 1
+
+
+QUARANTINED = ("2.6.2", "2.6.3")
+"""The releases of the two Lightning packages that PyPI pulled as malware."""
+
+
+@pytest.mark.contract
+def test_no_lock_pins_a_quarantined_lightning_release() -> None:
+    """No env lock holds a Lightning package at a quarantined release; the nemo lock holds both packages."""
+    pinned: dict[str, dict[str, str]] = {}
+    for lock in sorted((DATA / "env_locks").glob("*.txt")):
+        found = re.findall(r"^(lightning|pytorch-lightning)==(\S+) ", lock.read_text("utf-8"), re.MULTILINE)
+        for name, version in found:
+            pinned.setdefault(lock.stem, {})[name] = version
+    assert set(pinned["nemo"]) == {"lightning", "pytorch-lightning"}
+    assert [(env, n, v) for env, held in pinned.items() for n, v in held.items() if v in QUARANTINED] == []
+    assert set(INPUTS["nemo"].quarantined) == {f"{p}!={QUARANTINED[0]},!={QUARANTINED[1]}" for p in pinned["nemo"]}
+
+
+@pytest.mark.contract
+def test_no_lock_names_a_machine_path() -> None:
+    """A lock names no directory of the machine that compiled it."""
+    for lock in sorted((DATA / "env_locks").glob("*.txt")):
+        text = lock.read_text("utf-8")
+        assert [p for p in ("/var/folders", "/Users/", "/home/", "/tmp/") if p in text] == [], lock.name

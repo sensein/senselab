@@ -30,7 +30,7 @@ from senselab.audio.tasks.forced_alignment.common import (
 )
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, STEP_NS
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
-from senselab.item_faults import mono_samples
+from senselab.item_faults import max_new_tokens_params, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.qwen_asr"
 MODEL_ID = "Qwen/Qwen3-ASR-1.7B"
@@ -250,15 +250,4 @@ def _language(code: Any) -> str | None:  # noqa: ANN401 - a task param
 
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
-    known = ["max_new_tokens"]
-    unknown = sorted(set(given) - set(known))
-    if unknown:
-        raise ValueError(f"unknown backend params {unknown}; known: {known}")
-    tuning = {"max_new_tokens": MAX_NEW_TOKENS} | dict(given)
-    if (
-        isinstance(tuning["max_new_tokens"], bool)
-        or not isinstance(tuning["max_new_tokens"], int)
-        or tuning["max_new_tokens"] < 1
-    ):
-        raise ValueError(f"max_new_tokens is an integer of at least 1, got {tuning['max_new_tokens']!r}")
-    return tuning
+    return max_new_tokens_params(given, MAX_NEW_TOKENS)

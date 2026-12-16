@@ -86,3 +86,24 @@ def init_model(init: Mapping[str, Any], keys: Collection[str], who: str) -> Mapp
     if not COMMIT_HEX.fullmatch(str(model.get("identity"))):
         raise ValueError(f"a model is loaded by its 40-hex commit, never a ref: {model.get('identity')!r}")
     return model
+
+
+def max_new_tokens_params(given: Mapping[str, Any], default: int) -> dict[str, Any]:
+    """Return the tuning of a generating backend: `given` over `{"max_new_tokens": default}`, checked.
+
+    Raises:
+        ValueError: on a backend param other than `max_new_tokens`, or a `max_new_tokens` that is no integer of at
+            least 1.
+    """
+    known = ["max_new_tokens"]
+    unknown = sorted(set(given) - set(known))
+    if unknown:
+        raise ValueError(f"unknown backend params {unknown}; known: {known}")
+    tuning = {"max_new_tokens": default} | dict(given)
+    if (
+        isinstance(tuning["max_new_tokens"], bool)
+        or not isinstance(tuning["max_new_tokens"], int)
+        or tuning["max_new_tokens"] < 1
+    ):
+        raise ValueError(f"max_new_tokens is an integer of at least 1, got {tuning['max_new_tokens']!r}")
+    return tuning

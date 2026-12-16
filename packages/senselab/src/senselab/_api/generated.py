@@ -34,7 +34,9 @@ import senselab.audio.tasks.speech_to_text.qwen_asr_backend
 import senselab.audio.tasks.forced_alignment.qwen_aligner_backend
 import senselab.audio.tasks.forced_alignment.mms_backend
 import senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend
+import senselab.audio.tasks.speech_to_text.canary_qwen_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
+import senselab.audio.tasks.speaker_diarization.sortformer_backend
 import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.audio.tasks.voice_features.declaration
 import senselab.audio.tasks.voice_features.praat_backend

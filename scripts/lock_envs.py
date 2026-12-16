@@ -12,6 +12,7 @@ A group is locked from the union of its members' requirements. The default compi
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,14 @@ from senselab_core.runtime.envs import (
 DATA = Path(__file__).resolve().parents[1] / "packages/senselab/src/senselab/data"
 LOCK_DIR = DATA / "env_locks"
 GROUPING = DATA / "env_grouping.yaml"
+
+
+_COMPILE_PATH = re.compile(r"(?<=-[rc] )\S*/(?=(?:requirements\.in|constraints\.txt)\b)")
+
+
+def without_compile_paths(body: str) -> str:
+    """Return `body` with the directory the lock was compiled in taken out of its `-r` and `-c` annotations."""
+    return _COMPILE_PATH.sub("", body)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
                 failed += stale
                 print(f"{'STALE' if stale else 'ok':8}{name}")
             else:
-                path.write_text(compile_lock(inputs[name]), "utf-8")
+                path.write_text(without_compile_paths(compile_lock(inputs[name])), "utf-8")
                 print(f"locked  {name}")
         except (EnvLockError, RuntimeError, OSError) as error:
             failed += 1

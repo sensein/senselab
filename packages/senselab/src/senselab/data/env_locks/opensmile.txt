@@ -232,7 +232,7 @@ numpy==2.5.3 \
     --hash=sha256:fc36dc566135b5eceec4cf89758fcb719266a019ef07dae1754ae7c9f617ef3e \
     --hash=sha256:ffdc76bfcae6b255dff75202c5e7feaf95b40246bc0a17944facc1fecf9f79ab
     # via
-    #   -r /var/folders/jv/83w66lm11dz99vstyvjz63h80000gn/T/env-lock-opensmile-idmpru23/requirements.in
+    #   -r requirements.in
     #   audiofile
     #   audmath
     #   audresample
@@ -246,7 +246,7 @@ opensmile==2.6.0 \
     --hash=sha256:98b2dd93075a1966c53d04cddadf1b9290b0933e35af176a8466998704341e15 \
     --hash=sha256:faf81435f169d378136337e66bfbe5537a71feeae2f9ea16bcb90e1e91350ca6 \
     --hash=sha256:fd17585ad147879dac3da640fcaac46dc38aa42db4364d8025ff40bf55edf9aa
-    # via -r /var/folders/jv/83w66lm11dz99vstyvjz63h80000gn/T/env-lock-opensmile-idmpru23/requirements.in
+    # via -r requirements.in
 oyaml==1.0 \
     --hash=sha256:3a378747b7fb2425533d1ce41962d6921cda075d46bb480a158d45242d156323 \
     --hash=sha256:ed8fc096811f4763e1907dce29c35895d6d5936c4d0400fe843a91133d4744ed
