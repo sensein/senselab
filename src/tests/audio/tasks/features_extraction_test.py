@@ -1025,9 +1025,7 @@ class TestV4ReleaseSettings:
         audio = _buzz(120.0, seconds=2.0)
         off = dict(opensmile=False, torchaudio=False, torchaudio_squim=False, sparc=False, ppgs=False)
         [default] = extract_features_from_audios([audio], cache_dir=tmp_path, **off)
-        [v4] = extract_features_from_audios(
-            [audio], parselmouth={**V4_PRAAT_SETTINGS}, cache_dir=tmp_path, **off
-        )
+        [v4] = extract_features_from_audios([audio], parselmouth={**V4_PRAAT_SETTINGS}, cache_dir=tmp_path, **off)
         assert (v4["praat_parselmouth"]["pitch_floor"], v4["praat_parselmouth"]["pitch_ceiling"]) == (60.0, 250.0)
         default_range = (default["praat_parselmouth"]["pitch_floor"], default["praat_parselmouth"]["pitch_ceiling"])
         assert default_range != (60.0, 250.0)
