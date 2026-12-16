@@ -18,6 +18,7 @@ from senselab.audio.tasks.forced_alignment.common import State
 from senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend import PaskettiPhoneticParams
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Transcript
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
@@ -34,19 +35,56 @@ COMMIT = "12" * 20
 SYMBOLS = (pp.BLANK, "|", "ɛ", "n", "æ")
 
 
+STEP = pp.STUB_STEP_SAMPLES
+
+
+def window_frames(samples: numpy.ndarray) -> int:
+    """Return the frames of a window of `samples`."""
+    return max(0, (samples.size - pp.RECEPTIVE_FIELD_SAMPLES) // STEP + 1)
+
+
 class Scripted(pp.StubModel):
-    """A stub whose logits favour the given frame labels, at the stub's step."""
+    """A stub whose logits favour the given labels from the first frame of the segment, blank elsewhere."""
 
     symbols = SYMBOLS
 
     def __init__(self, frames: list[int]) -> None:
-        """Favour `frames`, one label per frame."""
+        """Favour `frames`, one label per frame, from the frame the window's left margin ends."""
         self.frames = frames
 
-    def logits(self, samples: numpy.ndarray) -> numpy.ndarray:  # noqa: ARG002
-        """Return logits favouring the labels, whatever the samples."""
-        out = numpy.zeros((len(self.frames), len(SYMBOLS)), dtype=numpy.float32)
-        out[numpy.arange(len(self.frames)), self.frames] = 8.0
+    def logits(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return logits favouring the labels in the segment's frames and blank in the margins."""
+        labels = [0] * window_frames(samples)
+        first = pp.MARGIN_SAMPLES // STEP
+        labels[first : first + len(self.frames)] = self.frames
+        out = numpy.zeros((len(labels), len(SYMBOLS)), dtype=numpy.float32)
+        out[numpy.arange(len(labels)), labels] = 8.0
+        return out
+
+
+class Edged(pp.StubModel):
+    """A stub with the model's edge behaviour: a phone at the first and last frame of its window, wherever speech is.
+
+    A frame holding loud samples emits `ɛ`; the window's first frame emits `æ` and its last `n` whatever it holds.
+    """
+
+    symbols = SYMBOLS
+
+    def __init__(self) -> None:
+        """Record the windows it was given."""
+        self.windows: list[numpy.ndarray] = []
+
+    def logits(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return the edge and loud-frame emissions of the window."""
+        self.windows.append(samples)
+        frames = window_frames(samples)
+        labels = [0] * frames
+        for f in range(frames):
+            if numpy.abs(samples[f * STEP : (f + 1) * STEP]).max() > 0.05:
+                labels[f] = 2
+        labels[0], labels[-1] = 4, 3
+        out = numpy.zeros((frames, len(SYMBOLS)), dtype=numpy.float32)
+        out[numpy.arange(frames), labels] = 8.0
         return out
 
 
@@ -60,7 +98,7 @@ def _run(items: list[dict[str, Any]], *, model: Any = None, faults: dict[str, An
 @pytest.mark.contract
 def test_the_segment_is_the_ipa_the_model_hears_dividing_into_words_and_phones() -> None:
     """Frames `ɛ ɛ _ n | æ n` are the words `ɛn` and `æn`, each dividing into its symbols, on the model's step."""
-    frames = [2, 2, 0, 3, 1, 4, 3]
+    frames = [0, 2, 2, 0, 3, 1, 4, 3, 0]
     [result] = _run([fx.item("a", fx.tone(1.0), fx.segment("not read"))], model=Scripted(frames))
     out = fx.read(result)
     assert isinstance(out, Transcript) and out.time_step_ns == pp.STUB_STEP_SAMPLES * fx.NS // pp.EXPECTED_RATE
@@ -70,8 +108,8 @@ def test_the_segment_is_the_ipa_the_model_hears_dividing_into_words_and_phones()
     assert [p.text for p in first.children] == ["ɛ", "n"] and [p.text for p in second.children] == ["æ", "n"]
     step = out.time_step_ns
     assert step is not None and first.span is not None and second.span is not None
-    assert (first.span.start_ns, first.span.end_ns) == (0, 4 * step) and second.span.start_ns == 5 * step
-    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (0, 7 * step)
+    assert (first.span.start_ns, first.span.end_ns) == (step, 5 * step) and second.span.start_ns == 6 * step
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (step, 8 * step)
     assert all(p.confidence is not None and 0 < p.confidence <= 1 for w in segment.children for p in w.children)
 
 
@@ -84,9 +122,9 @@ def test_the_input_texts_content_does_not_change_the_output() -> None:
 
 
 @pytest.mark.logic
-def test_each_segment_is_recognised_in_its_own_span_and_one_with_no_phone_is_dropped() -> None:
-    """A silent first segment gives no segment, and the second's words are offset to where its span starts."""
-    heard = iter([[0, 0], [2, 3]])
+def test_each_segment_is_recognised_in_its_own_span_and_one_with_no_phone_has_no_words() -> None:
+    """A silent first segment keeps its place with no words; the second's words are offset to its span."""
+    heard = iter([[0, 0], [0, 2, 3, 0]])
 
     class Two(Scripted):
         def logits(self, samples: numpy.ndarray) -> numpy.ndarray:
@@ -96,14 +134,17 @@ def test_each_segment_is_recognised_in_its_own_span_and_one_with_no_phone_is_dro
     wire = fx.item("a", fx.tone(2.0), fx.segment("a", (0, fx.NS)), fx.segment("b", (fx.NS, 2 * fx.NS)))
     [result] = _run([wire], model=Two([]))
     out = fx.read(result)
-    assert len(out.segments) == 1 and out.segments[0].span is not None and out.segments[0].span.start_ns == fx.NS
+    silent, spoken = out.segments
+    assert silent.children == () and silent.span is None
+    assert spoken.span is not None and spoken.span.start_ns == fx.NS + STEP * fx.NS // pp.EXPECTED_RATE
 
 
 @pytest.mark.logic
-def test_audio_with_no_phone_is_a_transcript_with_no_segment() -> None:
-    """All blanks is silence: a transcript with no segments, not a fault."""
+def test_audio_with_no_phone_is_a_segment_with_no_words_not_a_fault() -> None:
+    """All blanks is silence: the segment stays, with no words."""
     [result] = _run([fx.item("a", fx.tone(1.0))], model=Scripted([0, 0, 0]))
-    assert fx.read(result).segments == ()
+    [segment] = fx.read(result).segments
+    assert segment.children == () and segment.span is None
 
 
 @pytest.mark.logic
@@ -333,3 +374,123 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
     assert all(isinstance(from_wire_form(o["transcript"]), Transcript) for o in outputs.values())
     [over] = worker.run([fx.item("over", fx.tone(pp.MAX_INPUT_SAMPLES / pp.EXPECTED_RATE + 1.0))], fx.PARAMS)
     assert over["error"]["fault"] is FaultClass.CONTENT
+
+
+def _burst(seconds: float, start_s: float, stop_s: float, rate: int = 16000) -> Any:  # noqa: ANN401 - an Audio
+    """Return `seconds` of silence with a loud tone from `start_s` to `stop_s`."""
+    x = numpy.zeros(round(seconds * rate), dtype=numpy.float32)
+    t = numpy.arange(round(start_s * rate), round(stop_s * rate))
+    x[t] = 0.3 * numpy.sin(2 * numpy.pi * 220 * t / rate)
+    return Audio.from_array(x[None, :], rate)
+
+
+@pytest.mark.logic
+def test_the_edge_phones_of_the_window_are_not_the_words_boundaries() -> None:
+    """A model that emits a phone at each end of its window still gives the burst's own onset and offset."""
+    [result] = _run([fx.item("a", _burst(3.0, 1.0, 1.5))], model=Edged())
+    [segment] = fx.read(result).segments
+    [word] = segment.children
+    assert word.text == "ɛ" and word.span is not None
+    step_ns = STEP * fx.NS // pp.EXPECTED_RATE
+    assert (word.span.start_ns, word.span.end_ns) == (50 * step_ns, 75 * step_ns)
+
+
+@pytest.mark.logic
+def test_the_window_is_the_segment_with_real_context_and_the_same_noise_where_there_is_none() -> None:
+    """A middle segment has the audio around it as margins; at the recording's edges the margin is the same noise."""
+    model = Edged()
+    x = numpy.concatenate([numpy.full(24000, 0.01), numpy.full(16000, 0.02), numpy.full(24000, 0.03)]).astype(
+        numpy.float32
+    )
+    audio = Audio.from_array(x[None, :], 16000)
+    wire = fx.item("a", audio, fx.segment("m", (fx.NS * 3 // 2, fx.NS * 5 // 2)), fx.segment("e", (0, fx.NS // 2)))
+    _run([wire], model=model)
+    margin = pp.MARGIN_SAMPLES
+    middle, edge = model.windows
+    assert middle.size == 16000 + 2 * margin
+    numpy.testing.assert_array_equal(middle[:margin], x[24000 - margin : 24000])
+    numpy.testing.assert_array_equal(middle[margin + 16000 :], x[40000 : 40000 + margin])
+    assert edge.size == 8000 + 2 * margin
+    numpy.testing.assert_array_equal(edge[margin : margin + 8000], x[:8000])
+    assert abs(float(numpy.sqrt(numpy.mean(edge[:margin] ** 2))) - pp.NOISE_RMS) < pp.NOISE_RMS * 0.1
+    assert (pp.MARGIN_SAMPLES, pp.NOISE_RMS) == (8000, 1e-4)
+    second = Edged()
+    _run([wire], model=second)
+    numpy.testing.assert_array_equal(second.windows[1][:margin], edge[:margin])
+
+
+@pytest.mark.logic
+def test_speech_in_the_margin_gives_no_word_and_a_word_cut_by_the_segment_edge_has_no_span() -> None:
+    """A burst before the segment is context and gives no word; one running across its edge keeps its text, no span."""
+    wire = fx.item("a", _burst(4.0, 0.6, 2.2), fx.segment("s", (fx.NS, 2 * fx.NS)))
+    [result] = _run([wire], model=Edged())
+    [segment] = fx.read(result).segments
+    [word] = segment.children
+    assert word.text == "ɛ" and word.span is None and segment.span is None
+    outside = fx.item("a", _burst(4.0, 0.6, 0.9), fx.segment("s", (fx.NS, 2 * fx.NS)))
+    [none] = _run([outside], model=Edged())
+    assert fx.read(none).segments[0].children == ()
+
+
+@pytest.mark.logic
+def test_one_unplaceable_segment_leaves_the_others_placed() -> None:
+    """A 10 ms span is unplaced; the good segment is recognised."""
+    wire = fx.item(
+        "a",
+        _burst(3.0, 1.0, 1.5),
+        fx.segment("x", (0, 2 * fx.NS)),
+        fx.segment("uh", (2 * fx.NS, 2 * fx.NS + 10_000_000)),
+    )
+    [result] = _run([wire], model=Edged())
+    good, short = fx.read(result).segments
+    assert good.children and short.span is None and [w.span for w in short.children] == [None]
+
+
+@pytest.mark.logic
+def test_an_untimed_transcript_over_the_limit_says_to_segment_the_audio_first() -> None:
+    """A whole recording longer than 30 s is refused with the remedy."""
+    [result] = _run([fx.item("o", fx.tone(pp.MAX_INPUT_SAMPLES / pp.EXPECTED_RATE + 1.0))])
+    assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])
+
+
+EDGE_FRAMES = 6
+"""How far, in 20 ms frames, a first start or last end may move when silence is added or removed around the speech."""
+SPEECH = next(p for p in Path(__file__).resolve().parents if (p / "tutorial_audio_files").is_dir()) / (
+    "tutorial_audio_files/sample_speech.wav"
+)
+
+
+def _speech_clip() -> numpy.ndarray:
+    import soundfile  # noqa: PLC0415 - only the env tier reads it
+    from senselab.signal.tasks.resample import resample_array  # noqa: PLC0415 - as above
+
+    samples, rate = soundfile.read(SPEECH, dtype="float32", always_2d=True)
+    clip = resample_array(samples.mean(axis=1)[None, :], int(rate), pp.EXPECTED_RATE)[0].astype(numpy.float32)
+    kept: numpy.ndarray = clip[: 4 * pp.EXPECTED_RATE]
+    return kept
+
+
+def _edges(worker: Any, x: numpy.ndarray) -> tuple[int, int]:  # noqa: ANN401 - a started worker
+    [result] = worker.run([fx.item("a", Audio.from_array(x[None, :], pp.EXPECTED_RATE))], fx.PARAMS)
+    words = fx.read({"outputs": result["outputs"]}).segments[0].children
+    spans = [w.span for w in words if w.span is not None]
+    return spans[0].start_ns * pp.EXPECTED_RATE // fx.NS, spans[-1].end_ns * pp.EXPECTED_RATE // fx.NS
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_the_first_start_and_last_end_follow_the_speech_when_silence_is_added(real_worker: RealWorkers) -> None:
+    """A second of silence before, after or both moves the first start and last end by it, within `EDGE_FRAMES`."""
+    worker = real_worker("audio.align", "pasketti-phonetic")
+    x = _speech_clip()
+    silence = numpy.zeros(pp.EXPECTED_RATE, dtype=numpy.float32)
+    first, last = _edges(worker, x)
+    step = 320
+    for name, shifted, lead in (
+        ("lead", numpy.concatenate([silence, x]), pp.EXPECTED_RATE),
+        ("trail", numpy.concatenate([x, silence]), 0),
+        ("both", numpy.concatenate([silence, x, silence]), pp.EXPECTED_RATE),
+    ):
+        got_first, got_last = _edges(worker, shifted)
+        assert abs(got_first - first - lead) <= EDGE_FRAMES * step, (name, got_first, first, lead)
+        assert abs(got_last - last - lead) <= EDGE_FRAMES * step, (name, got_last, last, lead)

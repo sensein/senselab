@@ -371,3 +371,27 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
     }
     outputs = run_alone(worker, {k: fx.item(k, a, fx.segment("a")) for k, a in cases.items()}, fx.PARAMS)
     assert all(isinstance(from_wire_form(o["transcript"]), Transcript) for o in outputs.values())
+
+
+@pytest.mark.logic
+def test_one_unplaceable_segment_leaves_the_others_placed() -> None:
+    """A digits-only segment and a 10 ms span are unplaced with their words; the good segment is placed."""
+    wire = fx.item(
+        "a",
+        fx.tone(3.0),
+        fx.segment("hello world", (0, fx.NS)),
+        fx.segment("1999", (fx.NS, 2 * fx.NS)),
+        fx.segment("uh", (2 * fx.NS, 2 * fx.NS + 10_000_000)),
+    )
+    [result] = _run([wire])
+    good, digits, short = fx.read(result).segments
+    assert good.span is not None and [w.span is not None for w in good.children] == [True, True]
+    assert digits.span is None and [w.span for w in digits.children] == [None]
+    assert short.span is None and [w.span for w in short.children] == [None]
+
+
+@pytest.mark.logic
+def test_an_untimed_transcript_over_the_limit_says_to_segment_the_audio_first() -> None:
+    """A whole recording longer than 60 s is refused with the remedy."""
+    [result] = _run([fx.item("o", fx.tone(mms.MAX_INPUT_SAMPLES / mms.EXPECTED_RATE + 1.0))])
+    assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])

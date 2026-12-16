@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy
 import pytest
+from pasketti_phonetic_backend_test import EDGE_FRAMES as pasketti_edge_frames
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment import mms, qwen_aligner
 from senselab.audio.tasks.speech_to_text import qwen_asr
@@ -40,6 +41,7 @@ ROUND_NS = 500_000
 NS = 1_000_000_000
 RATE = 16_000
 CTC_STEP_NS = 20_000_000
+EDGE_FRAMES = pasketti_edge_frames
 """The 20 ms frame of MMS and of pasketti-phonetic; the env tests read it from each pinned config."""
 ONE_X_PYTHON = "QWEN_1X_PYTHON"
 """The variable naming the interpreter of the synced 1.x checkout of `REFERENCE_1X`."""
@@ -284,7 +286,6 @@ def test_member_align_mms_parity(
 
     1.x starts a word where the delimiter before it starts; the words are compared from their own characters.
     """
-    assert (_member("align_words_mms_fa").task, _member("align_words_mms_fa").backend) == ("audio.align", "mms")
     pins = {mms.MODEL_ID: CATALOGUE.entry(mms.MODEL_ID).revision}
     golden = _golden("align-mms", mms.MODEL_ID, pins[mms.MODEL_ID], device, tmp_path)
     check_resolved(golden, pins)
@@ -311,12 +312,15 @@ def test_pasketti_phonetic_on_the_fixture(
     worker_on: Callable[..., Any],
     record_property: Callable[[str, object], None],
 ) -> None:
-    """The phone recogniser hears words on its 20 ms grid inside each utterance; counts and boundaries are recorded.
+    """The phone recogniser hears words on its 20 ms grid inside each utterance, and its edges follow the speech.
 
-    The recorded boundary difference is the largest word start to the 1.x MMS words, where the counts agree.
+    The word counts and the largest word start difference to the 1.x MMS words, where the counts agree, are recorded.
+    The first start and last end are asserted within `EDGE_FRAMES` of the 1.x MMS first start and last end moved by the
+    silence added before or after the speech, or taken off it, to the clip.
     """
     pins = {mms.MODEL_ID: CATALOGUE.entry(mms.MODEL_ID).revision}
     golden = _golden("align-mms", mms.MODEL_ID, pins[mms.MODEL_ID], device, tmp_path)
+    check_resolved(golden, pins)
     worker = worker_on("audio.align", "pasketti-phonetic", device)
     heard, differences = [], []
     for item in golden["items"]:
@@ -338,8 +342,40 @@ def test_pasketti_phonetic_on_the_fixture(
                 )
                 / CTC_STEP_NS
             )
+    worst_edge = 0.0
+    for item in golden["items"]:
+        x = _floats(item["samples"]).astype(numpy.float32)
+        start, end = item["words_own_characters"][0][1], item["words_own_characters"][-1][2]
+        for name, clip, moved in edge_variants(x, start, end):
+            result = worker.run([_align_item(item["id"], clip, item["reference"])], ALIGN_PARAMS)[0]
+            spans = [w.span for w in _segment(result).children if w.span is not None]
+            first, last = spans[0].start_ns / NS - (start + moved), spans[-1].end_ns / NS - (end + moved)
+            worst_edge = max(worst_edge, abs(first) * NS / CTC_STEP_NS, abs(last) * NS / CTC_STEP_NS)
+            assert round(abs(first) * NS / CTC_STEP_NS, 6) <= EDGE_FRAMES, (item["id"], name, "first start", first)
+            assert round(abs(last) * NS / CTC_STEP_NS, 6) <= EDGE_FRAMES, (item["id"], name, "last end", last)
+    record_property("max_edge_frames_to_mms", worst_edge)
     record_property("words_heard_and_reference", json.dumps(heard))
     record_property("max_word_start_frames_to_mms_where_counts_agree", json.dumps(differences))
+
+
+def edge_variants(x: numpy.ndarray, start_s: float, end_s: float) -> list[tuple[str, numpy.ndarray, float]]:
+    """Return `(name, clip, seconds the speech moved)` for `x` with silence added or cut around the speech.
+
+    A second of silence is added before, after or both; the silence before, after or both is cut to one frame of the
+    speech, which lies from `start_s` to `end_s`.
+    """
+    one = numpy.zeros(RATE, dtype=numpy.float32)
+    frame = CTC_STEP_NS / NS
+    a = max(0, round((start_s - frame) * RATE))
+    b = min(x.size, round((end_s + frame) * RATE))
+    return [
+        ("lead", numpy.concatenate([one, x]), 1.0),
+        ("trail", numpy.concatenate([x, one]), 0.0),
+        ("both", numpy.concatenate([one, x, one]), 1.0),
+        ("lead0", x[a:], -a / RATE),
+        ("trail0", x[:b], 0.0),
+        ("both0", x[a:b], -a / RATE),
+    ]
 
 
 def _words(rows: Sequence[tuple[str, float, float]]) -> list[list[Any]]:
@@ -449,3 +485,16 @@ def test_the_gpus_are_hidden_from_a_cpu_reference_run_and_restored(monkeypatch: 
     with cuda_visible(False):
         assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
     assert "CUDA_VISIBLE_DEVICES" not in os.environ
+
+
+@pytest.mark.logic
+def test_the_edge_variants_add_or_cut_silence_around_the_speech_and_say_how_far_it_moved() -> None:
+    """Silence is added or cut around the speech, and each variant says how far the speech moved."""
+    x = numpy.zeros(10 * RATE, dtype=numpy.float32)
+    variants = {name: (clip, moved) for name, clip, moved in edge_variants(x, 3.0, 6.0)}
+    assert variants["lead"][0].size == 11 * RATE and variants["lead"][1] == 1.0
+    assert variants["trail"][0].size == 11 * RATE and variants["trail"][1] == 0.0
+    assert variants["both"][0].size == 12 * RATE and variants["both"][1] == 1.0
+    assert variants["lead0"][0].size == 10 * RATE - round((3.0 - 0.02) * RATE) and variants["lead0"][1] == -2.98
+    assert variants["trail0"][0].size == round((6.0 + 0.02) * RATE) and variants["trail0"][1] == 0.0
+    assert variants["both0"][0].size == round(3.04 * RATE) and variants["both0"][1] == -2.98

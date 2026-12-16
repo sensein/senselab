@@ -21,11 +21,15 @@ DEFAULT_LANGUAGE = "en"
 
 @dataclass(frozen=True)
 class Region:
-    """The text of one transcript segment and the samples `[start, end)` of the audio it is placed in."""
+    """The text of one transcript segment and the samples `[start, end)` of the audio it is placed in.
+
+    `spanned` is whether the transcript gave that span; else it is all the audio.
+    """
 
     text: str
     start: int
     end: int
+    spanned: bool = True
 
 
 @dataclass(frozen=True)
@@ -65,7 +69,7 @@ def regions(transcript: Any, total: int, rate: int) -> list[Region]:  # noqa: AN
     for segment in segments:
         span = segment.get("span")
         if span is None:
-            found.append(Region(str(segment["text"]), 0, total))
+            found.append(Region(str(segment["text"]), 0, total, False))
             continue
         start, end = (min(total, samples_of(int(span[k]), rate)) for k in ("start_ns", "end_ns"))
         found.append(Region(str(segment["text"]), start, end))
@@ -121,7 +125,18 @@ INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
 """An item and its injected faults to its mono samples and clock id, or a fault."""
 Place = Callable[[numpy.ndarray, Region], tuple[str, list[Word]]]
-"""The samples of a region and the region to the text of its segment and its words, in samples of the region."""
+"""All the samples of an item and a region to the text of its segment and its words, in samples of the region."""
+DIAGNOSTICS_KEY = "_diagnostics"
+"""The request param that adds the `diagnostics` output: why each unplaced segment was not placed."""
+SEGMENT_FIRST = "segment the audio first (for example by voice activity detection) and give each segment its span"
+
+
+class TooLong(ContentFault):
+    """A span longer than the backend places; it fails an item only when the transcript gave no span."""
+
+    def __init__(self, message: str) -> None:
+        """Say what the limit is and what to do."""
+        super().__init__(f"{message}; {SEGMENT_FIRST}")
 
 
 @dataclass(frozen=True)
@@ -157,24 +172,45 @@ def model_bytes(state: State) -> int:
     return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
 
 
-def serve(  # noqa: PLR0913 - the items and their faults, how to read and place them, the rate and the time step
-    items: list[dict[str, Any]], faults: FakeFaults, read: Read, place: Place, rate: int, step_ns: int
+def serve(  # noqa: PLR0913 - the items and their faults, how to read and place them, the rate, the step, diagnostics
+    items: list[dict[str, Any]],
+    faults: FakeFaults,
+    read: Read,
+    place: Place,
+    rate: int,
+    step_ns: int,
+    *,
+    diagnostics: bool = False,
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
-    Each segment of an item's transcript is placed alone; one that holds no word is dropped.
+    Each segment of an item's transcript is placed alone. One that cannot be (a content fault of its own) keeps its
+    words with no span, and `diagnostics` adds why. The item fails when no segment is placed, and when a segment with no
+    span is longer than the backend places.
     """
     results: list[dict[str, Any]] = []
     for item in items:
         try:
             samples, clock_id = read(item, faults)
-            found, words = [], []
-            for region in regions(item["inputs"]["transcript"], samples.size, rate):
-                text, placed = place(clip(samples, region), region)
-                if placed:
-                    found.append(Region(text, region.start, region.end))
-                    words.append(placed)
-            results.append({"outputs": {"transcript": aligned(found, words, samples.size, rate, clock_id, step_ns)}})
+            found, words, unplaced = [], [], []
+            first_fault: ContentFault | None = None
+            for index, region in enumerate(regions(item["inputs"]["transcript"], samples.size, rate)):
+                try:
+                    text, placed = place(samples, region)
+                except ContentFault as fault:
+                    if isinstance(fault, TooLong) and not region.spanned:
+                        raise
+                    text, placed = region.text, [Word(w, None, None) for w in region.text.split()]
+                    unplaced.append({"segment": index, "reason": str(fault)})
+                    first_fault = first_fault or fault
+                found.append(Region(text, region.start, region.end))
+                words.append(placed)
+            if first_fault is not None and len(unplaced) == len(found):
+                raise first_fault
+            outputs: dict[str, Any] = {"transcript": aligned(found, words, samples.size, rate, clock_id, step_ns)}
+            if diagnostics:
+                outputs["diagnostics"] = {"unplaced": unplaced}
+            results.append({"outputs": outputs})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

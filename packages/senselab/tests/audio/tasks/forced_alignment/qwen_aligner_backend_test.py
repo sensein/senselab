@@ -266,3 +266,28 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
     assert all(isinstance(from_wire_form(o["transcript"]), Transcript) for o in outputs.values())
     [over] = worker.run([fx.item("over", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0))], fx.PARAMS)
     assert over["error"]["fault"] is FaultClass.CONTENT
+
+
+@pytest.mark.logic
+def test_one_unplaceable_segment_leaves_the_others_placed() -> None:
+    """A 10 ms span, and a span over 180 s, are unplaced with their words; the good segment is placed."""
+    long = fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 2.0)
+    wire = fx.item(
+        "a",
+        long,
+        fx.segment("hello world", (0, fx.NS)),
+        fx.segment("uh", (fx.NS, fx.NS + 10_000_000)),
+        fx.segment("big one", (0, 190 * fx.NS)),
+    )
+    [result] = _run([wire])
+    good, short, over = fx.read(result).segments
+    assert good.span is not None and [w.span is not None for w in good.children] == [True, True]
+    assert short.span is None and [w.span for w in short.children] == [None]
+    assert over.span is None and [w.span for w in over.children] == [None, None]
+
+
+@pytest.mark.logic
+def test_an_untimed_transcript_over_the_limit_says_to_segment_the_audio_first() -> None:
+    """The refusal of a whole recording longer than 180 s names the remedy."""
+    [result] = _run([fx.item("o", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0))])
+    assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])

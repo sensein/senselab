@@ -1,12 +1,23 @@
 """What the `audio.align` workers share: regions of a transcript and the aligned transcript's wire form."""
 
 import align_fixture as fx
+import numpy
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from senselab.audio.tasks.forced_alignment.common import Region, Word, aligned, ns_of, regions, samples_of
+from senselab.audio.tasks.forced_alignment.common import (
+    Region,
+    TooLong,
+    Word,
+    aligned,
+    ns_of,
+    regions,
+    samples_of,
+    serve,
+)
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.wire import from_wire_form
+from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 
 CLOCK = "clock-a"
@@ -21,7 +32,7 @@ def _wire(*segments: dict) -> dict:  # type: ignore[type-arg]
 def test_a_segment_with_no_span_is_all_the_audio_and_one_with_a_span_is_its_samples() -> None:
     """A region is the segment's text and its span in samples, or `0..total` when it has no span."""
     found = regions(_wire(fx.segment("a b"), fx.segment("c", (250_000_000, 500_000_000), CLOCK)), 32000, RATE)
-    assert found == [Region("a b", 0, 32000), Region("c", 4000, 8000)]
+    assert found == [Region("a b", 0, 32000, False), Region("c", 4000, 8000)]
 
 
 @pytest.mark.logic
@@ -75,3 +86,99 @@ def test_a_segment_with_no_placed_word_has_no_span() -> None:
 def test_samples_and_nanoseconds_round_trip(samples: int, rate: int) -> None:
     """Whole samples go to nanoseconds and back to the same samples at any rate."""
     assert samples_of(ns_of(samples, rate), rate) == samples
+
+
+def _serve(*segments: dict, place: object, diagnostics: bool = False) -> dict:  # type: ignore[type-arg]
+    item = fx.item("a", fx.tone(2.0), *segments)
+    return serve(
+        [item],
+        injected({}),
+        lambda i, faults: (numpy.zeros(32000, dtype=numpy.float32), "clock"),
+        place,  # type: ignore[arg-type]
+        RATE,
+        20_000_000,
+        diagnostics=diagnostics,
+    )[0]
+
+
+def _words_of(text: str) -> list[Word]:
+    return [Word(w, 0, 160) for w in text.split()]
+
+
+@pytest.mark.logic
+def test_a_segment_that_cannot_be_placed_keeps_its_words_unplaced_and_the_others_are_placed() -> None:
+    """One bad segment among good ones: its words have no span, the rest are placed, the item succeeds."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        if region.text == "bad":
+            raise ContentFault("too short")
+        return region.text, _words_of(region.text)
+
+    result = _serve(fx.segment("good one", (0, fx.NS)), fx.segment("bad", (fx.NS, 2 * fx.NS)), place=place)
+    first, second = fx.read(result).segments
+    assert first.span is not None and all(w.span is not None for w in first.children)
+    assert (
+        second.text == "bad" and second.span is None and [(w.text, w.span) for w in second.children] == [("bad", None)]
+    )
+
+
+@pytest.mark.logic
+def test_the_reason_of_each_unplaced_segment_is_in_the_diagnostics_when_asked() -> None:
+    """The diagnostics name the segment and why it was not placed; without the flag there are none."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        if region.text == "bad":
+            raise ContentFault("too short")
+        return region.text, _words_of(region.text)
+
+    segments = (fx.segment("good", (0, fx.NS)), fx.segment("bad", (fx.NS, 2 * fx.NS)))
+    assert _serve(*segments, place=place, diagnostics=True)["outputs"]["diagnostics"] == {
+        "unplaced": [{"segment": 1, "reason": "too short"}]
+    }
+    assert "diagnostics" not in _serve(*segments, place=place)["outputs"]
+
+
+@pytest.mark.logic
+def test_an_item_fails_only_when_no_segment_is_placed() -> None:
+    """Every segment unplaceable is the item's content fault, with the first reason."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        raise ContentFault(f"cannot place {region.text}")
+
+    result = _serve(fx.segment("a", (0, fx.NS)), fx.segment("b", (fx.NS, 2 * fx.NS)), place=place)
+    assert isinstance(result["error"], ContentFault) and "cannot place a" in str(result["error"])
+
+
+@pytest.mark.logic
+def test_a_segment_with_no_span_over_the_limit_fails_the_item_telling_to_segment_the_audio_first() -> None:
+    """An untimed transcript longer than the backend takes is refused, and the message says what to do."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        if region.text == "long":
+            raise TooLong("takes at most 1 ns")
+        return region.text, _words_of(region.text)
+
+    result = _serve(fx.segment("long"), place=place)
+    assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])
+    spanned = _serve(fx.segment("good", (0, fx.NS)), fx.segment("long", (fx.NS, 2 * fx.NS)), place=place)
+    assert fx.read(spanned).segments[1].span is None
+
+
+@pytest.mark.logic
+def test_a_segment_is_spanned_only_when_the_transcript_gave_it_a_span() -> None:
+    """`regions` says whether a span was given."""
+    found = regions(_wire(fx.segment("a b"), fx.segment("c", (0, 500_000_000), CLOCK)), 32000, RATE)
+    assert [r.spanned for r in found] == [False, True]
+
+
+@pytest.mark.logic
+def test_a_segment_with_no_span_over_the_limit_fails_the_item_even_beside_placed_ones() -> None:
+    """The whole recording is too long for a segment that names no span, whatever the other segments are."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        if region.text == "long":
+            raise TooLong("takes at most 1 ns")
+        return region.text, _words_of(region.text)
+
+    result = _serve(fx.segment("good", (0, fx.NS)), fx.segment("long"), place=place)
+    assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])

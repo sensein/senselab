@@ -19,9 +19,12 @@ from senselab_worker.units import NS_PER_S
 from senselab.audio.tasks.forced_alignment import ctc
 from senselab.audio.tasks.forced_alignment.common import (
     DEFAULT_LANGUAGE,
+    DIAGNOSTICS_KEY,
     Region,
     State,
+    TooLong,
     Word,
+    clip,
     loaded,
     model_bytes,
     serve,
@@ -164,13 +167,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     state.model.use(LANGUAGES[code])
 
     def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
-        return region.text, _place(state.model, samples, region)
+        return region.text, _place(state.model, clip(samples, region), region)
 
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_item_samples(item, faults, EXPECTED_RATE, "mms", MIN_INPUT_NS)
 
     step_ns = state.model.step_samples * NS_PER_S // EXPECTED_RATE
-    return serve(items, injected(params), read, place, EXPECTED_RATE, step_ns)
+    diagnostics = bool(params.get(DIAGNOSTICS_KEY))
+    return serve(items, injected(params), read, place, EXPECTED_RATE, step_ns, diagnostics=diagnostics)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library
@@ -179,9 +183,9 @@ def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  #
             f"a segment span holds {samples.size} samples, under the {RECEPTIVE_FIELD_SAMPLES} mms needs"
         )
     if samples.size > MAX_INPUT_SAMPLES:
-        raise ContentFault(
+        raise TooLong(
             f"mms places at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a segment, "
-            f"got {samples.size * NS_PER_S // EXPECTED_RATE}; cut it first"
+            f"got {samples.size * NS_PER_S // EXPECTED_RATE}"
         )
     words, ranges, target = ctc.targets(region.text, model.vocabulary)
     if not target:

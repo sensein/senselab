@@ -21,7 +21,16 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment import ctc
-from senselab.audio.tasks.forced_alignment.common import Region, State, Word, loaded, model_bytes, serve
+from senselab.audio.tasks.forced_alignment.common import (
+    DIAGNOSTICS_KEY,
+    Region,
+    State,
+    TooLong,
+    Word,
+    loaded,
+    model_bytes,
+    serve,
+)
 from senselab.audio.tasks.item_audio import mono_item_samples
 
 WORKER_MODULE = "senselab.audio.tasks.forced_alignment.pasketti_phonetic"
@@ -31,7 +40,13 @@ RECEPTIVE_FIELD_SAMPLES = 400
 """The samples one output frame reads, the feature encoder's receptive field: fewer give no frame."""
 MIN_INPUT_NS = RECEPTIVE_FIELD_SAMPLES * NS_PER_S // EXPECTED_RATE
 MAX_INPUT_SAMPLES = 30 * EXPECTED_RATE
-"""The longest span of one segment: 30 s, its training length; a pass peaks 2.2 GB above the weights."""
+"""The longest span of one segment: 30 s, its training length."""
+MARGIN_SAMPLES = EXPECTED_RATE // 2
+"""The context decoded on each side of a segment: 0.5 s, whose frames are then discarded."""
+NOISE_RMS = 1e-4
+"""The rms of the noise that stands for context where the recording has none."""
+NOISE_SEED = 0
+"""The seed of that noise, so a segment is decoded the same every time."""
 DTYPE = "float32"
 """The only precision the model runs in: its relative position bias gives NaNs in half precision."""
 BLANK = "<blank>"
@@ -127,23 +142,25 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
     `params` holds the task's `language` (English or none) and `backend_params` (`dtype`, `float32` only). Each segment
-    is recognised in its own span, or in all the audio when it has none; a segment that holds no phone is dropped.
+    is recognised in its own span, or in all the audio when it has none, among up to `MARGIN_SAMPLES` of the real audio
+    around it (noise where the recording ends), whose frames are discarded; a segment that holds no phone has no words,
+    and a word that touches the segment's first or last frame has no span.
 
     Raises:
         ValueError: on a language other than English, a `dtype` other than `float32`, or an unknown backend param.
     """
     _check_params(params)
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001 - the text is not read
-        heard = _recognise(state.model, samples)
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
+        heard = _recognise(state.model, samples, region)
         return " ".join(w.text for w in heard), heard
 
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_item_samples(item, faults, EXPECTED_RATE, "pasketti-phonetic", MIN_INPUT_NS)
 
-    return serve(
-        items, injected(params), read, place, EXPECTED_RATE, state.model.step_samples * NS_PER_S // EXPECTED_RATE
-    )
+    step_ns = state.model.step_samples * NS_PER_S // EXPECTED_RATE
+    diagnostics = bool(params.get(DIAGNOSTICS_KEY))
+    return serve(items, injected(params), read, place, EXPECTED_RATE, step_ns, diagnostics=diagnostics)
 
 
 def _check_params(params: Mapping[str, Any]) -> None:
@@ -157,28 +174,51 @@ def _check_params(params: Mapping[str, Any]) -> None:
         raise ValueError(f"pasketti-phonetic runs in {DTYPE} only, got dtype {given['dtype']!r}")
 
 
-def _recognise(model: Any, samples: numpy.ndarray) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library
-    if samples.size < RECEPTIVE_FIELD_SAMPLES:
+def context_window(samples: numpy.ndarray, region: Region) -> numpy.ndarray:
+    """Return the samples of `region` with `MARGIN_SAMPLES` on each side: the real audio, then noise past its ends."""
+    noise = numpy.random.default_rng(NOISE_SEED)
+    real_before, real_after = min(MARGIN_SAMPLES, region.start), min(MARGIN_SAMPLES, samples.size - region.end)
+    before = (NOISE_RMS * noise.standard_normal(MARGIN_SAMPLES - real_before)).astype(numpy.float32)
+    after = (NOISE_RMS * noise.standard_normal(MARGIN_SAMPLES - real_after)).astype(numpy.float32)
+    return numpy.concatenate([before, samples[region.start - real_before : region.end + real_after], after]).astype(
+        numpy.float32
+    )
+
+
+def _recognise(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library
+    length = region.end - region.start
+    if length < RECEPTIVE_FIELD_SAMPLES:
         raise ContentFault(
-            f"a segment span holds {samples.size} samples, under the {RECEPTIVE_FIELD_SAMPLES} pasketti-phonetic needs"
+            f"a segment span holds {length} samples, under the {RECEPTIVE_FIELD_SAMPLES} pasketti-phonetic needs"
         )
-    if samples.size > MAX_INPUT_SAMPLES:
-        raise ContentFault(
+    if length > MAX_INPUT_SAMPLES:
+        raise TooLong(
             f"pasketti-phonetic takes at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a "
-            f"segment, got {samples.size * NS_PER_S // EXPECTED_RATE}; cut it first"
+            f"segment, got {length * NS_PER_S // EXPECTED_RATE}"
         )
-    return [
-        _scaled(w, model.step_samples)
-        for w in ctc.decode(model.logits(samples), model.symbols.index(BLANK), model.symbols)
-    ]
+    logits = model.logits(context_window(samples, region))
+    step, blank = model.step_samples, model.symbols.index(BLANK)
+    starts = numpy.arange(logits.shape[0]) * step
+    inside = (starts >= MARGIN_SAMPLES) & (starts < MARGIN_SAMPLES + length)
+    logits = numpy.where(inside[:, None], logits, numpy.eye(logits.shape[1], dtype=logits.dtype)[blank] * 10.0)
+    if not inside.any():
+        return []
+    first, last = int(inside.argmax()), int(inside.sum()) + int(inside.argmax())
+    return [_scaled(w, step, first, last) for w in ctc.decode(logits, blank, model.symbols)]
 
 
-def _scaled(word: Word, step: int) -> Word:
+def _scaled(word: Word, step: int, first: int, last: int) -> Word:
+    """Return `word` in samples of the segment.
+
+    A word whose frames touch `first` or `last`, the segment's edge frames in the window, has no span: the speech goes
+    on beyond it.
+    """
     assert word.start is not None and word.end is not None  # noqa: S101 - decoded words are placed
+    edge = word.start <= first or word.end >= last
     return Word(
         word.text,
-        word.start * step,
-        word.end * step,
+        None if edge else word.start * step - MARGIN_SAMPLES,
+        None if edge else word.end * step - MARGIN_SAMPLES,
         None if word.confidence is None else min(1.0, word.confidence),
-        tuple(_scaled(w, step) for w in word.children),
+        tuple(_scaled(w, step, first, last) for w in word.children),
     )

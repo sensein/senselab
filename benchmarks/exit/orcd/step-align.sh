@@ -29,7 +29,9 @@
 # Numbers it must show, on cpu and on cuda, as junit properties: every Qwen3-ASR and pasketti-word text equal to 1.x's
 # (`max_wer` 0) with each word boundary within one 80 ms frame of 1.x's (`max_start_frames`, `max_end_frames`), the Qwen3
 # aligner's and MMS's word boundaries within one frame (80 ms and 20 ms) of 1.x's, the pasketti-word error rate against
-# the reference text (`wer_against_the_reference`) and pasketti-phonetic's word count and boundaries recorded; the
+# the reference text (`wer_against_the_reference`) and pasketti-phonetic's word count and boundaries recorded; its first
+# start and last end within 6 frames (`EDGE_FRAMES`) of 1.x's MMS first start and last end when silence is added to or
+# cut from the clip (the usecase test asserts it; `max_edge_frames_to_mms` is the worst measured); the
 # `test_batch_invariant` cases of the four backends pass on cuda.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"

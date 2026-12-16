@@ -2207,14 +2207,14 @@ groups:
     task: audio.align
     params: {}
     backend: mms
-    model: facebook/mms-1b-all
+    model:
     replaces: src/senselab/audio/tasks/forced_alignment/mms_fa.py:align_words_mms_fa
     line: 24
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/forced_alignment/mms_fa.py
     sha256: 3b6f947b155e20f6d02f2362ff9ae2f99af8623501d393f86c73888b2e4779c3
-    owner: '19'
-    status: ported
+    owner: Phase 5
+    status: open
     former_defaults:
       timeout_s: '600.0'
   - name: adaptive_consensus_align

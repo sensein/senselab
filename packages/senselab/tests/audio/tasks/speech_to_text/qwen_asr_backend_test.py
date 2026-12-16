@@ -208,9 +208,9 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 class _Fakes:
     """Stand-ins for `huggingface_hub` and `qwen_asr` that record how the library is built."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path) -> None:  # noqa: C901 - the library's stand-ins, built together
         self.tmp_path = tmp_path
-        self.calls: list[tuple[str, ...]] = []
+        self.calls: list[tuple[Any, ...]] = []
         self.generations: list[dict[str, Any]] = []
         fakes = self
 
@@ -228,7 +228,8 @@ class _Fakes:
 
             def generate(self, **kwargs: Any) -> Any:  # noqa: ANN401 - the library's signature
                 fakes.generations.append(kwargs)
-                return types.SimpleNamespace(sequences=fakes.answer)
+                answer = fakes.answers.pop(0) if fakes.answers else fakes.answer
+                return types.SimpleNamespace(sequences=answer)
 
             generation_config = types.SimpleNamespace(eos_token_id=[9, 8])
 
@@ -237,14 +238,15 @@ class _Fakes:
                 self.model = Module()
                 self.forced_aligner: Any = None
                 self.max_new_tokens = 0
-                fakes.calls.append(("asr", path, str(kwargs["dtype"])))
+                fakes.calls.append(("asr", path, str(kwargs["dtype"]), kwargs.get("max_inference_batch_size")))
 
             @classmethod
             def from_pretrained(cls, path: str, **kwargs: Any) -> "ASR":  # noqa: ANN401 - the library's signature
                 return cls(path, kwargs)
 
             def transcribe(self, *, audio: Any, language: Any, return_time_stamps: bool) -> list[Any]:  # noqa: ANN401
-                self.model.generate(input_ids=numpy.zeros((1, 2)), max_new_tokens=self.max_new_tokens)
+                for _ in range(fakes.chunks):
+                    self.model.generate(input_ids=numpy.zeros((1, 2)), max_new_tokens=self.max_new_tokens)
                 fakes.calls.append(("transcribe", str(language), str(return_time_stamps)))
                 items = [types.SimpleNamespace(text="hi", start_time=0.08, end_time=0.16)]
                 return [types.SimpleNamespace(text=" hi ", time_stamps=items if return_time_stamps else None)]
@@ -269,6 +271,8 @@ class _Fakes:
             "qwen_asr": types.SimpleNamespace(Qwen3ASRModel=ASR, Qwen3ForcedAligner=Aligner),
         }
         self.answer = numpy.array([[0, 0, 1, 9]])
+        self.answers: list[Any] = []
+        self.chunks = 1
 
 
 @pytest.fixture
@@ -287,7 +291,7 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(fakes:
     state = qa.load({"model": {"source": "hf", "id": PASKETTI_WORD, "identity": COMMIT}, "device": "cpu"})
     assert fakes.calls[:2] == [
         ("download", PASKETTI_WORD, COMMIT),
-        ("asr", str(fakes.tmp_path / "drivendata--pasketti-word"), "torch.float32"),
+        ("asr", str(fakes.tmp_path / "drivendata--pasketti-word"), "torch.float32", qa.BATCH_SIZE),
     ]
     assert ("to", "cpu") in fakes.calls and state.model.asr.forced_aligner is None
 
@@ -463,3 +467,58 @@ def test_declared_aligner_step_and_languages_are_the_pinned_models(real_worker: 
     step_ms, languages = json.loads(done.stdout.splitlines()[-1])
     assert round(step_ms * 1_000_000) == qwen_aligner.STEP_NS
     assert {qwen_aligner.LANGUAGES[c] for c in qwen_aligner.LANGUAGES} <= set(languages)
+
+
+@pytest.mark.logic
+def test_the_library_is_asked_for_one_chunk_at_a_time(fakes: _Fakes) -> None:
+    """Chunks and aligned pieces of an item go through the library one by one, so memory is bounded by a chunk."""
+    qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    assert [c for c in fakes.calls if c[0] == "asr"][0][3] == qa.BATCH_SIZE == 1
+
+
+@pytest.mark.logic
+def test_a_cut_off_row_of_a_batch_fails_the_item_whichever_row_it_is(fakes: _Fakes) -> None:
+    """Rows 0 and 1 end (the pad is an end token, so row 1 is padded with it); row 2 reaches the limit: a fault."""
+    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
+    fakes.answer = numpy.array([[0, 0, 1, 9], [0, 0, 9, 9], [0, 0, 1, 2]])
+    [result] = qa.handle(state, [_item("a", _tone())], params)
+    assert isinstance(result["error"], ContentFault) and "cut off" in str(result["error"])
+    fakes.answer = numpy.array([[0, 0, 1, 2], [0, 0, 9, 9]])
+    [first] = qa.handle(state, [_item("a", _tone())], params)
+    assert isinstance(first["error"], ContentFault)
+    fakes.answer = numpy.array([[0, 0, 1, 9], [0, 0, 9, 9]])
+    [ended] = qa.handle(state, [_item("a", _tone())], params)
+    assert "outputs" in ended
+
+
+@pytest.mark.logic
+def test_a_cut_off_in_an_earlier_call_is_not_forgotten_by_a_later_one(fakes: _Fakes) -> None:
+    """An item generated in two calls (chunks), the first cut off and the second not, is cut off."""
+    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
+    fakes.chunks = 2
+    fakes.answers = [numpy.array([[0, 0, 1, 2]]), numpy.array([[0, 0, 1, 9]])]
+    [result] = qa.handle(state, [_item("a", _tone())], params)
+    assert isinstance(result["error"], ContentFault)
+
+
+@pytest.mark.logic
+def test_audio_over_the_models_span_is_a_content_fault_telling_to_segment_it_first() -> None:
+    """The longest span is transcribed, one sample more is refused naming the limit and the remedy."""
+    at, over = _run(
+        [
+            _item("at", _tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE)),
+            _item("over", _tone((qa.MAX_INPUT_SAMPLES + 1) / 16000)),
+        ]
+    )
+    assert "outputs" in at
+    assert isinstance(over["error"], ContentFault) and "segment the audio first" in str(over["error"])
+
+
+@pytest.mark.contract
+def test_the_catalogue_declares_the_span_both_models_take() -> None:
+    """Each model of the backend carries the worker's span as `max_input`."""
+    for model in (qa.MODEL_ID, PASKETTI_WORD):
+        limit = CATALOGUE.entry(model).max_input
+        assert limit is not None and (limit.samples, limit.sampling_rate) == (qa.MAX_INPUT_SAMPLES, qa.EXPECTED_RATE)

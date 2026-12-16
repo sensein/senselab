@@ -16,7 +16,7 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
-from senselab.audio.tasks.forced_alignment.common import Region, State, Word, aligned, loaded, samples_of
+from senselab.audio.tasks.forced_alignment.common import Region, State, TooLong, Word, aligned, loaded, samples_of
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, STEP_NS
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.item_faults import mono_samples
@@ -27,6 +27,10 @@ ALIGNER = {"id": "Qwen/Qwen3-ForcedAligner-0.6B", "identity": "c7cbfc2048c462b0d
 """The companion that times the words, pinned; the catalogue holds the same commit."""
 EXPECTED_RATE = 16_000
 MAX_NEW_TOKENS = 512
+BATCH_SIZE = 1
+"""The chunks the library runs at once: one, so memory is bounded by a chunk, not by an item."""
+MAX_INPUT_SAMPLES = 120 * EXPECTED_RATE
+"""The longest audio of one item, set by the memory of one pass."""
 """The library's own limit on the generated tokens."""
 LANGUAGES = {
     "zh": "Chinese",
@@ -95,6 +99,7 @@ class Library:
         self.asr = Qwen3ASRModel.from_pretrained(
             huggingface_hub.snapshot_download(str(model["id"]), revision=str(model["identity"])),
             dtype=torch.float32,
+            max_inference_batch_size=BATCH_SIZE,
         )
         self.asr.model = self.asr.model.to(device).eval()
         self._cut_off = False
@@ -123,10 +128,12 @@ class Library:
 
         def recording(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - the library's signature
             out = generate(*args, **kwargs)
-            made = out.sequences[0, kwargs["input_ids"].shape[1] :]
+            made = out.sequences[:, kwargs["input_ids"].shape[1] :]
             ends = self.asr.model.generation_config.eos_token_id
             ends = set(ends) if isinstance(ends, list) else {ends}
-            self._cut_off = len(made) >= kwargs["max_new_tokens"] and int(made[-1]) not in ends
+            for row in made.tolist():
+                if len(row) >= kwargs["max_new_tokens"] and not ends.intersection(row):
+                    self._cut_off = True
             return out
 
         self.asr.model.generate = recording
@@ -176,6 +183,11 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     for item in items:
         try:
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "qwen-asr", MIN_INPUT_NS)
+            if samples.size > MAX_INPUT_SAMPLES:
+                raise TooLong(
+                    f"qwen-asr takes at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio, "
+                    f"got {samples.size * NS_PER_S // EXPECTED_RATE}"
+                )
             decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
             step = state.model.time_step_ns if timestamps != "none" else None
             results.append({"outputs": {"transcript": transcript(decoded, timestamps, clock_id, samples.size, step)}})

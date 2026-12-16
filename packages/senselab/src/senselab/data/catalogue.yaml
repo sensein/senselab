@@ -147,6 +147,7 @@ entries:
   backends: [qwen-asr]
   stacks: [qwen-asr]
   default_for: []
+  max_input: {samples: 1920000, sampling_rate: 16000}
   license:
     expression: Apache-2.0
     source: Qwen/Qwen3-ASR-1.7B README.md at 7278e1e70fe206f11671096ffdd38061171dd6e5 (license apache-2.0; the repository ships no license file)
@@ -158,6 +159,7 @@ entries:
   backends: [qwen-asr]
   stacks: [qwen-asr]
   default_for: []
+  max_input: {samples: 1920000, sampling_rate: 16000}
   license:
     expression: LicenseRef-bigcode-openrail-m
     source: drivendata/pasketti-word README.md at 7756647568342982e5f9777f1c34fdcd5fa59866 (license bigcode-openrail-m; the repository ships no license file)

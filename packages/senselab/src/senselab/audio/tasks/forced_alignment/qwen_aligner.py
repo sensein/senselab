@@ -15,9 +15,12 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment.common import (
     DEFAULT_LANGUAGE,
+    DIAGNOSTICS_KEY,
     Region,
     State,
+    TooLong,
     Word,
+    clip,
     loaded,
     samples_of,
     serve,
@@ -107,21 +110,22 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         raise ValueError(f"qwen-aligner takes language {sorted(LANGUAGES)}, got {code!r}")
 
     def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
-        return region.text, _place(state.model, samples, region, LANGUAGES[code])
+        return region.text, _place(state.model, clip(samples, region), region, LANGUAGES[code])
 
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_samples(item, faults, EXPECTED_RATE, "qwen-aligner", MIN_INPUT_NS)
 
-    return serve(items, injected(params), read, place, EXPECTED_RATE, STEP_NS)
+    diagnostics = bool(params.get(DIAGNOSTICS_KEY))
+    return serve(items, injected(params), read, place, EXPECTED_RATE, STEP_NS, diagnostics=diagnostics)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) -> list[Word]:  # noqa: ANN401 - a model
     if not region.text.split():
         raise ContentFault("a segment has no word to place")
     if region.end - region.start > MAX_INPUT_SAMPLES:
-        raise ContentFault(
+        raise TooLong(
             f"qwen-aligner places at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a segment, "
-            f"got {(region.end - region.start) * NS_PER_S // EXPECTED_RATE}; cut it first"
+            f"got {(region.end - region.start) * NS_PER_S // EXPECTED_RATE}"
         )
     if (region.end - region.start) * NS_PER_S < MIN_INPUT_NS * EXPECTED_RATE:
         raise ContentFault(f"a segment span is under the {MIN_INPUT_NS} ns qwen-aligner needs")
