@@ -57,10 +57,12 @@ def _floats(hexed: str) -> numpy.ndarray:
 
 
 def _reference_turns(item: Mapping[str, Any], clock_id: str) -> Intervals:
+    """Return the 1.x turns of `item` ended at the audio's end at the latest, as 2.x turns lie inside the audio."""
+    duration_ns = round(_floats(item["samples"]).size / RATE * NS)
     rows = sorted(item["turns"], key=lambda t: (t[1], t[2], t[0]))
     return Intervals(
-        start_ns=numpy.array([round(s * NS) for _, s, _ in rows], dtype=numpy.int64),
-        end_ns=numpy.array([round(e * NS) for _, _, e in rows], dtype=numpy.int64),
+        start_ns=numpy.array([min(duration_ns, round(s * NS)) for _, s, _ in rows], dtype=numpy.int64),
+        end_ns=numpy.array([min(duration_ns, round(e * NS)) for _, _, e in rows], dtype=numpy.int64),
         label=numpy.array([str(who) for who, _, _ in rows], dtype=str),
         clock_id=clock_id,
         time_step_ns=sf.FRAME_STEP_NS,
@@ -97,12 +99,11 @@ def compare_text(item: Mapping[str, Any], got: Transcript, bound: Threshold) -> 
     return float(metric.value)
 
 
-def _golden(kind: str, model: str, revision: str, device: str, directory: Path) -> dict[str, Any]:
+def _golden(kind: str, model: str, revision: str, device: str, directory: Path, *extra: str) -> dict[str, Any]:
     python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULES_1X)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
-    return run_golden(
-        python, GENERATOR, archive, UTTERANCES, directory / f"{kind}-{device}.json", kind, model, revision, device
-    )
+    out = directory / f"{kind}-{device}.json"
+    return run_golden(python, GENERATOR, archive, UTTERANCES, out, kind, model, revision, device, *extra)
 
 
 def _wire(name: str, samples: numpy.ndarray) -> dict[str, Any]:
@@ -170,7 +171,8 @@ def test_member_transcribe_canary_qwen_parity(
         "audio.speech_to_text",
         "canary-qwen",
     )
-    golden = _golden("asr", cq.MODEL_ID, CATALOGUE.entry(cq.MODEL_ID).revision, device, tmp_path)
+    pinned = ("--tokenizer", cq.TOKENIZER["id"], cq.TOKENIZER["identity"])
+    golden = _golden("asr", cq.MODEL_ID, CATALOGUE.entry(cq.MODEL_ID).revision, device, tmp_path, *pinned)
     worker = worker_on("audio.speech_to_text", "canary-qwen", device)
     bound = RunConfigFile.load().thresholds.by_name["value"]
     worst = 0.0
@@ -183,8 +185,9 @@ def test_member_transcribe_canary_qwen_parity(
     record_property("max_wer", worst)
 
 
-def _turns_item(rows: list[tuple[str, float, float]]) -> dict[str, Any]:
-    return {"id": "u", "turns": [list(r) for r in rows]}
+def _turns_item(rows: list[tuple[str, float, float]], seconds: float = 4.0) -> dict[str, Any]:
+    samples = numpy.zeros(round(seconds * RATE))
+    return {"id": "u", "turns": [list(r) for r in rows], "samples": samples.astype("<f8").tobytes().hex()}
 
 
 def _turns(rows: list[tuple[str, int, int]]) -> Intervals:
@@ -223,6 +226,15 @@ def test_turns_are_compared_in_speaker_order_and_error_rate() -> None:
         compare_turns(item, _turns([("speaker_0", 0, 2 * NS), ("speaker_1", NS, 3 * NS + 2_000_000)]), VALUE)
     loose = Threshold(rtol=0.0, atol=0.01)
     assert compare_turns(item, _turns([("speaker_0", 0, 2 * NS), ("speaker_1", NS, 3 * NS + 2_000_000)]), loose) > 0.0
+
+
+@pytest.mark.logic
+def test_a_1x_turn_past_the_audio_is_compared_as_ended_by_it() -> None:
+    """A 1.x turn that ends 5 ms past the audio equals a 2.x turn ended at the audio's end, and no other."""
+    item = _turns_item([("speaker_0", 0.0, 3.51)], seconds=3.505)
+    assert compare_turns(item, _turns([("speaker_0", 0, 3_505_000_000)]), VALUE) == 0.0
+    with pytest.raises(AssertionError):
+        compare_turns(item, _turns([("speaker_0", 0, 3_500_000_000)]), VALUE)
 
 
 @pytest.mark.logic
