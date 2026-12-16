@@ -971,10 +971,10 @@ class TestV4ReleaseSettings:
         assert (derived["pitch_floor"], derived["pitch_ceiling"]) == (50.0, 1200.0)
         assert derived["pitch_range_fell_back"] == 0.0
 
-    def test_unknown_rule_is_reported_as_a_failed_analysis(self) -> None:
-        """A misspelt rule must not fall through to a default."""
-        derived = extract_pitch_values(_buzz(150.0), pitch_range_rule="bined")  # type: ignore[arg-type]
-        assert derived["pitch_failed"] == 1.0
+    def test_unknown_rule_is_refused(self) -> None:
+        """A misspelled rule is the caller's error: refused, not recorded as a failed analysis."""
+        with pytest.raises(ValueError, match="pitch_range_rule"):
+            extract_pitch_values(_buzz(150.0), pitch_range_rule="bined")  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="pitch_range_rule"):
             extract_praat_parselmouth_features_from_audios([_buzz(150.0)], pitch_range_rule="bined")  # type: ignore[arg-type]
 

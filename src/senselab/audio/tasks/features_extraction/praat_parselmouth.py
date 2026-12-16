@@ -206,9 +206,14 @@ V4_PRAAT_SETTINGS: Dict[str, Any] = {
     "search_ceiling_hz": 600.0,
     "cpp_method": "voiced_intervals",
 }
-"""Keyword arguments of :func:`extract_praat_parselmouth_features_from_audios` that reproduce the
-B2AI v4.0.0 release's Praat values (computed with senselab 1.3.0). Every other argument keeps its
-default. Pass as ``parselmouth=V4_PRAAT_SETTINGS`` to ``extract_features_from_audios``."""
+"""Keyword arguments of :func:`extract_praat_parselmouth_features_from_audios` that apply the B2AI
+v4.0.0 release's Praat rules (senselab 1.3.0): the binned pitch range and voiced-interval CPP.
+
+They cover feature extraction only. b2aiprep 4.0.0 also passed ``time_step=0.01`` and
+``window_length=0.025``, which stay the caller's to pass. The released values are matched exactly
+only on audio converted the v4.0.0 way: senselab 1.3.0's ``resample_audios`` low-passed at 7.9 kHz,
+an audio-conversion change made on purpose and not part of these settings. Pass as
+``parselmouth={**V4_PRAAT_SETTINGS, ...}`` to ``extract_features_from_audios``."""
 
 
 def get_sound(audio: Union[Path, Audio], sampling_rate: int = 16000) -> parselmouth.Sound:
@@ -627,13 +632,13 @@ def extract_pitch_values(
         raise ModuleNotFoundError(
             "`parselmouth` is not installed. Please install senselab audio dependencies using `pip install senselab`."
         )
+    # checked before the try, so an unknown rule is the caller's error, not a failed analysis
+    if pitch_range_rule not in ("narrowing", "binned", "fixed"):
+        raise ValueError(f"unknown pitch_range_rule {pitch_range_rule!r}")
 
     try:
         if not isinstance(snd, parselmouth.Sound):
             snd = get_sound(snd)
-
-        if pitch_range_rule not in ("narrowing", "binned", "fixed"):
-            raise ValueError(f"unknown pitch_range_rule {pitch_range_rule!r}")
 
         pitch_wide = snd.to_pitch_ac(time_step=0.005, pitch_floor=search_floor_hz, pitch_ceiling=search_ceiling_hz)
         # Other than values above, I'm using default hyperparamters
