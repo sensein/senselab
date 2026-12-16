@@ -1259,6 +1259,13 @@ each isolated):
   `pitch_frames_outside_range` counts the voiced frames of the wide pass outside the range finally used (NaN where
   `f0_range_hz` is given). A given `f0_range_hz` is used as given. A widened range is a superset of 1.x's (register
   R-363). `praat` is backend version 3 (version 2 widened by default; version 3 narrows by default).
+- **Pitch from FCPE (owner, 2026-12-16; Task 13b, register R-366).** `praat` takes its f0 from FCPE: `f0_hz`,
+  `f0_strength` (FCPE's latent peak), `mean_f0_hertz` and `std_f0_hertz` are FCPE's, voiced where the peak is over the
+  backend param `fcpe_voicing_threshold` (0.3). The f0 track sits at FCPE's own 10 ms frames. Praat measures the other
+  groups over the range [p1 / 1.2, p99 * 1.2] of FCPE's voiced f0, clipped to 50 to 600 Hz, 1.x's narrowing
+  where FCPE has no voiced frame; `pitch_range_from_fcpe` records which. A given `f0_range_hz` is used exactly by Praat
+  and bounds FCPE's voiced frames. `pitch_range_margin` and `pitch_range_widened` are removed. `praat` is backend
+  version 4; its env holds torch and torchfcpe beside parselmouth (its own env group, P-24).
 - **Summary.** One row `[0, length)` on the audio's clock, one named column with a unit per feature. `praat` offers the
   37 summary names of 1.x's composite, each group measured on its own: a feature Praat leaves undefined is NaN, as in
   1.x, and the f0 range is derived only for the groups that read it. A given `f0_range_hz` is echoed in
