@@ -10,10 +10,9 @@ writes nothing.
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
 import os
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -64,8 +63,10 @@ from senselab.audio.workflows.triage.extend import (
     record_profile_change,
     record_replayed_hint,
     replay_decisions,
+    replay_passes,
     replay_run_id,
     retire_decisions,
+    supersede,
     write_store,
 )
 from senselab.audio.workflows.triage.hint_record import (
@@ -101,13 +102,7 @@ from tests.conftest import FIXTURE_PROFILE
 pytestmark = pytest.mark.usefixtures("triage_profile")
 """The drivers' internals these tests call read the fixture profile's data; a driver run is given ``--profile``."""
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_CLI = _REPO_ROOT / "scripts" / "extend_replay_decisions.py"
-_spec = importlib.util.spec_from_file_location("extend_replay_decisions_under_test", _CLI)
-assert _spec is not None and _spec.loader is not None, f"could not load {_CLI}"  # noqa: S101
-cli = importlib.util.module_from_spec(_spec)
-sys.modules["extend_replay_decisions_under_test"] = cli
-_spec.loader.exec_module(cli)
+cli = importlib.import_module("senselab.audio.workflows.triage.drivers.extend_replay_decisions")
 
 SR = 16000
 """The fixture's sampling rate."""
@@ -229,6 +224,53 @@ def test_reading_under_the_replay_id_gives_new_content_a_new_id(tmp_path: Path) 
     assert under_run_id != under_replay_id
     assert same.run_id == root.name
     assert replayed.run_id == replay_run_id(root, "aaaa")
+
+
+def test_a_later_pass_over_the_same_store_writes_under_an_id_of_its_own(tmp_path: Path) -> None:
+    """The first pass's id is unnumbered; each later pass, counted from the store's markers, takes another."""
+    root = tmp_path / "rec-0001_20260920-030808"
+    _seed_run(root)
+    first = replay_run_id(root, "aaaa", "c" * 40)
+    assert replay_run_id(root, "aaaa", "c" * 40, earlier_passes=0) == first
+    second = replay_run_id(root, "aaaa", "c" * 40, earlier_passes=1)
+    assert len({first, second, replay_run_id(root, "aaaa", "c" * 40, earlier_passes=2)}) == 3
+
+    store = read_store(root, run_id=first)
+    assert replay_passes(store) == 0
+    store.activity(node=REPLAY_NODE, step=REPLAY_MARKER_STEP, parameters={"config_hash": "aaaa", "retired": 1})
+    assert replay_passes(store) == 1
+    store.run_id = second
+    store.activity(node=REPLAY_NODE, step=REPLAY_MARKER_STEP, parameters={"config_hash": "aaaa", "retired": 1})
+    assert replay_passes(store) == 2
+
+
+def test_a_record_a_second_pass_recomputes_unchanged_is_not_the_one_it_retired(tmp_path: Path) -> None:
+    """A replay run again under one configuration and revision must not leave an unchanged record retired.
+
+    Under the first pass's id a record recomputed with the same content takes the id of the record just
+    retired, and so stays retired (a scan over an unchanged transcript did, and REVIEW then found no scan).
+    Under the second pass's id it takes a new one.
+    """
+    root = tmp_path / "rec-0001_20260920-030808"
+    _seed_run(root)
+    attributes = {"name": "pii_scan", "words_n": 3}
+    first = replay_run_id(root, "aaaa", "c" * 40)
+    store = read_store(root, run_id=first)
+    software = software_agent(store)
+    scan = store.entity(prov_type="measurement", extent=None, attributes=attributes)
+    store.activity(node=REPLAY_NODE, step=REPLAY_MARKER_STEP, parameters={"config_hash": "aaaa", "retired": 1})
+
+    supersede(store, scan, node=REPLAY_NODE, step="decision_superseded", reason="replayed", software=software)
+    assert store.entity(prov_type="measurement", extent=None, attributes=attributes) == scan
+    assert store.is_invalidated(scan)
+
+    store.run_id = replay_run_id(root, "aaaa", "c" * 40, earlier_passes=replay_passes(store))
+    again = store.entity(prov_type="measurement", extent=None, attributes=attributes)
+    assert again != scan
+    assert not store.is_invalidated(again)
+    in_force = find_measurement(store, "pii_scan")
+    assert in_force is not None
+    assert in_force.id == again
 
 
 def test_live_decisions_finds_the_replayed_nodes_output_and_leaves_preprocess_alone(tmp_path: Path) -> None:
@@ -902,19 +944,16 @@ class TestAnExtendPassRecordsAnAllowedProfileChange:
         assert not [a for a in store.activities() if a.node == EXTEND_NODE]
 
 
-_EXTEND_DRIVERS = sorted(path.stem for path in (_REPO_ROOT / "scripts").glob("extend_*.py"))
+_DRIVERS_PACKAGE = "senselab.audio.workflows.triage.drivers"
+_EXTEND_DRIVERS = sorted(
+    path.stem for path in Path(str(importlib.import_module(_DRIVERS_PACKAGE).__file__)).parent.glob("extend_*.py")
+)
 
 
 @pytest.mark.parametrize("driver", _EXTEND_DRIVERS)
 def test_every_extend_driver_takes_the_opt_in(driver: str) -> None:
     """Every driver that reads a finished run's store offers --allow-profile-change, or it could not proceed at all."""
-    spec = importlib.util.spec_from_file_location(
-        f"{driver}_opt_in_under_test", _REPO_ROOT / "scripts" / f"{driver}.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    module = importlib.import_module(f"{_DRIVERS_PACKAGE}.{driver}")
     parser = module.build_parser()
     parsers = [parser]
     for action in parser._actions:

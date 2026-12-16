@@ -904,20 +904,41 @@ def rebracket_words(store: ProvStore, config: TriageConfig) -> str | None:
     return written
 
 
-def replay_run_id(run_root: Path, config_hash: str, commit: str | None = None) -> str:
+def replay_run_id(run_root: Path, config_hash: str, commit: str | None = None, *, earlier_passes: int = 0) -> str:
     """The run id a replay of this run under this configuration and code writes its own records under.
+
+    A store's ids are content hashes over the run id, so a replay run again under the same configuration and
+    revision would give a record it recomputes unchanged the id of the one it has just retired, and the record
+    would stay retired. Each later pass over a store therefore writes under an id of its own.
 
     Args:
         run_root: The finished run root.
         config_hash: The replaying configuration's hash.
         commit: The replaying code revision, or None where none is recorded.
+        earlier_passes: How many replays the store already records (:func:`replay_passes`). The first pass's id
+            carries no pass number, so it is what it was before passes were numbered.
 
     Returns:
-        The run id, distinct from the run root's own name and from any other configuration's or
-        revision's.
+        The run id, distinct from the run root's own name, from any other configuration's or revision's, and
+        from any other pass's over the same store.
     """
     suffix = "" if commit is None else f"-{commit[:12]}"
-    return f"{run_root.name}+replay-{config_hash}{suffix}"
+    numbered = f"-pass{earlier_passes + 1}" if earlier_passes > 0 else ""
+    return f"{run_root.name}+replay-{config_hash}{suffix}{numbered}"
+
+
+def replay_passes(store: ProvStore) -> int:
+    """How many replays a store records: its replay markers, whatever configuration or revision wrote them.
+
+    Args:
+        store: The run's store.
+
+    Returns:
+        The count, 0 for a run never replayed.
+    """
+    return sum(
+        1 for activity in store.activities() if (activity.node, activity.step) == (REPLAY_NODE, REPLAY_MARKER_STEP)
+    )
 
 
 CORPUS_INPUTS = (SESSION_FLOOR, COHORT_READING)
@@ -2191,8 +2212,9 @@ def replay_decisions(
     REDACT, VERDICT and REPORT against the store and the sidecars under ``run_dir``. An answered REVIEW reading the
     replay's own REVIEW did not answer again is carried forward by :func:`carry_reading_forward`
     where its inputs are unchanged, and reported as :data:`REVIEW_NEEDS_REREAD` where they are not.
-    The store must have been read under :func:`replay_run_id`, so what the replay writes takes ids
-    distinct from what it retires. The caller persists the result with :func:`write_store` and
+    The store must have been read under :func:`replay_run_id`, numbered by :func:`replay_passes` where the store
+    was replayed before, so what the replay writes takes ids distinct from what it retires. The caller persists
+    the result with :func:`write_store` and
     :func:`export_prov`.
 
     See ``specs/20260922-replay-decisions-over-a-finished-corpus/design.md``.
