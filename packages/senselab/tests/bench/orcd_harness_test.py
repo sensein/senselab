@@ -582,12 +582,10 @@ def test_the_classify_step_defaults_to_alpha_and_refuses_a_checkout_that_is_not_
     assert text.index(refusal[0]) < text.index("uv run --no-sync pytest")
 
 
-@pytest.mark.logic
-@pytest.mark.parametrize("tier", ["cpu", "gpu"])
-def test_the_enhance_step_refuses_a_missing_hf_token_before_any_work(tier: str, tmp_path: Path) -> None:
-    """Brouhaha is gated: without HF_TOKEN the step exits 2 naming it, before a setup that clones and syncs."""
-    environment = {"PATH": os.environ["PATH"], "SCRIPTS_DIR": str(STEPS), "TIER": tier, "WORK_ROOT": str(tmp_path)}
-    done = subprocess.run(
+def _enhance_step(tmp_path: Path, tier: str, **extra: str) -> subprocess.CompletedProcess[str]:
+    """Run step-enhance.sh with `tmp_path` as HOME and no site variables, so it stops at its first refusal."""
+    environment = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SCRIPTS_DIR": str(STEPS), "TIER": tier, **extra}
+    return subprocess.run(
         ["bash", str(STEPS / "step-enhance.sh")],
         capture_output=True,
         text=True,
@@ -595,8 +593,35 @@ def test_the_enhance_step_refuses_a_missing_hf_token_before_any_work(tier: str, 
         timeout=60,
         env=environment,
     )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("tier", ["cpu", "gpu"])
+def test_the_enhance_step_refuses_a_missing_hf_token_before_any_work(tier: str, tmp_path: Path) -> None:
+    """Brouhaha is gated: with no HF_TOKEN and no token file the step exits 2 naming it, before any setup."""
+    done = _enhance_step(tmp_path, tier)
     assert done.returncode == 2 and "HF_TOKEN" in done.stderr and "pyannote/brouhaha" in done.stderr, done.stderr
     assert not (tmp_path / "work").exists()
+
+
+@pytest.mark.logic
+def test_the_token_file_is_exported_as_hf_token_and_never_printed(tmp_path: Path) -> None:
+    """lib.sh takes HF_TOKEN from the environment, else from the hub's token file under HOME; neither is echoed."""
+    secret = "hf_" + "x" * 30
+    (tmp_path / ".cache" / "huggingface").mkdir(parents=True)
+    (tmp_path / ".cache" / "huggingface" / "token").write_text(secret + "\n")
+    done = _enhance_step(tmp_path, "cpu")
+    assert "HF_TOKEN" not in done.stderr and "SHA is not set" in done.stderr, done.stderr
+    assert secret not in done.stdout + done.stderr
+    probe = subprocess.run(
+        ["bash", "-c", f'source "{STEPS}/lib.sh"; test "$HF_TOKEN" = "{secret}" && echo same'],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
+    )
+    assert probe.stdout.strip() == "same" and secret not in probe.stderr
 
 
 @pytest.mark.logic
