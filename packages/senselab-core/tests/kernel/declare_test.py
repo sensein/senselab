@@ -23,6 +23,7 @@ from senselab_core.kernel.declare import (
     InconsistentInputs,
     InputsAgree,
     NonCanonicalParams,
+    Offers,
     ParamsOrdered,
     Registry,
     RetiredTask,
@@ -49,6 +50,11 @@ SLICE = "profile:" + "b" * 64
 
 class _Params(TaskParams):
     window: int = 3
+
+
+class _Picks(TaskParams):
+    kind: str = "a"
+    picks: tuple[str, ...] | None = None
 
 
 class _Bounds(TaskParams):
@@ -746,6 +752,26 @@ def test_backend_supports_values_are_typed_values_of_the_param_and_keep_its_defa
     capped = registry.backends("t.measure")[0]
     assert capped.unsupported(_Params(window=1)) == []
     assert capped.unsupported(_Params.model_construct(window=True)) == ["window=True (supports 1, 3)"]
+
+
+@pytest.mark.logic
+def test_backend_offers_the_values_a_subset_param_may_hold_per_selecting_param() -> None:
+    """`offers` lists, per value of `by`, what `param` may hold; one outside it is named, a non-param refused."""
+    registry = Registry()
+    registry.add_task(_task(params=_Picks))
+    offering = _backend(offers=Offers(param="picks", by="kind", values={"a": ("x", "y"), "b": ("z",)}))
+    registry.add_backend(offering)
+    assert offering.unsupported(_Picks()) == []
+    assert offering.unsupported(_Picks(picks=("y", "x"))) == []
+    assert offering.unsupported(_Picks(kind="b", picks=("z",))) == []
+    assert offering.unsupported(_Picks(picks=("x", "q", "z"))) == ["picks=['q', 'z'] (kind='a' offers x, y)"]
+    assert offering.unsupported(_Picks(kind="c", picks=("x",))) == ["picks=['x'] (kind='c' offers nothing)"]
+    for bad in (
+        Offers(param="nope", by="kind", values={"a": ("x",)}),
+        Offers(param="picks", by="nope", values={"a": ("x",)}),
+    ):
+        with pytest.raises(ValueError, match="offers"):
+            registry.add_backend(_backend(name="b2", offers=bad))
 
 
 @pytest.mark.logic

@@ -11,7 +11,8 @@ import pytest
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.identity import TIME_STEP_FIELD, index_free
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
-from senselab_core.kernel.time import Span
+from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording
+from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.compare import (
@@ -453,6 +454,22 @@ def test_a_value_holds_content_by_its_types_holds_rule() -> None:
     assert not holds_content({"t": _transcript()})
     assert not holds_content({"t": _transcript("")})
     assert holds_content({"x": 1.0}) and not holds_content({"x": ""})
+
+
+def _recording(frames: int, channels: int = 1) -> object:
+    group = IrregularGroup(
+        channels=tuple(ChannelInfo(name=f"c{i}", type="voice", units="Hz") for i in range(channels)),
+        timestamps_ns=numpy.arange(1, frames + 1, dtype=numpy.int64),
+        data=numpy.ones((channels, frames)),
+    )
+    return wire_form(Recording(groups={"g": group}, anchor=TimeAnchor(clock_id="c", absolute_start_ns=None)))
+
+
+@pytest.mark.logic
+def test_a_recording_holds_content_only_with_a_frame_in_a_group() -> None:
+    """A recording whose groups have no frames is empty, so a track output with none fails a batch case."""
+    assert holds_content({"r": _recording(3)}) and holds_content({"r": _recording(1, channels=2)})
+    assert not holds_content({"r": _recording(0)}) and not holds_content({"r": _recording(0, channels=3)})
 
 
 @pytest.mark.logic

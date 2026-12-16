@@ -52,7 +52,14 @@ def _dist(**fields: str | list[str]) -> FakeDist:
 
 def test_the_policy_file_loads_with_a_set_per_distribution() -> None:
     """The three distributions each allow a union of named sets; the default for a missing record is to raise."""
-    assert set(POLICY.distributions) == {"senselab", "senselab-core", "senselab-worker", "env-lock"}
+    assert set(POLICY.distributions) == {
+        "senselab",
+        "senselab-core",
+        "senselab-worker",
+        "env-lock",
+        "env-lock/praat",
+        "env-lock/opensmile",
+    }
     assert POLICY.on_missing == "raise"
     assert POLICY.distributions["senselab-worker"] < POLICY.distributions["senselab-core"]
     assert POLICY.bundled_allow["senselab-core"] == POLICY.distributions["senselab-core"]
@@ -215,11 +222,14 @@ _DECLARED = [(package, lib) for package, libraries in sorted(POLICY.bundled.item
 @pytest.mark.parametrize(("package", "lib"), _DECLARED)
 @pytest.mark.parametrize("impostor", ["x", "mystery-wheel"])
 def test_a_bundled_record_holds_only_for_the_package_that_declares_it(package: str, lib: str, impostor: str) -> None:
-    """Each declared library passes under its own package and is a missing record under any other, whatever its name."""
+    """Each declared library passes under its own package and is a missing record under any other, whatever its name.
+
+    It is checked as the lock of the package that bundles it, which is where a scoped license is allowed.
+    """
     file = f"{package}.libs/lib{lib}-0a1b2c3d.so.1"
     for owner, expected in [(package, ""), (impostor, "no license record")]:
         dist = FakeDist(owner, {"License-Expression": "MIT"}, [file.replace(package, owner, 1)])
-        found = lic.check({owner: {"senselab-core"}}, POLICY, {owner: dist})
+        found = lic.check({owner: {lic.installer_of(package, POLICY)}}, POLICY, {owner: dist})
         assert [f.problem for f in found] == ["", expected], (owner, found)
 
 
@@ -333,6 +343,54 @@ def test_the_env_lock_policy_allows_what_a_shipped_distribution_does_not(express
     assert lic.check({"x": {"env-lock"}}, POLICY, {"x": dist})[0].problem == ""
     for shipped in lic.DISTRIBUTIONS:
         assert lic.check({"x": {shipped}}, POLICY, {"x": dist})[0].problem == f"not allowed for {shipped}"
+
+
+@pytest.mark.parametrize(
+    ("lock", "expression"),
+    [
+        ("pyannote", "AGPL-3.0-or-later"),
+        ("speechbrain", "GPL-3.0-or-later"),
+        ("opensmile", "GPL-3.0-or-later"),
+        ("praat", "LicenseRef-audEERING-Research"),
+    ],
+)
+def test_copyleft_and_research_licenses_pass_only_in_the_lock_that_is_scoped_to_them(
+    lock: str, expression: str
+) -> None:
+    """A GPL or AGPL package in another env's lock, and a research-licensed one in a lock not scoped to it, fail."""
+    dist = _dist(License_Expression=expression)
+    found = lic.check({"x": {lic.installer_of(lock, POLICY)}}, POLICY, {"x": dist})
+    assert found[0].problem == f"not allowed for {lic.installer_of(lock, POLICY)}"
+
+
+@pytest.mark.parametrize(
+    ("lock", "expression"), [("praat", "GPL-3.0-or-later"), ("opensmile", "LicenseRef-audEERING-Research")]
+)
+def test_each_scoped_lock_allows_its_own_license(lock: str, expression: str) -> None:
+    """Praat's lock allows the GPL its parselmouth carries, and opensmile's the audEERING research license."""
+    found = lic.check({"x": {lic.installer_of(lock, POLICY)}}, POLICY, {"x": _dist(License_Expression=expression)})
+    assert found[0].problem == ""
+
+
+def test_a_lock_with_no_entry_of_its_own_is_checked_as_the_plain_env_lock() -> None:
+    """Only a lock the policy names gets more than `env-lock`."""
+    assert lic.installer_of("pyannote", POLICY) == "env-lock"
+    assert lic.installer_of("praat", POLICY) == "env-lock/praat"
+
+
+def test_a_dated_override_beats_the_metadata_a_package_declares() -> None:
+    """Opensmile's metadata says MIT; its wheel's license file is the research license, and that record wins."""
+    dist = FakeDist("opensmile", {"License-Expression": "MIT"})
+    plain = lic.check({"opensmile": {"env-lock"}}, POLICY, {"opensmile": dist})[0]
+    assert (plain.expression, plain.how, plain.problem) == (
+        "LicenseRef-audEERING-Research",
+        "manual 2026-12-15",
+        "not allowed for env-lock",
+    )
+    scoped = lic.check({"opensmile": {lic.installer_of("opensmile", POLICY)}}, POLICY, {"opensmile": dist})[0]
+    assert scoped.problem == "" and scoped.expression == "LicenseRef-audEERING-Research"
+    other = lic.check({"other": {"env-lock"}}, POLICY, {"other": FakeDist("other", {"License-Expression": "MIT"})})[0]
+    assert other.expression == "MIT"
 
 
 def test_a_record_with_a_key_the_loader_does_not_know_is_refused() -> None:

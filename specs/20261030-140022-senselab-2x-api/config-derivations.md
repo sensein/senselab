@@ -286,13 +286,15 @@ runtime-exception: GPL-3.0-or-later with the GCC Runtime Library Exception, whic
 
 weak-copyleft-ok: File-level or library-level copyleft: changes to the licensed files, or to the library itself, are shared under the same license, and linking from other code is permitted. MPL-2.0 is file-level, LGPL is library-level (libsndfile, libquadmath).
 
-copyleft-ok: Strong copyleft: the GPL and AGPL families. No shipped package may need these today; the set is named so a policy can opt in to it.
+copyleft-ok: Strong copyleft: the GPL and AGPL families. No shipped package may need these today; the set is named so a policy can opt in to it. Only the `env-lock/praat` entry allows it (2026-12-15), because praat-parselmouth is GPL-3.0-or-later. The env is isolated: a worker process imports it and no senselab distribution links it. A GPL or AGPL package in any other env's lock fails the `licenses` gate.
 
 non-commercial-ok: Licenses that forbid commercial use. Not allowed for any shipped distribution; named so a policy can opt in.
 
+research-license: Licenses that allow research and non-commercial use and require a commercial license for the rest. Today only `LicenseRef-audEERING-Research`, the audEERING Research License Agreement that the openSMILE core library (`libSMILEapi`) of the `opensmile` wheel carries in its `licenses/LICENSE`, though the package's trove classifier reads MIT. Only the `env-lock/opensmile` entry allows it. The license is in the env's records (`commercial_use: no`), so a run whose policy refuses `LicenseRef-audEERING-Research` is refused the `opensmile` backend at plan time; the owner decided on 2026-12-15 to ship it, flagged.
+
 ### distributions
 
-The sets each 2.x distribution allows for its locked runtime dependencies, and `allow_bundled` for the native libraries its wheels bundle. senselab-worker, senselab-core and senselab allow the permissive sets and weak copyleft; the env locks also allow the vendor EULAs, which senselab never redistributes (P-23).
+The sets each 2.x distribution allows for its locked runtime dependencies, and `allow_bundled` for the native libraries its wheels bundle. senselab-worker, senselab-core and senselab allow the permissive sets and weak copyleft; the env locks also allow the vendor EULAs, which senselab never redistributes (P-23). A lock is checked as `env-lock/<name>` when that entry exists and as `env-lock` otherwise, so a license one env needs (`env-lock/praat`: the GPL; `env-lock/opensmile`: the audEERING research license) is allowed in that env's lock alone.
 
 ### aliases
 
@@ -306,9 +308,13 @@ Trove license classifiers mapped to SPDX ids, for packages whose metadata carrie
 
 Dated records for a package whose installed metadata names no license, or that is not installed on every platform; each names its source and how it was verified. A manual record is the fallback and never overrides metadata.
 
+### overrides
+
+A dated record that stands in place of the license a package's metadata declares, where the package's own license file says otherwise: `opensmile` 2.6.0 declares MIT in its trove classifier, and its wheel's `licenses/LICENSE` is the audEERING Research License Agreement, which grants non-commercial use only. The file is what binds a user, so it wins.
+
 ### bundled_libraries
 
-The license of each native library a wheel bundles, found from the wheel's RECORD, keyed by the bundling package; each names its source and how it was verified.
+The license of each native library a wheel bundles, found from the wheel's RECORD, keyed by the bundling package; each names its source and how it was verified. `opensmile`.`SMILEapi` is the openSMILE core, `LicenseRef-audEERING-Research`, from the wheel's licenses/LICENSE (opensmile 2.6.0); `audresample`.`audresample` is MIT (audresample 1.3.6 licenses/LICENSE), a dependency of opensmile.
 
 ### vendored
 
@@ -560,7 +566,7 @@ The worker runtime (senselab_worker.codec and every backend's arrays) imports nu
 
 ### envs
 
-Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and optional CUDA ceiling (`max_cuda`). The requirements are the backend's own; `exclude_newer` pins the resolution so a relock reproduces it; vllm-server caps CUDA at 13.0, the newest index its wheel supports. Every field enters the lock digest.
+Each backend env's Python, requirements, upload cutoff (`exclude_newer`) and optional CUDA ceiling (`max_cuda`). The requirements are the backend's own; `exclude_newer` pins the resolution so a relock reproduces it; vllm-server caps CUDA at 13.0, the newest index its wheel supports. `praat` and `opensmile` (2026-12-15) bound their one library to the major series that resolved at the cutoff (praat-parselmouth 0.4.7, opensmile 2.6.0) and need no torch. Every field enters the lock digest.
 
 ## packages/senselab/src/senselab/data/env_grouping.yaml
 
@@ -796,6 +802,69 @@ The causes under which an item cannot have the value, so the absence is itself a
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
 
+## packages/senselab/tests/audio/tasks/voice_features/data/cross_host.yaml
+
+### thresholds
+
+The run-config bounds of a summary and of frame times, under which a golden committed from one host (1.x on macOS, Praat 6.1.38) is compared with the result of another (Linux). They loosen `value` (rtol 1e-3) and tighten `time_ns` (0); every other bound, and every rule of `comparison.yaml` (which fields are close and which exact), is the packaged one, so the comparison is `senselab_core.runtime.compare.compare`, the one users run. `samples`, the bound of a track's values, is set per group of tracks (`track_groups`). Bitwise equality is asserted only against a live 1.x run on the same host (the LibriSpeech usecase test).
+
+Measured on 2026-12-15 (ORCD job 33193059, Linux x86_64 CPU, the same Praat 0.4.7 build, against the committed macOS golden; the 2 s fixture voice and the same voice cut at 16021 samples). Frame times, frame counts and NaN positions agreed exactly on both. The 37 summary features differed by at most 3.2e-5 relative on the 2 s voice (`std_intensity_db`; every other feature below 6e-7) and 3.8e-4 on the 16021-sample voice (`std_b1_loc`; 15 of 37 beyond the packaged rtol 1e-6). `value` is 1e-3, 2.6 times the largest, 3.8e-4. `time_ns` is 0: a frame time that differs at all is a defect, not a host.
+
+### track_groups
+
+The `samples` bound (`rtol`, `atol`) each group of tracks is compared under, so that a group whose values hosts agree on closely is not held to the bound of one they do not. Each rtol is about 2.4 times the largest relative difference measured in that group between Linux and macOS (job 33193059), over both voices and every channel of the group; `atol` stays the packaged 1e-6. On the 2 s voice every channel differed by less than 1e-10.
+
+| group | channels | largest measured (16021 samples) | rtol |
+|---|---|---|---|
+| `f0` | `f0_hz` 1.1e-7, `f0_strength` 4.5e-6 | 4.5e-6 | 1e-5 |
+| `hnr` | `hnr_db` | 4.2e-4 | 1e-3 |
+| `formant_frequencies` | `f1_hz` 3.6e-3, `f2_hz` 1.1e-2, `f3_hz` 1.4e-3, `f4_hz` 2.6e-3 | 1.1e-2 | 3e-2 |
+| `formant_bandwidths` | `b1_hz` 1.8e-2, `b2_hz` 1.6e-2, `b3_hz` 1.4e-2, `b4_hz` 4.1e-2 | 4.1e-2 | 1e-1 |
+
+The formant frequencies and bandwidths are split because the bandwidths differ about four times as much as the frequencies. The f0 bound is the tightest because the f0 tracks agree to 1e-7 apart from the strength; a 10% shift of an f0 track is refused (`test_the_cross_host_bounds_accept_what_hosts_differ_by_and_refuse_more_and_any_time`).
+
+## audio.voice_features (params and backend params, not a data file)
+
+### features
+
+`None` is every feature of the backend's list for the chosen `output`, and a name outside that list is refused at plan time (`BackendSpec.offers`). A feature Praat leaves undefined for a recording is NaN, as in 1.x, and the others of the item stay: a group that fails fails alone. The `praat` summary names are 1.x's output names of `extract_praat_parselmouth_features_from_audios`, so a 1.x column and a 2.x column are the same word; `pitch_failed` is not a feature, because a failed analysis is a fault of the item. The `opensmile` names are the 88 eGeMAPSv02 functionals in the library's order (opensmile 2.6.0), each with the unit its rule in the worker gives (`F0semitone` in semitones, loudness and spectral flux dimensionless, `*stddevNorm` dimensionless, rising and falling slopes per second). The `slope*` functionals are `dB/Hz`: the eGeMAPSv02 configuration computes them on the log power spectrum (`useLogSpectrum = 1`), and a probe on noise shaped to a known exponential spectrum scales them per Hz (0.027 and 0.056 for natural-log slopes of 0.004 and 0.010 per Hz), so the unit is a level in dB per Hz. Praat's `spectral_tilt` is `dB/Hz` (its report says so), and `spectral_slope`, a difference of band means, `dB`.
+
+### output
+
+`summary` is 1.x's one row per recording; `track` is the phonation tracks of 1.x (`f0_track`, `hnr_track`, `formant_track`). A track is one `recording@3.0` of irregular groups at Praat's own frame times in whole ns (1.x's shape): `f0` holds `f0_hz` and `f0_strength`, `hnr` holds `hnr_db`, `formants` holds `f1_hz` to `f4_hz` and `b1_hz` to `b4_hz`. A frame with no value is NaN: Praat's 0 Hz for an unvoiced frame and its -200 dB for a silent one are not values. Where the wide search places no pitch, the f0 and hnr groups run over the search range and every f0 is NaN.
+
+### f0_range_hz
+
+`None` derives the recording's own range as 1.x does (`derive_f0_range`): a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params, and only for the groups that read it (not `duration`, not the formant track). By default that is the range (owner, 2026-12-15: the default is provisional, 1.x's narrowing, until a pitch-tracker benchmark against laryngograph ground truth chooses it). Where `pitch_range_margin` `m` is set the narrowed range is widened: `floor = max(search_floor, min(narrowed_floor, min_voiced_f0 / m))` and `ceiling = min(search_ceiling, max(narrowed_ceiling, max_voiced_f0 * m))`, so no frame the wide search found voiced is cut off. The fallback to the search range and the no-pitch case are unchanged, and `pitch_range_widened` is 1 where the widening moved the range (always 0 by default). `pitch_frames_outside_range` counts the voiced frames of the wide pass that lie outside the range finally used, so a reader sees what the narrowing cut off. Every group that reads the range reads the one derived. With a margin set the range is a superset of 1.x's, and a feature differs from 1.x wherever the widening applies. A given range replaces the derivation and is used exactly: `pitch_floor` and `pitch_ceiling` echo it, and `pitch_frames`, `pitch_frames_outside_range`, `pitch_range_fell_back` and `pitch_range_widened`, which describe the derivation, are NaN.
+
+### win_length_s, hop_length_s
+
+`None` takes `praat`'s 0.025 s window and 0.005 s step, the defaults of 1.x's `extract_praat_parselmouth_features_from_audios` (`window_length`, `time_step`). `opensmile` fixes its own framing and refuses both.
+
+### praat backend params
+
+`search_floor_hz` 50 and `search_ceiling_hz` 600 are 1.x's wide search. `pitch_floor_divisor` 1.5, `pitch_ceiling_quartile_multiplier` 2.5, `pitch_pinned_percentile` 95, `pitch_excursion_multiplier` 1.5 and `pitch_pinned_octave_ratio` 2.0 are 1.x's `DEFAULT_PITCH_*` constants, taken from Hirst (2011) and the senselab triage derivation (`praat_features` in `specs/20260817-triage-workflow-dag/config-derivations.md`). `max_formants` 5, `maximum_formant_hz` 5000 and `pre_emphasis_from_hz` 50 are 1.x's `measure_f1f2_formants_bandwidths` defaults, Praat's own for an adult voice. The percentiles of the narrowing (5 and 75) and the arguments Praat's own commands take (the 0.0001 s, 0.02 s and 1.3 period limits of jitter and shimmer, the 1.6 amplitude factor, the harmonicity silence threshold 0.1 and 4.5 periods per window, the long-term-average-spectrum and slope bands) are Praat's documented defaults, copied from 1.x and constants of the worker.
+
+### pitch_range_margin
+
+`pitch_range_margin` is unset by default: the derived range is 1.x's narrowing and widening is opt-in. The table below is a measurement of which `m` loses no voiced frame on synthetic voices; it does not make 1.2 a default. Its voices have no octave errors in the wide pass, which ordinary speech does, and the widening was therefore not validated on speech: on the 60 LibriSpeech utterances of the Task 13 review 36 were widened, and `std_f0_hertz` changed by +7.8% at the median, +101% at the 90th percentile and +209% at worst, against 1.x's narrowed range (register R-366). The measurement (`benchmarks/voice_features_pitch_margin.py`, 8 seeds of 14 synthetic voices of 3 s, pulse trains of 1% period jitter through three formants at 35 dB SNR: steady 80 to 400 Hz, glides 110 to 220 and 200 to 400 Hz, intonation of 120 and 220 Hz at plus and minus 30%, a creaky alternation of 50 and 70 Hz, and brief excursions of 0.12 s in a steady voice: 120 to 330, 120 to 62 and 220 to 100 Hz). For each `m` of 1.0, 1.05, 1.1 and 1.2 it counts the voices in which a frame the wide pass found voiced is lost, or lies a factor above 1.8 from its wide value, in pass 2 over the widened range. Frames within 15 ms of a jump of the true f0 are not compared, because the analysis window there holds two f0.
+
+| m | pass 2 by autocorrelation (summary) | pass 2 by cross-correlation (tracks) |
+|---|---|---|
+| 1.0 | 0 of 112 | 5 of 112 |
+| 1.05 | 1 of 112 | 2 of 112 |
+| 1.1 | 3 of 112 | 1 of 112 |
+| 1.2 | 0 of 112 | 1 of 112 |
+
+The one voice at 1.2 by cross-correlation (120 to 330 Hz, one seed, one displaced frame) fails at every `m`, so it is not a matter of range. The single lost frames at 1.05 and 1.1 by autocorrelation are voicing flicker at an excursion edge that comes and goes with the analysis window the floor sets, and do not occur at 1.0 or 1.2. 1.2 is the smallest `m` whose failures are only that residual, for both methods. The brief excursions in the real-engine tests (`test_a_brief_excursion_stays_voiced_and_is_not_halved_in_the_f0_track`) hold an f0 frame within 5% of the excursion's f0 at 1.2 and, at the narrowed range of 1.x, read it halved.
+
+### minimum input
+
+3 periods of the 50 Hz search floor, 60 ms: Praat's pitch analysis window. `opensmile` takes the same minimum.
+
+### members left open
+
+`praat_speech_rate`, `praat_cpp_descriptors` and `phonation_period_marks` are not ported in this task. Their 1.x implementations carry their own thresholds (the syllable-nucleus script's 25 dB silence and 4 dB dip, the cepstrogram's 14 settings) which need a derivation each, and the period marks are irregular events, not a series. The group stays open.
 ## packages/senselab/src/senselab/data/catalogue.yaml (Task 14)
 
 ### facebook/wav2vec2-base, openai/whisper-large-v3

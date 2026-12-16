@@ -552,6 +552,8 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "pii-spans",
         "pyannote",
         "speechbrain",
+        "praat",
+        "opensmile",
         "yamnet",
         "brouhaha",
     }

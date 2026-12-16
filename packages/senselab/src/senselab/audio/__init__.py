@@ -16,12 +16,14 @@ __all__ = [
     "Enhance",
     "SceneQuality",
     "SpeechToText",
+    "VoiceFeatures",
     "classify",
     "diarize",
     "embeddings",
     "enhance",
     "scene_quality",
     "speech_to_text",
+    "voice_features",
 ]
 
 if TYPE_CHECKING:
@@ -33,12 +35,14 @@ if TYPE_CHECKING:
     Enhance = _namespace.Enhance
     SceneQuality = _namespace.SceneQuality
     SpeechToText = _namespace.SpeechToText
+    VoiceFeatures = _namespace.VoiceFeatures
     classify = _namespace.classify
     diarize = _namespace.diarize
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
     scene_quality = _namespace.scene_quality
     speech_to_text = _namespace.speech_to_text
+    voice_features = _namespace.voice_features
 
 
 def __getattr__(name: str) -> Any:

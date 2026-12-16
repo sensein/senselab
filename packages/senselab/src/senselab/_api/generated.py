@@ -32,6 +32,9 @@ import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
 import senselab.audio.tasks.embeddings.speechbrain_backend
+import senselab.audio.tasks.voice_features.declaration
+import senselab.audio.tasks.voice_features.praat_backend
+import senselab.audio.tasks.voice_features.opensmile_backend
 import senselab.audio.tasks.embeddings.transformers_backend
 import senselab.audio.tasks.classify.transformers_backend
 import senselab.audio.tasks.classify.yamnet_backend
@@ -575,6 +578,113 @@ class audio:
         """Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`."""
         return _audio_SceneQuality(
             model,
+            backend_params=backend_params,
+        )(audio)
+
+    class VoiceFeatures(ConfiguredTask):
+        """The configured, immutable task audio.voice_features v1 (transform): audio -> features, tracks."""
+
+        name = "audio.voice_features"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            features: tuple[str, ...] | None = None,
+            output: Literal["summary", "track"] = "summary",
+            f0_range_hz: tuple[float, float] | None = None,
+            win_length_s: float | None = None,
+            hop_length_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "features": features,
+                    "output": output,
+                    "f0_range_hz": f0_range_hz,
+                    "win_length_s": win_length_s,
+                    "hop_length_s": hop_length_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            features: tuple[str, ...] | None = UNSET,
+            output: Literal["summary", "track"] = UNSET,
+            f0_range_hz: tuple[float, float] | None = UNSET,
+            win_length_s: float | None = UNSET,
+            hop_length_s: float | None = UNSET,
+        ) -> "audio.VoiceFeatures":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "features": features,
+                    "output": output,
+                    "f0_range_hz": f0_range_hz,
+                    "win_length_s": win_length_s,
+                    "hop_length_s": hop_length_s,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def voice_features(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        features: tuple[str, ...] | None = None,
+        output: Literal["summary", "track"] = "summary",
+        f0_range_hz: tuple[float, float] | None = None,
+        win_length_s: float | None = None,
+        hop_length_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.VoiceFeatures` on the inputs: exactly `audio.VoiceFeatures(model, **params)(...)`."""
+        return _audio_VoiceFeatures(
+            model,
+            features=features,
+            output=output,
+            f0_range_hz=f0_range_hz,
+            win_length_s=win_length_s,
+            hop_length_s=hop_length_s,
             backend_params=backend_params,
         )(audio)
 
@@ -2788,6 +2898,7 @@ _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeechToText = audio.SpeechToText
+_audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
