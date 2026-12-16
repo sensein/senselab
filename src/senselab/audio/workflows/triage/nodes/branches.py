@@ -22,7 +22,7 @@ import numpy as np
 from senselab.audio.data_structures import AudioHints
 from senselab.audio.workflows.triage.config import TriageConfig, UnmeasuredConfigKey
 from senselab.audio.workflows.triage.consensus import vocabulary_key
-from senselab.audio.workflows.triage.nodes.admit import NODE as ADMIT_NODE
+from senselab.audio.workflows.triage.identity import declared_task_id
 from senselab.audio.workflows.triage.nodes.common import (
     clamp_to_recording,
     find_measurement,
@@ -41,14 +41,6 @@ from senselab.audio.workflows.triage.nodes.gates import (
     Pattern,
     load_gate_bounds,
 )
-from senselab.audio.workflows.triage.routing_analysis.families import (
-    AIRWAY_ELICITING,
-    SPEECH_ELICITING,
-    SYLLABLE_REPETITION,
-    VOICE_ELICITING,
-    task_family,
-    task_id_of,
-)
 from senselab.utils.prov_store import Entity, ProvStore
 
 UNDETERMINED: Literal["UNDETERMINED"] = "UNDETERMINED"
@@ -58,7 +50,7 @@ NOT_SEPARABLE_BY_THIS_DESIGN = "NOT_SEPARABLE_BY_THIS_DESIGN"
 """The value of a measurement the design states no viable approach for."""
 
 UNKNOWN_TASK = "unknown"
-"""What :func:`~...routing_analysis.families.task_id_of` returns for a stem carrying no task."""
+"""The task id of a recording that declares no task (:data:`~...routing_analysis.families.UNKNOWN_TASK`)."""
 
 RECORDING_STREAM = "recording"
 """The stream entity ADMIT writes, whose ``path`` is the only in-store carrier of the declaration."""
@@ -444,7 +436,7 @@ def record_unrun_owner(
     Returns:
         The measurement's id, or None where the family is not one this branch owns.
     """
-    if family is None or family not in EXPECTATIONS.get(branch, {}):
+    if branch_expectation(store, branch, family) is None:
         return None
     software = software_agent(store)
     activity = store.activity(
@@ -691,26 +683,6 @@ class TypicalCount:
         )
 
 
-DDK_MEDIANS = "specs/20260817-triage-workflow-dag/measure-distributions.md"
-"""Where the syllable-repetition medians were measured, over 62,273 recordings."""
-
-
-PA = ("p", "aa")
-TA = ("t", "aa")
-KA = ("k", "aa")
-PUH = ("p", "ah")
-TUH = ("t", "ah")
-KUH = ("k", "ah")
-PATAKA = ("p", "aa", "t", "aa", "k", "aa")
-PUHTUHKUH = ("p", "ah", "t", "ah", "k", "ah")
-BUTTERCUP = ("b", "ah", "t", "er", "k", "ah", "p")
-"""The nine phoneme sequences the ten ``diadochokinesis-*`` instructions prescribe, in ARPAbet.
-
-One entry per phoneme, with no syllable layer.
-See ``specs/20260817-triage-workflow-dag/ddk-template-decode.md``.
-"""
-
-
 @dataclass(frozen=True)
 class Expectation:
     """What one instruction asked for, as data. One row per in-family (branch, family) pair.
@@ -728,12 +700,14 @@ class Expectation:
             order; its length is one repetition.
         declared_direction: Which way a pitch sweep is asked to go.
         declared_route: Nose or mouth, where the instruction prescribes one.
-        route_from_index: Whether the route is carried by the task's trailing index.
+        route_per_recording: Whether the route is declared per recording, in the hint's ``task_variant``
+            (``route``), rather than for every recording of the task.
         relax_s: Leading interval the instruction gives to settling rather than to the task.
         repetition_allowed: Whether repeating an item is permitted.
         repetition_from_category: Whether the repetition rule follows from the recording's category.
         item_category: The category the instruction names for every recording of the family, where it
-            names one; a family whose category is per recording reads it off the instructions.
+            names one; a family whose category is per recording reads it off the recording's hint
+            (``AudioHints.item_category``), never off the instructions' text.
         lexical_separator: Whether a lexical count-in precedes the production.
         forbid_lexical: Whether any lexical content is a deviation.
         emit_filler: Whether a filler token is reported as a deviation.
@@ -762,7 +736,7 @@ class Expectation:
     sequence: tuple[str, ...] | None = None
     declared_direction: str | None = None
     declared_route: str | None = None
-    route_from_index: bool = False
+    route_per_recording: bool = False
     relax_s: float | None = None
     repetition_allowed: bool | None = None
     repetition_from_category: bool = False
@@ -827,305 +801,71 @@ class Expectation:
         return cls(**values)
 
 
-VOICE_EXPECTATIONS: dict[str, Expectation] = {
-    "prolonged-vowel": Expectation(
-        pattern=Pattern.SUSTAINED,
-        tokens=("one", "two", "three"),
-        token_source="instructions",
-        declared_duration_s=12.0,
-        lexical_separator=True,
-    ),
-    "maximum-phonation-time": Expectation(pattern=Pattern.SUSTAINED, forbid_lexical=True, expect_inhale=True),
-    "maximum-phonation-time-v2": Expectation(pattern=Pattern.SUSTAINED, forbid_lexical=True, expect_inhale=False),
-    "glides-low-to-high": Expectation(pattern=Pattern.GLIDE, declared_direction="up"),
-    "glides-high-to-low": Expectation(pattern=Pattern.GLIDE, declared_direction="down"),
-    "high-to-low": Expectation(pattern=Pattern.GLIDE, declared_direction="down"),
-}
-"""VOICE's six in-family rows: ``VOICE_ELICITING``."""
+class BranchTable(Mapping[str, Expectation]):
+    """One branch's in-family tasks, read from the active dataset profile's task list (:mod:`~.task_catalogue`).
 
-VOICE_EXPECTATIONS_PENDING_DECLARATION: dict[str, Expectation] = {
-    "loudness": Expectation(
-        pattern=Pattern.EFFORT,
-        tokens=("hey",),
-        required_count=RequiredCount(3, CountUnit.EVENTS),
-        unviable=(("effort_absolute", "`level` is uncalibrated and no SPL reference exists in the graph"),),
-    ),
-    "loudness-v2": Expectation(
-        pattern=Pattern.EFFORT, tokens=("hey",), required_count=RequiredCount(2, CountUnit.EVENTS), contrast=True
-    ),
-    "cape-v-sentences": Expectation(pattern=Pattern.PER_SENTENCE, token_source="stimulus_text"),
-    "cape-v-sentences-v2": Expectation(pattern=Pattern.PER_SENTENCE, token_source="stimulus_text"),
-}
-"""VOICE's own instrument families, which ``families.py`` places in ``LEXICAL_SPEECH``.
+    A read-only mapping from task name to :class:`Expectation`, so a lookup reads as it did when the rows were
+    packaged here. senselab ships no task: without a profile supplying ``tasks.yaml`` the table cannot be read.
+    """
 
-Out of family for VOICE under the reference family set, so neither ``align_voice`` nor
-:data:`EXPECTATIONS` reads this table.
-"""
+    def __init__(self, branch: str, *, unused_voice: bool = False) -> None:
+        """Name the branch whose entries this table holds.
 
-CINDERELLA_CAST: tuple[str, ...] = (
-    "anastasia",
-    "bruno",
-    "charming",
-    "cinderella",
-    "drizella",
-    "duke",
-    "fairy",
-    "godmother",
-    "gus",
-    "jaq",
-    "king",
-    "lucifer",
-    "prince",
-    "princess",
-    "queen",
-    "stepmother",
-    "stepmothers",
-    "stepsister",
-    "stepsisters",
-    "tremaine",
-)
-"""The cast a Cinderella retelling is expected to name.
+        Args:
+            branch: One of :data:`BRANCHES`.
+            unused_voice: Hold the entries' ``unused_voice_reading`` instead (never applied; kept with the task).
+        """
+        self._branch = branch
+        self._unused_voice = unused_voice
 
-Task metadata, not corpus-derived: the proper nouns the instruction itself puts in the speaker's
-mouth. The measurement that says this family needs one is in
-``specs/20260923-pii-near-match-and-expected-names/near-match-and-expected-names.md``.
-"""
+    def _rows(self) -> Mapping[str, Expectation]:
+        from senselab.audio.workflows.triage.task_catalogue import branch_rows, unused_voice_rows  # noqa: PLC0415
 
-STROOP_COLOURS: tuple[str, ...] = (
-    "amarillo",
-    "azul",
-    "beige",
-    "black",
-    "blanco",
-    "blue",
-    "brown",
-    "burgundy",
-    "color",
-    "colour",
-    "cyan",
-    "fuchsia",
-    "gold",
-    "gray",
-    "green",
-    "grey",
-    "gris",
-    "indigo",
-    "lavender",
-    "lime",
-    "magenta",
-    "maroon",
-    "morado",
-    "naranja",
-    "navy",
-    "negro",
-    "olive",
-    "orange",
-    "peach",
-    "pink",
-    "purple",
-    "red",
-    "rojo",
-    "rosa",
-    "silver",
-    "tan",
-    "teal",
-    "turquoise",
-    "verde",
-    "violet",
-    "white",
-    "yellow",
-)
-"""The colour names a Stroop response is drawn from: the ink is named, not the word read.
+        return unused_voice_rows() if self._unused_voice else branch_rows(self._branch)
 
-Task metadata, not corpus-derived. The measurement that says this family needs one is in
-``specs/20260925-lexical-only-pii-pathway/design.md``.
-"""
+    def __getitem__(self, name: str) -> Expectation:
+        """The task's expectation.
+
+        Args:
+            name: The task's name in the profile's task list.
+
+        Returns:
+            Its expectation.
+        """
+        return self._rows()[name]
+
+    def __iter__(self):  # noqa: ANN204 -- a Mapping's key iterator
+        """The task names, in the task list's order."""
+        return iter(self._rows())
+
+    def __len__(self) -> int:
+        """How many tasks the branch holds."""
+        return len(self._rows())
+
+    def __repr__(self) -> str:
+        """The branch and its task names."""
+        return f"BranchTable({self._branch!r}, {list(self)!r})"
 
 
-SPEECH_EXPECTATIONS: dict[str, Expectation] = {
-    "harvard-sentences-list": Expectation(pattern=Pattern.ORDERED_TOKENS, token_source="stimulus_text"),
-    "cape-v-sentences": Expectation(pattern=Pattern.ORDERED_TOKENS, token_source="stimulus_text"),
-    "cape-v-sentences-v2": Expectation(pattern=Pattern.ORDERED_TOKENS, token_source="stimulus_text"),
-    "rainbow-passage": Expectation(pattern=Pattern.ORDERED_TOKENS, token_source="stimulus_text", connected=True),
-    "caterpillar-passage": Expectation(pattern=Pattern.ORDERED_TOKENS, token_source="stimulus_text", connected=True),
-    "word-color-stroop": Expectation(
-        pattern=Pattern.ORDERED_TOKENS,
-        token_source="stimulus_text",
-        declared_duration_s=75.0,
-        emit_filler=False,
-        vocabulary=STROOP_COLOURS,
-    ),
-    "loudness": Expectation(
-        pattern=Pattern.ORDERED_TOKENS, tokens=("hey", "hey", "hey"), required_count=RequiredCount(3, CountUnit.TOKENS)
-    ),
-    "loudness-v2": Expectation(
-        pattern=Pattern.ORDERED_TOKENS, tokens=("hey", "hey"), required_count=RequiredCount(2, CountUnit.TOKENS)
-    ),
-    "free-speech": Expectation(
-        pattern=Pattern.FREE_RESPONSE, token_source="stimulus_text", anti_pattern="verbatim_prompt"
-    ),
-    "free-speech-v2": Expectation(pattern=Pattern.FREE_RESPONSE, declared_duration_s=30.0),
-    "story-recall": Expectation(
-        pattern=Pattern.FREE_RESPONSE, token_source="stimulus_text", anti_pattern="verbatim_source"
-    ),
-    "story-recall-v2": Expectation(
-        pattern=Pattern.FREE_RESPONSE, token_source="stimulus_text", anti_pattern="verbatim_source"
-    ),
-    "cinderella-story": Expectation(
-        pattern=Pattern.FREE_RESPONSE,
-        expected_names=CINDERELLA_CAST,
-        unviable=(("source_overlap", "`stimulus_text` is empty on all 258; the source is a physical storybook"),),
-    ),
-    "productive-vocabulary": Expectation(
-        pattern=Pattern.FREE_RESPONSE,
-        token_source="stimulus_text",
-        unviable=(("defines_its_cue", "a lexicon or a text model, branch-local, and no waveform"),),
-    ),
-    "picture-description": Expectation(pattern=Pattern.FREE_RESPONSE, connected=True),
-    "picture-description-option1": Expectation(pattern=Pattern.FREE_RESPONSE, connected=True),
-    "picture-description-option2": Expectation(pattern=Pattern.FREE_RESPONSE, connected=True),
-    "open-response-questions": Expectation(
-        pattern=Pattern.FREE_RESPONSE, token_source="stimulus_text", declared_duration_s=30.0, connected=True
-    ),
-    "animal-fluency": Expectation(
-        pattern=Pattern.ITEM_LIST,
-        declared_duration_s=60.0,
-        repetition_allowed=False,
-        item_category="Animals",
-    ),
-    "random-item-generation": Expectation(
-        pattern=Pattern.ITEM_LIST,
-        repetition_from_category=True,
-    ),
-    "random-item-generation-v2": Expectation(
-        pattern=Pattern.ITEM_LIST,
-        repetition_from_category=True,
-    ),
-    "diadochokinesis-pa": Expectation(
-        pattern=Pattern.SYLLABLE_TRAIN,
-        sequence=PA,
-        required_count=RequiredCount(10, CountUnit.REPETITIONS),
-    ),
-    "diadochokinesis-ta": Expectation(
-        pattern=Pattern.SYLLABLE_TRAIN,
-        sequence=TA,
-        required_count=RequiredCount(10, CountUnit.REPETITIONS),
-    ),
-    "diadochokinesis-ka": Expectation(
-        pattern=Pattern.SYLLABLE_TRAIN,
-        sequence=KA,
-        required_count=RequiredCount(10, CountUnit.REPETITIONS),
-    ),
-    "diadochokinesis-v2-puh": Expectation(pattern=Pattern.SYLLABLE_TRAIN, sequence=PUH, declared_duration_s=5.0),
-    "diadochokinesis-v2-tuh": Expectation(pattern=Pattern.SYLLABLE_TRAIN, sequence=TUH, declared_duration_s=5.0),
-    "diadochokinesis-v2-kuh": Expectation(pattern=Pattern.SYLLABLE_TRAIN, sequence=KUH, declared_duration_s=5.0),
-    "diadochokinesis-pataka": Expectation(
-        pattern=Pattern.SYLLABLE_SEQUENCE,
-        sequence=PATAKA,
-        required_count=RequiredCount(10, CountUnit.REPETITIONS),
-    ),
-    "diadochokinesis-v2-puhtuhkuh": Expectation(
-        pattern=Pattern.SYLLABLE_SEQUENCE, sequence=PUHTUHKUH, declared_duration_s=5.0
-    ),
-    "diadochokinesis-buttercup": Expectation(
-        pattern=Pattern.SYLLABLE_SEQUENCE,
-        sequence=BUTTERCUP,
-        required_count=RequiredCount(10, CountUnit.REPETITIONS),
-    ),
-    "diadochokinesis-v2-buttercup": Expectation(
-        pattern=Pattern.SYLLABLE_SEQUENCE, sequence=BUTTERCUP, declared_duration_s=5.0
-    ),
-}
-"""SPEECH's 31 in-family rows: ``LEXICAL_SPEECH`` (21) plus ``SYLLABLE_REPETITION`` (10).
+VOICE_EXPECTATIONS = BranchTable("VOICE")
+"""VOICE's in-family tasks, from the active profile's task list."""
 
-Each syllable-repetition row carries its instruction as a phoneme sequence, and one body reads both
-the one-syllable trains and the sequential ones with ``len(sequence)`` as one repetition.
-See ``specs/20260817-triage-workflow-dag/ddk-template-decode.md`` and
-``ddk-dissolved-into-speech.md``.
-"""
+VOICE_EXPECTATIONS_PENDING_DECLARATION = BranchTable("VOICE", unused_voice=True)
+"""Voice readings a profile wrote for some of its SPEECH tasks and that no stage applies; kept with the task."""
 
-AIRWAY_EXPECTATIONS: dict[str, Expectation] = {
-    "respiration-and-cough-cough": Expectation(
-        pattern=Pattern.EVENT_SERIES, label_set="cough", required_count=RequiredCount(5, CountUnit.EVENTS)
-    ),
-    "respiration-and-cough-v2-hardcough": Expectation(
-        pattern=Pattern.EVENT_SERIES,
-        label_set="cough",
-        unviable=(("effort_absolute", "no within-recording contrast and no SPL reference; `hard` is not measurable"),),
-    ),
-    "voluntary-cough": Expectation(
-        pattern=Pattern.EVENT_ALTERNATION, label_set="cough", required_count=RequiredCount(3, CountUnit.EVENTS)
-    ),
-    "respiration-and-cough-fivebreaths": Expectation(
-        pattern=Pattern.EVENT_SERIES,
-        label_set="breath",
-        required_count=RequiredCount(5, CountUnit.EVENTS),
-        route_from_index=True,
-        unviable=(
-            (
-                "route",
-                "the discriminating band sits above the 8 kHz ceiling and the residual tilt is confounded, "
-                "one for one, with mouth-to-microphone geometry",
-            ),
-        ),
-    ),
-    "respiration-and-cough-v2-threebreathsnose": Expectation(
-        pattern=Pattern.EVENT_SERIES,
-        label_set="breath",
-        required_count=RequiredCount(3, CountUnit.EVENTS),
-        declared_route="nose",
-        unviable=(("route", "as `fivebreaths`"),),
-    ),
-    "respiration-and-cough-v2-threebreathsmouth": Expectation(
-        pattern=Pattern.EVENT_SERIES,
-        label_set="breath",
-        required_count=RequiredCount(3, CountUnit.EVENTS),
-        declared_route="mouth",
-        unviable=(("route", "as `fivebreaths`"),),
-    ),
-    "respiration-and-cough-threequickbreaths": Expectation(
-        pattern=Pattern.EVENT_SERIES,
-        label_set="breath",
-        required_count=RequiredCount(3, CountUnit.EVENTS),
-        timed_intervals=True,
-    ),
-    "respiration-and-cough-v2-threebreaths": Expectation(
-        pattern=Pattern.EVENT_SERIES,
-        label_set="breath",
-        required_count=RequiredCount(3, CountUnit.EVENTS),
-        timed_intervals=True,
-    ),
-    "respiration-and-cough-breath": Expectation(
-        pattern=Pattern.SOUND_COVERAGE, label_set="breath", declared_duration_s=30.0
-    ),
-    "respiration-and-cough-v2-breath": Expectation(
-        pattern=Pattern.SOUND_COVERAGE,
-        label_set="breath",
-        declared_duration_s=20.0,
-        declared_route="mouth",
-        unviable=(("route", "as `fivebreaths`"),),
-    ),
-    "breath-sounds": Expectation(
-        pattern=Pattern.EVENT_SERIES,
-        label_set="breath",
-        required_count=RequiredCount(3, CountUnit.EVENTS),
-        declared_route="mouth",
-        relax_s=60.0,
-        declared_duration_s=73.0,
-        unviable=(("route", "as `fivebreaths`"),),
-    ),
-}
-"""AIRWAY's eleven in-family rows: ``AIRWAY_ELICITING``."""
+SPEECH_EXPECTATIONS = BranchTable("SPEECH")
+"""SPEECH's in-family tasks, from the active profile's task list."""
 
-EXPECTATIONS: dict[str, dict[str, Expectation]] = {
+AIRWAY_EXPECTATIONS = BranchTable("AIRWAY")
+"""AIRWAY's in-family tasks, from the active profile's task list."""
+
+EXPECTATIONS: dict[str, BranchTable] = {
     "AIRWAY": AIRWAY_EXPECTATIONS,
     "SPEECH": SPEECH_EXPECTATIONS,
     "VOICE": VOICE_EXPECTATIONS,
 }
-"""48 rows over 48 declared families, one per family: the in-family membership test, as data.
+"""Each branch's in-family tasks: the in-family membership test, as data the dataset profile supplies."""
 
-The ten ``SYLLABLE_REPETITION`` families are SPEECH's, like every other speaking task.
-"""
 
 DETECT_GROUP: dict[str, Pattern] = {
     "AIRWAY": Pattern.EVENT_SERIES,
@@ -1139,70 +879,96 @@ What it needs is the group whose reading its instrument takes: AIRWAY walks even
 free response, VOICE qualifies a sustained production.
 """
 
-REFERENCE_FAMILY_SET: dict[str, frozenset[str]] = {
-    "AIRWAY": AIRWAY_ELICITING,
-    "SPEECH": SPEECH_ELICITING,
-    "VOICE": VOICE_ELICITING,
-}
-"""Each branch's in-family family set, as ``families.py`` declares it.
+REFERENCE_KIND: dict[str, str] = {"AIRWAY": "airway", "SPEECH": "speech", "VOICE": "voice"}
+"""Each branch's in-family task kind, whose tasks are the task list's entries for that branch.
 
-The packaged config names the same three sets by key under
-``taxonomy.ruleset.reference_family_set``, and :data:`EXPECTATIONS` covers them exactly.
+The packaged config names the same three kinds under ``taxonomy.ruleset.reference_family_set``, and
+:data:`EXPECTATIONS` covers their tasks exactly.
 """
 
 
 # --------------------------------------------------------------------- the two modes
 
 
-def declared_task_family(store: ProvStore, hint: AudioHints | None = None) -> str | None:
-    """The declared task family, from whichever carrier the graph has.
+def declared_task_family(store: ProvStore) -> str | None:
+    """The task the recording was asked to perform, by its name, as ADMIT recorded it from the hint.
 
-    Three carriers are read, in order: the hint's ``task_token`` metadata, the ``path`` ADMIT writes
-    onto the ``recording`` stream entity, and, where ADMIT refused the recording and wrote no stream,
-    the ``audio_file`` its activity was run with.
+    Nothing is read off a file name: the name is the hint's (``AudioHints.task``), and it names the task's entry in the
+    dataset profile's task list and in every other per-task table the profile supplies.
 
     Args:
         store: The provenance store.
-        hint: What the recording was declared to contain, when the caller supplied one.
 
     Returns:
-        The family, or None when no carrier names one — neither a ``recording`` entity nor an ADMIT
-        activity, a path that is not a BIDS stem, or a stem whose task id is ``"unknown"``. None
-        takes the out-of-family mode.
+        The task's name, or None where the hint declared none or the store predates the record. None takes the
+        out-of-family mode.
     """
-    for task_id in _declared_task_ids(store, hint):
-        family = task_family(task_id)
-        if family and family != UNKNOWN_TASK:
-            return family
+    from senselab.audio.workflows.triage.task_catalogue import recorded_task  # noqa: PLC0415
+
+    task = recorded_task(store)
+    return task.name if task is not None and task.name else None
+
+
+def task_owner(store: ProvStore, task_family: str | None) -> tuple[str, Expectation] | None:
+    """The branch that reads a declared task, and what the task asks a recording to contain.
+
+    Read from ADMIT's record (its ``task_branch`` and ``task_expects``) where the record names ``task_family``, so a
+    task described inline in the hint is owned and read as one from the task list is. A family the record does not
+    name (a store that recorded another task, or none) is looked up in the task list by name.
+
+    Args:
+        store: The provenance store.
+        task_family: The declared family, or None.
+
+    Returns:
+        ``(branch, expectation)``, or None where no family is declared or nothing describes it.
+    """
+    from senselab.audio.workflows.triage.task_catalogue import recorded_task  # noqa: PLC0415
+
+    if not task_family:
+        return None
+    task = recorded_task(store)
+    if task is not None and task.name == task_family:
+        return (task.branch, task.expects) if task.branch is not None and task.expects is not None else None
+    for branch, table in EXPECTATIONS.items():
+        if task_family in table:
+            return branch, table[task_family]
     return None
 
 
-def _declared_task_ids(store: ProvStore, hint: AudioHints | None) -> list[str]:
-    """Every task id the store and the hint carry, best carrier first.
+def branch_expectation(store: ProvStore, branch: str, task_family: str | None) -> Expectation | None:
+    """What a declared task asks for, where ``branch`` is the branch that reads it (:func:`task_owner`).
 
     Args:
         store: The provenance store.
-        hint: The recording's hints, or None.
+        branch: One of :data:`BRANCHES`.
+        task_family: The declared family, or None.
 
     Returns:
-        The candidate task ids, lowercased, in the order they should be tried.
+        The expectation, or None where the task is another branch's, or nothing describes it.
     """
-    found: list[str] = []
-    token = (hint.metadata or {}).get("task_token") if hint is not None else None
-    if isinstance(token, str) and token.strip():
-        found.append(token.strip().lower())
-    recording = [
-        entity
-        for entity in live_entities(store, "stream")
-        if entity.attributes.get("name") == RECORDING_STREAM and entity.attributes.get("path")
-    ]
-    if recording:
-        found.append(task_id_of(Path(str(recording[-1].attributes["path"])).stem))
-    else:
-        admitted = [a for a in store.activities(ADMIT_NODE) if a.parameters.get("audio_file")]
-        if admitted:
-            found.append(task_id_of(Path(str(admitted[-1].parameters["audio_file"])).stem))
-    return found
+    owner = task_owner(store, task_family)
+    return owner[1] if owner is not None and owner[0] == branch else None
+
+
+def in_family_expectation(store: ProvStore, branch: str, task_family: str) -> Expectation:
+    """What a task of the branch's own asks for, where only the in-family mode reads it (:func:`branch_expectation`).
+
+    Args:
+        store: The provenance store.
+        branch: One of :data:`BRANCHES`.
+        task_family: The declared family.
+
+    Returns:
+        The expectation.
+
+    Raises:
+        KeyError: If the task is not one ``branch`` reads; the caller owes the out-of-family mode.
+    """
+    expectation = branch_expectation(store, branch, task_family)
+    if expectation is None:
+        raise KeyError(f"{task_family} is not a {branch} family; the caller owes the out-of-family mode")
+    return expectation
 
 
 class AlignMode(Protocol):
@@ -1250,8 +1016,8 @@ def dispatch(
 ) -> Result:
     """The whole of the mode decision, and the contract each mode is held to.
 
-    A ``task_family`` absent from this branch's table — undeclared, unreadable, or another
-    branch's kind — takes the out-of-family mode.
+    A recording whose recorded task this branch does not read (:func:`task_owner`) — undeclared,
+    undescribed, or another branch's kind — takes the out-of-family mode.
 
     Args:
         branch: One of :data:`BRANCHES`.
@@ -1268,9 +1034,10 @@ def dispatch(
         KeyError: If ``branch`` is not one of :data:`BRANCHES`.
         ValueError: If a mode proposed a span outside this branch's own family.
     """
-    table = EXPECTATIONS[branch]
-    family = declared_task_family(store, hint)
-    in_family = family is not None and family in table
+    if branch not in EXPECTATIONS:
+        raise KeyError(branch)
+    family = declared_task_family(store)
+    in_family = branch_expectation(store, branch, family) is not None
     result = align(family, store, hint, params) if in_family and family is not None else detect(store, params)
     own = BRANCH_FAMILY[branch]
     intruders = sorted({proposal.family for proposal in result.components} - {own})
@@ -1280,22 +1047,24 @@ def dispatch(
 
 
 def declared_carrier(task_family: str | None) -> str | None:
-    """The carrier a syllable task asks for, as text, taken from the family that names it.
+    """The carrier a syllable task asks for, as text, as its task list entry declares it (``carrier``).
 
-    ``diadochokinesis-buttercup`` asks for "buttercup"; the expectation holds the same carrier as an
-    ARPAbet sequence, which no transcript can be matched against.
+    A task asking for "buttercup" said over and over declares ``carrier: buttercup``; the expectation holds the same
+    carrier as an ARPAbet sequence, which no transcript can be matched against. Nothing is read off the task's name.
     See ``specs/20260919-pii-against-the-stimulus/design.md``.
 
     Args:
         task_family: The declared family, a key of ``SPEECH_EXPECTATIONS``, or None.
 
     Returns:
-        The carrier, case-folded, or None when the family is not a syllable task.
+        The carrier, case-folded, or None when the family is not a syllable task or its entry declares none.
     """
+    from senselab.audio.workflows.triage.task_catalogue import task_carrier  # noqa: PLC0415
+
     expectation = SPEECH_EXPECTATIONS.get(str(task_family))
     if expectation is None or expectation.pattern not in (Pattern.SYLLABLE_SEQUENCE, Pattern.SYLLABLE_TRAIN):
         return None
-    carrier = str(task_family).rsplit("-", 1)[-1].strip().casefold()
+    carrier = (task_carrier(task_family) or "").strip().casefold()
     return carrier or None
 
 
@@ -1312,18 +1081,11 @@ def expected_names(task_family: str | None) -> tuple[str, ...]:
     return () if expectation is None else expectation.expected_names
 
 
-CATEGORY_LINE = re.compile(r"Category:\s*([^.\n]+)")
-"""Where a per-recording category is spoken in the instructions: ``Category: Country names.``"""
-
-
-ITEM_CATEGORY_KEY = "item_category"
-"""The hint ``metadata`` key a per-recording category is declared under, where the instructions name none."""
-
-ITEM_CATEGORY_FROM_KEY = "item_category_from"
-"""The hint ``metadata`` key naming where :data:`ITEM_CATEGORY_KEY` was read."""
-
 CATEGORY_FROM_FAMILY = "family"
-CATEGORY_FROM_INSTRUCTIONS = "instructions"
+"""Where a category is read when the task itself fixes it (``Expectation.item_category``)."""
+
+CATEGORY_FROM_HINT = "hint"
+"""Where a per-recording category is read when the hint says nothing of its own source."""
 
 
 def item_category_of(task_family: str | None, hint: AudioHints | None) -> tuple[str | None, str | None]:
@@ -1331,27 +1093,28 @@ def item_category_of(task_family: str | None, hint: AudioHints | None) -> tuple[
 
     Args:
         task_family: The declared family, a key of :data:`SPEECH_EXPECTATIONS`, or None.
-        hint: What the recording was declared to contain; its instructions carry a per-recording
-            category, and its ``metadata`` may declare one under :data:`ITEM_CATEGORY_KEY`.
+        hint: What the recording was declared to contain; ``item_category`` names a per-recording category and
+            ``item_category_from`` where the dataset read it.
 
     Returns:
-        ``(category, source)``: the family's declared category (:data:`CATEGORY_FROM_FAMILY`), else the
-        one its instructions name (:data:`CATEGORY_FROM_INSTRUCTIONS`), else the hint metadata's, with
-        the source that metadata names; ``(None, None)`` where none of them declares one.
+        ``(category, source)``: the family's declared category (:data:`CATEGORY_FROM_FAMILY`), else, for a task
+        whose entry lists categories or whose repetition rule follows from the category, the hint's, with the
+        source it names (:data:`CATEGORY_FROM_HINT` where it names none); ``(None, None)`` where neither declares
+        one. Nothing is read out of the instructions' text.
     """
+    from senselab.audio.workflows.triage.task_catalogue import generates_items  # noqa: PLC0415
+
     expectation = SPEECH_EXPECTATIONS.get(str(task_family))
     if expectation is None:
         return None, None
     if expectation.item_category is not None:
         return expectation.item_category, CATEGORY_FROM_FAMILY
-    if not expectation.repetition_from_category or hint is None:
+    per_recording = expectation.repetition_from_category or generates_items(task_family)
+    if not per_recording or hint is None:
         return None, None
-    found = CATEGORY_LINE.search(str(hint.instructions)) if hint.instructions else None
-    if found:
-        return found.group(1).strip(), CATEGORY_FROM_INSTRUCTIONS
-    declared = str(hint.metadata.get(ITEM_CATEGORY_KEY) or "").strip()
+    declared = (hint.item_category or "").strip()
     if declared:
-        return declared, str(hint.metadata.get(ITEM_CATEGORY_FROM_KEY) or "metadata")
+        return declared, hint.item_category_from or CATEGORY_FROM_HINT
     return None, None
 
 
@@ -1368,13 +1131,12 @@ def item_category(task_family: str | None, hint: AudioHints | None) -> str | Non
     return item_category_of(task_family, hint)[0]
 
 
-def mode_of(branch: str, store: ProvStore, hint: AudioHints | None = None) -> tuple[str, str | None]:
+def mode_of(branch: str, store: ProvStore) -> tuple[str, str | None]:
     """Which mode :func:`dispatch` would select, and on what family. For a verdict's record.
 
     Args:
         branch: One of :data:`BRANCHES`.
         store: The provenance store.
-        hint: What the recording was declared to contain.
 
     Returns:
         ``("align", family)`` or ``("detect", family)``, the family being what was declared, which
@@ -1383,8 +1145,10 @@ def mode_of(branch: str, store: ProvStore, hint: AudioHints | None = None) -> tu
     Raises:
         KeyError: If ``branch`` is not one of :data:`BRANCHES`.
     """
-    family = declared_task_family(store, hint)
-    return ("align" if family is not None and family in EXPECTATIONS[branch] else "detect", family)
+    if branch not in EXPECTATIONS:
+        raise KeyError(branch)
+    family = declared_task_family(store)
+    return ("align" if branch_expectation(store, branch, family) is not None else "detect", family)
 
 
 # --------------------------------------------------------------------- the operating points

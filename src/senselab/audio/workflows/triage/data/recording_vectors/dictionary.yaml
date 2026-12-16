@@ -19,19 +19,27 @@ source_root: src/senselab/audio/workflows/triage
 columns:
   participant:
     units: none
-    description: The BIDS participant id.
+    description: The recording's participant, as declared, e.g. `sub-01`.
     computation: >-
-      The first `sub-…` token of the stem (the run directory name with its `_YYYYmmdd-HHMMSS` launch
-      suffix removed).
-    source: [recording_vectors.py:identity, recording_vectors.py:stem_of]
-    null_means: The stem carries no `sub-` token.
+      The run's recorded identity (ADMIT): the `declared_participant` attribute of the latest live
+      `recording` stream entity, or, where ADMIT refused the recording and wrote no stream, of its last
+      activity's parameters. ADMIT took it from the hint's `participant_id`; nothing is read off the file name
+      (`participant_from` is `stem` only where the hint's builder says it read it there).
+    source: [recording_vectors.py:view_identity, identity.py:identity_columns, identity.py:identity_of]
+    null_means: >-
+      The run records no identity (a store written before ADMIT recorded one; a replay records it), or
+      the hint names no participant.
 
   task:
     units: none
-    description: The BIDS task id, including any trailing index, e.g. `harvard-sentences-list-12-3`.
-    computation: Everything after `task-` in the stem.
-    source: [recording_vectors.py:identity]
-    null_means: The stem carries no `task-` token.
+    description: >-
+      The recording's task id, lower-cased, including any trailing index, e.g. `harvard-sentences-list-12-3`.
+    computation: >-
+      The run's recorded identity (ADMIT): the `declared_task_id` attribute, read as `participant` is. ADMIT
+      took it from the hint's `task_token`, lower-cased (`task_from` says who declared it); `unknown` where the
+      hint names none.
+    source: [recording_vectors.py:view_identity, identity.py:identity_columns, identity.py:identity_of]
+    null_means: The run records no identity (a store written before ADMIT recorded one; a replay records it).
 
   verdict:
     units: none
@@ -84,10 +92,55 @@ columns:
 
   session:
     units: none
-    description: The BIDS session id.
-    computation: The first `ses-…` token of the stem.
-    source: [recording_vectors.py:identity]
-    null_means: The stem carries no `ses-` token.
+    description: The recording's session, as declared, e.g. `ses-02`.
+    computation: >-
+      The run's recorded identity (ADMIT): the `declared_session` attribute, read as `participant` is. ADMIT
+      took it from the hint's `session_id` (`session_from` says who declared it).
+    source: [recording_vectors.py:view_identity, identity.py:identity_columns, identity.py:identity_of]
+    null_means: >-
+      The run records no identity (a store written before ADMIT recorded one), or the hint names no session.
+
+  recording_id:
+    units: none
+    description: The recording's corpus-unique id, which the tables and review pages join on; the stem is its label.
+    computation: >-
+      The recorded identity's `declared_recording_id` (the hint's `recording_id`, else the path under the run's
+      corpus root), else the stem (plan step 9b).
+    source: [recording_vectors.py:extract, identity.py:identity_of, run.py:corpus_path_of]
+    null_means: Never null.
+
+  target_speaker:
+    units: none
+    description: Whose voice the recording's task asks for, where the hint declared a target speaker other than the participant.
+    computation: The recorded identity's `declared_target_speaker` (plan step 9a).
+    source: [recording_vectors.py:view_identity, identity.py:identity_columns, identity.py:declared_target_speaker]
+    null_means: The target speaker is the participant, or the run records no identity.
+
+  participant_from:
+    units: none
+    values: [hint, stem]
+    description: Where ADMIT read `participant` from.
+    computation: >-
+      The `participant` entry of the recorded identity's `declared_from` mapping: `hint` where the hint
+      declared it, `stem` where it was read off the file stem.
+    source: [recording_vectors.py:view_identity, identity.py:identity_columns, identity.py:identity_of]
+    null_means: The run records no identity (a store written before ADMIT recorded one).
+
+  session_from:
+    units: none
+    values: [hint, stem]
+    description: Where ADMIT read `session` from.
+    computation: The `session` entry of the recorded identity's `declared_from` mapping, as `participant_from`.
+    source: [recording_vectors.py:view_identity, identity.py:identity_columns, identity.py:identity_of]
+    null_means: The run records no identity (a store written before ADMIT recorded one).
+
+  task_from:
+    units: none
+    values: [hint, stem]
+    description: Where ADMIT read `task` from.
+    computation: The `task_id` entry of the recorded identity's `declared_from` mapping, as `participant_from`.
+    source: [recording_vectors.py:view_identity, identity.py:identity_columns, identity.py:identity_of]
+    null_means: The run records no identity (a store written before ADMIT recorded one).
 
   stem:
     units: none
@@ -101,19 +154,32 @@ columns:
     description: The recording's run directory.
     computation: >-
       The run directory relative to the scan root, or its absolute path when it is not under the
-      root. Where a stem has more than one timestamped run directory, the lexically latest is the
-      one read.
-    source: [recording_vectors.py:extract, recording_vectors.py:scan]
+      root. Run directories are found at any depth (a directory holding `run/store.jsonl`). Where a stem
+      has more than one timestamped run directory in one folder, the lexically latest is the one read; the
+      same stem in two folders is two recordings, both read.
+    source: [recording_vectors.py:extract, recording_vectors.py:latest_recordings, recording_vectors.py:scan]
     null_means: Never.
 
   declared_family:
     units: none
-    description: The task family the recording's stem declares, e.g. `story-recall-v2`.
+    description: The task the recording's hint declares, by its name in the dataset's task list, e.g. `read-the-card`.
     computation: >-
-      The fold's `declared_family`: the task family read off the `recording` stream's stem by
-      `declared_task`, which drops the trailing task index.
-    source: [recording_vectors.py:extract, nodes/verdict.py:verdict]
-    null_means: The store holds no `recording` stream to read a stem from (ADMIT failed), or the stem declares no task.
+      The fold's `declared_family`: the task ADMIT recorded from the hint (`declared_task`); for a store written
+      before ADMIT recorded the task, the task id with its trailing index dropped.
+    source: [recording_vectors.py:extract, nodes/verdict.py:verdict, live_evidence.py:declared_task_of]
+    null_means: Nothing declares a task.
+
+  declared_task_source:
+    units: none
+    values: [task_list, hint_description, not_in_task_list, none]
+    description: What describes the declared task.
+    computation: >-
+      The `task_from` attribute of ADMIT's record (the latest live `recording` stream, or ADMIT's activity where
+      it refused the recording): `task_list` where the dataset's task list has an entry of that name,
+      `hint_description` where the hint described the task itself, `not_in_task_list` where it names a task the
+      list lacks, `none` where the hint declares no task.
+    source: [recording_vectors.py:view_task, task_catalogue.py:resolve_task]
+    null_means: The run records no task (a store written before ADMIT recorded one).
 
   release:
     units: none
@@ -152,7 +218,7 @@ columns:
       Why the recording was discarded: ADMIT could not measure it (`unmeasurable`); it is shorter than
       its declared family's minimum in data/task_minimum_duration.yaml (`too_short_for_task`); the
       ruleset found it empty and the declared task's own branch did not say the task was performed
-      (`acoustically_empty`); a breath family of data/airway_event_requirements.yaml whose
+      (`acoustically_empty`); a breath task (its kind in the task list) whose
       breathing-pattern measure (data/breath_pattern.yaml), reading every input, found no breath
       (counted families) or no alternating pattern (sustained families) (`no_breath_captured`); a cough
       family whose cough-onset measure (data/cough_pattern.yaml), reading every input, found no cough
@@ -414,7 +480,7 @@ columns:
     units: count
     description: >-
       Task words among the words a mask's findings name -- outside the residue, or in the task lexicon
-      (`stimulus.task_lexicons`, the declared names) -- which no mask covers.
+      (the task list entry's lexicon and categories, the declared names) -- which no mask covers.
     computation: The ledger's `counts.task_words_n`, summed over masks.
     source: [recording_vectors.py:_ledger_columns, nodes/redact.py:MaskPlan.record, nodes/redact.py:mask_plan]
     null_means: No `pii_ledger`.
@@ -630,16 +696,16 @@ columns:
     source: [recording_vectors.py:_ledger_columns, nodes/redact.py:MaskPlan.record, nodes/redact.py:mask_plan]
     null_means: No `pii_ledger`.
 
-  cohort_condition_n:
+  recruited_condition_n:
     units: count
-    description: Listed conditions naming a study-cohort condition (`verdict.cohort_conditions`).
-    computation: The ledger's `counts.cohort_condition_n`.
+    description: Listed conditions naming a condition the study recruits for (`verdict.recruited_conditions`).
+    computation: The ledger's `counts.recruited_condition_n` (`counts.cohort_condition_n` in a store from before plan step 9).
     source: [recording_vectors.py:_ledger_columns, nodes/redact.py:MaskPlan.record]
     null_means: No `pii_ledger`.
 
   other_condition_n:
     units: count
-    description: Listed conditions naming a condition outside the study's cohorts.
+    description: Listed conditions naming a condition outside the study's recruited conditions.
     computation: The ledger's `counts.other_condition_n`.
     source: [recording_vectors.py:_ledger_columns, nodes/redact.py:MaskPlan.record]
     null_means: No `pii_ledger`.
@@ -831,11 +897,11 @@ columns:
     source: [recording_vectors.py:_ledger_columns, nodes/redact.py:MaskPlan.record, nodes/redact.py:mask_plan]
     null_means: No `pii_ledger`.
 
-  cohort_diagnoses:
+  recruited_diagnoses:
     units: none
-    description: The cohort diagnoses the listed conditions name, by the release's `phenotype/diagnosis/` file stem.
-    computation: The ledger's `cohort_diagnoses`, sorted and distinct.
-    source: [recording_vectors.py:_ledger_columns, nodes/redact.py:MaskPlan.record, cohort.py:load_cohort_profile]
+    description: The recruited diagnoses the listed conditions name, by the release's `phenotype/diagnosis/` file stem.
+    computation: The ledger's `recruited_diagnoses` (`cohort_diagnoses` before plan step 9), sorted and distinct.
+    source: [recording_vectors.py:_ledger_columns, nodes/redact.py:MaskPlan.record, recruited_conditions.py:load_recruited_conditions]
     null_means: No `pii_ledger`.
 
   gate_node:
@@ -1661,6 +1727,94 @@ columns:
       `redaction` when it has none.
     source: [recording_vectors.py:_branch_lanes, recording_vectors.py:role_kind]
     null_means: As `branch_lanes`.
+
+  # The readings scripts/fit_profile.py fits a profile's corpus statistics from (plan step 10). COHORT's
+  # participant and session readings are repeated on each of their recordings; the fit takes one per group.
+  cohort_participant_rms_dbfs_median:
+    units: dBFS
+    description: The participant's median whole-file RMS level over their recordings, as COHORT read it.
+    computation: The `condition.participant.rms_dbfs_median` of the recording's live `cohort_reading` (2 decimals).
+    source: [recording_vectors.py:_fit_columns, cohort_stage.py:condition_summary]
+    null_means: No COHORT reading (no corpus pass ran), or the reading has none for this scope.
+  cohort_participant_clipped_fraction:
+    units: fraction (0-1)
+    description: The share of the participant's recordings holding a clip span, as COHORT read it.
+    computation: The `condition.participant.clipped_fraction` of the recording's live `cohort_reading` (4 decimals).
+    source: [recording_vectors.py:_fit_columns, cohort_stage.py:condition_summary]
+    null_means: No COHORT reading (no corpus pass ran), or the reading has none for this scope.
+  cohort_session_level_shift_db:
+    units: dB
+    description: The session's median RMS level less the participant's other sessions' (signed).
+    computation: >-
+      `condition.session.rms_dbfs_median` less `condition.other_sessions.rms_dbfs_median` of the live
+      `cohort_reading` (two 2-decimal medians; the difference is not rounded again).
+    source: [recording_vectors.py:_fit_columns, cohort_fold.py:condition_shift]
+    null_means: No COHORT reading (no corpus pass ran), or the reading has none for this scope. A participant with one declared session has no other sessions.
+  cohort_session_snr_shift_db:
+    units: dB
+    description: The session's median envelope SNR less the participant's other sessions' (signed).
+    computation: As `cohort_session_level_shift_db`, over `snr_db_median`.
+    source: [recording_vectors.py:_fit_columns, cohort_fold.py:condition_shift]
+    null_means: As `cohort_session_level_shift_db`.
+  cohort_session_consistency_cosine:
+    units: cosine
+    description: The session's speaker enrollment against the participant's other sessions'.
+    computation: >-
+      The `session_speaker_consistency` check of the live `cohort_reading`: its comparison's value, or, where
+      the bound is unset (a pilot run), the `cosine` it records.
+    source: [recording_vectors.py:_fit_columns, cohort_stage.py:consistency_check]
+    null_means: No COHORT reading (no corpus pass ran), or the reading has none for this scope. Under two enrolled sessions, or a session that did not enroll, there is no cosine.
+  cohort_participant_nonmatch_fraction:
+    units: fraction (0-1)
+    description: The share of the participant's compared recordings holding a speaker non-match.
+    computation: The `participant_nonmatch.nonmatch_fraction` of the live `cohort_reading` (4 decimals).
+    source: [recording_vectors.py:_fit_columns, cohort_stage.py:participant_nonmatch]
+    null_means: No COHORT reading (no corpus pass ran), or the reading has none for this scope. None of the participant's recordings was compared.
+  cohort_participant_compared_n:
+    units: count
+    description: How many of the participant's recordings were compared against their enrollment.
+    computation: The `participant_nonmatch.recordings_compared_n` of the live `cohort_reading`.
+    source: [recording_vectors.py:_fit_columns, cohort_stage.py:participant_nonmatch]
+    null_means: No COHORT reading (no corpus pass ran), or the reading has none for this scope.
+  cough_event_s_median:
+    units: s
+    description: The median duration of the cough events AIRWAY found.
+    computation: >-
+      The median `end_s - start_s` of the `reading.evidence.events` of the live `airway_cough_reading`
+      (4 decimals), the duration VERDICT's atypical check reads.
+    source: [recording_vectors.py:_fit_columns, nodes/verdict.py:atypical_readings]
+    null_means: No cough reading, or one with no event.
+  ddk_syllable_rate_hz:
+    units: Hz
+    description: The syllable rate of the syllable-repetition task, as VERDICT's atypical check reads it.
+    computation: The `annotations.syllable_rate_hz` of the live `ddk_task_reading`.
+    source: [recording_vectors.py:_fit_columns, nodes/verdict.py:atypical_readings]
+    null_means: No syllable-task reading, or one with no rate.
+  ddk_task_found:
+    units: none
+    description: Whether the syllable-task reading found the task (its decision is not `absent`).
+    computation: The live `ddk_task_reading`'s `decision` is not `absent`.
+    source: [recording_vectors.py:_fit_columns, nodes/verdict.py:atypical_readings]
+    null_means: No syllable-task reading, or one that took no decision.
+  count_in_gap_s:
+    units: s
+    description: From the end of a voice task's count-in to the start of its phonation (negative where they overlap).
+    computation: >-
+      The live `voice_phonation_reading`'s `extent.start_s` less the end of its `count_in` (3 decimals), the
+      gap VOICE compares with `count_in.gap_max_s`.
+    source: [recording_vectors.py:_fit_columns, voice_phonation.py:voice_task_extent]
+    null_means: >-
+      No phonation reading, no count-in or phonation extent placed, or a count-in that starts after the
+      phonation does (it precedes nothing).
+  lexical_words_per_s:
+    units: words/s
+    description: Lexical consensus words per second of the response.
+    computation: >-
+      The live consensus words that are neither bracketed, degenerate nor unconfirmed and are no filler
+      (`residue.is_non_lexical`), as the replaced-task rule counts talk, divided by `gate_response_min_s` (the hull of
+      the lexical words; 4 decimals).
+    source: [recording_vectors.py:_lexical_words_per_s, task_speech.py:task_speech_of]
+    null_means: No consensus transcript, or no response duration.
 
 families:
   measurement:

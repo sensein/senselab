@@ -2,26 +2,20 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
-import sys
 from pathlib import Path
-from types import ModuleType
+
+import pytest
+
+pytestmark = pytest.mark.usefixtures("triage_profile")
+"""The drivers' internals these tests call read the fixture profile's data; a driver run is given ``--profile``."""
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def _module(name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-script = _module("triage_review_page", ROOT / "scripts" / "triage_review_page.py")
-fixtures = _module("review_page_fixtures", ROOT / "src/tests/audio/workflows/triage/review_page_test.py")
+script = importlib.import_module("senselab.audio.workflows.triage.drivers.triage_review_page")
+fixtures = importlib.import_module("tests.audio.workflows.triage.review_page_test")
 
 
 def test_extract_then_render_writes_a_page_over_the_corpus(tmp_path: Path) -> None:
@@ -62,13 +56,13 @@ def test_a_listen_set_renders_only_its_stems_with_their_checks(tmp_path: Path, c
     script.extract(corpus, extract, 1)
     header, line = extract.read_text().splitlines()[:2]
     other = json.loads(line)
-    other["stem"] = "sub-ffff_ses-02_task-harvard-sentences"
+    other["stem"] = other["recording_id"] = "rec-9002"
     extract.write_text("\n".join([header, line, json.dumps(other)]) + "\n")
     listed = tmp_path / "extent_check_listen.tsv"
     listed.write_text(
         "stem\textent_start_s\tlex_cov\towner_extent_holds_task\towner_note\n"
         f"{fixtures.STEM}\t0.5\t0.9\t\t\n"
-        "sub-gggg_ses-01_task-absent\t1.0\t\t\t\n"
+        "rec-9003\t1.0\t\t\t\n"
     )
     page_dir = tmp_path / "page"
     argv = ["render", str(extract), "--out", str(page_dir), "--stems", str(listed), "--listen-set", "extent_check"]
@@ -89,9 +83,9 @@ def test_a_listen_set_renders_only_its_stems_with_their_checks(tmp_path: Path, c
 def test_a_plain_stem_list_is_a_listen_set_without_checks(tmp_path: Path) -> None:
     """One stem per line, no header: the recordings are kept and no check columns are shown."""
     listed = tmp_path / "stems.txt"
-    listed.write_text("sub-a_ses-1_task-x\nsub-b_ses-1_task-y\n")
+    listed.write_text("rec-0001\nrec-0002\n")
     listen = script.listen_set(listed, "stems", ["pass", "review", "discard"], "your decision")
-    assert listen.columns == () and set(listen.checks) == {"sub-a_ses-1_task-x", "sub-b_ses-1_task-y"}
+    assert listen.columns == () and set(listen.checks) == {"rec-0001", "rec-0002"}
 
 
 def test_a_listen_set_marks_a_proposed_extent_and_asks_its_direction(tmp_path: Path) -> None:
@@ -267,19 +261,86 @@ def test_the_transcript_fixture_is_what_this_script_writes() -> None:
         assert fs.paragraph(entries, case["marks"], script._agreement_word) == case["html"], case["name"]
 
 
-def test_a_listen_set_naming_a_labelled_participant_is_refused(tmp_path: Path) -> None:
-    """r37 round 3 let two labelled participants through; the build now fails unless one is allowed on purpose."""
+def test_a_listen_set_naming_a_labelled_participant_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """r37 round 3 let two labelled participants through; the build now fails unless one is allowed on purpose.
+
+    The participants are the extract's, its runs' recorded identity: no stem is parsed, so a plain stem that
+    names no participant is checked as well as a BIDS-like one.
+    """
     labels = tmp_path / "owner_labels"
     labels.mkdir()
-    entry = {"stem": "sub-SUBJ22_ses-A_task-x", "owner_label": "ok"}
+    entry = {"stem": "rec-22a", "owner_label": "ok"}
     (labels / "round.json").write_text(json.dumps({"schema": "s", "entries": [entry]}))
-    (labels / "older.tsv").write_text("stem\tnote\nsub-SUBJ23_ses-B_task-y\t\n")
-    assert script.labelled_participants(labels) == {"sub-SUBJ22", "sub-SUBJ23"}
-    stems = ["sub-SUBJ22_ses-C_task-z", "sub-fresh_ses-D_task-z", "sub-SUBJ23_ses-E_task-z"]
-    assert script.already_labelled(stems, labels) == [stems[0], stems[2]]
-    assert script.already_labelled(stems, labels, ["sub-SUBJ22"]) == [stems[2]]
+    (labels / "older.tsv").write_text("stem\tnote\nrec-23a\t\nrec-gone\t\n")
+    assert script.labelled_stems(labels) == {"rec-22a", "rec-23a", "rec-gone"}
+    participants = {"rec-22a": "P22", "rec-23a": "P23", "rec-22b": "P22", "rec-fresh": "P99", "rec-23b": "P23"}
+    stems = ["rec-22b", "rec-fresh", "rec-23b"]
+    labelled = script.labelled_stems(labels)
+    assert script.already_labelled(stems, labelled, participants) == ([stems[0], stems[2]], ["rec-gone"])
+    assert script.already_labelled(stems, labelled, participants, ["P22"]) == ([stems[2]], ["rec-gone"])
+    assert script.already_labelled(stems, labelled, participants, ["rec-23a"]) == ([stems[0]], ["rec-gone"])
+    extract = tmp_path / "review.jsonl"
+    header = {"schema": script.EXTRACT_SCHEMA, "version": script.EXTRACT_VERSION}
+    records = [{"stem": stem, "participant": participant} for stem, participant in participants.items()]
+    extract.write_text("\n".join(json.dumps(line) for line in (header, *records)) + "\n")
     listing = tmp_path / "listen.tsv"
     listing.write_text("stem\n" + "\n".join(stems) + "\n")
-    argv = ["render", str(tmp_path / "none.jsonl"), "--out", str(tmp_path / "page"), "--stems", str(listing)]
+    argv = ["render", str(extract), "--out", str(tmp_path / "page"), "--stems", str(listing)]
     assert script.main([*argv, "--exclude-labelled", str(labels)]) == 2
+    err = capsys.readouterr().err
+    assert "refusing" in err and "not in the extract" in err and "rec-gone" in err
     assert not (tmp_path / "page").exists()
+    assert script.main([*argv, "--exclude-labelled", str(labels), "--ignore-unknown-labelled"]) == 2
+    err = capsys.readouterr().err
+    assert "['P22', 'P23']" in err
+    assert not (tmp_path / "page").exists()
+    allowed = ["--allow-labelled", "rec-22a,P23", "--ignore-unknown-labelled"]
+    assert script.main([*argv, "--exclude-labelled", str(labels), *allowed]) == 0
+    assert (tmp_path / "page").exists()
+
+
+def test_a_record_carries_the_recording_id_its_run_recorded(tmp_path: Path) -> None:
+    """Review of step 9: a listening sheet keyed by recording id finds the run that recorded it."""
+    from senselab.audio.workflows.triage.identity import DECLARED_RECORDING_ID
+
+    corpus = tmp_path / "corpus"
+    store = fixtures._run_root(corpus) / "run" / "store.jsonl"
+    lines = []
+    for line in store.read_text().splitlines():
+        record = json.loads(line)
+        if record.get("record") == "entity" and (record.get("attributes") or {}).get("name") == "recording":
+            record["attributes"][DECLARED_RECORDING_ID] = "p01/s2/recording.wav"
+        lines.append(json.dumps(record))
+    store.write_text("\n".join(lines) + "\n")
+    extract = tmp_path / "review.jsonl"
+    script.extract(corpus, extract, 1)
+    (record,) = script.load(extract)
+    assert record["recording_id"] == "p01/s2/recording.wav" and record["stem"] == fixtures.STEM
+
+
+def test_without_a_profile_extract_exits_2_naming_it(
+    tmp_path: Path, without_triage_profile: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review A1: the records read the profile's data; with none extract exits 2 and writes nothing."""
+    extract = tmp_path / "review.jsonl"
+    assert script.main(["extract", str(tmp_path), "--out", str(extract), "--workers", "1"]) == 2
+    assert "dataset profile" in capsys.readouterr().err
+    assert not extract.exists()
+
+
+def test_extract_in_worker_processes_reads_the_drivers_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review A5: a spawned worker activates the profile the driver was given, so its rows are the serial ones."""
+    from tests.conftest import FIXTURE_PROFILE
+
+    from senselab.audio.workflows.triage.dataset_profile import deactivate_profile
+
+    corpus = tmp_path / "corpus"
+    fixtures._run_root(corpus)
+    deactivate_profile()  # the corpus is built; the driver activates its own
+    serial, pooled = tmp_path / "serial.jsonl", tmp_path / "pooled.jsonl"
+    profile = ["--profile", str(FIXTURE_PROFILE)]
+    assert script.main(["extract", str(corpus), "--out", str(serial), "--workers", "1", *profile]) == 0
+    assert script.main(["extract", str(corpus), "--out", str(pooled), "--workers", "2", *profile]) == 0
+    assert pooled.read_text() == serial.read_text()
