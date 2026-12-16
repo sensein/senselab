@@ -1080,9 +1080,11 @@ while its class bodies did not move (Task 11a review). The baseline is the commi
   It follows the job's `finished` or `cache_hit`, is no job's state, and status does not count it. A new kind is a
   major: an `@8` reader would quarantine the line it cannot read. `@8` is refused with `FormatRetired`.
 - `senselab-vocab@2.3` (minor, additive): `senselab:unplaced` (ADR-010 amendment of this date).
-- A worker's item reports it under the key `_notes` of its outputs, a list of `Unplaced` records
-  (`senselab_worker.notes.unplaced`). The key is reserved as `_fault` is: the host reads it out before the outputs are
-  typed, so it is no port of a task, and the worker protocol does not change. A malformed note fails its item with a
-  content fault.
+- A worker's item reports it as `notes`, a list of `Unplaced` records (`senselab_worker.notes.unplaced`), a sibling of
+  `outputs` in its result (`{"outputs": {...}, "notes": [...]}`, on the wire a key of the result line next to
+  `outputs`). A result with `error` carries none, and a result whose notes are no list of objects is refused. The
+  worker protocol line gains an optional key that a reader ignoring unknown keys skips, so its format does not change.
+  The host reads the notes out in `warm._settled`; a note that is no `Unplaced` fails its item with a content fault. A
+  port name that starts with an underscore is reserved and refused when a task is declared (`TaskSpec`).
 - The notes of a result are recorded with its entry (the `notes` of the recorded `senselab` section), so a result served
   from the store logs its events again. Keys, checksums and the store identity are unchanged.
