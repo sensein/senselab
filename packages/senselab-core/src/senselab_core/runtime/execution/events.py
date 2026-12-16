@@ -1,6 +1,6 @@
 """A run's event log and the status derived from it: `Event`, `EventLog`, `read_events` and `status_from`.
 
-Every state change of a job, and each class's placement in an epoch, is one `run-event@8` line in
+Every state change of a job, and each class's placement in an epoch, is one `run-event@9` line in
 `<run>/events/<writer>.jsonl`; a writer appends to its own file only, so any number of processes log one run
 without sharing a file. A run's status, its counts and its faults are computed from the job events alone.
 """
@@ -26,7 +26,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import RETIRED_RUN_EVENT_FORMATS, RUN_EVENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import LoopStop, NodePath
 from senselab_core.kernel.identity import OutputIdentity
-from senselab_core.runtime.execution.executor import Checksum, EntryAddress, FaultName, FaultRecord, JobRef
+from senselab_core.runtime.execution.executor import Checksum, EntryAddress, FaultName, FaultRecord, JobRef, Unplaced
 from senselab_core.runtime.revision import NAMESPACE, cache_root
 from senselab_core.runtime.site_placement import (
     ClassNeeds,
@@ -45,9 +45,20 @@ EVENTS_DIR = "events"
 """The directory of a run holding one `<writer>.jsonl` file per writer."""
 
 EventKind = Literal[
-    "queued", "started", "finished", "failed", "cache_hit", "absent", "blocked", "cancelled", "placement", "loop"
+    "queued",
+    "started",
+    "finished",
+    "failed",
+    "cache_hit",
+    "absent",
+    "blocked",
+    "cancelled",
+    "placement",
+    "loop",
+    "unplaced",
 ]
-"""What happened to a job, `placement`, which is of the run and names no node, or how a loop element ended (`loop`)."""
+"""What happened to a job, `placement`, which is of the run and names no node, how a loop element ended (`loop`), or
+a segment of the job's item a backend left without spans (`unplaced`)."""
 JobState = Literal["queued", "running", "done", "failed", "blocked", "cancelled"]
 """Where a job is, from its events."""
 STATES: tuple[JobState, ...] = ("queued", "running", "done", "failed", "blocked", "cancelled")
@@ -116,9 +127,11 @@ class LoopEnd(Frozen):
 
 
 class Event(Formatted):
-    """A `run-event@8` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+    """A `run-event@9` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
     A `loop` event is how one element of a loop node ended (`loop`), its `job` the loop's element; it is no job's state.
+    An `unplaced` event is one segment of the job's item a backend left without spans, with the reason (`unplaced`), its
+    `key` the job's; it follows the job's `finished` or `cache_hit` and is no job's state either.
 
     `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
     attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
@@ -156,6 +169,7 @@ class Event(Formatted):
     upstream: tuple[NodePath, ...] = ()
     absent: Absent | None = None
     loop: LoopEnd | None = None
+    unplaced: Unplaced | None = None
     t_ns: Annotated[int, Field(ge=0)]
 
     @model_validator(mode="after")
@@ -205,6 +219,10 @@ class Event(Formatted):
             raise ValueError("an absent event carries its Absent, and no other event does")
         if (self.loop is not None) != (self.kind == "loop") or (self.kind == "loop" and self.job is None):
             raise ValueError("a loop event names the loop's element and how it ended, and no other event does")
+        if (self.unplaced is not None) != (self.kind == "unplaced") or (self.kind == "unplaced" and self.job is None):
+            raise ValueError(
+                "an unplaced event names the job and the segment it left unplaced, and no other event does"
+            )
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
         if self.entry is not None and self.entry.checksum != self.key:
@@ -353,7 +371,7 @@ def status_from(events: Iterable[Event], *, epoch: int | None = None, quarantine
 
 @dataclass(frozen=True)
 class Quarantined:
-    """A line of an event file that is no `run-event@8` document.
+    """A line of an event file that is no `run-event@9` document.
 
     Attributes:
         writer: The writer whose file holds it.
@@ -460,6 +478,7 @@ class EventLog:
         upstream: tuple[str, ...] = (),
         absent: Absent | None = None,
         loop: LoopEnd | None = None,
+        unplaced: Unplaced | None = None,
     ) -> Event:
         """Append the event of `kind` for `node` (None for a `placement`), stamped now with the next `seq`."""
         with self._lock:
@@ -487,6 +506,7 @@ class EventLog:
             upstream=upstream,
             absent=absent,
             loop=loop,
+            unplaced=unplaced,
             t_ns=self.clock(),
         )
         self.append(event)
@@ -499,7 +519,7 @@ def runs_root(root: Path | None = None) -> Path:
 
 
 def _lines(path: Path, quarantined: list[Quarantined]) -> Iterator[Event]:
-    """Yield the events of one writer's file in order; each line that is no `run-event@8` is added to `quarantined`.
+    """Yield the events of one writer's file in order; each line that is no `run-event@9` is added to `quarantined`.
 
     Raises:
         FormatRetired: a line declares a retired format.
@@ -530,7 +550,7 @@ def scan_events(run_dir: Path) -> EventScan:
     The events are merged by time, each writer's in its file order.
 
     The merge keeps every writer's own order whatever its clock did, so a clock stepping back reorders nothing in a
-    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@8`
+    file; across writers it is only an interleaving, which no status reads. A line that is not a `run-event@9`
     document, wherever it sits, is quarantined: skipped, and counted by writer and `seq`.
     """
     quarantined: list[Quarantined] = []

@@ -29,6 +29,7 @@ from pydantic import BaseModel
 from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
+from senselab_worker.notes import NOTES_KEY
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
@@ -38,7 +39,7 @@ from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.executor import FaultRecord, Unplaced
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -212,10 +213,15 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
     if "error" in result:
         return _failed(ItemFailed(FaultRecord.of(result["error"])))
     policy = carry.run.identity_policy
+    held = dict(result["outputs"])
+    reported = held.pop(NOTES_KEY, [])
     try:
-        read, outputs = as_stored(job.call.task, as_wire(result["outputs"]), job.anchors)
+        if not isinstance(reported, list):
+            raise TypeError(f"the notes of an item are a list, not a {type(reported).__name__}")
+        notes = [Unplaced.model_validate(n).model_dump(mode="json") for n in reported]
+        read, outputs = as_stored(job.call.task, as_wire(held), job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
-    except OutputTypeMismatch as exc:
+    except (OutputTypeMismatch, ValueError, TypeError) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
     lengths: dict[str, Mapping[str, object]] = {
@@ -235,6 +241,7 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
         lengths,
         classes_in(outputs),
         absent,
+        notes,
     )
     outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of

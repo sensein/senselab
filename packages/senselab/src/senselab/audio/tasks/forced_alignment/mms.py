@@ -19,15 +19,15 @@ from senselab_worker.units import NS_PER_S
 from senselab.audio.tasks.forced_alignment import ctc
 from senselab.audio.tasks.forced_alignment.common import (
     DEFAULT_LANGUAGE,
-    DIAGNOSTICS_KEY,
     Region,
     State,
     TooLong,
     Word,
-    clip,
     loaded,
     model_bytes,
     serve,
+    shifted,
+    window,
 )
 from senselab.audio.tasks.item_audio import mono_item_samples
 
@@ -167,30 +167,29 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     state.model.use(LANGUAGES[code])
 
     def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
-        return region.text, _place(state.model, clip(samples, region), region)
+        return region.text, _place(state.model, samples, region)
 
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_item_samples(item, faults, EXPECTED_RATE, "mms", MIN_INPUT_NS)
 
     step_ns = state.model.step_samples * NS_PER_S // EXPECTED_RATE
-    diagnostics = bool(params.get(DIAGNOSTICS_KEY))
-    return serve(items, injected(params), read, place, EXPECTED_RATE, step_ns, diagnostics=diagnostics)
+    return serve(items, injected(params), read, place, "mms", EXPECTED_RATE, step_ns)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library
-    if samples.size < RECEPTIVE_FIELD_SAMPLES:
-        raise ContentFault(
-            f"a segment span holds {samples.size} samples, under the {RECEPTIVE_FIELD_SAMPLES} mms needs"
-        )
-    if samples.size > MAX_INPUT_SAMPLES:
+    length = region.end - region.start
+    if length < RECEPTIVE_FIELD_SAMPLES:
+        raise ContentFault(f"a segment span holds {length} samples, under the {RECEPTIVE_FIELD_SAMPLES} mms needs")
+    if length > MAX_INPUT_SAMPLES:
         raise TooLong(
             f"mms places at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a segment, "
-            f"got {samples.size * NS_PER_S // EXPECTED_RATE}"
+            f"got {length * NS_PER_S // EXPECTED_RATE}"
         )
     words, ranges, target = ctc.targets(region.text, model.vocabulary)
     if not target:
         raise ContentFault("no character of a segment is in the vocabulary of the language's adapter")
-    emission = model.emission(samples)
+    around = window(samples, region, padded=False)
+    emission = model.emission(around.samples)
     if emission.shape[0] < len(target):
         raise ContentFault(
             f"a segment of {len(target)} characters needs more than the {emission.shape[0]} frames of its span"
@@ -200,7 +199,7 @@ def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  #
     if path is None:
         raise ContentFault("the text of a segment cannot be aligned to its audio")
     placed = ctc.aligned_words(words, ranges, ctc.merged(path), model.step_samples)
-    return [_within(word, samples.size) for word in placed]
+    return [shifted(_within(word, around.samples.size), around.origin) for word in placed]
 
 
 def _within(word: Word, length: int) -> Word:

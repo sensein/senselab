@@ -16,6 +16,7 @@ from senselab.audio.tasks.forced_alignment import (
 from senselab.audio.tasks.forced_alignment.common import State
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Transcript
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
@@ -53,12 +54,13 @@ def test_words_are_placed_on_the_80_ms_grid_inside_the_audio() -> None:
 
 @pytest.mark.logic
 def test_a_segment_is_placed_in_its_span_and_its_words_are_offset_into_the_audio() -> None:
-    """The second segment's words lie in its half second, and the first's in the first half."""
-    wire = fx.item("a", fx.tone(2.0), fx.segment("a b", (0, fx.NS // 2)), fx.segment("c d", (fx.NS, 3 * fx.NS // 2)))
+    """The second segment's words lie in the speech of its half second, and the first's in that of the first half."""
+    audio = fx.bursts(2.0, (0.04, 0.44), (1.04, 1.44))
+    wire = fx.item("a", audio, fx.segment("a b", (0, fx.NS // 2)), fx.segment("c d", (fx.NS, 3 * fx.NS // 2)))
     [result] = _run([wire])
     first, second = fx.read(result).segments
-    assert first.span is not None and (first.span.start_ns, first.span.end_ns) == (0, fx.NS // 2)
-    assert second.span is not None and (second.span.start_ns, second.span.end_ns) == (fx.NS, 3 * fx.NS // 2)
+    assert first.span is not None and (first.span.start_ns, first.span.end_ns) == (40_000_000, 440_000_000)
+    assert second.span is not None and (second.span.start_ns, second.span.end_ns) == (1_040_000_000, 1_440_000_000)
     assert [w.text for w in second.children] == ["c", "d"]
 
 
@@ -271,7 +273,7 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
 @pytest.mark.logic
 def test_one_unplaceable_segment_leaves_the_others_placed() -> None:
     """A 10 ms span, and a span over 180 s, are unplaced with their words; the good segment is placed."""
-    long = fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 2.0)
+    long = fx.burst(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 2.0, 0.1, 0.9)
     wire = fx.item(
         "a",
         long,
@@ -291,3 +293,48 @@ def test_an_untimed_transcript_over_the_limit_says_to_segment_the_audio_first() 
     """The refusal of a whole recording longer than 180 s names the remedy."""
     [result] = _run([fx.item("o", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0))])
     assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])
+
+
+class Finds(qa.StubModel):
+    """A stub that finds a word where its mark is: a run of samples of the amplitude `MARKS` gives it."""
+
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+        """Return the words of `text` whose mark is in `samples`, each from the first to the last sample of its mark."""
+        found = []
+        for word in text.split():
+            at = numpy.flatnonzero(numpy.abs(numpy.abs(samples) - MARKS[word]) < 1e-3)
+            if at.size:
+                found.append((word, at[0] / qa.EXPECTED_RATE, (at[-1] + 1) / qa.EXPECTED_RATE))
+        return found
+
+
+MARKS = {"ab": 0.1, "cd": 0.2, "ef": 0.3}
+
+
+def _marked(*runs: tuple[str, float, float]) -> Any:  # noqa: ANN401 - an Audio
+    x = numpy.zeros(4 * 16000, dtype=numpy.float32)
+    for word, start_s, stop_s in runs:
+        x[round(start_s * 16000) : round(stop_s * 16000)] = MARKS[word]
+    return Audio.from_array(x[None, :], 16000)
+
+
+@pytest.mark.logic
+def test_a_word_the_segment_cuts_has_no_span_and_one_wholly_in_its_context_is_dropped() -> None:
+    """`ab` runs from 0.9 s into a segment of 1 s to 2 s, `cd` lies in it, `ef` is after it: only `cd` is placed."""
+    audio = _marked(("ab", 0.9, 1.1), ("cd", 1.3, 1.5), ("ef", 2.2, 2.4))
+    wire = fx.item("a", audio, fx.segment("ab cd ef", (fx.NS, 2 * fx.NS)))
+    [result] = qa.handle(State(Finds()), [wire], fx.PARAMS)
+    [segment] = fx.read(result).segments
+    ab, cd = segment.children
+    assert (ab.text, ab.span, cd.text) == ("ab", None, "cd")
+    assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_300_000_000, 1_500_000_000)
+    assert segment.span is not None and segment.span.start_ns == 1_300_000_000
+
+
+@pytest.mark.logic
+def test_a_word_whose_audio_runs_to_the_edge_of_its_segment_stays_placed() -> None:
+    """Words are cut by the edge only when they cross it: one that ends on it is placed."""
+    audio = _marked(("cd", 1.0, 1.5), ("ef", 1.5, 2.0))
+    [result] = qa.handle(State(Finds()), [fx.item("a", audio, fx.segment("cd ef", (fx.NS, 2 * fx.NS)))], fx.PARAMS)
+    [segment] = fx.read(result).segments
+    assert [w.span is not None for w in segment.children] == [True, True]

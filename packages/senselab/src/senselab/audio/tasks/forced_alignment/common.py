@@ -10,6 +10,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import FakeFaults
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import NOTES_KEY, unplaced
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
@@ -115,9 +116,75 @@ def aligned(  # noqa: PLR0913 - the regions and their words, the audio's length,
     return doc(segments, extent=span(0, ns_of(total, rate), clock_id), step_ns=step_ns)
 
 
-def clip(samples: numpy.ndarray, region: Region) -> numpy.ndarray:
-    """Return the samples of `region`."""
-    return samples[region.start : region.end]
+MARGIN_SAMPLES = 8000
+"""The context decoded on each side of a segment: 0.5 s at 16 kHz."""
+NOISE_RMS = 1e-4
+"""The rms of the noise that stands for context where a padded window has no audio."""
+NOISE_SEED = 0
+"""The seed of that noise, so a segment is decoded the same every time."""
+
+
+@dataclass(frozen=True)
+class Window:
+    """The samples a backend decodes for one region and the index in the audio of the first of them.
+
+    The origin is negative where the window is padded before the start of the audio.
+    """
+
+    samples: numpy.ndarray
+    origin: int
+
+
+def window(samples: numpy.ndarray, region: Region, *, padded: bool) -> Window:
+    """Return the `region` with `MARGIN_SAMPLES` of the audio on each side.
+
+    Where the audio ends the window ends there, or with `padded` goes on as noise of `NOISE_RMS`.
+    """
+    before, after = (min(MARGIN_SAMPLES, region.start), min(MARGIN_SAMPLES, samples.size - region.end))
+    parts = [samples[region.start - before : region.end + after]]
+    if padded:
+        noise = numpy.random.default_rng(NOISE_SEED)
+        parts = [
+            (NOISE_RMS * noise.standard_normal(MARGIN_SAMPLES - before)).astype(numpy.float32),
+            *parts,
+            (NOISE_RMS * noise.standard_normal(MARGIN_SAMPLES - after)).astype(numpy.float32),
+        ]
+        before = MARGIN_SAMPLES
+    return Window(numpy.concatenate(parts).astype(numpy.float32), region.start - before)
+
+
+def shifted(word: Word, origin: int) -> Word:
+    """Return `word` and its parts with every span moved by `origin` samples."""
+    return Word(
+        word.text,
+        None if word.start is None else word.start + origin,
+        None if word.end is None else word.end + origin,
+        word.confidence,
+        tuple(shifted(c, origin) for c in word.children),
+    )
+
+
+def _unspanned(word: Word) -> Word:
+    return Word(word.text, None, None, word.confidence, tuple(_unspanned(c) for c in word.children))
+
+
+def confine(words: Sequence[Word], region: Region) -> list[Word]:
+    """Return the `words` found in a window, in samples of the audio, as the `region` holds them, in its samples.
+
+    A word wholly outside the region is context and is dropped. One that reaches across its edge, its parts included,
+    is cut: it keeps its text and has no span. A word with no span stays as it is.
+    """
+    kept = []
+    for word in words:
+        if word.start is None or word.end is None:
+            kept.append(word)
+        elif word.end <= region.start or word.start >= region.end:
+            continue
+        elif word.start < region.start or word.end > region.end:
+            kept.append(_unspanned(word))
+        else:
+            kept.append(shifted(word, -region.start))
+    return kept
 
 
 INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
@@ -125,9 +192,10 @@ INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
 """An item and its injected faults to its mono samples and clock id, or a fault."""
 Place = Callable[[numpy.ndarray, Region], tuple[str, list[Word]]]
-"""All the samples of an item and a region to the text of its segment and its words, in samples of the region."""
-DIAGNOSTICS_KEY = "_diagnostics"
-"""The request param that adds the `diagnostics` output: why each unplaced segment was not placed."""
+"""All the samples of an item and a region to the text of its segment and its words, in samples of the audio.
+
+A backend decodes the region's `window`, so the words it returns may lie in the margins; `confine` keeps what is the
+segment's."""
 SEGMENT_FIRST = "segment the audio first (for example by voice activity detection) and give each segment its span"
 
 
@@ -172,44 +240,44 @@ def model_bytes(state: State) -> int:
     return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
 
 
-def serve(  # noqa: PLR0913 - the items and their faults, how to read and place them, the rate, the step, diagnostics
+def serve(  # noqa: PLR0913 - the items and their faults, how to read and place them, the backend, the rate and step
     items: list[dict[str, Any]],
     faults: FakeFaults,
     read: Read,
     place: Place,
+    backend: str,
     rate: int,
     step_ns: int,
-    *,
-    diagnostics: bool = False,
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
     Each segment of an item's transcript is placed alone. One that cannot be (a content fault of its own) keeps its
-    words with no span, and `diagnostics` adds why. The item fails when no segment is placed, and when a segment with no
-    span is longer than the backend places.
+    words with no span, and the item's outputs carry a note of it under `NOTES_KEY`: its index, `backend`, and why. The
+    item fails when no segment is placed, and when a segment with no span is longer than the backend places.
     """
     results: list[dict[str, Any]] = []
     for item in items:
         try:
             samples, clock_id = read(item, faults)
-            found, words, unplaced = [], [], []
+            found, words, notes = [], [], []
             first_fault: ContentFault | None = None
             for index, region in enumerate(regions(item["inputs"]["transcript"], samples.size, rate)):
                 try:
                     text, placed = place(samples, region)
+                    placed = confine(placed, region)
                 except ContentFault as fault:
                     if isinstance(fault, TooLong) and not region.spanned:
                         raise
                     text, placed = region.text, [Word(w, None, None) for w in region.text.split()]
-                    unplaced.append({"segment": index, "reason": str(fault)})
+                    notes.append(unplaced(index, backend, fault))
                     first_fault = first_fault or fault
                 found.append(Region(text, region.start, region.end))
                 words.append(placed)
-            if first_fault is not None and len(unplaced) == len(found):
+            if first_fault is not None and len(notes) == len(found):
                 raise first_fault
             outputs: dict[str, Any] = {"transcript": aligned(found, words, samples.size, rate, clock_id, step_ns)}
-            if diagnostics:
-                outputs["diagnostics"] = {"unplaced": unplaced}
+            if notes:
+                outputs[NOTES_KEY] = notes
             results.append({"outputs": outputs})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

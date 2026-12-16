@@ -1,0 +1,191 @@
+"""The notes of an item's result: an unplaced segment is an event of the run and an attribute of its provenance."""
+
+import platform
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from senselab_core.cli import _event_line
+from senselab_core.kernel import prov
+from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
+from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution import runner
+from senselab_core.runtime.execution.events import Event, EventLog, read_events, run_dir_of, status_from
+from senselab_core.runtime.execution.executor import JobRef, Unplaced
+from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.licenses import license_record
+from senselab_core.runtime.planner import Plan, plan
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.provenance import ProvStore
+from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.testing.pools import POOL_PROFILE, served, session_root
+
+NOTING = TaskSpec(
+    name="notes_test.align",
+    version="1",
+    kind="transform",
+    inputs={"text": "json"},
+    outputs={"value": "json"},
+    params=TaskParams,
+)
+REGISTRY = Registry()
+REGISTRY.add_task(NOTING)
+REGISTRY.add_backend(
+    BackendSpec(
+        task=NOTING.name,
+        name="noting",
+        version="1",
+        stack="dsp",
+        env=Env.host(),
+        devices=("cpu",),
+        batch_invariant=True,
+        worker="backends.noting_backend_fixture",
+        load_stub={},
+    )
+)
+
+
+def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
+    return EnvHandle(
+        python=source_tree_python(),
+        python_version=platform.python_version(),
+        lock_sha="1" * 64,
+        wheel_set="2" * 64,
+        torch_index=None,
+    )
+
+
+@pytest.fixture(autouse=True)
+def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The runner reads this module's registry and opens every env as this interpreter, MIT-locked; cache here."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    records = {
+        "pkg": license_record("MIT", source="lock", verified={"date": "2026-11-02", "how": "pep639"}, gated=False)
+    }
+    previous = use_packaged(
+        Packaged(Catalogue.load("format: catalogue@2.0\nentries: []\n"), _this_interpreter, REGISTRY, lambda _: records)
+    )
+    yield
+    use_packaged(previous)
+
+
+def _plan(*texts: str) -> tuple[Plan, dict[str, Any]]:
+    graph = Graph(
+        inputs={"text": "list[json]"},
+        nodes=(TaskNode(id="a", task=NOTING.name, task_version="1"),),
+        edges=(Edge(source="input.text", target="a.text", kind="map"),),
+    )
+    records = [Record(id=f"r{i}", inputs={"text": ValueInput(value=t)}) for i, t in enumerate(texts)]
+    placed = plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE, inputs=None)
+    return placed, {bind_input("x", "json", t)[0]: t for t in texts}
+
+
+def _run(placed: Plan, values: dict[str, Any], tmp_path: Path, name: str = "run") -> tuple[Any, list[Any]]:
+    events = EventLog(tmp_path / name, "a1", 1)
+    with served(tmp_path / "pool") as (session, _):
+        outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / f"pydra-{name}").run_plan(
+            placed, session, values=values, events=events
+        )
+    return outcome, read_events(tmp_path / name)
+
+
+@pytest.mark.contract
+def test_an_unplaced_segment_is_an_event_of_the_job_with_its_index_backend_and_typed_reason(tmp_path: Path) -> None:
+    """A job whose item reports an unplaced segment logs it, beside its `finished`, and counts as done."""
+    placed, values = _plan("fine", "note")
+    outcome, events = _run(placed, values, tmp_path)
+    assert outcome.done and status_from(events).counts["done"] == 2
+    [event] = [e for e in events if e.kind == "unplaced"]
+    assert event.node == "a" and event.job is not None and event.job.element == (1,)
+    assert event.unplaced is not None
+    assert (event.unplaced.segment, event.unplaced.backend, event.unplaced.fault) == (1, "noting", "content")
+    assert event.unplaced.message == "a segment holds 10 ms"
+    assert event.key == next(e.key for e in events if e.kind == "finished" and e.job.element == (1,))
+    assert sorted(e.kind for e in events if e.job is not None and e.job.element == (0,)) == [
+        "finished",
+        "queued",
+        "queued",
+    ]
+
+
+@pytest.mark.contract
+def test_a_job_served_from_the_store_logs_the_same_event(tmp_path: Path) -> None:
+    """A second run of the same item is a `cache_hit`, and the reason of its unplaced segment is logged again."""
+    placed, values = _plan("note")
+    _run(placed, values, tmp_path, "first")
+    _, events = _run(placed, values, tmp_path, "second")
+    assert [e.kind for e in events if e.kind in {"finished", "cache_hit"}] == ["cache_hit"]
+    [event] = [e for e in events if e.kind == "unplaced"]
+    assert event.unplaced is not None and event.unplaced.message == "a segment holds 10 ms"
+
+
+@pytest.mark.contract
+def test_the_execution_activity_records_the_unplaced_segments_and_an_item_without_one_records_none(
+    tmp_path: Path,
+) -> None:
+    """The execution's provenance carries `senselab:unplaced`, the notes as reported, only where there are some."""
+    placed, values = _plan("fine", "note")
+    _run(placed, values, tmp_path)
+    plan_entity = ProvStore()
+    add_plan_entity(plan_entity, placed.hash)
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
+    plan_entity.write(run_dir)
+    noted = [a for a in ProvStore.read(run_dir).activities() if "senselab:unplaced" in a.node()]
+    [activity] = noted
+    assert prov.literal_value(activity.node()["senselab:unplaced"]) == [
+        {"segment": 1, "backend": "noting", "fault": "content", "message": "a segment holds 10 ms"}
+    ]
+
+
+@pytest.mark.contract
+def test_a_malformed_note_fails_its_job_and_no_other(tmp_path: Path) -> None:
+    """A note that is not an unplaced segment is a fault of its item, and its neighbour still finishes."""
+    for bad in ("badnote", "textnote"):
+        placed, values = _plan(f"fine {bad}", bad)
+        outcome, events = _run(placed, values, tmp_path, bad)
+        assert [e.kind for e in events if e.kind in {"finished", "failed"}] == ["finished", "failed"], bad
+        assert not [e for e in events if e.kind == "unplaced"] and outcome is not None
+    [failed] = [e for e in events if e.kind == "failed"]
+    assert failed.failure is not None and "are a list" in failed.failure.message
+
+
+def _event(kind: str, **fields: Any) -> Event:  # noqa: ANN401 - the fields of an event
+    job = JobRef(plan_hash="ab" * 32, node="a", element=(0,))
+    return Event(kind=kind, node="a", job=job, attempt="a", ordinal=1, writer="w", seq=0, t_ns=1, **fields)
+
+
+@pytest.mark.logic
+def test_an_unplaced_event_carries_its_reason_and_no_other_event_does() -> None:
+    """The kind and the payload come together; the line round-trips as `run-event@9.0`."""
+    reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
+    event = _event("unplaced", unplaced=reason)
+    assert event.format == "run-event@9.0"
+    assert Event.model_validate(event.model_dump(mode="json")) == event
+    with pytest.raises(ValueError, match="unplaced event"):
+        _event("unplaced")
+    with pytest.raises(ValueError, match="unplaced event"):
+        _event("queued", unplaced=reason)
+    with pytest.raises(ValueError, match="names the job"):
+        Event(kind="unplaced", node="a", unplaced=reason, attempt="a", ordinal=1, writer="w", seq=0, t_ns=1)
+
+
+@pytest.mark.logic
+def test_an_unplaced_event_is_no_job_state() -> None:
+    """A run's counts hold the job's `finished` alone."""
+    reason = Unplaced(segment=0, backend="mms", fault="content", message="m")
+    events = [_event("queued"), _event("started"), _event("unplaced", unplaced=reason)]
+    assert status_from(events).counts["running"] == 1 and status_from(events).counts["done"] == 0
+
+
+@pytest.mark.logic
+def test_explain_shows_the_reason_an_unplaced_event_carries() -> None:
+    """The line of an unplaced event says which segment, which backend, which fault class and why."""
+    reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
+    line = _event_line(_event("unplaced", unplaced=reason))
+    assert line.endswith("segment 3 left unplaced by mms (content): no character")

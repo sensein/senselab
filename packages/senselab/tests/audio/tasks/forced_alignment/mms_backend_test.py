@@ -1,6 +1,7 @@
 """The `mms` backend of `audio.align`: CTC forced alignment, adapters, limits, loading, licence and contract."""
 
 import json
+import platform
 import subprocess
 import sys
 import types
@@ -16,17 +17,18 @@ from senselab.audio.tasks.forced_alignment import (
     mms_backend,
 )
 from senselab.audio.tasks.forced_alignment.common import State
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.call import Packaged, RunConfig, use_packaged
+from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_core.testing.workers import RealWorkers, mit_lock_records, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -395,3 +397,94 @@ def test_an_untimed_transcript_over_the_limit_says_to_segment_the_audio_first() 
     """A whole recording longer than 60 s is refused with the remedy."""
     [result] = _run([fx.item("o", fx.tone(mms.MAX_INPUT_SAMPLES / mms.EXPECTED_RATE + 1.0))])
     assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])
+
+
+CODES = {"|": 1, **{c: 2 + i for i, c in enumerate("abcdefghijklmnopqrstuvwxyz")}}
+"""The amplitude, in hundredths, of the mark each symbol of the stub's vocabulary is coded as."""
+
+
+class Hears(mms.StubModel):
+    """A stub that hears the symbol a frame is marked with (`align_fixture.coded`) and blank elsewhere."""
+
+    step_samples = fx.FRAME
+
+    def emission(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Return the log-probabilities of the marks of each frame of `samples`."""
+        frames = max(0, (samples.size - mms.RECEPTIVE_FIELD_SAMPLES) // fx.FRAME + 1)
+        logits = numpy.zeros((frames, len(self.vocabulary)), dtype=numpy.float32)
+        for f in range(frames):
+            symbol = round(float(numpy.abs(samples[f * fx.FRAME : (f + 1) * fx.FRAME]).max()) * 100)
+            logits[f, symbol] = 9.0
+            logits[f, 0] = max(logits[f, 0], 7.0)
+        return logits - numpy.log(numpy.exp(logits).sum(axis=1, keepdims=True))
+
+
+def _marks(text: str, at: dict[str, int]) -> dict[int, float]:
+    return {frame: CODES[symbol] / 100 for symbol, frame in at.items()}
+
+
+@pytest.mark.logic
+def test_a_word_the_segment_cuts_has_no_span_and_one_wholly_in_its_context_is_dropped() -> None:
+    """`ab` has `a` before the segment and `b` in it, `cd` is in it, `ef` is after it: the segment holds `cd` alone."""
+    marks = _marks("", {"a": 45, "b": 55, "|": 62, "c": 70, "d": 80, "e": 110, "f": 112})
+    marks[90] = CODES["|"] / 100
+    audio = fx.coded(4.0, marks)
+    wire = fx.item(
+        "a", audio, fx.segment("ab cd ef", (50 * fx.FRAME * fx.NS // 16000, 100 * fx.FRAME * fx.NS // 16000))
+    )
+    [result] = _run([wire], model=Hears())
+    [segment] = fx.read(result).segments
+    ab, cd = segment.children
+    assert (ab.text, ab.span, cd.text) == ("ab", None, "cd")
+    assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_800_000_000)
+    assert segment.span is not None and segment.span.start_ns == 1_400_000_000
+    assert segment.text == "ab cd ef"
+
+
+@pytest.mark.logic
+def test_a_segment_cut_where_the_words_are_whole_keeps_them_placed() -> None:
+    """The same audio with the segment `cd` alone, from its first to its last frame, places it."""
+    marks = _marks("", {"a": 45, "b": 55, "|": 62, "c": 70, "d": 80, "e": 110, "f": 112})
+    wire = fx.item("a", fx.coded(4.0, marks), fx.segment("cd", (65 * 20_000_000, 90 * 20_000_000)))
+    [result] = _run([wire], model=Hears())
+    [segment] = fx.read(result).segments
+    [cd] = segment.children
+    assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_620_000_000)
+
+
+def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
+    return EnvHandle(sys.executable, platform.python_version(), "1" * 64, "2" * 64, None)
+
+
+@pytest.mark.logic
+def test_the_reason_a_segment_was_not_placed_is_an_event_of_the_planned_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`sl.plan` then a run: a digits-only segment keeps its words unplaced and the run's events say why."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path))
+    registry = Registry()
+    registry.add_task(REGISTRY.spec("audio.align"))
+    for backend in REGISTRY.backends("audio.align"):
+        registry.add_backend(
+            backend.model_copy(update={"worker": "align_stub_worker_fixture"}) if backend.name == "mms" else backend
+        )
+    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
+    try:
+        audio = fx.tone(3.0)
+        segments = (
+            TranscriptNode(text="hello world", span=Span(start_ns=0, end_ns=fx.NS, clock_id="c")),
+            TranscriptNode(text="1999", span=Span(start_ns=fx.NS, end_ns=2 * fx.NS, clock_id="c")),
+        )
+        transcript = Transcript(
+            segments=segments, extent=Span(start_ns=0, end_ns=3 * fx.NS, clock_id="c"), time_step_ns=1
+        )
+        call = sl.audio.Align(f"{mms.MODEL_ID}@{CATALOGUE.entry(mms.MODEL_ID).revision}").call(audio, transcript)
+        placed = sl.plan(call)
+        run = placed.run()
+        assert run.wait(120).done
+        [event] = [e for e in run.events() if e.kind == "unplaced"]
+    finally:
+        use_packaged(previous)
+    assert event.unplaced is not None and event.node is not None
+    assert (event.unplaced.segment, event.unplaced.backend, event.unplaced.fault) == (1, "mms", "content")
+    assert "vocabulary" in event.unplaced.message

@@ -179,7 +179,13 @@ def _event_line(event: Event) -> str:
     element = "" if event.job is None else str(list(event.job.element))
     fault = "" if event.fault is None else f" fault {event.fault}"
     key = "" if event.key is None else f" key {event.key[:12]}"
-    return f"  {event.t_ns} {event.kind} {event.node}{element} attempt {event.attempt} seq {event.seq}{key}{fault}"
+    left = event.unplaced
+    why = (
+        ""
+        if left is None
+        else f" segment {left.segment} left unplaced by {left.backend} ({left.fault}): {left.message}"
+    )
+    return f"  {event.t_ns} {event.kind} {event.node}{element} attempt {event.attempt} seq {event.seq}{key}{fault}{why}"
 
 
 def _placement(run_dir: Path, events: list[Event]) -> PlanPlacement:

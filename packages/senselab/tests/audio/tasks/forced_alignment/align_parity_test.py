@@ -42,7 +42,9 @@ NS = 1_000_000_000
 RATE = 16_000
 CTC_STEP_NS = 20_000_000
 EDGE_FRAMES = pasketti_edge_frames
-"""The 20 ms frame of MMS and of pasketti-phonetic; the env tests read it from each pinned config."""
+"""How many 20 ms frames the start of a pasketti-phonetic word may lie from the MMS word's."""
+CUT_FRAMES = {"mms": 1.0, "qwen-aligner": 6.0, "pasketti-phonetic": 4.0}
+"""How many 20 ms frames a boundary of a word a span holds may lie from the MMS word's, by backend."""
 ONE_X_PYTHON = "QWEN_1X_PYTHON"
 """The variable naming the interpreter of the synced 1.x checkout of `REFERENCE_1X`."""
 MODULES_1X = "senselab.audio.tasks.speech_to_text.qwen, senselab.audio.tasks.forced_alignment.forced_alignment"
@@ -330,14 +332,15 @@ def test_pasketti_phonetic_on_the_fixture(
         )
         assert isinstance(out, Transcript) and out.extent is not None and len(out.segments) == 1
         words = out.segments[0].children
-        assert words and all(w.span is not None and w.span.end_ns <= out.extent.end_ns for w in words)
+        assert words and all(w.span is None or w.span.end_ns <= out.extent.end_ns for w in words[1:-1])
+        assert all(w.span is not None for w in words[1:-1])
         assert out.time_step_ns == CTC_STEP_NS
         heard.append([len(words), len(item["words_own_characters"])])
         if len(words) == len(item["words_own_characters"]):
             differences.append(
                 max(
                     abs(w.span.start_ns - round(r[1] * NS))
-                    for w, r in zip(words, item["words_own_characters"])
+                    for w, r in zip(words, item["words_own_characters"], strict=True)
                     if w.span is not None
                 )
                 / CTC_STEP_NS
@@ -345,17 +348,102 @@ def test_pasketti_phonetic_on_the_fixture(
     worst_edge = 0.0
     for item in golden["items"]:
         x = _floats(item["samples"]).astype(numpy.float32)
-        start, end = item["words_own_characters"][0][1], item["words_own_characters"][-1][2]
+        reference = item["words_own_characters"]
+        start, end = reference[0][1], reference[-1][2]
         for name, clip, moved in edge_variants(x, start, end):
             result = worker.run([_align_item(item["id"], clip, item["reference"])], ALIGN_PARAMS)[0]
-            spans = [w.span for w in _segment(result).children if w.span is not None]
-            first, last = spans[0].start_ns / NS - (start + moved), spans[-1].end_ns / NS - (end + moved)
-            worst_edge = max(worst_edge, abs(first) * NS / CTC_STEP_NS, abs(last) * NS / CTC_STEP_NS)
-            assert round(abs(first) * NS / CTC_STEP_NS, 6) <= EDGE_FRAMES, (item["id"], name, "first start", first)
-            assert round(abs(last) * NS / CTC_STEP_NS, 6) <= EDGE_FRAMES, (item["id"], name, "last end", last)
+            worst_edge = max(
+                worst_edge, same_index_frames(item["id"], name, _segment(result).children, reference, moved)
+            )
     record_property("max_edge_frames_to_mms", worst_edge)
     record_property("words_heard_and_reference", json.dumps(heard))
     record_property("max_word_start_frames_to_mms_where_counts_agree", json.dumps(differences))
+
+
+def same_index_frames(  # noqa: PLR0913 - the item and variant, the words heard, the reference words and the shift
+    item_id: str, variant: str, heard: Sequence[TranscriptNode], reference: Sequence[Sequence[Any]], moved: float
+) -> float:
+    """Check each word heard against the MMS word at its index, `moved` seconds later; return the largest difference.
+
+    A word with no span is skipped only as the first or last, which an edge of the recording may cut; every other word
+    must have one. Starts are compared, and the end of the last word: an MMS word ends where the next one starts, so
+    the end of one between words holds the silence after it. Differences are in frames.
+
+    Raises:
+        AssertionError: another number of words, a word with no span between the first and the last, or a boundary
+            more than `EDGE_FRAMES` from the MMS one.
+    """
+    assert len(heard) == len(reference), (item_id, variant, len(heard), len(reference))
+    worst = 0.0
+    for index, (word, (text, first, last)) in enumerate(zip(heard, reference, strict=True)):
+        if word.span is None:
+            assert index in (0, len(reference) - 1), (item_id, variant, "word without a span", index, text)
+            continue
+        bounds = [(word.span.start_ns, first)] + ([(word.span.end_ns, last)] if index == len(reference) - 1 else [])
+        for found, wanted in bounds:
+            frames = abs(found - round((wanted + moved) * NS)) / CTC_STEP_NS
+            assert round(frames, 6) <= EDGE_FRAMES, (item_id, variant, index, text, frames)
+            worst = max(worst, frames)
+    return worst
+
+
+CUTS = ((45, 175), (35, 72), (0, 70))
+"""The spans, in 20 ms frames, cut inside the words of `6930-75918-0000`, whose MMS words are `CONCORD` from frame 29
+to 61 and `RETURNED` from 63 to 83: the first cuts the first word, the second both words, the third the second."""
+
+
+def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span and its bound in frames
+    item: Mapping[str, Any],
+    backend: str,
+    worker: Any,  # noqa: ANN401 - a started worker
+    span: tuple[int, int],
+    bound: float,
+) -> list[tuple[str, float | None, float | None]]:
+    """Return `(text, start, end)` of the words `worker` places in the frames `span` of `item`, in frames.
+
+    The segment's text is the MMS reference words that overlap the span. A word the span cuts must have no span, every
+    word it holds must have one within `bound` frames of its MMS boundaries, and none lies outside it. The pasketti
+    words are the model's own, read by index against the reference words, as many of them; the first of a span at the
+    start of the recording (within a frame) and the last of one at its end may have none: the model puts a phone at the
+    end of its window.
+
+    Raises:
+        AssertionError: a word cut by the span with one, one inside it without one, or one beyond the bound.
+    """
+    step = CTC_STEP_NS / NS
+    reference = [(t, round(a / step), round(b / step)) for t, a, b in item["words_own_characters"]]
+    overlapping = [r for r in reference if r[2] > span[0] and r[1] < span[1]]
+    samples = _floats(item["samples"]).astype(numpy.float32)
+    text = " ".join(t for t, _, _ in overlapping)
+    start_ns, end_ns = span[0] * CTC_STEP_NS, span[1] * CTC_STEP_NS
+    wire = _align_item(item["id"], samples, text)
+    wire["inputs"]["transcript"]["segments"][0]["span"] = {
+        "start_ns": start_ns,
+        "end_ns": end_ns,
+        "clock_id": wire["inputs"]["audio"]["anchor"]["clock_id"],
+    }
+    words = _segment(worker.run([wire], ALIGN_PARAMS)[0]).children
+    placed = [
+        (
+            w.text,
+            None if w.span is None else round(w.span.start_ns / CTC_STEP_NS, 2),
+            None if w.span is None else round(w.span.end_ns / CTC_STEP_NS, 2),
+        )
+        for w in words
+    ]
+    assert len(words) == len(overlapping), (backend, span, [w.text for w in words], overlapping)
+    recording = samples.size / (CTC_STEP_NS / NS * RATE)
+    for index, ((text_, first, last), (_, start, end)) in enumerate(zip(overlapping, placed, strict=True)):
+        if start is None or end is None:
+            at_the_recording_edge = backend == "pasketti-phonetic" and (
+                (index == 0 and span[0] <= 1) or (index == len(placed) - 1 and span[1] >= recording - 1)
+            )
+            assert first < span[0] or last > span[1] or at_the_recording_edge, (backend, span, text_, "no span")
+            continue
+        assert span[0] <= start and end <= span[1], (backend, span, text_, start, end)
+        assert not (first < span[0] or last > span[1]), (backend, span, text_, "a cut word has a span")
+        assert abs(start - first) <= bound and abs(end - last) <= bound, (backend, span, text_, start, end, first, last)
+    return placed
 
 
 def edge_variants(x: numpy.ndarray, start_s: float, end_s: float) -> list[tuple[str, numpy.ndarray, float]]:
@@ -391,6 +479,30 @@ def _span(start: int, end: int) -> Any:  # noqa: ANN401 - a kernel span
     from senselab_core.kernel.time import Span  # noqa: PLC0415 - one use
 
     return Span(start_ns=start, end_ns=end, clock_id="c")
+
+
+@pytest.mark.usecase
+@pytest.mark.model
+@pytest.mark.parametrize("backend", ["mms", "qwen-aligner", "pasketti-phonetic"])
+@pytest.mark.parametrize("device", _device_params())
+def test_a_word_cut_by_a_segment_edge_has_no_span_and_the_others_follow_the_mms_words(
+    backend: str,
+    device: str,
+    tmp_path: Path,
+    worker_on: Callable[..., Any],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """Spans cut inside the first words of `6930-75918-0000`: a word the span cuts has none, the rest the MMS times."""
+    pins = {mms.MODEL_ID: CATALOGUE.entry(mms.MODEL_ID).revision}
+    golden = _golden("align-mms", mms.MODEL_ID, pins[mms.MODEL_ID], device, tmp_path)
+    check_resolved(golden, pins)
+    item = golden["items"][0]
+    assert item["id"] == "6930-75918-0000"
+    worker = worker_on("audio.align", backend, device)
+    for span in CUTS:
+        record_property(
+            f"words_{span[0]}_{span[1]}", json.dumps(cut_words(item, backend, worker, span, CUT_FRAMES[backend]))
+        )
 
 
 @pytest.mark.logic

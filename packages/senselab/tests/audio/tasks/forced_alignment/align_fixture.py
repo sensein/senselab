@@ -53,3 +53,29 @@ def read(result: dict[str, Any]) -> Transcript:
     out = from_wire_form(result["outputs"]["transcript"])
     assert isinstance(out, Transcript)
     return out
+
+
+FRAME = 320
+"""The samples of a frame of the coded audio below, 20 ms at 16 kHz."""
+
+
+def coded(seconds: float, marks: dict[int, float], rate: int = 16000) -> Audio:
+    """Return `seconds` of silence with a mark of amplitude `marks[f]` filling each frame `f`: a code a stub reads."""
+    x = numpy.zeros(round(seconds * rate), dtype=numpy.float32)
+    for frame, amplitude in marks.items():
+        x[frame * FRAME : (frame + 1) * FRAME] = amplitude
+    return Audio.from_array(x[None, :], rate)
+
+
+def bursts(seconds: float, *spans: tuple[float, float], rate: int = 16000) -> Audio:
+    """Return `seconds` of silence with a loud tone over each of `spans`, in seconds."""
+    x = numpy.zeros(round(seconds * rate), dtype=numpy.float32)
+    for start_s, stop_s in spans:
+        t = numpy.arange(round(start_s * rate), round(stop_s * rate))
+        x[t] = 0.3 * numpy.sin(2 * numpy.pi * 220 * t / rate)
+    return Audio.from_array(x[None, :], rate)
+
+
+def burst(seconds: float, start_s: float, stop_s: float, rate: int = 16000) -> Audio:
+    """Return `seconds` of silence with a loud tone from `start_s` to `stop_s`."""
+    return bursts(seconds, (start_s, stop_s), rate=rate)

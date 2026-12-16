@@ -15,15 +15,15 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment.common import (
     DEFAULT_LANGUAGE,
-    DIAGNOSTICS_KEY,
     Region,
     State,
     TooLong,
     Word,
-    clip,
     loaded,
     samples_of,
     serve,
+    shifted,
+    window,
 )
 from senselab.item_faults import mono_samples
 
@@ -36,6 +36,10 @@ MIN_INPUT_NS = 12_562_500
 """The shortest audio, 201 samples: the audio features reflect-pad 200 samples each side, so fewer fail."""
 MAX_INPUT_SAMPLES = 180 * EXPECTED_RATE
 """The longest audio of one alignment: 180 s, the length the library hands the aligner at most."""
+STUB_VOICED = 0.01
+"""The amplitude above which the stub hears a frame as speech."""
+STUB_FRAME = 320
+"""The samples of the frames the stub hears, 20 ms."""
 LANGUAGES = {
     "zh": "Chinese",
     "en": "English",
@@ -52,17 +56,27 @@ LANGUAGES = {
 
 
 class StubModel:
-    """The fake stack's model: each word of the text placed in an even share of the audio."""
+    """The fake stack's model: each word of the text placed in an even share of the audio's voiced part."""
 
     step_ns = STEP_NS
 
     def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
-        """Return the words of `text` spread evenly over `samples`, none for no word or no sample."""
+        """Return the words of `text` spread evenly over the voiced part of `samples`.
+
+        The voiced part runs from the first 20 ms frame with a sample above `STUB_VOICED` to the end of the last, or is
+        all the samples when no frame has one; there is no word for no word or no sample.
+        """
         words = text.split()
         if not words or not samples.size:
             return []
-        share = samples.size / EXPECTED_RATE / len(words)
-        return [(w, i * share, (i + 1) * share) for i, w in enumerate(words)]
+        frames = [
+            i for i in range(0, samples.size, STUB_FRAME) if numpy.abs(samples[i : i + STUB_FRAME]).max() > STUB_VOICED
+        ]
+        first, last = (frames[0], min(samples.size, frames[-1] + STUB_FRAME)) if frames else (0, samples.size)
+        share = (last - first) / EXPECTED_RATE / len(words)
+        return [
+            (w, first / EXPECTED_RATE + i * share, first / EXPECTED_RATE + (i + 1) * share) for i, w in enumerate(words)
+        ]
 
 
 class Library:
@@ -110,30 +124,33 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         raise ValueError(f"qwen-aligner takes language {sorted(LANGUAGES)}, got {code!r}")
 
     def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
-        return region.text, _place(state.model, clip(samples, region), region, LANGUAGES[code])
+        return region.text, _place(state.model, samples, region, LANGUAGES[code])
 
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_samples(item, faults, EXPECTED_RATE, "qwen-aligner", MIN_INPUT_NS)
 
-    diagnostics = bool(params.get(DIAGNOSTICS_KEY))
-    return serve(items, injected(params), read, place, EXPECTED_RATE, STEP_NS, diagnostics=diagnostics)
+    return serve(items, injected(params), read, place, "qwen-aligner", EXPECTED_RATE, STEP_NS)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) -> list[Word]:  # noqa: ANN401 - a model
     if not region.text.split():
         raise ContentFault("a segment has no word to place")
-    if region.end - region.start > MAX_INPUT_SAMPLES:
+    length = region.end - region.start
+    if length > MAX_INPUT_SAMPLES:
         raise TooLong(
             f"qwen-aligner places at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a segment, "
-            f"got {(region.end - region.start) * NS_PER_S // EXPECTED_RATE}"
+            f"got {length * NS_PER_S // EXPECTED_RATE}"
         )
-    if (region.end - region.start) * NS_PER_S < MIN_INPUT_NS * EXPECTED_RATE:
+    if length * NS_PER_S < MIN_INPUT_NS * EXPECTED_RATE:
         raise ContentFault(f"a segment span is under the {MIN_INPUT_NS} ns qwen-aligner needs")
-    found = model.align(samples, region.text, language)
+    around = window(samples, region, padded=False)
+    found = model.align(around.samples, region.text, language)
     if not found:
         raise ContentFault("the aligner placed no word of a segment")
-    length = region.end - region.start
-    return [Word(text, _clamped(start, length), _clamped(end, length)) for text, start, end in found]
+    size = around.samples.size
+    return [
+        shifted(Word(text, _clamped(start, size), _clamped(end, size)), around.origin) for text, start, end in found
+    ]
 
 
 def _clamped(seconds: float, length: int) -> int:

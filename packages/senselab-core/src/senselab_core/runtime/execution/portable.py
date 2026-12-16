@@ -97,6 +97,8 @@ ABSENT_SECTION = "absent"
 """The key of `JOB`'s section listing the absence classes a job's outputs hold (`absence.classes_in`)."""
 ABSENT_PORTS = "absent_ports"
 """The key of `JOB`'s section holding the `Absent` form of each output port whose whole value is one."""
+NOTES = "notes"
+"""The key of `JOB`'s section listing the segments the job's item left unplaced, as `Unplaced` records."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
@@ -105,6 +107,8 @@ ELEMENTS_READ = "elements_read"
 """The key of `JOB`'s section listing each element a job read, by input port (`job.elements_read`)."""
 ELEMENTS_ATTRIBUTE = "senselab:elementsRead"
 """The attribute of an execution or reuse of a job that read elements of list outputs, listing them."""
+UNPLACED_ATTRIBUTE = "senselab:unplaced"
+"""The attribute of an execution whose item left segments unplaced, listing each with the reason."""
 IDENTITY_POLICY = "identity_policy"
 """The key of `JOB`'s section naming the run's identity policy (`policy_record`)."""
 MODEL = "model"
@@ -295,11 +299,13 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     lengths: Mapping[str, Mapping[str, object]],
     absent: Sequence[str] = (),
     absent_ports: Mapping[str, object] | None = None,
+    notes: Sequence[Mapping[str, object]] = (),
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
     `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS` and `ELEMENT_LENGTHS`; `absent` the
-    absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one.
+    absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
+    `notes` the segments its item left unplaced, as `Unplaced` records.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -310,6 +316,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             **lengths,
             ABSENT_SECTION: list(absent),
             ABSENT_PORTS: dict(absent_ports or {}),
+            NOTES: [dict(n) for n in notes],
         }
         _VERIFIED.pop(checksum, None)
 
@@ -329,7 +336,7 @@ def noted(checksum: str) -> dict[str, Any]:
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
     nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
-    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, ABSENT_PORTS: {}})
+    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, ABSENT_PORTS: {}, NOTES: []})
     return found if found is not None else nothing
 
 
@@ -468,6 +475,13 @@ def other_slice(context: Mapping[str, Any], policy: IdentityPolicy) -> bool:
     section = context.get(JOB)
     record = section.get(IDENTITY_POLICY) if isinstance(section, Mapping) else None
     return not isinstance(record, Mapping) or record.get("slice") != policy_slice(policy.types)
+
+
+def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
+    """Return the notes an entry's recorded `context` holds (`ran`): none for an entry that recorded none."""
+    section = context.get(JOB)
+    notes = section.get(NOTES) if isinstance(section, Mapping) else None
+    return notes if isinstance(notes, list) else []
 
 
 def recorded_output(context: Mapping[str, Any]) -> str | None:
@@ -645,6 +659,8 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
     }
     if section[ELEMENTS_READ]:
         attributes[ELEMENTS_ATTRIBUTE] = section[ELEMENTS_READ]
+    if notes := recorded_notes(context):
+        attributes[UNPLACED_ATTRIBUTE] = notes
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies

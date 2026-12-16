@@ -6,19 +6,25 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from senselab.audio.tasks.forced_alignment.common import (
+    MARGIN_SAMPLES,
+    NOISE_RMS,
+    SEGMENT_FIRST,
     Region,
     TooLong,
     Word,
     aligned,
+    confine,
     ns_of,
     regions,
     samples_of,
     serve,
+    window,
 )
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.wire import from_wire_form
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import NOTES_KEY
 
 CLOCK = "clock-a"
 RATE = 16000
@@ -88,16 +94,16 @@ def test_samples_and_nanoseconds_round_trip(samples: int, rate: int) -> None:
     assert samples_of(ns_of(samples, rate), rate) == samples
 
 
-def _serve(*segments: dict, place: object, diagnostics: bool = False) -> dict:  # type: ignore[type-arg]
+def _serve(*segments: dict, place: object) -> dict:  # type: ignore[type-arg]
     item = fx.item("a", fx.tone(2.0), *segments)
     return serve(
         [item],
         injected({}),
         lambda i, faults: (numpy.zeros(32000, dtype=numpy.float32), "clock"),
         place,  # type: ignore[arg-type]
+        "toy",
         RATE,
         20_000_000,
-        diagnostics=diagnostics,
     )[0]
 
 
@@ -123,19 +129,24 @@ def test_a_segment_that_cannot_be_placed_keeps_its_words_unplaced_and_the_others
 
 
 @pytest.mark.logic
-def test_the_reason_of_each_unplaced_segment_is_in_the_diagnostics_when_asked() -> None:
-    """The diagnostics name the segment and why it was not placed; without the flag there are none."""
+def test_the_reason_of_each_unplaced_segment_is_a_note_of_the_item_and_a_placed_item_has_none() -> None:
+    """The item's outputs carry a note per unplaced segment: its index, the backend, the fault class and the message."""
 
     def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
         if region.text == "bad":
-            raise ContentFault("too short")
+            raise TooLong("takes at most 1 ns")
         return region.text, _words_of(region.text)
 
     segments = (fx.segment("good", (0, fx.NS)), fx.segment("bad", (fx.NS, 2 * fx.NS)))
-    assert _serve(*segments, place=place, diagnostics=True)["outputs"]["diagnostics"] == {
-        "unplaced": [{"segment": 1, "reason": "too short"}]
-    }
-    assert "diagnostics" not in _serve(*segments, place=place)["outputs"]
+    assert _serve(*segments, place=place)["outputs"][NOTES_KEY] == [
+        {
+            "segment": 1,
+            "backend": "toy",
+            "fault": "content",
+            "message": f"takes at most 1 ns; {SEGMENT_FIRST}",
+        }
+    ]
+    assert NOTES_KEY not in _serve(*segments[:1], place=place)["outputs"]
 
 
 @pytest.mark.logic
@@ -182,3 +193,66 @@ def test_a_segment_with_no_span_over_the_limit_fails_the_item_even_beside_placed
 
     result = _serve(fx.segment("good", (0, fx.NS)), fx.segment("long"), place=place)
     assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])
+
+
+REGION = Region("x", 1000, 2000)
+
+
+@pytest.mark.logic
+def test_a_word_inside_the_segment_is_placed_in_samples_of_the_segment() -> None:
+    """Absolute samples 1200..1500, with phones inside, are 200..500 of the segment; touching its edges is inside."""
+    word = Word("w", 1200, 1500, 0.5, (Word("p", 1200, 1300), Word("q", 1300, 1500)))
+    edge = Word("e", 1000, 2000)
+    [placed, touching] = confine([word, edge], REGION)
+    assert (placed.start, placed.end, placed.confidence) == (200, 500, 0.5)
+    assert [(c.start, c.end) for c in placed.children] == [(200, 300), (300, 500)]
+    assert (touching.start, touching.end) == (0, 1000)
+
+
+@pytest.mark.logic
+def test_a_word_that_reaches_into_a_margin_keeps_its_text_and_has_no_span_at_all() -> None:
+    """A word across either edge has no span, nor have its parts, though some lie inside."""
+    before = Word("b", 900, 1100, None, (Word("b1", 900, 950), Word("b2", 1050, 1100)))
+    after = Word("a", 1900, 2100, None, (Word("a1", 1900, 1950), Word("a2", 2050, 2100)))
+    [cut_before, cut_after] = confine([before, after], REGION)
+    for cut, text in ((cut_before, "b"), (cut_after, "a")):
+        assert cut.text == text and (cut.start, cut.end) == (None, None)
+        assert all((c.start, c.end) == (None, None) for c in cut.children) and len(cut.children) == 2
+
+
+@pytest.mark.logic
+def test_a_word_only_in_a_margin_is_dropped_and_an_unplaced_word_stays() -> None:
+    """Speech wholly before or after the segment is context; a word given no span is not a margin word."""
+    words = [Word("early", 100, 900), Word("kept", 1100, 1200), Word("late", 2000, 2500), Word("none", None, None)]
+    assert [w.text for w in confine(words, REGION)] == ["kept", "none"]
+
+
+@pytest.mark.logic
+def test_serve_places_what_confine_keeps_of_the_words_a_backend_found_in_its_window() -> None:
+    """A backend gives words in samples of the audio; the item holds the ones in the segment, the cut one unplaced."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        return "a b c", [Word("a", 100, 900), Word("b", 4000, 5000), Word("c", 7900, 8100), Word("d", 9000, 9100)]
+
+    result = _serve(fx.segment("a b c", (250_000_000, 500_000_000)), place=place)
+    [segment] = fx.read(result).segments
+    b, c = segment.children
+    assert (b.text, b.span is not None, c.text, c.span) == ("b", True, "c", None)
+    assert segment.span is not None and segment.span.start_ns == 250_000_000
+
+
+@pytest.mark.logic
+def test_a_window_is_the_segment_with_its_real_context_and_noise_only_where_asked_and_past_the_audio() -> None:
+    """The context is `MARGIN_SAMPLES` each side from the audio, clipped at its ends; padding fills the rest."""
+    assert (MARGIN_SAMPLES, NOISE_RMS) == (8000, 1e-4)
+    x = numpy.arange(40000, dtype=numpy.float32) / 40000
+    middle = window(x, Region("m", 20000, 24000), padded=False)
+    assert middle.origin == 20000 - MARGIN_SAMPLES and middle.samples.size == 4000 + 2 * MARGIN_SAMPLES
+    numpy.testing.assert_array_equal(middle.samples, x[middle.origin : 24000 + MARGIN_SAMPLES])
+    clipped = window(x, Region("e", 0, 4000), padded=False)
+    assert clipped.origin == 0 and clipped.samples.size == 4000 + MARGIN_SAMPLES
+    padded = window(x, Region("e", 0, 4000), padded=True)
+    assert padded.origin == -MARGIN_SAMPLES and padded.samples.size == 4000 + 2 * MARGIN_SAMPLES
+    numpy.testing.assert_array_equal(padded.samples[MARGIN_SAMPLES:], clipped.samples)
+    assert abs(float(numpy.sqrt(numpy.mean(padded.samples[:MARGIN_SAMPLES] ** 2))) - NOISE_RMS) < NOISE_RMS * 0.1
+    numpy.testing.assert_array_equal(padded.samples, window(x, Region("e", 0, 4000), padded=True).samples)

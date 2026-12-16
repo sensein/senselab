@@ -27,11 +27,11 @@ ALIGNER = {"id": "Qwen/Qwen3-ForcedAligner-0.6B", "identity": "c7cbfc2048c462b0d
 """The companion that times the words, pinned; the catalogue holds the same commit."""
 EXPECTED_RATE = 16_000
 MAX_NEW_TOKENS = 512
+"""The library's own limit on the generated tokens."""
 BATCH_SIZE = 1
 """The chunks the library runs at once: one, so memory is bounded by a chunk, not by an item."""
 MAX_INPUT_SAMPLES = 120 * EXPECTED_RATE
 """The longest audio of one item, set by the memory of one pass."""
-"""The library's own limit on the generated tokens."""
 LANGUAGES = {
     "zh": "Chinese",
     "en": "English",
