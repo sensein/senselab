@@ -1071,3 +1071,18 @@ while its class bodies did not move (Task 11a review). The baseline is the commi
 | `intervals@3.0` | data format | Replaces `@2.0`: `Intervals` adds optional value columns, `values` (one row per span, one column per name; a NaN, held as the canonical quiet NaN, is a missing value, amended in place 2026-12-15) with `value_names` and `value_units`. Non-additive for a reader that drops them, so `intervals@2` is retired and refused on the wire. |
 | `comparison@1.0` | data format | Unchanged format; `intervals@3` compares `values` under the `value` threshold and `value_names` and `value_units` exact. |
 | `identity-policies@2.0` | data format | Unchanged format; its `close` key becomes `intervals@3`. |
+
+## Amendment 2026-12-16: a segment a backend left unplaced is an event (Phase 4 Task 19)
+
+- `run-event@9.0` replaces `@8.0`: kind `unplaced` records one segment of a job's item that its backend left without
+  spans. It names the job (`job`, `key`) and carries `unplaced`, an `Unplaced` of `segment` (the index in the
+  transcript), `backend`, `fault` (`content`, `resource` or `infrastructure`) and `message`; no other kind carries one.
+  It follows the job's `finished` or `cache_hit`, is no job's state, and status does not count it. A new kind is a
+  major: an `@8` reader would quarantine the line it cannot read. `@8` is refused with `FormatRetired`.
+- `senselab-vocab@2.3` (minor, additive): `senselab:unplaced` (ADR-010 amendment of this date).
+- A worker's item reports it under the key `_notes` of its outputs, a list of `Unplaced` records
+  (`senselab_worker.notes.unplaced`). The key is reserved as `_fault` is: the host reads it out before the outputs are
+  typed, so it is no port of a task, and the worker protocol does not change. A malformed note fails its item with a
+  content fault.
+- The notes of a result are recorded with its entry (the `notes` of the recorded `senselab` section), so a result served
+  from the store logs its events again. Keys, checksums and the store identity are unchanged.

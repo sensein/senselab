@@ -375,3 +375,10 @@ Amended 2026-12-08 (Phase 4 Task 4d-7): an execution's upstream reads are made, 
   neither an execution nor a Reuse.
 - `senselab-vocab@2.1` (minor, additive) adds `senselab:LoopEnd`, `senselab:element`, `senselab:rounds` and
   `senselab:stopped`.
+
+## Amendment 2026-12-16: the segments a job left unplaced (Phase 4 Task 19)
+
+- An execution whose item left segments unplaced carries `senselab:unplaced`, the list of its `Unplaced` records
+  (`segment`, `backend`, `fault`, `message`); an execution that left none carries no such attribute, and a Reuse carries
+  none (its event is logged again from the entry's notes).
+- `senselab-vocab@2.3` (minor, additive) adds `senselab:unplaced`.

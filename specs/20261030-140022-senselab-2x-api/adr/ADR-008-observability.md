@@ -93,3 +93,12 @@ Each event names the record it is read from; the driver keeps no copy of pydra's
   the run's pool records (`pool_status`), read by `Run.status`; `senselab status` prints one line per hold.
 - The path of a nested job (`Job.workflow_elements`, `Unrunnable.path`) is not carried: compiled plans have no nested
   workflow until Task 6c, which maps a nested element to its senselab node.
+
+## Amendment 2026-12-16: the reason a segment was not placed (Phase 4 Task 19)
+
+- The event kinds gain `unplaced` (`run-event@9.0`, ADR-006): one event per segment of a job's item that its backend
+  left without spans, with the segment's index, the backend and the typed reason (the fault class and its message).
+  `audio.align` has no field in `Transcript` for why a segment has no span, so the reason is an event of the run:
+  `senselab explain` prints it, `Run.events()` returns it, and the execution's provenance carries it (ADR-010).
+- The event is no job's state: the job is `done`, as its other segments were placed, and a failed segment does not
+  fail it. An item fails only when no segment is placed.
