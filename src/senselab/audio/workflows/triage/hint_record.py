@@ -31,6 +31,8 @@ NO_HINT = "none"
 """:data:`HINT_DIGEST` for a run given no hint at all."""
 
 TARGET_SPEAKER = "target_speaker"
+TARGET_SPEAKERS = "target_speakers"
+"""The hint's declared target speakers; each ``embedding`` is stored reduced, as ``target_speaker`` is."""
 METADATA = "metadata"
 
 
@@ -112,6 +114,9 @@ def hint_attributes(hint: AudioHints | None) -> dict[str, Any]:
     stored = _dumped(hint)
     if stored.get(TARGET_SPEAKER) is not None:
         stored[TARGET_SPEAKER] = _reduced_target_speaker(stored[TARGET_SPEAKER])
+    for entry in stored.get(TARGET_SPEAKERS) or ():
+        if entry.get("embedding") is not None:
+            entry["embedding"] = _reduced_target_speaker(entry["embedding"])
     return {HINT: stored, HINT_DIGEST: hint_digest(hint), HINT_FIELD_DIGESTS: field_digests(hint)}
 
 
@@ -138,8 +143,9 @@ def recorded_hint_digest(store: ProvStore) -> str | None:
 def recorded_hint(store: ProvStore) -> AudioHints | None:
     """The hint ADMIT recorded, rebuilt, or None where it recorded none or the store predates the record.
 
-    ``target_speaker`` is not rebuilt, since only its digest is stored: for a hint that carried one, the
-    rebuilt hint differs from the original in that field.
+    ``target_speaker`` and each of ``target_speakers``' ``embedding`` are not rebuilt, since only their digests are
+    stored: for a hint that carried one, the rebuilt hint differs from the original there (each target speaker is
+    kept, without its voice). A reader that needs the voice checks :func:`recorded_voice` first.
 
     Args:
         store: The provenance store.
@@ -151,7 +157,27 @@ def recorded_hint(store: ProvStore) -> AudioHints | None:
     stored = None if record is None else record.get(HINT)
     if not isinstance(stored, Mapping):
         return None
-    return AudioHints.model_validate({key: value for key, value in stored.items() if key != TARGET_SPEAKER})
+    rebuilt = {key: value for key, value in stored.items() if key != TARGET_SPEAKER}
+    if rebuilt.get(TARGET_SPEAKERS):
+        rebuilt[TARGET_SPEAKERS] = [
+            {key: value for key, value in dict(entry).items() if key != "embedding"}
+            for entry in rebuilt[TARGET_SPEAKERS]
+        ]
+    return AudioHints.model_validate(rebuilt)
+
+
+def recorded_voice(store: ProvStore) -> bool:
+    """Whether the hint ADMIT recorded carried a target speaker's voice, which :func:`recorded_hint` cannot rebuild.
+
+    Args:
+        store: The provenance store.
+
+    Returns:
+        True where the recorded hint carried one (:func:`carries_voice`).
+    """
+    record = _record(store)
+    stored = None if record is None else record.get(HINT)
+    return isinstance(stored, Mapping) and carries_voice(stored)
 
 
 def changed_fields(store: ProvStore, hint: AudioHints | None) -> list[str] | None:
@@ -173,3 +199,18 @@ def changed_fields(store: ProvStore, hint: AudioHints | None) -> list[str] | Non
     recorded = dict(record.get(HINT_FIELD_DIGESTS) or {})
     now = field_digests(hint) if hint is not None else {}
     return sorted(name for name in recorded.keys() | now.keys() if recorded.get(name) != now.get(name))
+
+
+def carries_voice(stored: Mapping[str, Any]) -> bool:
+    """Whether a recorded hint carried a target speaker's voice, stored only as a digest and so not rebuilt.
+
+    Its ``target_speaker``, or an embedding on one of its ``target_speakers``.
+
+    Args:
+        stored: The recorded hint (:data:`HINT`).
+
+    Returns:
+        True where it carried one.
+    """
+    entries = stored.get(TARGET_SPEAKERS) or ()
+    return stored.get(TARGET_SPEAKER) is not None or any(entry.get("embedding") is not None for entry in entries)

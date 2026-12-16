@@ -11,7 +11,7 @@ import torch
 
 from senselab.audio.data_structures import Audio
 from senselab.audio.tasks.features_extraction.ppg import PHONEME_LABELS
-from senselab.audio.workflows.triage.config import TriageConfig, load_triage_config
+from senselab.audio.workflows.triage.config import ACTIVE, TriageConfig, load_triage_config
 from senselab.audio.workflows.triage.consensus import ALGORITHM, NORMALISATION, ROUTINE, SOURCE_ORDER, TIME_FIT
 from senselab.audio.workflows.triage.nodes import preprocess as preprocess_module
 from senselab.audio.workflows.triage.nodes.admit import admit
@@ -25,7 +25,6 @@ from senselab.audio.workflows.triage.nodes.gates import (
     conformance_gate_names,
     load_gate_bounds,
 )
-from senselab.audio.workflows.triage.nodes.preprocess import CRISPERWHISPER_ID, QWEN_ID
 from senselab.audio.workflows.triage.nodes.verdict import reading_absences
 from senselab.utils.data_structures import ScriptLine
 from senselab.utils.prov_store import ProvStore
@@ -34,6 +33,10 @@ SR = 16000
 
 FAKE_PPGS_SHA = "0123456789abcdef0123456789abcdef01234567"
 """The commit the stubbed ppgs resolution reports."""
+
+CRISPERWHISPER_ID = "nyralabs/CrisperWhisper2.0_turbo"
+QWEN_ID = "Qwen/Qwen3-ASR-1.7B"
+"""The recognizers senselab's default configuration lists (``asr.recognizers``); a test holds them to it."""
 
 
 class _FakeModel:
@@ -77,7 +80,7 @@ def _seed_admit(
 ) -> None:
     """Write the fixture recording and run ADMIT over it, so the ``recording`` stream exists."""
     path = wav_writer("input.wav", _default_samples() if samples is None else samples, sampling_rate)
-    admitted = admit(store, path, load_triage_config(), run_dir=tmp_path)
+    admitted = admit(store, path, load_triage_config(profile=ACTIVE), run_dir=tmp_path)
     assert admitted.audio is not None
 
 
@@ -146,9 +149,7 @@ def _stub_models(
         """One objective-head dict per input."""
         return [{"stoi": 0.91, "pesq": 1.8, "si_sdr": 7.5} for _ in audios]
 
-    monkeypatch.setattr(preprocess_module, "_crisperwhisper_model", lambda: _FakeModel(CRISPERWHISPER_ID))
-    monkeypatch.setattr(preprocess_module, "_qwen_model", lambda: _FakeModel(QWEN_ID))
-    monkeypatch.setattr(preprocess_module, "_ast_model", lambda: _FakeModel(preprocess_module.AST_ID))
+    monkeypatch.setattr(preprocess_module, "_hf_model", lambda model_id, revision: _FakeModel(model_id))
     monkeypatch.setattr(preprocess_module, "classify_audios", fake_classify)
     monkeypatch.setattr(preprocess_module, "detect_health_acoustic_events", fake_hear)
     monkeypatch.setattr(preprocess_module, "transcribe_audios", fake_transcribe)
@@ -175,14 +176,13 @@ def _stub_models(
         """FRCRN returning its input unchanged, so the residual block runs without the real model."""
         return list(audios)
 
-    monkeypatch.setattr(preprocess_module, "_frcrn_model", lambda: _FakeModel("alibabasglab/FRCRN_SE_16K"))
     monkeypatch.setattr(preprocess_module, "enhance_audios", enhance or fake_enhance)
 
 
 @pytest.fixture
 def config() -> TriageConfig:
     """The packaged configuration, unmodified."""
-    return load_triage_config()
+    return load_triage_config(profile=ACTIVE)
 
 
 def readings_of(result: Any) -> dict[str, Any]:  # noqa: ANN401 — branches.Result, not imported here
@@ -233,7 +233,7 @@ def gated_from_store(
     Returns:
         True, False, or ``UNDETERMINED``.
     """
-    bounds = load_gate_bounds(settings or load_triage_config(), group)
+    bounds = load_gate_bounds(settings or load_triage_config(profile=ACTIVE), group)
     names = conformance_gate_names(group)
     return apply_gates(names, bounds, store_readings(store), reading_absences(store, names))[0]
 
@@ -257,7 +257,7 @@ def gated_conformance(
     Returns:
         True, False, or ``UNDETERMINED``.
     """
-    bounds = load_gate_bounds(settings or load_triage_config(), group)
+    bounds = load_gate_bounds(settings or load_triage_config(profile=ACTIVE), group)
     names = conformance_gate_names(group)
     return apply_gates(names, bounds, readings_of(result), NO_COUNT_ABSENCE)[0]
 
@@ -278,7 +278,7 @@ def gated_flags(
     Returns:
         Flag gate name to True, False, ``UNDETERMINED`` or ``NOT_APPLICABLE``.
     """
-    bounds = load_gate_bounds(settings or load_triage_config(), group)
+    bounds = load_gate_bounds(settings or load_triage_config(profile=ACTIVE), group)
     return {gate.name: gate.passed for gate in apply_flag_gates(bounds, readings_of(result))}
 
 
@@ -335,7 +335,7 @@ def windows_config(tmp_path: Path) -> TriageConfig:
         "    default_threshold: 0.5\n"
         "    label_thresholds: {}\n"
     )
-    return load_triage_config(override)
+    return load_triage_config(override, profile=ACTIVE)
 
 
 @pytest.fixture
@@ -345,7 +345,7 @@ def phonation_config() -> TriageConfig:
     The F0 range is no longer part of this fixture: PREPROCESS derives the recording's own from
     ``voice.f0_search_range_hz``, which the packaged file states.
     """
-    return load_triage_config()
+    return load_triage_config(profile=ACTIVE)
 
 
 @pytest.fixture
@@ -374,7 +374,7 @@ def spans_config(tmp_path: Path) -> TriageConfig:
         "spans:\n"
         "  k_db: 12.0\n"
     )
-    return load_triage_config(override)
+    return load_triage_config(override, profile=ACTIVE)
 
 
 @pytest.fixture
@@ -404,7 +404,7 @@ def asr_span_config(tmp_path: Path) -> TriageConfig:
         "  k_db: 12.0\n"
         "speech:\n"
     )
-    return load_triage_config(override)
+    return load_triage_config(override, profile=ACTIVE)
 
 
 @pytest.fixture
@@ -441,7 +441,7 @@ def span_quality_config(tmp_path: Path) -> TriageConfig:
         "    default_threshold: 0.5\n"
         "    label_thresholds: {Speech: 0.4}\n"
     )
-    return load_triage_config(override)
+    return load_triage_config(override, profile=ACTIVE)
 
 
 def window(start: float, end: float, scores: dict[str, float]) -> dict[str, Any]:
