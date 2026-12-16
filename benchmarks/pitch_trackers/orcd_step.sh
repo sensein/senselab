@@ -13,8 +13,9 @@
 #                   first PER_SPEAKER (default 5) PTDB recordings of each speaker. TIER=gpu needs ALLOC_GUARD (the
 #                   orcd-remote allocation guard) and an H100.
 #   STEP=aggregate  score every run: $CAMPAIGN/results/results.{csv,md}.
+# Array sizes: cpu-light 0-9 (nine trackers and the laryngograph pass), cpu-neural 0-4; gpu runs as one job.
 # Placeholders only (P-28). Example:
-#   sbatch -p "$PARTITION" -c 2 --mem=16G -t 4:00:00 --array=0-14 -o "$CAMPAIGN/logs/%x-%A_%a.out" \
+#   sbatch -p "$PARTITION" -c 2 --mem=16G -t 4:00:00 --array=0-9 -o "$CAMPAIGN/logs/%x-%A_%a.out" \
 #          --export=ALL,STEP=run,TIER=cpu-light,CAMPAIGN="$CAMPAIGN",SHA=<40-hex>,DATA_ROOT="$DATA_ROOT" \
 #          "$CAMPAIGN/checkout/benchmarks/pitch_trackers/orcd_step.sh"
 set -eo pipefail

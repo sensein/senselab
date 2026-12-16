@@ -6,7 +6,7 @@ penn
 swift-f0
 torchfcpe
 torch==2.11.0
-torchaudio
+torchaudio==2.11.0
 numpy
 scipy
 soundfile

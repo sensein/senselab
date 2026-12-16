@@ -55,6 +55,9 @@ voicing error at the best of a fixed threshold sweep (an oracle, labelled as suc
 its swept thresholds on `voiced_prob` are a different rule.
 
 torch is 2.11.0, not senselab's 2.15.0: penn's dependency `torbi` ships compiled kernels up to torch 2.11.
+torchaudio is pinned to 2.11.0, its pair: torchaudio 2.11.1 (released with torch 2.15.0, declaring only `torch>=2.11`)
+failed to load against torch 2.11.0 on ORCD (`libtorchaudio.so: undefined symbol:
+torch_exception_get_what_without_backtrace`, campaign 25b48606); `tests/lock_test.py` holds the pair.
 torbi 1.3.3 and later ship Linux wheels only for manylinux_2_34; ORCD nodes run Rocky 8 (glibc 2.28), so the first
 env job failed to resolve (`uv pip sync`, job 33200642). On ORCD every Python step therefore runs in
 `python:3.13-slim-bookworm` (glibc 2.36), pinned by digest, under apptainer (`--nv` for the GPU tier).
