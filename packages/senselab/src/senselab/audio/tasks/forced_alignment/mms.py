@@ -173,7 +173,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         return mono_item_samples(item, faults, EXPECTED_RATE, "mms", MIN_INPUT_NS)
 
     step_ns = state.model.step_samples * NS_PER_S // EXPECTED_RATE
-    return serve(items, injected(params), read, place, "mms", EXPECTED_RATE, step_ns)
+    return serve(items, injected(params), read, place, "mms", "aligner", EXPECTED_RATE, step_ns)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library

@@ -154,7 +154,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         return mono_item_samples(item, faults, EXPECTED_RATE, "pasketti-phonetic", MIN_INPUT_NS)
 
     step_ns = state.model.step_samples * NS_PER_S // EXPECTED_RATE
-    return serve(items, injected(params), read, place, "pasketti-phonetic", EXPECTED_RATE, step_ns)
+    return serve(items, injected(params), read, place, "pasketti-phonetic", "recogniser", EXPECTED_RATE, step_ns)
 
 
 def _check_params(params: Mapping[str, Any]) -> None:

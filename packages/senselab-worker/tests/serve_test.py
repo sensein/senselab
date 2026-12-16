@@ -595,3 +595,48 @@ def test_a_done_naming_a_load_wrongly_is_refused(bad: dict[str, Any]) -> None:
     """A negative count, or a load time on a request that did not load, is a protocol error."""
     with pytest.raises(ProtocolError):
         validate_message({"id": "r", "done": 0, **bad}, "done")
+
+
+@pytest.mark.logic
+def test_an_items_notes_travel_beside_its_outputs_and_are_no_part_of_them(tmp_path: Path) -> None:
+    """A result line holds `notes` as a sibling of `outputs`, for the items that have some."""
+
+    def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+        noted = {"outputs": {"x": 1}, "notes": [{"segment": 2, "backend": "b", "fault": "content", "message": "m"}]}
+        return [noted if item["id"] == "noted" else {"outputs": {"x": 1}} for item in items]
+
+    _, out = _session(tmp_path, [_init(tmp_path), _request("noted", "plain")], handle=handle)
+    noted, plain = _replies(out)
+    assert noted["outputs"] == {"x": 1} and noted["notes"] == [
+        {"segment": 2, "backend": "b", "fault": "content", "message": "m"}
+    ]
+    assert "notes" not in plain
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"outputs": {}, "notes": "text"},
+        {"outputs": {}, "notes": [1]},
+        {"error": ValueError("e"), "notes": []},
+    ],
+)
+def test_notes_that_are_no_list_of_objects_or_that_follow_an_error_are_a_protocol_error(
+    tmp_path: Path, entry: dict[str, Any]
+) -> None:
+    """The item's result is malformed, so every item gets the infrastructure `ProtocolError`."""
+    _, out = _session(tmp_path, [_init(tmp_path), _request("a")], handle=lambda s, items, p: [entry for _ in items])
+    [result] = _replies(out)
+    assert result["error"]["type"] == "ProtocolError"
+
+
+@pytest.mark.logic
+def test_a_result_line_with_malformed_notes_is_refused_by_the_validator() -> None:
+    """`validate_message` refuses notes that are no list of objects, and notes on an error."""
+    ok = {"id": "r", "item": "a", "outputs": {}}
+    validate_message({**ok, "notes": [{"segment": 0}]}, "result")
+    error = {"type": "E", "message": "m", "traceback": "", "fault": "content", "gap": False}
+    for bad in ({**ok, "notes": {}}, {**ok, "notes": [3]}, {"id": "r", "item": "a", "error": error, "notes": []}):
+        with pytest.raises(ProtocolError, match="notes|note"):
+            validate_message(bad, "result")

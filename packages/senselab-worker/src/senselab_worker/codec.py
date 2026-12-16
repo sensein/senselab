@@ -539,7 +539,11 @@ def _result(msg: dict[str, Any]) -> None:
         raise _fail("result", "it needs exactly one of 'outputs' and 'error'")
     if "outputs" in msg:
         _object(msg, "outputs", "result")
+        if "notes" in msg and any(type(n) is not dict for n in _typed(msg, "notes", "result", (list,))):
+            raise _fail("result", "a note is not an object")
         return
+    if "notes" in msg:
+        raise _fail("result", "an error result carries no notes")
     error = _object(msg, "error", "result")
     for key in ("type", "message", "traceback"):
         _typed(error, key, "result", (str,))

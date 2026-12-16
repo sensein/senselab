@@ -424,8 +424,8 @@ def _marks(text: str, at: dict[str, int]) -> dict[int, float]:
 
 
 @pytest.mark.logic
-def test_a_word_the_segment_cuts_has_no_span_and_one_wholly_in_its_context_is_dropped() -> None:
-    """`ab` has `a` before the segment and `b` in it, `cd` is in it, `ef` is after it: the segment holds `cd` alone."""
+def test_a_word_the_segment_cuts_or_that_is_wholly_in_its_context_keeps_its_text_and_has_no_span() -> None:
+    """`ab` has `a` before the segment and `b` in it, `cd` is in it, `ef` is after it: only `cd` is placed."""
     marks = _marks("", {"a": 45, "b": 55, "|": 62, "c": 70, "d": 80, "e": 110, "f": 112})
     marks[90] = CODES["|"] / 100
     audio = fx.coded(4.0, marks)
@@ -434,8 +434,8 @@ def test_a_word_the_segment_cuts_has_no_span_and_one_wholly_in_its_context_is_dr
     )
     [result] = _run([wire], model=Hears())
     [segment] = fx.read(result).segments
-    ab, cd = segment.children
-    assert (ab.text, ab.span, cd.text) == ("ab", None, "cd")
+    ab, cd, ef = segment.children
+    assert (ab.text, ab.span, cd.text, ef.text, ef.span) == ("ab", None, "cd", "ef", None)
     assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_800_000_000)
     assert segment.span is not None and segment.span.start_ns == 1_400_000_000
     assert segment.text == "ab cd ef"

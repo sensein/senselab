@@ -253,6 +253,13 @@ class TaskSpec(Frozen):
     bounded_by_input: tuple[NonEmptyStr, ...] = ()
 
     @model_validator(mode="after")
+    def _ports_are_not_reserved(self) -> "TaskSpec":
+        reserved = sorted(p for p in (*self.inputs, *self.outputs) if p.startswith("_"))
+        if reserved:
+            raise ValueError(f"{self.name}: port names starting with an underscore are reserved, got {reserved}")
+        return self
+
+    @model_validator(mode="after")
     def _like_names_an_input_of_the_output_type(self) -> "TaskSpec":
         for output, port in self.like.items():
             declared = self.inputs.get(port)

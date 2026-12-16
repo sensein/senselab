@@ -83,7 +83,8 @@ def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, 
     """Check the words of the 2.x segment `got` against the 1.x `expected` and return the largest differences.
 
     `expected` holds `(text, start_s, end_s)`; the differences, of starts and of ends, are in frames of `step_ns`.
-    A boundary may differ by `frames` frames and by the millisecond 1.x rounds to.
+    A boundary may differ by `frames` frames and by the millisecond 1.x rounds to. A word 1.x gives no length (its
+    start is its end) has no span in 2.x, which does not call that a placement.
 
     Raises:
         AssertionError: another list of words, a word with no span, or a boundary beyond the bound.
@@ -92,6 +93,8 @@ def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, 
     bound = frames * step_ns + ROUND_NS
     worst = [0, 0]
     for word, (text, start, end) in zip(got.children, expected, strict=True):
+        if word.span is None and end == start:
+            continue
         assert word.span is not None, (item_id, text)
         for k, (found, wanted) in enumerate(((word.span.start_ns, start), (word.span.end_ns, end))):
             difference = abs(found - round(wanted * NS))
@@ -388,6 +391,11 @@ def same_index_frames(  # noqa: PLR0913 - the item and variant, the words heard,
 
 
 CUTS = ((45, 175), (35, 72), (0, 70))
+WHOLE_FRAMES = {"mms": 1.0, "qwen-aligner": 20.0}
+"""The bound of a word a whole-text span holds, by backend: Qwen3 collapses words (ITS 109-113 for 90-97, 19 frames)."""
+WHOLE_TEXT_CUTS = ((62, 175), (70, 175))
+"""Spans that start after the end of the first word, whose text is the whole utterance's: the aligners place CONCORD, in
+the context, and keep it with no span."""
 """The spans, in 20 ms frames, cut inside the words of `6930-75918-0000`, whose MMS words are `CONCORD` from frame 29
 to 61 and `RETURNED` from 63 to 83: the first cuts the first word, the second both words, the third the second."""
 
@@ -398,11 +406,16 @@ def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span an
     worker: Any,  # noqa: ANN401 - a started worker
     span: tuple[int, int],
     bound: float,
+    *,
+    whole_text: bool = False,
 ) -> list[tuple[str, float | None, float | None]]:
     """Return `(text, start, end)` of the words `worker` places in the frames `span` of `item`, in frames.
 
-    The segment's text is the MMS reference words that overlap the span. A word the span cuts must have no span, every
-    word it holds must have one within `bound` frames of its MMS boundaries, and none lies outside it. The pasketti
+    The segment's text is the MMS reference words that overlap the span, or with `whole_text` all of them, so that some
+    lie outside it. A word the span cuts or that lies outside it must have no span (one within `bound` frames of its
+    edge may have none either: the backend's word may cross it) and the result a note naming it,
+    every word it holds must have one of some length within `bound` frames of its MMS boundaries, and none lies outside
+    it. The pasketti
     words are the model's own, read by index against the reference words, as many of them; the first of a span at the
     start of the recording (within a frame) and the last of one at its end may have none: the model puts a phone at the
     end of its window.
@@ -412,7 +425,7 @@ def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span an
     """
     step = CTC_STEP_NS / NS
     reference = [(t, round(a / step), round(b / step)) for t, a, b in item["words_own_characters"]]
-    overlapping = [r for r in reference if r[2] > span[0] and r[1] < span[1]]
+    overlapping = reference if whole_text else [r for r in reference if r[2] > span[0] and r[1] < span[1]]
     samples = _floats(item["samples"]).astype(numpy.float32)
     text = " ".join(t for t, _, _ in overlapping)
     start_ns, end_ns = span[0] * CTC_STEP_NS, span[1] * CTC_STEP_NS
@@ -422,7 +435,8 @@ def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span an
         "end_ns": end_ns,
         "clock_id": wire["inputs"]["audio"]["anchor"]["clock_id"],
     }
-    words = _segment(worker.run([wire], ALIGN_PARAMS)[0]).children
+    result = worker.run([wire], ALIGN_PARAMS)[0]
+    words = _segment(result).children
     placed = [
         (
             w.text,
@@ -435,14 +449,24 @@ def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span an
     recording = samples.size / (CTC_STEP_NS / NS * RATE)
     for index, ((text_, first, last), (_, start, end)) in enumerate(zip(overlapping, placed, strict=True)):
         if start is None or end is None:
-            at_the_recording_edge = backend == "pasketti-phonetic" and (
-                (index == 0 and span[0] <= 1) or (index == len(placed) - 1 and span[1] >= recording - 1)
+            collapsed = whole_text and backend == "qwen-aligner"
+            at_the_recording_edge = (
+                collapsed
+                or backend == "pasketti-phonetic"
+                and ((index == 0 and span[0] <= 1) or (index == len(placed) - 1 and span[1] >= recording - 1))
             )
-            assert first < span[0] or last > span[1] or at_the_recording_edge, (backend, span, text_, "no span")
+            assert first < span[0] + bound or last > span[1] - bound or at_the_recording_edge, (
+                backend,
+                span,
+                text_,
+                "no span",
+            )
             continue
-        assert span[0] <= start and end <= span[1], (backend, span, text_, start, end)
-        assert not (first < span[0] or last > span[1]), (backend, span, text_, "a cut word has a span")
+        assert span[0] <= start < end <= span[1], (backend, span, text_, start, end)
+        assert not (first < span[0] - bound or last > span[1] + bound), (backend, span, text_, "a cut word has a span")
         assert abs(start - first) <= bound and abs(end - last) <= bound, (backend, span, text_, start, end, first, last)
+    if any(start is None for _, start, _ in placed) and not backend == "pasketti-phonetic":
+        assert result.get("notes"), (backend, span, "words left without a span, and no note")
     return placed
 
 
@@ -503,6 +527,10 @@ def test_a_word_cut_by_a_segment_edge_has_no_span_and_the_others_follow_the_mms_
         record_property(
             f"words_{span[0]}_{span[1]}", json.dumps(cut_words(item, backend, worker, span, CUT_FRAMES[backend]))
         )
+    if backend != "pasketti-phonetic":
+        for span in WHOLE_TEXT_CUTS:
+            found = cut_words(item, backend, worker, span, WHOLE_FRAMES[backend], whole_text=True)
+            record_property(f"whole_text_{span[0]}_{span[1]}", json.dumps(found))
 
 
 @pytest.mark.logic
@@ -610,3 +638,20 @@ def test_the_edge_variants_add_or_cut_silence_around_the_speech_and_say_how_far_
     assert variants["lead0"][0].size == 10 * RATE - round((3.0 - 0.02) * RATE) and variants["lead0"][1] == -2.98
     assert variants["trail0"][0].size == round((6.0 + 0.02) * RATE) and variants["trail0"][1] == 0.0
     assert variants["both0"][0].size == round(3.04 * RATE) and variants["both0"][1] == -2.98
+
+
+@pytest.mark.logic
+def test_a_word_1x_gives_no_length_has_no_span_in_2x_and_no_other_word_may_lack_one() -> None:
+    """The reference's zero-length word (start equals end) is compared as no span; any other word without one fails."""
+    step = 20_000_000
+    expected = _words([("a", 0.5, 1.0), ("b", 1.0, 1.0)])
+    got = TranscriptNode(
+        text="a b",
+        children=(
+            TranscriptNode(text="a", span=_span(500_000_000, 1_000_000_000)),
+            TranscriptNode(text="b"),
+        ),
+    )
+    assert compare_words("u", got, expected, step, 1) == (0.0, 0.0)
+    with pytest.raises(AssertionError):
+        compare_words("u", got, _words([("a", 0.5, 1.0), ("b", 1.0, 1.5)]), step, 1)

@@ -24,7 +24,6 @@ from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.wire import from_wire_form
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
-from senselab_worker.notes import NOTES_KEY
 
 CLOCK = "clock-a"
 RATE = 16000
@@ -94,7 +93,7 @@ def test_samples_and_nanoseconds_round_trip(samples: int, rate: int) -> None:
     assert samples_of(ns_of(samples, rate), rate) == samples
 
 
-def _serve(*segments: dict, place: object) -> dict:  # type: ignore[type-arg]
+def _serve(*segments: dict, place: object, kind: str = "recogniser") -> dict:  # type: ignore[type-arg]
     item = fx.item("a", fx.tone(2.0), *segments)
     return serve(
         [item],
@@ -102,6 +101,7 @@ def _serve(*segments: dict, place: object) -> dict:  # type: ignore[type-arg]
         lambda i, faults: (numpy.zeros(32000, dtype=numpy.float32), "clock"),
         place,  # type: ignore[arg-type]
         "toy",
+        kind,  # type: ignore[arg-type]
         RATE,
         20_000_000,
     )[0]
@@ -138,7 +138,7 @@ def test_the_reason_of_each_unplaced_segment_is_a_note_of_the_item_and_a_placed_
         return region.text, _words_of(region.text)
 
     segments = (fx.segment("good", (0, fx.NS)), fx.segment("bad", (fx.NS, 2 * fx.NS)))
-    assert _serve(*segments, place=place)["outputs"][NOTES_KEY] == [
+    assert _serve(*segments, place=place)["notes"] == [
         {
             "segment": 1,
             "backend": "toy",
@@ -146,7 +146,7 @@ def test_the_reason_of_each_unplaced_segment_is_a_note_of_the_item_and_a_placed_
             "message": f"takes at most 1 ns; {SEGMENT_FIRST}",
         }
     ]
-    assert NOTES_KEY not in _serve(*segments[:1], place=place)["outputs"]
+    assert "notes" not in _serve(*segments[:1], place=place)
 
 
 @pytest.mark.logic
@@ -203,7 +203,8 @@ def test_a_word_inside_the_segment_is_placed_in_samples_of_the_segment() -> None
     """Absolute samples 1200..1500, with phones inside, are 200..500 of the segment; touching its edges is inside."""
     word = Word("w", 1200, 1500, 0.5, (Word("p", 1200, 1300), Word("q", 1300, 1500)))
     edge = Word("e", 1000, 2000)
-    [placed, touching] = confine([word, edge], REGION)
+    [placed, touching], left = confine([word, edge], REGION, "recogniser")
+    assert left == []
     assert (placed.start, placed.end, placed.confidence) == (200, 500, 0.5)
     assert [(c.start, c.end) for c in placed.children] == [(200, 300), (300, 500)]
     assert (touching.start, touching.end) == (0, 1000)
@@ -211,20 +212,56 @@ def test_a_word_inside_the_segment_is_placed_in_samples_of_the_segment() -> None
 
 @pytest.mark.logic
 def test_a_word_that_reaches_into_a_margin_keeps_its_text_and_has_no_span_at_all() -> None:
-    """A word across either edge has no span, nor have its parts, though some lie inside."""
+    """A word across either edge has no span; its parts that lie inside keep theirs, in samples of the segment."""
     before = Word("b", 900, 1100, None, (Word("b1", 900, 950), Word("b2", 1050, 1100)))
     after = Word("a", 1900, 2100, None, (Word("a1", 1900, 1950), Word("a2", 2050, 2100)))
-    [cut_before, cut_after] = confine([before, after], REGION)
+    [cut_before, cut_after], left = confine([before, after], REGION, "recogniser")
+    assert left == ["b", "a"]
     for cut, text in ((cut_before, "b"), (cut_after, "a")):
-        assert cut.text == text and (cut.start, cut.end) == (None, None)
-        assert all((c.start, c.end) == (None, None) for c in cut.children) and len(cut.children) == 2
+        assert cut.text == text and (cut.start, cut.end) == (None, None) and len(cut.children) == 2
+    assert [(c.start, c.end) for c in cut_before.children] == [(None, None), (50, 100)]
+    assert [(c.start, c.end) for c in cut_after.children] == [(900, 950), (None, None)]
 
 
 @pytest.mark.logic
 def test_a_word_only_in_a_margin_is_dropped_and_an_unplaced_word_stays() -> None:
     """Speech wholly before or after the segment is context; a word given no span is not a margin word."""
     words = [Word("early", 100, 900), Word("kept", 1100, 1200), Word("late", 2000, 2500), Word("none", None, None)]
-    assert [w.text for w in confine(words, REGION)] == ["kept", "none"]
+    kept, left = confine(words, REGION, "recogniser")
+    assert [w.text for w in kept] == ["kept", "none"] and left == []
+
+
+@pytest.mark.logic
+def test_a_word_of_a_forced_aligner_outside_the_segment_is_kept_with_no_span_and_left_a_note() -> None:
+    """The text is the transcript's, so an aligner's word the audio places in the context stays, spanless."""
+    words = [Word("early", 100, 900), Word("kept", 1100, 1200), Word("late", 2000, 2500), Word("none", None, None)]
+    kept, left = confine(words, REGION, "aligner")
+    assert [(w.text, w.start) for w in kept] == [("early", None), ("kept", 100), ("late", None), ("none", None)]
+    assert left == ["early", "late"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("kind", ["aligner", "recogniser"])
+def test_a_word_of_no_length_is_no_placement_and_has_no_span(kind: str) -> None:
+    """A span from 1500 to 1500 inside the segment is no placement: the word stays with no span."""
+    kept, left = confine([Word("to", 1500, 1500), Word("on", 1200, 1300)], REGION, kind)  # type: ignore[arg-type]
+    assert [(w.text, w.start) for w in kept] == [("to", None), ("on", 200)] and left == ["to"]
+
+
+@pytest.mark.logic
+def test_the_words_left_without_a_span_are_one_note_of_their_segment() -> None:
+    """A segment's note names its index and the words, and the item is placed, not failed."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        return "a b", [Word("a", 100, 900), Word("b", 4000, 5000)]
+
+    result = _serve(fx.segment("a b", (250_000_000, 500_000_000)), place=place, kind="aligner")
+    [note] = result["notes"]
+    assert (note["segment"], note["backend"], note["fault"]) == (0, "toy", "content")
+    assert "a" in note["message"] and "without a span" in note["message"]
+    assert [w.span is None for w in fx.read(result).segments[0].children] == [True, False]
+    dropped = _serve(fx.segment("a b", (250_000_000, 500_000_000)), place=place)
+    assert "notes" not in dropped
 
 
 @pytest.mark.logic
@@ -238,6 +275,7 @@ def test_serve_places_what_confine_keeps_of_the_words_a_backend_found_in_its_win
     [segment] = fx.read(result).segments
     b, c = segment.children
     assert (b.text, b.span is not None, c.text, c.span) == ("b", True, "c", None)
+    assert [n["segment"] for n in result["notes"]] == [0]
     assert segment.span is not None and segment.span.start_ns == 250_000_000
 
 
@@ -256,3 +294,17 @@ def test_a_window_is_the_segment_with_its_real_context_and_noise_only_where_aske
     numpy.testing.assert_array_equal(padded.samples[MARGIN_SAMPLES:], clipped.samples)
     assert abs(float(numpy.sqrt(numpy.mean(padded.samples[:MARGIN_SAMPLES] ** 2))) - NOISE_RMS) < NOISE_RMS * 0.1
     numpy.testing.assert_array_equal(padded.samples, window(x, Region("e", 0, 4000), padded=True).samples)
+
+
+@pytest.mark.logic
+def test_a_note_names_the_first_words_left_and_how_many_there_are() -> None:
+    """Seven words left are counted, five are named, and the list says it goes on."""
+    words = [Word(f"w{i}", 100 + i, 110 + i) for i in range(7)]
+    _, left = confine(words, REGION, "aligner")
+    assert len(left) == 7
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        return "w", words
+
+    [note] = _serve(fx.segment("w", (250_000_000, 500_000_000)), place=place, kind="aligner")["notes"]
+    assert note["message"].startswith("7 word(s)") and note["message"].endswith("w0, w1, w2, w3, w4, ...")

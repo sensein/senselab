@@ -465,7 +465,11 @@ def test_an_untimed_transcript_over_the_limit_says_to_segment_the_audio_first() 
 
 
 EDGE_FRAMES = 4
-"""How far, in 20 ms frames, the start of a word may lie from that of the same word of another run or of MMS."""
+"""How far, in 20 ms frames, a word start may lie from that of the same word of another run or of MMS.
+
+The end of a word between words is not asserted: it stops with the last phone, 1 to 7 frames before the MMS word's,
+which takes in the pause that follows.
+"""
 SPEECH = next(p for p in Path(__file__).resolve().parents if (p / "tutorial_audio_files").is_dir()) / (
     "tutorial_audio_files/sample_speech.wav"
 )
@@ -521,3 +525,32 @@ def test_words_follow_the_speech_when_silence_is_added_and_the_recordings_edge_w
                 continue
             moved = got.span.start_ns - was.span.start_ns - lead * fx.NS // pp.EXPECTED_RATE
             assert abs(moved) <= EDGE_FRAMES * 20_000_000, (name, was.text, moved)
+
+
+@pytest.mark.logic
+def test_a_word_whose_phones_run_from_the_context_into_the_segment_has_no_span_but_its_inside_phones_keep_theirs() -> (
+    None
+):
+    """`ɛ` before the segment and `n` in it, no delimiter between, is one word cut by the edge; `æ` in it is whole."""
+    marks = {45: 0.02, 55: 0.03, 62: 0.01, 70: 0.04, 90: 0.01, 120: 0.03}
+    wire = fx.item("a", fx.coded(4.0, marks), fx.segment("x", (50 * 20_000_000, 100 * 20_000_000)))
+    [result] = _run([wire], model=Marked())
+    [segment] = fx.read(result).segments
+    cut, whole = segment.children
+    assert (cut.text, cut.span) == ("ɛn", None)
+    outside, inside = cut.children
+    assert outside.span is None and inside.span is not None
+    assert (inside.span.start_ns, inside.span.end_ns) == (1_100_000_000, 1_120_000_000)
+    assert whole.text == "æ" and whole.span is not None
+    assert (whole.span.start_ns, whole.span.end_ns) == (1_400_000_000, 1_420_000_000)
+    assert segment.span is not None and segment.span.start_ns == 1_400_000_000
+    assert [n["segment"] for n in result["notes"]] == [0]
+
+
+@pytest.mark.logic
+def test_a_phone_the_model_puts_at_the_edge_of_its_window_leaves_its_word_no_span() -> None:
+    """A phone at the window's first frame, in the noise before a recording, joins the first word and cuts it."""
+    [result] = _run([fx.item("a", fx.burst(3.0, 0.0, 1.0))], model=Edged(joined=True))
+    [segment] = fx.read(result).segments
+    [word] = segment.children
+    assert word.text == "æɛn" and word.span is None

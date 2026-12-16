@@ -5,12 +5,12 @@ Imports are the standard library, numpy and `senselab_worker`, so an isolated ba
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy
 from senselab_worker.fake import FakeFaults
 from senselab_worker.faults import ContentFault
-from senselab_worker.notes import NOTES_KEY, unplaced
+from senselab_worker.notes import unplaced
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
@@ -164,29 +164,45 @@ def shifted(word: Word, origin: int) -> Word:
     )
 
 
-def _unspanned(word: Word) -> Word:
-    return Word(word.text, None, None, word.confidence, tuple(_unspanned(c) for c in word.children))
+Kind = Literal["aligner", "recogniser"]
+"""What a backend does with the text: an aligner places the transcript's own words, a recogniser hears its own."""
 
 
-def confine(words: Sequence[Word], region: Region) -> list[Word]:
-    """Return the `words` found in a window, in samples of the audio, as the `region` holds them, in its samples.
+def _unspanned(word: Word, region: Region) -> Word:
+    """Return `word` with no span; a part that lies inside `region` keeps its own, in samples of the region."""
+    parts = []
+    for part in word.children:
+        inside = part.start is not None and part.end is not None and region.start <= part.start < part.end <= region.end
+        parts.append(shifted(part, -region.start) if inside else _unspanned(part, region))
+    return Word(word.text, None, None, word.confidence, tuple(parts))
 
-    A word wholly outside the region is context and is dropped. One that reaches across its edge, its parts included,
-    is cut: it keeps its text and has no span. A word with no span stays as it is.
+
+def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Word], list[str]]:
+    """Return the `words` found in a window, in samples of the audio, as the `region` holds them, and what is left.
+
+    A word inside the region is in its samples. One that reaches across its edge, or has no length, keeps its text and
+    has no span; the parts of it that lie inside keep theirs. One wholly outside it is context: an aligner's word is
+    the transcript's, so it stays with no span, and a recogniser's is dropped. A word given no span stays as it is.
+    The second value is the text of each word the region left without a span.
     """
-    kept = []
+    kept: list[Word] = []
+    left: list[str] = []
     for word in words:
         if word.start is None or word.end is None:
             kept.append(word)
-        elif word.end <= region.start or word.start >= region.end:
-            continue
-        elif word.start < region.start or word.end > region.end:
-            kept.append(_unspanned(word))
+        elif word.end <= word.start or word.start < region.start or word.end > region.end:
+            outside = word.end <= region.start or word.start >= region.end
+            if outside and kind == "recogniser":
+                continue
+            kept.append(_unspanned(word, region))
+            left.append(word.text)
         else:
             kept.append(shifted(word, -region.start))
-    return kept
+    return kept, left
 
 
+MAX_NAMED = 5
+"""The words a note of words left without a span names."""
 INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 """The keys of the `init` a worker of `audio.align` takes."""
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
@@ -240,20 +256,30 @@ def model_bytes(state: State) -> int:
     return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
 
 
-def serve(  # noqa: PLR0913 - the items and their faults, how to read and place them, the backend, the rate and step
+def _left_message(left: Sequence[str]) -> str:
+    shown = ", ".join(left[:MAX_NAMED])
+    return (
+        f"{len(left)} word(s) left without a span, being outside the segment, across its edge or of no length: "
+        f"{shown}{', ...' if len(left) > MAX_NAMED else ''}"
+    )
+
+
+def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, the backend and its kind, the rate, step
     items: list[dict[str, Any]],
     faults: FakeFaults,
     read: Read,
     place: Place,
     backend: str,
+    kind: Kind,
     rate: int,
     step_ns: int,
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
     Each segment of an item's transcript is placed alone. One that cannot be (a content fault of its own) keeps its
-    words with no span, and the item's outputs carry a note of it under `NOTES_KEY`: its index, `backend`, and why. The
-    item fails when no segment is placed, and when a segment with no span is longer than the backend places.
+    words with no span, and the item carries a note of it beside its outputs: its index, `backend`, and why. A segment
+    whose words `confine` left without a span has a note too. The item fails when no segment is placed, and when a
+    segment with no span is longer than the backend places.
     """
     results: list[dict[str, Any]] = []
     for item in items:
@@ -264,7 +290,9 @@ def serve(  # noqa: PLR0913 - the items and their faults, how to read and place 
             for index, region in enumerate(regions(item["inputs"]["transcript"], samples.size, rate)):
                 try:
                     text, placed = place(samples, region)
-                    placed = confine(placed, region)
+                    placed, left = confine(placed, region, kind)
+                    if left:
+                        notes.append(unplaced(index, backend, ContentFault(_left_message(left))))
                 except ContentFault as fault:
                     if isinstance(fault, TooLong) and not region.spanned:
                         raise
@@ -276,9 +304,7 @@ def serve(  # noqa: PLR0913 - the items and their faults, how to read and place 
             if first_fault is not None and len(notes) == len(found):
                 raise first_fault
             outputs: dict[str, Any] = {"transcript": aligned(found, words, samples.size, rate, clock_id, step_ns)}
-            if notes:
-                outputs[NOTES_KEY] = notes
-            results.append({"outputs": outputs})
+            results.append({"outputs": outputs, **({"notes": notes} if notes else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

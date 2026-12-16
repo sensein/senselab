@@ -129,7 +129,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_samples(item, faults, EXPECTED_RATE, "qwen-aligner", MIN_INPUT_NS)
 
-    return serve(items, injected(params), read, place, "qwen-aligner", EXPECTED_RATE, STEP_NS)
+    return serve(items, injected(params), read, place, "qwen-aligner", "aligner", EXPECTED_RATE, STEP_NS)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) -> list[Word]:  # noqa: ANN401 - a model

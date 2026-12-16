@@ -18,6 +18,7 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import Event, EventLog, read_events, run_dir_of, status_from
 from senselab_core.runtime.execution.executor import JobRef, Unplaced
+from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
@@ -146,13 +147,21 @@ def test_the_execution_activity_records_the_unplaced_segments_and_an_item_withou
 @pytest.mark.contract
 def test_a_malformed_note_fails_its_job_and_no_other(tmp_path: Path) -> None:
     """A note that is not an unplaced segment is a fault of its item, and its neighbour still finishes."""
-    for bad in ("badnote", "textnote"):
-        placed, values = _plan(f"fine {bad}", bad)
-        outcome, events = _run(placed, values, tmp_path, bad)
-        assert [e.kind for e in events if e.kind in {"finished", "failed"}] == ["finished", "failed"], bad
-        assert not [e for e in events if e.kind == "unplaced"] and outcome is not None
+    placed, values = _plan("fine", "badnote")
+    outcome, events = _run(placed, values, tmp_path)
+    assert [e.kind for e in events if e.kind in {"finished", "failed"}] == ["finished", "failed"]
+    assert not [e for e in events if e.kind == "unplaced"] and outcome is not None
     [failed] = [e for e in events if e.kind == "failed"]
-    assert failed.failure is not None and "are a list" in failed.failure.message
+    assert failed.failure is not None and failed.failure.fault == "content"
+
+
+@pytest.mark.contract
+def test_a_key_named_notes_among_the_outputs_is_no_note(tmp_path: Path) -> None:
+    """Notes are a sibling of the outputs: an output called `_notes` is read as an output, never as notes."""
+    placed, values = _plan("_notes")
+    outcome, events = _run(placed, values, tmp_path)
+    assert [e.kind for e in events if e.kind in {"finished", "failed"}] == ["finished"]
+    assert not [e for e in events if e.kind == "unplaced"] and outcome is not None
 
 
 def _event(kind: str, **fields: Any) -> Event:  # noqa: ANN401 - the fields of an event
@@ -189,3 +198,16 @@ def test_explain_shows_the_reason_an_unplaced_event_carries() -> None:
     reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
     line = _event_line(_event("unplaced", unplaced=reason))
     assert line.endswith("segment 3 left unplaced by mms (content): no character")
+
+
+@pytest.mark.contract
+def test_an_isolated_worker_sends_the_notes_beside_the_outputs(backends_importable: None) -> None:
+    """The client hands a result its notes as the worker wrote them, and an item with none has none."""
+    with open_worker(source_tree_python(), "backends.noting_backend_fixture", init={}, request_timeout=30) as client:
+        plain, noted = client.run(
+            [{"id": "a", "inputs": {"text": "fine"}}, {"id": "b", "inputs": {"text": "note"}}], {}
+        )
+    assert "notes" not in plain and noted["outputs"] == {"value": "note"}
+    assert noted["notes"] == [
+        {"segment": 1, "backend": "noting", "fault": "content", "message": "a segment holds 10 ms"}
+    ]

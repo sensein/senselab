@@ -1,11 +1,8 @@
-"""The notes an item's result carries beside its outputs: what a backend left out of them, and why."""
+"""The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out, and why."""
 
-from typing import Any, Final
+from typing import Any
 
 from senselab_worker.faults import classify, wire_text
-
-NOTES_KEY: Final = "_notes"  # invariant: the key of an item's outputs that holds its notes, never a task's port
-"""The key of an item's `outputs` that holds its notes, a list; the host reads it out before the outputs are typed."""
 
 
 def unplaced(segment: int, backend: str, exc: BaseException) -> dict[str, Any]:

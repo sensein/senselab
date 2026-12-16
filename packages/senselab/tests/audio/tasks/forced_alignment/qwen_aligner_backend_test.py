@@ -319,14 +319,14 @@ def _marked(*runs: tuple[str, float, float]) -> Any:  # noqa: ANN401 - an Audio
 
 
 @pytest.mark.logic
-def test_a_word_the_segment_cuts_has_no_span_and_one_wholly_in_its_context_is_dropped() -> None:
+def test_a_word_the_segment_cuts_or_that_is_wholly_in_its_context_keeps_its_text_and_has_no_span() -> None:
     """`ab` runs from 0.9 s into a segment of 1 s to 2 s, `cd` lies in it, `ef` is after it: only `cd` is placed."""
     audio = _marked(("ab", 0.9, 1.1), ("cd", 1.3, 1.5), ("ef", 2.2, 2.4))
     wire = fx.item("a", audio, fx.segment("ab cd ef", (fx.NS, 2 * fx.NS)))
     [result] = qa.handle(State(Finds()), [wire], fx.PARAMS)
     [segment] = fx.read(result).segments
-    ab, cd = segment.children
-    assert (ab.text, ab.span, cd.text) == ("ab", None, "cd")
+    ab, cd, ef = segment.children
+    assert (ab.text, ab.span, cd.text, ef.text, ef.span) == ("ab", None, "cd", "ef", None)
     assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_300_000_000, 1_500_000_000)
     assert segment.span is not None and segment.span.start_ns == 1_300_000_000
 
@@ -338,3 +338,17 @@ def test_a_word_whose_audio_runs_to_the_edge_of_its_segment_stays_placed() -> No
     [result] = qa.handle(State(Finds()), [fx.item("a", audio, fx.segment("cd ef", (fx.NS, 2 * fx.NS)))], fx.PARAMS)
     [segment] = fx.read(result).segments
     assert [w.span is not None for w in segment.children] == [True, True]
+
+
+@pytest.mark.logic
+def test_a_word_the_aligner_gives_no_length_is_left_with_no_span() -> None:
+    """A zero-length span is no placement, so the word stays in the transcript with none."""
+
+    class Zero(qa.StubModel):
+        def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+            return [("one", 0.1, 0.4), ("to", 0.5, 0.5), ("three", 0.6, 0.9)]
+
+    [result] = qa.handle(State(Zero()), [fx.item("a", fx.tone(2.0), fx.segment("one to three"))], fx.PARAMS)
+    [segment] = fx.read(result).segments
+    assert [(w.text, w.span is None) for w in segment.children] == [("one", False), ("to", True), ("three", False)]
+    assert result["notes"][0]["message"].endswith(": to")

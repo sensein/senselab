@@ -29,7 +29,6 @@ from pydantic import BaseModel
 from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
 from senselab_worker.faults import FaultClass, ProtocolError, classification
-from senselab_worker.notes import NOTES_KEY
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
@@ -213,15 +212,14 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
     if "error" in result:
         return _failed(ItemFailed(FaultRecord.of(result["error"])))
     policy = carry.run.identity_policy
-    held = dict(result["outputs"])
-    reported = held.pop(NOTES_KEY, [])
     try:
-        if not isinstance(reported, list):
-            raise TypeError(f"the notes of an item are a list, not a {type(reported).__name__}")
-        notes = [Unplaced.model_validate(n).model_dump(mode="json") for n in reported]
-        read, outputs = as_stored(job.call.task, as_wire(held), job.anchors)
+        notes = [Unplaced.model_validate(n).model_dump(mode="json") for n in result.get("notes", ())]
+    except ValueError as exc:
+        return _failed(ItemFailed(FaultRecord.from_exception(exc)))
+    try:
+        read, outputs = as_stored(job.call.task, as_wire(result["outputs"]), job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
-    except (OutputTypeMismatch, ValueError, TypeError) as exc:
+    except OutputTypeMismatch as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
     lengths: dict[str, Mapping[str, object]] = {
