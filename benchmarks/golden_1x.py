@@ -4,8 +4,9 @@ A golden script runs in the environment of a synced 1.x checkout and imports thi
 """
 
 import io
+import re
 import tarfile
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
 
@@ -60,3 +61,35 @@ def utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
             if len(found) == count:
                 break
     return found
+
+
+def offline_load_of(hub_cache: Path, model_id: str, commit: str, environ: MutableMapping[str, str]) -> None:
+    """Let an offline pyannote 3 load of `model_id` find `commit`, staged in `hub_cache`, through `environ`.
+
+    pyannote 3 reads `PYANNOTE_CACHE`, not the hub cache, and loads the ref `main`; this points the first at the hub
+    cache and makes `refs/main` of the model name `commit`.
+
+    Raises:
+        ValueError: `commit` is not a 40-hex commit.
+    """
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"refs/main is pinned to a 40-hex commit, not {commit!r}")
+    ref = hub_cache / f"models--{model_id.replace('/', '--')}" / "refs" / "main"
+    ref.parent.mkdir(parents=True, exist_ok=True)
+    staged = ref.with_name(f"main.{commit}.tmp")
+    staged.write_text(commit)
+    staged.replace(ref)
+    environ["PYANNOTE_CACHE"] = str(hub_cache)
+
+
+def require_worker_device(device: str, cuda_available: bool) -> None:
+    """Refuse a reference worker whose torch sees cuda unless `device` is `cuda`, so a recorded device is the one used.
+
+    Raises:
+        RuntimeError: `device` is `cuda` and torch cannot use it (1.x workers fall back to cpu silently), or
+            `device` is `cpu` and it can.
+    """
+    if cuda_available != (device == "cuda"):
+        raise RuntimeError(
+            f"the reference worker is asked for {device} and torch.cuda.is_available() is {cuda_available}"
+        )

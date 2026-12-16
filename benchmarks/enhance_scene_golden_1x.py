@@ -16,11 +16,12 @@ model loads float32, as 2.x does, and the enhancement record names its dtype. 1.
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import torch
-from golden_1x import RATE, hex_of, utterances
+from golden_1x import RATE, hex_of, offline_load_of, require_worker_device, utterances
 
 KINDS = ("enhance", "scene")
 
@@ -46,9 +47,35 @@ def _enhance(  # noqa: PLR0913 - the audio, the model and its revision, the devi
 
 
 def _scene(audio: Any, model_id: str, revision: str, device: Any) -> dict[str, Any]:  # noqa: ANN401 - 1.x
-    """Return the 1.x Brouhaha frames of `audio`."""
+    """Return the 1.x Brouhaha frames of `audio`, computed on `device` by a worker that is checked to see it."""
+    import subprocess  # noqa: PLC0415 - read only here
+
+    from huggingface_hub import constants, snapshot_download  # noqa: PLC0415 - 1.x
+    from senselab.utils.cuda_probe import HostCuda, pick_torch_index  # noqa: PLC0415 - 1.x
+    from senselab.utils.subprocess_venv import ensure_venv, venv_python  # noqa: PLC0415 - 1.x
+
+    from senselab.audio.tasks.scene_quality import brouhaha as brouhaha_1x  # noqa: PLC0415 - 1.x
     from senselab.audio.tasks.scene_quality.brouhaha import extract_brouhaha_frames  # noqa: PLC0415 - 1.x
 
+    snapshot_download(model_id, revision=revision, token=os.environ.get("HF_TOKEN"))
+    offline_load_of(Path(constants.HF_HUB_CACHE), model_id, revision, os.environ)
+    ceiling = brouhaha_1x._BROUHAHA_MAX_CUDA_VERSION  # noqa: SLF001 - the newest CUDA its torch pin has wheels for
+    host = HostCuda(version=ceiling if device.value == "cuda" else None, source="none", raw="")
+    os.environ["SENSELAB_TORCH_INDEX_URL"] = pick_torch_index(host, max_cuda_version=ceiling).url
+    venv = ensure_venv(
+        brouhaha_1x._BROUHAHA_VENV,  # noqa: SLF001
+        brouhaha_1x._BROUHAHA_REQUIREMENTS,  # noqa: SLF001
+        python_version=brouhaha_1x._BROUHAHA_PYTHON,  # noqa: SLF001
+        max_cuda_version=ceiling,
+    )
+    probe = subprocess.run(  # noqa: S603 - the venv interpreter 1.x built
+        [str(venv_python(venv)), "-c", "import torch; print(torch.cuda.is_available())"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    worker_cuda = probe.stdout.strip() == "True"
+    require_worker_device(device.value, worker_cuda)
     frames = extract_brouhaha_frames([audio], device=device, model_id=model_id, revision=revision)[0]
     assert frames is not None, "1.x returned no Brouhaha frames"
     return {
@@ -56,6 +83,7 @@ def _scene(audio: Any, model_id: str, revision: str, device: Any) -> dict[str, A
         "snr_db": hex_of(frames.snr_db),
         "c50_db": hex_of(frames.c50_db),
         "frame_hop_s": frames.frame_hop_s,
+        "worker_cuda": worker_cuda,
     }
 
 

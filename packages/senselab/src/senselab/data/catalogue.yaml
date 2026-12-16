@@ -141,3 +141,9 @@ entries:
     source: google/gemma-4-31B-it-qat-w4a16-ct README.md at 52f3f65bc7a02d555763bc923bd1d9094898219d
     verified: {date: 2026-11-01, how: hf-card}
     gated: false
+batch_invariance:
+- {backend: audio.embeddings/transformers, backend_version: '1', model: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188284', verdict: pass}
+- {backend: audio.classify/transformers, backend_version: '1', model: f826b80d28226b62986cc218e5cec390b1096902, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: f5e4f31ff199092ec5046f13e2624d4f7bcaae8ebfa9ecf84e1cb440794f7aae, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}
+- {backend: yamnet, backend_version: '1', model: da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7, env_lock: f44ef9ba2be62934547981bd369cef572efd93cd8e07edc33f66e136c477b321, device: cpu, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}
+- {backend: sepformer, backend_version: '1', model: 90b3c5c3ffe3e04387b566715ab5fff36ec7b9d9, env_lock: af3753b507323962669185dc84b0b44affef3811ccf9f1acb11c669a25db2fcd, device: cuda, backend_params: 6d7e1ee882214620f7ac13172cd81f300b785cea55fe01574715647661ee81dd, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188287', verdict: pass}
+- {backend: brouhaha, backend_version: '1', model: c93c9b537732dd50c28c0366c73f560c3a7aeb02, env_lock: 081070cfcdf150224f5d72b91ef74b49846c674f1fee6d864cb6d47e3130dfe8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188287', verdict: pass}
