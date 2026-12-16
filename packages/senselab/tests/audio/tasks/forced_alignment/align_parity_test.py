@@ -1,0 +1,451 @@
+"""`qwen-asr`, `qwen-aligner` and `mms` against 1.x `QwenASR` and `align_transcriptions`; pasketti on the fixture."""
+
+import contextlib
+import json
+import os
+import sys
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.audio.tasks.forced_alignment import mms, qwen_aligner
+from senselab.audio.tasks.speech_to_text import qwen_asr
+from senselab.audio.tasks.speech_to_text.qwen_asr_backend import PASKETTI_WORD
+from senselab.metrics.tasks.wer import WerParams
+from senselab.metrics.tasks.wer import score as wer_score
+from senselab_core.kernel.results import Transcript, TranscriptNode
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.compare import RunConfigFile, Threshold, frames_of
+from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.consolidation import load_inventory
+from senselab_core.testing.golden import check_reference, check_resolved, reference_python, run_golden
+from senselab_core.testing.workers import RealWorkers
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[5]
+MEMBERS = HERE.parents[2] / "consolidation" / "members.yaml"
+LIBRISPEECH = ROOT / "benchmarks" / "manifests" / "librispeech-test-clean.yaml"
+GENERATOR = ROOT / "benchmarks" / "align_golden_1x.py"
+UTTERANCES = 3
+"""How many LibriSpeech utterances each comparison uses: the first three of test-clean, of 8, 9 and 17 words."""
+MIN_WORDS = 5
+"""The fewest words an utterance of a timing comparison holds, so that a boundary between words is compared."""
+ROUND_NS = 500_000
+"""Half of 1 ms: 1.x rounds every word time to a millisecond."""
+NS = 1_000_000_000
+RATE = 16_000
+CTC_STEP_NS = 20_000_000
+"""The 20 ms frame of MMS and of pasketti-phonetic; the env tests read it from each pinned config."""
+ONE_X_PYTHON = "QWEN_1X_PYTHON"
+"""The variable naming the interpreter of the synced 1.x checkout of `REFERENCE_1X`."""
+MODULES_1X = "senselab.audio.tasks.speech_to_text.qwen, senselab.audio.tasks.forced_alignment.forced_alignment"
+"""The 1.x modules a reference interpreter imports and a 2.x one lacks."""
+REFERENCE_1X = "c4bb902b71725dd758dfad92b9f6fc182c71fef6"
+"""The alpha commit the parity runs against: the 1.x parent of the Task 1 mark, which is a 2.x commit."""
+ASR_PARAMS: dict[str, Any] = {"language": None, "timestamps": "word", "backend_params": {}}
+ALIGN_PARAMS: dict[str, Any] = {"language": None, "backend_params": {}}
+ALIGNER = qwen_aligner.MODEL_ID
+
+
+def _device_params() -> list[str]:
+    torch = pytest.importorskip("torch")
+    return ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
+
+
+def _floats(hexed: str) -> numpy.ndarray:
+    return numpy.frombuffer(bytes.fromhex(hexed), dtype="<f8")
+
+
+def require_timed_words(items: Sequence[Mapping[str, Any]], minimum: int = MIN_WORDS) -> None:
+    """Check that every item of a golden holds at least `minimum` words at more than one start time.
+
+    Raises:
+        AssertionError: an item with fewer words or all at one time, which would pass a worker that spreads or stacks
+            its words.
+    """
+    for item in items:
+        starts = {round(word[1], 6) for word in item["words"]}
+        assert len(item["words"]) >= minimum and len(starts) > 1, (item["id"], len(item["words"]), len(starts))
+
+
+def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, the time step and the frames
+    item_id: str, got: TranscriptNode, expected: Sequence[Sequence[Any]], step_ns: int, frames: int
+) -> tuple[float, float]:
+    """Check the words of the 2.x segment `got` against the 1.x `expected` and return the largest differences.
+
+    `expected` holds `(text, start_s, end_s)`; the differences, of starts and of ends, are in frames of `step_ns`.
+    A boundary may differ by `frames` frames and by the millisecond 1.x rounds to.
+
+    Raises:
+        AssertionError: another list of words, a word with no span, or a boundary beyond the bound.
+    """
+    assert [w.text for w in got.children] == [str(w[0]) for w in expected], item_id
+    bound = frames * step_ns + ROUND_NS
+    worst = [0, 0]
+    for word, (text, start, end) in zip(got.children, expected, strict=True):
+        assert word.span is not None, (item_id, text)
+        for k, (found, wanted) in enumerate(((word.span.start_ns, start), (word.span.end_ns, end))):
+            difference = abs(found - round(wanted * NS))
+            assert difference <= bound, (item_id, text, "start" if k == 0 else "end", difference, bound)
+            worst[k] = max(worst[k], difference)
+    return worst[0] / step_ns, worst[1] / step_ns
+
+
+def _transcript(text: str) -> Transcript:
+    return Transcript(segments=(TranscriptNode(text=text),) if text else ())
+
+
+def compare_text(item: Mapping[str, Any], got: Transcript, bound: Threshold) -> float:
+    """Check `got` against the 1.x text of `item`, equal as written, and return its word error rate against it.
+
+    Raises:
+        AssertionError: another text, or a word error rate above `bound`.
+    """
+    metric = wer_score({"reference": _transcript(item["text"]), "hypothesis": got}, WerParams())
+    assert metric.value <= bound.atol + bound.rtol * metric.value, (item["id"], metric.value, item["text"])
+    assert " ".join(n.text for n in got.segments) == item["text"], item["id"]
+    return float(metric.value)
+
+
+@contextlib.contextmanager
+def cuda_visible(visible: bool) -> Iterator[None]:
+    """Hide the GPUs from the processes started inside unless `visible`, so a 1.x run is on the device it records."""
+    saved = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if not visible:
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    try:
+        yield
+    finally:
+        if saved is None:
+            os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+        else:
+            os.environ["CUDA_VISIBLE_DEVICES"] = saved
+
+
+def _golden(  # noqa: PLR0913 - the kind, the model and its revision, the device, a directory, extra arguments
+    kind: str, model: str, revision: str, device: str, directory: Path, *extra: str
+) -> dict[str, Any]:
+    python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULES_1X)
+    archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
+    out = directory / f"{kind}-{model.replace('/', '--')}-{device}.json"
+    with cuda_visible(device == "cuda"):
+        record = run_golden(python, GENERATOR, archive, UTTERANCES, out, kind, model, revision, device, *extra)
+    assert record["device"] == device, f"the golden ran on {record['device']}, not {device}"
+    return record
+
+
+def _aligner_pin() -> list[str]:
+    return ["--pin", ALIGNER, qwen_asr.ALIGNER["identity"]]
+
+
+def _asr_item(name: str, samples: numpy.ndarray) -> dict[str, Any]:
+    return {"id": name, "inputs": {"audio": wire_form(Audio.from_array(samples[None, :], RATE))}}
+
+
+def _align_item(name: str, samples: numpy.ndarray, text: str) -> dict[str, Any]:
+    return _asr_item(name, samples) | {
+        "inputs": {**_asr_item(name, samples)["inputs"], "transcript": wire_form(_transcript(text))}
+    }
+
+
+def _member(name: str) -> Any:  # noqa: ANN401 - an inventory member
+    (member,) = [m for g in load_inventory(MEMBERS).groups for m in g.members if m.name == name]
+    return member
+
+
+def _segment(result: Mapping[str, Any]) -> TranscriptNode:
+    assert "outputs" in result, result.get("error")
+    out = from_wire_form(result["outputs"]["transcript"])
+    assert isinstance(out, Transcript) and len(out.segments) == 1
+    return out.segments[0]
+
+
+@pytest.fixture
+def worker_on(site_profile: Callable[..., ExecutionProfile]) -> Iterator[Callable[..., Any]]:
+    """Return `make(task, backend, device, model=None)`, a started worker of that backend on that device."""
+    started: list[RealWorkers] = []
+
+    def make(task: str, backend: str, device: str, model: str | None = None) -> Any:  # noqa: ANN401 - a started worker
+        workers = RealWorkers(site_profile(), device)
+        started.append(workers)
+        return workers(task, backend, model)
+
+    yield make
+    for workers in started:
+        workers.close()
+
+
+def _run_asr(
+    model: str, device: str, tmp_path: Path, worker_on: Callable[..., Any], record: Callable[[str, object], None]
+) -> list[tuple[dict[str, Any], Transcript]]:
+    """Run the 1.x and 2.x Qwen ASR of `model` on the utterances; return each 1.x item with the 2.x transcript.
+
+    The text and the word times must agree.
+    """
+    pins = {model: CATALOGUE.entry(model).revision, ALIGNER: qwen_asr.ALIGNER["identity"]}
+    golden = _golden("asr", model, pins[model], device, tmp_path, *_aligner_pin())
+    check_resolved(golden, pins)
+    require_timed_words(golden["items"])
+    worker = worker_on("audio.speech_to_text", "qwen-asr", device, model)
+    bound = RunConfigFile.load().thresholds.by_name["value"]
+    frames = frames_of(RunConfigFile.load().thresholds, "transcript@3")
+    worst_wer, worst_start, worst_end = 0.0, 0.0, 0.0
+    pairs = []
+    for item in golden["items"]:
+        [result] = worker.run([_asr_item(item["id"], _floats(item["samples"]).astype(numpy.float32))], ASR_PARAMS)
+        out = from_wire_form(result["outputs"]["transcript"])
+        assert isinstance(out, Transcript) and out.time_step_ns == qwen_aligner.STEP_NS
+        worst_wer = max(worst_wer, compare_text(item, out, bound))
+        start, end = compare_words(item["id"], out.segments[0], item["words"], qwen_aligner.STEP_NS, frames)
+        worst_start, worst_end = max(worst_start, start), max(worst_end, end)
+        pairs.append((item, out))
+    record("max_wer", worst_wer)
+    record("max_start_frames", worst_start)
+    record("max_end_frames", worst_end)
+    return pairs
+
+
+@pytest.mark.usecase
+@pytest.mark.model
+@pytest.mark.parametrize("device", _device_params())
+def test_member_transcribe_qwen_parity(
+    device: str,
+    tmp_path: Path,
+    worker_on: Callable[..., Any],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The text equals 1.x `QwenASR.transcribe_with_qwen` and its word times are within a frame of 1.x's."""
+    assert (_member("transcribe_qwen").task, _member("transcribe_qwen").backend) == (
+        "audio.speech_to_text",
+        "qwen-asr",
+    )
+    _run_asr(qwen_asr.MODEL_ID, device, tmp_path, worker_on, record_property)
+
+
+@pytest.mark.usecase
+@pytest.mark.model
+@pytest.mark.parametrize("device", _device_params())
+def test_pasketti_word_parity_and_error_rate_on_the_fixture(
+    device: str,
+    tmp_path: Path,
+    worker_on: Callable[..., Any],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The child-speech fine-tune equals its 1.x route, and its word error rate on the adult fixture is recorded."""
+    pairs = _run_asr(PASKETTI_WORD, device, tmp_path, worker_on, record_property)
+    rates = [
+        wer_score({"reference": _transcript(item["reference"]), "hypothesis": got}, WerParams()).value
+        for item, got in pairs
+    ]
+    record_property("wer_against_the_reference", json.dumps(rates))
+
+
+@pytest.mark.usecase
+@pytest.mark.model
+@pytest.mark.parametrize("device", _device_params())
+def test_member_align_qwen_aligner_parity(
+    device: str,
+    tmp_path: Path,
+    worker_on: Callable[..., Any],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The words the Qwen3 aligner places for the reference text equal 1.x's, boundaries within a frame."""
+    pins = {ALIGNER: CATALOGUE.entry(ALIGNER).revision}
+    golden = _golden("align-qwen", ALIGNER, pins[ALIGNER], device, tmp_path)
+    check_resolved(golden, pins)
+    require_timed_words(golden["items"])
+    worker = worker_on("audio.align", "qwen-aligner", device)
+    frames = frames_of(RunConfigFile.load().thresholds, "transcript@3")
+    worst_start, worst_end = 0.0, 0.0
+    for item in golden["items"]:
+        samples = _floats(item["samples"]).astype(numpy.float32)
+        segment = _segment(worker.run([_align_item(item["id"], samples, item["reference"])], ALIGN_PARAMS)[0])
+        start, end = compare_words(item["id"], segment, item["words"], qwen_aligner.STEP_NS, frames)
+        worst_start, worst_end = max(worst_start, start), max(worst_end, end)
+    record_property("max_start_frames", worst_start)
+    record_property("max_end_frames", worst_end)
+
+
+@pytest.mark.usecase
+@pytest.mark.model
+@pytest.mark.parametrize("device", _device_params())
+def test_member_align_mms_parity(
+    device: str,
+    tmp_path: Path,
+    worker_on: Callable[..., Any],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The words MMS places for the reference text equal 1.x `align_transcriptions` with MMS, within a frame.
+
+    1.x starts a word where the delimiter before it starts; the words are compared from their own characters.
+    """
+    assert (_member("align_words_mms_fa").task, _member("align_words_mms_fa").backend) == ("audio.align", "mms")
+    pins = {mms.MODEL_ID: CATALOGUE.entry(mms.MODEL_ID).revision}
+    golden = _golden("align-mms", mms.MODEL_ID, pins[mms.MODEL_ID], device, tmp_path)
+    check_resolved(golden, pins)
+    assert golden["dtype"] == "torch.float32"
+    require_timed_words(golden["items"])
+    worker = worker_on("audio.align", "mms", device)
+    frames = frames_of(RunConfigFile.load().thresholds, "transcript@3")
+    worst_start, worst_end = 0.0, 0.0
+    for item in golden["items"]:
+        samples = _floats(item["samples"]).astype(numpy.float32)
+        segment = _segment(worker.run([_align_item(item["id"], samples, item["reference"])], ALIGN_PARAMS)[0])
+        start, end = compare_words(item["id"], segment, item["words_own_characters"], CTC_STEP_NS, frames)
+        worst_start, worst_end = max(worst_start, start), max(worst_end, end)
+    record_property("max_start_frames", worst_start)
+    record_property("max_end_frames", worst_end)
+
+
+@pytest.mark.usecase
+@pytest.mark.model
+@pytest.mark.parametrize("device", _device_params())
+def test_pasketti_phonetic_on_the_fixture(
+    device: str,
+    tmp_path: Path,
+    worker_on: Callable[..., Any],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """The phone recogniser hears words on its 20 ms grid inside each utterance; counts and boundaries are recorded.
+
+    The recorded boundary difference is the largest word start to the 1.x MMS words, where the counts agree.
+    """
+    pins = {mms.MODEL_ID: CATALOGUE.entry(mms.MODEL_ID).revision}
+    golden = _golden("align-mms", mms.MODEL_ID, pins[mms.MODEL_ID], device, tmp_path)
+    worker = worker_on("audio.align", "pasketti-phonetic", device)
+    heard, differences = [], []
+    for item in golden["items"]:
+        samples = _floats(item["samples"]).astype(numpy.float32)
+        out = from_wire_form(
+            worker.run([_align_item(item["id"], samples, item["reference"])], ALIGN_PARAMS)[0]["outputs"]["transcript"]
+        )
+        assert isinstance(out, Transcript) and out.extent is not None and len(out.segments) == 1
+        words = out.segments[0].children
+        assert words and all(w.span is not None and w.span.end_ns <= out.extent.end_ns for w in words)
+        assert out.time_step_ns == CTC_STEP_NS
+        heard.append([len(words), len(item["words_own_characters"])])
+        if len(words) == len(item["words_own_characters"]):
+            differences.append(
+                max(
+                    abs(w.span.start_ns - round(r[1] * NS))
+                    for w, r in zip(words, item["words_own_characters"])
+                    if w.span is not None
+                )
+                / CTC_STEP_NS
+            )
+    record_property("words_heard_and_reference", json.dumps(heard))
+    record_property("max_word_start_frames_to_mms_where_counts_agree", json.dumps(differences))
+
+
+def _words(rows: Sequence[tuple[str, float, float]]) -> list[list[Any]]:
+    return [list(r) for r in rows]
+
+
+def _segment_of(rows: Sequence[tuple[str, int, int]]) -> TranscriptNode:
+    children = tuple(TranscriptNode(text=t, span=_span(s, e)) for t, s, e in rows)
+    return TranscriptNode(text=" ".join(t for t, _, _ in rows), span=_span(rows[0][1], rows[-1][2]), children=children)
+
+
+def _span(start: int, end: int) -> Any:  # noqa: ANN401 - a kernel span
+    from senselab_core.kernel.time import Span  # noqa: PLC0415 - one use
+
+    return Span(start_ns=start, end_ns=end, clock_id="c")
+
+
+@pytest.mark.logic
+def test_words_are_compared_in_text_and_each_boundary_within_the_frames_and_the_rounding() -> None:
+    """Equal words pass; a boundary a frame and half a millisecond off passes; further, another word or count fails."""
+    step = 20_000_000
+    expected = _words([("a", 0.5, 1.0), ("b", 1.0, 1.5)])
+    same = _segment_of([("a", 500_000_000, 1_000_000_000), ("b", 1_000_000_000, 1_500_000_000)])
+    assert compare_words("u", same, expected, step, 1) == (0.0, 0.0)
+    edge = _segment_of(
+        [("a", 500_000_000 + step + ROUND_NS, 1_000_000_000), ("b", 1_000_000_000, 1_500_000_000 - step)]
+    )
+    assert compare_words("u", edge, expected, step, 1) == (1.025, 1.0)
+    over = _segment_of([("a", 500_000_000 + step + ROUND_NS + 1, 1_000_000_000), ("b", 1_000_000_000, 1_500_000_000)])
+    with pytest.raises(AssertionError):
+        compare_words("u", over, expected, step, 1)
+    assert compare_words("u", over, expected, step, 2)[0] > 1
+    with pytest.raises(AssertionError):
+        compare_words("u", _segment_of([("a", 500_000_000, 1_000_000_000)]), expected, step, 1)
+    with pytest.raises(AssertionError):
+        compare_words(
+            "u",
+            _segment_of([("a", 500_000_000, 1_000_000_000), ("c", 1_000_000_000, 1_500_000_000)]),
+            expected,
+            step,
+            1,
+        )
+    with pytest.raises(AssertionError, match="a"):
+        compare_words(
+            "u", TranscriptNode(text="a", children=(TranscriptNode(text="a"),)), _words([("a", 0.0, 1.0)]), step, 1
+        )
+
+
+@pytest.mark.logic
+def test_a_worker_that_spreads_or_stacks_its_words_fails_against_a_reference_of_several_words() -> None:
+    """Every word over the whole utterance, or every word at one time, is not what 1.x gives eight words."""
+    rows = [(f"w{i}", 0.4 + 0.3 * i, 0.7 + 0.3 * i) for i in range(8)]
+    expected = _words(rows)
+    whole = _segment_of([(t, 0, 3_000_000_000) for t, _, _ in rows])
+    with pytest.raises(AssertionError):
+        compare_words("u", whole, expected, 20_000_000, 1)
+    stacked = _segment_of([(t, 500_000_000, 800_000_000) for t, _, _ in rows])
+    with pytest.raises(AssertionError):
+        compare_words("u", stacked, expected, 20_000_000, 1)
+
+
+@pytest.mark.logic
+def test_the_fixture_must_hold_several_words_at_several_times() -> None:
+    """An utterance of one word, of fewer than the minimum, or of words all starting together is refused."""
+    several = {"id": "u", "words": [[f"w{i}", 0.5 + i, 1.0 + i] for i in range(MIN_WORDS)]}
+    require_timed_words([several])
+    for words in (
+        [["w", 0.5, 1.0]],
+        several["words"][: MIN_WORDS - 1],
+        [[f"w{i}", 0.5, 1.0] for i in range(MIN_WORDS)],
+    ):
+        with pytest.raises(AssertionError):
+            require_timed_words([{"id": "u", "words": words}])
+
+
+@pytest.mark.logic
+def test_text_is_compared_as_written_and_by_word_error_rate() -> None:
+    """The same text passes at zero; other casing or a changed word fails, and so does a missing transcript."""
+    bound = Threshold(rtol=0.0, atol=1e-9)
+    item = {"id": "u", "text": "Concord returned to its place."}
+    assert compare_text(item, _transcript("Concord returned to its place."), bound) == 0.0
+    with pytest.raises(AssertionError):
+        compare_text(item, _transcript("concord returned to its place."), bound)
+    with pytest.raises(AssertionError):
+        compare_text(item, _transcript("Concord returned to his place."), bound)
+    with pytest.raises(AssertionError):
+        compare_text(item, _transcript(""), bound)
+
+
+@pytest.mark.logic
+def test_a_2x_interpreter_is_refused_as_the_1x_reference() -> None:
+    """This environment is 2.x: it has no 1.x `speech_to_text.qwen`, so it is not a reference."""
+    with pytest.raises(AssertionError, match=REFERENCE_1X):
+        check_reference(sys.executable, REFERENCE_1X, MODULES_1X)
+
+
+@pytest.mark.logic
+def test_the_gpus_are_hidden_from_a_cpu_reference_run_and_restored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cpu golden runs with no visible GPU; a cuda one with the host's; the variable is as it was after both."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    with cuda_visible(False):
+        assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"
+    with cuda_visible(True):
+        assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES")
+    with cuda_visible(False):
+        assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
+    assert "CUDA_VISIBLE_DEVICES" not in os.environ

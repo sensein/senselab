@@ -341,6 +341,7 @@ ENV_IMPORTS = {
     "pii-spans": ("isolated", ["torch", "transformers"]),
     "praat": ("isolated", ["parselmouth"]),
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
+    "qwen-asr": ("isolated", ["torch", "qwen_asr"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),
     "vllm-server": ("server", ["vllm"]),
     "yamnet": ("isolated", ["tensorflow", "huggingface_hub"]),

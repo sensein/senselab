@@ -6,7 +6,7 @@ A golden script runs in the environment of a synced 1.x checkout and imports thi
 import io
 import re
 import tarfile
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +63,55 @@ def utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
     return found
 
 
+def first_per_speaker(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
+    """Return the first utterance of each of the first `count` distinct speakers of the LibriSpeech `archive`.
+
+    A name is `speaker-chapter-utterance`.
+
+    Raises:
+        ValueError: the archive holds fewer than `count` speakers.
+    """
+    import soundfile  # noqa: PLC0415 - read only here
+
+    found: dict[str, tuple[str, numpy.ndarray]] = {}
+    with tarfile.open(archive, "r|gz") as tar:
+        for member in tar:
+            name = Path(member.name).stem
+            handle = tar.extractfile(member) if member.name.endswith(".flac") else None
+            if handle is None or name.split("-")[0] in found:
+                continue
+            samples, rate = soundfile.read(io.BytesIO(handle.read()), dtype="float32")
+            assert rate == RATE, f"{member.name} is at {rate} Hz"
+            found[name.split("-")[0]] = (name, samples)
+            if len(found) == count:
+                break
+    if len(found) < count:
+        raise ValueError(f"{archive} holds {len(found)} speakers, not {count}")
+    return list(found.values())
+
+
+def private_hf_home(root: Path, hub: Path, pins: Mapping[str, str]) -> Path:
+    """Return a Hugging Face home under `root` whose `main` of each repository in `pins` is its pinned commit.
+
+    `hub` is the cache the snapshots are in. Each repository of the private home holds the pinned snapshot alone, so a
+    load by `main` reads exactly the pin, with no network.
+
+    Raises:
+        FileNotFoundError: a pinned snapshot is not in `hub`.
+    """
+    for repo, sha in pins.items():
+        source = hub / f"models--{repo.replace('/', '--')}"
+        if not (source / "snapshots" / sha).is_dir():
+            raise FileNotFoundError(f"{repo} at {sha} is not in {hub}")
+        target = root / "hub" / source.name
+        (target / "snapshots").mkdir(parents=True)
+        (target / "refs").mkdir()
+        (target / "blobs").symlink_to(source / "blobs")
+        (target / "snapshots" / sha).symlink_to(source / "snapshots" / sha)
+        (target / "refs" / "main").write_text(sha)
+    return root
+
+
 def offline_load_of(hub_cache: Path, model_id: str, commit: str, environ: MutableMapping[str, str]) -> None:
     """Let an offline pyannote 3 load of `model_id` find `commit`, staged in `hub_cache`, through `environ`.
 
@@ -93,3 +142,27 @@ def require_worker_device(device: str, cuda_available: bool) -> None:
         raise RuntimeError(
             f"the reference worker is asked for {device} and torch.cuda.is_available() is {cuda_available}"
         )
+
+
+def utterance_texts(archive: Path, names: Sequence[str]) -> dict[str, str]:
+    """Return the reference text of each utterance in `names`, read from the chapter transcripts of the `archive`.
+
+    A name is `speaker-chapter-utterance`.
+
+    Raises:
+        ValueError: a name has no transcript in the archive.
+    """
+    chapters = {name.rsplit("-", 1)[0] for name in names}
+    found: dict[str, str] = {}
+    with tarfile.open(archive, "r|gz") as tar:
+        for member in tar:
+            handle = tar.extractfile(member) if member.name.endswith(".trans.txt") else None
+            if handle is None or Path(member.name).name.removesuffix(".trans.txt") not in chapters:
+                continue
+            for line in handle.read().decode("utf-8").splitlines():
+                name, text = line.split(" ", 1)
+                found[name] = text
+    missing = [name for name in names if name not in found]
+    if missing:
+        raise ValueError(f"{archive} holds no transcript of {missing}")
+    return {name: found[name] for name in names}

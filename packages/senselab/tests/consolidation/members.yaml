@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 802edd5aa13ca1e75c6e76595054545d393c08fe3bd7078c6e9f00f17ae98cee
+    sha256: 3e0c20d868c5bc73914a57a098e43acdef26dd5b44c44820b6206f97b583badb
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 802edd5aa13ca1e75c6e76595054545d393c08fe3bd7078c6e9f00f17ae98cee
+    sha256: 3e0c20d868c5bc73914a57a098e43acdef26dd5b44c44820b6206f97b583badb
     owner: 1b
     status: open
     former_defaults: {}
@@ -1196,14 +1196,14 @@ groups:
     task: audio.speech_to_text
     params: {}
     backend: qwen-asr
-    model:
+    model: Qwen/Qwen3-ASR-1.7B
     replaces: src/senselab/audio/tasks/speech_to_text/qwen.py:<module>
     line: 1
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/speech_to_text/qwen.py
     sha256: ab4b3804d00ae53305bca948f94a05f4140686951ee37af148b6e8a6a56b36ba
     owner: '19'
-    status: open
+    status: ported
     former_defaults: {}
   - name: transcribe_granite
     task: audio.speech_to_text
@@ -2115,7 +2115,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 802edd5aa13ca1e75c6e76595054545d393c08fe3bd7078c6e9f00f17ae98cee
+    sha256: 3e0c20d868c5bc73914a57a098e43acdef26dd5b44c44820b6206f97b583badb
     owner: 1b
     status: open
     former_defaults: {}
@@ -2207,14 +2207,14 @@ groups:
     task: audio.align
     params: {}
     backend: mms
-    model:
+    model: facebook/mms-1b-all
     replaces: src/senselab/audio/tasks/forced_alignment/mms_fa.py:align_words_mms_fa
     line: 24
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/forced_alignment/mms_fa.py
     sha256: 3b6f947b155e20f6d02f2362ff9ae2f99af8623501d393f86c73888b2e4779c3
     owner: '19'
-    status: open
+    status: ported
     former_defaults:
       timeout_s: '600.0'
   - name: adaptive_consensus_align

@@ -1,0 +1,373 @@
+"""The `mms` backend of `audio.align`: CTC forced alignment, adapters, limits, loading, licence and contract."""
+
+import json
+import subprocess
+import sys
+import types
+from pathlib import Path
+from typing import Any
+
+import align_fixture as fx
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.audio.tasks.forced_alignment import (
+    mms,
+    mms_backend,
+)
+from senselab.audio.tasks.forced_alignment.common import State
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Transcript, TranscriptNode
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.time import Span
+from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records
+from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_worker.fake import FAULT_KEY
+from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
+
+import senselab as sl
+
+LOCK_RECORDS = packaged_lock_records("senselab")
+HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
+MMS = next(b for b in REGISTRY.backends("audio.align") if b.name == "mms")
+COMMIT = "ef" * 20
+STEP_NS = 20_000_000
+
+
+def _run(items: list[dict[str, Any]], *, model: Any = None, faults: dict[str, Any] | None = None, **params: Any) -> Any:  # noqa: ANN401
+    state = mms.load({"stub": True, "device": "cpu"})
+    if model is not None:
+        state = State(model)
+    return mms.handle(state, items, {**fx.PARAMS, **params, **({FAULT_KEY: faults} if faults else {})})
+
+
+def _words(result: dict[str, Any]) -> list[TranscriptNode]:
+    return list(fx.read(result).segments[0].children)
+
+
+@pytest.mark.contract
+def test_words_lie_on_the_models_grid_inside_the_audio_in_order() -> None:
+    """The words of `one two` are placed from the frame their first character holds, each a whole number of frames."""
+    [result] = _run([fx.item("a", fx.tone(2.0))])
+    out = fx.read(result)
+    step = mms.STUB_STEP_SAMPLES * fx.NS // mms.EXPECTED_RATE
+    assert isinstance(out, Transcript) and out.time_step_ns == step
+    one, two = _words(result)
+    assert (one.text, two.text) == ("one", "two")
+    assert one.span is not None and two.span is not None
+    assert 0 <= one.span.start_ns < one.span.end_ns <= two.span.start_ns < two.span.end_ns <= 2 * fx.NS
+    assert all(s % step == 0 for w in (one, two) for s in (w.span.start_ns, w.span.end_ns))  # type: ignore[union-attr]
+    assert one.confidence is not None and 0 < one.confidence <= 1
+
+
+@pytest.mark.logic
+def test_punctuation_is_dropped_from_the_target_but_kept_in_the_words_text() -> None:
+    """`Hello, world!` is aligned as `hello` and `world`, and the words keep their text as written."""
+    [result] = _run([fx.item("a", fx.tone(3.0), fx.segment("Hello, world!"))])
+    assert [w.text for w in _words(result)] == ["Hello,", "world!"]
+    assert all(w.span is not None for w in _words(result))
+
+
+@pytest.mark.logic
+def test_a_word_with_no_character_in_the_vocabulary_is_left_unplaced_and_the_rest_are_placed() -> None:
+    """`42` has no letter: it stays a word with no span between two placed words."""
+    [result] = _run([fx.item("a", fx.tone(3.0), fx.segment("go 42 home"))])
+    go, number, home = _words(result)
+    assert go.span is not None and number.span is None and home.span is not None
+
+
+@pytest.mark.logic
+def test_a_segment_with_no_character_in_the_vocabulary_is_a_content_fault() -> None:
+    """`42` alone gives an empty target: a fault naming the vocabulary."""
+    [result] = _run([fx.item("a", fx.tone(), fx.segment("42 7"))])
+    assert isinstance(result["error"], ContentFault) and "vocabulary" in str(result["error"])
+
+
+@pytest.mark.logic
+def test_text_longer_than_its_frames_is_a_content_fault() -> None:
+    """A segment of 600 characters in a half second of 24 frames cannot be aligned."""
+
+    class Coarse(mms.StubModel):
+        step_samples = 320
+
+        def emission(self, samples: numpy.ndarray) -> numpy.ndarray:
+            frames = max(0, (samples.size - mms.RECEPTIVE_FIELD_SAMPLES) // 320 + 1)
+            return numpy.full((frames, len(self.vocabulary)), -3.0, dtype=numpy.float32)
+
+    [result] = _run([fx.item("a", fx.tone(0.5), fx.segment("a" * 600))], model=Coarse())
+    assert isinstance(result["error"], ContentFault) and "frames" in str(result["error"])
+
+
+@pytest.mark.logic
+def test_a_segment_span_under_the_receptive_field_is_a_content_fault() -> None:
+    """A span of 399 samples has no frame and 400 has one; no minimum is declared, as text needs a frame a character."""
+    short = _run([fx.item("s", fx.tone(1.0), fx.segment("a", (0, 24_937_500)))])[0]
+    assert isinstance(short["error"], ContentFault) and "needs" in str(short["error"])
+    one = _run([fx.item("s", fx.tone(1.0), fx.segment("a", (0, 25_000_000)))])[0]
+    assert "outputs" in one
+    assert mms.MIN_INPUT_NS == 25_000_000 and mms.RECEPTIVE_FIELD_SAMPLES == 400 and MMS.min_input_ns is None
+
+
+@pytest.mark.logic
+def test_a_segment_span_over_the_maximum_is_a_content_fault() -> None:
+    """60 s is placed, one sample more is refused naming the limit."""
+    at = _run([fx.item("a", fx.tone(mms.MAX_INPUT_SAMPLES / mms.EXPECTED_RATE))])[0]
+    assert "outputs" in at
+    over = _run([fx.item("o", fx.tone(mms.MAX_INPUT_SAMPLES / mms.EXPECTED_RATE + 1.0))])[0]
+    assert isinstance(over["error"], ContentFault) and "at most 60000000000 ns" in str(over["error"])
+    assert mms.MAX_INPUT_SAMPLES == 960_000
+
+
+@pytest.mark.logic
+def test_the_time_step_is_the_models_and_words_are_placed_on_it() -> None:
+    """A model of 640 samples per frame gives a 40 ms step and words on whole 40 ms frames."""
+
+    class Slow(mms.StubModel):
+        step_samples = 640
+
+        def emission(self, samples: numpy.ndarray) -> numpy.ndarray:
+            frames = max(0, (samples.size - mms.RECEPTIVE_FIELD_SAMPLES) // 640 + 1)
+            return numpy.full((frames, len(self.vocabulary)), -3.0, dtype=numpy.float32)
+
+    [result] = _run([fx.item("a", fx.tone(2.0))], model=Slow())
+    out = fx.read(result)
+    assert out.time_step_ns == 40_000_000
+    assert all(w.span.start_ns % 40_000_000 == 0 for w in out.segments[0].children)  # type: ignore[union-attr]
+
+
+@pytest.mark.logic
+def test_the_adapter_of_the_calls_language_is_selected_once_before_the_items() -> None:
+    """`fr` selects `fra`, none selects `eng`; a language outside the table is refused before any item runs."""
+    chosen: list[str] = []
+
+    class Recording(mms.StubModel):
+        def use(self, adapter: str) -> None:
+            chosen.append(adapter)
+
+    for language in ("fr", None):
+        _run([fx.item("a", fx.tone()), fx.item("b", fx.tone())], model=Recording(), language=language)
+    assert chosen == ["fra", "eng"]
+    with pytest.raises(ValueError, match="takes language"):
+        _run([fx.item("a", fx.tone())], language="ja")
+    task = REGISTRY.spec("audio.align")
+    assert MMS.unsupported(task.params.model_validate({"language": "zh"})) and not MMS.unsupported(
+        task.params.model_validate({"language": "de"})
+    )
+    assert set(MMS.supports["language"]) == {None, *mms.LANGUAGES} and "ja" not in mms.LANGUAGES
+
+
+@pytest.mark.logic
+def test_every_language_maps_to_a_three_letter_adapter_code_once() -> None:
+    """Each ISO 639-1 code has its own three-letter adapter code."""
+    assert all(len(c) == 3 for c in mms.LANGUAGES.values()) and len(set(mms.LANGUAGES.values())) == len(mms.LANGUAGES)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("audio", "text"), [(fx.tone(channels=2), "mono"), (fx.tone(rate=8000), "16000 Hz")], ids=["stereo", "rate"]
+)
+def test_unsupported_audio_is_a_content_fault(audio: Any, text: str) -> None:  # noqa: ANN401 - an Audio
+    """Stereo or a wrong rate fails that item as a typed content fault."""
+    [result] = _run([fx.item("a", audio)])
+    assert isinstance(result["error"], ContentFault) and text in str(result["error"])
+
+
+@pytest.mark.logic
+def test_faults_stay_with_their_item_and_backend_params_are_refused() -> None:
+    """A content fault and an out of memory leave the third item unchanged; the backend has no params."""
+    items = [fx.item(i, fx.tone(1.0 + n / 10)) for n, i in enumerate("abc")]
+    clean = _run(items)
+    faulted = _run(items, faults={"fail_items": ["a"], "oom_items": ["b"]})
+    assert isinstance(faulted[0]["error"], ContentFault) and isinstance(faulted[1]["error"], ResourceFault)
+    assert fx.outputs_equal(faulted[2], clean[2])
+    with pytest.raises(ValueError, match="no backend params"):
+        _run(items, backend_params={"bogus": 1})
+    for init in ({"model": {"source": "hf", "id": mms.MODEL_ID, "identity": "main"}}, {"stub": True, "bogus": 1}, {}):
+        with pytest.raises(ValueError):
+            mms.load(init)
+
+
+@pytest.mark.logic
+def test_the_model_and_each_adapter_load_from_the_snapshot_of_the_pinned_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The base loads from a local snapshot in float32; an adapter's file and vocabulary come from the same commit."""
+    pytest.importorskip("torch")
+    calls: list[tuple[Any, ...]] = []
+
+    class Module:
+        config = types.SimpleNamespace(conv_stride=(5, 2, 2, 2, 2, 2, 4))
+
+        def to(self, device: str) -> "Module":
+            calls.append(("to", device))
+            return self
+
+        def eval(self) -> "Module":
+            return self
+
+        def load_adapter(self, code: str) -> None:
+            calls.append(("adapter", code))
+
+    class Model(Module):
+        @classmethod
+        def from_pretrained(cls, path: str, **kwargs: Any) -> "Model":  # noqa: ANN401 - the library's signature
+            calls.append(("model", path, str(kwargs["dtype"])))
+            return cls()
+
+    class Tokenizer:
+        pad_token_id = 0
+
+        def __init__(self, code: str) -> None:
+            self.code = code
+
+        @classmethod
+        def from_pretrained(cls, path: str, **kwargs: Any) -> "Tokenizer":  # noqa: ANN401 - the library's signature
+            calls.append(("tokenizer", path, kwargs["target_lang"]))
+            return cls(kwargs["target_lang"])
+
+        def get_vocab(self) -> dict[str, int]:
+            return {"<pad>": 0, "a": 1, self.code[0]: 2}
+
+    def snapshot_download(repo: str, *, revision: str, allow_patterns: list[str]) -> str:
+        calls.append(("download", repo, revision, tuple(p for p in allow_patterns if p.startswith("adapter"))))
+        return str(tmp_path)
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download))
+    monkeypatch.setitem(
+        sys.modules, "transformers", types.SimpleNamespace(Wav2Vec2ForCTC=Model, Wav2Vec2CTCTokenizer=Tokenizer)
+    )
+    state = mms.load({"model": {"source": "hf", "id": mms.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    assert calls[:3] == [
+        ("download", mms.MODEL_ID, COMMIT, ()),
+        ("model", str(tmp_path), "torch.float32"),
+        ("to", "cpu"),
+    ]
+    assert state.model.step_samples == 640
+    state.model.use("eng")
+    state.model.use("eng")
+    state.model.use("fra")
+    assert [c for c in calls if c[0] in ("adapter", "tokenizer")] == [
+        ("adapter", "eng"),
+        ("tokenizer", str(tmp_path), "eng"),
+        ("adapter", "fra"),
+        ("tokenizer", str(tmp_path), "fra"),
+    ]
+    assert [c for c in calls if c[0] == "download"][1:] == [
+        ("download", mms.MODEL_ID, COMMIT, ("adapter.eng.safetensors",)),
+        ("download", mms.MODEL_ID, COMMIT, ("adapter.fra.safetensors",)),
+    ]
+    assert state.model.vocabulary == {"<pad>": 0, "a": 1, "f": 2} and state.model.blank == 0
+
+
+@pytest.mark.contract
+def test_backend_serves_the_pinned_model_on_the_host_and_records_a_non_commercial_card_licence() -> None:
+    """`mms` runs in the host env on the pinned model; its record is the card's, `CC-BY-NC-4.0`, commercial use no."""
+    spec = MMS
+    assert spec.models == (mms.MODEL_ID,) and spec.batch_invariant and spec.env.kind == "host"
+    assert spec.stack == "transformers"
+    entry = CATALOGUE.entry(mms.MODEL_ID)
+    assert entry.backends == ("mms",) and entry.tasks == ("audio.align",) and entry.default_for == ()
+    assert entry.max_input is not None
+    assert (entry.max_input.samples, entry.max_input.sampling_rate) == (mms.MAX_INPUT_SAMPLES, mms.EXPECTED_RATE)
+    assert entry.license.expression == "CC-BY-NC-4.0" and entry.license.commercial_use == "no"
+    assert (
+        entry.license.verified == {"date": "2026-12-16", "how": "hf-card"}
+        and "ships no license file" in entry.license.source
+    )
+    placed = resolve_execution(REGISTRY.spec("audio.align"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE)
+    assert placed.backend.name == "mms"
+
+
+@pytest.mark.logic
+def test_the_backend_docstring_says_the_model_is_not_for_commercial_use() -> None:
+    """Whoever reads the backend sees that its model's license refuses commercial use."""
+    assert "not for commercial use" in (mms_backend.Mms.__doc__ or "")
+
+
+@pytest.mark.logic
+def test_a_policy_refusing_non_commercial_use_refuses_mms_at_plan_time() -> None:
+    """A run that cannot use a non-commercial model is refused MMS before anything runs, and may use it otherwise."""
+    audio = Audio.from_array(numpy.zeros((1, 16000), dtype=numpy.float32), 16000)
+    span = Span(start_ns=0, end_ns=fx.NS, clock_id="c")
+    transcript = Transcript(segments=(TranscriptNode(text="a b", span=span),), extent=span, time_step_ns=1)
+    call = sl.audio.Align(f"{mms.MODEL_ID}@{CATALOGUE.entry(mms.MODEL_ID).revision}").call(audio, transcript)
+    with pytest.raises(LicenseRefused, match="CC-BY-NC-4.0"):
+        sl.plan(call, config=RunConfig(licenses=LicensePolicy(refuse=frozenset({"CC-BY-NC-4.0"}))))
+    assert sl.plan(call) is not None
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith(("audio.align::", "mms::"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and backend satisfy the generated contract, the worker running on its load stub."""
+    case()
+
+
+def _config_of(entry_id: str) -> dict[str, Any]:
+    code = (
+        "import json, sys\n"
+        "from huggingface_hub import hf_hub_download\n"
+        "print(json.dumps(json.load(open(hf_hub_download(sys.argv[1], 'config.json', revision=sys.argv[2])))))\n"
+    )
+    entry = CATALOGUE.entry(entry_id)
+    done = subprocess.run(
+        [sys.executable, "-c", code, entry.id, entry.revision], capture_output=True, text=True, check=True, timeout=3600
+    )
+    config: dict[str, Any] = json.loads(done.stdout.splitlines()[-1])
+    return config
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_declared_frame_and_receptive_field_are_the_pinned_models(real_worker: RealWorkers) -> None:
+    """The pinned config's strides give a 20 ms step and its kernels a 400-sample receptive field."""
+    config = _config_of(mms.MODEL_ID)
+    strides, kernels = config["conv_stride"], config["conv_kernel"]
+    step, field, jump = 1, 1, 1
+    for kernel, stride in zip(kernels, strides, strict=True):
+        field += (kernel - 1) * jump
+        jump *= stride
+        step = jump
+    assert step == 320 and field == mms.RECEPTIVE_FIELD_SAMPLES
+    assert step * fx.NS // mms.EXPECTED_RATE == STEP_NS
+    [result] = real_worker("audio.align", "mms").run([fx.item("a", fx.tone(2.0))], fx.PARAMS)
+    assert result["outputs"]["transcript"]["time_step_ns"] == STEP_NS
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> None:
+    """On the pinned model a content fault leaves batch-mates' transcripts unchanged."""
+    items = [fx.item(i, fx.tone(2.0 + n)) for n, i in enumerate("abc")]
+    worker = real_worker("audio.align", "mms")
+    clean = worker.run(items, fx.PARAMS)
+    faulted = worker.run(items, {**fx.PARAMS, FAULT_KEY: {"fail_items": ["b"]}})
+    assert all("outputs" in r for r in clean) and faulted[1]["error"]["fault"] is FaultClass.CONTENT
+    assert fx.outputs_equal(faulted[0], clean[0]) and fx.outputs_equal(faulted[2], clean[2])
+
+
+@pytest.mark.limits
+@pytest.mark.model
+def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
+    """The minimum, silence, clipping and three rates each give a transcript or a typed fault."""
+    worker = real_worker("audio.align", "mms")
+    cases = {
+        "minimum": fx.tone(mms.RECEPTIVE_FIELD_SAMPLES / mms.EXPECTED_RATE),
+        "silence": fx.tone(2.0, gain=0.0),
+        "clipping": fx.tone(2.0, gain=40.0),
+        **{f"rate-{r}": fx.tone(1.0, r) for r in (8000, 22050, 48000)},
+    }
+    outputs = run_alone(worker, {k: fx.item(k, a, fx.segment("a")) for k, a in cases.items()}, fx.PARAMS)
+    assert all(isinstance(from_wire_form(o["transcript"]), Transcript) for o in outputs.values())

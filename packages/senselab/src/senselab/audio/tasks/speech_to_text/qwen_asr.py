@@ -1,0 +1,234 @@
+"""Worker of backend `qwen-asr` of `audio.speech_to_text`: Qwen3-ASR and its fine-tunes in the `qwen_asr` library.
+
+`load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds it at once; `handle`
+builds the forced-aligner companion on the first item that asks for word or segment times and answers one
+`transcript@3.0` wire form, or one typed fault, per item, each item alone. Imports are stdlib, numpy and
+`senselab_worker`; `huggingface_hub`, `torch` and `qwen_asr` load when the model is built.
+"""
+
+import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+import numpy
+from senselab_worker.fake import injected
+from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
+
+from senselab.audio.tasks.forced_alignment.common import Region, State, Word, aligned, loaded, samples_of
+from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, STEP_NS
+from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
+from senselab.item_faults import mono_samples
+
+WORKER_MODULE = "senselab.audio.tasks.speech_to_text.qwen_asr"
+MODEL_ID = "Qwen/Qwen3-ASR-1.7B"
+ALIGNER = {"id": "Qwen/Qwen3-ForcedAligner-0.6B", "identity": "c7cbfc2048c462b0d63a45797104fc9db3ad62b7"}
+"""The companion that times the words, pinned; the catalogue holds the same commit."""
+EXPECTED_RATE = 16_000
+MAX_NEW_TOKENS = 512
+"""The library's own limit on the generated tokens."""
+LANGUAGES = {
+    "zh": "Chinese",
+    "en": "English",
+    "ar": "Arabic",
+    "de": "German",
+    "fr": "French",
+    "es": "Spanish",
+    "pt": "Portuguese",
+    "id": "Indonesian",
+    "it": "Italian",
+    "ko": "Korean",
+    "ru": "Russian",
+    "th": "Thai",
+    "vi": "Vietnamese",
+    "ja": "Japanese",
+    "tr": "Turkish",
+    "hi": "Hindi",
+    "ms": "Malay",
+    "nl": "Dutch",
+    "sv": "Swedish",
+    "da": "Danish",
+    "fi": "Finnish",
+    "pl": "Polish",
+    "cs": "Czech",
+    "fa": "Persian",
+    "el": "Greek",
+    "ro": "Romanian",
+    "hu": "Hungarian",
+    "mk": "Macedonian",
+}
+"""The languages of the library with an ISO 639-1 code, by code; the library names them in English."""
+
+
+@dataclass(frozen=True)
+class Decoded:
+    """One decode: the text, and the `(word, start_s, end_s)` the aligner placed (none when not asked)."""
+
+    text: str
+    words: list[tuple[str, float, float]]
+
+
+class StubModel:
+    """The fake stack's model: a word derived from the samples, placed over the audio."""
+
+    time_step_ns = STEP_NS
+
+    def transcribe(self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int) -> Decoded:  # noqa: ARG002
+        """Return `w` and four hex digits of the samples' digest, placed over all of `samples` when `timed`."""
+        if not samples.size:
+            return Decoded("", [])
+        word = f"w{hashlib.sha256(samples.astype(numpy.float32).tobytes()).hexdigest()[:4]}"
+        return Decoded(word, [(word, 0.0, samples.size / EXPECTED_RATE)] if timed else [])
+
+
+class Library:
+    """Qwen3-ASR from a pinned snapshot, and its aligner built when first asked for, on one device in float32."""
+
+    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+        """Download the model at its commit and load it from that local snapshot."""
+        import huggingface_hub  # noqa: PLC0415 - loads when the model is built
+        import torch  # noqa: PLC0415 - as above
+        from qwen_asr import Qwen3ASRModel  # noqa: PLC0415 - as above
+
+        self.device = device
+        self.asr = Qwen3ASRModel.from_pretrained(
+            huggingface_hub.snapshot_download(str(model["id"]), revision=str(model["identity"])),
+            dtype=torch.float32,
+        )
+        self.asr.model = self.asr.model.to(device).eval()
+        self._cut_off = False
+        self._record_cut_offs()
+
+    @property
+    def time_step_ns(self) -> int:
+        """The aligner's time step, from the loaded model's `timestamp_segment_time` (ms)."""
+        return int(round(self.aligner().timestamp_segment_time * 1_000_000))
+
+    def aligner(self) -> Any:  # noqa: ANN401 - a `Qwen3ForcedAligner`
+        """Return the companion aligner, built at its pinned commit on first use."""
+        if self.asr.forced_aligner is None:
+            import huggingface_hub  # noqa: PLC0415 - loads when the model is built
+            import torch  # noqa: PLC0415 - as above
+            from qwen_asr import Qwen3ForcedAligner  # noqa: PLC0415 - as above
+
+            path = huggingface_hub.snapshot_download(ALIGNER["id"], revision=ALIGNER["identity"])
+            found = Qwen3ForcedAligner.from_pretrained(path, dtype=torch.float32)
+            found.model = found.model.to(self.device).eval()
+            self.asr.forced_aligner = found
+        return self.asr.forced_aligner
+
+    def _record_cut_offs(self) -> None:
+        generate = self.asr.model.generate
+
+        def recording(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - the library's signature
+            out = generate(*args, **kwargs)
+            made = out.sequences[0, kwargs["input_ids"].shape[1] :]
+            ends = self.asr.model.generation_config.eos_token_id
+            ends = set(ends) if isinstance(ends, list) else {ends}
+            self._cut_off = len(made) >= kwargs["max_new_tokens"] and int(made[-1]) not in ends
+            return out
+
+        self.asr.model.generate = recording
+
+    def transcribe(self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int) -> Decoded:
+        """Return the decode of `samples`, its words placed by the aligner when `timed`.
+
+        Raises:
+            ContentFault: the answer reached `max_new_tokens` with no end token.
+        """
+        if timed:
+            self.aligner()
+        self.asr.max_new_tokens = max_new_tokens
+        self._cut_off = False
+        [result] = self.asr.transcribe(audio=(samples, EXPECTED_RATE), language=language, return_time_stamps=timed)
+        if self._cut_off:
+            raise ContentFault(f"the transcript was cut off at {max_new_tokens} tokens; raise max_new_tokens")
+        words = [(i.text, float(i.start_time), float(i.end_time)) for i in result.time_stamps or []]
+        return Decoded(result.text.strip(), words)
+
+
+def load(init: dict[str, Any]) -> State:
+    """Return the worker's state from `init`.
+
+    Raises:
+        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+    """
+    return loaded(init, "qwen-asr", StubModel, Library)
+
+
+def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+
+    `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`, or none to detect) and `timestamps`, and
+    `backend_params` (`max_new_tokens`). `word` places each word, `segment` the text as one span, `none` neither.
+
+    Raises:
+        ValueError: on an unknown backend param, a `max_new_tokens` under 1, an unknown `timestamps` level or language.
+    """
+    tuning = _backend_params(params.get("backend_params", {}))
+    timestamps = str(params.get("timestamps", "word"))
+    if timestamps not in ("word", "segment", "none"):
+        raise ValueError(f"timestamps is word, segment or none, got {timestamps!r}")
+    language = _language(params.get("language"))
+    faults = injected(params)
+    results: list[dict[str, Any]] = []
+    for item in items:
+        try:
+            samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "qwen-asr", MIN_INPUT_NS)
+            decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
+            step = state.model.time_step_ns if timestamps != "none" else None
+            results.append({"outputs": {"transcript": transcript(decoded, timestamps, clock_id, samples.size, step)}})
+        except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
+            results.append({"error": exc})
+    return results
+
+
+def transcript(decoded: Decoded, timestamps: str, clock_id: str, total: int, step_ns: int | None) -> dict[str, Any]:
+    """Return the `transcript@3.0` wire form of `decoded` at the `timestamps` level, `total` samples of audio.
+
+    `word` gives one segment dividing into words, `segment` the same segment without words, `none` one untimed segment
+    on no grid; no text gives no segment. A word's times are clamped to the audio.
+
+    Raises:
+        ContentFault: times were asked for and the aligner placed no word of a text.
+    """
+    step = step_ns or STEP_NS
+    if not decoded.text:
+        return aligned([], [], total, EXPECTED_RATE, clock_id, step)
+    if timestamps == "none":
+        return doc([node(decoded.text, None, None, [])], extent=None, step_ns=None)
+    if not decoded.words:
+        raise ContentFault("the aligner placed no word of the transcript")
+    words = [Word(text, _clamped(start, total), _clamped(end, total)) for text, start, end in decoded.words]
+    placed = aligned([Region(decoded.text, 0, total)], [words], total, EXPECTED_RATE, clock_id, step)
+    if timestamps == "segment":
+        placed["segments"][0]["children"] = []
+    return placed
+
+
+def _clamped(seconds: float, total: int) -> int:
+    return min(total, samples_of(round(seconds * NS_PER_S), EXPECTED_RATE))
+
+
+def _language(code: Any) -> str | None:  # noqa: ANN401 - a task param
+    if code is None:
+        return None
+    if code not in LANGUAGES:
+        raise ValueError(f"qwen-asr takes language {sorted(LANGUAGES)} or none, got {code!r}")
+    return LANGUAGES[code]
+
+
+def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
+    known = ["max_new_tokens"]
+    unknown = sorted(set(given) - set(known))
+    if unknown:
+        raise ValueError(f"unknown backend params {unknown}; known: {known}")
+    tuning = {"max_new_tokens": MAX_NEW_TOKENS} | dict(given)
+    if (
+        isinstance(tuning["max_new_tokens"], bool)
+        or not isinstance(tuning["max_new_tokens"], int)
+        or tuning["max_new_tokens"] < 1
+    ):
+        raise ValueError(f"max_new_tokens is an integer of at least 1, got {tuning['max_new_tokens']!r}")
+    return tuning

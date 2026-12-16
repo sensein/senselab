@@ -1,0 +1,268 @@
+"""The `qwen-aligner` backend of `audio.align`: placing words, limits, loading, faults and contract."""
+
+import sys
+import types
+from pathlib import Path
+from typing import Any
+
+import align_fixture as fx
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.audio.tasks.forced_alignment import (
+    qwen_aligner,
+    qwen_aligner_backend,  # noqa: F401 - declares the backend
+)
+from senselab.audio.tasks.forced_alignment.common import State
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Transcript
+from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_worker.fake import FAULT_KEY
+from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
+
+qa = qwen_aligner
+LOCK_RECORDS = packaged_lock_records("senselab")
+HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
+ALIGNER = next(b for b in REGISTRY.backends("audio.align") if b.name == "qwen-aligner")
+COMMIT = "cd" * 20
+
+
+def _run(items: list[dict[str, Any]], *, faults: dict[str, Any] | None = None, **params: Any) -> Any:  # noqa: ANN401
+    state = qa.load({"stub": True, "device": "cpu"})
+    return qa.handle(state, items, {**fx.PARAMS, **params, **({FAULT_KEY: faults} if faults else {})})
+
+
+@pytest.mark.contract
+def test_words_are_placed_on_the_80_ms_grid_inside_the_audio() -> None:
+    """The stub places `one two` over 2 s: two words, the first from 0, in order, the extent the whole audio."""
+    [result] = _run([fx.item("a", fx.tone(2.0))])
+    out = fx.read(result)
+    assert isinstance(out, Transcript) and out.time_step_ns == qa.STEP_NS == 80_000_000
+    [segment] = out.segments
+    assert [w.text for w in segment.children] == ["one", "two"] and segment.text == "one two"
+    first, second = segment.children
+    assert first.span is not None and second.span is not None and first.span.start_ns == 0
+    assert first.span.end_ns == second.span.start_ns and second.span.end_ns == 2 * fx.NS
+    assert out.extent is not None and out.extent.end_ns == 2 * fx.NS
+
+
+@pytest.mark.logic
+def test_a_segment_is_placed_in_its_span_and_its_words_are_offset_into_the_audio() -> None:
+    """The second segment's words lie in its half second, and the first's in the first half."""
+    wire = fx.item("a", fx.tone(2.0), fx.segment("a b", (0, fx.NS // 2)), fx.segment("c d", (fx.NS, 3 * fx.NS // 2)))
+    [result] = _run([wire])
+    first, second = fx.read(result).segments
+    assert first.span is not None and (first.span.start_ns, first.span.end_ns) == (0, fx.NS // 2)
+    assert second.span is not None and (second.span.start_ns, second.span.end_ns) == (fx.NS, 3 * fx.NS // 2)
+    assert [w.text for w in second.children] == ["c", "d"]
+
+
+@pytest.mark.logic
+def test_a_segment_with_no_word_or_a_span_over_the_maximum_or_under_the_minimum_is_a_content_fault() -> None:
+    """Whitespace gives no word; a span over 180 s or under the 201-sample minimum is refused naming the limit."""
+    long = fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0)
+    over = _run([fx.item("o", long)])[0]
+    assert isinstance(over["error"], ContentFault) and "at most 180000000000 ns" in str(over["error"])
+    at = _run([fx.item("m", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE))])[0]
+    assert "outputs" in at
+    blank = _run([fx.item("b", fx.tone(), fx.segment("  "))])[0]
+    assert isinstance(blank["error"], ContentFault) and "has no word" in str(blank["error"])
+    short = _run([fx.item("s", fx.tone(1.0), fx.segment("a", (0, 12_500_000)))])[0]
+    assert isinstance(short["error"], ContentFault) and "needs" in str(short["error"])
+    ok = _run([fx.item("s", fx.tone(1.0), fx.segment("a", (0, 12_562_500)))])[0]
+    assert "outputs" in ok
+    assert qa.MAX_INPUT_SAMPLES == 2_880_000 and qa.MIN_INPUT_NS == 12_562_500 == ALIGNER.min_input_ns
+
+
+@pytest.mark.logic
+def test_the_aligner_placing_nothing_is_a_content_fault() -> None:
+    """A model that places no word of a segment fails that item rather than leaving the segment bare."""
+
+    class Nothing(qa.StubModel):
+        def align(self, samples: numpy.ndarray, text: str, language: str) -> list[Any]:  # noqa: ARG002
+            return []
+
+    [result] = qa.handle(State(Nothing()), [fx.item("a", fx.tone())], fx.PARAMS)
+    assert isinstance(result["error"], ContentFault) and "placed no word" in str(result["error"])
+
+
+@pytest.mark.logic
+def test_times_the_model_returns_past_the_segment_are_clamped_to_it() -> None:
+    """A word ending after the segment ends with it, so no span leaves the audio."""
+
+    class Over(qa.StubModel):
+        def align(self, samples: numpy.ndarray, text: str, language: str) -> list[Any]:  # noqa: ARG002
+            return [("x", 0.5, 99.0)]
+
+    [result] = qa.handle(State(Over()), [fx.item("a", fx.tone(2.0))], fx.PARAMS)
+    [word] = fx.read(result).segments[0].children
+    assert word.span is not None and word.span.end_ns == 2 * fx.NS
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("audio", "text"), [(fx.tone(channels=2), "mono"), (fx.tone(rate=8000), "16000 Hz")], ids=["stereo", "rate"]
+)
+def test_unsupported_audio_is_a_content_fault(audio: Any, text: str) -> None:  # noqa: ANN401 - an Audio
+    """Stereo or a wrong rate fails that item as a typed content fault."""
+    [result] = _run([fx.item("a", audio)])
+    assert isinstance(result["error"], ContentFault) and text in str(result["error"])
+
+
+@pytest.mark.logic
+def test_faults_stay_with_their_item() -> None:
+    """A content fault and an out of memory leave the third item unchanged, typed, never a gap."""
+    items = [fx.item(i, fx.tone(1.0 + n / 10)) for n, i in enumerate("abc")]
+    clean = _run(items)
+    faulted = _run(items, faults={"fail_items": ["a"], "oom_items": ["b"]})
+    assert isinstance(faulted[0]["error"], ContentFault) and isinstance(faulted[1]["error"], ResourceFault)
+    assert fx.outputs_equal(faulted[2], clean[2])
+
+
+@pytest.mark.logic
+def test_language_is_a_supported_code_none_is_english_and_the_model_gets_its_name() -> None:
+    """The declaration refuses a language the model lacks; the model gets `French` for `fr`, `English` for none."""
+    task = REGISTRY.spec("audio.align")
+    assert not ALIGNER.unsupported(task.params.model_validate({}))
+    assert not ALIGNER.unsupported(task.params.model_validate({"language": "fr"}))
+    assert ALIGNER.unsupported(task.params.model_validate({"language": "th"}))
+    with pytest.raises(ValueError, match="takes language"):
+        _run([fx.item("a", fx.tone())], language="th")
+    seen: list[str] = []
+
+    class Recording(qa.StubModel):
+        def align(self, samples: numpy.ndarray, text: str, language: str) -> list[Any]:
+            seen.append(language)
+            return super().align(samples, text, language)
+
+    for language in ("fr", None):
+        qa.handle(State(Recording()), [fx.item("a", fx.tone())], {**fx.PARAMS, "language": language})
+    assert seen == ["French", "English"] and set(ALIGNER.supports["language"]) == {None, *qa.LANGUAGES}
+
+
+@pytest.mark.logic
+def test_the_worker_takes_no_backend_params_and_loads_a_commit_only() -> None:
+    """An unknown backend param, a ref, an unknown init key and both stub and model are refused."""
+    with pytest.raises(ValueError, match="no backend params"):
+        _run([fx.item("a", fx.tone())], backend_params={"bogus": 1})
+    model = {"source": "hf", "id": qa.MODEL_ID, "identity": "main"}
+    for init in ({"model": model}, {"stub": True, "bogus": 1}, {"stub": True, "model": model}, {}):
+        with pytest.raises(ValueError):
+            qa.load(init)
+
+
+@pytest.mark.logic
+def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The library gets the downloaded snapshot's path at the pinned commit, in float32, on the device."""
+    pytest.importorskip("torch")
+    calls: list[Any] = []
+
+    class Module:
+        def to(self, device: str) -> "Module":
+            calls.append(("to", device))
+            return self
+
+        def eval(self) -> "Module":
+            return self
+
+    class Aligner:
+        timestamp_segment_time = 40.0
+
+        def __init__(self) -> None:
+            self.model = Module()
+
+        @classmethod
+        def from_pretrained(cls, path: str, **kwargs: Any) -> "Aligner":  # noqa: ANN401 - the library's signature
+            calls.append(("load", path, str(kwargs["dtype"])))
+            return cls()
+
+        def align(self, audio: Any, text: str, language: str) -> list[Any]:  # noqa: ANN401 - the library's signature
+            calls.append(("align", audio[1], text, language))
+            return [[types.SimpleNamespace(text="x", start_time=0.04, end_time=0.08)]]
+
+    def snapshot_download(repo: str, *, revision: str) -> str:
+        calls.append(("download", repo, revision))
+        return str(tmp_path)
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download))
+    monkeypatch.setitem(sys.modules, "qwen_asr", types.SimpleNamespace(Qwen3ForcedAligner=Aligner))
+    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    assert calls[:3] == [("download", qa.MODEL_ID, COMMIT), ("load", str(tmp_path), "torch.float32"), ("to", "cpu")]
+    assert state.model.step_ns == 40_000_000
+    [result] = qa.handle(state, [fx.item("a", fx.tone(), fx.segment("x"))], {**fx.PARAMS, "language": "de"})
+    assert calls[-1] == ("align", 16000, "x", "German")
+    assert result["outputs"]["transcript"]["segments"][0]["children"][0]["text"] == "x"
+
+
+@pytest.mark.contract
+def test_backend_serves_the_aligner_model_and_declares_its_isolated_env() -> None:
+    """The `qwen-aligner` backend serves the pinned 180 s model in the `qwen-asr` env, on an Apache-2.0 card record."""
+    spec = ALIGNER
+    assert spec.models == (qa.MODEL_ID,) and spec.batch_invariant and spec.devices == ("cuda", "cpu")
+    assert spec.stack == "qwen-asr" and spec.env.kind == "isolated" and spec.env.name == "qwen-asr"
+    assert spec.worker in spec.worker_sources
+    entry = CATALOGUE.entry(qa.MODEL_ID)
+    assert entry.backends == ("qwen-aligner",) and entry.tasks == ("audio.align",)
+    assert entry.max_input is not None
+    assert (entry.max_input.samples, entry.max_input.sampling_rate) == (qa.MAX_INPUT_SAMPLES, qa.EXPECTED_RATE)
+    assert entry.license.expression == "Apache-2.0" and entry.license.verified == {
+        "date": "2026-12-16",
+        "how": "hf-card",
+    }
+    assert (
+        "ships no license file" in entry.license.source and entry.revision == "c7cbfc2048c462b0d63a45797104fc9db3ad62b7"
+    )
+    placed = resolve_execution(REGISTRY.spec("audio.align"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE)
+    assert placed.backend.name == "qwen-aligner"
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith(("audio.align::", "qwen-aligner::"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and backend satisfy the generated contract, the worker running on its load stub."""
+    case()
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> None:
+    """On the pinned model, in its env, a content fault leaves batch-mates' transcripts unchanged."""
+    items = [fx.item(i, fx.tone(2.0 + n)) for n, i in enumerate("abc")]
+    worker = real_worker("audio.align", "qwen-aligner")
+    clean = worker.run(items, fx.PARAMS)
+    faulted = worker.run(items, {**fx.PARAMS, FAULT_KEY: {"fail_items": ["b"]}})
+    assert all("outputs" in r for r in clean) and faulted[1]["error"]["fault"] is FaultClass.CONTENT
+    assert fx.outputs_equal(faulted[0], clean[0]) and fx.outputs_equal(faulted[2], clean[2])
+
+
+@pytest.mark.limits
+@pytest.mark.model
+def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
+    """The minimum, silence, clipping, three rates and the 180 s maximum each give a transcript or a typed fault."""
+    worker = real_worker("audio.align", "qwen-aligner")
+    n = -(-qa.MIN_INPUT_NS * qa.EXPECTED_RATE // fx.NS)
+    cases = {
+        "minimum": fx.tone(n / qa.EXPECTED_RATE),
+        "silence": fx.tone(2.0, gain=0.0),
+        "clipping": fx.tone(2.0, gain=40.0),
+        **{f"rate-{r}": fx.tone(1.0, r) for r in (8000, 22050, 48000)},
+        "maximum": fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE),
+    }
+    outputs = run_alone(worker, {k: fx.item(k, a) for k, a in cases.items()}, fx.PARAMS)
+    assert all(isinstance(from_wire_form(o["transcript"]), Transcript) for o in outputs.values())
+    [over] = worker.run([fx.item("over", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0))], fx.PARAMS)
+    assert over["error"]["fault"] is FaultClass.CONTENT

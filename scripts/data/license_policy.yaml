@@ -29,6 +29,8 @@ sets:
     ids: [CC-BY-NC-4.0, CC-BY-NC-SA-4.0, CC-BY-NC-ND-4.0]
   research-license:
     ids: [LicenseRef-audEERING-Research]
+  gpl-3-only:
+    ids: [GPL-3.0-only]
 
 # The sets each distribution allows. Its locked runtime dependencies, transitive ones included, are checked against it.
 # `allow_bundled` is the sets for the native libraries a wheel bundles, never for packages; absent, it is `allow`.
@@ -47,6 +49,8 @@ distributions:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
   env-lock/opensmile:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, research-license]
+  env-lock/qwen-asr:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, gpl-3-only]
 
 # Spellings of a license in a package's `License` field, and in its trove classifiers, mapped to SPDX.
 # The field is used only when it is one line and parses as an expression of known ids or aliases.
@@ -101,6 +105,7 @@ manual:
 - {package: namex, expression: Apache-2.0, source: 'namex 0.1.0 wheel dist-info/licenses/LICENSE (Apache License, Version 2.0)', verified: {date: '2026-12-15', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: brouhaha, expression: MIT, source: 'brouhaha 0.9.0 built from commit 9132cbe62ac78f90abdbc21bcf6ec6cfe9bb4891, wheel dist-info/licenses/LICENSE (MIT License, Copyright (c) 2020 CNRS)', verified: {date: '2026-12-15', how: manual}, reason: 'The lock pins it by git commit, so there is no version to read its metadata by.'}
 - {package: antlr4-python3-runtime, expression: BSD-3-Clause, source: antlr4-python3-runtime 4.9.3 METADATA License field BSD; the ANTLR project LICENSE.txt at tag 4.9.3 is the BSD 3-clause license, verified: {date: '2026-12-15', how: manual}, reason: The installed metadata and the PyPI release name the license BSD with no version of it.}
+- {package: soynlp, expression: GPL-3.0-only, source: 'soynlp 0.0.493 wheel dist-info/METADATA classifier License :: OSI Approved :: GNU General Public License v3 (GPLv3); the wheel ships no license file', verified: {date: '2026-12-16', how: manual}, reason: The License field reads UNKNOWN and only a classifier names the license.}
 - package: colorama
   expression: BSD-3-Clause
   source: https://github.com/tartley/colorama/blob/master/LICENSE.txt

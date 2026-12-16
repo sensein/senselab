@@ -60,13 +60,14 @@ class RealWorkers:
         self.started: list[WorkerClient] = []
         self.servers: list[Server] = []
 
-    def __call__(self, task: str, name: str) -> WorkerClient | HostWorker:
+    def __call__(self, task: str, name: str, model_id: str | None = None) -> WorkerClient | HostWorker:
         """Stop the workers started before, then return a started worker of backend `name` of `task`.
 
+        The worker loads `model_id`, one of the backend's declared models, in place of its first.
         Faults are injected per request, by `params["_fault"]`.
 
         Raises:
-            ValueError: `task` has no backend `name`.
+            ValueError: `task` has no backend `name`, or `model_id` is not one it declares.
             As `ensure_env` and `WorkerClient`.
         """
         found = [b for b in packaged().registry.backends(task) if b.name == name]
@@ -75,7 +76,12 @@ class RealWorkers:
         backend = found[0]
         self.close()
         init: dict[str, Any] = {"device": self.device, "dtype": PRECISION}
-        entry = packaged().catalogue.backend_entry(backend)
+        if model_id is not None and model_id not in backend.models:
+            raise ValueError(
+                f"backend {name!r} of {task!r} does not declare model {model_id!r}; it declares {backend.models}"
+            )
+        catalogue = packaged().catalogue
+        entry = catalogue.entry(model_id) if model_id else catalogue.backend_entry(backend)
         if entry is not None:
             init["model"] = {"source": "hf", "id": entry.id, "identity": entry.revision}
         env = packaged().open_env(backend, self.profile, self.device)
