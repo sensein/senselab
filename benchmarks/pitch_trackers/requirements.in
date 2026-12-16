@@ -1,0 +1,15 @@
+# Top-level requirements of the pitch-tracker benchmark. Lock: uv pip compile requirements.in --universal --python-version 3.13 --generate-hashes -o requirements.txt
+praat-parselmouth==0.4.7
+librosa
+torchcrepe
+penn
+swift-f0
+torchfcpe
+torch==2.11.0
+torchaudio
+numpy
+scipy
+soundfile
+soxr
+huggingface-hub
+pytest

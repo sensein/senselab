@@ -1,0 +1,55 @@
+# Pitch-tracker benchmark settings. Sources: specs/20261215-pitch-tracker-benchmark/design.md.
+audio:
+  # Every tracker reads 16 kHz mono, the rate audio.voice_features runs Praat at.
+  rate_hz: 16000
+  # Native hop of the trackers whose hop is configurable; tracks are interpolated to the reference frame times.
+  hop_s: 0.01
+search:
+  # The wide search range of 1.x and 2.x voice_features.
+  floor_hz: 50.0
+  ceiling_hz: 600.0
+  # Praat's documented default pitch floor (Sound: To Pitch...).
+  praat_default_floor_hz: 75.0
+praat:
+  # 1.x extract_pitch_values / extract_pitch_descriptors time step (alpha c4bb902b).
+  time_step_s: 0.005
+  # Praat's default octave-jump cost; the raised values under test are in the tracker names.
+  octave_jump_cost: 0.35
+  # The widening margin m of 2.x voice_features (praat backend 2).
+  widen_margin: 1.2
+  # Percentiles of the wide pass for the robust widening.
+  robust_percentiles: [1.0, 99.0]
+  # The five 1.x narrowing coefficients (1.x defaults).
+  narrow:
+    floor_percentile: 5.0
+    ceiling_quartile: 75.0
+    pinned_percentile: 95.0
+    floor_divisor: 1.5
+    ceiling_quartile_multiplier: 2.5
+    excursion_multiplier: 1.5
+    pinned_octave_ratio: 2.0
+  # Time step of the Praat pass on the laryngograph channel that locates the reference frame times.
+  lx_time_step_s: 0.001
+voicing:
+  # Upstream voicing thresholds, each from its package's own documentation.
+  crepe_periodicity: 0.21 # torchcrepe README, "Filtering and thresholding"
+  crepe_median_frames: 3 # torchcrepe README: 15 ms median window (3 frames at its 5 ms example hop)
+  penn_periodicity: 0.065 # penn README, interp_unvoiced_at
+  swiftf0_confidence: 0.5 # swift_f0.SwiftF0 docstring
+  fcpe_threshold: 0.006 # torchfcpe InferCFNaiveMelPE default
+  # Thresholds swept for the oracle voicing error (confidence-bearing trackers only).
+  sweep: [0.02, 0.04, 0.065, 0.1, 0.15, 0.21, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+metrics:
+  # Gross pitch error: |f0/ref - 1| above this.
+  gross_ratio: 0.2
+  # Octave error: f0/ref within this relative tolerance of 2 or of 0.5.
+  octave_tolerance: 0.1
+  # Excursion: the reference moves by more than this ratio within the window, voiced throughout.
+  excursion_ratio: 1.4
+  excursion_window_s: 0.15
+  # Reference frame offset search, around the nominal reference times.
+  offset_search_s: [-0.03, 0.03]
+  offset_step_s: 0.001
+  bootstrap_reps: 2000
+  bootstrap_seed: 20261215
+  ci_level: 0.95

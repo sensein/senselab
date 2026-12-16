@@ -1,0 +1,110 @@
+#!/bin/bash
+# Pitch-tracker benchmark on ORCD: one script, one STEP per job.
+#
+# Every job needs, in its --export: STEP, CAMPAIGN (a campaign directory on scratch holding `checkout/`, a GitHub
+# clone detached at SHA), SHA (40-hex, pushed) and DATA_ROOT (the datasets directory: `ptdb/` and `keele/`).
+#   STEP=data       (a transfer partition) download both archives into DATA_ROOT, verify their published checksums
+#                   and keep the source pages they were fetched under. Needs no checkout.
+#   STEP=env        build $CAMPAIGN/venv from requirements.txt (hashes required) and fetch the PENN checkpoint
+#                   at its pinned revision into $CAMPAIGN/hf.
+#   STEP=run        TIER=cpu-light|cpu-neural|gpu. Array task N runs line N of `bench.py tasks TIER` (cpu-light adds
+#                   the laryngograph pass as its last line); without an array every line runs in turn. Each
+#                   (tracker, device, dataset) is its own process, so its peak memory is its own. cpu-neural runs the
+#                   first PER_SPEAKER (default 5) PTDB recordings of each speaker. TIER=gpu needs ALLOC_GUARD (the
+#                   orcd-remote allocation guard) and an H100.
+#   STEP=aggregate  score every run: $CAMPAIGN/results/results.{csv,md}.
+# Placeholders only (P-28). Example:
+#   sbatch -p "$PARTITION" -c 2 --mem=16G -t 4:00:00 --array=0-14 -o "$CAMPAIGN/logs/%x-%A_%a.out" \
+#          --export=ALL,STEP=run,TIER=cpu-light,CAMPAIGN="$CAMPAIGN",SHA=<40-hex>,DATA_ROOT="$DATA_ROOT" \
+#          "$CAMPAIGN/checkout/benchmarks/pitch_trackers/orcd_step.sh"
+set -eo pipefail
+umask 027
+export PATH="$HOME/.local/bin:$PATH" PYTHONUNBUFFERED=1
+for v in STEP DATA_ROOT; do [ -n "${!v:-}" ] || { echo "$v is not set" >&2; exit 2; }; done
+
+PTDB_URL="https://www2.spsc.tugraz.at/databases/PTDB-TUG"
+PTDB_PAGE="https://www.spsc.tugraz.at/databases-and-tools/ptdb-tug-pitch-tracking-database-from-graz-university-of-technology.html"
+KEELE_URL="https://zenodo.org/api/records/3920591/files/KEELE.zip/content"
+KEELE_MD5="f5a87014bad14744660b90187de7d43f"
+KEELE_RECORD="https://zenodo.org/api/records/3920591"
+
+if [ "$STEP" = data ]; then
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  mkdir -p "$DATA_ROOT/ptdb" "$DATA_ROOT/keele"
+  cd "$DATA_ROOT/ptdb"
+  curl -fsSL -o SPEECH_DATA_ZIPPED.zip.md5 "$PTDB_URL/SPEECH_DATA_ZIPPED.zip.md5"
+  curl -fsSL -o SPEECH_DATA_ZIPPED.zip.sha1 "$PTDB_URL/SPEECH_DATA_ZIPPED.zip.sha1"
+  curl -fsSL -o "source-page-$stamp.html" "$PTDB_PAGE"
+  curl -fsSL -o "PTDB-TUG_REPORT.pdf" "$PTDB_URL/DOCUMENTATION/PTDB-TUG_REPORT.pdf"
+  curl -fsSL -o "SPEAKER-PROFILES.txt" "$PTDB_URL/DOCUMENTATION/SPEAKER-PROFILES.txt"
+  curl -fsSL --retry 3 -C - -o SPEECH_DATA_ZIPPED.zip "$PTDB_URL/SPEECH_DATA_ZIPPED.zip"
+  [ "$(md5sum SPEECH_DATA_ZIPPED.zip | cut -d' ' -f1)" = "$(cut -d' ' -f1 SPEECH_DATA_ZIPPED.zip.md5)" ] || { echo "PTDB md5 mismatch" >&2; exit 3; }
+  [ "$(sha1sum SPEECH_DATA_ZIPPED.zip | cut -d' ' -f1)" = "$(cut -d' ' -f1 SPEECH_DATA_ZIPPED.zip.sha1)" ] || { echo "PTDB sha1 mismatch" >&2; exit 3; }
+  cd "$DATA_ROOT/keele"
+  curl -fsSL -o "zenodo-record-$stamp.json" "$KEELE_RECORD"
+  curl -fsSL --retry 3 -o KEELE.zip "$KEELE_URL"
+  [ "$(md5sum KEELE.zip | cut -d' ' -f1)" = "$KEELE_MD5" ] || { echo "Keele md5 mismatch" >&2; exit 3; }
+  ls -l "$DATA_ROOT"/ptdb "$DATA_ROOT"/keele
+  echo "data: verified"
+  exit 0
+fi
+
+for v in CAMPAIGN SHA; do [ -n "${!v:-}" ] || { echo "$v is not set" >&2; exit 2; }; done
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "SHA is not a 40-hex commit" >&2; exit 2; }
+CHECKOUT="$CAMPAIGN/checkout"
+[ "$(git -C "$CHECKOUT" rev-parse HEAD)" = "$SHA" ] || { echo "checkout is not $SHA" >&2; exit 2; }
+BENCH="$CHECKOUT/benchmarks/pitch_trackers"
+PY="$CAMPAIGN/venv/bin/python"
+export HF_HOME="$CAMPAIGN/hf" UV_CACHE_DIR="${UV_CACHE_DIR:-$CAMPAIGN/uv-cache}"
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+echo "sha: $SHA job: ${SLURM_JOB_ID:-local} task: ${SLURM_ARRAY_TASK_ID:-all} partition: ${SLURM_JOB_PARTITION:-} cpus: ${SLURM_CPUS_PER_TASK:-}"
+
+case "$STEP" in
+  env)
+    rm -rf "$CAMPAIGN/venv"
+    uv venv -q -p 3.13 "$CAMPAIGN/venv"
+    VIRTUAL_ENV="$CAMPAIGN/venv" uv pip sync -q --require-hashes "$BENCH/requirements.txt"
+    "$PY" -I -c "
+import huggingface_hub, sys
+sys.path.insert(0, '$BENCH')
+import trackers
+print(huggingface_hub.hf_hub_download(trackers.PENN_REPO, trackers.PENN_FILE, revision=trackers.PENN_REVISION))"
+    "$PY" -I "$BENCH/bench.py" tasks gpu
+    VIRTUAL_ENV="$CAMPAIGN/venv" uv pip freeze > "$CAMPAIGN/venv-freeze.txt"
+    echo "env: ready"
+    ;;
+  run)
+    TIER="${TIER:?TIER is cpu-light, cpu-neural or gpu}"
+    if [ "$TIER" = gpu ]; then
+      [ -n "${ALLOC_GUARD:-}" ] || { echo "ALLOC_GUARD is not set" >&2; exit 2; }
+      "$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
+      nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }
+    fi
+    mapfile -t TASKS < <("$PY" -I "$BENCH/bench.py" tasks "$TIER")
+    [ "$TIER" = cpu-light ] && TASKS+=("lx cpu")
+    if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then
+      [ "$SLURM_ARRAY_TASK_ID" -lt "${#TASKS[@]}" ] || { echo "array task $SLURM_ARRAY_TASK_ID: tier has ${#TASKS[@]}" >&2; exit 2; }
+      TASKS=("${TASKS[$SLURM_ARRAY_TASK_ID]}")
+    fi
+    RUNS="$CAMPAIGN/runs"
+    for task in "${TASKS[@]}"; do
+      read -r tracker device <<< "$task"
+      if [ "$tracker" = lx ]; then
+        for ds in keele ptdb; do "$PY" -I "$BENCH/bench.py" lx --dataset "$ds" --data-root "$DATA_ROOT/$ds" --out "$RUNS"; done
+        continue
+      fi
+      "$PY" -I "$BENCH/bench.py" selfcheck --tracker "$tracker" --device "$device" --out "$RUNS"
+      for ds in keele ptdb; do
+        subset=()
+        [ "$TIER" = cpu-neural ] && [ "$ds" = ptdb ] && subset=(--per-speaker "${PER_SPEAKER:-5}")
+        "$PY" -I "$BENCH/bench.py" run --dataset "$ds" --tracker "$tracker" --device "$device" \
+          --data-root "$DATA_ROOT/$ds" --out "$RUNS" "${subset[@]}"
+      done
+    done
+    echo "run: done ${TASKS[*]}"
+    ;;
+  aggregate)
+    "$PY" -I "$BENCH/bench.py" aggregate --data-root "$DATA_ROOT" --runs "$CAMPAIGN/runs" --out "$CAMPAIGN/results"
+    ;;
+  *) echo "STEP is data, env, run or aggregate" >&2; exit 2 ;;
+esac
