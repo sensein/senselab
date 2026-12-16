@@ -35,6 +35,8 @@ import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.audio.tasks.embeddings.transformers_backend
 import senselab.audio.tasks.classify.transformers_backend
 import senselab.audio.tasks.classify.yamnet_backend
+import senselab.audio.tasks.enhancement.speechbrain_backend
+import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.labels.tasks.membership
 import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.vllm_backend
@@ -425,6 +427,154 @@ class audio:
             model,
             win_length_s=win_length_s,
             hop_length_s=hop_length_s,
+            backend_params=backend_params,
+        )(audio)
+
+    class Enhance(ConfiguredTask):
+        """The configured, immutable task audio.enhance v1 (transform): audio -> enhanced."""
+
+        name = "audio.enhance"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.Enhance":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def enhance(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.Enhance` on the inputs: exactly `audio.Enhance(model, **params)(...)`."""
+        return _audio_Enhance(
+            model,
+            backend_params=backend_params,
+        )(audio)
+
+    class SceneQuality(ConfiguredTask):
+        """The configured, immutable task audio.scene_quality v1 (transform): audio -> frames."""
+
+        name = "audio.scene_quality"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.SceneQuality":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def scene_quality(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`."""
+        return _audio_SceneQuality(
+            model,
             backend_params=backend_params,
         )(audio)
 
@@ -2635,6 +2785,8 @@ class text:
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
 _audio_Embeddings = audio.Embeddings
+_audio_Enhance = audio.Enhance
+_audio_SceneQuality = audio.SceneQuality
 _audio_SpeechToText = audio.SpeechToText
 _labels_Membership = labels.Membership
 _metrics_Der = metrics.Der

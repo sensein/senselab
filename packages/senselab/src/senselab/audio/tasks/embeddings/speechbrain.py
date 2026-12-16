@@ -5,8 +5,6 @@
 length. Imports are stdlib, numpy and `senselab_worker`; `torch` and the library load when the model is built.
 """
 
-import os
-import tempfile
 from collections.abc import Mapping
 from typing import Any
 
@@ -14,6 +12,7 @@ import numpy
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.embeddings.common import State, StubModel, handle_items
+from senselab.audio.tasks.pinned_speechbrain import load_pinned
 from senselab.item_faults import init_model
 
 WORKER_MODULE = "senselab.audio.tasks.embeddings.speechbrain"
@@ -28,45 +27,19 @@ MIN_INPUT_FRAMES = max(d * (k - 1) // 2 for k, d in ENCODER_KERNELS_DILATIONS) +
 MIN_INPUT_NS = (MIN_INPUT_FRAMES - 1) * FBANK_HOP_SAMPLES * NS_PER_S // EXPECTED_RATE
 
 
-def unpinned_paths(paths: Mapping[str, str], snapshot: str) -> dict[str, str]:
-    """Return the checkpoint paths of `paths` that are not a file of the directory `snapshot`.
-
-    A path passes when it lies under `snapshot`, or when it resolves to the same file as an entry of `snapshot`: a
-    Hugging Face snapshot file links into `blobs/`, which may itself link into a hub-wide store.
-    """
-    root = snapshot.rstrip("/") + "/"
-    pinned = {os.path.realpath(os.path.join(top, name)) for top, _, names in os.walk(snapshot) for name in names}
-    return {
-        name: path
-        for name, path in paths.items()
-        if not (str(path).startswith(root) or os.path.realpath(str(path)) in pinned)
-    }
-
-
 class Encoder:
     """The SpeechBrain speaker encoder, loaded from the pinned commit of the model onto one device."""
 
     def __init__(self, model: Mapping[str, Any], device: str) -> None:
-        """Download the snapshot at the model's commit and build the classifier from that local copy.
+        """Build the classifier from the snapshot at the model's commit, its checkpoints overridden to the snapshot.
 
         Raises:
             RuntimeError: when a checkpoint path of the classifier lies outside the snapshot.
         """
-        from huggingface_hub import snapshot_download  # noqa: PLC0415 - loads when the encoder is built
-        from speechbrain.inference.speaker import EncoderClassifier  # noqa: PLC0415 - as above
-
-        snapshot = snapshot_download(str(model["id"]), revision=str(model["identity"]))
         self.device = device
-        self._scratch = tempfile.TemporaryDirectory(prefix="speechbrain-")
-        self.classifier = EncoderClassifier.from_hparams(
-            source=snapshot,
-            savedir=self._scratch.name,
-            run_opts={"device": device},
-            overrides={"pretrained_path": snapshot},
+        self.classifier, self._scratch = load_pinned(
+            "speechbrain.inference.speaker", "EncoderClassifier", model, device, "pretrained_path"
         )
-        stray = unpinned_paths(self.classifier.hparams.pretrainer.paths, snapshot)
-        if stray:
-            raise RuntimeError(f"checkpoints load from outside the pinned snapshot {snapshot}: {stray}")
 
     def embed(self, samples: numpy.ndarray) -> numpy.ndarray:
         """Return the 1-D embedding of `samples` as float32."""

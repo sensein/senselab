@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 713f53b40ec76514441546475187eff8381dee5d3a64cc9aefd3708970090e0d
+    sha256: cf8621bf6da66d13b530042f2a668154adb9cad9d861765748c23e3b9cc919b1
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 713f53b40ec76514441546475187eff8381dee5d3a64cc9aefd3708970090e0d
+    sha256: cf8621bf6da66d13b530042f2a668154adb9cad9d861765748c23e3b9cc919b1
     owner: 1b
     status: open
     former_defaults: {}
@@ -2115,7 +2115,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 713f53b40ec76514441546475187eff8381dee5d3a64cc9aefd3708970090e0d
+    sha256: cf8621bf6da66d13b530042f2a668154adb9cad9d861765748c23e3b9cc919b1
     owner: 1b
     status: open
     former_defaults: {}
@@ -2258,17 +2258,32 @@ groups:
     task: audio.enhance
     params: {}
     backend: sepformer
-    model:
+    model: speechbrain/sepformer-wham16k-enhancement
     replaces: src/senselab/audio/tasks/speech_enhancement/api.py:enhance_audios
     line: 25
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/speech_enhancement/api.py
     sha256: 2c5a527a18ef823edd0216d9ada49c96002c013b3d436499de7b8475e2acc58c
     owner: '17'
-    status: open
+    status: ported
     former_defaults:
       model: None
       parameters: None
+  - name: enhance_audios_spectral_mask
+    task: audio.enhance
+    params: {}
+    backend: spectral-mask
+    model:
+    replaces: src/senselab/audio/tasks/speech_enhancement/speechbrain.py:SpeechBrainEnhancer.enhance_audios_with_speechbrain
+    line: 161
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/speech_enhancement/speechbrain.py
+    sha256: 969ba1474dd8fc41f4dc2de214ad25e89a8fc871573b19f4310dc81450cfd046
+    owner: Phase 5
+    status: open
+    former_defaults:
+      model: None
+      device: None
   - name: enhance_clearvoice
     task: audio.enhance
     params: {}

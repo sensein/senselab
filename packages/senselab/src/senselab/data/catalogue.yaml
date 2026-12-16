@@ -108,6 +108,28 @@ entries:
     source: jh4574/yamnet README.md at da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
+- id: speechbrain/sepformer-wham16k-enhancement
+  revision: 90b3c5c3ffe3e04387b566715ab5fff36ec7b9d9
+  tasks: [audio.enhance]
+  backends: [sepformer]
+  stacks: [speechbrain]
+  default_for: [audio.enhance]
+  license:
+    expression: Apache-2.0
+    source: speechbrain/sepformer-wham16k-enhancement README.md at 90b3c5c3ffe3e04387b566715ab5fff36ec7b9d9
+    verified: {date: 2026-12-15, how: hf-card}
+    gated: false
+- id: pyannote/brouhaha
+  revision: c93c9b537732dd50c28c0366c73f560c3a7aeb02
+  tasks: [audio.scene_quality]
+  backends: [brouhaha]
+  stacks: [brouhaha]
+  default_for: [audio.scene_quality]
+  license:
+    expression: LicenseRef-openrail
+    source: pyannote/brouhaha README.md at c93c9b537732dd50c28c0366c73f560c3a7aeb02 (license openrail)
+    verified: {date: 2026-12-15, how: hf-card}
+    gated: true
 - id: google/gemma-4-31B-it-qat-w4a16-ct
   revision: 52f3f65bc7a02d555763bc923bd1d9094898219d
   tasks: [text.pii_spans]

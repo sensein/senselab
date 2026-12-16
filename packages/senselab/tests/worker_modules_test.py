@@ -23,10 +23,10 @@ IMPORT_NAMES = {"pyannote_audio": "pyannote"}
 
 
 def _lock_libraries(env: str) -> set[str]:
-    """Return the import names of the distributions in env `env`'s lock, torch pins included (`-` is `_`)."""
+    """Return the import names of the distributions in env `env`'s lock, torch and URL pins included (`-` is `_`)."""
     text = (LOCKS / f"{env}.txt").read_text("utf-8")
     pins = re.search(r"^# torch: (.*)$", text, re.MULTILINE)
-    names = re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", text, re.MULTILINE)
+    names = re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:==| @ )", text, re.MULTILINE)
     names += re.findall(r"([A-Za-z0-9._-]+)==", pins.group(1)) if pins else []
     libraries = {n.lower().replace("-", "_").replace(".", "_") for n in names}
     return libraries | {IMPORT_NAMES[n] for n in libraries & IMPORT_NAMES.keys()}

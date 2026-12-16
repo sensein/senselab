@@ -4,7 +4,7 @@
         "audio.classify": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -28,8 +28,8 @@
         "audio.classify/transformers": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
-                "senselab.audio.tasks.classify.common": "4cfe9508ed40c5b24079731779edc6b37db6e3b8d6bdcea1782bcd700e10fb60",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
+                "senselab.audio.tasks.classify.common": "e288a76ee6afa29185247c986e5419b337202c363e74bc31f809bf0d3030ee85",
                 "senselab.audio.tasks.classify.transformers": "6ba4a0f1d02da6ec1af1e995914b3f2c667fae0687df5700f577f43f3a3a5c8c",
                 "senselab.audio.tasks.classify.transformers_backend": "8ef4d72e4ec617c9a56cf71b0b2a439f6828bbba9dfbd69e98b49c509874bcc1",
                 "senselab.audio.tasks.item_audio": "89fe29051927fda6d402ab36a214a9c1d67c55c6d5384b8fedc749835a6896e6",
@@ -38,7 +38,7 @@
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab.signal.tasks.windows": "b1e0598bbd223e3d13522a204fcd10ca1c026522207662974840bf555663664d",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
-                "senselab/data/catalogue.yaml": "6add6da2399d4a05fea068f94797ecb536009501714c3549e8e217337b2e3260",
+                "senselab/data/catalogue.yaml": "9da768579c6f8a042f6ea0c813ca7c182caa085f76bece21e4abef8363be69df",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -71,7 +71,7 @@
         "audio.classify/yamnet": {
             "version": "1",
             "sources": {
-                "senselab.audio.tasks.classify.common": "4cfe9508ed40c5b24079731779edc6b37db6e3b8d6bdcea1782bcd700e10fb60",
+                "senselab.audio.tasks.classify.common": "e288a76ee6afa29185247c986e5419b337202c363e74bc31f809bf0d3030ee85",
                 "senselab.audio.tasks.classify.yamnet": "d80262b897cc1c2233a7c2dffbf9f9e651bf36ce27f6be9dbc5049c9a63bebc8",
                 "senselab.audio.tasks.classify.yamnet_backend": "beef436e20759ca2c5821abbe6a34fd46e4aa06ea808b08fcd1d43a0aee04d84",
                 "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
@@ -99,7 +99,7 @@
         "audio.diarize": {
             "version": "2",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -150,7 +150,7 @@
         "audio.embeddings": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -175,8 +175,9 @@
             "version": "1",
             "sources": {
                 "senselab.audio.tasks.embeddings.common": "41a9a46818f2789275649f8d242b2d04555f541db26c43dc9dcb9fc8df7f0def",
-                "senselab.audio.tasks.embeddings.speechbrain": "8f1a98f50133521f5bde8dffe1d2988cab7d56d479bf3218a5b3eec87199eea0",
-                "senselab.audio.tasks.embeddings.speechbrain_backend": "7e1b6a499051004bf8096669082f95bb1e164805bd1cabc58b804f9000967116",
+                "senselab.audio.tasks.embeddings.speechbrain": "c3e61a07f3c17919eed1d27f0a1dcabb3ec6603d2cdcd82eaaaed5ecadf0ab21",
+                "senselab.audio.tasks.embeddings.speechbrain_backend": "43eb0062b3949dfd1e5eb64dc2ebd2bfc6bd8a3b37e4b914340423279f80d258",
+                "senselab.audio.tasks.pinned_speechbrain": "342991d48eb7f6f496c11a261fa23c0f1fe90ceba3847c432460ebce1d49cab4",
                 "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -228,10 +229,116 @@
                 "senselab_worker.units": "de1d720828274fe0e57af5d17a8b1ce8c36a1274331f83e9e616b61c5628dfa6"
             }
         },
+        "audio.enhance": {
+            "version": "1",
+            "sources": {
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
+                "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
+                "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
+                "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
+                "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
+                "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
+                "senselab_core.kernel.declare": "fe6baaae35c1fd4fa0555e2bd9fc1d14bc0b1776d87d1c6afb1c71c5b823339c",
+                "senselab_core.kernel.formats": "cfb712482c3886cde8e44253ccacbc79a8bcca99fbbd8dfa03fa867535ec563d",
+                "senselab_core.kernel.identity": "61b59fda5b87f4b3a3f95d5e5357143edb06e7e459b953dec417321eabbd695a",
+                "senselab_core.kernel.license": "b860ff48f580a319e17dfa5ac88097c1db361e4eb328f23f3e72cf8b712388b4",
+                "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
+                "senselab_core.kernel.results": "2dd931a53e0f84c6844705d25e2196d95e8faead855fae40beba3b667ac4a7fa",
+                "senselab_core.kernel.signals": "65d8f1724e5eca5a26475d780a7baf790a63f9c9ba71db8c33d1656ef4e650f2",
+                "senselab_core.kernel.time": "e5dae3cd0ed69c3a2873b918dac75acdbf3436bce917c45f1f6444c36168813d",
+                "senselab_core.runtime.config": "2c8c7e02b85343e9fda70093fc27d3c123422d585870b18046527e99395b1dde",
+                "senselab_worker.canonical": "8b8894f7f3f5e293b3616b0a2ca8e62bd260af56154c43a7eee7a3db57eca3b5",
+                "senselab_worker.digest": "fac8f75f9483524861b218bf594d15a9b2bb1d6b0c74ed4dee802354a420d026",
+                "senselab_worker.faults": "867ad786507a8d88726ec65d4e5b7dd8d97e70c70a3e413c04eb0330cedc3e47",
+                "senselab_worker.units": "de1d720828274fe0e57af5d17a8b1ce8c36a1274331f83e9e616b61c5628dfa6"
+            }
+        },
+        "audio.enhance/sepformer": {
+            "version": "1",
+            "sources": {
+                "senselab.audio.tasks.enhancement.speechbrain": "b16b0a50288f34d2f202e7b2410cdef9905a5401fcfb019d837523905e45634e",
+                "senselab.audio.tasks.enhancement.speechbrain_backend": "3653c6d49b54420737937bfc1480185ddb995638f6891b0858f0f0512a70e4d0",
+                "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
+                "senselab.audio.tasks.pinned_speechbrain": "342991d48eb7f6f496c11a261fa23c0f1fe90ceba3847c432460ebce1d49cab4",
+                "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
+                "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
+                "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
+                "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
+                "senselab_core.kernel.declare": "fe6baaae35c1fd4fa0555e2bd9fc1d14bc0b1776d87d1c6afb1c71c5b823339c",
+                "senselab_core.kernel.formats": "cfb712482c3886cde8e44253ccacbc79a8bcca99fbbd8dfa03fa867535ec563d",
+                "senselab_core.kernel.identity": "61b59fda5b87f4b3a3f95d5e5357143edb06e7e459b953dec417321eabbd695a",
+                "senselab_core.kernel.license": "b860ff48f580a319e17dfa5ac88097c1db361e4eb328f23f3e72cf8b712388b4",
+                "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
+                "senselab_core.kernel.results": "2dd931a53e0f84c6844705d25e2196d95e8faead855fae40beba3b667ac4a7fa",
+                "senselab_core.kernel.signals": "65d8f1724e5eca5a26475d780a7baf790a63f9c9ba71db8c33d1656ef4e650f2",
+                "senselab_core.kernel.time": "e5dae3cd0ed69c3a2873b918dac75acdbf3436bce917c45f1f6444c36168813d",
+                "senselab_worker._raw_digest": "856194e1475e5bcf37e501636aef8a0f34262a461f13a8155e310bb988e9944b",
+                "senselab_worker.canonical": "8b8894f7f3f5e293b3616b0a2ca8e62bd260af56154c43a7eee7a3db57eca3b5",
+                "senselab_worker.codec": "da521551cc834f33ef0e7fd2d8446ea69d9e086c92ad7bbeeb0e520552cb2820",
+                "senselab_worker.digest": "fac8f75f9483524861b218bf594d15a9b2bb1d6b0c74ed4dee802354a420d026",
+                "senselab_worker.fake": "5cc20dd4cfe7ceef071111b28a648885cdcbce10f8723f07f173f3a58ce17c01",
+                "senselab_worker.faults": "867ad786507a8d88726ec65d4e5b7dd8d97e70c70a3e413c04eb0330cedc3e47",
+                "senselab_worker.ownership": "56ff8374bb5b9034c156ed2961a10f0c963ef8db82d32e0e1b14730ac37203c5",
+                "senselab_worker.units": "de1d720828274fe0e57af5d17a8b1ce8c36a1274331f83e9e616b61c5628dfa6"
+            }
+        },
+        "audio.scene_quality": {
+            "version": "1",
+            "sources": {
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
+                "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
+                "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
+                "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
+                "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
+                "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
+                "senselab_core.kernel.declare": "fe6baaae35c1fd4fa0555e2bd9fc1d14bc0b1776d87d1c6afb1c71c5b823339c",
+                "senselab_core.kernel.formats": "cfb712482c3886cde8e44253ccacbc79a8bcca99fbbd8dfa03fa867535ec563d",
+                "senselab_core.kernel.identity": "61b59fda5b87f4b3a3f95d5e5357143edb06e7e459b953dec417321eabbd695a",
+                "senselab_core.kernel.license": "b860ff48f580a319e17dfa5ac88097c1db361e4eb328f23f3e72cf8b712388b4",
+                "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
+                "senselab_core.kernel.results": "2dd931a53e0f84c6844705d25e2196d95e8faead855fae40beba3b667ac4a7fa",
+                "senselab_core.kernel.signals": "65d8f1724e5eca5a26475d780a7baf790a63f9c9ba71db8c33d1656ef4e650f2",
+                "senselab_core.kernel.time": "e5dae3cd0ed69c3a2873b918dac75acdbf3436bce917c45f1f6444c36168813d",
+                "senselab_core.runtime.config": "2c8c7e02b85343e9fda70093fc27d3c123422d585870b18046527e99395b1dde",
+                "senselab_worker.canonical": "8b8894f7f3f5e293b3616b0a2ca8e62bd260af56154c43a7eee7a3db57eca3b5",
+                "senselab_worker.digest": "fac8f75f9483524861b218bf594d15a9b2bb1d6b0c74ed4dee802354a420d026",
+                "senselab_worker.faults": "867ad786507a8d88726ec65d4e5b7dd8d97e70c70a3e413c04eb0330cedc3e47",
+                "senselab_worker.units": "de1d720828274fe0e57af5d17a8b1ce8c36a1274331f83e9e616b61c5628dfa6"
+            }
+        },
+        "audio.scene_quality/brouhaha": {
+            "version": "1",
+            "sources": {
+                "senselab.audio.tasks.classify.common": "e288a76ee6afa29185247c986e5419b337202c363e74bc31f809bf0d3030ee85",
+                "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
+                "senselab.audio.tasks.scene_quality.brouhaha": "083c7e06396935630856b31828e4459477138d2b8511a45f7d5ccfad68ae5301",
+                "senselab.audio.tasks.scene_quality.brouhaha_backend": "5dae4339e906b51405d904508baf4fe853d8c7bf19c56f6be312a06c02eb982d",
+                "senselab.item_faults": "3bf1a9e6182ea9d40ee5d7e7e0a0c5abebbb4b88d18c2e05943facc5efe90475",
+                "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
+                "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
+                "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
+                "senselab_core.kernel.declare": "fe6baaae35c1fd4fa0555e2bd9fc1d14bc0b1776d87d1c6afb1c71c5b823339c",
+                "senselab_core.kernel.formats": "cfb712482c3886cde8e44253ccacbc79a8bcca99fbbd8dfa03fa867535ec563d",
+                "senselab_core.kernel.identity": "61b59fda5b87f4b3a3f95d5e5357143edb06e7e459b953dec417321eabbd695a",
+                "senselab_core.kernel.license": "b860ff48f580a319e17dfa5ac88097c1db361e4eb328f23f3e72cf8b712388b4",
+                "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
+                "senselab_core.kernel.results": "2dd931a53e0f84c6844705d25e2196d95e8faead855fae40beba3b667ac4a7fa",
+                "senselab_core.kernel.signals": "65d8f1724e5eca5a26475d780a7baf790a63f9c9ba71db8c33d1656ef4e650f2",
+                "senselab_core.kernel.time": "e5dae3cd0ed69c3a2873b918dac75acdbf3436bce917c45f1f6444c36168813d",
+                "senselab_worker._raw_digest": "856194e1475e5bcf37e501636aef8a0f34262a461f13a8155e310bb988e9944b",
+                "senselab_worker.canonical": "8b8894f7f3f5e293b3616b0a2ca8e62bd260af56154c43a7eee7a3db57eca3b5",
+                "senselab_worker.codec": "da521551cc834f33ef0e7fd2d8446ea69d9e086c92ad7bbeeb0e520552cb2820",
+                "senselab_worker.digest": "fac8f75f9483524861b218bf594d15a9b2bb1d6b0c74ed4dee802354a420d026",
+                "senselab_worker.fake": "5cc20dd4cfe7ceef071111b28a648885cdcbce10f8723f07f173f3a58ce17c01",
+                "senselab_worker.faults": "867ad786507a8d88726ec65d4e5b7dd8d97e70c70a3e413c04eb0330cedc3e47",
+                "senselab_worker.ownership": "56ff8374bb5b9034c156ed2961a10f0c963ef8db82d32e0e1b14730ac37203c5",
+                "senselab_worker.units": "de1d720828274fe0e57af5d17a8b1ce8c36a1274331f83e9e616b61c5628dfa6"
+            }
+        },
         "audio.speech_to_text": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -285,7 +392,7 @@
         "audio.speech_to_text/transformers": {
             "version": "2",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.audio.tasks.item_audio": "89fe29051927fda6d402ab36a214a9c1d67c55c6d5384b8fedc749835a6896e6",
                 "senselab.audio.tasks.speech_to_text.huggingface": "4879dc5ac09a104ef5152ba9729a99135917ca68a27d21e8b845c8e965fed9bd",
                 "senselab.audio.tasks.speech_to_text.token_confidence": "377f0480aea93493921523ea0baacc821320a53d6e27dd8538823e82f2019f61",
@@ -322,7 +429,7 @@
         "labels.membership": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -346,7 +453,7 @@
         "labels.membership/numpy": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.labels.tasks.membership": "afe64aa770ba70c9c37a976c29e2d1d04822c34200dcd73ef81ca2b27cfee08f",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
@@ -1798,7 +1905,7 @@
         "text.pii_spans": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "3778e1ca76e9e5d30670bd97dc7704035e0f45d01aba2bbb7da57b9ef9c25c47",
+                "senselab._api.declarations": "485e11d7502c5f41b542a60dd42f0d1350f04d6d70d356a1d2c47547047c436f",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
