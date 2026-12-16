@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,17 @@ def reference_python(variable: str, commit: str, module: str) -> str:
     python = os.environ.get(variable)
     assert python, f"set {variable} to the interpreter of a synced checkout of alpha {commit}"
     return check_reference(python, commit, module)
+
+
+def check_resolved(golden: Mapping[str, Any], pins: Mapping[str, str]) -> None:
+    """Check that 1.x, loading by `main`, resolved each repository of `pins` to its pinned commit.
+
+    Raises:
+        AssertionError: a repository resolved to another commit, or not at all.
+    """
+    for repo, sha in pins.items():
+        found = golden.get("resolved", {}).get(repo)
+        assert found == sha, f"1.x resolved {repo} to {found}, not {sha}"
 
 
 def run_golden(python: str, generator: Path, archive: Path, count: int, out: Path, *args: str) -> dict[str, Any]:

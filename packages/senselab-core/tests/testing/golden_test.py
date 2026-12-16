@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from senselab_core.testing.golden import check_reference, reference_python, run_golden
+from senselab_core.testing.golden import check_reference, check_resolved, reference_python, run_golden
 
 COMMIT = "c4bb902b71725dd758dfad92b9f6fc182c71fef6"
 GENERATOR = """import json, sys
@@ -48,3 +48,16 @@ def test_the_generator_runs_in_the_reference_with_its_arguments_and_must_return_
     broken.write_text('import json, sys\nopen(sys.argv[1], "w").write(json.dumps({"items": []}))\n')
     with pytest.raises(AssertionError, match="3"):
         run_golden(sys.executable, broken, archive, 3, out)
+
+
+@pytest.mark.logic
+def test_the_golden_must_have_resolved_the_pins_it_records() -> None:
+    """1.x loads by `main`: the record's resolved commit of each repository must be the pin, and every one is named."""
+    pins = {"org/m": "a" * 40, "org/n": "b" * 40}
+    check_resolved({"resolved": {"org/m": "a" * 40, "org/n": "b" * 40}}, pins)
+    with pytest.raises(AssertionError, match="org/m"):
+        check_resolved({"resolved": {"org/m": "c" * 40, "org/n": "b" * 40}}, pins)
+    with pytest.raises(AssertionError, match="org/n"):
+        check_resolved({"resolved": {"org/m": "a" * 40}}, pins)
+    with pytest.raises(AssertionError, match="org/m"):
+        check_resolved({}, pins)
