@@ -410,12 +410,22 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             {"loop": {"rounds": -1, "stopped": "until"}},
         ],
     )
+    register_ending_samples(register)
+    register_state_samples(register)
+
+
+def register_ending_samples(register: Register) -> None:
+    """Register the samples of how a loop element ended and of a segment a backend left unplaced."""
     register(
         LoopEnd,
         lambda: [_LOOP_END, LoopEnd(rounds=1, stopped="until"), LoopEnd(rounds=0, stopped="error")],
         invalid_updates=[{"rounds": -1}, {"stopped": "converged"}],
     )
-    register_state_samples(register)
+    register(
+        Unplaced,
+        lambda: [_UNPLACED, Unplaced(segment=0, backend="qwen-aligner", fault="resource", message="")],
+        invalid_updates=[{"segment": -1}, {"backend": ""}, {"fault": "other"}],
+    )
 
 
 def register_state_samples(register: Register) -> None:
