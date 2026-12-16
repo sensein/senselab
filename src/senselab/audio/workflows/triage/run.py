@@ -8,6 +8,7 @@ completed, was skipped or raised, and hands that mapping to VERDICT. See
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +18,7 @@ from senselab.audio.data_structures import Audio, AudioHints
 from senselab.audio.workflows.triage.cohort_fold import COHORT_NODE
 from senselab.audio.workflows.triage.cohort_stage import write_cohort_unavailable
 from senselab.audio.workflows.triage.config import TriageConfig
-from senselab.audio.workflows.triage.dataset_profile import require_dataset_values
+from senselab.audio.workflows.triage.dataset_profile import require_dataset_values, unfitted_values, unlisted_files
 from senselab.audio.workflows.triage.enrollment import Enrollment
 from senselab.audio.workflows.triage.identity import RecordingIdentity, check_label, declared_session_key, identity_of
 from senselab.audio.workflows.triage.nodes.admit import admit
@@ -59,7 +60,7 @@ from senselab.audio.workflows.triage.vocabulary import (
     RunState,
     release_value,
 )
-from senselab.audio.workflows.triage.workflow import STAGE_NAMES, off_notes
+from senselab.audio.workflows.triage.workflow import STAGE_NAMES, off_notes, running_stages
 from senselab.utils.prov_store import ProvStore
 from senselab.utils.subprocess_venv import record_venv_use
 
@@ -479,7 +480,7 @@ def _write_log(path: Path, source: Path, config: TriageConfig, result: TriageRun
         result: What the run produced.
     """
     payload: dict[str, Any] = {
-        "source": str(source),
+        "source": os.path.abspath(source),
         "config": {
             "name": config.name,
             "version": config.version,
@@ -494,6 +495,12 @@ def _write_log(path: Path, source: Path, config: TriageConfig, result: TriageRun
                             {"name": layer.name, "version": layer.version, "digest": layer.digest}
                             for layer in config.profile.chain()[:-1]
                         ],
+                        "unlisted_files": unlisted_files(config.profile),
+                        **(
+                            {"pilot": True, "unfitted": unfitted_values(running_stages(config.values))}
+                            if config.profile.pilot
+                            else {}
+                        ),
                     }
                 }
                 if config.profile is not None
@@ -514,12 +521,37 @@ def _write_log(path: Path, source: Path, config: TriageConfig, result: TriageRun
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
+def corpus_path_of(source: Path, corpus_root: Path | None) -> str | None:
+    """A recording's path relative to its corpus's root, less its extension, as a POSIX string, or None without a root.
+
+    Args:
+        source: The recording.
+        corpus_root: The corpus's root, or None.
+
+    Returns:
+        The relative path without its file extension (``p01/s2/recording`` for ``p01/s2/recording.wav``), so a
+        re-encoded copy of a recording keeps its id; or None. Symbolic links are not followed, so a git-annex or
+        DataLad corpus gives the path under the root, not the content object's.
+
+    Raises:
+        ValueError: If ``source`` is not under ``corpus_root``.
+    """
+    if corpus_root is None:
+        return None
+    try:
+        relative = Path(os.path.abspath(source)).relative_to(Path(os.path.abspath(corpus_root)))
+    except ValueError as error:
+        raise ValueError(f"{source} is not under the corpus root {corpus_root}") from error
+    return relative.with_suffix("").as_posix()
+
+
 def run_triage(
     source: Path,
     out_dir: Path,
     config: TriageConfig,
     hint: AudioHints | None = None,
     enrollment: Enrollment | None = None,
+    corpus_root: Path | None = None,
 ) -> TriageRunResult:
     """Triage one recording: the whole graph, one store, one fresh run directory.
 
@@ -531,22 +563,36 @@ def run_triage(
         source: The recording to triage.
         out_dir: Where the run root is created.
         config: The triage configuration.
-        hint: What the recording was declared to contain, if anything.
+        hint: What the recording was declared to contain, if anything. A hint, or none, declaring no participant,
+            session or task is run as given, with no identity: refusing one is the caller's decision (the
+            ``triage_audio`` and ``triage_corpus`` drivers refuse it unless told to run without an identity).
         enrollment: The target speaker's enrollment, handed to SPEECH when the caller supplied one.
+        corpus_root: The corpus's root: the recording's path relative to it is its id where the hint declares none
+            (plan step 9b); without one, and without a declared id, the id is the file stem.
 
     Returns:
         The file verdict, the per-node outcomes and errors, the run's paths, REDACT's released pair
         and REPORT's two products.
+
+    Raises:
+        ValueError: If ``source`` is not under ``corpus_root``.
     """
     require_dataset_values(config.values)
     source = Path(source)
     resolve_task(hint)
-    layout = prepare_run_layout(Path(out_dir), source.stem, identity_of(hint))
+    corpus_path = corpus_path_of(source, corpus_root)
+    layout = prepare_run_layout(
+        Path(out_dir), source.stem, identity_of(hint, stem=source.stem, corpus_path=corpus_path)
+    )
     store = ProvStore(run_id=layout.root.name)
     outcomes: dict[str, NodeOutcome] = {}
 
     with record_venv_use() as used_venvs:
-        admitted = _attempt(outcomes, "ADMIT", lambda: admit(store, source, config, hint, run_dir=layout.run_dir))
+        admitted = _attempt(
+            outcomes,
+            "ADMIT",
+            lambda: admit(store, source, config, hint, run_dir=layout.run_dir, corpus_path=corpus_path),
+        )
         measurable = (
             admitted is not None and admitted.verdict.outcome is not Outcome.FAIL and admitted.audio is not None
         )
