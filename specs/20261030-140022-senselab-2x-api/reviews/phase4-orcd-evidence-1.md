@@ -13,7 +13,7 @@ Each row is `<sha> <job id> <summary>`.
 | `25cb8f90f` | 33188287 | enhance, H100: 219 tests, 209 passed, 8 skipped, 2 failed: both `test_brouhaha_frames_parity` cases, the 1.x worker found no model (the harness fault below) |
 | `61118781e` | 33193897 | enhance, H100: same two failures; the `refs/main` pin alone was not enough |
 | `fab16fc0a` | 33195708 | enhance, H100: 219 tests, 1 failed. `[cpu]` passes. `[cuda]` differs by up to 4.5e-4 against rtol 1e-6, but its 1.x reference had run on cpu (bitwise equal to the cpu golden), so the figure is 2.x cuda against cpu |
-| `4a07d99e3` | 33199761 | enhance, H100, 1.x reference checked to run on the device it records; result below |
+| `4a07d99e3` | 33199761 | enhance, H100, 1.x reference checked to run on the device it records; the result is read from the job |
 
 ## Recorded batch invariance
 
