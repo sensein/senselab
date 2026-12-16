@@ -1,7 +1,11 @@
 """One speaker embedding per subject, pooled over the task extents that subject's recordings mint.
 
 A row is a speaker, not a recording: :mod:`senselab.audio.workflows.triage.recording_vectors` is
-the per-recording sibling and the two share their scan and shard conventions but nothing else.
+the per-recording sibling, and the corpus table it writes is this module's index. Each table row names a
+run directory (``run_dir``, relative to the corpus root) and the identity its run recorded
+(``participant``, ``session``, ``task``); a speaker is a ``participant``. No folder or file name is read
+for identity. A run the table has no row for -- one without a VERDICT fold when the table was built -- is
+not embedded.
 
 The unit of input is the ``task_extent`` span -- the single interval a branch mints in align mode
 to delimit the portion of a recording that serves its declared task, and only where that span's
@@ -21,16 +25,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 
-SCHEMA_VERSION = 2
+from senselab.audio.workflows.triage.dataset_profile import data_path, data_values, newest_member
+
+SCHEMA_VERSION = 3
 """Bumped whenever a column is added, removed or retyped, or the pooling rule changes."""
 
 STORE_NAME = "store.jsonl"
@@ -62,12 +68,12 @@ WINDOW_AGGREGATOR = "spherical_mean"
 AGGREGATOR = "recording_equal_spherical_mean"
 EMBEDDING_DIM = 192
 
-_TIMESTAMP = re.compile(r"_\d{8}-\d{6}(?:-\d+)?$")
-_PARTICIPANT = re.compile(r"(sub-[^_]+)")
-_SESSION = re.compile(r"(ses-[^_]+)")
-_TASK = re.compile(r"(task-[^_]+)")
+TABLE_COLUMNS = ("participant", "session", "task", "stem", "run_dir")
+"""The corpus-table columns this module reads (``recording_vectors.parquet``)."""
 
-_PROFILE_PATH = Path(__file__).parent / "data" / "speaker_vector_profile" / "2026-09-22.yaml"
+TARGET_SPEAKER_COLUMN = "target_speaker"
+"""The corpus-table column naming a declared target speaker; a table from before plan step 9 has none."""
+
 _PROFILE_VERSION = "1"
 
 
@@ -78,7 +84,8 @@ def load_min_extent_s(path: Optional[Path] = None) -> float:
     """Load the shortest extent this module will embed, in seconds.
 
     Args:
-        path: Profile path, or ``None`` for the bundled default.
+        path: Profile path, or ``None`` for the newest dated file senselab or the active profile holds
+            (:func:`~senselab.audio.workflows.triage.dataset_profile.newest_member`).
 
     Returns:
         The floor in seconds.
@@ -90,14 +97,15 @@ def load_min_extent_s(path: Optional[Path] = None) -> float:
     """
     import yaml  # type: ignore[import-untyped]
 
-    target = Path(path) if path is not None else _PROFILE_PATH
+    relative = newest_member("speaker_vector_profile")
+    target = Path(path) if path is not None else data_path(relative)
     if not target.exists():
         raise ValueError(
             f"speaker-vector profile {target} is missing from this install. Refusing to "
             "substitute an unfitted floor and report it as measured; reinstall senselab or pass "
             "an explicit path."
         )
-    doc = yaml.safe_load(target.read_text()) or {}
+    doc = (yaml.safe_load(target.read_text()) or {}) if path is not None else data_values(relative)
     if str(doc.get("schema_version")) != _PROFILE_VERSION:
         raise ValueError(f"{target}: schema_version {doc.get('schema_version')!r}, expected {_PROFILE_VERSION!r}")
     value = doc.get("min_extent_s")
@@ -136,6 +144,14 @@ class Extent:
     end_s: float
     family: Optional[str]
     production: Optional[str]
+    stem_shared: bool = False
+    """Whether another run of the same speaker has this stem (:func:`tell_shared_stems_apart`): the extent's id then
+    names its run directory too."""
+
+    @property
+    def recording(self) -> tuple[str, str]:
+        """The recording the extent is of: its stem and run directory, which a stem shared by two runs is not alone."""
+        return self.stem, self.run_dir
 
     @property
     def duration_s(self) -> float:
@@ -145,41 +161,32 @@ class Extent:
     @property
     def extent_id(self) -> str:
         """A stable id for this extent, used as the file id in the pooled distribution."""
-        return f"{self.stem}@{self.start_s:.3f}-{self.end_s:.3f}"
+        where = f"{self.run_dir}/" if self.stem_shared else ""
+        return f"{where}{self.stem}@{self.start_s:.3f}-{self.end_s:.3f}"
 
 
-def stem_of(run_root: Path) -> str:
-    """Return the BIDS stem of a run directory, with its timestamp removed.
-
-    Args:
-        run_root: A finished run directory.
-
-    Returns:
-        The directory name minus a trailing ``_YYYYmmdd-HHMMSS`` and any collision suffix.
-    """
-    return _TIMESTAMP.sub("", run_root.name)
-
-
-def identity(stem: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """Split a stem into participant, session and task labels.
+def tell_shared_stems_apart(extents: Sequence[Extent]) -> list[Extent]:
+    """One speaker's extents, each whose stem another run of the speaker shares marked so its id names its run.
 
     Args:
-        stem: A BIDS stem.
+        extents: The speaker's extents.
 
     Returns:
-        ``(participant, session, task)``, each ``None`` when the stem does not carry it.
+        The extents, in order; unchanged where every stem is one run's.
     """
-    p = _PARTICIPANT.search(stem)
-    s = _SESSION.search(stem)
-    t = _TASK.search(stem)
-    return (p.group(1) if p else None, s.group(1) if s else None, t.group(1) if t else None)
+    runs: dict[str, set[str]] = {}
+    for extent in extents:
+        runs.setdefault(extent.stem, set()).add(extent.run_dir)
+    return [replace(e, stem_shared=True) if len(runs[e.stem]) > 1 else e for e in extents]
 
 
-def read_task_extents(run_root: Path) -> list[Extent]:
+def read_task_extents(run_root: Path, recording: Mapping[str, Any]) -> list[Extent]:
     """Read every live task extent a finished run minted.
 
     Args:
         run_root: A run directory holding ``run/store.jsonl``.
+        recording: Its corpus-table row (:data:`TABLE_COLUMNS`): the speaker is its ``participant``, and its
+            ``session``, ``task``, ``stem`` and ``run_dir`` are carried onto every extent.
 
     Returns:
         The extents, deduplicated on their interval. Empty when the branch minted none, which is
@@ -190,10 +197,7 @@ def read_task_extents(run_root: Path) -> list[Extent]:
     """
     store = run_root / RUN_SUBDIR / STORE_NAME
     audio = run_root / RUN_SUBDIR / STREAMS_SUBDIR / f"{EMBED_STREAM}.flac"
-    stem = stem_of(run_root)
-    subject, session, task = identity(stem)
-    if subject is None:
-        return []
+    subject = str(recording["participant"])
 
     invalidated: set[str] = set()
     candidates: dict[tuple[float, float], list[tuple[str, dict[str, Any]]]] = {}
@@ -231,10 +235,10 @@ def read_task_extents(run_root: Path) -> list[Extent]:
         out.append(
             Extent(
                 subject=subject,
-                session=session,
-                task=task,
-                stem=stem,
-                run_dir=run_root.name,
+                session=recording.get("session"),
+                task=recording.get("task"),
+                stem=str(recording["stem"]),
+                run_dir=str(recording["run_dir"]),
                 audio_path=audio,
                 start_s=start_s,
                 end_s=end_s,
@@ -248,64 +252,53 @@ def read_task_extents(run_root: Path) -> list[Extent]:
 # ------------------------------------------------------------------------------------- the scan
 
 
-def _listdir(path: Path) -> list[Path]:
-    """List a directory, treating an unreadable one as empty.
+def table_recordings(table: Path, report: ScanReport) -> dict[str, list[dict[str, Any]]]:
+    """The recordings a corpus table names, grouped by speaker.
+
+    A recording is a recording id (the table's ``recording_id``, else its stem) in one folder; where the table names
+    more than one run directory for it (tables concatenated across builds), the lexically latest is kept, as
+    :func:`~senselab.audio.workflows.triage.recording_vectors.latest_recordings` keeps it.
 
     Args:
-        path: The directory.
+        table: The corpus table, ``recording_vectors.parquet``.
+        report: Counted into: rows with no participant and rows with no run directory, both skipped.
 
     Returns:
-        Its entries, or ``[]`` when it cannot be read -- a tree being written mid-scan is
-        tolerated rather than raised.
+        By target speaker, its rows (:data:`TABLE_COLUMNS`), in (folder, stem) order: the declared target speaker
+        (:data:`TARGET_SPEAKER_COLUMN`, plan step 9a), else the participant.
+
+    Raises:
+        ValueError: If the table lacks a column of :data:`TABLE_COLUMNS`.
     """
-    try:
-        return sorted(path.iterdir())
-    except OSError:
-        return []
-
-
-def subject_dirs(root: Path) -> Iterator[Path]:
-    """Yield the ``sub-*`` directories of a corpus tree.
-
-    Args:
-        root: The corpus root.
-
-    Yields:
-        Each subject directory.
-    """
-    for entry in _listdir(root):
-        if entry.is_dir() and entry.name.startswith("sub-"):
-            yield entry
-
-
-def run_dirs_of(subject_dir: Path) -> Iterator[Path]:
-    """Yield the run directories under one subject, newest run per stem only.
-
-    Args:
-        subject_dir: A ``sub-*`` directory.
-
-    Yields:
-        One run directory per stem: when a stem was run more than once, the latest timestamp.
-    """
-    latest: dict[str, Path] = {}
-    for session in _listdir(subject_dir):
-        if not session.is_dir():
+    names = set(pq.read_schema(table).names)
+    absent = [name for name in TABLE_COLUMNS if name not in names]
+    if absent:
+        raise ValueError(f"{table} carries no {', '.join(absent)} column; rebuild the corpus table")
+    columns = [*TABLE_COLUMNS, *(name for name in (TARGET_SPEAKER_COLUMN, "recording_id") if name in names)]
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in pq.read_table(table, columns=columns).to_pylist():
+        if not row["run_dir"]:
+            report.recordings_without_run_dir += 1
             continue
-        for run_root in _listdir(session):
-            if not run_root.is_dir() or not (run_root / RUN_SUBDIR / STORE_NAME).exists():
-                continue
-            stem = stem_of(run_root)
-            current = latest.get(stem)
-            if current is None or run_root.name > current.name:
-                latest[stem] = run_root
-    yield from (latest[stem] for stem in sorted(latest))
+        if not row["participant"]:
+            report.recordings_without_participant += 1
+            continue
+        run_dir = Path(row["run_dir"])
+        key = (str(run_dir.parent), str(row.get("recording_id") or row["stem"]))
+        previous = latest.get(key)
+        if previous is None or run_dir.name > Path(previous["run_dir"]).name:
+            latest[key] = row
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for _, row in sorted(latest.items()):
+        grouped.setdefault(str(row.get(TARGET_SPEAKER_COLUMN) or row["participant"]), []).append(row)
+    return grouped
 
 
 def shard_of(subject: str, slices: int) -> int:
     """Assign a subject to a shard by content, so a growing tree never reshuffles.
 
     Args:
-        subject: The ``sub-*`` label.
+        subject: The participant, as the corpus table names it.
         slices: How many workers share the tree.
 
     Returns:
@@ -329,38 +322,44 @@ class ScanReport:
     recordings_seen: int = 0
     recordings_with_extent: int = 0
     recordings_unreadable: int = 0
+    recordings_without_participant: int = 0
+    recordings_without_run_dir: int = 0
     extents_admitted: int = 0
     extents_refused_short: int = 0
     extents_refused_family: dict[str, int] = field(default_factory=dict)
     extents_missing_audio: int = 0
 
 
-def gather(root: Path, slice_index: int = 0, slices: int = 1) -> tuple[dict[str, list[Extent]], ScanReport]:
+def gather(
+    root: Path, table: Path, slice_index: int = 0, slices: int = 1
+) -> tuple[dict[str, list[Extent]], ScanReport]:
     """Collect this shard's task extents, grouped by subject.
 
     Args:
-        root: The corpus root, a tree of ``sub-*/ses-*/<stem>_<stamp>/`` run directories.
+        root: The corpus root the table's ``run_dir`` paths are relative to.
+        table: The corpus table built over that root (``recording_vectors.parquet``,
+            :func:`table_recordings`); a run it has no row for is not read.
         slice_index: This worker's index.
         slices: How many workers share the tree.
 
     Returns:
         ``({subject: [Extent, ...]}, report)``. Extents outside :data:`EMBEDDED_FAMILIES`, those
-        below the profile floor, and those whose stream file is missing are excluded and counted.
+        below the profile floor, and those whose stream file is missing are excluded and counted, as
+        are table rows that name no participant or no run directory.
     """
     floor = load_min_extent_s()
     report = ScanReport()
     grouped: dict[str, list[Extent]] = {}
-    for subject_dir in subject_dirs(root):
-        subject = subject_dir.name
+    for subject, recordings in table_recordings(table, report).items():
         if shard_of(subject, slices) != slice_index:
             continue
         report.subjects_considered += 1
         admitted: list[Extent] = []
         saw_any = False
-        for run_root in run_dirs_of(subject_dir):
+        for recording in recordings:
             report.recordings_seen += 1
             try:
-                extents = read_task_extents(run_root)
+                extents = read_task_extents(root / str(recording["run_dir"]), recording)
             except OSError:
                 report.recordings_unreadable += 1
                 continue
@@ -380,7 +379,7 @@ def gather(root: Path, slice_index: int = 0, slices: int = 1) -> tuple[dict[str,
                     continue
                 admitted.append(extent)
         if admitted:
-            grouped[subject] = admitted
+            grouped[subject] = tell_shared_stems_apart(admitted)
             report.extents_admitted += len(admitted)
         elif saw_any:
             report.subjects_all_refused.append(subject)
@@ -396,7 +395,7 @@ def row_for(subject: str, extents: Sequence[Extent], embedding: Any, root: Path)
     """Build the parquet row for one speaker.
 
     Args:
-        subject: The ``sub-*`` label.
+        subject: The participant, as the corpus table names it.
         extents: The extents that were handed to the estimator, in the order they were handed.
         embedding: The ``TargetSpeakerEmbedding`` the estimator returned.
         root: The corpus root, so ``run_dir`` can be recorded relative to it.
@@ -430,7 +429,7 @@ def row_for(subject: str, extents: Sequence[Extent], embedding: Any, root: Path)
         "window_s": provenance.window_s,
         "hop_s": provenance.hop_s,
         "n_extents": len(contributed),
-        "n_recordings": len({by_id[eid].stem for eid in contributed if eid in by_id}),
+        "n_recordings": len({by_id[eid].recording for eid in contributed if eid in by_id}),
         "n_sessions": len({by_id[eid].session for eid in contributed if eid in by_id}),
         "extent_seconds": float(seconds),
         "n_windows_used": int(provenance.n_windows_used),
@@ -618,7 +617,7 @@ def embed_subject(
     ``specs/20260922-speaker-vectors/design.md``.
 
     Args:
-        subject: The ``sub-*`` label.
+        subject: The participant, as the corpus table names it.
         extents: The subject's admitted extents.
         root: The corpus root, recorded on the row.
         device: Optional device override.
@@ -654,7 +653,7 @@ def embed_subject(
     window_vectors: list[np.ndarray] = []
     window_extent_ids: list[str] = []
     window_starts: list[float] = []
-    extent_centroids: list[tuple[str, np.ndarray]] = []
+    extent_centroids: list[tuple[tuple[str, str], np.ndarray]] = []
     extraction_failures: dict[str, str] = {}
     kept: list[Extent] = []
     for extent in extents:
@@ -690,7 +689,7 @@ def embed_subject(
             window_vectors.append(vector)
             window_extent_ids.append(extent.extent_id)
             window_starts.append(float(w.start_s))
-        extent_centroids.append((extent.stem, _unit(np.vstack([_unit(v) for v in live]).mean(axis=0))))
+        extent_centroids.append((extent.recording, _unit(np.vstack([_unit(v) for v in live]).mean(axis=0))))
 
     if not kept:
         raise ValueError(f"{subject}: every extent decoded to zero samples")
@@ -701,9 +700,9 @@ def embed_subject(
     # One vote per recording, not per extent. On the replayed tree AIRWAY mints two nested or
     # overlapping extents on 3,309 recordings; weighting per extent would give that recording's
     # audio two votes. See design.md D-9.
-    per_recording: dict[str, list[np.ndarray]] = {}
-    for stem, vector in extent_centroids:
-        per_recording.setdefault(stem, []).append(vector)
+    per_recording: dict[tuple[str, str], list[np.ndarray]] = {}
+    for recording, vector in extent_centroids:
+        per_recording.setdefault(recording, []).append(vector)
     recording_centroids = [_unit(np.vstack(v).mean(axis=0)) for _, v in sorted(per_recording.items())]
     centroid = _unit(np.vstack(recording_centroids).mean(axis=0))
     _, distribution = describe_embedding_distribution(
@@ -735,6 +734,7 @@ def embed_subject(
 
 def scan(
     root: Path,
+    table: Path,
     slice_index: int = 0,
     slices: int = 1,
     *,
@@ -746,6 +746,7 @@ def scan(
 
     Args:
         root: The corpus root.
+        table: The corpus table built over it (:func:`gather`).
         slice_index: This worker's index.
         slices: How many workers share the tree.
         device: Optional device override.
@@ -759,7 +760,7 @@ def scan(
         supply is a single extent shorter than :data:`WINDOW_S`, which yields one window where the
         distribution describer needs two.
     """
-    grouped, report = gather(root, slice_index, slices)
+    grouped, report = gather(root, table, slice_index, slices)
     wanted = set(subjects) if subjects is not None else None
     rows: list[dict[str, Any]] = []
     for subject in sorted(grouped):
@@ -782,21 +783,19 @@ __all__ = [
     "HOP_S",
     "MODEL_ID",
     "SCHEMA_VERSION",
+    "TABLE_COLUMNS",
     "WINDOW_AGGREGATOR",
     "WINDOW_S",
     "Extent",
     "ScanReport",
     "embed_subject",
     "gather",
-    "identity",
     "load_min_extent_s",
     "read_task_extents",
     "row_for",
-    "run_dirs_of",
     "scan",
     "schema",
     "shard_of",
-    "stem_of",
-    "subject_dirs",
+    "table_recordings",
     "to_table",
 ]

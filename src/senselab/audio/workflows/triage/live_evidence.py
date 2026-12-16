@@ -21,9 +21,9 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from senselab.audio.workflows.triage.config import TriageConfig
-from senselab.audio.workflows.triage.identity import FROM_HINT, recorded_identity
+from senselab.audio.workflows.triage.identity import declared_task_id
 from senselab.audio.workflows.triage.label_membership import LabelMembership
-from senselab.audio.workflows.triage.routing_analysis.families import UNKNOWN_TASK, task_family, task_id_of
+from senselab.audio.workflows.triage.routing_analysis.families import UNKNOWN_TASK
 from senselab.audio.workflows.triage.routing_analysis.features import (
     RecordingFeatures,
     extract_features,
@@ -90,38 +90,32 @@ def recording_stem(store: ProvStore) -> str:
     return Path(str(found[-1].attributes.get("path") or "")).stem
 
 
-def declared_task(stem: str) -> tuple[str, str]:
-    """The task a recording's own file stem declares, and the family it collapses into.
+def declared_task_of(store: ProvStore) -> tuple[str, str]:
+    """The declared task id and its family.
 
-    Args:
-        stem: The recording's file stem, from :func:`recording_stem`.
-
-    Returns:
-        ``(task_id, family)``, both :data:`UNDECLARED` when the stem carries no ``task-`` entity.
-        The one place the graph reads a declaration off the recording itself.
-    """
-    task_id = task_id_of(stem) if stem else UNKNOWN_TASK
-    if task_id == UNKNOWN_TASK:
-        return UNDECLARED, UNDECLARED
-    return task_id, task_family(task_id)
-
-
-def declared_task_of(store: ProvStore, stem: str = "") -> tuple[str, str]:
-    """The task the recording declares: a hint's, as ADMIT recorded it, else :func:`declared_task` of a stem.
+    The family is the task ADMIT recorded from the hint (:func:`~senselab.audio.workflows.triage.task_catalogue.
+    recorded_task`). The task id is :func:`~senselab.audio.workflows.triage.identity.declared_task_id` (the hint's
+    task token), or the task's name where the hint declares none. A store from before ADMIT recorded the task names
+    its task id but no family: nothing decodes a family from the id, and a replay records the task.
 
     Args:
         store: The provenance store.
-        stem: The stem to read where no hint declared the task; empty reads :func:`recording_stem`.
 
     Returns:
-        ``(task_id, family)``, both :data:`UNDECLARED` when nothing declares a task.
+        ``(task_id, family)``, both :data:`UNDECLARED` when nothing declares a task; the family :data:`UNDECLARED`
+        where the store records a task id and no task.
     """
-    identity = recorded_identity(store)
-    if identity is not None and identity.sources.get("task_id") == FROM_HINT:
-        if identity.task_id == UNKNOWN_TASK:
+    from senselab.audio.workflows.triage.task_catalogue import recorded_task  # noqa: PLC0415
+
+    task_id = declared_task_id(store)
+    task = recorded_task(store)
+    if task is not None:
+        if not task.name:
             return UNDECLARED, UNDECLARED
-        return identity.task_id, identity.task_family
-    return declared_task(stem or recording_stem(store))
+        return (task.name if task_id == UNKNOWN_TASK else task_id), task.name
+    if task_id == UNKNOWN_TASK:
+        return UNDECLARED, UNDECLARED
+    return task_id, UNDECLARED
 
 
 def read_live_features(
@@ -156,7 +150,7 @@ def read_live_features(
     )
     handle.close()
     path = Path(handle.name)
-    task_id, family = declared_task_of(store, stem)
+    task_id, family = declared_task_of(store)
     try:
         store.write_jsonl(path)
         return extract_features(

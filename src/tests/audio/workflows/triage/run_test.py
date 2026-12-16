@@ -8,11 +8,10 @@ lives in the per-node suites.
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import inspect
 import json
 import re
-import sys
 import types
 from dataclasses import replace
 from pathlib import Path
@@ -20,11 +19,21 @@ from typing import Any, Callable, Mapping
 
 import pytest
 import torch
+import yaml  # type: ignore[import-untyped]
 
 from senselab.audio.data_structures import Audio, AudioHints
 from senselab.audio.workflows.triage import run as run_module
 from senselab.audio.workflows.triage import vocabulary as vocabulary_module
-from senselab.audio.workflows.triage.config import TriageConfig, load_triage_config
+from senselab.audio.workflows.triage.config import ACTIVE, TriageConfig, load_triage_config
+from senselab.audio.workflows.triage.dataset_profile import DatasetDataMissing
+from senselab.audio.workflows.triage.dataset_profile import require_dataset_values as real_require_dataset_values
+from senselab.audio.workflows.triage.identity import (
+    PARTICIPANT_KEY,
+    SESSION_KEY,
+    IdentityLabelError,
+    RecordingIdentity,
+    identity_of,
+)
 from senselab.audio.workflows.triage.nodes import routing as routing_module
 from senselab.audio.workflows.triage.nodes.admit import AdmitResult
 from senselab.audio.workflows.triage.nodes.branches import BRANCH_FAMILY
@@ -42,6 +51,7 @@ from senselab.audio.workflows.triage.nodes.routing import routing as real_routin
 from senselab.audio.workflows.triage.nodes.taxonomy import TaxonomyResult
 from senselab.audio.workflows.triage.routing_analysis.ruleset import GateOutcome, RouteEvaluation, RouteState
 from senselab.audio.workflows.triage.run import entity_subdir, prepare_run_layout, run_triage
+from senselab.audio.workflows.triage.task_catalogue import task_attributes
 from senselab.audio.workflows.triage.vocabulary import (
     BRANCHES,
     DISCARDED,
@@ -57,7 +67,9 @@ from senselab.audio.workflows.triage.vocabulary import (
     RunStatus,
     Triage,
 )
+from senselab.audio.workflows.triage.workflow import OFF_IN_WORKFLOW, STAGE_NAMES
 from senselab.utils.prov_store import ProvStore
+from tests.audio.workflows.triage.conftest import hint_for
 
 
 @pytest.fixture(autouse=True)
@@ -65,9 +77,6 @@ def _withheld_alone_is_reviewed(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests read other rules: the release review is narrowed to ``withheld``, its relaxed setting."""
     monkeypatch.setattr(vocabulary_module, "reviewed_releases", lambda: frozenset({"withheld"}))
 
-
-REPO_ROOT = Path(__file__).resolve().parents[5]
-CLI = REPO_ROOT / "scripts" / "triage_audio.py"
 
 GRAPH = (
     "ADMIT",
@@ -95,7 +104,7 @@ _MISSING = object()
 @pytest.fixture
 def config() -> TriageConfig:
     """The packaged configuration, unmodified."""
-    return load_triage_config()
+    return load_triage_config(profile=ACTIVE)
 
 
 def _conclude(store: ProvStore, node: str, outcome: Outcome, kind: str | None) -> tuple[str, NodeVerdict]:
@@ -211,12 +220,19 @@ def _fakes(
             raise RuntimeError(f"{node} could not run")
 
     def _admit(
-        store: ProvStore, source: str | Path, config: TriageConfig, hint: AudioHints | None = None, *, run_dir: Path
+        store: ProvStore,
+        source: str | Path,
+        config: TriageConfig,
+        hint: AudioHints | None = None,
+        *,
+        run_dir: Path,
+        corpus_path: str | None = None,
     ) -> AdmitResult:
         _record("ADMIT")
         entity_id, verdict = _conclude(store, "ADMIT", admit_outcome, None)
+        declared = task_attributes(hint)
         if admit_outcome is Outcome.FAIL:
-            store.activity(node="ADMIT", step=None, parameters={"audio_file": str(source)})
+            store.activity(node="ADMIT", step=None, parameters={"audio_file": str(source), **declared})
             return AdmitResult(verdict=verdict, view=(entity_id,), verdict_entity_id=entity_id, audio=None)
         audio = _tone()
         audio.save_to_file(str(source))
@@ -228,6 +244,7 @@ def _fakes(
                 "path": str(Path(source).resolve()),
                 "sampling_rate": int(audio.sampling_rate),
                 "channels": int(audio.waveform.shape[0]),
+                **declared,
             },
         )
         store.was_generated_by(stream_id, store.activity(node="ADMIT", step="stream", parameters={}))
@@ -653,12 +670,13 @@ class TestConditionalExecution:
         assert result.ran["AIRWAY"] is RunState.SKIPPED
         assert result.ran["SPEECH"] is RunState.COMPLETED
 
-    def test_the_branch_table_names_exactly_the_branches_the_vocabulary_declares(self) -> None:
-        """A branch in the table the vocabulary does not name runs where nothing routed it."""
+    def test_the_call_table_holds_every_branch_and_nothing_but_stages(self) -> None:
+        """A call under a name the stage table lacks would never run; a branch without a call is ``NO_NODE``."""
         source = inspect.getsource(run_module.drive_decisions)
-        table = source.split("branches: dict[str, Callable[[], BranchResult]] = {", 1)[1].split("}", 1)[0]
-        named = set(re.findall(r'"([A-Z]+)": lambda:', table))
-        assert named == set(BRANCHES) == {"AIRWAY", "SPEECH", "VOICE"}
+        table = source.split("calls: dict[str, Callable[[], Any]] = {", 1)[1].split("\n    }\n", 1)[0]
+        named = set(re.findall(r'^        "([A-Za-z_]+)":', table, re.MULTILINE))
+        assert named & set(BRANCHES) == set(BRANCHES) == {"AIRWAY", "SPEECH", "VOICE"}
+        assert named <= set(STAGE_NAMES)
         assert "DDK" not in named
 
     def test_a_declared_syllable_family_runs_speech_and_no_second_branch(
@@ -671,7 +689,7 @@ class TestConditionalExecution:
         evaluated DDK is gone, so exactly one branch report is written.
         """
         calls = graph(routed=(), declared=("SPEECH",), family="diadochokinesis-pa")
-        result = run_triage(tmp_path / "sub-a_ses-1_task-diadochokinesis-pa.wav", tmp_path / "out", config)
+        result = run_triage(tmp_path / "rec-0001.wav", tmp_path / "out", config)
         assert calls.count("SPEECH") == 1
         assert "AIRWAY" not in calls and "VOICE" not in calls
         assert result.ran["SPEECH"] is RunState.COMPLETED
@@ -688,7 +706,7 @@ class TestConditionalExecution:
     ) -> None:
         """A breath task AIRWAY never ran on carries ``task_extent_absent`` naming the branch, not nothing."""
         graph(routed=("SPEECH",), routing_outcome="none")
-        result = run_triage(tmp_path / "sub-a_ses-1_task-breath-sounds.wav", tmp_path / "out", config)
+        result = run_triage(tmp_path / "rec-0001.wav", tmp_path / "out", config, AudioHints(task="breath-sounds"))
         assert result.ran["AIRWAY"] is RunState.SKIPPED
         store = ProvStore.read_jsonl(result.store_path)
         absent = [
@@ -703,7 +721,7 @@ class TestConditionalExecution:
     ) -> None:
         """AIRWAY skipped on a speaking task is not a missing airway extent."""
         graph(routed=(), declared=("SPEECH",), family="diadochokinesis-pa")
-        result = run_triage(tmp_path / "sub-a_ses-1_task-diadochokinesis-pa.wav", tmp_path / "out", config)
+        result = run_triage(tmp_path / "rec-0001.wav", tmp_path / "out", config)
         assert result.ran["AIRWAY"] is RunState.SKIPPED
         store = ProvStore.read_jsonl(result.store_path)
         assert not [e for e in store.entities("measurement") if e.attributes.get("name") == "task_extent_absent"]
@@ -717,6 +735,8 @@ class TestConditionalExecution:
     ) -> None:
         """The ``NO_NODE`` arm survives its last real occupant: a fifth branch is a record."""
         monkeypatch.setattr(run_module, "BRANCHES", (*BRANCHES, "FUTURE"))
+        at = STAGE_NAMES.index("VOICE") + 1
+        monkeypatch.setattr(run_module, "STAGE_NAMES", (*STAGE_NAMES[:at], "FUTURE", *STAGE_NAMES[at:]))
         graph(routed=("SPEECH",))
         result = run_triage(tmp_path / "recording.wav", tmp_path / "out", config)
         assert result.ran["FUTURE"] is RunState.SKIPPED
@@ -803,6 +823,101 @@ class TestConditionalExecution:
         assert any(
             "routing failed; branch execution was withheld" in reason.why for reason in result.file_verdict.reasons
         )
+
+
+def _workflow(tmp_path: Path, *off: str) -> TriageConfig:
+    """The packaged configuration with ``off`` left out of its workflow."""
+    override = tmp_path / "workflow.yaml"
+    override.write_text(yaml.safe_dump({"workflow": {"stages": [name for name in STAGE_NAMES if name not in off]}}))
+    return load_triage_config(override, profile=ACTIVE)
+
+
+class TestTheWorkflow:
+    """A stage the workflow leaves off is never called and is recorded as off (plan step 11)."""
+
+    @pytest.fixture(autouse=True)
+    def _any_task_list(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Skip the start check: the fixture's task list names every branch; the refusal has its own test below."""
+        monkeypatch.setattr(run_module, "require_dataset_values", lambda values: None)
+
+    def test_the_start_check_refuses_a_task_list_naming_an_off_branch(
+        self, graph: Callable[..., list[str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The fixture's breathing tasks under a workflow without AIRWAY: refused before any node runs."""
+        monkeypatch.setattr(run_module, "require_dataset_values", real_require_dataset_values)
+        calls = graph()
+        with pytest.raises(DatasetDataMissing, match="its branch AIRWAY is off"):
+            run_triage(tmp_path / "recording.wav", tmp_path / "out", _workflow(tmp_path, "AIRWAY"))
+        assert calls == []
+
+    def test_a_stage_left_off_is_not_called_and_says_why(self, graph: Callable[..., list[str]], tmp_path: Path) -> None:
+        """VOICE and QUALITY off: every other stage runs in its order, and those two are skipped as off."""
+        calls = graph()
+        result = run_triage(tmp_path / "recording.wav", tmp_path / "out", _workflow(tmp_path, "VOICE", "QUALITY"))
+        assert tuple(calls) == tuple(name for name in GRAPH if name not in {"VOICE", "QUALITY"})
+        for name in ("VOICE", "QUALITY"):
+            assert result.ran[name] is RunState.SKIPPED
+            assert result.nodes[name].note == OFF_IN_WORKFLOW
+        assert result.ran["SPEECH"] is RunState.COMPLETED
+        log = json.loads((result.run_dir / "run.json").read_text())
+        assert log["notes"]["VOICE"] == OFF_IN_WORKFLOW
+
+    def test_a_branch_routing_asked_for_but_left_off_raises_no_silence_ground(
+        self, graph: Callable[..., list[str]], tmp_path: Path
+    ) -> None:
+        """Routing wanted AIRWAY; the dataset does not run it, so "asked to run and never ran" is no flag."""
+        graph(routed=("AIRWAY", "SPEECH"))
+        result = run_triage(tmp_path / "recording.wav", tmp_path / "out", _workflow(tmp_path, "AIRWAY"))
+        assert result.file_verdict is not None
+        assert not any("AIRWAY was asked to run" in reason.why for reason in result.file_verdict.reasons)
+
+    def test_a_refused_recording_still_says_which_stages_are_off(
+        self, graph: Callable[..., list[str]], tmp_path: Path
+    ) -> None:
+        """ADMIT refused it, so nothing ran; a stage the workflow leaves off is still noted as off (review 7)."""
+        graph(admit_outcome=Outcome.FAIL)
+        result = run_triage(tmp_path / "recording.wav", tmp_path / "out", _workflow(tmp_path, "COHORT"))
+        assert result.nodes["COHORT"].note == OFF_IN_WORKFLOW
+        assert result.nodes["QUALITY"].note is None
+
+    def test_without_quality_its_join_is_no_uncomputed_reading(
+        self, graph: Callable[..., list[str]], tmp_path: Path
+    ) -> None:
+        """QUALITY off: the join it would write is not expected, so its absence sends nothing to review."""
+        graph()
+        result = run_triage(tmp_path / "recording.wav", tmp_path / "out", _workflow(tmp_path, "QUALITY"))
+        assert result.file_verdict is not None
+        assert not any("quality_join" in reason.why for reason in result.file_verdict.reasons)
+
+    def test_without_speech_redact_and_review_are_off_and_nothing_is_released(
+        self, graph: Callable[..., list[str]], tmp_path: Path
+    ) -> None:
+        """No transcript, so no redaction and no review; the release stays undecided rather than as-is."""
+        calls = graph(routed=("SPEECH",), pii=True)
+        result = run_triage(tmp_path / "recording.wav", tmp_path / "out", _workflow(tmp_path, "SPEECH"))
+        assert {"SPEECH", "REDACT", "REVIEW"}.isdisjoint(calls)
+        assert result.nodes["REDACT"].note == result.nodes["REVIEW"].note == f"{OFF_IN_WORKFLOW}: needs SPEECH"
+        assert result.file_verdict is not None
+        assert result.file_verdict.release is not Release.AS_IS
+
+    def test_a_declared_task_whose_branch_is_off_records_why_it_has_no_extent(
+        self, graph: Callable[..., list[str]], tmp_path: Path
+    ) -> None:
+        """A breath task under a workflow without AIRWAY names the workflow as the reason in the store."""
+        graph(routed=("SPEECH",), routing_outcome="none")
+        result = run_triage(
+            tmp_path / "rec-0001.wav",
+            tmp_path / "out",
+            _workflow(tmp_path, "AIRWAY"),
+            AudioHints(task="breath-sounds"),
+        )
+        store = ProvStore.read_jsonl(result.store_path)
+        absent = [
+            e.attributes
+            for e in store.entities("measurement")
+            if e.attributes.get("name") == "task_extent_absent" and not store.is_invalidated(e.id)
+        ]
+        assert [(a["branch"], a["why"]) for a in absent] == [("AIRWAY", OFF_IN_WORKFLOW)]
 
 
 class TestNodeErrorsAreCaptured:
@@ -932,9 +1047,8 @@ class TestAdmitFailShortCircuits:
     ) -> None:
         """A breath task ADMIT refused carries ``task_extent_absent`` naming AIRWAY, not nothing."""
         graph(admit_outcome=Outcome.FAIL)
-        result = run_triage(
-            tmp_path / "sub-a_ses-1_task-respiration-and-cough-fivebreaths-3.wav", tmp_path / "out", config
-        )
+        hint = AudioHints(task="respiration-and-cough-fivebreaths", task_variant={"route": "nose"}, task_take=3)
+        result = run_triage(tmp_path / "rec-0001.wav", tmp_path / "out", config, hint)
         store = ProvStore.read_jsonl(result.store_path)
         absent = [
             e.attributes
@@ -948,9 +1062,9 @@ class TestAdmitFailShortCircuits:
     def test_a_refused_recording_with_no_declared_family_records_no_absence(
         self, graph: Callable[..., list[str]], config: TriageConfig, tmp_path: Path
     ) -> None:
-        """A path naming no task is not a missing extent."""
+        """A hint naming no task is not a missing extent, whatever task the file name spells."""
         graph(admit_outcome=Outcome.FAIL)
-        result = run_triage(tmp_path / "recording.wav", tmp_path / "out", config)
+        result = run_triage(tmp_path / "sub-x9_ses-y9_task-respiration-and-cough-breath.wav", tmp_path / "out", config)
         store = ProvStore.read_jsonl(result.store_path)
         assert not [e for e in store.entities("measurement") if e.attributes.get("name") == "task_extent_absent"]
 
@@ -996,42 +1110,50 @@ class TestFreshArtifactsDir:
         assert log["ran"]["VOICE"] == RunState.ERRORED.value
         assert "RuntimeError" in log["errors"]["VOICE"]
 
+    def test_the_runner_log_names_the_source_by_its_absolute_path(
+        self, graph: Callable[..., list[str]], config: TriageConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review K6: a source given relative to the working directory is logged absolute, so a replay finds it."""
+        graph()
+        monkeypatch.chdir(tmp_path)
+        result = run_triage(Path("recording.wav"), tmp_path / "out", config)
+        source = json.loads((result.run_dir / "run.json").read_text())["source"]
+        assert Path(source).is_absolute() and Path(source) == Path.cwd() / "recording.wav"
+
 
 class TestTheEntityPath:
-    """Run roots nest under the stem's BIDS entities, mirroring the input tree."""
+    """Run roots nest under the recording's participant and session, as ADMIT records them."""
 
-    @pytest.mark.parametrize(
-        ("stem", "expected"),
-        [
-            ("sub-01_ses-02_task-vowel", ("sub-01", "ses-02")),
-            ("sub-01_task-vowel", ("sub-01",)),
-            ("recording", ()),
-            ("nothing_bids_here", ()),
-            (
-                "sub-SUBJ01_ses-SES01_task-diadochokinesis-ka",
-                ("sub-SUBJ01", "ses-SES01"),
-            ),
-            ("ses-02_task-vowel", ("ses-02",)),
-            ("sub-_ses-_task-vowel", ()),
-            ("sub-01_ses-_task-vowel", ("sub-01",)),
-        ],
-    )
-    def test_it_reads_the_subject_and_session_entities(self, stem: str, expected: tuple[str, ...]) -> None:
-        """Chunks are split on ``_``, so a label may itself contain hyphens; an empty label is none."""
-        assert entity_subdir(stem) == (Path(*expected) if expected else Path("."))
+    def test_a_name_contradicting_the_hint_does_not_place_the_run(self, tmp_path: Path) -> None:
+        """Decoy (plan step 8): the run goes under the hint's participant and session, not the name's."""
+        from tests.audio.workflows.triage.conftest import hint_for
+
+        stem = "sub-x9_ses-y9_task-voluntary-cough-3"
+        layout = prepare_run_layout(tmp_path, stem, identity_of(hint_for("p07", "s2", "rainbow-passage")))
+        assert layout.root.parent == tmp_path / "p07" / "s2" and layout.root.name.startswith(stem)
+
+    def test_a_declared_identity_places_the_run_whatever_the_stem(self) -> None:
+        """A hint's participant and session are the folders, as declared."""
+        hint = AudioHints(metadata={PARTICIPANT_KEY: "P7", SESSION_KEY: "visit-2"})
+        assert entity_subdir(identity_of(hint)) == Path("P7", "visit-2")
+
+    def test_a_label_that_cannot_name_a_folder_is_refused(self) -> None:
+        """A slash would place the run outside its participant's folder."""
+        with pytest.raises(IdentityLabelError):
+            entity_subdir(RecordingIdentity(participant="../x", session=None, task_id="t"))
 
     def test_a_stem_carrying_neither_entity_stays_flat(self, tmp_path: Path) -> None:
-        """A non-BIDS filename lands directly under the out dir."""
-        layout = prepare_run_layout(tmp_path / "out", "recording")
+        """A recording declaring no participant or session lands directly under the out dir."""
+        layout = prepare_run_layout(tmp_path / "out", "recording", identity_of(hint_for()))
         assert layout.entity_dir == tmp_path / "out"
         assert layout.root.parent == tmp_path / "out"
 
     def test_it_creates_the_nested_root_and_names_its_parent(self, tmp_path: Path) -> None:
         """``entity_dir`` is the run root's parent, and every directory exists."""
         out_dir = tmp_path / "out"
-        stem = "sub-SUBJ01_ses-SES01_task-ka"
-        layout = prepare_run_layout(out_dir, stem)
-        assert layout.entity_dir == out_dir / "sub-SUBJ01" / ("ses-SES01")
+        stem = "rec-0001"
+        layout = prepare_run_layout(out_dir, stem, identity_of(hint_for("p01", "s01", "diadochokinesis-ka")))
+        assert layout.entity_dir == out_dir / "p01" / "s01"
         assert layout.root.parent == layout.entity_dir
         assert layout.root.name.startswith(f"{stem}_")
         assert layout.run_dir.is_dir()
@@ -1040,30 +1162,27 @@ class TestTheEntityPath:
     def test_two_runs_in_one_second_stay_apart_under_the_same_entity_dir(self, tmp_path: Path) -> None:
         """The collision suffix applies to the leaf; the shared parents are reused, not refused."""
         out_dir = tmp_path / "out"
-        first = prepare_run_layout(out_dir, "sub-01_ses-02_task-vowel")
-        second = prepare_run_layout(out_dir, "sub-01_ses-02_task-vowel")
+        stem = "rec-0001"
+        first = prepare_run_layout(out_dir, stem, identity_of(hint_for("p01", "s02", "prolonged-vowel")))
+        second = prepare_run_layout(out_dir, stem, identity_of(hint_for("p01", "s02", "prolonged-vowel")))
         assert first.entity_dir == second.entity_dir
         assert first.root != second.root
 
     def test_the_runner_places_its_run_under_the_entity_path(
         self, graph: Callable[..., list[str]], config: TriageConfig, tmp_path: Path
     ) -> None:
-        """A whole run lands under ``out/sub-.../ses-...``, not as a direct child of ``out``."""
+        """A whole run lands under ``out/<participant>/<session>``, not as a direct child of ``out``."""
         graph()
         out_dir = tmp_path / "out"
-        result = run_triage(tmp_path / "sub-01_ses-02_task-vowel.wav", out_dir, config)
-        assert result.run_dir.parent.parent == out_dir / "sub-01" / "ses-02"
-        assert [p.name for p in out_dir.iterdir()] == ["sub-01"]
+        hint = AudioHints(metadata={PARTICIPANT_KEY: "p01", SESSION_KEY: "s02"})
+        result = run_triage(tmp_path / "rec-0001.wav", out_dir, config, hint)
+        assert result.run_dir.parent.parent == out_dir / "p01" / "s02"
+        assert [p.name for p in out_dir.iterdir()] == ["p01"]
 
 
 def _cli() -> types.ModuleType:
-    """Import ``scripts/triage_audio.py`` as a module so its helpers can be driven directly."""
-    spec = importlib.util.spec_from_file_location("triage_audio_under_test", CLI)
-    assert spec is not None and spec.loader is not None, f"could not load {CLI}"
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["triage_audio_under_test"] = module
-    spec.loader.exec_module(module)
-    return module
+    """The ``triage_audio`` driver module, so its helpers can be driven directly."""
+    return importlib.import_module("senselab.audio.workflows.triage.drivers.triage_audio")
 
 
 @pytest.fixture
@@ -1102,7 +1221,7 @@ class TestCli:
         override = tmp_path / "override.yaml"
         override.write_text("redaction:\n  padding_ms: 50\n")
         hint_file = tmp_path / "hint.yaml"
-        hint_file.write_text("may_contain: [cough]\nenvironment: clinic\n")
+        hint_file.write_text("may_contain: [cough]\nenvironment: clinic\nmetadata: {participant_id: p01}\n")
         seen: dict[str, Any] = {}
 
         def _fake_run(source: Path, out_dir: Path, config: TriageConfig, **kwargs: Any) -> Any:  # noqa: ANN401
@@ -1126,7 +1245,35 @@ class TestCli:
         assert seen["source"] == source
         assert seen["out_dir"] == tmp_path / "out"
         assert seen["config"].config_hash != config.config_hash
-        assert seen["hint"] == AudioHints(may_contain=["cough"], environment="clinic")
+        assert seen["hint"] == AudioHints(
+            may_contain=["cough"], environment="clinic", metadata={PARTICIPANT_KEY: "p01"}
+        )
+
+    def test_a_hint_declaring_no_identity_is_refused_unless_no_identity(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_result: Callable[..., Any]
+    ) -> None:
+        """A hint with no participant, session or task exits 2 with no run: senselab reads no file name.
+
+        ``--no-identity`` runs it as given, as ``triage_corpus --no-hint`` does; ``run_triage`` refuses nothing.
+        """
+        cli = _cli()
+        source = tmp_path / "recording.wav"
+        source.write_bytes(b"")
+        hint_file = tmp_path / "hint.yaml"
+        hint_file.write_text("may_contain: [cough]\n")
+        calls: list[Any] = []
+
+        def _fake_run(source: Path, out_dir: Path, config: TriageConfig, **kwargs: Any) -> Any:  # noqa: ANN401
+            calls.append(kwargs["hint"])
+            return fake_result()
+
+        monkeypatch.setattr(cli, "run_triage", _fake_run)
+        out = ["--out", str(tmp_path / "out")]
+        assert cli.main([str(source), *out, "--hint", str(hint_file)]) == 2 and calls == []
+        assert cli.main([str(source), *out, "--hint", str(hint_file), "--no-identity"]) == 0
+        assert calls == [AudioHints(may_contain=["cough"])]
+        hint_file.write_text("may_contain: [cough]\ntask: sustained-vowel\n")
+        assert cli.main([str(source), *out, "--hint", str(hint_file)]) == 0 and len(calls) == 2
 
     def test_it_defaults_the_out_dir_and_the_hint(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """With only a recording, the packaged config runs and no hint is declared."""
@@ -1152,19 +1299,68 @@ class TestCli:
         assert cli.main([str(source)]) == 0
         assert seen["hint"] is None
         assert seen["out_dir"] == cli.DEFAULT_OUT_DIR
-        assert seen["config"].config_hash == load_triage_config().config_hash
+        assert seen["config"].config_hash == load_triage_config(profile=ACTIVE).config_hash
+
+    def test_without_a_profile_the_cli_exits_2_naming_it(
+        self, tmp_path: Path, without_triage_profile: None, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Review A6: the start check runs inside the CLI's error handling, so no profile is exit 2, not a traceback."""
+        source = tmp_path / "recording.wav"
+        source.write_bytes(b"")
+        assert _cli().main([str(source), "--out", str(tmp_path / "out")]) == 2
+        assert "dataset profile" in capsys.readouterr().err
+        assert not (tmp_path / "out").exists()
+
+    def test_a_shipped_profile_is_named_by_reference(self) -> None:
+        """Review A7: ``--profile senselab:<name>`` is a reference, not a path."""
+        args = _cli().build_parser().parse_args(["x.wav", "--profile", "senselab:adult_clinical_speech"])
+        assert args.profile == "senselab:adult_clinical_speech"
 
     def test_a_missing_recording_is_refused_before_anything_runs(self, tmp_path: Path) -> None:
         """A path that does not exist is a caller error, not a recording finding."""
         cli = _cli()
         assert cli.main([str(tmp_path / "absent.wav")]) == 2
 
+    def test_an_identity_that_cannot_be_resolved_is_refused_before_anything_runs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review of step 9: two target speakers, or a recording outside ``--corpus-root``, exit 2 with no run."""
+        cli = _cli()
+        source = tmp_path / "recording.wav"
+        source.write_bytes(b"")
+        hint_file = tmp_path / "hint.yaml"
+        hint_file.write_text("target_speakers: [{id: a}, {id: b}]\n")
+        monkeypatch.setattr(cli, "run_triage", lambda *a, **k: pytest.fail("ran"))
+        assert cli.main([str(source), "--hint", str(hint_file)]) == 2
+        assert cli.main([str(source), "--corpus-root", str(tmp_path / "elsewhere")]) == 2
+
+    def test_the_corpus_path_follows_no_symbolic_link(self, tmp_path: Path) -> None:
+        """Review of step 9: a git-annex corpus's id is the path under its root, not the content object's."""
+        root = tmp_path / "dataset"
+        content = tmp_path / "annex" / "objects" / "KEY"
+        content.parent.mkdir(parents=True)
+        content.write_bytes(b"")
+        link = root / "p01" / "s2" / "recording.wav"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(content)
+        assert run_module.corpus_path_of(link, root) == "p01/s2/recording"
+        assert run_module.corpus_path_of(root / "p01" / ".." / "p01" / "s2" / "recording.wav", root) == (
+            "p01/s2/recording"
+        )
+
+    def test_the_corpus_path_id_carries_no_extension(self, tmp_path: Path) -> None:
+        """A recording re-encoded under its root (``.wav`` to ``.flac``) keeps one id; only the last suffix goes."""
+        root = tmp_path / "dataset"
+        assert run_module.corpus_path_of(root / "p01" / "recording.wav", root) == "p01/recording"
+        assert run_module.corpus_path_of(root / "p01" / "recording.flac", root) == "p01/recording"
+        assert run_module.corpus_path_of(root / "p01" / "take.v2.wav", root) == "p01/take.v2"
+
     def test_it_has_no_per_knob_flags(self) -> None:
-        """Every value but the four paths lives in the config file."""
+        """Every option is a path; every value lives in a file (the config, or a dataset profile)."""
         cli = _cli()
         parser = cli.build_parser()
         options = {action.dest for action in parser._actions if action.dest != "help"}
-        assert options == {"audio", "out", "config", "hint", "enrollment"}
+        assert options == {"audio", "out", "config", "profile", "hint", "no_identity", "enrollment", "corpus_root"}
 
     def test_a_hints_table_is_refused_rather_than_read_as_an_empty_hint(self, tmp_path: Path) -> None:
         """AudioHints ignores unknown keys, so a filename-keyed hints table validated to may_contain=[].
@@ -1195,7 +1391,7 @@ class TestCli:
 
 
 ENROLLMENT_YAML = f"""\
-subject_id: sub-01
+subject_id: p01
 task: sustained-vowel
 vector: [1.0, 0.0]
 provenance:
@@ -1228,7 +1424,7 @@ class TestTheEnrollmentDriver:
         monkeypatch.setattr(cli, "run_triage", _fake_run)
         assert cli.main([str(source), "--enrollment", str(enrollment_file)]) == 0
         enrollment = seen["enrollment"]
-        assert enrollment.subject_id == "sub-01"
+        assert enrollment.subject_id == "p01"
         assert enrollment.vector == [1.0, 0.0]
         assert enrollment.provenance.model_id == "speechbrain/spkrec-ecapa-voxceleb"
         assert enrollment.provenance.model_commit_sha == "a" * 40
@@ -1258,13 +1454,13 @@ class TestTheEnrollmentDriver:
         path.write_text(
             json.dumps(
                 {
-                    "subject_id": "sub-01",
+                    "subject_id": "p01",
                     "vector": [1.0, 0.0],
                     "provenance": {"model_id": "m", "model_commit_sha": "b" * 40, "source_files": ["a.wav"]},
                 }
             )
         )
-        assert cli.load_enrollment(path).subject_id == "sub-01"
+        assert cli.load_enrollment(path).subject_id == "p01"
 
     def test_an_unknown_top_level_key_is_refused_loudly(self, tmp_path: Path) -> None:
         """Pydantic ignores an extra key, so a misspelled field would enrol a different vector silently."""
@@ -1286,15 +1482,15 @@ class TestTheEnrollmentDriver:
         """A per-subject table is the shape an estimator naturally writes; it is not this file."""
         cli = _cli()
         path = tmp_path / "enrollments.json"
-        path.write_text(json.dumps({"sub-01": {"subject_id": "sub-01", "vector": [1.0]}}))
-        with pytest.raises(ValueError, match="sub-01"):
+        path.write_text(json.dumps({"p01": {"subject_id": "p01", "vector": [1.0]}}))
+        with pytest.raises(ValueError, match="p01"):
             cli.load_enrollment(path)
 
     def test_a_file_that_is_not_a_mapping_is_refused(self, tmp_path: Path) -> None:
         """A list of enrollments is the other shape, and is refused with the same message."""
         cli = _cli()
         path = tmp_path / "enrollments.json"
-        path.write_text(json.dumps([{"subject_id": "sub-01"}]))
+        path.write_text(json.dumps([{"subject_id": "p01"}]))
         with pytest.raises(ValueError, match="mapping"):
             cli.load_enrollment(path)
 
@@ -1306,7 +1502,7 @@ class TestTheEnrollmentDriver:
         source = tmp_path / "recording.wav"
         source.write_bytes(b"")
         path = tmp_path / "enrollment.yaml"
-        path.write_text("subject_id: sub-01\n")
+        path.write_text("subject_id: p01\n")
 
         def _never(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
             raise AssertionError("the graph must not run against an enrollment that did not load")
