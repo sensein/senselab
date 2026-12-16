@@ -177,16 +177,38 @@ def _unspanned(word: Word, region: Region) -> Word:
     return Word(word.text, None, None, word.confidence, tuple(parts))
 
 
+def unspan_collapsed(words: Sequence[Word]) -> tuple[list[Word], list[str]]:
+    """Return `words` with no span on a word of no length and on the neighbours that share a boundary with it.
+
+    An aligner that gives a word no length has not placed it, and the word before it that ends where it is, and the
+    word after it that starts there, were stretched over it. The second value is the text of each word changed.
+    """
+    spanned = [w.start is not None and w.end is not None for w in words]
+    collapsed = {i for i, w in enumerate(words) if spanned[i] and w.end <= w.start}  # type: ignore[operator]
+    for i in sorted(collapsed):
+        w = words[i]
+        before, after = i - 1, i + 1
+        if before >= 0 and spanned[before] and words[before].end == w.start:
+            collapsed.add(before)
+        if after < len(words) and spanned[after] and words[after].start == w.end:
+            collapsed.add(after)
+    out = [Word(w.text, None, None, w.confidence, w.children) if i in collapsed else w for i, w in enumerate(words)]
+    return out, [words[i].text for i in sorted(collapsed)]
+
+
 def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Word], list[str]]:
     """Return the `words` found in a window, in samples of the audio, as the `region` holds them, and what is left.
 
     A word inside the region is in its samples. One that reaches across its edge, or has no length, keeps its text and
     has no span; the parts of it that lie inside keep theirs. One wholly outside it is context: an aligner's word is
     the transcript's, so it stays with no span, and a recogniser's is dropped. A word given no span stays as it is.
-    The second value is the text of each word the region left without a span.
+    An aligner's word of no length, and the neighbours that share its boundaries, have none (`unspan_collapsed`). The
+    second value is the text of each word left without a span.
     """
     kept: list[Word] = []
     left: list[str] = []
+    if kind == "aligner":
+        words, left = unspan_collapsed(words)
     for word in words:
         if word.start is None or word.end is None:
             kept.append(word)
@@ -256,7 +278,8 @@ def model_bytes(state: State) -> int:
     return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
 
 
-def _left_message(left: Sequence[str]) -> str:
+def left_message(left: Sequence[str]) -> str:
+    """Return the message of a note of the words `left` without a span: their count and the first `MAX_NAMED`."""
     shown = ", ".join(left[:MAX_NAMED])
     return (
         f"{len(left)} word(s) left without a span, being outside the segment, across its edge or of no length: "
@@ -287,21 +310,23 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
             samples, clock_id = read(item, faults)
             found, words, notes = [], [], []
             first_fault: ContentFault | None = None
+            faulted = 0
             for index, region in enumerate(regions(item["inputs"]["transcript"], samples.size, rate)):
                 try:
                     text, placed = place(samples, region)
                     placed, left = confine(placed, region, kind)
                     if left:
-                        notes.append(unplaced(index, backend, ContentFault(_left_message(left))))
+                        notes.append(unplaced(index, backend, ContentFault(left_message(left))))
                 except ContentFault as fault:
                     if isinstance(fault, TooLong) and not region.spanned:
                         raise
                     text, placed = region.text, [Word(w, None, None) for w in region.text.split()]
                     notes.append(unplaced(index, backend, fault))
                     first_fault = first_fault or fault
+                    faulted += 1
                 found.append(Region(text, region.start, region.end))
                 words.append(placed)
-            if first_fault is not None and len(notes) == len(found):
+            if first_fault is not None and faulted == len(found):
                 raise first_fault
             outputs: dict[str, Any] = {"transcript": aligned(found, words, samples.size, rate, clock_id, step_ns)}
             results.append({"outputs": outputs, **({"notes": notes} if notes else {})})

@@ -84,7 +84,8 @@ def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, 
 
     `expected` holds `(text, start_s, end_s)`; the differences, of starts and of ends, are in frames of `step_ns`.
     A boundary may differ by `frames` frames and by the millisecond 1.x rounds to. A word 1.x gives no length (its
-    start is its end) has no span in 2.x, which does not call that a placement.
+    start is its end) has no span in 2.x, which does not call that a placement, and neither have the words 1.x has
+    end or start where it does: they were stretched over it, so they are skipped, and must have no span.
 
     Raises:
         AssertionError: another list of words, a word with no span, or a boundary beyond the bound.
@@ -92,8 +93,10 @@ def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, 
     assert [w.text for w in got.children] == [str(w[0]) for w in expected], item_id
     bound = frames * step_ns + ROUND_NS
     worst = [0, 0]
-    for word, (text, start, end) in zip(got.children, expected, strict=True):
-        if word.span is None and end == start:
+    skipped = _around_no_length(expected)
+    for index, (word, (text, start, end)) in enumerate(zip(got.children, expected, strict=True)):
+        if index in skipped:
+            assert word.span is None, (item_id, text, "a word 1.x gives no length, or beside one, has a span")
             continue
         assert word.span is not None, (item_id, text)
         for k, (found, wanted) in enumerate(((word.span.start_ns, start), (word.span.end_ns, end))):
@@ -101,6 +104,17 @@ def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, 
             assert difference <= bound, (item_id, text, "start" if k == 0 else "end", difference, bound)
             worst[k] = max(worst[k], difference)
     return worst[0] / step_ns, worst[1] / step_ns
+
+
+def _around_no_length(expected: Sequence[Sequence[Any]]) -> set[int]:
+    """Return the indices of the words of no length in `expected` and of those that share a boundary with one."""
+    found = {i for i, w in enumerate(expected) if w[2] == w[1]}
+    for i in sorted(found):
+        if i > 0 and expected[i - 1][2] == expected[i][1]:
+            found.add(i - 1)
+        if i + 1 < len(expected) and expected[i + 1][1] == expected[i][2]:
+            found.add(i + 1)
+    return found
 
 
 def _transcript(text: str) -> Transcript:
@@ -268,14 +282,20 @@ def test_member_align_qwen_aligner_parity(
     require_timed_words(golden["items"])
     worker = worker_on("audio.align", "qwen-aligner", device)
     frames = frames_of(RunConfigFile.load().thresholds, "transcript@3")
+    first_words: list[Any] = []
     worst_start, worst_end = 0.0, 0.0
     for item in golden["items"]:
         samples = _floats(item["samples"]).astype(numpy.float32)
         segment = _segment(worker.run([_align_item(item["id"], samples, item["reference"])], ALIGN_PARAMS)[0])
+        first_words = first_words or [
+            (w.text, None if w.span is None else [w.span.start_ns // CTC_STEP_NS, w.span.end_ns // CTC_STEP_NS])
+            for w in segment.children
+        ]
         start, end = compare_words(item["id"], segment, item["words"], qwen_aligner.STEP_NS, frames)
         worst_start, worst_end = max(worst_start, start), max(worst_end, end)
     record_property("max_start_frames", worst_start)
     record_property("max_end_frames", worst_end)
+    record_property("words_first_utterance", json.dumps(first_words))
 
 
 @pytest.mark.usecase
@@ -391,8 +411,6 @@ def same_index_frames(  # noqa: PLR0913 - the item and variant, the words heard,
 
 
 CUTS = ((45, 175), (35, 72), (0, 70))
-WHOLE_FRAMES = {"mms": 1.0, "qwen-aligner": 20.0}
-"""The bound of a word a whole-text span holds, by backend: Qwen3 collapses words (ITS 109-113 for 90-97, 19 frames)."""
 WHOLE_TEXT_CUTS = ((62, 175), (70, 175))
 """Spans that start after the end of the first word, whose text is the whole utterance's: the aligners place CONCORD, in
 the context, and keep it with no span."""
@@ -449,7 +467,8 @@ def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span an
     recording = samples.size / (CTC_STEP_NS / NS * RATE)
     for index, ((text_, first, last), (_, start, end)) in enumerate(zip(overlapping, placed, strict=True)):
         if start is None or end is None:
-            collapsed = whole_text and backend == "qwen-aligner"
+            beside = [placed[j][1] for j in (index - 1, index + 1) if 0 <= j < len(placed)]
+            collapsed = whole_text and backend == "qwen-aligner" and None in beside
             at_the_recording_edge = (
                 collapsed
                 or backend == "pasketti-phonetic"
@@ -529,7 +548,7 @@ def test_a_word_cut_by_a_segment_edge_has_no_span_and_the_others_follow_the_mms_
         )
     if backend != "pasketti-phonetic":
         for span in WHOLE_TEXT_CUTS:
-            found = cut_words(item, backend, worker, span, WHOLE_FRAMES[backend], whole_text=True)
+            found = cut_words(item, backend, worker, span, CUT_FRAMES[backend], whole_text=True)
             record_property(f"whole_text_{span[0]}_{span[1]}", json.dumps(found))
 
 
@@ -641,17 +660,24 @@ def test_the_edge_variants_add_or_cut_silence_around_the_speech_and_say_how_far_
 
 
 @pytest.mark.logic
-def test_a_word_1x_gives_no_length_has_no_span_in_2x_and_no_other_word_may_lack_one() -> None:
-    """The reference's zero-length word (start equals end) is compared as no span; any other word without one fails."""
+def test_a_word_1x_gives_no_length_and_the_words_beside_it_have_no_span_in_2x_and_no_other_word_may_lack_one() -> None:
+    """The zero-length word and the words sharing its boundaries are compared as no span; any other must have one."""
     step = 20_000_000
-    expected = _words([("a", 0.5, 1.0), ("b", 1.0, 1.0)])
-    got = TranscriptNode(
-        text="a b",
-        children=(
-            TranscriptNode(text="a", span=_span(500_000_000, 1_000_000_000)),
-            TranscriptNode(text="b"),
-        ),
+    expected = _words([("a", 0.5, 1.0), ("b", 1.0, 1.0), ("c", 1.0, 1.5), ("d", 2.0, 2.5)])
+    children = (
+        TranscriptNode(text="a"),
+        TranscriptNode(text="b"),
+        TranscriptNode(text="c"),
+        TranscriptNode(text="d", span=_span(2_000_000_000, 2_500_000_000)),
     )
+    got = TranscriptNode(text="a b c d", children=children)
     assert compare_words("u", got, expected, step, 1) == (0.0, 0.0)
+    placed_beside = TranscriptNode(
+        text="a b c d",
+        children=(*children[:2], TranscriptNode(text="c", span=_span(1_000_000_000, 1_500_000_000)), children[3]),
+    )
+    with pytest.raises(AssertionError, match="has a span"):
+        compare_words("u", placed_beside, expected, step, 1)
+    unplaced_far = TranscriptNode(text="a b c d", children=(*children[:3], TranscriptNode(text="d")))
     with pytest.raises(AssertionError):
-        compare_words("u", got, _words([("a", 0.5, 1.0), ("b", 1.0, 1.5)]), step, 1)
+        compare_words("u", unplaced_far, expected, step, 1)

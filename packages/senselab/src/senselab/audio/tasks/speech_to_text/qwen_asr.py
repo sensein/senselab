@@ -14,9 +14,20 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import unplaced
 from senselab_worker.units import NS_PER_S
 
-from senselab.audio.tasks.forced_alignment.common import Region, State, TooLong, Word, aligned, loaded, samples_of
+from senselab.audio.tasks.forced_alignment.common import (
+    Region,
+    State,
+    TooLong,
+    Word,
+    aligned,
+    left_message,
+    loaded,
+    samples_of,
+    unspan_collapsed,
+)
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, STEP_NS
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.item_faults import mono_samples
@@ -190,33 +201,40 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                 )
             decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
             step = state.model.time_step_ns if timestamps != "none" else None
-            results.append({"outputs": {"transcript": transcript(decoded, timestamps, clock_id, samples.size, step)}})
+            wire, left = transcript(decoded, timestamps, clock_id, samples.size, step)
+            notes = [unplaced(0, "qwen-asr", ContentFault(left_message(left)))] if left else []
+            results.append({"outputs": {"transcript": wire}, **({"notes": notes} if notes else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results
 
 
-def transcript(decoded: Decoded, timestamps: str, clock_id: str, total: int, step_ns: int | None) -> dict[str, Any]:
-    """Return the `transcript@3.0` wire form of `decoded` at the `timestamps` level, `total` samples of audio.
+def transcript(
+    decoded: Decoded, timestamps: str, clock_id: str, total: int, step_ns: int | None
+) -> tuple[dict[str, Any], list[str]]:
+    """Return the `transcript@3.0` wire form of `decoded` at `timestamps`, and the text of the words with no span.
 
-    `word` gives one segment dividing into words, `segment` the same segment without words, `none` one untimed segment
-    on no grid; no text gives no segment. A word's times are clamped to the audio.
+    `total` is the samples of audio. `word` gives one segment dividing into words, `segment` the same segment without
+    words, `none` one untimed segment on no grid; no text gives no segment. A word's times are clamped to the audio; a
+    word of no length and the words that share its boundaries have none (`unspan_collapsed`).
 
     Raises:
         ContentFault: times were asked for and the aligner placed no word of a text.
     """
     step = step_ns or STEP_NS
     if not decoded.text:
-        return aligned([], [], total, EXPECTED_RATE, clock_id, step)
+        return aligned([], [], total, EXPECTED_RATE, clock_id, step), []
     if timestamps == "none":
-        return doc([node(decoded.text, None, None, [])], extent=None, step_ns=None)
+        return doc([node(decoded.text, None, None, [])], extent=None, step_ns=None), []
     if not decoded.words:
         raise ContentFault("the aligner placed no word of the transcript")
-    words = [Word(text, _clamped(start, total), _clamped(end, total)) for text, start, end in decoded.words]
+    timed = [Word(text, _clamped(start, total), _clamped(end, total)) for text, start, end in decoded.words]
+    words, left = unspan_collapsed(timed)
     placed = aligned([Region(decoded.text, 0, total)], [words], total, EXPECTED_RATE, clock_id, step)
     if timestamps == "segment":
         placed["segments"][0]["children"] = []
-    return placed
+        left = []
+    return placed, left
 
 
 def _clamped(seconds: float, total: int) -> int:

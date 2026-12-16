@@ -308,3 +308,45 @@ def test_a_note_names_the_first_words_left_and_how_many_there_are() -> None:
 
     [note] = _serve(fx.segment("w", (250_000_000, 500_000_000)), place=place, kind="aligner")["notes"]
     assert note["message"].startswith("7 word(s)") and note["message"].endswith("w0, w1, w2, w3, w4, ...")
+
+
+@pytest.mark.logic
+def test_an_item_with_a_placed_segment_that_left_a_word_without_a_span_succeeds_beside_a_faulted_one() -> None:
+    """Segment 0 is 10 ms, too short; segment 1 is placed, one word spanned and one crossing its end: not a failure."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        if region.text == "short":
+            raise ContentFault("holds 10 ms")
+        return "in out", [Word("in", 20000, 21000), Word("out", 23000, 25000)]
+
+    result = _serve(
+        fx.segment("short", (0, 10_000_000)), fx.segment("in out", (fx.NS, 3 * fx.NS // 2)), place=place, kind="aligner"
+    )
+    assert "outputs" in result
+    short, placed = fx.read(result).segments
+    assert short.span is None and [(w.text, w.span is None) for w in placed.children] == [("in", False), ("out", True)]
+    assert [n["segment"] for n in result["notes"]] == [0, 1]
+
+
+@pytest.mark.logic
+def test_a_word_of_no_length_and_the_words_that_share_its_boundaries_have_no_span_and_are_named() -> None:
+    """ITS ends where PLACE of no length is, and AMIDST starts there: neither is a placement. TO and THE are."""
+    region = Region("x", 0, 1000)
+    words = [
+        Word("TO", 100, 200),
+        Word("ITS", 200, 500),
+        Word("PLACE", 500, 500),
+        Word("AMIDST", 500, 800),
+        Word("THE", 850, 900),
+    ]
+    kept, left = confine(words, region, "aligner")
+    assert [(w.text, w.start) for w in kept] == [
+        ("TO", 100),
+        ("ITS", None),
+        ("PLACE", None),
+        ("AMIDST", None),
+        ("THE", 850),
+    ]
+    assert sorted(left) == ["AMIDST", "ITS", "PLACE"]
+    far = confine([Word("a", 100, 200), Word("b", 500, 500), Word("c", 600, 700)], region, "aligner")[0]
+    assert [w.start for w in far] == [100, None, 600]

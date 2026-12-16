@@ -98,7 +98,7 @@ def test_none_level_is_one_untimed_segment_with_no_grid() -> None:
 def test_an_empty_transcription_is_no_segment_at_every_level() -> None:
     """Silence the model answers with nothing is a transcript with no segments, never an empty segment."""
     for level in ("word", "segment", "none"):
-        out = from_wire_form(qa.transcript(_decoded("", []), level, "clock", 32000, STEP))
+        out = from_wire_form(qa.transcript(_decoded("", []), level, "clock", 32000, STEP)[0])
         assert isinstance(out, Transcript) and out.segments == ()
 
 
@@ -107,13 +107,14 @@ def test_times_asked_for_and_no_word_placed_is_a_content_fault() -> None:
     """Text with no word the aligner could place is a fault, not an untimed segment dressed as a timed one."""
     with pytest.raises(ContentFault, match="no word"):
         qa.transcript(_decoded("...", []), "word", "clock", 32000, STEP)
-    assert qa.transcript(_decoded("...", []), "none", "clock", 32000, None)["segments"][0]["span"] is None
+    assert qa.transcript(_decoded("...", []), "none", "clock", 32000, None)[0]["segments"][0]["span"] is None
 
 
 @pytest.mark.logic
 def test_word_times_are_clamped_to_the_audio_and_to_whole_samples() -> None:
     """A word ending past the audio ends with it; seconds round to the nearest sample."""
-    wire = qa.transcript(_decoded("a b", [("a", 0.0, 0.5), ("b", 0.5, 9.0)]), "word", "clock", 16000, STEP)
+    wire, left = qa.transcript(_decoded("a b", [("a", 0.0, 0.5), ("b", 0.5, 9.0)]), "word", "clock", 16000, STEP)
+    assert left == []
     spans = [(c["span"]["start_ns"], c["span"]["end_ns"]) for c in wire["segments"][0]["children"]]
     assert spans == [(0, 500_000_000), (500_000_000, 1_000_000_000)]
     assert wire["segments"][0]["span"] == {"start_ns": 0, "end_ns": 1_000_000_000, "clock_id": "clock"}
@@ -522,3 +523,45 @@ def test_the_catalogue_declares_the_span_both_models_take() -> None:
     for model in (qa.MODEL_ID, PASKETTI_WORD):
         limit = CATALOGUE.entry(model).max_input
         assert limit is not None and (limit.samples, limit.sampling_rate) == (qa.MAX_INPUT_SAMPLES, qa.EXPECTED_RATE)
+
+
+@pytest.mark.logic
+def test_a_word_of_no_length_and_its_neighbours_have_no_span_and_are_named() -> None:
+    """The aligner's zero-length PLACE and the words that share its boundaries (ITS, AMIDST) are not placements."""
+    words = [("TO", 1.0, 1.1), ("ITS", 1.1, 2.0), ("PLACE", 2.0, 2.0), ("AMIDST", 2.0, 3.0), ("THE", 3.1, 3.3)]
+    wire, left = qa.transcript(_decoded("TO ITS PLACE AMIDST THE", words), "word", "clock", 64000, STEP)
+    children = wire["segments"][0]["children"]
+    assert [(c["text"], c["span"] is None) for c in children] == [
+        ("TO", False),
+        ("ITS", True),
+        ("PLACE", True),
+        ("AMIDST", True),
+        ("THE", False),
+    ]
+    assert sorted(left) == ["AMIDST", "ITS", "PLACE"]
+
+
+@pytest.mark.logic
+def test_the_notes_of_the_words_left_without_a_span_are_one_note_of_the_item() -> None:
+    """A timed item with such words carries a note of segment 0, and one without carries none."""
+
+    class Collapsed(qa.StubModel):
+        def transcribe(
+            self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int
+        ) -> qa.Decoded:  # noqa: ARG002
+            return qa.Decoded("a b c", [("a", 0.0, 0.5), ("b", 0.5, 0.5), ("c", 0.5, 1.0)])
+
+    [result] = qa.handle(State(Collapsed()), [_item("a", _tone(2.0))], PARAMS)
+    [note] = result["notes"]
+    assert (note["segment"], note["backend"], note["fault"]) == (0, "qwen-asr", "content")
+    assert "without a span" in note["message"]
+    [plain] = qa.handle(qa.load({"stub": True, "device": "cpu"}), [_item("a", _tone(2.0))], PARAMS)
+    assert "notes" not in plain
+
+
+@pytest.mark.logic
+def test_at_the_segment_level_no_word_is_in_the_transcript_and_none_is_named() -> None:
+    """Words are not part of a `segment` transcript, so none is left without a span."""
+    words = [("a", 0.0, 0.5), ("b", 0.5, 0.5)]
+    wire, left = qa.transcript(_decoded("a b", words), "segment", "clock", 32000, STEP)
+    assert wire["segments"][0]["children"] == [] and left == []
