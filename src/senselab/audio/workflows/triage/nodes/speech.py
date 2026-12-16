@@ -24,6 +24,7 @@ from typing import Any, Iterable, Optional, Sequence
 
 import numpy as np
 import torch
+from pydantic import ValidationError
 
 from senselab.audio.data_structures import Audio, AudioHints
 from senselab.audio.tasks.disruptions.api import detect_disruptions
@@ -40,13 +41,13 @@ from senselab.audio.workflows.triage.consensus import is_bracketed
 from senselab.audio.workflows.triage.enrollment import Enrollment
 from senselab.audio.workflows.triage.finding_placement import cut as cut_to_kind
 from senselab.audio.workflows.triage.finding_placement import locate, match_key
+from senselab.audio.workflows.triage.identity import PARTICIPANT_KEY, declared_target_speaker
 from senselab.audio.workflows.triage.nodes.branches import (
     BRANCH_FAMILY,
     DETECT_GROUP,
     NO_TASK_ITEMS,
     PARAM_SECTION,
     PROPOSERS,
-    SPEECH_EXPECTATIONS,
     UNDETERMINED,
     BranchParams,
     Expectation,
@@ -54,6 +55,7 @@ from senselab.audio.workflows.triage.nodes.branches import (
     Pattern,
     Proposal,
     Result,
+    branch_expectation,
     branch_params,
     content_coverage,
     contest,
@@ -319,6 +321,8 @@ def _required(params: BranchParams, enrollment: Enrollment | None) -> dict[str, 
         "discontinuity_local_factor": float(config.require("disruptions.discontinuity_local_factor")),
         "discontinuity_window_ms": float(config.require("disruptions.discontinuity_window_ms")),
         "required_detectors": sorted(str(name) for name in config.require("pii.required_detectors")),
+        "gliner_model": str(config.require("pii.gliner.model")),
+        "gliner_revision": str(config.require("pii.gliner.revision")),
     }
     if enrollment is not None:
         model = params.setting("speech.enrollment_model", dict)
@@ -734,6 +738,24 @@ def _failure_type(failure: str) -> str:
     """
     head, separator, _ = failure.partition(":")
     return head if separator and head.isidentifier() else "type not recorded"
+
+
+def _gliner_revision_used(scans: Sequence[PiiScan]) -> str | None:
+    """The commit GLiNER was loaded at across one batch of scans, or None where it loaded for none.
+
+    Args:
+        scans: The batch's scans, one per haystack.
+
+    Returns:
+        The single commit the batch reports.
+
+    Raises:
+        ValueError: If the scans report more than one commit: one ``pii_scan`` record names one detector.
+    """
+    revisions = sorted({scan.gliner_revision for scan in scans if scan.gliner_revision})
+    if len(revisions) > 1:
+        raise ValueError(f"one PII scan loaded GLiNER at several commits: {revisions}")
+    return revisions[0] if revisions else None
 
 
 def _missing_detectors(required: list[str], scanned_by: set[str], failures: dict[str, str]) -> list[str]:
@@ -1622,7 +1644,7 @@ def align_speech(
         KeyError: If the family is not a SPEECH family.
         NotImplementedError: If the row names a pattern this branch serves no body for.
     """
-    expectation = SPEECH_EXPECTATIONS.get(task_family)
+    expectation = branch_expectation(store, NODE, task_family)
     if expectation is None:
         raise KeyError(f"{task_family} is not a SPEECH family; the caller owes detect_speech")
     params.bind(expectation.pattern, task_family)
@@ -1695,6 +1717,77 @@ def detect_speech(store: ProvStore, params: BranchParams) -> Result:
 # --------------------------------------------------------------------- the node
 
 
+ENROLLMENT_DECLARED = "declared"
+"""``from`` on an enrollment entity that is a hint's declared voice; an estimated enrollment records no ``from``."""
+
+
+def declared_enrollment(hint: AudioHints | None) -> Optional[Enrollment]:
+    """The target speaker's voice a hint declares, as an enrollment, or None where it declares none.
+
+    The one ``target_speakers`` entry's embedding, else the hint's ``target_speaker``; the subject is the declared
+    target's id, else the participant the hint names.
+
+    Args:
+        hint: What the recording was declared to contain, or None.
+
+    Returns:
+        The enrollment, or None.
+
+    Raises:
+        MultipleTargetSpeakers: If the hint declares more than one target speaker.
+    """
+    if hint is None:
+        return None
+    target = declared_target_speaker(hint)
+    embedding = hint.target_speakers[0].embedding if hint.target_speakers else None
+    embedding = embedding or hint.target_speaker
+    if embedding is None:
+        return None
+    subject = target or str((hint.metadata or {}).get(PARTICIPANT_KEY) or "declared")
+    return Enrollment(
+        subject_id=subject,
+        vector=list(embedding.vector),
+        provenance=embedding.provenance,
+        distribution=embedding.distribution,
+    )
+
+
+def choose_enrollment(
+    hint: AudioHints | None, given: Optional[Enrollment], params: BranchParams
+) -> tuple[Optional[Enrollment], Optional[str]]:
+    """The target voice SPEECH compares speakers against, and a note on the choice.
+
+    A declared voice outranks the enrollment given (plan step 9a), where it can be used: one that is not a valid
+    vector, or that the probe would refuse (another model or commit, or none resolved), leaves the enrollment
+    given as the target, and the note says why.
+
+    Args:
+        hint: What the recording was declared to contain, or None.
+        given: The enrollment the caller estimated, or None.
+        params: The operating points, naming the probe model.
+
+    Returns:
+        The enrollment (the declared voice, the one given, or None) and the note, None where nothing needs one.
+
+    Raises:
+        MultipleTargetSpeakers: If the hint declares more than one target speaker.
+    """
+    try:
+        declared = declared_enrollment(hint)
+    except ValidationError as error:
+        reason = f"the hint's declared voice is not a valid embedding ({error.error_count()} errors)"
+        return given, reason + (", so the enrollment given is the target" if given is not None else "")
+    if declared is None:
+        return given, None
+    if given is None:
+        return declared, None
+    model = params.setting("speech.enrollment_model", dict)
+    refusal = None if model is None else declared.refusal_against(str(model["model_id"]), str(model["revision"]))
+    if refusal is not None:
+        return given, f"the hint's declared voice cannot be compared ({refusal}), so the enrollment given is the target"
+    return declared, "the hint declares the target speaker's voice, which outranks the enrollment given"
+
+
 def speech(  # noqa: C901 — the branch's nine steps, in design order
     store: ProvStore,
     source: str,
@@ -1711,10 +1804,12 @@ def speech(  # noqa: C901 — the branch's nine steps, in design order
             classifier windows.
         source: The store-held stream name, ``"plain"``.
         config: The triage configuration.
-        hint: What the recording was declared to contain. Neither ``target_speaker`` nor
-            ``targeted_speaker_count`` is read as evidence.
+        hint: What the recording was declared to contain. A declared target speaker's voice (its
+            ``target_speakers`` entry's embedding, else ``target_speaker``) is the target, in place of
+            ``enrollment`` (plan step 9a); ``targeted_speaker_count`` is not read as evidence.
         run_dir: The run directory sidecar paths are relative to.
-        enrollment: The target speaker's enrollment, estimated across the subject's recordings.
+        enrollment: The target speaker's enrollment, estimated across the subject's recordings; a declared voice
+            outranks it where it can be used (:func:`choose_enrollment`).
 
     Returns:
         The verdict, and the view over every element this branch authored or asserted over.
@@ -1724,6 +1819,8 @@ def speech(  # noqa: C901 — the branch's nine steps, in design order
         ValueError: If a key this branch requires has no value and no enrollment was supplied.
     """
     params = branch_params(config)
+    given = enrollment
+    enrollment, choice_note = choose_enrollment(hint, given, params)
     values = _required(params, enrollment)
 
     software = software_agent(store)
@@ -1757,11 +1854,8 @@ def speech(  # noqa: C901 — the branch's nine steps, in design order
     for word in words:
         store.used(transcript, word.id)
 
-    if hint is not None and hint.target_speaker is not None:
-        notes.append(
-            "this branch identifies the target by enrollment, not by hint.target_speaker, "
-            "which was supplied and is not read"
-        )
+    if choice_note is not None:
+        notes.append(choice_note)
 
     # The expectation: one mode or the other, chosen from the declared family. It runs before this
     # branch proposes anything, and before the no-lexical exit below.
@@ -2301,6 +2395,7 @@ def speech(  # noqa: C901 — the branch's nine steps, in design order
             extent=None,
             attributes={
                 "subject_id": enrollment.subject_id,
+                **({"from": ENROLLMENT_DECLARED} if enrollment is not given else {}),
                 "model_id": enrollment.provenance.model_id,
                 "model_commit_sha": enrollment.provenance.model_commit_sha,
                 "unresolved_reason": enrollment.provenance.unresolved_reason,
@@ -2447,7 +2542,11 @@ def speech(  # noqa: C901 — the branch's nine steps, in design order
     }
     scans: list[PiiScan] = []
     if scanning:
-        raw_scans = scan_for_pii([text for _, text, _, _ in haystacks])
+        raw_scans = scan_for_pii(
+            [text for _, text, _, _ in haystacks],
+            gliner_model=values["gliner_model"],
+            gliner_revision=values["gliner_revision"],
+        )
         scans = raw_scans if isinstance(raw_scans, list) else [raw_scans]
     else:
         view.append(
@@ -2460,6 +2559,8 @@ def speech(  # noqa: C901 — the branch's nine steps, in design order
                 attributes={
                     "scanned": False,
                     "why": "no lexical word outside the task's own content, or none but closed-class words",
+                    "gliner_model": values["gliner_model"],
+                    "gliner_revision": None,
                     "lexical_words_n": len(lexical),
                     "task_family": declared_family,
                     **residue_attributes,
@@ -2552,6 +2653,8 @@ def speech(  # noqa: C901 — the branch's nine steps, in design order
             "scanned_by": sorted(scanned_by),
             "failed": sorted(failures),
             "missing": missing,
+            "gliner_model": values["gliner_model"],
+            "gliner_revision": _gliner_revision_used(scans),
             "unplaced_findings": unplaced_findings,
             "cache": [
                 {"text": name, **(cache_attributes(scan.cache) or {})}

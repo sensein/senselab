@@ -3,7 +3,8 @@
 A dataset that wants triage needs a profile (plan step 5): its task list, its policy, the statistics of its own
 recordings and its per-task values, and, unless it builds on a profile that carries them, the detector tuning.
 :func:`write_template` writes that profile with each value the dataset must still supply left empty, preceded by its
-entry in ``data/profile_values.yaml``: what it means, its unit, and how a dataset sets it. By default the template
+entry in ``data/profile_values.yaml``: what it means, its unit, and how a dataset sets it; a corpus statistic (kind b)
+is written commented out, for ``scripts/fit_profile.py`` to fill in ``fitted.yaml``. By default the template
 extends senselab's reference profile (``senselab:adult_clinical_speech``), so only the dataset's own values are
 asked for; ``extends=None`` asks for every value, and ``start_from`` copies another dataset's profile instead.
 
@@ -17,7 +18,7 @@ import datetime
 import shutil
 import textwrap
 from pathlib import Path
-from typing import Any, Collection, Iterator, Mapping
+from typing import Any, Collection, Iterator, Mapping, Sequence
 
 import yaml  # type: ignore[import-untyped]
 
@@ -26,6 +27,7 @@ from senselab.audio.workflows.triage.dataset_profile import (
     CONFIG_FILE,
     MANIFEST,
     PACKAGED_DATA,
+    PILOT_KEY,
     REQUIRED_DATASET_PATHS,
     SENSELAB_PROFILE,
     DatasetDataMissing,
@@ -33,6 +35,7 @@ from senselab.audio.workflows.triage.dataset_profile import (
     load_profile,
     needed,
     profile_values,
+    stage_dataset_paths,
 )
 from senselab.audio.workflows.triage.workflow import STAGE_NAMES, check_stages, listed_stages, running_stages
 
@@ -45,7 +48,7 @@ REFERENCE_PROFILE = "senselab:adult_clinical_speech"
 
 KIND_LABELS = {
     "a": "decide: your dataset's policy",
-    "b": "compute from your own recordings (a pilot run)",
+    "b": "compute from your own recordings: left commented out; run a pilot, then scripts/fit_profile.py fits it",
     "c": "tune by listening or labelled recordings",
     "d": "per task in your task list",
 }
@@ -123,7 +126,12 @@ def _comment(entry: Mapping[str, Any]) -> str:
 
 
 def _emit(entries: list[dict[str, Any]]) -> Iterator[str]:
-    """YAML lines nesting each entry's path, its value blank, its comment on the line above."""
+    """YAML lines nesting each entry's path, its value blank, its comment on the line above.
+
+    A corpus statistic (kind ``b``) is written commented out: ``scripts/fit_profile.py`` fills it in ``fitted.yaml``,
+    which a blank in the profile's own file would override. A mapping holding only such values is commented out too,
+    so it does not blank the profile it extends.
+    """
     tree: dict[str, Any] = {}
     for entry in entries:
         node = tree
@@ -132,34 +140,51 @@ def _emit(entries: list[dict[str, Any]]) -> Iterator[str]:
             node = node.setdefault(part, {})
         node[last] = entry
 
+    def is_entry(node: Any) -> bool:  # noqa: ANN401 -- a tree node
+        return isinstance(node, Mapping) and "path" in node and "kind" in node
+
+    def active(node: Any) -> bool:  # noqa: ANN401 -- a tree node
+        if is_entry(node):
+            return node.get("kind") != dataset_profile.FITTED_KIND
+        return any(active(child) for child in node.values())
+
     def walk(node: Mapping[str, Any], depth: int) -> Iterator[str]:
         pad = "  " * depth
         for key, child in node.items():
             name = yaml.safe_dump(key, default_style=None).strip().removesuffix("...").strip()
-            if isinstance(child, Mapping) and "path" in child and "kind" in child:
+            off = "" if active(child) else "# "
+            if is_entry(child):
                 for line in textwrap.wrap(_comment(child), width=max(40, 116 - len(pad))):
                     yield f"{pad}# {line}"
-                yield f"{pad}{name}:"
+                yield f"{pad}{off}{name}:"
             else:
-                yield f"{pad}{name}:"
-                yield from walk(child, depth + 1)
+                yield f"{pad}{off}{name}:"
+                yield from (
+                    line if not off or line.lstrip().startswith("#") else f"{pad}# {line[len(pad) :]}"
+                    for line in walk(child, depth + 1)
+                )
 
     yield from walk(tree, 0)
 
 
-def _workflow_lines(reference: str | None, off: Collection[str]) -> list[str]:
-    """The ``workflow`` section a template's config carries when its workflow leaves stages off."""
+def _base_config_values(reference: str | None) -> dict[str, Any]:
+    """The configuration a template's base resolves to, leaving the active profile and run data as they were."""
     from senselab.audio.workflows.triage.config import load_triage_config  # noqa: PLC0415
 
     before, run_data = dataset_profile.active_profile(), dataset_profile.run_data()
+    dataset_profile.deactivate_profile()
     try:
         config = load_triage_config(profile=reference) if reference is not None else load_triage_config()
-        listed = _with_off(config.values, off)["workflow"]["stages"]
+        return dict(config.values)
     finally:
         dataset_profile.deactivate_profile()
         dataset_profile.set_run_data(run_data)
         if before is not None:
             dataset_profile.activate_profile(before)
+
+
+def _workflow_lines(listed: Sequence[str], off: Collection[str]) -> list[str]:
+    """The ``workflow`` section a template's config carries when its workflow leaves stages off."""
     return [
         f"# The stages this dataset runs; {', '.join(sorted(off))} are off, and no value only they read is asked for.",
         "workflow:",
@@ -197,18 +222,42 @@ def write_template(
         extends: The profile it builds on: senselab's reference profile by default, another ``senselab:<name>`` or
             a directory (recorded as an absolute path), or None to supply every value itself.
         start_from: Copy this profile directory instead (a dataset that starts from another's values); the copy is
-            renamed, records where it came from, and keeps building on what the original built on.
+            renamed, records where it came from, and keeps building on what the original built on. The original's
+            ``fitted.yaml`` (its corpus statistics, fitted on its own recordings) is not copied, and the copy is a
+            pilot (``pilot: true``) until its own are fitted.
         supply: :func:`values_to_supply` for ``extends`` and ``off``, where the caller has it already.
         off: Stages the new profile's workflow leaves off: its config lists the rest under ``workflow.stages``, and
             a value only those stages read is not asked for. Not with ``start_from``.
 
     Returns:
-        The profile directory.
+        The profile directory. The profile active before the call, if any, and the run's data section are active
+        again after it; none is active while the template is written.
 
     Raises:
         FileExistsError: If ``out`` exists.
         ValueError: If ``extends`` names no profile; nothing is written then.
     """
+    before, run_data = dataset_profile.active_profile(), dataset_profile.run_data()
+    dataset_profile.deactivate_profile()
+    try:
+        return _write_template(out, name=name, extends=extends, start_from=start_from, supply=supply, off=off)
+    finally:
+        dataset_profile.deactivate_profile()
+        dataset_profile.set_run_data(run_data)
+        if before is not None:
+            dataset_profile.activate_profile(before)
+
+
+def _write_template(
+    out: str | Path,
+    *,
+    name: str,
+    extends: str | Path | None,
+    start_from: str | Path | None,
+    supply: Mapping[str, list[dict[str, Any]]] | None,
+    off: Collection[str],
+) -> Path:
+    """:func:`write_template`, with no profile active."""
     if off and start_from is not None:
         raise ValueError("off writes a new template; a copy (start_from) keeps the original's workflow")
     root = Path(out)
@@ -218,11 +267,13 @@ def write_template(
     if start_from is not None:
         source = Path(start_from).resolve()
         load_profile(source)
-        shutil.copytree(source, root)
+        fitted = dataset_profile.FITTED_FILE
+        shutil.copytree(source, root, ignore=shutil.ignore_patterns(fitted, f"{fitted}.*"))
         manifest: dict[str, Any] = yaml.safe_load((root / MANIFEST).read_text()) or {}
         copied = manifest.get("name")
         manifest["name"] = name
         manifest["version"] = "0"
+        manifest[PILOT_KEY] = True  # its corpus statistics are the original's own until it fits its own
         if manifest.get("extends"):
             manifest["extends"] = _absolute(manifest["extends"], relative_to=source)
         manifest["provenance"] = {"copied_from": str(source), "copied_from_profile": copied, "on": written}
@@ -231,10 +282,11 @@ def write_template(
     reference = _absolute(extends)
     base = load_profile(reference) if reference is not None else None
     blanks = values_to_supply(reference, off=off) if supply is None else supply
-    workflow = _workflow_lines(reference, off) if off else []
+    workflow_values = _with_off(_base_config_values(reference), off)
+    workflow = _workflow_lines(workflow_values["workflow"]["stages"], off) if off else []
     root.mkdir(parents=True)
     files: dict[str, str] = {}
-    for relative in REQUIRED_DATASET_PATHS:
+    for relative in (*REQUIRED_DATASET_PATHS, *stage_dataset_paths(running_stages(workflow_values))):
         skeleton = TEMPLATE_DIR / relative
         if (base is not None and base.resolve(relative) is not None) or not skeleton.is_file():
             continue
@@ -261,7 +313,7 @@ def write_template(
         header = [f"# {name}: the senselab configuration this dataset changes (template written {written})."]
         (root / "config.yaml").write_text("\n".join([*header, *workflow]) + "\n")
         config = "config.yaml"
-    manifest = {"name": name, "version": "0"}
+    manifest = {"name": name, "version": "0", PILOT_KEY: True}
     if reference is not None:
         manifest["extends"] = reference
     manifest["provenance"] = {"template": "senselab triage profile template", "written": written}
@@ -270,7 +322,10 @@ def write_template(
     manifest["files"] = dict(sorted(files.items()))
     head = (
         f"# The {name} dataset profile, written from senselab's template. Fill in tasks.yaml and every blank value;\n"
-        "# each blank carries what it means and how to set it.\n"
+        "# each blank carries what it means and how to set it. It starts as a pilot (pilot: true): a run may leave\n"
+        "# the values computed from your own recordings (kind b) out. Run a pilot, the COHORT pass and the corpus\n"
+        "# table, then scripts/fit_profile.py writes them into fitted.yaml; replay the pilot, run the COHORT pass\n"
+        "# again, replay once more and remove pilot: true.\n"
     )
     (root / MANIFEST).write_text(head + yaml.safe_dump(manifest, sort_keys=False))
     return root
