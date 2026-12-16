@@ -10,13 +10,22 @@ r"""Pick the recordings the reviewer must read again after a replay, and split t
 those are the rows whose earlier reading could not be carried forward (``needs_reread``): a replay over a corpus that
 was reviewed before. ``--all-unread`` takes every row whose reading does not stand (any state but ``read`` or
 ``carried``, and a row the logs do not name): a corpus whose runs were never reviewed, such as one fresh from a run
-with the reviewer off, where every state is ``none``. A row the replay logged as ``error`` or ``refused`` is never
+with the reviewer off, where every state is ``none``. ``--all-replayed`` takes every row whose replay happened,
+whether or not its reading stands: a replay retires every second opinion and asks for none, so after a replay run
+again over a reviewed corpus the rows whose reading it carried forward hold a reading and no opinion, and only this
+rule sends them on to ``extend_second_opinion``. ``extend_llm_review`` and ``extend_second_opinion`` each report
+``present`` and leave the store alone where theirs stands, so over a corpus never reviewed, every row replayed, it
+picks what ``--all-unread`` picks. Run ``extend_llm_review`` over these rows under the engine, prompt version and
+review policy the standing readings were read under: it reads again any reading another configuration left (its
+``standing``), a carried one included. Unlike ``--all-unread`` it leaves out a row the logs do not name, since nothing
+says that row's replay happened. A row the replay logged as ``error`` or ``refused`` is never
 picked: its replay did not happen, so the reviewer would read a store the replay did not touch. Rows whose review
 state the logs do not record are counted, warned about on stderr, and make ``rereads`` exit 3: by default every
-``unrecorded`` and ``not_in_replay_log`` row (nothing says whether its reading stands); with ``--all-unread`` the
-``error`` and ``refused`` rows it leaves out (``not_replayed`` in the counts). The picked rows are what
-``extend_llm_review`` and ``extend_second_opinion`` take next; each picked row keeps the manifest's ``stem``,
-``enhanced``, ``source``, ``recording_id`` and ``target_speaker``.
+``unrecorded`` and ``not_in_replay_log`` row (nothing says whether its reading stands); with ``--all-unread`` or
+``--all-replayed`` the ``error`` and ``refused`` rows it leaves out (``not_replayed`` in the counts), and with
+``--all-replayed`` the ``not_in_replay_log`` rows as well. The picked rows
+are what ``extend_llm_review`` and ``extend_second_opinion`` take next; each picked row keeps the manifest's
+``stem``, ``enhanced``, ``source``, ``recording_id`` and ``target_speaker``.
 
 ``split`` sorts rows by what REVIEW reads, with REVIEW's own test: a recording whose transcript has words is a
 ``words`` row, which needs the reviewer's model; any other is a ``nowords`` row, which REVIEW and SECOND_OPINION record
@@ -88,8 +97,14 @@ def build_parser() -> argparse.ArgumentParser:
     rereads.add_argument("manifest", type=Path, help="The manifest the replay ran over")
     rereads.add_argument("--replay-logs", type=Path, required=True, help="The replay's --log-dir")
     rereads.add_argument("--out", type=Path, required=True, help="The rows JSONL to write")
-    rereads.add_argument(
+    rule = rereads.add_mutually_exclusive_group()
+    rule.add_argument(
         "--all-unread", action="store_true", help="Every row whose reading does not stand, not only needs_reread"
+    )
+    rule.add_argument(
+        "--all-replayed",
+        action="store_true",
+        help="Every row whose replay happened, its reading standing or not (a replay retires every second opinion)",
     )
     split = commands.add_parser("split", help="Split rows into words and nowords")
     split.add_argument("rows", type=Path, nargs="+", help="Row JSONL files, each row with stem and enhanced")
@@ -134,7 +149,9 @@ def replay_review_states(log_dir: Path) -> tuple[dict[str, str], dict[str, str]]
     return states, statuses
 
 
-def pick_rereads(manifest: Path, log_dir: Path, out: Path, *, all_unread: bool = False) -> dict[str, Any]:
+def pick_rereads(
+    manifest: Path, log_dir: Path, out: Path, *, all_unread: bool = False, all_replayed: bool = False
+) -> dict[str, Any]:
     """Write the replayed rows the reviewer must read, and the counts of every review state.
 
     Args:
@@ -143,11 +160,16 @@ def pick_rereads(manifest: Path, log_dir: Path, out: Path, *, all_unread: bool =
         out: The rows JSONL to write; ``<out stem>.counts.json`` goes beside it.
         all_unread: Pick every row whose reading does not stand (any state but ``read`` or ``carried``, or none
             logged), not only ``needs_reread``. Rows the replay logged as ``error`` or ``refused`` are never picked.
+        all_replayed: Pick every row whose replay happened, its reading standing or not: the rows a replay carried
+            a reading forward on hold no second opinion (a replay retires them all), and are picked only by this.
+            A row the logs do not name is not picked: nothing says its replay happened. It takes precedence over
+            ``all_unread``.
 
     Returns:
         The counts written. ``unrecorded_left_out`` counts the rows left out because nothing records their review
-        state: by default every ``unrecorded`` and ``not_in_replay_log`` row, with ``all_unread`` the
-        ``not_replayed`` ones; nonzero makes the CLI exit :data:`UNRECORDED_EXIT`.
+        state: by default every ``unrecorded`` and ``not_in_replay_log`` row, with ``all_unread`` the ``not_replayed``
+        ones, with ``all_replayed`` the ``not_replayed`` and the ``not_in_replay_log`` ones; nonzero makes the CLI
+        exit :data:`UNRECORDED_EXIT`.
     """
     states, statuses = replay_review_states(log_dir)
     rows = read_manifest(manifest, required=("stem", "enhanced"))
@@ -157,15 +179,22 @@ def pick_rereads(manifest: Path, log_dir: Path, out: Path, *, all_unread: bool =
     def wanted(stem: str) -> bool:
         if statuses.get(stem) in NOT_REPLAYED:
             return False
+        if all_replayed:
+            return stem in states
         state = states.get(stem)
         return state not in (REVIEW_READ, REVIEW_CARRIED) if all_unread else state == REVIEW_NEEDS_REREAD
 
     picked = [{key: row[key] for key in KEPT_KEYS if key in row} for row in rows if wanted(str(row["stem"]))]
     _write_rows(out, picked)
-    left_out = sum(not_replayed.values()) if all_unread else counts[UNRECORDED] + counts[NOT_IN_LOG]
+    if all_replayed:
+        left_out = sum(not_replayed.values()) + counts[NOT_IN_LOG]
+    elif all_unread:
+        left_out = sum(not_replayed.values())
+    else:
+        left_out = counts[UNRECORDED] + counts[NOT_IN_LOG]
     summary = {
         "replay_rows": len(rows),
-        "rule": "all_unread" if all_unread else REVIEW_NEEDS_REREAD,
+        "rule": "all_replayed" if all_replayed else "all_unread" if all_unread else REVIEW_NEEDS_REREAD,
         "picked": len(picked),
         "states": dict(sorted(counts.items())),
         "not_replayed": dict(sorted(not_replayed.items())),
@@ -260,14 +289,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.command == "rereads":
-            summary = pick_rereads(args.manifest, args.replay_logs, args.out, all_unread=args.all_unread)
+            summary = pick_rereads(
+                args.manifest, args.replay_logs, args.out, all_unread=args.all_unread, all_replayed=args.all_replayed
+            )
             print(json.dumps(summary))
             if summary["unrecorded_left_out"]:
-                why = (
-                    f"the replay logged as error or refused ({summary['not_replayed']}); their replay did not happen"
-                    if args.all_unread
-                    else "the replay logs record no review state for (unrecorded or not_in_replay_log)"
-                )
+                if args.all_replayed:
+                    why = (
+                        f"the replay logged as error or refused ({summary['not_replayed']}) or did not log at all "
+                        f"({summary['states'].get(NOT_IN_LOG, 0)}); nothing says their replay happened"
+                    )
+                elif args.all_unread:
+                    why = (
+                        f"the replay logged as error or refused ({summary['not_replayed']}); "
+                        "their replay did not happen"
+                    )
+                else:
+                    why = "the replay logs record no review state for (unrecorded or not_in_replay_log)"
                 print(
                     f"WARNING: {summary['unrecorded_left_out']} rows left out that {why}; see the counts file",
                     file=sys.stderr,

@@ -91,6 +91,7 @@ from senselab.audio.workflows.triage.extend import (
     read_manifest,
     read_store,
     replay_decisions,
+    replay_passes,
     replay_run_id,
     replayed_identity,
     run_root_of,
@@ -357,6 +358,9 @@ def replay_one(
                 else {}
             ),
         }
+    # A later pass over this store writes under an id of its own: a record it recomputes unchanged would otherwise
+    # take the id of the one this pass retires, and stay retired.
+    store.run_id = replay_run_id(run_root, config.config_hash, commit, earlier_passes=replay_passes(store))
     created = _first_missing(target, out_root) if out_root is not None and placed is not None else None
     try:
         if out_root is not None and placed is not None:
