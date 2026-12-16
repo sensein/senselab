@@ -896,3 +896,57 @@ One env for both NeMo backends. 1.x had two (`nemo-diarization`, and `nemo-canar
 ## packages/senselab/src/senselab/audio/tasks/speech_to_text/canary_qwen.py (Task 18)
 
 `MAX_INPUT_SAMPLES` 640 000: 40 s, the card's training maximum (see `catalogue.yaml`). `ENCODER_FRAME_NS` 80 ms: the checkpoint's `perception.encoder.subsampling_factor` 8 times its `preprocessor.window_stride` 0.01 s, the card's 80 ms encoder frame; `MIN_INPUT_NS` is one frame. The model runs on any length (a 1-sample input ran) but answers a word the audio does not hold below one frame (`Transcript`, `Trans`, `F` at 1 to 2 000 samples of a speech clip), so shorter audio is refused. `MAX_NEW_TOKENS` 512 is 1.x's `max_new_tokens`; the card's total budget is 1 024 tokens including prompt and audio, and 40 s of audio is 500 audio tokens, so 512 leaves the reply room. An answer that reaches the limit with no end token is cut off, and the item fails: 1.x returned the cut text. The prompt is `Transcribe the following: <audio>`, the card's ASR prompt; 1.x also stripped that phrase from the answer if the model repeated it, a string match on output that is dropped here because the answer is the generated tokens alone (`generate` returns no prompt). Audio goes in as a tensor, where 1.x wrote a float WAV that NeMo read back, so the samples are the same. The transcript is one segment with no span, extent or grid at every `timestamps` level: the model emits text only, and the words' times are `audio.align`'s. The default decoding is NeMo's (greedy, as 1.x). `language` is English or unset: the model was trained on English only. The model loads in the library's default dtype, float32 on this host's CPU, as in 1.x, which calls the same `from_pretrained`. The parity reference: 1.x loads the Sortformer model and the Canary-Qwen tokenizer (`Qwen/Qwen3-1.7B`) by their `main` ref, offline, so the golden runs 1.x with a job-private Hugging Face home whose `main` of each repository is the commit 2.x pins and which holds that snapshot alone (a snapshot missing from the default cache is fetched by its commit); the record's `resolved` is what 1.x's own resolver returns for `main`, and the test refuses a record that differs from the pins. The Sortformer parity compares 1.x's turns ended at the audio's end, as 2.x clamps them: on the first LibriSpeech utterance 1.x's last turn ends at 3.51 s, 5 ms past its 3.505 s of audio, a difference of 0.0016 in the error rate if left. LibriSpeech clips have one speaker, and on them the model answers one turn from 0 to the end, which says nothing of speaker assignment, so the diarization inputs are also three speakers end to end with half a second of silence between them, the first two overlapped with the second starting a second and a half after the first, and the repository's two-speaker conversation clip resampled to 16 kHz; on cpu 1.x and 2.x both give 1, 3, 2 and 2 speakers, and the test refuses a run in which either side never separates two.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 19)
+
+### Qwen/Qwen3-ASR-1.7B, drivendata/pasketti-word, Qwen/Qwen3-ForcedAligner-0.6B, facebook/mms-1b-all, drivendata/pasketti-phonetic
+
+The five models of `qwen-asr` (`audio.speech_to_text`), `qwen-aligner`, `mms` and `pasketti-phonetic` (`audio.align`), pinned by the commit the hub reported on 2026-12-16 (7278e1e70f…, 7756647568…, c7cbfc2048…, 3d33597edb…, 675dfe392a…). None of the five repositories ships a license file (each holds a README, configs, a tokenizer or vocabulary and weights), so each license is its README's `license:` field at the pinned commit, recorded `hf-card`, verified 2026-12-16: `apache-2.0` for the two Qwen3 models, `cc-by-nc-4.0` for MMS-1B-All (commercial use not granted) and `bigcode-openrail-m` for the two child-speech models, recorded `LicenseRef-bigcode-openrail-m`. `drivendata/pasketti-word` is a model of the `qwen-asr` backend (the second of its two); the Qwen3 aligner is a model of `qwen-aligner` and also the companion `qwen-asr` loads for word times, which the worker pins by the same commit (`ALIGNER`, tied to this entry by a test).
+
+`max_input` is the longest span of one segment a worker places, each under a budget of 4 GB of resident memory above the loaded weights, so one worker stays inside about 8 GB with the largest weights (MMS-1B-All, 3.9 GB in float32) and a 16 GB host runs two. One CPU pass on this Mac, real weights, a loaded machine (an upper bound), peak resident GB and seconds, each length in its own process:
+
+| model | weights (GB) | 15 s | 30 s | 60 s | 120 s | 180 s | 240 s | 300 s |
+|---|---|---|---|---|---|---|---|---|
+| Qwen3 aligner | 6.2 loaded | 0.8 s | 2.2 s | +0.15 GB | +1.5 GB | +3.2 GB (18 s) | | +12.6 GB (36 s) |
+| MMS-1B-All | 3.9 | +1.2 GB | +2.0 GB | +3.5 GB (7 s) | +6.1 GB | | +9.8 GB (59 s) | |
+| pasketti-phonetic | 1.3 | +1.3 GB | +2.2 GB | +5.4 GB | +16.6 GB | | not run | |
+
+The memory is that of the attention over the frames, so it grows with the square of the span. The Qwen3 aligner takes 180 s (+3.2 GB, and the length its library hands the aligner at most, `MAX_FORCE_ALIGN_INPUT_SECONDS`; its card says five minutes, which is +12.6 GB); MMS-1B-All 60 s (+3.5 GB; 120 s is +6.1 GB); pasketti-phonetic 30 s (+2.2 GB, and the length it was trained on: its card says clips of at most 30 s, and for best results 60 s or less, which is +5.4 GB). The 240 s pasketti-phonetic pass was stopped when swap had grown 3.2 GB over its start, the run's stop rule being 4 GB. A longer span is a content fault naming the limit; the cutting is a pipeline's. The ORCD step measures the CUDA peaks.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 19)
+
+### envs.qwen-asr
+
+Python 3.12 and the `torch>=2.8,<2.9`, `torchaudio>=2.8,<2.9` and `numba>=0.60` pins are 1.x's (`_QWEN_PYTHON`, `_QWEN_REQUIREMENTS`): `qwen-asr` 0.0.6 pulls `transformers` 4.57.6, `gradio` and `nagisa`, and without a floor on `numba` uv backtracks `librosa` to an `llvmlite` with no 3.12 build. The lock resolves them at the `exclude_newer` cutoff 2026-10-02 (the other envs'). One env holds the `qwen-asr` backend and the `qwen-aligner` backend; the library's vLLM engine (`qwen-asr[vllm]`) is not in it (R-372).
+
+## scripts/data/license_policy.yaml (Task 19)
+
+### sets
+
+`gpl-3-only`: the one id `GPL-3.0-only`, which the `env-lock/qwen-asr` entry allows for `soynlp` (below). It is a set of its own, not `copyleft-ok`, so the one lock that needs it does not also admit the GPL-2.0, GPL-3.0-or-later and AGPL ids `env-lock/praat` allows.
+
+### distributions
+
+`env-lock/qwen-asr` allows what `env-lock` does and `gpl-3-only`, because the lock holds `soynlp` 0.0.493, a dependency of `qwen-asr` that the aligner imports for Korean text. The env is isolated: a worker process imports it and no senselab distribution links it. Any other lock, and the three published distributions, fail a GPL-3.0-only package.
+
+### manual
+
+`soynlp` 0.0.493: its wheel ships no license file, its `License` field reads UNKNOWN, and its trove classifier names `GNU General Public License v3 (GPLv3)`; the classifier does not say "or later", so the record is `GPL-3.0-only`, dated 2026-12-16.
+
+## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 19)
+
+### LicenseRef-bigcode-openrail-m
+
+A group of its own: the BigCode OpenRAIL-M license a hub card names `bigcode-openrail-m`, with no license file in the repository. It is use-based, so the grant depends on behavioural restrictions its text states and the card does not reproduce; commercial use is unknown and a redistribution keeps the notice, as for `LicenseRef-openrail` (R-371).
+
+## packages/senselab/src/senselab/audio/tasks/speech_to_text/qwen_asr.py (Task 19)
+
+`MAX_NEW_TOKENS` 512 is the library's own `max_new_tokens` and 1.x's, which loaded it with the library's default: an answer that reaches it with no end token fails the item (1.x returned the cut text), found by wrapping the model's `generate` and reading its last token. `MIN_INPUT_NS` 12 562 500 (201 samples at 16 kHz): the audio features reflect-pad 200 samples on each side, so 200 samples fail (`Padding size should be less than the corresponding input dimension`) and 201 run; the env test sweeps six lengths around the boundary on the pinned processor. The aligner's step, 80 ms, is its config's `timestamp_segment_time`; the worker reads it from the loaded aligner and the env test reads it from the pinned config. The models load in float32, the default of the `transformers` 4.57.6 that 1.x ran on CPU and CUDA (1.x's float16 MPS settings are not carried: MPS is not a declared device). `LANGUAGES` are the 28 of the library's 30 that have an ISO 639-1 code (Cantonese and Filipino have none), as the library names them; `qwen_aligner.LANGUAGES` are the 10 of the aligner's 11 with one, read from the pinned config by the env test.
+
+## packages/senselab/src/senselab/audio/tasks/forced_alignment/ (Task 19)
+
+`RECEPTIVE_FIELD_SAMPLES` 400 and the step of 320 samples (20 ms at 16 kHz) of `mms` and `pasketti-phonetic` are those of the convolutional feature encoder both models share (kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2: the field is 1 + the sum of (kernel - 1) times the strides before it, the step their product); the step is read from the loaded model's `conv_stride` and the env tests read both from each pinned config, so a frame is never placed on a grid the model does not have. 1.x stretched `duration / frames` per segment instead of using the step, which differs from it by under one frame at every length. `MIN_INPUT_NS` of `mms` is the receptive field, the least audio with a frame; no minimum is declared, since text needs a frame for each character. `ctc.py` is the trellis of CTC forced alignment as 1.x had it (derived from WhisperX, whose BSD notice it carries), in numpy so that it imports in any env; a word's span is from the first frame of its first character to the last frame of its last, and a character the adapter's vocabulary lacks is dropped from the target. The MMS adapters are 1.x's `ISO_1_TO_3` minus Japanese and Chinese, which 1.x romanised with `uroman` (R-373). `DTYPE` float32 is the one precision `pasketti-phonetic` runs in: its card says WavLM's relative position bias gives NaNs in half precision, so the backend's `dtype` param admits no other value and the load refuses a model that is not float32.
+
+## packages/senselab/tests/audio/tasks/forced_alignment/align_parity_test.py (Task 19)
+
+`ROUND_NS` 500 000 is half of 1 ms: 1.x rounds every word time to the millisecond, so a 2.x time on the model's grid and the 1.x time differ by at most that beyond the frames bound. The frames bound is `transcript@3`'s in `comparison.yaml` (`{close: frames, frames: 1}`), read through `frames_of`, never restated. `UTTERANCES` 3 and `MIN_WORDS` 5: the first three LibriSpeech test-clean utterances hold 8, 9 and 17 words, so a boundary between words is compared on each, and a worker that spreads or stacks its words fails (`test_a_worker_that_spreads_or_stacks_its_words_fails_against_a_reference_of_several_words`).
