@@ -2127,6 +2127,7 @@ the run config (`run.pipelines.<name>`):
 - health_measurements: `audio.voice_features(praat)` per record, then `signal.summarize` with `over=` the dataset's
   top grouping level (Task 31 Step 2's exit pipeline).
 
+- [ ] **Step 0 (R-376):** declare `pipelines` in `RunConfigFile`: a mapping of pipeline name to slice, each slice checked against its module's `SETTINGS` (`pipelines/voice_activity.py` reads `model`), so a run config file the packaged pipelines read is not refused as an unknown key; test that one file serves both `build` and the run.
 - [ ] **Step 1–3:** `test_explore_conversation_graph_validates`, `test_health_measurements_graph_validates`,
   `test_turn_pipeline_nested_keys_equal_standalone`, each end to end on the fake stack (logic); usecase on a two-speaker mix of two LibriSpeech fixture utterances and on the
   LibriSpeech BIDS fixture (ORCD, CPU and H100): every node completes; outputs compared to the 1.x workflow on the same
