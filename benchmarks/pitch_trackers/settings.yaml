@@ -30,6 +30,11 @@ praat:
     pinned_octave_ratio: 2.0
   # Time step of the Praat pass on the laryngograph channel that locates the reference frame times.
   lx_time_step_s: 0.001
+neural:
+  # Frames per forward pass for torchcrepe and penn, per device; crepe full holds about 35 MB per frame on CPU.
+  batch_frames:
+    cpu: 64
+    cuda: 512
 voicing:
   # Upstream voicing thresholds, each from its package's own documentation.
   crepe_periodicity: 0.21 # torchcrepe README, "Filtering and thresholding"

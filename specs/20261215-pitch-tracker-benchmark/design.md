@@ -67,7 +67,9 @@ Per run, corpus and sex (F, M, all); each is a ratio of counts summed over recor
 - Excursions: reference stretches voiced throughout that move by more than 40% within 150 ms; GPE and false
   unvoiced on those frames.
 - Cost: tracking seconds per audio second (model build and a 1 s warm-up excluded; CUDA synchronised), build time,
-  peak RSS of the process and peak CUDA allocation. Each (tracker, device, corpus) is its own process.
+  peak RSS of the process and peak CUDA allocation. Each (tracker, device, corpus) is its own process. torchcrepe
+  and penn run 64 frames per forward pass on CPU and 512 on CUDA: crepe full held about 35 MB of RSS per batched
+  frame on CPU (17.7 GB at 512, 2.8 GB at 64; macOS, 8 s of noise) and ran no faster with larger batches.
 
 Intervals: 95% percentile bootstrap over speakers (2000 replicates), resampled within sex. Keele has 5 speakers per
 sex, so its intervals are wide.

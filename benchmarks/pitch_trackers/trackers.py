@@ -218,7 +218,7 @@ def _crepe(model: str) -> Callable[[str, Mapping[str, Any]], tuple[Tracker, dict
                 fmax=search["ceiling_hz"],
                 model=model,
                 return_periodicity=True,
-                batch_size=2048,
+                batch_size=int(settings["neural"]["batch_frames"][device]),
                 device=device,
                 pad=True,
             )
@@ -252,7 +252,7 @@ def _penn(device: str, settings: Mapping[str, Any]) -> tuple[Tracker, dict[str, 
             fmin=search["floor_hz"],
             fmax=search["ceiling_hz"],
             checkpoint=checkpoint,
-            batch_size=2048,
+            batch_size=int(settings["neural"]["batch_frames"][device]),
             center="zero",
             gpu=gpu,
         )
