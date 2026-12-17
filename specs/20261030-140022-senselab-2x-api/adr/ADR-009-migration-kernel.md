@@ -346,6 +346,17 @@ out-of-memory crash.
 - **Use in senselab.** senselab already names every stateful upstream of a node, its gates included, in one scalar
   zip (Task 6b), so G-31's reading of an unnamed upstream is not relied on; the guard test pins that.
 
+## Amendment 2026-12-16: the vendored pydra is at r30
+
+- The copy is the fork's `integration/senselab-r30` @`57de3257`: the restacked G-29b head of the upstream stack, with
+  its review fixes, plus the 19 commits r29 carried over the old head.
+  - **Slots.** pydra's twin tables are keyed by `Job.slot`, the checksum and the context key, not the checksum alone.
+    Unkeyed inputs stay out of the context, so the run's in-memory store slots each job by its worker's env and
+    device as well (`PlacedContext`): two nodes of one checksum on two devices or envs no longer share a result.
+  - **Leases.** `DirectoryLease.at` takes a path only; a lease in an open directory is `DirectoryLease.under`.
+  - The dependencies and `uv.lock` are unchanged.
+- **Version.** `1.0a13.dev449+g57de3257d`; the engine identity names the commit.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -365,3 +376,4 @@ out-of-memory crash.
 - 2026-12-08: the copy is at r13, r11 plus partial finds, the dry verdict, served records, JSON job carriage, element paths, batched-callable records, required class memory and keyed element pairing (Task 4d-1g).
 - 2026-12-09: the vendored pydra is at r16, r13 plus lazy fields in containers (G-28) and grouping combiners (G-29); senselab compiles `collect` and `over=` on them (Task 5 part 2).
 - 2026-12-09: the vendored pydra is at r18, r16 plus the record-based hash-change check (G-34) run before the commit (G-35); senselab compiles `absent: accept` on it (Task 6a).
+- 2026-12-16: the vendored pydra is at r30, the restacked upstream stack plus r29's commits; the run's jobs are slotted by their worker's env and device.

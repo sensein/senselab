@@ -69,6 +69,7 @@ from senselab_core.runtime.execution.executor import (
     Read,
     ResultRef,
     RunCancelled,
+    WorkerSpec,
 )
 from senselab_core.runtime.execution.fragments import (
     UNIT_KINDS,
@@ -112,6 +113,7 @@ from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, StorageDir, private_dir
 from senselab_core.vendor.pydra.compose.workflow import WorkflowTask
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
+from senselab_core.vendor.pydra.engine.context import job_context as pydra_context
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
 from senselab_core.vendor.pydra.engine.partial import Block
@@ -192,12 +194,35 @@ class _EpochLease:
         return None
 
 
+PLACED = "senselab_placed"
+"""The context field of a node's job naming the env and device its worker is placed on (`PlacedContext`)."""
+
+
+class PlacedContext:
+    """The context a run's job is slotted by: pydra's, plus the env and device of its node's worker.
+
+    The env and device are unkeyed inputs (`WorkerSpec`), so jobs of one checksum on two of them share a slot only
+    when both are equal.
+    """
+
+    def context(self, job: Job, phase: str) -> dict[str, Any]:  # noqa: ARG002 - pydra's identity protocol
+        """Return pydra's context of `job` with `PLACED`, the env and device of its worker, when it has one."""
+        found = dict(pydra_context(job.task, job.environment))
+        worker = getattr(job.task, "worker", None)
+        if isinstance(worker, WorkerSpec):
+            found[PLACED] = {"env": worker.env, "device": worker.device}
+        return found
+
+
 class SenselabStore(ResultStore):  # type: ignore[misc]  # pydra is untyped
     """pydra's `ResultStore` over one run: completion records in memory by checksum and context slot, never pickled.
 
     It holds what pydra reads to resolve a downstream input and to mark a job done; `lookup` returns a record of its
-    own context's slot only. `cache_root` holds only the workflow job's own files; a lease writes nothing there.
+    own context's slot only. `cache_root` holds only the workflow job's own files; a lease writes nothing there. A job's
+    context is `PlacedContext`'s.
     """
+
+    identity = PlacedContext()
 
     def __init__(self, cache_root: Path, served: Callable[[Sequence[Job]], int] | None = None) -> None:
         """Hold the run's records under `cache_root`; `served` counts what the run's `PortableStore` would serve."""
