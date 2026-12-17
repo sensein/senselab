@@ -16,8 +16,8 @@ from senselab_core.testing.pools import POOL_PROFILE
 
 pytestmark = pytest.mark.contract
 
-DEVICES = {"on_cpu": "cpu", "on_mps": "mps"}
-"""Each node and the device it is placed on; the device kinds differ, so do the contexts' numerics."""
+PLACEMENTS = (("cpu", "mps"), ("cpu", "mps", "mps"), ("mps", "cpu", "cpu"))
+"""The device of each node `n<i>` of a plan, in node order; the device kinds differ, so do the contexts' numerics."""
 
 
 @pytest.fixture(autouse=True)
@@ -28,12 +28,12 @@ def elements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         yield
 
 
-def _twins() -> Plan:
-    """Return a plan of one `TITLE` node per entry of `DEVICES`, each reading the one graph input, on its device."""
+def _twins(devices: dict[str, str]) -> Plan:
+    """Return a plan of one `TITLE` node per entry of `devices`, each reading the one graph input, on its device."""
     graph = Graph(
         inputs={"title": "list[json]"},
-        nodes=tuple(TaskNode(id=n, task=TITLE.name, task_version="1") for n in DEVICES),
-        edges=tuple(Edge(source="input.title", target=f"{n}.title", kind="map") for n in DEVICES),
+        nodes=tuple(TaskNode(id=n, task=TITLE.name, task_version="1") for n in devices),
+        edges=tuple(Edge(source="input.title", target=f"{n}.title", kind="map") for n in devices),
     )
     placed = plan(
         graph,
@@ -41,15 +41,19 @@ def _twins() -> Plan:
         config=RunConfig(),
         execution=POOL_PROFILE,
     )
-    nodes = {n: p.model_copy(update={"device": DEVICES[n]}) for n, p in placed.placement.nodes.items()}
+    nodes = {n: p.model_copy(update={"device": devices[n]}) for n, p in placed.placement.nodes.items()}
     return dataclasses.replace(placed, placement=placed.placement.model_copy(update={"nodes": nodes}))
 
 
-def test_twins_on_two_devices_each_run_and_keep_their_own_result(tmp_path: Path) -> None:
-    """Both nodes have one checksum; each runs in its own device's context and is given its own entry."""
-    outcome, values, _ = run_served(_twins(), tmp_path)
-    refs = {n: outcome.results[n][0] for n in DEVICES}
-    assert outcome.done and all(r.failure is None and r.served is None for r in refs.values())
+@pytest.mark.parametrize("placed_on", PLACEMENTS, ids="-".join)
+def test_twins_on_two_devices_each_run_and_keep_their_own_result(tmp_path: Path, placed_on: tuple[str, ...]) -> None:
+    """All nodes have one checksum; each device's nodes get one entry, computed there, and no two devices share one."""
+    devices = {f"n{i}": d for i, d in enumerate(placed_on)}
+    outcome, values, _ = run_served(_twins(devices), tmp_path)
+    refs = {n: outcome.results[n][0] for n in devices}
+    assert outcome.done and all(r.failure is None and r.entry is not None for r in refs.values())
     assert len({r.key_digest for r in refs.values()}) == 1
-    assert len({r.entry.fingerprint for r in refs.values() if r.entry is not None}) == len(DEVICES)
-    assert [list(values[n].values()) for n in DEVICES] == [["t:x"]] * len(DEVICES)
+    entries = {d: {r.entry.fingerprint for n, r in refs.items() if devices[n] == d and r.entry} for d in placed_on}
+    assert all(len(e) == 1 for e in entries.values()) and len(set.union(*entries.values())) == len(entries)
+    assert {devices[n] for n, r in refs.items() if r.served is None} == set(placed_on)
+    assert [list(values[n].values()) for n in devices] == [["t:x"]] * len(devices)

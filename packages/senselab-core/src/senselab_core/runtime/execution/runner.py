@@ -540,11 +540,11 @@ class _Driver:
         self.handles: list[Any] = []
         self.refs: dict[Job, ResultRef] = {}
         self.entries: dict[EntryAddress, ResultRef] = {}
-        self.first: dict[str, ResultRef] = {}
+        self.first: dict[tuple[str, str], ResultRef] = {}
         self.twins: dict[str, dict[tuple[int, ...], Job]] = {}
         self.held: list[tuple[str, str]] = []
         self.cancelled: RunCancelled | None = None
-        self.withdrawn: set[str] = set()
+        self.withdrawn: set[tuple[str, str]] = set()
         self.ended_cancelled: set[tuple[str, tuple[int, ...]]] = set()
         self.completed = 0
 
@@ -694,10 +694,10 @@ class _Driver:
         node, element = _senselab(job)
         if node is None:
             return
-        if job.checksum in self.withdrawn:
+        if job.slot in self.withdrawn:
             self._cancelled(node, element)
             return
-        ref = _at(self.first[job.checksum], node, element)
+        ref = _at(self.first[job.slot], node, element)
         self.refs[job] = ref
         if element in self.results.get(node, {}) or element in self.twins.get(node, {}):
             return  # the same senselab job: a gather's copy of its node
@@ -744,7 +744,7 @@ class _Driver:
         if self.cancelled is None:
             graph.complete(job, NotRun("the run was stopped before it was sent", held=True))
             return
-        self.withdrawn.add(job.checksum)
+        self.withdrawn.add(job.slot)
         graph.complete(job, Failed(self.cancelled))
         self._cancelled(node, element)
 
@@ -821,12 +821,12 @@ class _Driver:
         return None if result is None else ref_of(pool_job, carry, result, self.session.store)
 
     def _twin(self, job: Job, carry: JobCarry) -> ResultRef | None:
-        """Return the result of the run's first job of `carry`'s key as this job's, served exact.
+        """Return the result of the run's first job of `job`'s slot (`Job.slot`) as this job's, served exact.
 
         The first job's entry is read for its context alone, for the reuse record; None when it no longer records the
         first job's output identity.
         """
-        first = self.first.get(carry.key_digest)
+        first = self.first.get(job.slot)
         if first is None or first.entry is None or first.output_identity is None:
             return None
         try:
@@ -898,7 +898,7 @@ class _Driver:
         job = batch.jobs[element]
         batch.given.add(element)
         self.settle(batch.node, ref)
-        self.first.setdefault(job.checksum, ref)
+        self.first.setdefault(job.slot, ref)
         if batch.served:
             return
         self.refs[job] = ref
@@ -927,7 +927,7 @@ class _Driver:
             job = batch.jobs[element]
             ref = ResultRef(job=self._job_ref(batch.node, element), key_digest=job.checksum, failure=failure)
             self.settle(batch.node, ref)
-            self.first.setdefault(job.checksum, ref)
+            self.first.setdefault(job.slot, ref)
             self.refs[job] = ref
             if not batch.served:
                 graph.complete(job, Failed(error))
