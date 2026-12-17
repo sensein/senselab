@@ -27,7 +27,6 @@ import json
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -55,9 +54,10 @@ from senselab.audio.workflows.triage.cohort_fold import (
     UNAVAILABLE,
 )
 from senselab.audio.workflows.triage.config import TriageConfig
+from senselab.audio.workflows.triage.dataset_profile import data_path, data_values, profile_cache
 from senselab.audio.workflows.triage.decision import PASS, REVIEW
-from senselab.audio.workflows.triage.live_evidence import declared_task, recording_stem
-from senselab.audio.workflows.triage.nodes.background import session_key
+from senselab.audio.workflows.triage.identity import declared_session_key, is_undeclared_session, recorded_identity
+from senselab.audio.workflows.triage.live_evidence import declared_task_of, recording_stem
 from senselab.audio.workflows.triage.nodes.branches import derivative_arrays, merge
 from senselab.audio.workflows.triage.nodes.common import (
     consensus_words,
@@ -69,8 +69,7 @@ from senselab.audio.workflows.triage.nodes.common import (
     write_measurement,
 )
 from senselab.audio.workflows.triage.residue import is_non_lexical
-from senselab.audio.workflows.triage.routing_analysis import families as family_sets
-from senselab.audio.workflows.triage.routing_analysis.families import DECLARED_KIND, LEXICAL_SPEECH
+from senselab.audio.workflows.triage.task_catalogue import LEXICAL_SPEECH_KIND, is_kind, task_list, voice_reading_text
 from senselab.audio.workflows.triage.task_content import task_content_ids, task_events
 from senselab.audio.workflows.triage.task_lexicon import declared_names_lexicon
 from senselab.audio.workflows.triage.task_speech import (
@@ -103,6 +102,7 @@ CONSISTENCY_CHECK = CONSISTENCY_CHECK_NAME
 NO_COHORT = "no cohort was read: the run saw this recording alone"
 NO_ENROLLMENT_SPANS = "no lexical speech span long enough to enroll"
 FEWER_THAN_TWO_ENROLLED_SESSIONS = "the participant has fewer than two sessions with an enrollment of their own"
+NO_SESSION_DECLARED = "the recordings declare no session, so no session-level check applies"
 SESSION_NOT_ENROLLED = "the session has no enrollment of its own"
 OTHER_SESSIONS_NOT_ENROLLED = "the participant's other sessions hold no enrollment"
 CONSISTENCY_UNSET = "participant.consistency_cosine_min is unset"
@@ -130,14 +130,14 @@ AudioLoader = Callable[[], "tuple[np.ndarray, int] | None"]
 """Loads one recording's plain stream as mono float32 samples and their rate, or None."""
 
 
-@cache
+@profile_cache
 def cohort_parameters() -> dict[str, Any]:
     """The packaged ``data/cohort_stage.yaml``.
 
     Returns:
         The parsed file.
     """
-    return dict(yaml.safe_load(PARAMETERS_PATH.read_text(encoding="utf-8")))
+    return dict(data_values("cohort_stage.yaml"))
 
 
 def _digest(payload: object) -> str:
@@ -197,7 +197,9 @@ class RecordingFacts:
 
     Attributes:
         stem: The recording's file stem.
-        session: ``sub-<label>_ses-<label>``, or None where the stem names no session.
+        session: The recorded session key (``<participant>/<session>``, :attr:`~.identity.RecordingIdentity.
+            session_key`), or None where the identity names no participant and session; a corpus pass then groups the
+            recording by its stem alone.
         family: The declared task family.
         lexical_task: Whether that family is a lexical speech task.
         duration_s: The recording's duration, or None where the store records none.
@@ -214,6 +216,10 @@ class RecordingFacts:
         snr_db: The plain energy envelope's active level over its floor (``condition.snr_percentiles``), or None.
         activity: PREPROCESS's acoustic activity (its ``amplitude`` spans, merged), or None where PREPROCESS
             proposed no spans at all; the speaker pools are restricted to it.
+        recording_id: The recording's recorded id (:meth:`~.identity.RecordingIdentity.id_of`), or None where none
+            was read. Not part of :func:`cohort_key`.
+        group_key: What the recording is told apart by within its group where another member shares its stem
+            (:func:`keyed_members`), else None. Not part of :func:`cohort_key`.
     """
 
     stem: str
@@ -232,6 +238,13 @@ class RecordingFacts:
     clipped_s: float | None = None
     snr_db: float | None = None
     activity: tuple[tuple[float, float], ...] | None = None
+    recording_id: str | None = field(default=None, compare=False)
+    group_key: str | None = field(default=None, compare=False)
+
+    @property
+    def key(self) -> str:
+        """The recording's key within its group: its stem, unless another member shares it (:func:`keyed_members`)."""
+        return self.group_key or self.stem
 
     @property
     def extent_fraction(self) -> float | None:
@@ -333,16 +346,17 @@ def target_rule(family: str) -> str:
         family: The declared task family.
 
     Returns:
-        One of :data:`TARGET_RULES`: the family's own entry, else its declared kind's, else the default.
+        One of :data:`TARGET_RULES`: ``voice_read``'s rule for a word task the task list reads for its voice, else
+        its declared kind's, else the default.
 
     Raises:
         ValueError: Where the configured rule is not one of :data:`TARGET_RULES`.
     """
     table = cohort_parameters()["comparison"]["target"]
-    rule = (table.get("families") or {}).get(family)
+    rule = table.get("voice_read") if voice_reading_text(family) is not None else None
     if rule is None:
         rule = next(
-            (value for kind, value in (table.get("kinds") or {}).items() if family in DECLARED_KIND[str(kind)]),
+            (value for kind, value in (table.get("kinds") or {}).items() if is_kind(family, str(kind))),
             table["default"],
         )
     if rule not in TARGET_RULES:
@@ -351,15 +365,15 @@ def target_rule(family: str) -> str:
 
 
 def lexical_task(family: str) -> bool:
-    """Whether a family is a lexical speech task for COHORT: in ``LEXICAL_SPEECH`` and not read as a voice task.
+    """Whether a family is a lexical speech task for COHORT: of the lexical speech kind and not read as a voice task.
 
     Args:
         family: The declared task family.
 
     Returns:
-        True for a lexical speech family other than one under ``task_speech.yaml`` ``voice_task_text``.
+        True for a lexical speech family other than one under a task list entry with ``voice_reading_text``.
     """
-    return family in LEXICAL_SPEECH and not lexical_voice_family(family)
+    return is_kind(family, LEXICAL_SPEECH_KIND) and not lexical_voice_family(family)
 
 
 def speech_outside_task(store: ProvStore, family: str) -> list[Entity]:
@@ -473,7 +487,7 @@ def spells_task_syllables(text: str, family: str) -> bool:
 
 def _task_syllables(family: str) -> tuple[str, ...]:
     for set_name, syllables in (cohort_parameters()["non_task"].get("task_syllables") or {}).items():
-        if family in getattr(family_sets, str(set_name), frozenset()):
+        if is_kind(family, str(set_name)):
             return tuple(sorted({str(s).lower() for s in syllables}, key=len, reverse=True))
     return ()
 
@@ -500,7 +514,7 @@ def facts_of(
         The facts.
     """
     stem = recording_stem(store) or (stem or "")
-    family = declared_task(stem)[1]
+    family = declared_task_of(store)[1]
     extents = [span.extent for span in standing_task_extents(live_entities(store, "span")) if span.extent]
     hull = (min(float(e[0]) for e in extents), max(float(e[1]) for e in extents)) if extents else None
     segments: tuple[tuple[float, float, str], ...] = ()
@@ -522,9 +536,11 @@ def facts_of(
                 _yamnet_windows(store, run_dir, str(name)), classes["labels"], float(classes["score_min"])
             )
     removed_speech = _subtract(by_name.get(removed["from"], []), by_name.get(removed["kept"], []))
+    identity = recorded_identity(store)
+    readings = condition_readings(store, run_dir)
     return RecordingFacts(
         stem=stem,
-        session=session_key(stem),
+        session=declared_session_key(store),
         family=family,
         lexical_task=lexical_task(family),
         duration_s=_recording_duration(store),
@@ -535,9 +551,54 @@ def facts_of(
         non_task=_extents(non_task_words(store, family, hull)),
         removed_speech=tuple(removed_speech),
         task_events=tuple(merge(_task_events(store))),
-        **condition_readings(store, run_dir),
+        rms_dbfs=readings["rms_dbfs"],
+        clipped_s=readings["clipped_s"],
+        snr_db=readings["snr_db"],
         activity=activity_of(store),
+        recording_id=identity.id_of(stem) if identity is not None else None,
     )
+
+
+_KEYED_FIELDS = frozenset({"recording_id", "group_key"})
+"""The :class:`RecordingFacts` fields that tell members apart and are not what COHORT reads."""
+
+
+def keyed_members(
+    sessions: Sequence[tuple[str, Sequence[tuple[RecordingFacts, Any]]]],
+) -> list[tuple[str, list[tuple[RecordingFacts, Any]]]]:
+    """A group's members, each told apart from any other sharing its stem.
+
+    Every cache and pool of a group is keyed by :attr:`RecordingFacts.key`: the stem, where it is unique in the
+    group, so every key recorded is the stem; where two members share a stem (two sessions' ``reading.wav``), each of
+    them is keyed by its recording id instead, or by the stem and its place in the group where that is shared too.
+
+    Args:
+        sessions: ``(session key, [(facts, payload), ...])`` per session, as :func:`read_participant` takes them.
+
+    Returns:
+        The same, with :attr:`RecordingFacts.group_key` set on every member whose stem another member shares.
+    """
+    stems: dict[str, int] = {}
+    for _, members in sessions:
+        for facts, _ in members:
+            stems[facts.stem] = stems.get(facts.stem, 0) + 1
+    ids: dict[str, int] = {}
+    for _, members in sessions:
+        for facts, _ in members:
+            if stems[facts.stem] > 1 and facts.recording_id:
+                ids[facts.recording_id] = ids.get(facts.recording_id, 0) + 1
+    out: list[tuple[str, list[tuple[RecordingFacts, Any]]]] = []
+    place = 0
+    for session, members in sessions:
+        keyed = []
+        for facts, payload in members:
+            place += 1
+            if stems[facts.stem] > 1:
+                unique_id = facts.recording_id if facts.recording_id and ids[facts.recording_id] == 1 else None
+                facts = dataclasses.replace(facts, group_key=unique_id or f"{facts.stem}#{place}")
+            keyed.append((facts, payload))
+        out.append((session, keyed))
+    return out
 
 
 ACTIVITY_MEASURE = "amplitude"
@@ -849,18 +910,6 @@ def plain_loader(store: ProvStore, run_dir: Path) -> AudioLoader:
 # ------------------------------------------------------------------------------ the enrollment
 
 
-def participant_key(session: str) -> str:
-    """The participant a session key (or a stem standing for one) belongs to.
-
-    Args:
-        session: ``sub-<label>_ses-<label>``, or a stem naming no session.
-
-    Returns:
-        ``sub-<label>``: everything before the first underscore.
-    """
-    return session.split("_", 1)[0]
-
-
 @dataclass
 class Enrollment:
     """One participant's speaker vector, pooled over one session or over several.
@@ -971,7 +1020,7 @@ def enrollment_candidates(
     params = dict(parameters if parameters is not None else cohort_parameters()["enrollment"])
     out = []
     for facts, loader in members:
-        if facts.family not in DECLARED_KIND[str(params["families"])] or lexical_voice_family(facts.family):
+        if not is_kind(facts.family, str(params["families"])) or lexical_voice_family(facts.family):
             continue
         spans = enrollment_spans(facts, min_s=min_s, lexical_gap_s=lexical_gap_s)
         if spans.spans:
@@ -1004,10 +1053,10 @@ class CentroidCache:
         Returns:
             ``(vector, spans embedded, seconds)``.
         """
-        stem = candidate.facts.stem
-        if stem not in self._held:
-            self._held[stem] = self._compute(candidate)
-        return self._held[stem]
+        key = candidate.facts.key
+        if key not in self._held:
+            self._held[key] = self._compute(candidate)
+        return self._held[key]
 
     def _compute(self, candidate: EnrollmentCandidate) -> Centroid | None:
         loaded = candidate.loader()
@@ -1061,7 +1110,7 @@ def pool_enrollment(
     for candidate in chosen:
         found = centroid(candidate)
         if found is not None:
-            centroids.append((candidate.facts.stem, *found))
+            centroids.append((candidate.facts.key, *found))
     if not centroids:
         return Enrollment(
             key,
@@ -1163,8 +1212,12 @@ class ParticipantEnrollments:
 
     @property
     def enrolled_sessions(self) -> list[str]:
-        """The sessions whose own enrollment holds a vector, in order."""
-        return [key for key, enrollment in self.sessions.items() if enrollment.vector is not None]
+        """The declared sessions whose own enrollment holds a vector, in order."""
+        return [
+            key
+            for key, enrollment in self.sessions.items()
+            if enrollment.vector is not None and not is_undeclared_session(key)
+        ]
 
     def source_for(self, session: str) -> tuple[str, Enrollment]:
         """The enrollment a session's recordings are compared against, and where it came from.
@@ -1190,7 +1243,8 @@ class ParticipantEnrollments:
 
         Args:
             session: The session key.
-            stem: The recording.
+            stem: The recording's key in its group (:attr:`RecordingFacts.key`): its stem, unless another member
+                shares that.
 
         Returns:
             ``(enrollment_source, enrollment)``. Where the recording enrolled its own session, the session's
@@ -1241,6 +1295,7 @@ def enroll_participant(
     Returns:
         The enrollments.
     """
+    sessions = keyed_members(sessions)
     centroid = CentroidCache(embed)
     by_session = {
         session: enrollment_candidates(members, min_s=min_s, lexical_gap_s=lexical_gap_s, parameters=parameters)
@@ -1260,20 +1315,21 @@ def enroll_participant(
             excluded_session=excluded,
         )
 
-    def without(session: str, stem: str) -> Enrollment:
-        left = pool(session, SCOPE_SESSION, [c for c in by_session.get(session, []) if c.facts.stem != stem])
-        return dataclasses.replace(left, excluded_recording=stem)
+    def without(session: str, key: str) -> Enrollment:
+        left = pool(session, SCOPE_SESSION, [c for c in by_session.get(session, []) if c.facts.key != key])
+        return dataclasses.replace(left, excluded_recording=key)
 
     own = {session: pool(session, SCOPE_SESSION, candidates) for session, candidates in by_session.items()}
+    declared = [session for session in by_session if not is_undeclared_session(session)]
     others = {
         session: pool(
             participant,
             SCOPE_PARTICIPANT,
-            [c for other, candidates in by_session.items() if other != session for c in candidates],
+            [c for other in declared if other != session for c in by_session[other]],
             session,
         )
-        for session in by_session
-        if len(by_session) > 1
+        for session in declared
+        if len(declared) > 1
     }
     pooled = pool(participant, SCOPE_PARTICIPANT, [c for candidates in by_session.values() for c in candidates])
     return ParticipantEnrollments(participant, own, others, pooled, without)
@@ -1289,10 +1345,13 @@ def consistency_check(enrollments: ParticipantEnrollments, session: str, *, boun
 
     Returns:
         The check's block: not applicable under two enrolled sessions, unavailable where the session
-        did not enroll, else the cosine and its outcome.
+        did not enroll, unavailable with the cosine where the bound is unset (a pilot run), else the cosine and
+        its outcome.
     """
     enrolled = enrollments.enrolled_sessions
     count = {"enrolled_sessions_n": len(enrolled)}
+    if is_undeclared_session(session):
+        return {"status": NOT_APPLICABLE, "reason": NO_SESSION_DECLARED, **count}
     if len(enrolled) < 2:
         return {"status": NOT_APPLICABLE, "reason": FEWER_THAN_TWO_ENROLLED_SESSIONS, **count}
     own, other = enrollments.sessions[session], enrollments.other_sessions.get(session)
@@ -1300,9 +1359,10 @@ def consistency_check(enrollments: ParticipantEnrollments, session: str, *, boun
         return {"status": UNAVAILABLE, "reason": SESSION_NOT_ENROLLED, **count}
     if other is None or other.vector is None:
         return {"status": UNAVAILABLE, "reason": OTHER_SESSIONS_NOT_ENROLLED, **count}
-    if bound is None:
-        return {"status": UNAVAILABLE, "reason": CONSISTENCY_UNSET, **count}
     cosine = float(own.vector @ other.vector)
+    if bound is None:
+        # A pilot run has no bound yet (plan step 10): the cosine is recorded for scripts/fit_profile.py to fit one.
+        return {"status": UNAVAILABLE, "reason": CONSISTENCY_UNSET, **count, "cosine": round(cosine, 4)}
     return {
         "status": MEASURED,
         "ground": KEY_SESSION_SPEAKER_INCONSISTENT,
@@ -1516,13 +1576,23 @@ def condition_blocks(sessions: Sequence[tuple[str, Sequence[RecordingFacts]]]) -
 
     Returns:
         By session key: ``session``, ``participant`` and ``other_sessions`` (None for a participant with one
-        session), each a :func:`condition_summary`.
+        session), each a :func:`condition_summary`. A participant's recordings that declare no session
+        (:func:`~.identity.undeclared_session`) are no session: their ``session`` and ``other_sessions`` are None,
+        and they are no other session's.
     """
     every = [facts for _, members in sessions for facts in members]
     participant = condition_summary(every)
     out: dict[str, dict[str, Any]] = {}
     for session, members in sessions:
-        others = [facts for other, group in sessions if other != session for facts in group]
+        if is_undeclared_session(session):
+            out[session] = {"session": None, "participant": participant, "other_sessions": None}
+            continue
+        others = [
+            facts
+            for other, group in sessions
+            if other != session and not is_undeclared_session(other)
+            for facts in group
+        ]
         out[session] = {
             "session": condition_summary(members),
             "participant": participant,
@@ -1805,7 +1875,7 @@ def run_checks(facts: RecordingFacts, artefact: Mapping[str, Any] | None) -> dic
     out: dict[str, dict[str, Any]] = {}
     for name, bounds in cohort_parameters()["checks"].items():
         kinds = bounds.get("kinds")
-        if kinds and not any(facts.family in DECLARED_KIND[str(kind)] for kind in kinds):
+        if kinds and not any(is_kind(facts.family, str(kind)) for kind in kinds):
             out[name] = {"status": NOT_APPLICABLE}
             continue
         if artefact is None:
@@ -1820,6 +1890,12 @@ def run_checks(facts: RecordingFacts, artefact: Mapping[str, Any] | None) -> dic
 
 
 # ------------------------------------------------------------------------------ the reading
+
+
+def _member_tuple(facts: RecordingFacts) -> tuple[Any, ...]:
+    """``dataclasses.astuple(facts)`` without the fields that only tell members apart, so a key is what COHORT read."""
+    values = dataclasses.astuple(facts)
+    return tuple(v for f, v in zip(dataclasses.fields(facts), values, strict=True) if f.name not in _KEYED_FIELDS)
 
 
 def cohort_key(
@@ -1838,15 +1914,19 @@ def cohort_key(
         enrollment_config: The model, its commit, the cut and the floor.
 
     Returns:
-        A digest of those, the parameters file and the parameters version.
+        A digest of those, the parameters file and its version, and the task list: each task's branch, description
+        and voice-read words, from which its kinds (enrollment, target rule, checks, task syllables) are worked out.
     """
     return _digest(
         {
             "version": cohort_parameters()["version"],
             "parameters": cohort_parameters(),
-            "voice_task_text": task_speech_parameters().get("voice_task_text"),
+            "tasks": {
+                name: [entry.branch, entry.expects.as_mapping(), list(entry.voice_reading_text or ())]
+                for name, entry in sorted(task_list().items())
+            },
             "group": group,
-            "members": sorted(dataclasses.astuple(facts) for facts in members),
+            "members": sorted(_member_tuple(facts) for facts in members),
             "quantiles": quantiles_sha256,
             "enrollment": dict(enrollment_config),
         }
@@ -1935,13 +2015,14 @@ def write_cohort_reading(store: ProvStore, attributes: Mapping[str, Any]) -> str
     return new_id
 
 
-def write_enrollment_entity(store: ProvStore, enrollment: Enrollment, reading_id: str) -> str:
+def write_enrollment_entity(store: ProvStore, enrollment: Enrollment, reading_id: str, *, subject: str) -> str:
     """Record the enrollment a reading compared against, without its vector.
 
     Args:
         store: The recording's store.
         enrollment: The session's own enrollment, or the participant's from the other sessions.
         reading_id: The ``cohort_reading`` derived from it.
+        subject: The participant group the enrollment belongs to.
 
     Returns:
         The enrollment entity's id.
@@ -1958,7 +2039,7 @@ def write_enrollment_entity(store: ProvStore, enrollment: Enrollment, reading_id
         prov_type="enrollment",
         extent=None,
         attributes={
-            "subject_id": participant_key(enrollment.key),
+            "subject_id": subject,
             "scope": enrollment.scope,
             "sessions": record["sessions"],
             "excluded_session": enrollment.excluded_session,
@@ -2011,6 +2092,38 @@ def write_cohort_unavailable(store: ProvStore) -> str:
     if held is not None:
         return held.id
     return write_cohort_reading(store, unavailable_attributes(facts_of(store, None)))
+
+
+RECORDED_FACTS = ("family", "lexical_task", "task_extent_fraction")
+"""The facts of its own recording a ``cohort_reading`` records (:func:`cohort_attributes`) that the store can give
+again; the session is a group label whose spelling has changed since readings were first written, so it is not
+compared."""
+
+
+def stale_reading_facts(store: ProvStore, attributes: Mapping[str, Any]) -> list[str]:
+    """The facts a corpus pass's ``cohort_reading`` was computed from that the store no longer gives.
+
+    A replay after the pass may move the task extent (a widened count-in) or the task; the reading, whose
+    :func:`cohort_key` covers its group's facts, was then computed from facts this run no longer has. A reading with
+    no key (a single-file run's, written in the same run from the same store) is never stale.
+
+    Args:
+        store: The recording's store.
+        attributes: The live ``cohort_reading``'s attributes.
+
+    Returns:
+        The :data:`RECORDED_FACTS` that differ, in that order; empty where the reading is current or has no key.
+    """
+    if not attributes.get("cohort_key"):
+        return []
+    facts = facts_of(store, None)
+    fraction = facts.extent_fraction
+    now = {
+        "family": facts.family,
+        "lexical_task": facts.lexical_task,
+        "task_extent_fraction": None if fraction is None else round(fraction, 4),
+    }
+    return [name for name in RECORDED_FACTS if attributes.get(name) != now[name]]
 
 
 @dataclass(frozen=True)
@@ -2107,8 +2220,10 @@ def read_participant(
 
     Returns:
         The enrollments (None where the settings are unusable) and, per session, one attribute mapping
-        per member, in order.
+        per member, in order. Members are told apart by :attr:`RecordingFacts.key` (:func:`keyed_members`), the
+        stem wherever it is unique in the group.
     """
+    sessions = keyed_members(sessions)
     key = cohort_key(
         group=participant,
         members=[facts for _, members in sessions for facts, _ in members],
@@ -2142,7 +2257,7 @@ def read_participant(
             consistency = consistency_check(enrollments, session, bound=bound)
         for facts, loader in members:
             if enrollments is not None:
-                source, enrollment = enrollments.source_for_recording(session, facts.stem)
+                source, enrollment = enrollments.source_for_recording(session, facts.key)
             if enrollment is None:
                 block: dict[str, Any] = {
                     "status": UNAVAILABLE,
@@ -2166,7 +2281,7 @@ def read_participant(
                     lexical_gap_s=settings.lexical_gap_s,
                     source=source,
                     participant=second if source == SOURCE_SESSION else None,
-                    vectors=vectors.setdefault(facts.stem, {}),
+                    vectors=vectors.setdefault(facts.key, {}),
                 )
             checks = {**run_checks(facts, artefact), CONSISTENCY_CHECK: consistency}
             readings.append(
@@ -2193,7 +2308,7 @@ def with_cross_recording(
     Args:
         sessions: ``(session key, members)`` per session, members as :func:`read_participant` takes them.
         readings: Per session, one attribute mapping per member, in order.
-        vectors: By stem, each pool's vector :func:`compare_speaker` embedded.
+        vectors: By member key (:attr:`RecordingFacts.key`), each pool's vector :func:`compare_speaker` embedded.
 
     Returns:
         The readings, each with its ``non_target_voice`` and ``participant_nonmatch`` blocks.
@@ -2205,12 +2320,12 @@ def with_cross_recording(
         for (facts, _), attributes in zip(members, readings[session], strict=True):
             block = attributes[OTHER_SPEAKER]
             blocks.append(block)
-            held = vectors.get(facts.stem) or {}
+            held = vectors.get(facts.key) or {}
             pool_of = {
                 name: block.get(name) if isinstance(block.get(name), Mapping) else {}
                 for name in (POOL_TARGET, POOL_NON_TASK)
             }
-            pools[facts.stem] = {
+            pools[facts.key] = {
                 "session": session,
                 "non_task": held.get(POOL_NON_TASK) if pool_of[POOL_NON_TASK].get("match") is False else None,
                 "target": held.get(POOL_TARGET) if pool_of[POOL_TARGET].get("match") is True else None,
@@ -2220,7 +2335,7 @@ def with_cross_recording(
     out: dict[str, list[dict[str, Any]]] = {}
     for session, members in sessions:
         out[session] = [
-            {**attributes, NON_TARGET_VOICE: voices[facts.stem], PARTICIPANT_NONMATCH: dict(nonmatch)}
+            {**attributes, NON_TARGET_VOICE: voices[facts.key], PARTICIPANT_NONMATCH: dict(nonmatch)}
             for (facts, _), attributes in zip(members, readings[session], strict=True)
         ]
     return out

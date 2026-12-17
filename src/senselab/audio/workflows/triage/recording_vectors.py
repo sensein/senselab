@@ -1,8 +1,9 @@
 """One compact row per recording, for the corpus and recording views.
 
-Reads finished triage stores and emits a single parquet with one row per recording: three identity
-columns, every measurement the graph writes, the decision record, and the drawable content of the
-summary figure as fixed-layout binary blobs.
+Reads finished triage stores and emits a single parquet with one row per recording: the identity
+ADMIT recorded for its run (participant, session and task, and where each was read from), every
+measurement the graph writes, the decision record, and the drawable content of the summary figure as
+fixed-layout binary blobs.
 
 The byte layout of every binary column and the nullability of every scalar are specified in
 ``specs/20260922-compact-recording-vectors/schema.md``, which is the interface a browser decodes
@@ -28,11 +29,32 @@ import numpy as np
 import pyarrow as pa
 import yaml  # type: ignore[import-untyped]
 
-from senselab.audio.workflows.triage.cohort import CONDITION_KINDS
+from senselab.audio.workflows.triage.cohort_fold import (
+    CHECKS,
+    COHORT_READING,
+    CONDITION,
+    CONSISTENCY_CHECK_NAME,
+    PARTICIPANT_NONMATCH,
+)
+from senselab.audio.workflows.triage.dataset_profile import data_path, profile_cache
+from senselab.audio.workflows.triage.identity import (
+    ADMIT_NODE,
+    RECORDING_ID_COLUMN,
+    RECORDING_STREAM,
+    ROW_TASK,
+    RecordingIdentity,
+    admit_choice,
+    identity_columns,
+    identity_from_attributes,
+    records_admission,
+)
+from senselab.audio.workflows.triage.recruited_conditions import CONDITION_KINDS, DIAGNOSES_KEY, ledger_value
+from senselab.audio.workflows.triage.residue import is_non_lexical
+from senselab.audio.workflows.triage.task_catalogue import ResolvedTask, task_from_attributes
 from senselab.audio.workflows.triage.vocabulary import UNPLACED_OPEN, UNPLACED_UNREAD, standing_task_extents
 from senselab.utils import fastio
 
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 32
 """Bumped whenever a column is added, removed or retyped, a binary layout changes, or a categorical
 column's controlled vocabulary changes."""
 
@@ -61,10 +83,7 @@ UNKNOWN_CODE = 255
 
 REDACTION_NAME = "redaction"
 _ROLE_INDEX = re.compile(r"_\d+$")
-_TIMESTAMP = re.compile(r"_\d{8}-\d{6}$")
-_PARTICIPANT = re.compile(r"(sub-[^_]+)")
-_SESSION = re.compile(r"(ses-[^_]+)")
-_TASK = re.compile(r"task-(.+)$")
+_TIMESTAMP = re.compile(r"_\d{8}-\d{6}(?:-\d+)?$")
 
 SCALAR_MEASUREMENTS = (
     "breath_coverage_fraction",
@@ -469,28 +488,57 @@ def stem_of(run_root: Path) -> str:
         run_root: The directory holding ``run/`` and ``released/``.
 
     Returns:
-        The BIDS stem, with the launch timestamp removed.
+        The stem, with the launch timestamp and any same-second collision suffix removed.
     """
     return _TIMESTAMP.sub("", run_root.name)
 
 
-def identity(stem: str) -> tuple[str | None, str | None, str | None]:
-    """Participant, session and task, from a stem.
+def _admissions(view: StoreView) -> list[Mapping[str, Any]]:
+    """Every activity's parameters that may speak for the recording where ADMIT wrote no stream, in store order."""
+    return [
+        activity["parameters"]
+        for activity in view.activities
+        if records_admission(str(activity.get("node")), activity.get("step"))
+    ]
+
+
+def view_identity(view: StoreView) -> RecordingIdentity | None:
+    """The identity ADMIT recorded for a run, read from its store view.
+
+    The same record :func:`~senselab.audio.workflows.triage.identity.recorded_identity` reads from a
+    ``ProvStore``, so a corpus table and a pass that opens the store cannot disagree.
 
     Args:
-        stem: ``sub-…_ses-…_task-…``.
+        view: The store, read.
 
     Returns:
-        The three, each None when the stem does not carry it.
+        The identity on the latest live ``recording`` stream; where ADMIT refused the recording and wrote no
+        stream, the one on its last activity's parameters; None where ADMIT recorded none (a store written
+        before it recorded identity).
     """
-    participant = _PARTICIPANT.search(stem)
-    session = _SESSION.search(stem)
-    task = _TASK.search(stem)
-    return (
-        participant.group(1) if participant else None,
-        session.group(1) if session else None,
-        task.group(1) if task else None,
+    recording = view.last("stream", name=RECORDING_STREAM)
+    record = admit_choice(
+        recording.attributes if recording is not None else None,
+        _admissions(view),
     )
+    return identity_from_attributes(record[0]) if record is not None else None
+
+
+def view_task(view: StoreView) -> ResolvedTask | None:
+    """The task ADMIT recorded for a run, read from the same record as :func:`view_identity`.
+
+    Args:
+        view: The store, read.
+
+    Returns:
+        The recorded task, or None where ADMIT recorded none (a store written before it recorded the task).
+    """
+    recording = view.last("stream", name=RECORDING_STREAM)
+    record = admit_choice(
+        recording.attributes if recording is not None else None,
+        _admissions(view),
+    )
+    return task_from_attributes(record[0]) if record is not None else None
 
 
 def role_kind(role: Any) -> str | None:  # noqa: ANN401 -- a store attribute is any type
@@ -780,7 +828,8 @@ def _ledger_columns(view: StoreView) -> dict[str, Any]:
         :data:`LEDGER_PLACE_REASONS`, ``task_text_words_n``, ``task_event_words_n``, ``person_name_masked_n``,
         ``name_release_proposed_n``, ``propagated_n``, ``propagated_masked_n``, ``unplaced_n``, ``unplaced_open``,
         ``redact_agreed_n``, ``redact_by_kind_n``, ``redact_new_n``, ``conditions_n``, a count per
-        condition kind and ``cohort_diagnoses``. All null where the store carries no ledger.
+        condition kind and ``recruited_diagnoses``; a store from before plan step 9 is read under its old keys. All null
+        where the store carries no ledger.
     """
     ledger: Mapping[str, Any] | None = None
     for entity in view.live("measurement"):
@@ -812,7 +861,7 @@ def _ledger_columns(view: StoreView) -> dict[str, Any]:
         "redact_new_n",
         "conditions_n",
         *(f"{kind}_condition_n" for kind in CONDITION_KINDS),
-        "cohort_diagnoses",
+        DIAGNOSES_KEY,
     ]
     if ledger is None:
         return dict.fromkeys(names)
@@ -851,8 +900,8 @@ def _ledger_columns(view: StoreView) -> dict[str, Any]:
         "redact_by_kind_n": int(counts.get("proposals_by_kind_n") or 0),
         "redact_new_n": int(counts.get("proposals_new_n") or 0),
         "conditions_n": int(counts.get("conditions_n") or 0),
-        **{f"{kind}_condition_n": int(counts.get(f"{kind}_condition_n") or 0) for kind in CONDITION_KINDS},
-        "cohort_diagnoses": [str(name) for name in ledger.get("cohort_diagnoses") or ()],
+        **{f"{kind}_condition_n": int(ledger_value(counts, f"{kind}_condition_n") or 0) for kind in CONDITION_KINDS},
+        DIAGNOSES_KEY: [str(name) for name in ledger_value(ledger, DIAGNOSES_KEY) or ()],
     }
 
 
@@ -1061,15 +1110,137 @@ clipping and dropout are sample damage, which it cannot, so they are never count
 ENHANCEMENT_RESOLVABLE = ("noise_floor", "low_snr")
 
 
-@lru_cache(maxsize=1)
+@profile_cache
 def evaluation_bounds() -> dict[str, Any]:
     """The packaged bounds for the triage-evaluation columns.
 
     Returns:
         The parsed ``data/recording_vectors/evaluation.yaml``.
     """
-    path = Path(__file__).parent / "data" / "recording_vectors" / "evaluation.yaml"
+    path = data_path("recording_vectors/evaluation.yaml")
     return dict(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+COHORT_READING_NAME = COHORT_READING
+COUGH_READING_NAME = "airway_cough_reading"
+DDK_READING_NAME = "ddk_task_reading"
+PHONATION_READING_NAME = "voice_phonation_reading"
+"""The readings the fit columns copy: COHORT's, AIRWAY's cough, SPEECH's syllable task and VOICE's phonation (the
+names their writers give them; the last three are spelled here, since their modules load the branches, and
+``recording_vectors_test`` checks they agree)."""
+
+CONSISTENCY_CHECK = CONSISTENCY_CHECK_NAME
+"""The COHORT check whose cosine ``cohort_session_consistency_cosine`` copies."""
+
+FIT_COLUMNS = (
+    "cohort_participant_rms_dbfs_median",
+    "cohort_participant_clipped_fraction",
+    "cohort_session_level_shift_db",
+    "cohort_session_snr_shift_db",
+    "cohort_session_consistency_cosine",
+    "cohort_participant_nonmatch_fraction",
+    "cohort_participant_compared_n",
+    "cough_event_s_median",
+    "ddk_syllable_rate_hz",
+    "ddk_task_found",
+    "count_in_gap_s",
+    "lexical_words_per_s",
+)
+"""The columns ``scripts/fit_profile.py`` fits a profile's corpus statistics from (plan step 10)."""
+
+
+def _block(value: Any) -> Mapping[str, Any]:  # noqa: ANN401 -- a stored attribute
+    """A stored mapping, or an empty one where the attribute is absent or not a mapping."""
+    return value if isinstance(value, Mapping) else {}
+
+
+def _shift(own: Any, other: Any, key: str) -> float | None:  # noqa: ANN401 -- stored blocks
+    """A session's summary less the other sessions': two stored 2-decimal medians, the difference not rounded again."""
+    if not isinstance(own, Mapping) or not isinstance(other, Mapping):
+        return None
+    a, b = own.get(key), other.get(key)
+    return None if a is None or b is None else float(a) - float(b)
+
+
+def _fit_columns(view: StoreView) -> dict[str, Any]:
+    """The readings a profile's corpus statistics are fitted from, one recording's (plan step 10).
+
+    Args:
+        view: The store.
+
+    Returns:
+        Every :data:`FIT_COLUMNS` column but ``lexical_words_per_s``: COHORT's participant and session readings
+        (repeated on each of their recordings), the median cough event, the syllable rate and whether the syllable
+        task was found, and the gap from a voice task's count-in to its phonation; None where the store has none.
+    """
+    cohort = view.last("measurement", name=COHORT_READING_NAME)
+    reading = _block(cohort.attributes if cohort is not None else None)
+    condition = _block(reading.get(CONDITION))
+    participant = _block(condition.get("participant"))
+    nonmatch = _block(reading.get(PARTICIPANT_NONMATCH))
+    consistency = _block(_block(reading.get(CHECKS)).get(CONSISTENCY_CHECK))
+    compared = [c for c in consistency.get("comparisons") or () if isinstance(c, Mapping)]
+    cosine = compared[0].get("value") if compared else consistency.get("cosine")
+
+    cough = view.last("measurement", name=COUGH_READING_NAME)
+    events = (((cough.attributes.get("reading") or {}).get("evidence") or {}).get("events") or ()) if cough else ()
+    durations = [float(e["end_s"]) - float(e["start_s"]) for e in events if isinstance(e, Mapping)]
+
+    ddk = view.last("measurement", name=DDK_READING_NAME)
+    rate = ((ddk.attributes.get("annotations") or {}).get("syllable_rate_hz")) if ddk is not None else None
+
+    phonation = view.last("measurement", name=PHONATION_READING_NAME)
+    count_in = phonation.attributes.get("count_in") if phonation is not None else None
+    extent = phonation.attributes.get("extent") if phonation is not None else None
+    gap = (
+        round(float(extent["start_s"]) - float(count_in[1]), 3)
+        if isinstance(count_in, (list, tuple))
+        and len(count_in) == 2
+        and isinstance(extent, Mapping)
+        and float(count_in[0]) < float(extent["start_s"])  # a count-in after the phonation began precedes nothing
+        else None
+    )
+    decided = ddk.attributes.get("decision") if ddk is not None else None
+    return {
+        "cohort_participant_rms_dbfs_median": _number(participant.get("rms_dbfs_median")),
+        "cohort_participant_clipped_fraction": _number(participant.get("clipped_fraction")),
+        "cohort_session_level_shift_db": _shift(
+            condition.get("session"), condition.get("other_sessions"), "rms_dbfs_median"
+        ),
+        "cohort_session_snr_shift_db": _shift(
+            condition.get("session"), condition.get("other_sessions"), "snr_db_median"
+        ),
+        "cohort_session_consistency_cosine": _number(cosine),
+        "cohort_participant_nonmatch_fraction": _number(nonmatch.get("nonmatch_fraction")),
+        "cohort_participant_compared_n": nonmatch.get("recordings_compared_n"),
+        "cough_event_s_median": round(float(np.median(durations)), 4) if durations else None,
+        "ddk_syllable_rate_hz": _number(rate),
+        "ddk_task_found": None if decided is None else decided != "absent",
+        "count_in_gap_s": gap,
+    }
+
+
+def _lexical_words_per_s(view: StoreView, response_s: Any) -> float | None:  # noqa: ANN401 -- a table value
+    """Lexical consensus words per second of the response (``gate_response_min_s``), or None without one.
+
+    The words are those the replaced-task rule counts as talk (``task_speech.task_speech_of``): neither bracketed,
+    degenerate nor unconfirmed, and no filler (:func:`~senselab.audio.workflows.triage.residue.is_non_lexical`).
+    """
+    if (
+        not isinstance(response_s, (int, float))
+        or not response_s
+        or view.last("measurement", name="consensus_transcript") is None
+    ):
+        return None
+    lexical = [
+        e
+        for e in view.live("word")
+        if not e.attributes.get("bracketed")
+        and not e.attributes.get("degenerate")
+        and not e.attributes.get("unconfirmed")
+        and not is_non_lexical(str(e.attributes.get("text") or ""))
+    ]
+    return round(len(lexical) / float(response_s), 4)
 
 
 def _extent_columns(view: StoreView, duration_s: float | None) -> dict[str, Any]:
@@ -1360,7 +1531,8 @@ def extract(run_root: Path, root: Path, anomalies: dict[str, int] | None = None)
         anomalies: Counted into, per measurement name the schema has no column for.
 
     Returns:
-        The row, or None when the store is unreadable or the fold has not been written yet.
+        The row, or None when the store is unreadable or the fold has not been written yet. A run that
+        records no identity still yields a row, its identity columns null.
     """
     run_dir = run_root / RUN_SUBDIR
     try:
@@ -1372,17 +1544,17 @@ def extract(run_root: Path, root: Path, anomalies: dict[str, int] | None = None)
         return None
     decision = fold.attributes
     stem = stem_of(run_root)
-    participant, session, task = identity(stem)
+    identity = view_identity(view)
+    recorded = identity_columns(identity)
 
-    recording = view.last("stream", name="recording")
+    recording = view.last("stream", name=RECORDING_STREAM)
     conditioned = view.last("stream", name="preemphasised") or view.last("stream", name="plain")
     duration_s = recording.extent[1] if recording and recording.extent else None
     conditioned_s = conditioned.extent[1] if conditioned and conditioned.extent else None
     scale_s = conditioned_s or duration_s or 0.0
 
     row: dict[str, Any] = {
-        "participant": participant,
-        "task": task,
+        **recorded,
         "verdict": decision.get("triage"),
         "run_status": decision.get("run_status"),
         "missing": [str(key) for key in decision["missing"]] if isinstance(decision.get("missing"), list) else None,
@@ -1390,10 +1562,11 @@ def extract(run_root: Path, root: Path, anomalies: dict[str, int] | None = None)
         "reason_keys": (
             [str(key) for key in decision["reason_keys"]] if isinstance(decision.get("reason_keys"), list) else None
         ),
-        "session": session,
         "stem": stem,
+        RECORDING_ID_COLUMN: identity.id_of(stem) if identity is not None else stem,
         "run_dir": str(run_root.relative_to(root)) if run_root.is_relative_to(root) else str(run_root),
         "declared_family": decision.get("declared_family"),
+        "declared_task_source": task.source if (task := view_task(view)) is not None else None,
         "release": decision.get("release"),
         "release_ground": decision.get("release_ground"),
         "release_ground_key": decision.get("release_ground_key"),
@@ -1447,6 +1620,8 @@ def extract(run_root: Path, root: Path, anomalies: dict[str, int] | None = None)
     row.update(clip)
     row.update(_quality_columns(run_dir, view, clip))
     row.update(_multi_speaker_columns(view, decision, row.get("secondary_extent_s")))
+    row.update(_fit_columns(view))
+    row["lexical_words_per_s"] = _lexical_words_per_s(view, row.get("gate_response_min_s"))
     if anomalies is not None:
         for name in readings:
             if name not in MEASUREMENTS:
@@ -1595,9 +1770,15 @@ def _fields() -> list[pa.Field]:
         pa.field("reason", pa.string()),
         pa.field("reason_keys", pa.list_(pa.string())),
         pa.field("session", pa.string()),
+        pa.field("target_speaker", pa.string()),
+        pa.field("participant_from", pa.string()),
+        pa.field("session_from", pa.string()),
+        pa.field("task_from", pa.string()),
         pa.field("stem", pa.string()),
+        pa.field(RECORDING_ID_COLUMN, pa.string()),
         pa.field("run_dir", pa.string()),
         pa.field("declared_family", pa.string()),
+        pa.field("declared_task_source", pa.string()),
         pa.field("release", pa.string()),
         pa.field("release_ground", pa.string()),
         pa.field("release_ground_key", pa.string()),
@@ -1646,7 +1827,7 @@ def _fields() -> list[pa.Field]:
         pa.field("redact_new_n", pa.int32()),
         pa.field("conditions_n", pa.int32()),
         *[pa.field(f"{kind}_condition_n", pa.int32()) for kind in CONDITION_KINDS],
-        pa.field("cohort_diagnoses", pa.list_(pa.string())),
+        pa.field(DIAGNOSES_KEY, pa.list_(pa.string())),
         pa.field("gate_node", pa.string()),
         pa.field("gate_group", pa.string()),
         pa.field("gate_family", pa.string()),
@@ -1776,6 +1957,18 @@ def _fields() -> list[pa.Field]:
         pa.field("pii_category", pa.list_(pa.string())),
         pa.field("branch_lanes", pa.binary()),
         pa.field("branch_lane_role", pa.list_(pa.string())),
+        pa.field("cohort_participant_rms_dbfs_median", pa.float64()),
+        pa.field("cohort_participant_clipped_fraction", pa.float64()),
+        pa.field("cohort_session_level_shift_db", pa.float64()),
+        pa.field("cohort_session_snr_shift_db", pa.float64()),
+        pa.field("cohort_session_consistency_cosine", pa.float64()),
+        pa.field("cohort_participant_nonmatch_fraction", pa.float64()),
+        pa.field("cohort_participant_compared_n", pa.int32()),
+        pa.field("cough_event_s_median", pa.float64()),
+        pa.field("ddk_syllable_rate_hz", pa.float64()),
+        pa.field("ddk_task_found", pa.bool_()),
+        pa.field("count_in_gap_s", pa.float64()),
+        pa.field("lexical_words_per_s", pa.float64()),
     ]
     return fields
 
@@ -1991,34 +2184,53 @@ def shard_of(stem: str, slices: int) -> int:
     return int(hashlib.sha1(stem.encode(), usedforsecurity=False).hexdigest()[:8], 16) % slices
 
 
-def recording_dirs(root: Path, *, threads: int = fastio.DEFAULT_THREADS) -> Iterator[Path]:
-    """Every run directory under a tree, tolerating one that is still being written.
+def is_run_root(path: Path) -> bool:
+    """Whether a directory is a run root: it holds ``run/store.jsonl``.
 
     Args:
-        root: The tree of ``sub-*/ses-*/<stem>_<timestamp>/`` directories.
-        threads: How many participants are listed at once.
+        path: The directory.
+
+    Returns:
+        True when it holds a store.
+    """
+    return (path / RUN_SUBDIR / STORE_NAME).exists()
+
+
+def recording_dirs(root: Path, *, threads: int = fastio.DEFAULT_THREADS) -> Iterator[Path]:
+    """Every run directory under a tree, at any depth, tolerating one that is still being written.
+
+    A run root is not descended into, so a tree may nest its runs as deep as its layout does
+    (``sub-*/ses-*/<stem>_<timestamp>/`` in a BIDS-shaped corpus) without this naming any level.
+
+    Args:
+        root: The tree of run directories.
+        threads: How many top-level directories are listed at once.
 
     Yields:
-        Each directory holding a ``run/store.jsonl``, in sorted participant, session, recording order.
+        Each directory holding a ``run/store.jsonl``, in sorted path order.
     """
+    if is_run_root(root):
+        yield root
+        return
     for recordings in fastio.ordered_map(_recordings_of, _listdir(root), threads=threads):
         yield from recordings
 
 
-def _recordings_of(participant: Path) -> list[Path]:
-    """The run directories under one participant, sorted.
+def _recordings_of(directory: Path) -> list[Path]:
+    """The run directories at or under one directory, sorted.
 
     Args:
-        participant: A ``sub-*`` directory.
+        directory: A directory of the tree (a ``sub-*`` directory in a BIDS-shaped corpus).
 
     Returns:
-        Each ``ses-*/<stem>_<timestamp>/`` directory holding a ``run/store.jsonl``.
+        The directory itself when it is a run root (:func:`is_run_root`); otherwise every run root beneath
+        it, at any depth, in sorted path order. A ``run/`` directory is a run's own, whose store is not
+        written yet, and is not descended into.
     """
+    if is_run_root(directory):
+        return [directory]
     return [
-        recording
-        for session in _listdir(participant)
-        for recording in _listdir(session)
-        if (recording / RUN_SUBDIR / STORE_NAME).exists()
+        recording for child in _listdir(directory) if child.name != RUN_SUBDIR for recording in _recordings_of(child)
     ]
 
 
@@ -2046,6 +2258,8 @@ class ScanReport:
         written: Rows written.
         incomplete: Directories whose store carries no VERDICT fold yet.
         unreadable: Directories whose store could not be read.
+        unidentified: The ``run_dir`` of every row whose run records no identity (a store written before
+            ADMIT recorded one); the row is written, its identity columns null.
         superseded: Re-runs of a stem this shard skipped in favour of a later one.
         anomalies: Measurement names the store carried that the schema does not.
     """
@@ -2054,6 +2268,7 @@ class ScanReport:
     written: int = 0
     incomplete: list[str] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)
+    unidentified: list[str] = field(default_factory=list)
     superseded: list[str] = field(default_factory=list)
     anomalies: dict[str, int] = field(default_factory=dict)
 
@@ -2061,32 +2276,67 @@ class ScanReport:
 def latest_recordings(
     root: Path, slice_index: int, slices: int, report: ScanReport, *, walk_threads: int = fastio.DEFAULT_THREADS
 ) -> list[Path]:
-    """The run directory this shard reads for each stem it owns: the lexically latest.
+    """The run directory this shard reads for each recording it owns: the lexically latest.
+
+    A recording is a recording id in one folder: its run directories share a parent and differ only in their
+    launch timestamp. Two recordings with the same stem in different folders are both read. Where one folder holds
+    several run directories of one stem, each store's recorded id (:meth:`~.identity.RecordingIdentity.id_of`)
+    tells reruns of one recording from distinct recordings sharing the stem (plan step 9b); a store whose id cannot
+    be read counts as its stem.
 
     Args:
         root: The tree of finished run directories.
         slice_index: This shard's index.
         slices: How many shards share the tree.
         report: Counted into: considered and superseded run directories.
-        walk_threads: How many participants are listed at once while finding run directories.
+        walk_threads: How many top-level directories are listed at once while finding run directories.
 
     Returns:
-        One run directory per stem, in stem order.
+        One run directory per recording, in (folder, stem, recording id) order.
     """
-    latest: dict[str, Path] = {}
+    by_stem: dict[tuple[str, str], list[Path]] = {}
     for recording in recording_dirs(root, threads=walk_threads):
         stem = stem_of(recording)
         if shard_of(stem, slices) != slice_index:
             continue
         report.considered += 1
-        previous = latest.get(stem)
-        if previous is None or recording.name > previous.name:
-            if previous is not None:
-                report.superseded.append(previous.name)
-            latest[stem] = recording
-        else:
-            report.superseded.append(recording.name)
+        by_stem.setdefault((recording_folder(recording, root), stem), []).append(recording)
+    latest: dict[tuple[str, str, str], Path] = {}
+    for (folder, stem), runs in by_stem.items():
+        for recording in runs:
+            key = (folder, stem, stem if len(runs) == 1 else _recorded_id(recording, stem))
+            previous = latest.get(key)
+            if previous is None or recording.name > previous.name:
+                if previous is not None:
+                    report.superseded.append(previous.name)
+                latest[key] = recording
+            else:
+                report.superseded.append(recording.name)
     return [recording for _, recording in sorted(latest.items())]
+
+
+def _recorded_id(run_root: Path, stem: str) -> str:
+    """The recording id a run directory's store records, else its stem (unreadable, or no identity recorded)."""
+    try:
+        identity = view_identity(read_store(run_root / RUN_SUBDIR / STORE_NAME))
+    except (OSError, ValueError, KeyError, TypeError):
+        return stem
+    return identity.id_of(stem) if identity is not None else stem
+
+
+def recording_folder(run_root: Path, root: Path) -> str:
+    """The folder a run directory sits in, relative to the scan root: half of the key a recording is read by.
+
+    Args:
+        run_root: The run directory.
+        root: The scan root.
+
+    Returns:
+        The run directory's parent relative to ``root`` (``.`` at the root), or its absolute parent when it
+        lies outside ``root``.
+    """
+    parent = run_root.parent
+    return str(parent.relative_to(root)) if parent.is_relative_to(root) else str(parent)
 
 
 def scan(
@@ -2104,7 +2354,7 @@ def scan(
         root: The tree of finished run directories.
         slice_index: This shard's index.
         slices: How many shards share the tree.
-        walk_threads: How many participants are listed at once while finding run directories.
+        walk_threads: How many top-level directories are listed at once while finding run directories.
         recordings: The run directories to read, as :func:`latest_recordings` chose them; walked when None.
         report: The report those were counted into, continued; a new one when None.
 
@@ -2124,6 +2374,9 @@ def scan(
         if row is None:
             report.incomplete.append(recording.name)
             continue
+        if row[ROW_TASK] is None:
+            # identity_columns names a task for every recorded identity, so a null task is a run with none.
+            report.unidentified.append(str(row["run_dir"]))
         rows.append(row)
         report.written += 1
     return rows, report

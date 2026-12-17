@@ -13,12 +13,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from senselab.audio.data_structures import AudioHints
 from senselab.audio.tasks.features_extraction.ppg import PHONEME_LABELS
 from senselab.audio.workflows.triage.config import TriageConfig, load_triage_config
+from senselab.audio.workflows.triage.identity import identity_of
 from senselab.audio.workflows.triage.live_evidence import (
     EVIDENCE_PREFIX,
     UNDECLARED,
-    declared_task,
+    declared_task_of,
     evaluate_live_routes,
     read_live_features,
     recording_stem,
@@ -40,9 +42,11 @@ from senselab.audio.workflows.triage.routing_analysis.ruleset import (
     load_ruleset,
 )
 from senselab.utils.prov_store import ProvStore
+from tests.audio.workflows.triage.conftest import declared_identity_attributes
+from tests.conftest import FIXTURE_PROFILE
 
-STEM = "sub-01_ses-01_task-free-speech"
-"""The stem the synthetic recordings carry; its ``task-`` id is the recording's own declaration."""
+STEM = "rec-0001"
+"""The stem the synthetic recordings carry: a plain name; the task is declared beside it, as ADMIT records it."""
 
 
 @pytest.fixture(scope="module")
@@ -52,7 +56,7 @@ def config() -> TriageConfig:
     Returns:
         The configuration as ``data/config/default.yaml`` declares it.
     """
-    return load_triage_config()
+    return load_triage_config(profile=FIXTURE_PROFILE)
 
 
 @pytest.fixture(scope="module")
@@ -100,7 +104,11 @@ def _base_store(run_dir: Path) -> ProvStore:
     store.entity(
         prov_type="stream",
         extent=(0.0, 4.0),
-        attributes={"name": "recording", "path": str(run_dir.parent / f"{STEM}.wav")},
+        attributes={
+            "name": "recording",
+            "path": str(run_dir.parent / f"{STEM}.wav"),
+            **declared_identity_attributes("p01", "s1", "free-speech"),
+        },
     )
     for index, (text, outcome, bracketed) in enumerate(
         [
@@ -242,7 +250,7 @@ def _from_disk(store: ProvStore, config: TriageConfig, run_dir: Path) -> RouteEv
     path = run_dir / "store.jsonl"
     store.write_jsonl(path)
     stem = recording_stem(store)
-    task_id, family = declared_task(stem)
+    task_id, family = declared_task_of(store)
     features = extract_features(
         path,
         stem=stem,
@@ -334,8 +342,8 @@ class TestWhatTheReaderReads:
         assert features.bracketed_types == {"breath": 1}
         assert features.words["lexical"] == 3
 
-    def test_the_evaluation_carries_the_stems_own_declaration(self, config: TriageConfig, tmp_path: Path) -> None:
-        """The ``task-`` id on ADMIT's path is the declaration, resolved through the ruleset's family sets."""
+    def test_the_evaluation_carries_the_recorded_declaration(self, config: TriageConfig, tmp_path: Path) -> None:
+        """The task ADMIT recorded is the declaration, resolved through the ruleset's family sets."""
         run_dir = _run_dir(tmp_path)
         evaluation = evaluate_live_routes(_base_store(run_dir), config, run_dir=run_dir)
         assert evaluation.family == "free-speech"
@@ -343,7 +351,7 @@ class TestWhatTheReaderReads:
         assert evaluation.stem == STEM
 
     def test_a_stem_with_no_task_entity_declares_nothing(self, config: TriageConfig, tmp_path: Path) -> None:
-        """The control: the same reduction on a path carrying no ``task-`` id reads no declaration."""
+        """The control: the same reduction on a recording that records no identity reads no declaration."""
         run_dir = _run_dir(tmp_path)
         store = _base_store(run_dir)
         store.entity(
@@ -353,19 +361,51 @@ class TestWhatTheReaderReads:
         assert evaluation.family == UNDECLARED
         assert evaluation.declared == ()
 
-    def test_the_declaration_is_read_off_the_stem_and_nothing_else(self) -> None:
-        """One definition, so ROUTING and VERDICT cannot disagree about whether there is a declaration."""
-        assert declared_task("sub-01_ses-01_task-prolonged-vowel-2") == ("prolonged-vowel-2", "prolonged-vowel")
-        assert declared_task("plain-run-id") == (UNDECLARED, UNDECLARED)
-        assert declared_task("") == (UNDECLARED, UNDECLARED)
+    def test_nothing_is_read_off_the_file_name(self) -> None:
+        """A BIDS-like path with no recorded identity declares nothing (plan step 6a): a replay records one."""
+        store = ProvStore(run_id="old")
+        store.entity(
+            prov_type="stream",
+            extent=(0.0, 1.0),
+            attributes={
+                "name": "recording",
+                "path": "/data/sub-01_ses-01_task-prolonged-vowel-2.wav",
+            },
+        )
+        assert declared_task_of(store) == (UNDECLARED, UNDECLARED)
+
+    def test_a_hint_declaration_recorded_by_admit_is_read_before_the_stem(self) -> None:
+        """A reader holding only the store sees the task id a hint declared; no family is decoded from it.
+
+        A store with an identity and no recorded task (before ADMIT recorded one) names its task id only; a replay
+        records the task, whose name is the family.
+        """
+        hinted, unhinted = ProvStore(run_id="hinted"), ProvStore(run_id="unhinted")
+        path = "/data/recording-0042.wav"
+        declared = identity_of(AudioHints(metadata={"task_token": "prolonged-vowel-2"}))
+        hinted.entity(
+            prov_type="stream",
+            extent=(0.0, 1.0),
+            attributes={"name": "recording", "path": path, **declared.as_attributes()},
+        )
+        unhinted.entity(prov_type="stream", extent=(0.0, 1.0), attributes={"name": "recording", "path": path})
+        assert declared_task_of(hinted) == ("prolonged-vowel-2", UNDECLARED)
+        assert declared_task_of(unhinted) == (UNDECLARED, UNDECLARED)
 
     def test_a_task_literally_named_unknown_declares_nothing(self) -> None:
-        """``task_id_of``'s sentinel collides with a literal ``task-unknown``; undeclared is the safe read.
+        """The undeclared sentinel collides with a declared ``unknown``; undeclared is the safe read.
 
-        No family set names ``unknown``, so such a stem could add no route either way, and reading it
+        No family set names ``unknown``, so such a declaration could add no route either way, and reading it
         as no declaration keeps the file routed by content alone rather than by a sentinel.
         """
-        assert declared_task("sub-01_ses-01_task-unknown") == (UNDECLARED, UNDECLARED)
+        store = ProvStore(run_id="literal")
+        declared = identity_of(AudioHints(metadata={"task_token": "unknown"}))
+        store.entity(
+            prov_type="stream",
+            extent=(0.0, 1.0),
+            attributes={"name": "recording", "path": "/data/r.wav", **declared.as_attributes()},
+        )
+        assert declared_task_of(store) == (UNDECLARED, UNDECLARED)
 
     def test_the_serialisation_is_removed(self, config: TriageConfig, tmp_path: Path) -> None:
         """The reduction writes into the run directory and leaves nothing behind."""

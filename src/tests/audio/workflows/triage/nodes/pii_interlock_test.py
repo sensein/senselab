@@ -24,19 +24,28 @@ import pytest
 from senselab.audio.data_structures import Audio, AudioHints
 from senselab.audio.tasks.features_extraction.ppg import PHONEME_LABELS
 from senselab.audio.workflows.audio_analysis.level import integrated_lufs
-from senselab.audio.workflows.triage.config import TriageConfig, load_triage_config
+from senselab.audio.workflows.triage.config import ACTIVE, TriageConfig, load_triage_config
 from senselab.audio.workflows.triage.nodes import redact as redact_module
 from senselab.audio.workflows.triage.nodes import speech as speech_module
 from senselab.audio.workflows.triage.nodes.common import live_entities
 from senselab.audio.workflows.triage.nodes.ddk import CV_AUTHORITY, INSTRUMENT_READING, TRANSCRIPT_CLAIM
 from senselab.audio.workflows.triage.nodes.redact import _pii_marked_words, redact
-from senselab.audio.workflows.triage.nodes.speech import _hypotheses, speech
+from senselab.audio.workflows.triage.nodes.speech import _hypotheses
+from senselab.audio.workflows.triage.nodes.speech import speech as _speech_node
 from senselab.audio.workflows.triage.task_extent import task_extent_parameters
 from senselab.audio.workflows.triage.vocabulary import Outcome
 from senselab.text.tasks.pii_detection.api import PiiScan, PiiSpan, default_detectors
 from senselab.utils.data_structures import ScriptLine
 from senselab.utils.prov_store import ProvStore
+from tests.audio.workflows.triage.conftest import record_admitted_hint
 from tests.audio.workflows.triage.nodes.conftest import level_of_raster, seed_background_view
+
+
+def speech(store: ProvStore, signal: str, config: Any, hint: AudioHints | None = None, **kwargs: Any) -> Any:  # noqa: ANN401
+    """SPEECH as a run reaches it: ADMIT has already recorded the hint's identity (``record_admitted_hint``)."""
+    record_admitted_hint(store, hint)
+    return _speech_node(store, signal, config, hint, **kwargs)
+
 
 SENTINEL = "alicia"  # the name the scan finds; nothing released may carry it
 WORDS = ["my", "name", "is", SENTINEL, "and", "i", "live", "here"]
@@ -69,7 +78,7 @@ def _config(tmp_path: Path) -> TriageConfig:
     """
     path = tmp_path / "interlock-override.yaml"
     path.write_text("redaction:\n  padding_ms: 50\n  fill: silence\n")
-    return load_triage_config(path)
+    return load_triage_config(path, profile=ACTIVE)
 
 
 def _release(tmp_path: Path) -> Path:
@@ -439,7 +448,7 @@ def _ddk_run(
         tmp_path,
         seed_preprocess_store,
         monkeypatch,
-        hint=AudioHints(metadata={"task_token": DDK_TASK}),
+        hint=AudioHints(task=DDK_TASK, metadata={"task_token": DDK_TASK}),
     )
 
 

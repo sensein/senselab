@@ -11,8 +11,10 @@ import pytest
 import soundfile
 
 from senselab.audio.workflows.triage import recording_vectors as rv
+from senselab.audio.workflows.triage.identity import FROM_HINT, RecordingIdentity, identity_of
 from senselab.audio.workflows.triage.nodes import figure as figure_module
 from senselab.audio.workflows.triage.vocabulary import BRANCHES, Release, Triage
+from tests.audio.workflows.triage.conftest import declared_identity_attributes
 
 MEASURE_STATS = Path(__file__).parents[5] / "specs" / "20260817-triage-workflow-dag" / "measure-stats-20260921.json"
 
@@ -20,6 +22,9 @@ RETIRED_MEASUREMENTS = frozenset(
     {"ddk_ppg_period_dispersion", "ddk_repetition_count_from_ppg_decode", "ddk_syllable_rate_from_ppg_decode_hz"}
 )
 """Measurements the dated corpus scan enumerated that the graph no longer writes: the cyclic decode's."""
+
+SOURCE_COLUMNS = ("participant_from", "session_from", "task_from")
+"""Where each identity field was read from."""
 
 
 # ------------------------------------------------------------------------------ a synthetic store
@@ -129,11 +134,14 @@ def _write_npz(path: Path, **arrays: np.ndarray) -> None:
 
 def build_recording(
     root: Path,
-    stem: str = "sub-a1_ses-b2_task-diadochokinesis-pa",
+    stem: str = "rec-0001",
     timestamp: str = "20260920-030735",
     duration_s: float = 4.0,
     sampling_rate: int = 16000,
     *,
+    participant: str = "p01",
+    session: str = "s2",
+    task: str = "diadochokinesis-pa",
     with_preprocess: bool = True,
     with_transcript: bool = True,
     with_pii_scan: bool = True,
@@ -146,13 +154,18 @@ def build_recording(
     with_derivatives: bool = True,
     with_stream_file: bool = True,
     measurements: tuple[tuple[str, Any], ...] = (("voiced_duration_s", 2.5),),
+    with_identity: bool = True,
+    identity: RecordingIdentity | None = None,
 ) -> Path:
     """A run directory carrying only what one test needs.
 
     Args:
-        root: Where the ``sub-*/ses-*/<stem>_<timestamp>`` tree goes.
-        stem: The BIDS stem.
+        root: Where the ``<participant>/<session>/<stem>_<timestamp>`` tree goes.
+        stem: The recording's file stem, a plain name that carries no identity.
         timestamp: The launch timestamp the run directory's name carries.
+        participant: The participant the recording's hint declares.
+        session: The session it declares.
+        task: The task it declares.
         duration_s: The recording's duration.
         sampling_rate: Its sampling rate.
         with_preprocess: Whether PREPROCESS's verdict and its spans exist.
@@ -167,11 +180,12 @@ def build_recording(
         with_derivatives: Whether the envelope and continuity npz files exist.
         with_stream_file: Whether the conditioned flac exists.
         measurements: ``(name, value)`` pairs to write as measurement entities.
+        with_identity: Whether the ``recording`` stream records an identity, as ADMIT writes it.
+        identity: The identity it records, or None for the one ``participant``, ``session`` and ``task`` declare.
 
     Returns:
         The run root, the directory holding ``run/``.
     """
-    participant, session = stem.split("_")[0], stem.split("_")[1]
     run_root = root / participant / session / f"{stem}_{timestamp}"
     run_dir = run_root / "run"
     (run_dir / "streams").mkdir(parents=True, exist_ok=True)
@@ -179,7 +193,15 @@ def build_recording(
     samples = int(duration_s * sampling_rate)
     lines: list[str] = []
 
-    lines.append(_entity("stream-rec", "stream", [0.0, duration_s], name="recording", sampling_rate=sampling_rate))
+    if not with_identity:
+        declared: dict[str, Any] = {}
+    elif identity is not None:
+        declared = identity.as_attributes()
+    else:
+        declared = declared_identity_attributes(participant, session, task)
+    lines.append(
+        _entity("stream-rec", "stream", [0.0, duration_s], name="recording", sampling_rate=sampling_rate, **declared)
+    )
     lines.append(
         _entity(
             "stream-pre",
@@ -477,14 +499,47 @@ def test_the_three_identity_columns_come_first_and_in_the_directed_order() -> No
     assert [field.name for field in rv.schema()][:3] == ["participant", "task", "verdict"]
 
 
-def test_identity_is_read_from_the_stem_and_the_verdict_from_the_fold(one_row: dict[str, Any]) -> None:
-    """Participant and task come from the stem; the verdict is the fold's triage."""
-    assert one_row["participant"] == "sub-a1"
-    assert one_row["session"] == "ses-b2"
+def test_identity_is_the_runs_record_and_the_verdict_the_folds(one_row: dict[str, Any]) -> None:
+    """Participant, session and task are what ADMIT recorded, with their sources; the verdict is the fold's triage."""
+    assert one_row["participant"] == "p01"
+    assert one_row["session"] == "s2"
     assert one_row["task"] == "diadochokinesis-pa"
+    assert (one_row["participant_from"], one_row["session_from"], one_row["task_from"]) == (FROM_HINT,) * 3
     assert one_row["verdict"] == Triage.REVIEW.value
     assert one_row["release"] == Release.WITHHELD.value
     assert one_row["declared_family"] == "diadochokinesis-pa"
+
+
+def test_a_declared_identity_is_read_from_the_record_not_from_the_stem(tmp_path: Path) -> None:
+    """The identity ADMIT recorded is the row's, with only the sources the hint declared; no name is read."""
+    declared = RecordingIdentity("P7", "visit-2", "free-speech-3", {"participant": FROM_HINT, "session": FROM_HINT})
+    row = rv.extract(build_recording(tmp_path, identity=declared), tmp_path)
+    assert row is not None
+    assert (row["participant"], row["session"], row["task"]) == ("P7", "visit-2", "free-speech-3")
+    assert (row["participant_from"], row["session_from"], row["task_from"]) == (FROM_HINT, FROM_HINT, None)
+
+
+def test_a_refused_recording_s_identity_is_read_from_admits_activity(tmp_path: Path) -> None:
+    """ADMIT that wrote no stream recorded the identity on its activity's parameters."""
+    run_root = build_recording(tmp_path, with_identity=False)
+    store = run_root / "run" / "store.jsonl"
+    lines = [line for line in store.read_text().splitlines() if '"stream-rec"' not in line]
+    parameters = {"audio_file": "/data/x.wav", **declared_identity_attributes("p09", "s8", "x")}
+    lines.append(json.dumps({"record": "activity", "node": "ADMIT", "step": None, "parameters": parameters}))
+    store.write_text("\n".join(lines) + "\n")
+    row = rv.extract(run_root, tmp_path)
+    assert row is not None
+    assert (row["participant"], row["session"], row["task"]) == ("p09", "s8", "x")
+
+
+def test_a_run_that_records_no_identity_is_a_row_with_null_identity_and_is_counted(tmp_path: Path) -> None:
+    """A store written before ADMIT recorded identity is kept, its six identity columns null, and reported."""
+    run_root = build_recording(tmp_path, with_identity=False)
+    rows, report = rv.scan(tmp_path)
+    (row,) = rows
+    assert all(row[name] is None for name in ("participant", "session", "task", *SOURCE_COLUMNS))
+    assert row["verdict"] == Triage.REVIEW.value
+    assert report.unidentified == [str(run_root.relative_to(tmp_path))]
 
 
 def test_the_decision_record_the_html_asked_for_is_present(one_row: dict[str, Any]) -> None:
@@ -755,9 +810,9 @@ def test_shards_written_from_the_same_schema_concatenate(tmp_path: Path) -> None
 
 def test_the_scan_shards_by_stem_and_covers_every_recording_exactly_once(tmp_path: Path) -> None:
     """Content-addressed sharding, so a tree that grows between shards does not shift a row."""
-    stems = [f"sub-{i:02d}_ses-b_task-t{i}" for i in range(20)]
-    for stem in stems:
-        build_recording(tmp_path, stem=stem)
+    stems = [f"rec-{i:04d}" for i in range(20)]
+    for i, stem in enumerate(stems):
+        build_recording(tmp_path, stem=stem, participant=f"p{i:02d}", session="sb", task=f"t{i}")
     seen: list[str] = []
     for index in range(4):
         rows, report = rv.scan(tmp_path, index, 4)
@@ -768,8 +823,8 @@ def test_the_scan_shards_by_stem_and_covers_every_recording_exactly_once(tmp_pat
 
 def test_a_growing_tree_does_not_move_a_recording_between_shards(tmp_path: Path) -> None:
     """A stem's shard depends on the stem alone, not on how many siblings exist."""
-    assert rv.shard_of("sub-a1_ses-b2_task-x", 32) == rv.shard_of("sub-a1_ses-b2_task-x", 32)
-    assignments = {stem: rv.shard_of(stem, 32) for stem in (f"sub-{i}_ses-b_task-t" for i in range(50))}
+    assert rv.shard_of("rec-0001", 32) == rv.shard_of("rec-0001", 32)
+    assignments = {stem: rv.shard_of(stem, 32) for stem in (f"rec-{i:04d}" for i in range(50))}
     assert all(0 <= value < 32 for value in assignments.values())
     assert len(set(assignments.values())) > 1
 
@@ -781,13 +836,51 @@ def test_a_rerun_supersedes_its_earlier_run(tmp_path: Path) -> None:
     rows, report = rv.scan(tmp_path)
     assert len(rows) == 1
     assert rows[0]["run_dir"].endswith("20260921-101010")
-    assert report.superseded == ["sub-a1_ses-b2_task-diadochokinesis-pa_20260920-030735"]
+    assert report.superseded == ["rec-0001_20260920-030735"]
+
+
+def test_run_directories_are_found_at_any_depth_and_not_below_a_run(tmp_path: Path) -> None:
+    """A run at the root's top level, one nested four deep, and the participant/session-shaped three are all found."""
+    shallow = build_recording(tmp_path / "flat", stem="rec-0001", participant="pa", session="sb", task="x")
+    flat = tmp_path / "flat" / shallow.name
+    shallow.rename(flat)
+    deep = build_recording(tmp_path / "site" / "batch", stem="rec-0002", participant="pc", session="sd", task="y")
+    bids = build_recording(tmp_path, stem="rec-0003", participant="pe", session="sf", task="z")
+    (bids / "run" / "nested" / "run").mkdir(parents=True)
+    (bids / "run" / "nested" / "run" / "store.jsonl").write_text("")
+    assert list(rv.recording_dirs(tmp_path)) == sorted([flat, deep, bids])
+
+
+def test_the_same_stem_in_two_folders_is_two_recordings(tmp_path: Path) -> None:
+    """Latest-per-stem holds within one folder; two folders holding one stem are both read."""
+    first = build_recording(tmp_path / "site-a", timestamp="20260920-030735")
+    second = build_recording(tmp_path / "site-b", timestamp="20260919-000000")
+    rows, report = rv.scan(tmp_path)
+    assert sorted(row["run_dir"] for row in rows) == sorted(
+        str(run_root.relative_to(tmp_path)) for run_root in (first, second)
+    )
+    assert report.superseded == []
+
+
+def test_two_recordings_sharing_a_stem_in_one_folder_are_both_read(tmp_path: Path) -> None:
+    """Review D1: one participant/session folder, one stem, two recorded ids: two recordings; a rerun still yields."""
+
+    def recorded(recording_id: str) -> RecordingIdentity:
+        sources = {"participant": "hint", "session": "hint", "task_id": "hint", "recording_id": "corpus_path"}
+        return RecordingIdentity("p01", "s2", "diadochokinesis-pa", sources, recording_id=recording_id)
+
+    build_recording(tmp_path, timestamp="20260920-030735", identity=recorded("site-a/rec-0001"))
+    build_recording(tmp_path, timestamp="20260921-101010", identity=recorded("site-b/rec-0001"))
+    build_recording(tmp_path, timestamp="20260922-000000", identity=recorded("site-b/rec-0001"))
+    rows, report = rv.scan(tmp_path)
+    assert sorted(row["recording_id"] for row in rows) == ["site-a/rec-0001", "site-b/rec-0001"]
+    assert report.superseded == ["rec-0001_20260921-101010"]
 
 
 def test_an_unfinished_recording_is_counted_rather_than_written(tmp_path: Path) -> None:
     """One slice still running must show up as a number, not as a silently short table."""
-    build_recording(tmp_path, stem="sub-a1_ses-b2_task-done")
-    build_recording(tmp_path, stem="sub-a2_ses-b2_task-running", with_fold=False)
+    build_recording(tmp_path, stem="rec-0001", participant="p01", task="done")
+    build_recording(tmp_path, stem="rec-0002", participant="p02", task="running", with_fold=False)
     rows, report = rv.scan(tmp_path)
     assert report.written == 1 == len(rows)
     assert len(report.incomplete) == 1
@@ -1125,11 +1218,13 @@ def test_the_ledger_columns_count_every_state(tmp_path: Path) -> None:
     row = rv.extract(run_root, tmp_path)
     assert row is not None
     assert (row["masks_n"], row["masks_final_n"], row["task_words_n"]) == (2, 1, 7)
-    assert (row["conditions_n"], row["cohort_condition_n"], row["other_condition_n"]) == (1, 1, 0)
+    assert (row["conditions_n"], row["recruited_condition_n"], row["other_condition_n"]) == (1, 1, 0)
     assert (row["policy_version"], row["language"], row["policy_masks_n"]) == (7, "es", 1)
     assert (row["released_condition_n"], row["released_kinship_n"], row["locked_person_n"]) == (1, 2, 1)
     assert (row["person_name_masked_n"], row["redact_by_kind_n"]) == (1, 1)
-    assert row["cohort_diagnoses"] == ["parkinsons_disease"]
+    assert row["recruited_diagnoses"] == ["parkinsons_disease"], (
+        "a ledger from before plan step 9 reads under its old keys"
+    )
     assert (row["masked_n"], row["unmasked_by_reviewer_n"], row["unmasked_by_trim_n"]) == (1, 1, 2)
     assert row["proposed_by_reviewer_n"] == 2
     assert (row["released_by_kind_n"], row["released_by_kind_categories"]) == (3, ["DATE_TIME"])
@@ -1148,7 +1243,7 @@ def test_no_ledger_leaves_every_ledger_column_null(tmp_path: Path) -> None:
         "conditions_n",
         "policy_version",
         "person_name_masked_n",
-        "cohort_diagnoses",
+        "recruited_diagnoses",
     ):
         assert row[column] is None
 
@@ -1367,3 +1462,145 @@ def test_no_speaker_reading_leaves_the_agreement_null(one_row: dict[str, Any]) -
     """No speaker reading leaves the agreement null."""
     assert one_row["ms_agreement"] is None
     assert one_row["ms_signals"] is None
+
+
+# ------------------------------------------------------------------------------- the fit columns (plan step 10)
+
+
+def test_the_fit_columns_name_the_readings_their_writers_write() -> None:
+    """The reading names the table copies are the ones COHORT, AIRWAY, SPEECH and VOICE give them."""
+    from senselab.audio.workflows.triage.cohort_fold import COHORT_READING, CONSISTENCY_CHECK_NAME
+    from senselab.audio.workflows.triage.ddk_task import DDK_READING
+    from senselab.audio.workflows.triage.nodes.airway_task import COUGH_READING
+    from senselab.audio.workflows.triage.nodes.voice import PHONATION_READING
+
+    assert (rv.COHORT_READING_NAME, rv.CONSISTENCY_CHECK) == (COHORT_READING, CONSISTENCY_CHECK_NAME)
+    assert (rv.COUGH_READING_NAME, rv.DDK_READING_NAME, rv.PHONATION_READING_NAME) == (
+        COUGH_READING,
+        DDK_READING,
+        PHONATION_READING,
+    )
+    assert set(rv.FIT_COLUMNS) <= set(rv.schema().names)
+
+
+def test_the_fit_columns_copy_the_readings_a_fit_reads(tmp_path: Path) -> None:
+    """COHORT's participant and session readings, the median cough, the syllable rate and the count-in gap."""
+    run_root = build_recording(tmp_path)
+    store = run_root / "run" / "store.jsonl"
+    condition = {
+        "participant": {"rms_dbfs_median": -20.5, "clipped_fraction": 0.25},
+        "session": {"rms_dbfs_median": -18.0, "snr_db_median": 30.0},
+        "other_sessions": {"rms_dbfs_median": -21.0, "snr_db_median": 25.5},
+    }
+    extra = [
+        _entity(
+            "m-cohort",
+            "measurement",
+            None,
+            name="cohort_reading",
+            condition=condition,
+            participant_nonmatch={"recordings_compared_n": 4, "recordings_nonmatch_n": 1, "nonmatch_fraction": 0.25},
+            checks={"session_speaker_consistency": {"status": "measured", "comparisons": [{"value": 0.8123}]}},
+        ),
+        _entity(
+            "m-cough",
+            "measurement",
+            None,
+            name="airway_cough_reading",
+            reading={"evidence": {"events": [{"start_s": 0.1, "end_s": 0.4}, {"start_s": 1.0, "end_s": 1.5}]}},
+        ),
+        _entity(
+            "m-ddk",
+            "measurement",
+            None,
+            name="ddk_task_reading",
+            decision="absent",
+            annotations={"syllable_rate_hz": 5.5},
+        ),
+        json.dumps(
+            {
+                "record": "entity",
+                "id": "m-voice",
+                "prov_type": "measurement",
+                "extent": None,
+                "attributes": {"name": "voice_phonation_reading", "count_in": [0.9, 3.2], "extent": {"start_s": 4.8}},
+            }
+        ),
+    ]
+    store.write_text(store.read_text() + "\n".join(extra) + "\n")
+    row = rv.extract(run_root, tmp_path)
+    assert row is not None
+    assert (row["cohort_participant_rms_dbfs_median"], row["cohort_participant_clipped_fraction"]) == (-20.5, 0.25)
+    assert (row["cohort_session_level_shift_db"], row["cohort_session_snr_shift_db"]) == (3.0, 4.5)
+    assert row["cohort_session_consistency_cosine"] == 0.8123
+    assert (row["cohort_participant_nonmatch_fraction"], row["cohort_participant_compared_n"]) == (0.25, 4)
+    assert row["cough_event_s_median"] == pytest.approx(0.4)
+    assert (row["ddk_syllable_rate_hz"], row["ddk_task_found"]) == (5.5, False)
+    assert row["count_in_gap_s"] == pytest.approx(1.6)
+
+
+def test_an_undecided_syllable_reading_and_a_late_count_in_are_null(tmp_path: Path) -> None:
+    """Review J6: a reading that took no decision found nothing; a count-in after the phonation began precedes none."""
+    run_root = build_recording(tmp_path)
+    store = run_root / "run" / "store.jsonl"
+    extra = [
+        _entity("m-ddk", "measurement", None, name="ddk_task_reading", decision=None, annotations={}),
+        json.dumps(
+            {
+                "record": "entity",
+                "id": "m-voice",
+                "prov_type": "measurement",
+                "extent": None,
+                "attributes": {"name": "voice_phonation_reading", "count_in": [5.0, 6.0], "extent": {"start_s": 4.8}},
+            }
+        ),
+    ]
+    store.write_text(store.read_text() + "\n".join(extra) + "\n")
+    row = rv.extract(run_root, tmp_path)
+    assert row is not None
+    assert (row["ddk_task_found"], row["count_in_gap_s"]) == (None, None)
+
+
+def test_an_overlapping_count_in_reads_a_negative_gap(tmp_path: Path) -> None:
+    """A count-in that begins before the phonation and runs into it is still read, as the dictionary says."""
+    run_root = build_recording(tmp_path)
+    store = run_root / "run" / "store.jsonl"
+    voice = {"name": "voice_phonation_reading", "count_in": [3.0, 5.0], "extent": {"start_s": 4.8}}
+    record = {"record": "entity", "id": "m-voice", "prov_type": "measurement", "extent": None, "attributes": voice}
+    store.write_text(store.read_text() + json.dumps(record) + "\n")
+    row = rv.extract(run_root, tmp_path)
+    assert row is not None and row["count_in_gap_s"] == pytest.approx(-0.2)
+
+
+def test_a_recording_without_those_readings_has_null_fit_columns(one_row: dict[str, Any]) -> None:
+    """No COHORT pass, no cough, syllable or voice reading: every fit column but the word rate is null."""
+    assert all(one_row[name] is None for name in rv.FIT_COLUMNS if name != "lexical_words_per_s")
+
+
+def test_the_word_rate_is_the_lexical_words_over_the_response(tmp_path: Path) -> None:
+    """Two lexical words over a two-second response read one word a second; no response reads none."""
+    view = rv.read_store(build_recording(tmp_path) / "run" / "store.jsonl")
+    assert rv._lexical_words_per_s(view, 2.0) == 1.0
+    assert rv._lexical_words_per_s(view, None) is None
+
+
+def test_the_word_rate_counts_no_filler_and_no_unconfirmed_word(tmp_path: Path) -> None:
+    """Review of step 10: the rate counts words as the replaced-task rule counts talk."""
+    run_root = build_recording(tmp_path)
+    store = run_root / "run" / "store.jsonl"
+    extra = [
+        _entity("word-2", "word", [1.5, 1.7], index=2, text="um", outcome="agreement"),
+        _entity("word-3", "word", [1.8, 2.0], index=3, text="there", outcome="insertion", unconfirmed=True),
+    ]
+    store.write_text(store.read_text() + "\n".join(extra) + "\n")
+    assert rv._lexical_words_per_s(rv.read_store(store), 2.0) == 1.0
+
+
+def test_a_name_contradicting_the_declared_identity_does_not_reach_the_table(tmp_path: Path) -> None:
+    """Decoy (plan step 8): the row's participant, session and task are the declared ones, not the name's."""
+    run_root = build_recording(
+        tmp_path, "sub-x9_ses-y9_task-voluntary-cough-3", participant="p07", session="s2", task="rainbow-passage"
+    )
+    row = rv.extract(run_root, tmp_path)
+    assert row is not None
+    assert (row["participant"], row["session"], row["task"]) == ("p07", "s2", "rainbow-passage")

@@ -33,8 +33,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from filelock import FileLock, Timeout
-from filelock._unix import UnixFileLock, has_fcntl
+from filelock import FileLock, Timeout, UnixFileLock, has_fcntl
 
 logger = logging.getLogger("senselab")
 

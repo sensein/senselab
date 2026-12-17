@@ -9,7 +9,6 @@ task. Every parameter is in ``data/background_model.yaml``; the design is
 
 from __future__ import annotations
 
-import functools
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
@@ -17,6 +16,7 @@ from typing import Any, Sequence
 import numpy as np
 import yaml
 
+from senselab.audio.workflows.triage.dataset_profile import data_path, data_values, profile_cache
 from senselab.utils.prov_store import ProvStore
 
 BACKGROUND_MODEL_PATH = Path(__file__).parent / "data" / "background_model.yaml"
@@ -30,14 +30,14 @@ Run = tuple[int, int]
 Span = tuple[float, float]
 
 
-@functools.cache
+@profile_cache
 def background_model_parameters() -> dict[str, Any]:
     """The parameters of ``data/background_model.yaml``.
 
     Returns:
         The parsed mapping.
     """
-    return dict(yaml.safe_load(BACKGROUND_MODEL_PATH.read_text()) or {})
+    return dict(data_values("background_model.yaml"))
 
 
 def runs_of(mask: np.ndarray) -> list[Run]:
@@ -698,6 +698,9 @@ def session_floor_db(members: Sequence[dict[str, Any]], p: dict[str, Any] | None
 def write_view_arrays(path: Path, reading: BackgroundReading) -> None:
     """Write the arrays a branch reads the background through: frames, floor, impulses and regions.
 
+    Any existing entry at ``path`` is removed first, so the write replaces the name rather than writing
+    through a link.
+
     Args:
         path: The ``.npz`` to write.
         reading: The reading, carrying its frames.
@@ -708,6 +711,7 @@ def write_view_arrays(path: Path, reading: BackgroundReading) -> None:
     if reading.frames is None:
         raise ValueError("a background reading without its frames has no view to write")
     floor = reading.floor
+    path.unlink(missing_ok=True)
     np.savez(
         path,
         times_s=reading.frames.times_s,
