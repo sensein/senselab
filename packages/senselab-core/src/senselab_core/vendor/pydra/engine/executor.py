@@ -1,6 +1,7 @@
 """Executors: where the jobs a :class:`~pydra.engine.runner.GraphRunner` releases run"""
 
 import asyncio
+import contextlib
 import functools
 from collections import deque
 import typing as ty
@@ -181,7 +182,8 @@ class WorkerExecutor:
     at most ``max_concurrent`` jobs at a time, in node order, and holds the rest of a
     round until jobs end (as each is reported through ``done``, or when its
     ``submit_many`` call returns). Each job given counts once, as the scheduler counts
-    it: one job, or one task of an array. A worker that does not batch is not capped.
+    it: one job, or one task of an array. A worker that does not batch runs at most
+    ``max_concurrent`` jobs at once.
 
     Parameters
     ----------
@@ -194,8 +196,8 @@ class WorkerExecutor:
         Runs a job of a synchronous worker off the loop; by default the loop's own
         thread pool, the submitter passes its single helper thread
     max_concurrent : float
-        The most jobs a batching worker has submitted or queued at once; ``inf`` for no
-        cap
+        The most jobs a batching worker has submitted or queued at once, or a worker
+        that does not batch runs at once; ``inf`` for no cap
     """
 
     batches = False
@@ -219,6 +221,12 @@ class WorkerExecutor:
     ):
         self.worker = worker
         self.max_concurrent = max_concurrent
+        # the jobs a worker without a scheduler runs at once
+        self._slots: "ty.AsyncContextManager" = (
+            contextlib.nullcontext()
+            if max_concurrent == float("inf") or worker.batches
+            else asyncio.Semaphore(int(max_concurrent))
+        )
         self.visibility_timeout = (
             LeaseSettings().visibility_timeout
             if visibility_timeout is None
@@ -373,17 +381,21 @@ class WorkerExecutor:
             outcome = await job.run_async(rerun=job.rerun)
         elif job in self._pending:  # the worker has the whole round
             outcome = await self._pending[job]
-        elif self.worker.is_async:
-            outcome = await self.worker.run(job, rerun=job.rerun)
-        elif self.blocking is not None:
-            outcome = await self.blocking(self.worker, job, job.rerun)
         else:
-            outcome = await asyncio.get_running_loop().run_in_executor(
-                None, lambda: self.worker.run(job, rerun=job.rerun)
-            )
+            async with self._slots:
+                outcome = await self._run_on_worker(job)
         if outcome is True:  # the result exists only in the store
             outcome = await self._read_back(job)
         return outcome
+
+    async def _run_on_worker(self, job: "Job") -> "Outcome | bool":
+        if self.worker.is_async:
+            return await self.worker.run(job, rerun=job.rerun)
+        if self.blocking is not None:
+            return await self.blocking(self.worker, job, job.rerun)
+        return await asyncio.get_running_loop().run_in_executor(
+            None, lambda: self.worker.run(job, rerun=job.rerun)
+        )
 
     async def _read_back(self, job: "Job") -> "Outcome":
         if job._has_work_dir:
