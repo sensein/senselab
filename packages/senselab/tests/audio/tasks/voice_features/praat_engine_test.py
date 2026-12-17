@@ -36,7 +36,7 @@ class ScriptedFcpe:
         self.confidence = numpy.asarray(confidence, dtype=numpy.float64)
         self.calls = 0
 
-    def track(self, samples: numpy.ndarray) -> pr.PitchTrack:  # noqa: ARG002
+    def track(self, samples: numpy.ndarray, chunk_s: float, overlap_s: float) -> pr.PitchTrack:  # noqa: ARG002
         """The scripted track."""
         self.calls += 1
         return pr.PitchTrack(numpy.arange(self.f0.size) * 0.01, self.f0, self.confidence)

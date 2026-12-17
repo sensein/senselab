@@ -7,6 +7,7 @@ frame times, the others at Praat's. A feature the recording leaves undefined is 
 """
 
 import hashlib
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +41,8 @@ PITCH_CEILING_QUARTILE = 75.0
 FCPE_WEIGHTS_SHA256 = "b9aeaeb673436eeda50ceafd632aa681aa63417e52eae4207503d180c9b10015"
 """The sha256 of `fcpe_c_v001.pt`, the weights bundled in the torchfcpe wheel."""
 FCPE_WEIGHTS_FILE = "fcpe_c_v001.pt"
+FCPE_HOP_SECONDS = 0.01
+"""FCPE's frame step: its hop of 160 samples at 16 kHz."""
 HNR_SILENCE_THRESHOLD = 0.1
 HNR_PERIODS_PER_WINDOW = 4.5
 HNR_UNDEFINED_DB = -200.0
@@ -118,6 +121,8 @@ BACKEND_PARAMS = (
     "fcpe_range_low_percentile",
     "fcpe_range_high_percentile",
     "fcpe_range_margin",
+    "fcpe_chunk_s",
+    "fcpe_overlap_s",
     "max_formants",
     "maximum_formant_hz",
     "pre_emphasis_from_hz",
@@ -167,12 +172,43 @@ class PitchTrack:
     f0_hz: numpy.ndarray
     confidence: numpy.ndarray
 
-    def voiced(self, threshold: float, bounds: tuple[float, float] | None = None) -> numpy.ndarray:
-        """Return which frames are voiced: confidence over `threshold`, an f0 above 0, inside `bounds` where given."""
-        mask = (self.confidence > threshold) & (self.f0_hz > 0)
-        if bounds is not None:
-            mask &= (self.f0_hz >= bounds[0]) & (self.f0_hz <= bounds[1])
-        return mask
+    def voiced(self, threshold: float) -> numpy.ndarray:
+        """Return which frames are voiced: confidence over `threshold` and an f0 above 0."""
+        return (self.confidence > threshold) & (self.f0_hz > 0)
+
+
+def frame_times(count: int, hop: int, rate: int) -> numpy.ndarray:
+    """Return the times in seconds of `count` frames: frame k describes the f0 at `k * hop` samples."""
+    return numpy.arange(count) * hop / rate
+
+
+def frames_inside(samples: int, hop: int) -> int:
+    """Return how many frames lie before the end of `samples` samples; torchfcpe's frame at the end is dropped."""
+    return -(-samples // hop)
+
+
+Infer = Callable[[numpy.ndarray], tuple[numpy.ndarray, numpy.ndarray]]
+"""A model pass: the f0 and the confidence of each frame of a waveform, frame j centred as `frame_centres` says."""
+
+
+def stitched(  # noqa: PLR0913 - the model pass, the audio and the chunking
+    infer: Infer, samples: numpy.ndarray, hop: int, frames: int, chunk: int, overlap: int
+) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return `frames` frames of `infer` over `samples`, in chunks of `chunk` frames with `overlap` frames of context.
+
+    Each pass sees its chunk's samples and `overlap` frames either side; only the chunk's own frames are kept, so with
+    an overlap over the model's receptive field the result is the single pass's.
+    """
+    f0, confidence = numpy.empty(frames), numpy.empty(frames)
+    for start in range(0, frames, chunk):
+        stop, first = min(start + chunk, frames), max(0, start - overlap)
+        last = stop + overlap
+        got = infer(samples[first * hop : (samples.size if last >= frames else last * hop)])
+        f0[start:stop], confidence[start:stop] = (
+            got[0][start - first : stop - first],
+            got[1][start - first : stop - first],
+        )
+    return f0, confidence
 
 
 def verify_weights(path: Path, expected: str) -> None:
@@ -201,10 +237,15 @@ class TorchFcpe:
         verify_weights(Path(torchfcpe.__file__).parent / "assets" / FCPE_WEIGHTS_FILE, FCPE_WEIGHTS_SHA256)
         self.torch = torch
         self.model = torchfcpe.spawn_bundled_infer_model(device="cpu")
-        self.hop_s = int(self.model.get_hop_size()) / int(self.model.get_model_sr())
+        mel = self.model.get_mel_config()
+        self.hop, self.rate = int(mel["hop_size"]), int(self.model.get_model_sr())
+        if self.rate != EXPECTED_RATE or not math.isclose(self.hop / self.rate, FCPE_HOP_SECONDS):
+            raise ValueError(
+                f"FCPE's hop {self.hop} at {self.rate} Hz is not {FCPE_HOP_SECONDS} s at {EXPECTED_RATE} Hz"
+            )
 
-    def track(self, samples: numpy.ndarray) -> PitchTrack:
-        """Return the local-argmax f0 of every frame and the peak of its latent as the confidence of its voicing."""
+    def infer(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
+        """Return the local-argmax f0 of every frame of `samples` and the peak of its latent, its voicing confidence."""
         torch = self.torch
         with torch.no_grad():
             wave = torch.from_numpy(samples.astype(numpy.float32))[None, :, None]
@@ -212,8 +253,14 @@ class TorchFcpe:
             cents = self.model.model.latent2cents_local_decoder(latent, mask=False)
             f0 = self.model.model.cent_to_f0(cents)[0, :, 0]
             confidence = latent.max(dim=-1).values[0]
-        f0_hz, peak = (x.numpy().astype(numpy.float64) for x in (f0, confidence))
-        return PitchTrack(numpy.arange(f0_hz.size) * self.hop_s, f0_hz, peak)
+        return f0.numpy().astype(numpy.float64), confidence.numpy().astype(numpy.float64)
+
+    def track(self, samples: numpy.ndarray, chunk_s: float, overlap_s: float) -> PitchTrack:
+        """Return the frames inside `samples`, run in chunks of `chunk_s` seconds with `overlap_s` of context."""
+        frames = frames_inside(samples.size, self.hop)
+        chunk, overlap = round(chunk_s / FCPE_HOP_SECONDS), round(overlap_s / FCPE_HOP_SECONDS)
+        f0, confidence = stitched(self.infer, samples, self.hop, frames, chunk, overlap)
+        return PitchTrack(frame_times(frames, self.hop, self.rate), f0, confidence)
 
 
 class StubEngine:
@@ -224,14 +271,15 @@ class StubEngine:
         return [self._value(samples, name) for name in features]
 
     def tracks(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> dict[str, Frames]:
-        """Return each requested group at `hop_s` steps from half a step, its first value missing."""
-        count = max(2, int(samples.size / EXPECTED_RATE / settings.hop_s))
-        times = (numpy.arange(count) + 0.5) * settings.hop_s
+        """Return each group at its step from half a step, its first value missing: FCPE's for f0, else `hop_s`."""
         out: dict[str, Frames] = {}
         for name in features:
+            group = TRACKS[name][0]
+            step = FCPE_HOP_SECONDS if group == "f0" else settings.hop_s
+            count = max(2, int(samples.size / EXPECTED_RATE / step))
             values = self._value(samples, name) + numpy.arange(count, dtype=numpy.float64)
             values[0] = numpy.nan
-            out.setdefault(TRACKS[name][0], (times, {}))[1][name] = values
+            out.setdefault(group, ((numpy.arange(count) + 0.5) * step, {}))[1][name] = values
         return out
 
     @staticmethod
@@ -253,10 +301,11 @@ class PraatEngine:
         self.call = library.praat.call
         self.fcpe = fcpe
 
-    @staticmethod
-    def voiced(track: PitchTrack, settings: Settings) -> numpy.ndarray:
-        """Return which frames of `track` are voiced: over the backend's threshold, inside the given f0 range."""
-        return track.voiced(float(settings.backend["fcpe_voicing_threshold"]), settings.f0_range_hz)
+    def fcpe_voiced(self, samples: numpy.ndarray, settings: Settings) -> tuple[PitchTrack, numpy.ndarray]:
+        """Return FCPE's track of `samples` and which of its frames are voiced under the backend's threshold."""
+        p = settings.backend
+        track = self.fcpe.track(samples, float(p["fcpe_chunk_s"]), float(p["fcpe_overlap_s"]))
+        return track, track.voiced(float(p["fcpe_voicing_threshold"]))
 
     def sound(self, samples: numpy.ndarray) -> Any:  # noqa: ANN401 - a parselmouth Sound
         """Return `samples` as a Praat sound at `EXPECTED_RATE`."""
@@ -272,22 +321,26 @@ class PraatEngine:
     def derive_range(self, snd: Any, voiced: numpy.ndarray, backend: Mapping[str, Any]) -> dict[str, float]:  # noqa: ANN401
         """Return the f0 range of the recording and where it came from.
 
-        The range is the `fcpe_range_low_percentile` and `fcpe_range_high_percentile` of FCPE's `voiced` f0, divided and
-        multiplied by `fcpe_range_margin`, inside the search range. Without a voiced frame it is 1.x's narrowing of a
-        wide pass (`pitch_range_fell_back` says that was not narrowed). `pitch_frames` counts the voiced frames of the
-        source and `pitch_frames_outside_range` those outside the range returned; `pitch_range_from_fcpe` is 1 for FCPE.
+        The range is the `fcpe_range_low_percentile` and `fcpe_range_high_percentile` of the part of FCPE's `voiced`
+        f0 inside the search range, divided and multiplied by `fcpe_range_margin`. Where none lies inside it, or the
+        range is not ordered, it is 1.x's narrowing of a wide pass (`pitch_range_fell_back` says that was not
+        narrowed). `pitch_frames` counts the voiced frames of the source and `pitch_frames_outside_range` those outside
+        the range returned; `pitch_range_from_fcpe` is 1 for FCPE.
 
         Raises:
             NoPitch: if neither FCPE nor the wide search places a voiced frame.
         """
         search_floor, search_ceiling = float(backend["search_floor_hz"]), float(backend["search_ceiling_hz"])
-        from_fcpe = voiced.size > 0
-        if from_fcpe:
+        inside = voiced[(voiced >= search_floor) & (voiced <= search_ceiling)]
+        from_fcpe = False
+        if inside.size:
             low, high = numpy.percentile(
-                voiced, [float(backend["fcpe_range_low_percentile"]), float(backend["fcpe_range_high_percentile"])]
+                inside, [float(backend["fcpe_range_low_percentile"]), float(backend["fcpe_range_high_percentile"])]
             )
             margin = float(backend["fcpe_range_margin"])
             floor, ceiling = max(search_floor, float(low) / margin), min(search_ceiling, float(high) * margin)
+            from_fcpe = floor < ceiling
+        if from_fcpe:
             fell_back, source = 0.0, voiced
         else:
             source = self.wide_voiced(snd, search_floor, search_ceiling)
@@ -339,21 +392,27 @@ class PraatEngine:
         """Return the value of each feature, NaN where it is undefined; each group is computed once and on its own.
 
         FCPE runs once, for the `pitch` group and for the f0 range, which is derived only when a requested group reads
-        it and none is given. Where it cannot be derived, the groups that read it are NaN and `duration` is not.
+        it and none is given; a given range does not touch FCPE's f0, which `pitch_frames_outside_range` counts
+        against it. Where the range cannot be derived, the groups that read it are NaN and `duration` is not.
         """
         require_backend_params(settings.backend)
         snd = self.sound(samples)
         wanted = {SUMMARY[f][0] for f in features}
-        derive = settings.f0_range_hz is None and bool(wanted & (READS_RANGE | {"range"}))
+        given = settings.f0_range_hz
+        derive = given is None and bool(wanted & (READS_RANGE | {"range"}))
         voiced = numpy.empty(0)
-        if derive or "pitch" in wanted:
-            track = self.fcpe.track(samples)
-            voiced = track.f0_hz[self.voiced(track, settings)]
+        if derive or "pitch" in wanted or (given is not None and "range" in wanted):
+            track, mask = self.fcpe_voiced(samples, settings)
+            voiced = track.f0_hz[mask]
         found: dict[str, float] = {}
         floor = ceiling = None
-        if settings.f0_range_hz is not None:
-            floor, ceiling = settings.f0_range_hz
-            found |= {"pitch_floor": floor, "pitch_ceiling": ceiling}
+        if given is not None:
+            floor, ceiling = given
+            found |= {
+                "pitch_floor": floor,
+                "pitch_ceiling": ceiling,
+                "pitch_frames_outside_range": float(((voiced < floor) | (voiced > ceiling)).sum()),
+            }
         elif derive:
             derived = self.attempt(lambda: self.derive_range(snd, voiced, settings.backend))
             found |= derived
@@ -560,10 +619,9 @@ class PraatEngine:
         wanted = {TRACKS[f][0] for f in features}
         out: dict[str, Frames] = {}
         derive = "hnr" in wanted and settings.f0_range_hz is None
-        track = self.fcpe.track(samples) if "f0" in wanted or derive else None
+        track, voiced = self.fcpe_voiced(samples, settings) if "f0" in wanted or derive else (None, None)
         if "f0" in wanted:
-            assert track is not None  # noqa: S101 - fetched above for the f0 group
-            voiced = self.voiced(track, settings)
+            assert track is not None and voiced is not None  # noqa: S101 - fetched above for the f0 group
             out["f0"] = (
                 track.times_s,
                 {"f0_hz": numpy.where(voiced, track.f0_hz, numpy.nan), "f0_strength": track.confidence},
@@ -572,9 +630,9 @@ class PraatEngine:
             if settings.f0_range_hz is not None:
                 floor = settings.f0_range_hz[0]
             else:
-                assert track is not None  # noqa: S101 - fetched above for the range
+                assert track is not None and voiced is not None  # noqa: S101 - fetched above for the range
                 try:
-                    floor = self.derive_range(snd, track.f0_hz[self.voiced(track, settings)], p)["pitch_floor"]
+                    floor = self.derive_range(snd, track.f0_hz[voiced], p)["pitch_floor"]
                 except NoPitch:
                     floor = float(p["search_floor_hz"])
             harmonicity = snd.to_harmonicity_cc(

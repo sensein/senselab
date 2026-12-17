@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import BackendParams
+from senselab_core.kernel.declare import BackendParams, Fixed
 
 from senselab.audio.tasks.voice_features.declaration import voice_backend
 from senselab.audio.tasks.voice_features.praat import OFFERED, WORKER_MODULE
@@ -33,6 +33,12 @@ class PraatParams(BackendParams):
     )
     fcpe_range_margin: float = Field(
         default=1.2, ge=1.0, description="Divides the floor percentile and multiplies the ceiling percentile."
+    )
+    fcpe_chunk_s: float = Field(
+        default=240.0, gt=0, description="Seconds of audio FCPE runs per model pass; the result does not depend on it."
+    )
+    fcpe_overlap_s: float = Field(
+        default=1.0, ge=0.96, description="Seconds of context either side of a chunk, over FCPE's receptive field."
     )
     search_floor_hz: float = Field(default=50.0, gt=0, description="Lowest f0 of the range and of the wide search.")
     search_ceiling_hz: float = Field(default=600.0, gt=0, description="Highest f0 of the range and of the wide search.")
@@ -64,10 +70,20 @@ class PraatParams(BackendParams):
     def _check(self) -> "PraatParams":
         if not self.fcpe_range_low_percentile < self.fcpe_range_high_percentile:
             raise ValueError("fcpe_range_low_percentile must be under fcpe_range_high_percentile")
+        if not self.fcpe_chunk_s > 2 * self.fcpe_overlap_s:
+            raise ValueError("fcpe_chunk_s must be over twice fcpe_overlap_s")
         return self
 
 
-@voice_backend("praat", "4", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams)
+_F0_STEP = Fixed(
+    names=("f0_hz", "f0_strength"),
+    param="hop_length_s",
+    values=(None,),
+    reason="FCPE's frame step is fixed at 10 ms, so the f0 track takes no hop_length_s",
+)
+
+
+@voice_backend("praat", "4", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams, fixed=(_F0_STEP,))
 class Praat:
     """FCPE's f0 and Praat's intensity, harmonicity, spectral, formant, jitter and shimmer of mono 16 kHz audio.
 

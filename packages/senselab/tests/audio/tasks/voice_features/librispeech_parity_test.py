@@ -70,6 +70,7 @@ def test_member_features_librispeech_parity(real_worker: RealWorkers, tmp_path: 
         got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
         ranged = item["ranged"]["summary"]
         shared = [f for f in PASS_2 if f in ranged]
+        assert set(shared) == set(PASS_2), sorted(set(PASS_2) - set(shared))
         assert {f: got[f] for f in shared} == pytest.approx({f: ranged[f] for f in shared}, rel=1e-9, nan_ok=True)
         track = _irregular(
             _recording(_real(real_worker, "praat", audio, output="track", features=["hnr_db"])["tracks"]), "hnr"

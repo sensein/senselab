@@ -1,0 +1,4 @@
+# The bounds a chunked FCPE pass is compared with the single pass under, over a recording of several chunks.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+f0_rtol: 2.0e-03
+confidence_atol: 5.0e-02

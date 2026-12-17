@@ -802,6 +802,18 @@ The causes under which an item cannot have the value, so the absence is itself a
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
 
+## packages/senselab/tests/audio/tasks/voice_features/data/fcpe_chunking.yaml
+
+The bounds a chunked FCPE pass is compared with the single pass under, derived under `audio.voice_features`, `FCPE chunks`.
+
+### f0_rtol
+
+2e-3: about 4 times the largest relative difference of the f0 of frames voiced in both passes measured on 12 s of voices (4.4e-4), so that a change of the chunking that moves frames past the model's own normalisation noise fails.
+
+### confidence_atol
+
+5e-2: about 2.4 times the largest difference of the confidence measured on the same voices (0.021).
+
 ## packages/senselab/tests/audio/tasks/voice_features/data/cross_host.yaml
 
 ### thresholds
@@ -831,11 +843,13 @@ The formant frequencies and bandwidths are split because the bandwidths differ a
 
 ### output
 
-`summary` is 1.x's one row per recording; `track` is the phonation tracks of 1.x (`f0_track`, `hnr_track`, `formant_track`). A track is one `recording@3.0` of irregular groups in whole ns (1.x's shape): `f0` holds `f0_hz` and `f0_strength` at FCPE's own frame times (10 ms; `hop_length_s` does not apply to it), `hnr` holds `hnr_db` and `formants` holds `f1_hz` to `f4_hz` and `b1_hz` to `b4_hz`, both at Praat's frame times. `f0_strength` is FCPE's latent peak, the confidence the voicing threshold is applied to. A frame with no value is NaN: an unvoiced f0 and Praat's -200 dB for a silent frame are not values. Where neither FCPE nor the wide search places a pitch, the hnr group runs over the search range and every f0 is NaN.
+`summary` is 1.x's one row per recording; `track` is the phonation tracks of 1.x (`f0_track`, `hnr_track`, `formant_track`). A track is one `recording@3.0` of irregular groups in whole ns (1.x's shape): `f0` holds `f0_hz` and `f0_strength` at FCPE's own frame times (10 ms; a `hop_length_s` with an f0 track feature is refused at plan time, `Offers.fixed`), `hnr` holds `hnr_db` and `formants` holds `f1_hz` to `f4_hz` and `b1_hz` to `b4_hz`, both at Praat's frame times. `f0_strength` is FCPE's latent peak, the confidence the voicing threshold is applied to. A frame with no value is NaN: an unvoiced f0 and Praat's -200 dB for a silent frame are not values. Where neither FCPE nor the wide search places a pitch, the hnr group runs over the search range and every f0 is NaN.
+
+FCPE's frame k is labelled `k * hop` (0, 10, 20 ms) and torchfcpe's frame at the end of a whole number of hops, which it appends, is dropped. The review of Task 13b read the mel window of frame k as centred at `k * hop + 5 ms` (an impulse at 0.505 s peaks in the mel of frame 50) and asked for that label. The model's output is not aligned to its mel window: on harmonic glides of 300 Hz per second (100 to 400 Hz, 400 to 100 Hz, 200 to 500 Hz, 1 s, frames above 0.3 confidence between 0.15 s and 0.85 s) the mean absolute difference between FCPE's f0 and the glide's f0 at the frame's time is 0.32, 0.53 and 0.33 Hz at the label `k * hop`, and 1.42, 2.0 and 1.4 Hz at 5 ms before it and 1.58, 1.0 and 1.6 Hz at 5 ms after it (signed bias at the label -0.08, -0.5 and -0.1 Hz); a fitted lag over a 0.5 ms grid is -0.5, +1.5 and +0.0 ms. The label stays `k * hop`; `test_each_f0_frame_is_labelled_with_the_time_its_f0_is_that_of` holds a glide's f0 to 0.8 Hz at the label, under the 1.0 to 2.0 Hz a 5 ms shift gives. The benchmark's FCPE tracker uses the same label and its glide self-check lag for FCPE is 0 to 1 ms.
 
 ### f0_range_hz
 
-`None` derives the recording's own range from FCPE's voiced f0, and only for the groups that read it (not `duration`, not `pitch`, not the formant track): the 1st percentile divided by 1.2 to the 99th percentile times 1.2, clipped to the search range of 50 to 600 Hz (owner, 2026-12-16: FCPE for pitch, Praat for the rest; this replaces the provisional 1.x narrowing of 2026-12-15, register R-366). Where FCPE has no voiced frame the range is 1.x's `derive_f0_range`: a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params, and where that finds no pitch either the groups that read the range are NaN. `pitch_range_from_fcpe` is 1 for the first and 0 for the fallback. `pitch_frames` counts the voiced frames the range came from, `pitch_frames_outside_range` those of them outside it (clipping, or the fallback's narrowing, leaves some), and `pitch_range_fell_back` is 1 where the fallback's narrowing was pinned to the search range. Every group that reads the range reads the one derived. A given range replaces the derivation and is used exactly by Praat; it also bounds FCPE's voiced frames, so that f0 outside it is unvoiced. `pitch_floor` and `pitch_ceiling` echo it, and `pitch_frames`, `pitch_frames_outside_range`, `pitch_range_fell_back` and `pitch_range_from_fcpe`, which describe the derivation, are NaN.
+`None` derives the recording's own range from FCPE's voiced f0, and only for the groups that read it (not `duration`, not `pitch`, not the formant track): the 1st percentile divided by 1.2 to the 99th percentile times 1.2, over the voiced f0 that lies in the search range of 50 to 600 Hz, clipped to it (owner, 2026-12-16: FCPE for pitch, Praat for the rest; this replaces the provisional 1.x narrowing of 2026-12-15, register R-366). Where FCPE has no voiced f0 in the search range, or the range is not ordered (floor under ceiling), it is 1.x's `derive_f0_range`: a wide autocorrelation pass over the search range, narrowed by the percentile rules of the backend params, and where that finds no pitch either the groups that read the range are NaN. `pitch_range_from_fcpe` is 1 for the first and 0 for the fallback. `pitch_frames` counts the voiced frames the range came from (all of FCPE's, including those outside the search range), `pitch_frames_outside_range` those of them outside it (clipping, or the fallback's narrowing, leaves some), and `pitch_range_fell_back` is 1 where the fallback's narrowing was pinned to the search range. Every group that reads the range reads the one derived. A given range replaces the derivation and is used exactly by Praat, and does not touch FCPE (owner, 2026-12-16): the f0 track and the f0 mean and deviation are over all of FCPE's voiced frames, and `pitch_frames_outside_range` counts those outside the given range, so nothing is cut silently (register R-363). `pitch_floor` and `pitch_ceiling` echo it, and `pitch_frames`, `pitch_range_fell_back` and `pitch_range_from_fcpe`, which describe the derivation, are NaN.
 
 The change from 1.x is deliberate (owner, 2026-12-16): 1.x parity is not a goal for the range or the f0 columns. The Praat measures themselves still equal 1.x's over a given range, which the parity tests run (`test_member_features_librispeech_parity` runs 1.x pass 2 over the range 2.x derived).
 
@@ -862,7 +876,21 @@ The trade-off: 0.3 removes most false voiced frames (Keele 14.8% to 4.0%, voicin
 
 **The range rule (`fcpe_range_low_percentile` 1, `fcpe_range_high_percentile` 99, `fcpe_range_margin` 1.2).** The study measured Praat's own f0 (pitch by autocorrelation over the range) against the laryngograph for three margins `m` of the range [p1 / m, p99 * m] of FCPE's voiced f0 at threshold 0.3, and for 1.x's narrowing. `m` was chosen on PTDB-TUG by the lowest Praat gross pitch error (GPE): 1.0 gave 2.89%, 1.1 gave 1.783% and 1.2 gave 1.782%; 1.x's range gave 2.20%. On Keele the difference from 1.x was not significant (1.04% for 1.x, 1.10% for 1.2). Against the range of 1.x, over the 4718 recordings of PTDB-TUG at `m` 1.2, local jitter changes by a median of 4.9% (90th percentile 16%), local shimmer by 2.3% (8.6%) and mean HNR by 0.58 dB (90th percentile 1.07 dB). FCPE gave a range for every recording of both corpora, so the fallback never ran in the study.
 
-The percentiles 1 and 99 are the study's (`robust_percentiles` of the benchmark settings), not tuned.
+The percentiles 1 and 99 are the study's (`robust_percentiles` of the benchmark settings), not tuned. Two choices are ties within the study's noise: the threshold 0.2 against 0.3 (VDE 0.02994 against 0.02984) and `m` 1.1 against 1.2 (GPE 0.01783 against 0.01782), and the PTDB-TUG gain of Praat's GPE over 1.x (2.20% to 1.78%) lies inside overlapping bootstrap intervals; 0.3 and 1.2 are the minima, not a measured separation.
+
+### FCPE chunks (fcpe_chunk_s, fcpe_overlap_s)
+
+FCPE runs in chunks of `fcpe_chunk_s` seconds with `fcpe_overlap_s` seconds of context either side, and the frames of each chunk's own span are kept (`stitched`); the memory of a pass is that of a chunk, not of the item. Measured on a loaded laptop (upper bounds), CPU, peak resident memory above the memory after the weights are loaded, one pass over audio of the length given (chunk plus two seconds of context):
+
+| audio of a pass | 32 s | 62 s | 122 s | 242 s | 482 s | 962 s |
+|---|---|---|---|---|---|---|
+| peak above the weights | 81 MiB | 159 MiB | 410 MiB | 840 MiB | 1760 MiB | 3430 MiB |
+
+A pass costs about 3.5 MiB per second of audio, so one pass over a recording of 570 s fills a budget of 2 GiB above the weights (the per-worker budget). Chunked over 240 s with 1 s of context, 240, 480, 1200 and 2400 s of audio peak at 833, 897, 1315 and 1500 MiB above the weights, which include the item's own float64 samples (31, 61, 154 and 293 MiB); without them 802, 836, 1161 and 1207 MiB: it rises by about 400 MiB over the first chunks (the allocator keeps what a pass released) and is then flat in the length of the item. `fcpe_chunk_s` is 240, the largest chunk of the table whose pass (840 MiB) with that 400 MiB stays under half the budget; 480 s would not (1760 + 400 MiB). A recording of 240 s or less is one pass and equals the single pass exactly.
+
+`fcpe_overlap_s` is 1.0, over the receptive field of the model: the input stack (two convolutions of kernel 3, 2 frames either side), six conformer layers of one depthwise convolution of kernel 31 each (15 frames each, 90) and the mel window of 1024 samples (about 4 frames) are 96 frames, 0.96 s, and the parameter may not be below it. The model is not exactly local: its input stack normalises with a `GroupNorm` over the whole pass, so a chunk's result differs from the single pass's by the difference of the normalisation statistics, not by the edge. On 12 s of voices (the voiced fixture, two excursion voices) at chunks of 2.5, 4, 6 and 8 s with 1 s of context, no frame changes its voicing at the threshold 0.3 (0 of 1200); on voiced frames the f0 differs by at most 4.4e-4 relative (0.071 Hz) and the confidence by at most 0.021; at a context of 2 s the differences do not fall (0.053 Hz, 0.015), so they are not the edge. The bounds the test holds a chunked pass to are `f0_rtol` 2e-3 and `confidence_atol` 5e-2, about 4 and 2.4 times the measured maxima, with the same frames voiced.
+
+The `limits` test `test_no_model_call_holds_more_than_a_chunk_and_its_overlap_whatever_the_length` checks the mechanism: whatever the length, no pass is given more than a chunk and its context, and the passes are the chunks.
 
 ### win_length_s, hop_length_s
 

@@ -1,6 +1,7 @@
 """FCPE as the pitch of `audio.voice_features`: its voicing, its f0 summary, and the f0 range it gives Praat."""
 
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -53,11 +54,10 @@ def _range(voiced: list[float], wide: WideSound | None = None, **backend: float)
 
 
 @pytest.mark.logic
-def test_a_frame_is_voiced_when_its_confidence_is_over_the_threshold_and_its_f0_is_a_pitch_inside_the_bounds() -> None:
-    """Strictly over the threshold; an f0 of 0 is no pitch; bounds, where given, are inclusive."""
+def test_a_frame_is_voiced_when_its_confidence_is_over_the_threshold_and_its_f0_is_a_pitch() -> None:
+    """Strictly over the threshold; an f0 of 0 is no pitch."""
     track = _track([100.0, 200.0, 300.0, 0.0, 150.0], [0.9, 0.3, 0.5, 0.9, 0.31])
     assert track.voiced(0.3).tolist() == [True, False, True, False, True]
-    assert track.voiced(0.3, (150.0, 250.0)).tolist() == [False, False, False, False, True]
     assert track.voiced(0.95).tolist() == [False] * 5
 
 
@@ -113,12 +113,46 @@ def test_the_percentiles_and_the_margin_are_backend_params() -> None:
 
 @pytest.mark.logic
 def test_the_voiced_frames_outside_the_range_are_counted() -> None:
-    """With p0 and p100 the range holds every voiced frame; with p1 and p99 the two extremes of 100 are outside."""
+    """With p0 and p100 the range holds every voiced frame; frames outside the search range are outside the range."""
     voiced = [120.0] * 98 + [330.0] + [62.0]
     inside, _ = _range(voiced, fcpe_range_low_percentile=0.0, fcpe_range_high_percentile=100.0, fcpe_range_margin=1.0)
     assert inside["pitch_frames_outside_range"] == 0.0
     clipped, _ = _range([120.0] * 98 + [700.0] + [40.0])
-    assert clipped["pitch_frames_outside_range"] == 2.0
+    assert clipped["pitch_frames_outside_range"] == 2.0 and clipped["pitch_frames"] == 100.0
+
+
+@pytest.mark.logic
+def test_the_percentiles_are_taken_over_the_voiced_f0_inside_the_search_range() -> None:
+    """Two frames at 800 Hz, above the search range, do not move the ceiling: p99 of the 98 at 120 Hz is 120 Hz."""
+    got, wide = _range([120.0] * 98 + [800.0] * 2, fcpe_range_margin=1.2)
+    assert [got["pitch_floor"], got["pitch_ceiling"]] == pytest.approx([100.0, 144.0])
+    assert (got["pitch_range_from_fcpe"], got["pitch_frames_outside_range"], wide.passes) == (1.0, 2.0, 0)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("hertz", [50.0, 55.0, 120.0, 300.0, 599.0, 600.0])
+def test_the_range_of_a_steady_tone_inside_the_search_range_is_ordered_and_inside_it(hertz: float) -> None:
+    """For tones of 50 to 600 Hz the floor is under the ceiling, both lie in 50 to 600 Hz, and FCPE gave the range."""
+    got, wide = _range([hertz] * 100)
+    assert 50.0 <= got["pitch_floor"] < got["pitch_ceiling"] <= 600.0, got
+    assert got["pitch_range_from_fcpe"] == 1.0 and wide.passes == 0
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("hertz", [30.0, 41.0, 601.0, 720.0, 900.0])
+def test_a_tone_outside_the_search_range_has_no_range_of_its_own_unless_the_wide_pass_finds_one(hertz: float) -> None:
+    """FCPE's f0 outside 50 to 600 Hz gives no range: the wide pass decides, and with no pitch there it is `NoPitch`."""
+    with pytest.raises(pr.NoPitch):
+        _range([hertz] * 100, WideSound([0.0] * 10))
+    got, wide = _range([hertz] * 100, WideSound([120.0] * 100))
+    assert (got["pitch_range_from_fcpe"], got["pitch_frames_outside_range"], wide.passes) == (0.0, 0.0, 1)
+
+
+@pytest.mark.logic
+def test_a_margin_of_one_on_a_single_f0_gives_no_ordered_range_and_falls_back() -> None:
+    """A range of floor equal to ceiling is not a range: the narrowing of the wide pass is used and says so."""
+    got, wide = _range([120.0] * 100, WideSound([150.0] * 100), fcpe_range_margin=1.0)
+    assert got["pitch_floor"] < got["pitch_ceiling"] and got["pitch_range_from_fcpe"] == 0.0 and wide.passes == 1
 
 
 @pytest.mark.logic
@@ -154,11 +188,13 @@ def test_the_summary_records_the_source_of_the_range_and_its_fallback() -> None:
 
 
 @pytest.mark.logic
-def test_a_given_range_bounds_the_voiced_frames_and_is_not_derived() -> None:
-    """With `f0_range_hz` only the frames inside it are voiced; FCPE's range rule is not run."""
+def test_a_given_range_leaves_fcpe_alone_and_counts_the_voiced_frames_outside_it() -> None:
+    """With `f0_range_hz` the f0 mean is over every voiced frame; the frames outside the range are counted."""
     engine = Engine([100.0, 110.0, 120.0, 130.0])
     given = pr.Settings(0.025, 0.005, (115.0, 135.0), BACKEND)
-    assert engine.summary(SAMPLES, ["mean_f0_hertz", "pitch_floor"], given) == [125.0, 115.0]
+    names = ["mean_f0_hertz", "pitch_floor", "pitch_frames_outside_range"]
+    assert engine.summary(SAMPLES, names, given) == [115.0, 115.0, 2.0]
+    assert engine.wide.passes == 0
 
 
 @pytest.mark.logic
@@ -190,3 +226,61 @@ def test_the_bundled_weights_are_checked_against_their_sha256(tmp_path: Path) ->
     with pytest.raises(ValueError, match="sha256"):
         pr.verify_weights(weights, hashlib.sha256(b"other").hexdigest())
     assert len(pr.FCPE_WEIGHTS_SHA256) == 64 and int(pr.FCPE_WEIGHTS_SHA256, 16) >= 0
+
+
+@pytest.mark.logic
+def test_frame_k_is_labelled_k_hops_from_the_start() -> None:
+    """FCPE's frame k describes the f0 at k * hop, so that is its time."""
+    assert pr.frame_times(3, 160, 16000).tolist() == pytest.approx([0.0, 0.01, 0.02])
+    assert pr.frame_times(2, 100, 10000).tolist() == pytest.approx([0.0, 0.01])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("samples", "frames"), [(16000, 100), (16080, 101), (16081, 101), (16021, 101), (960, 6)])
+def test_only_the_frames_before_the_end_of_the_audio_are_kept(samples: int, frames: int) -> None:
+    """The frame torchfcpe appends at the end of a whole number of hops is dropped: a frame is kept before the end."""
+    assert pr.frames_inside(samples, 160) == frames
+
+
+def _local_infer(hop: int = 160, window: int = 1024) -> Callable[[numpy.ndarray], tuple[numpy.ndarray, numpy.ndarray]]:
+    """A stand-in for the model whose frame j sums only the samples of its window: a local receptive field."""
+    pad = (window - hop) // 2
+
+    def infer(x: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
+        sums = numpy.array(
+            [x[max(j * hop - pad, 0) : max(j * hop - pad + window, 0)].sum() for j in range(x.size // hop + 1)]
+        )
+        return sums, 2 * sums
+
+    return infer
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("samples", [16000, 16021, 40000, 96159])
+def test_chunks_stitched_at_frame_boundaries_equal_the_single_pass(samples: int) -> None:
+    """A recording over several chunks gives the frames the one pass gives, f0 and confidence."""
+    x = numpy.random.default_rng(3).standard_normal(samples)
+    infer, frames = _local_infer(), pr.frames_inside(samples, 160)
+    want = infer(x)
+    for chunk, overlap in ((20, 5), (7, 5), (frames, 5), (frames + 50, 5)):
+        got = pr.stitched(infer, x, 160, frames, chunk, overlap)
+        assert numpy.array_equal(got[0], want[0][:frames]) and numpy.array_equal(got[1], want[1][:frames])
+
+
+@pytest.mark.logic
+def test_chunks_without_overlap_differ_from_the_single_pass_at_their_boundaries() -> None:
+    """The overlap is what makes the stitch equal: with none, the frames at a chunk edge lose their context."""
+    x = numpy.random.default_rng(4).standard_normal(16000)
+    infer, frames = _local_infer(), pr.frames_inside(16000, 160)
+    got = pr.stitched(infer, x, 160, frames, 20, 0)[0]
+    assert not numpy.array_equal(got, infer(x)[0][:frames])
+
+
+@pytest.mark.logic
+def test_the_chunk_and_overlap_are_backend_params_with_a_default_overlap_over_the_receptive_field() -> None:
+    """The overlap default covers FCPE's receptive field (6 layers of kernel 31 and 2 of 3, and the mel window)."""
+    declared = PraatParams()
+    assert declared.fcpe_chunk_s > 2 * declared.fcpe_overlap_s > 0
+    assert declared.fcpe_overlap_s >= (6 * 15 + 2 + 4) * 0.01
+    with pytest.raises(ValueError, match="fcpe_chunk_s"):
+        PraatParams(fcpe_chunk_s=1.0, fcpe_overlap_s=1.0)

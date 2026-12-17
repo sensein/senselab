@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -202,15 +202,31 @@ def test_track_output_is_one_recording_of_irregular_groups_on_the_audios_clock()
 
 
 @pytest.mark.logic
-def test_hop_length_is_the_step_of_the_frame_times_in_exact_ns() -> None:
-    """A hop of 0.01 s puts the frames 10_000_000 ns apart, and a hop that is no whole ns rounds each time alone."""
+def test_hop_length_is_the_step_of_the_praat_frame_times_and_the_f0_step_is_fcpes_in_exact_ns() -> None:
+    """A hop of 0.01 s puts the hnr frames 10_000_000 ns apart; f0 sits at FCPE's fixed 10 ms whatever the hop."""
     audio = _audio(_tone(1.0))
-    out = _run("praat", [_item("a", audio)], output="track", features=["f0_hz"], hop_length_s=0.01)
-    group = _irregular(_recording(out[0]["outputs"]["tracks"]), "f0")
-    assert (
-        numpy.unique(numpy.diff(group.timestamps_ns)).tolist() == [10_000_000] and group.timestamps_ns[0] == 5_000_000
-    )
+    for hop, step in ((0.01, 10_000_000), (0.004, 4_000_000)):
+        out = _run("praat", [_item("a", audio)], output="track", features=["hnr_db", "f0_hz"], hop_length_s=hop)
+        recording = _recording(out[0]["outputs"]["tracks"])
+        hnr, f0 = _irregular(recording, "hnr"), _irregular(recording, "f0")
+        assert numpy.unique(numpy.diff(hnr.timestamps_ns)).tolist() == [step] and hnr.timestamps_ns[0] == step // 2
+        assert numpy.unique(numpy.diff(f0.timestamps_ns)).tolist() == [round(pr.FCPE_HOP_SECONDS * NS)]
     assert common.ns_of(0.0012345678) == 1_234_568 and common.ns_of(0.0012345674) == 1_234_567
+
+
+@pytest.mark.logic
+def test_a_hop_is_refused_at_plan_time_where_the_f0_track_is_asked_for() -> None:
+    """FCPE's step is fixed at 10 ms: a `hop_length_s` with the f0 track (named, or all by default) is refused."""
+    spec = _backend("audio.voice_features", "praat")
+    for features in (None, ("f0_hz",), ("hnr_db", "f0_strength")):
+        refused = spec.unsupported(VoiceFeaturesParams(output="track", features=features, hop_length_s=0.005))
+        assert len(refused) == 1 and "hop_length_s=0.005" in refused[0] and "10 ms" in refused[0], features
+    for allowed in (
+        {"output": "track", "features": ("hnr_db", "f1_hz"), "hop_length_s": 0.005},
+        {"output": "track", "features": ("f0_hz",)},
+        {"output": "summary", "hop_length_s": 0.005},
+    ):
+        assert spec.unsupported(VoiceFeaturesParams(**allowed)) == [], allowed
 
 
 @pytest.mark.logic
@@ -828,8 +844,8 @@ def test_a_given_f0_range_runs_the_default_features_and_echoes_the_range(real_wo
     assert summary.values is not None
     row = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
     assert (row["pitch_floor"], row["pitch_ceiling"]) == (75.0, 500.0)
-    derived = ["pitch_frames", "pitch_frames_outside_range", "pitch_range_fell_back", "pitch_range_from_fcpe"]
-    assert numpy.isnan([row[n] for n in derived]).all()
+    derived = ["pitch_frames", "pitch_range_fell_back", "pitch_range_from_fcpe"]
+    assert numpy.isnan([row[n] for n in derived]).all() and row["pitch_frames_outside_range"] == 0.0
     assert abs(row["mean_f0_hertz"] - 200.0) < 1.0
 
 
@@ -930,3 +946,98 @@ def test_the_cross_host_bounds_accept_what_hosts_differ_by_and_refuse_more_and_a
     assert compare({"t": track}, {"t": _row(130.0)[1]}, TRACK_BOUNDS["formant_bandwidths"]).agree is False
     assert compare({"t": track}, {"t": _row(100.0, time_ns=1_000_001)[1]}, CROSS_HOST).agree is False
     assert compare({"s": summary}, {"s": near_summary}, RunConfigFile.load().thresholds).agree is False
+
+
+def _glide(
+    start_hz: float, end_hz: float, seconds: float = 1.0
+) -> tuple[numpy.ndarray, Callable[[numpy.ndarray], numpy.ndarray]]:
+    """A harmonic tone gliding linearly from `start_hz` to `end_hz`, and its f0 in Hz at a time in seconds."""
+
+    def f0_at(t: numpy.ndarray) -> numpy.ndarray:
+        return start_hz + (end_hz - start_hz) * t / seconds
+
+    t = numpy.arange(round(seconds * 16000)) / 16000
+    phase = 2 * numpy.pi * numpy.cumsum(f0_at(t)) / 16000
+    tone = sum(numpy.sin(k * phase) / k for k in range(1, 5))
+    return numpy.asarray(0.2 * tone, dtype=numpy.float32), f0_at
+
+
+@pytest.mark.env
+@pytest.mark.parametrize(("start_hz", "end_hz"), [(100.0, 400.0), (400.0, 100.0)])
+def test_each_f0_frame_is_labelled_with_the_time_its_f0_is_that_of(
+    real_worker: RealWorkers, start_hz: float, end_hz: float
+) -> None:
+    """On a 300 Hz per second glide a frame's f0 is the glide's at its label within 0.8 Hz; 5 ms is 1.5 Hz."""
+    samples, f0_at = _glide(start_hz, end_hz)
+    group = _irregular(
+        _recording(_real(real_worker, "praat", _audio(samples), output="track", features=["f0_hz"])["tracks"]), "f0"
+    )
+    times = group.timestamps_ns / NS
+    inside = (times > 0.15) & (times < 0.85) & numpy.isfinite(group.data[0])
+    assert inside.sum() > 50
+    error = group.data[0][inside] - f0_at(times[inside])
+    assert abs(error.mean()) < 0.8 and numpy.abs(error).mean() < 0.8, (error.mean(), numpy.abs(error).mean())
+
+
+def _harmonic_tone(hertz: float, seconds: float = 1.5) -> numpy.ndarray:
+    t = numpy.arange(round(seconds * 16000)) / 16000
+    tone = sum(numpy.sin(2 * numpy.pi * hertz * k * t) / k for k in range(1, 4))
+    return numpy.asarray(0.2 * tone, dtype=numpy.float32)
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("hertz", [30.0, 45.0, 80.0, 400.0, 700.0, 900.0])
+def test_a_tone_of_any_pitch_has_an_ordered_range_or_none_and_never_a_range_with_every_measure_missing(
+    real_worker: RealWorkers, hertz: float
+) -> None:
+    """The range is in 50 to 600 Hz with its floor under its ceiling, or missing; a range means the measures exist."""
+    names = ["pitch_floor", "pitch_ceiling", "pitch_range_from_fcpe", "mean_intensity_db", "mean_f0_hertz"]
+    summary = _intervals(_real(real_worker, "praat", _audio(_harmonic_tone(hertz)), features=names)["features"])
+    assert summary.values is not None
+    got = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
+    ranged = numpy.isfinite(got["pitch_floor"])
+    assert ranged == numpy.isfinite(got["pitch_ceiling"]) == numpy.isfinite(got["mean_intensity_db"]), got
+    if ranged:
+        assert 50.0 <= got["pitch_floor"] < got["pitch_ceiling"] <= 600.0, got
+    if numpy.isfinite(got["mean_f0_hertz"]):
+        assert abs(got["mean_f0_hertz"] / hertz - 1.0) < 0.05, got
+
+
+@pytest.mark.env
+def test_a_given_range_leaves_the_f0_mean_and_track_alone_and_counts_the_voiced_frames_outside_it(
+    real_worker: RealWorkers,
+) -> None:
+    """With [75, 125] on a voice gliding 120 to 140 Hz, FCPE's f0 is unchanged and the frames above 125 are counted."""
+    audio = _audio(voice_signals.voiced())
+    names = ["mean_f0_hertz", "std_f0_hertz", "pitch_frames_outside_range"]
+    default = _intervals(_real(real_worker, "praat", audio, features=names)["features"])
+    given = _intervals(_real(real_worker, "praat", audio, features=names, f0_range_hz=[75.0, 125.0])["features"])
+    assert default.values is not None and given.values is not None
+    assert given.values[0, :2].tolist() == default.values[0, :2].tolist()
+    assert given.values[0, 2] > 20 and default.values[0, 2] == 0
+    track = _real(real_worker, "praat", audio, output="track", features=["f0_hz"])["tracks"]
+    ranged = _real(real_worker, "praat", audio, output="track", features=["f0_hz"], f0_range_hz=[75.0, 125.0])["tracks"]
+    assert compare({"tracks": track}, {"tracks": ranged}, CROSS_HOST).agree
+
+
+@pytest.mark.env
+def test_fcpe_over_several_chunks_equals_the_single_pass(real_worker: RealWorkers) -> None:
+    """9 s of speech-like audio in chunks of 2.5 s with 1 s of context give the single pass's frames and voicing."""
+    samples = numpy.concatenate(
+        [voice_signals.voiced(3.0), voice_signals.excursion("120 to 330")[:48000], voice_signals.voiced(3.0)]
+    )
+    audio = _audio(samples)
+    chunked = {
+        "backend_params": praat_backend.PraatParams(fcpe_chunk_s=2.5, fcpe_overlap_s=1.0).model_dump(mode="json")
+    }
+    names = {"output": "track", "features": ["f0_hz", "f0_strength"]}
+    single = _irregular(_recording(_real(real_worker, "praat", audio, **names)["tracks"]), "f0")
+    stitched = _irregular(_recording(_real(real_worker, "praat", audio, **names, **chunked)["tracks"]), "f0")
+    assert single.timestamps_ns.tolist() == stitched.timestamps_ns.tolist() and single.timestamps_ns.size > 800
+    bound = yaml.safe_load((HERE / "data" / "fcpe_chunking.yaml").read_text())
+    f0, strength = (
+        [c.name for c in single.channels].index("f0_hz"),
+        [c.name for c in single.channels].index("f0_strength"),
+    )
+    numpy.testing.assert_allclose(stitched.data[f0], single.data[f0], rtol=bound["f0_rtol"], equal_nan=True)
+    numpy.testing.assert_allclose(stitched.data[strength], single.data[strength], rtol=0, atol=bound["confidence_atol"])
