@@ -134,10 +134,8 @@ DEFAULT_BINNED_OUTLIER_Z = 2.0
 DEFAULT_BINNED_LOW_RANGE_HZ: Tuple[float, float] = (60.0, 250.0)
 DEFAULT_BINNED_HIGH_RANGE_HZ: Tuple[float, float] = (100.0, 500.0)
 
-# Praat's own defaults for ``To Pitch (ac)``. They decide which frames count as voiced, and the
-# voicing threshold moves mean F0 and F0 SD more than the range rule does (B2AI v4.1 tests,
-# sensein/b2aiprep#373): raising it to 0.65 cut recordings with a wrong mean F0 and an inflated F0 SD
-# on laryngograph-referenced speech, at the cost of some dropped voiced frames.
+# Praat's own defaults for ``To Pitch (ac)``; they decide which frames count as voiced. The module doc
+# (doc.md) says when a higher voicing threshold is worth setting.
 DEFAULT_PITCH_VOICING_THRESHOLD = 0.45
 DEFAULT_PITCH_SILENCE_THRESHOLD = 0.03
 
