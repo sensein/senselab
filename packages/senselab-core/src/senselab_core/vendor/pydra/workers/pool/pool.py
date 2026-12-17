@@ -546,6 +546,13 @@ class WarmPool:
         self.faults = faults
         self.classify = classify
         self.settings = settings
+        not_cpu = [c.name for c in self.classes if c.device != "cpu"]
+        if settings.recheck_fraction > 0 and not_cpu:
+            raise ValueError(
+                f"recheck_fraction={settings.recheck_fraction} with classes {not_cpu} that are "
+                "not cpu: a re-check runs on the coordinator's CPU, so it would compare another "
+                "device's results; give those classes a pool with recheck_fraction=0"
+            )
         self.codec = codec
         # each run's binding, by its run token (`_RUN`): the report of the jobs it submits
         self._reports: dict[object, ty.Callable[["Job", "Outcome"], None]] = {}
@@ -1458,6 +1465,7 @@ class WarmPool:
             self._fence()
             return
         now = time.monotonic() if now is None else now
+        self._drop_lifted_holds()
         self._hold_broken()
         self._write()
         reports: list[tuple["Job", _Job | None, "Outcome"]] = []
@@ -2129,6 +2137,20 @@ class WarmPool:
         self._broken[cls.name] = why
         self._hold_broken()
 
+    def _drop_lifted_holds(self) -> None:
+        """Forget each hold whose storage mark was lifted (``pydracli pool release-hold``), so
+        the residency's jobs are placed again"""
+        if not self._held:
+            return
+        with self._lock:
+            queues = {queue for queue, _ in self._held}
+        marked = {
+            (q, label) for q in queues for label in self.pool.holds(q, self.epoch)
+        }
+        with self._lock:
+            for key in [k for k in self._held if k not in marked]:
+                del self._held[key]
+
     def _held_reason(
         self, queue: str, job: "Job", residency: ty.Sequence[dict]
     ) -> str | None:
@@ -2148,8 +2170,7 @@ class WarmPool:
         """Report every open job placed on a broken class, or of a residency a worker held on its
         queue in this epoch, ``NotRun(held=True)``: queued, followed, or re-placed onto it since.
         Jobs of other residencies on the same queue (``residency="ignore"``) are not held. A hold is
-        kept for the epoch, also after ``pydracli pool release-hold`` lifts its mark: a later job of
-        it is reported held until a new coordinator (a new epoch) takes the pool.
+        kept until ``pydracli pool release-hold`` lifts its mark (`_drop_lifted_holds`).
         """
         if not self._broken and not self._held:
             return

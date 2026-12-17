@@ -1,13 +1,13 @@
 {
     "format": "vendored-source@1.0",
     "repository": "https://github.com/satra/pydra",
-    "commit": "95e89a9ee4da01aeb9967def7e7d07b1b5de5705",
-    "branch": "integration/senselab-r29",
-    "upstream_tree": "7bec0759d8b4fa0ec64882ea10d586159ed4ae7c",
-    "vendored_tree": "4c9de06bb0e286efec87d3ac4394f5905cf4634c",
+    "commit": "57de3257d13a3deff0e036afca523704806baf3b",
+    "branch": "integration/senselab-r30",
+    "upstream_tree": "1920005eadcfdd6c35824547460544a1e723d9f2",
+    "vendored_tree": "e22ea27cca649b208bc516aaec2bbd3a6d7b729c",
     "rewrite": "5653281b111807ce4fbca52fb4e3e75bd033689981952a5daa201dd2ca06472a",
     "license_blob": "ed4d8faa5e5b59d758d116119dc7df43bdda45ae",
-    "version": "1.0a13.dev421+g95e89a9ee",
+    "version": "1.0a13.dev449+g57de3257d",
     "version_tag": "v1.0a12",
     "dependencies": [
         "attrs >=24.2.0",

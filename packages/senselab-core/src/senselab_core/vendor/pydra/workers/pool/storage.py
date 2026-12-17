@@ -41,6 +41,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import time
 import typing as ty
 import uuid
@@ -807,7 +808,7 @@ class PoolRoot:
         return ticket
 
     def put(self, queue: str, ticket: Ticket) -> str:
-        """Put ``ticket`` on ``queue``: the ticket file, a generation per job, then its slot.
+        """Put ``ticket`` on ``queue``: a generation per job, the ticket file, then its slot.
 
         Each job's attempt is that of its next generation. A put is idempotent: jobs already held by
         the very ticket this put would write (an earlier put of the same work, or one interrupted)
@@ -828,26 +829,28 @@ class PoolRoot:
         if ticket.queue != queue:
             raise ValueError(f"a ticket of queue {ticket.queue!r} is put on {queue!r}")
         q = self.queue(queue)
-        held: dict[JobKey, str] = {}
+        held: dict[JobKey, tuple[str, dict]] = {}
         jobs = []
         for job in ticket.jobs:
             newest = self.newest(*job.key)
             holder = self._holder(newest, job.key)
             if holder is not None:
-                held[job.key] = holder
+                held[job.key] = holder, newest[1]
                 jobs.append(attrs.evolve(job, attempt=newest[1]["attempt"]))
             else:
                 g = newest[0] + 1 if newest else 0
                 jobs.append(attrs.evolve(job, attempt=f"{self.pool_id}.{g}"))
         candidate = attrs.evolve(ticket, jobs=jobs)
         digest = candidate.digest
-        for job, holder in held.items():
+        for job, (holder, record) in held.items():
             if holder != digest:
+                self._repair(record)  # an interrupted put may have left it no slot
                 raise JobHeld(job, holder)
-        _create(q.tickets, f"{digest}.json", candidate.canonical())
         for job in candidate.jobs:
             if job.key not in held:
                 self._allocate(job.key, ticket=digest, queue=q.label, cause="put")
+        # published only once its jobs' generations name it, so a taker finds them held
+        _create(q.tickets, f"{digest}.json", candidate.canonical())
         self._ensure_slot(q, digest, len(candidate.jobs))
         return digest
 
@@ -1173,8 +1176,6 @@ class PoolRoot:
         listings stay as long as its live tickets. Its slot stays in the index (a segment is walked by
         its slot numbers); its jobs' newest generations stay, naming a ticket that is gone, which
         holds nothing. Return how many tickets went."""
-        import shutil
-
         removed = 0
         now = time.time()
         with _dir(self._root, "queues") as queues:
@@ -1643,15 +1644,26 @@ class PoolRoot:
 
     def release_holds(self, queue: str, label: str | None = None) -> int:
         """Lift the holds of ``queue`` (of the residency ``label`` only, when given), whatever their
-        epoch; return how many were lifted (``pydracli pool release-hold``)."""
+        epoch, and remove the lifted residencies' fault records, so their counts start again;
+        return how many holds were lifted (``pydracli pool release-hold``)."""
         q = self.queue(queue)
         lifted = 0
+        labels = set()
         for name in _names(q.dir):
             m = _HELD.fullmatch(name)
             if m and (label is None or m.group(2) == label):
+                labels.add(m.group(2))
                 with contextlib.suppress(FileNotFoundError):
                     q.dir.unlink(name)
                     lifted += 1
+        with _dir(q.dir, "faults") as faults:
+            for name in _names(faults):
+                epoch, _, owner = name.partition("-")
+                if epoch.isdigit() and owner in labels:
+                    aside = f"lifted-{uuid.uuid4().hex}"
+                    with contextlib.suppress(FileNotFoundError):
+                        faults.rename(name, faults, aside)
+                        shutil.rmtree(q.path / "faults" / aside, ignore_errors=True)
         return lifted
 
     def _current(self, epoch: int | None) -> int:
@@ -1860,7 +1872,8 @@ class PoolRoot:
         return claim
 
     def _repair(self, record: dict) -> None:
-        """Give the ticket a generation names its slot, if a move died before writing it."""
+        """Give the ticket a generation names its slot, if a put or a move died before
+        writing it."""
         q = self._by_label(record.get("queue", ""))
         digest = record.get("ticket", "")
         if q is None or not FINGERPRINT.fullmatch(digest):

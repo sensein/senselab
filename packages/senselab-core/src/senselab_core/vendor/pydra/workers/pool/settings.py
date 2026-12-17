@@ -55,6 +55,8 @@ class PoolSettings:
         ``SLURM_JOB_END_TIME``.
     recheck_fraction : float
         Fraction of settled jobs re-run alone and compared (RFC 0005 section 4.4); 0: none.
+        The re-check runs in the coordinator's process, on its host's CPU, so a pool whose
+        classes are not all cpu refuses a fraction above 0.
     start_deadline_s : float, optional
         Seconds of a failure streak after which a class with waiting jobs is broken; None: never.
     start_deadline_failures : int
