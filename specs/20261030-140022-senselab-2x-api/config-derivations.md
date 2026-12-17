@@ -725,18 +725,6 @@ The causes under which an item cannot have the value, so the absence is itself a
 
 The causes under which the run could not produce the value now: `awaiting-review` (a person has to decide first) and `resource-unavailable` (a device, model or service was not there). Nothing about the item prevents the value, so such an absence is never served from the store and the job is recomputed on the next run.
 
-## packages/senselab/tests/audio/tasks/voice_features/data/fcpe_chunking.yaml
-
-The bounds a chunked FCPE pass is compared with the single pass under, derived under `audio.voice_features`, `FCPE chunks`.
-
-### f0_rtol
-
-2e-3: about 4 times the largest relative difference of the f0 of frames voiced in both passes measured on 12 s of voices (4.4e-4), so that a change of the chunking that moves frames past the model's own normalisation noise fails.
-
-### confidence_atol
-
-5e-2: about 2.4 times the largest difference of the confidence measured on the same voices (0.021).
-
 ## packages/senselab/tests/audio/tasks/voice_features/data/cross_host.yaml
 
 ### thresholds
@@ -803,17 +791,34 @@ The percentiles 1 and 99 are the study's (`robust_percentiles` of the benchmark 
 
 ### FCPE chunks (fcpe_chunk_s, fcpe_overlap_s)
 
-FCPE runs in chunks of `fcpe_chunk_s` seconds with `fcpe_overlap_s` seconds of context either side, and the frames of each chunk's own span are kept (`stitched`); the memory of a pass is that of a chunk, not of the item. Measured on a loaded laptop (upper bounds), CPU, peak resident memory above the memory after the weights are loaded, one pass over audio of the length given (chunk plus two seconds of context):
+FCPE runs in chunks of `fcpe_chunk_s` seconds with `fcpe_overlap_s` seconds of context either side, and the frames of each chunk's own span are kept (`stitched`). The memory of a pass is that of a chunk, not of the item.
+
+**A different chunk size changes the result.** The input stack of the model normalises with a `GroupNorm` over the whole pass it sees, so a frame's f0 and voicing depend on the level and the content of everything else in that pass, whether the pass is a chunk or the whole item. An item of `fcpe_chunk_s` seconds or less is one pass and equals the single pass exactly. A longer item is normalised chunk by chunk, so its frames depend on where the chunks fall. `fcpe_chunk_s` and `fcpe_overlap_s` are therefore method params, not tuning knobs: they are backend params and so part of the call identity, and results of different chunkings never share a cache entry. The overlap carries the context of the convolutions (below), not the normalisation.
+
+Measured on a loaded laptop (upper bounds), CPU, peak resident memory above the memory after the weights are loaded, one pass over audio of the length given (a chunk plus two seconds of context):
 
 | audio of a pass | 32 s | 62 s | 122 s | 242 s | 482 s | 962 s |
 |---|---|---|---|---|---|---|
 | peak above the weights | 81 MiB | 159 MiB | 410 MiB | 840 MiB | 1760 MiB | 3430 MiB |
 
-A pass costs about 3.5 MiB per second of audio, so one pass over a recording of 570 s fills a budget of 2 GiB above the weights (the per-worker budget). Chunked over 240 s with 1 s of context, 240, 480, 1200 and 2400 s of audio peak at 833, 897, 1315 and 1500 MiB above the weights, which include the item's own float64 samples (31, 61, 154 and 293 MiB); without them 802, 836, 1161 and 1207 MiB: it rises by about 400 MiB over the first chunks (the allocator keeps what a pass released) and is then flat in the length of the item. `fcpe_chunk_s` is 240, the largest chunk of the table whose pass (840 MiB) with that 400 MiB stays under half the budget; 480 s would not (1760 + 400 MiB). A recording of 240 s or less is one pass and equals the single pass exactly.
+A pass costs about 3.5 MiB per second of audio, so one pass over a recording of 570 s fills a budget of 2 GiB above the weights (the per-worker budget set for this task, about 2 GB above the weights, as the span limits of Task 17). Chunked over 240 s with 1 s of context, 240, 480, 1200 and 2400 s of audio peak at 833, 897, 1315 and 1500 MiB above the weights, which include the item's own float64 samples (31, 61, 154 and 293 MiB); without them 802, 836, 1161 and 1207 MiB: it rises by about 400 MiB over the first chunks (the allocator keeps what a pass released) and is then flat in the length of the item. `fcpe_chunk_s` is 240, the largest chunk of the table whose pass (840 MiB) with that 400 MiB stays under half the budget; 480 s would not (1760 + 400 MiB).
 
-`fcpe_overlap_s` is 1.0, over the receptive field of the model: the input stack (two convolutions of kernel 3, 2 frames either side), six conformer layers of one depthwise convolution of kernel 31 each (15 frames each, 90) and the mel window of 1024 samples (about 4 frames) are 96 frames, 0.96 s, and the parameter may not be below it. The model is not exactly local: its input stack normalises with a `GroupNorm` over the whole pass, so a chunk's result differs from the single pass's by the difference of the normalisation statistics, not by the edge. On 12 s of voices (the voiced fixture, two excursion voices) at chunks of 2.5, 4, 6 and 8 s with 1 s of context, no frame changes its voicing at the threshold 0.3 (0 of 1200); on voiced frames the f0 differs by at most 4.4e-4 relative (0.071 Hz) and the confidence by at most 0.021; at a context of 2 s the differences do not fall (0.053 Hz, 0.015), so they are not the edge. The bounds the test holds a chunked pass to are `f0_rtol` 2e-3 and `confidence_atol` 5e-2, about 4 and 2.4 times the measured maxima, with the same frames voiced.
+`fcpe_overlap_s` is 1.0, over the receptive field of the convolutions: the input stack (two convolutions of kernel 3, 2 frames either side), six conformer layers of one depthwise convolution of kernel 31 each (15 frames each, 90) and the mel window of 1024 samples (about 4 frames) are 96 frames, 0.96 s, and the parameter may not be below it.
 
-The `limits` test `test_no_model_call_holds_more_than_a_chunk_and_its_overlap_whatever_the_length` checks the mechanism: whatever the length, no pass is given more than a chunk and its context, and the passes are the chunks.
+How much the chunking matters, single pass against chunked at 1 s of context, CPU, real weights (review of Task 13b):
+
+| recording | chunk | voicing flips | f0 relative, max | confidence, max | mean f0, single against chunked |
+|---|---|---|---|---|---|
+| 600 s LibriSpeech, tiled | 240 s | 0 | 2.0e-5 | 0.000 | same |
+| 600 s LibriSpeech, tiled | 120 s | 0 | 2.3e-5 | 0.000 | same |
+| 600 s LibriSpeech, tiled | 60 s | 0 | 3.1e-3 | 0.003 | same |
+| 130 s quiet noise, then 130 s speech | 120 s | 19 of 6629 | 6.6e-3 | 0.059 | 93.116 against 93.139 Hz |
+| 110 s speech, 30 s loud tone, 110 s speech | 120 s | 24 of 14204 | 6.3e-3 | 0.115 | 165.949 against 166.054 Hz |
+| 130 s speech at gain 0.05, then 130 s at full gain | 120 s | 722 of 11151 | 1.3e-2 | 0.69 | 94.767 against 94.400 Hz |
+
+On a homogeneous recording the chunking changes nothing a threshold sees; where the level or the content changes between chunks, as in a session with a quiet start and a louder task, 6.5% of the voiced frames change their voicing and the mean f0 moves by 0.4 Hz. A method whose results do not depend on the chunking (a fixed grid anchored at the item start, or a level normalisation per chunk before the model) is a design change, register R-377, and not part of this backend.
+
+Two tests hold what is true: the same item at the same chunking gives identical output (`test_fcpe_at_one_chunking_gives_the_same_output_twice`), and an item of the chunk length or less equals the single pass (`test_an_item_no_longer_than_the_chunk_equals_the_single_pass`). The `limits` test `test_no_model_call_holds_more_than_a_chunk_and_its_overlap_whatever_the_length` checks the mechanism: whatever the length, no pass is given more than a chunk and its context, and the passes are the chunks. It runs in the `limits` tier, which CI skips, so its evidence is the cluster run.
 
 ### win_length_s, hop_length_s
 
