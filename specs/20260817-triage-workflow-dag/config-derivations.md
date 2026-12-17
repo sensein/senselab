@@ -12,6 +12,72 @@ per key; the reasoning is below, keyed by the same section names, and is reprodu
 CLAUDE.md: "the measurement behind a choice, the failure that drove it and the rejected
 alternatives go in `specs/`."
 
+## Where the values live now, and corrections (2026-11-03, dataset profiles step 5c)
+
+Since `specs/20261022-triage-dataset-profile/plan.md` step 5c, senselab's packaged config holds only senselab's own
+values: those set by the signal, those with a published source, and its design choices. Every value fitted on
+Bridge2AI-Voice recordings or chosen by its owner is left empty there and supplied by a dataset profile
+(`data/profile_values.yaml` lists them): detector tuning and model cut-offs by senselab's `adult_clinical_speech`
+reference profile, the owner's policy, B2AI's corpus statistics and its per-task values by B2AI's own profile. The
+derivations below still hold for the values they derive, wherever those values now live.
+
+Where this document and the shipped values disagreed (found by the step-5 sorting, 2026-11-03), the shipped
+value is the record:
+- `speech.target_match_cosine`: senselab ships 0.25, SpeechBrain's own default for its model (a cut fitted on the
+  vendor's VoxCeleb data); B2AI's profile sets 0.231, the midpoint fitted on B2AI's speaker vectors. Below, the
+  §speech text that calls 0.231 the packaged value predates this.
+- `diarization.streams`: `[enhanced]`, narrowed on 2026-09-20 for lack of a reader of the residual stream; the
+  §diarization text giving `[enhanced, residual]` predates it.
+- `words.onomatopoeic_tokens`: a lexicon measured over 62,547 recordings (family-taxonomy-ruleset.md, "lexicon,
+  measured"), now in the reference profile; §words still calls it null.
+- `normalization` macro, micro and gain `window_s`: 0.5, 0.05 and 0.025 s are shipped; the paragraphs calling them
+  null predate them.
+- `verdict.cohort_conditions`: a dataset profile's (B2AI's names `bridge2ai_voice_adult_2026-09-04` in its own
+  `cohort_conditions/`), not a packaged file.
+- `taxonomy.ruleset.reference_family_set`: three branches (AIRWAY, SPEECH, VOICE); DDK was dissolved into SPEECH.
+- `envelope.lowpass_hz`: reasoned as the modulation bandwidth (§envelope); §normalization's "fitted derivation"
+  refers to the same reasoning, not to a fit.
+- `speech.hint_tags` and `voice.hint_tags`: unread since v2 of the hint, as their comments say.
+- The minimum task length (`task_minimum_duration.yaml` `default_s`): senselab shipped 0.5 s, which is B2AI's
+  single-cough floor; B2AI's own default is 1.0 s. It is now B2AI's value, set in its profile.
+- `taxonomy.ruleset.emptiness`: `active_s_max` replaced the retired `emptiness.peak_floor` that §routing and the
+  `verdict.level_min_dbfs` text still cite.
+- The content-omission gate is `content_omission_fraction_max`, not `omissions_max`; `branch.sweep_*` and
+  `glide_extent_min_semitones` have their derivations in specs/20260929-task-check-alignment/design.md.
+
+## profile fit: n_min (2026-11-14, Satra review of #637)
+
+`scripts/fit_profile.py` fits each corpus statistic (kind b in `data/profile_values.yaml`) over at least `n_min`
+values and refuses a table with fewer unless `--allow-small-n`; a value with no values at all stays unfitted, as
+before. `n` counts what the method's `per` counts (recordings, sessions or participants), and for a `by` value each
+family separately. These are **defaults, chosen conservatively**: a minimum below which the statistic is mostly
+sampling noise, not a proof that a larger `n` is enough. Recordings of one participant are not independent, so a
+`per: recording` count overstates the information in it. A method may set its own `n_min` higher.
+
+The rationale is the statistic's sampling error, not any one dataset's counts:
+
+- **median, 30.** The sample median's standard error is about 1.253 sigma / sqrt(n) for a normal sample (sampling
+  variance pi sigma^2 / 2n); at n = 30 that is 0.23 sigma (0.225 sigma in a 20,000-draw simulation), small next to
+  the spread the value is compared against.
+- **tukey_upper / tukey_lower, 50.** The fence Q3 + 1.5 IQR sits at 2.70 sigma for a normal sample. From the
+  quartiles' asymptotic variances and covariance (density 0.318 at +/-0.674 sigma), its standard error is about
+  3.34 sigma / sqrt(n): 0.47 sigma at n = 50 (0.455 simulated), 0.61 at n = 30 (0.58 simulated). A fence is a
+  cut-off that flags recordings, so it gets the stricter minimum of the two.
+- **percentile and percentile_band, 200; the 99th-percentile count-in gap, 500.** A tail percentile is only
+  estimated when values lie beyond it: below n = 100 / (100 - q) the linearly interpolated percentile lies between
+  the two largest values, so it is the sample's extreme. The minimum asks for five expected values beyond each cut,
+  n >= 5 * 100 / min(q, 100 - q): 200 at q = 97.5 (and the band [2.5, 97.5]), 500 at q = 99, which is why
+  `task_extent.yaml count_in.gap_max_s` sets its own. `fit_test.py` checks this holds for every shipped percentile.
+
+Rejected: one `n_min` for every statistic (a tail percentile needs several times what a median does) and a
+`--force` that also replaces an earlier `fitted.yaml` (refitting over an earlier fit would then silently accept
+small counts too), hence the separate `--allow-small-n`. Written with `below_n_min` in `fitted.yaml`, a value
+fitted under it stays visibly a small-sample value.
+
+Check against a whole-chain refit (2026-11-05) on the dataset the reference profile was fitted on, 62,550
+recordings: every fitted value clears its default (smallest: a free-response family median over 199 recordings; the
+count-in gap over 1,232). That table carried no COHORT readings, so the fences' counts were not checked there.
+
 ## How to find a key
 
 Sections appear in the config's own order. A key's derivation is in its section; where one
@@ -2195,6 +2261,16 @@ neither scanned nor failed recorded as missing. Narrowing the list is how an ope
 fewer detectors says so; the config_hash then names that choice. The local-LLM detector is
 deliberately absent for the same reason it is absent from default_detectors(): it is never
 default-on, so requiring it would make every scan incomplete.
+
+pii.gliner {model: nvidia/gliner-pii, revision: bd23e8ef4425fd04e34c5204ab49ffaa706eae79} -- a pin,
+not a fit (Satra review 2026-11-14, decision 6). The commit is the one the 2026-11-10 canary
+resolved `main` to. Before the pin the scan resolved `main` once per run id (recorded in
+$SENSELAB_CACHE/runs/<run_id>/resolutions.json and in the PII result-cache key), so two slices of
+one campaign started on different days could scan with different detector commits under one
+config_hash, and an offline host could not resolve it at all. A full 40-hex commit is the only
+value accepted; it is in config_hash with every other setting, and every pii_scan record carries
+`gliner_model` and the `gliner_revision` the worker reports it loaded (None where GLiNER did not
+load).
 
 ### No duration bound on a finding -- REJECTED 2026-09-22
 

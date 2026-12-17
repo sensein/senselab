@@ -8,6 +8,7 @@ completed, was skipped or raised, and hands that mapping to VERDICT. See
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,14 +18,14 @@ from senselab.audio.data_structures import Audio, AudioHints
 from senselab.audio.workflows.triage.cohort_fold import COHORT_NODE
 from senselab.audio.workflows.triage.cohort_stage import write_cohort_unavailable
 from senselab.audio.workflows.triage.config import TriageConfig
+from senselab.audio.workflows.triage.dataset_profile import require_dataset_values, unfitted_values, unlisted_files
 from senselab.audio.workflows.triage.enrollment import Enrollment
-from senselab.audio.workflows.triage.live_evidence import recording_stem
+from senselab.audio.workflows.triage.identity import RecordingIdentity, check_label, declared_session_key, identity_of
 from senselab.audio.workflows.triage.nodes.admit import admit
 from senselab.audio.workflows.triage.nodes.airway import airway
 from senselab.audio.workflows.triage.nodes.background import (
     BACKGROUND_NODE,
     SESSION_NODE,
-    session_key,
     write_background,
     write_session_floor,
     write_speech_residual,
@@ -47,6 +48,7 @@ from senselab.audio.workflows.triage.nodes.speech import speech
 from senselab.audio.workflows.triage.nodes.taxonomy import taxonomy
 from senselab.audio.workflows.triage.nodes.verdict import verdict
 from senselab.audio.workflows.triage.nodes.voice import voice
+from senselab.audio.workflows.triage.task_catalogue import resolve_task
 from senselab.audio.workflows.triage.vocabulary import (
     BRANCHES,
     GRAPH_ORDER,
@@ -58,6 +60,7 @@ from senselab.audio.workflows.triage.vocabulary import (
     RunState,
     release_value,
 )
+from senselab.audio.workflows.triage.workflow import STAGE_NAMES, off_notes, running_stages
 from senselab.utils.prov_store import ProvStore
 from senselab.utils.subprocess_venv import record_venv_use
 
@@ -80,7 +83,6 @@ SUMMARY_SUBDIR = "summary"
 SIDECAR_SUBDIRS = ("streams", "derivatives")
 
 _RUN_STAMP = "%Y%m%d-%H%M%S"
-_ENTITY_ORDER = ("sub-", "ses-")
 _CONDITIONED_STREAM = "plain"
 _SOURCE_STREAM = "recording"
 
@@ -148,7 +150,7 @@ class RunLayout:
 
     Attributes:
         entity_dir: The directory the run root sits in — ``out_dir`` joined with
-            :func:`entity_subdir` of the stem.
+            :func:`entity_subdir` of the recording's identity.
         root: The per-run root the three trees below are siblings in.
         run_dir: Where the store and every sidecar go.
         artifacts_dir: Where REDACT may release a pair. Fresh and empty on every run.
@@ -164,42 +166,42 @@ class RunLayout:
     summary_dir: Path
 
 
-def entity_subdir(stem: str) -> Path:
-    """The relative directory a stem's outputs belong in, mirroring the input BIDS tree.
-
-    The stem is split on ``_`` into entity chunks, so a label may itself contain hyphens
-    (``sub-SUBJ01``). A chunk with an empty label is not an entity.
+def entity_subdir(identity: RecordingIdentity) -> Path:
+    """The relative directory a recording's outputs belong in: its participant, then its session.
 
     Args:
-        stem: A recording's file stem, such as ``sub-01_ses-02_task-vowel``.
+        identity: The recording's identity, as ADMIT records it (:func:`~.identity.identity_of`).
 
     Returns:
-        ``sub-<label>/ses-<label>`` in BIDS order, with either component dropped when the stem does
-        not carry it, and ``Path(".")`` when it carries neither.
+        ``<participant>/<session>``, the labels as declared, with either level dropped when the identity does not
+        name it, and ``Path(".")`` when it names neither.
+
+    Raises:
+        IdentityLabelError: If a label cannot name a folder (:func:`~.identity.check_label`).
     """
-    chunks = stem.split("_")
-    parts: list[str] = []
-    for prefix in _ENTITY_ORDER:
-        entity = next((chunk for chunk in chunks if chunk.startswith(prefix) and chunk != prefix), None)
-        if entity is not None:
-            parts.append(entity)
+    parts = [
+        checked
+        for label, what in ((identity.participant, "participant"), (identity.session, "session"))
+        if (checked := check_label(label, what)) is not None
+    ]
     return Path(*parts) if parts else Path(".")
 
 
-def prepare_run_layout(out_dir: Path, stem: str) -> RunLayout:
-    """Create a fresh run root under the stem's entity path, with store tree and release tree apart.
+def prepare_run_layout(out_dir: Path, stem: str, identity: RecordingIdentity) -> RunLayout:
+    """Create a fresh run root under the recording's entity path, with store tree and release tree apart.
 
     Two runs landing in the same second are separated by a numeric suffix. See
     ``specs/20260817-triage-workflow-dag/dag.md``.
 
     Args:
-        out_dir: The tree run roots are created in, under each stem's :func:`entity_subdir`.
-        stem: The recording's file stem, used both to place and to name the run root.
+        out_dir: The tree run roots are created in, under each recording's :func:`entity_subdir`.
+        stem: The recording's file stem, which names the run root.
+        identity: The recording's identity, which places it.
 
     Returns:
         The run's directories, all of them created.
     """
-    entity_dir = out_dir / entity_subdir(stem)
+    entity_dir = out_dir / entity_subdir(identity)
     stamp = datetime.now(timezone.utc).strftime(_RUN_STAMP)
     attempt = 0
     while True:
@@ -297,8 +299,9 @@ def _drive_branches(
     """
     preprocessed = _attempt(outcomes, "PREPROCESS", lambda: preprocess(store, audio, config, hint, run_dir=run_dir))
     if preprocessed is None:
+        off = off_notes(config.values)
         for node in GRAPH_ORDER[GRAPH_ORDER.index("PREPROCESS") + 1 : GRAPH_ORDER.index("VERDICT")]:
-            outcomes[node] = NodeOutcome(node=node, state=RunState.SKIPPED)
+            outcomes[node] = NodeOutcome(node=node, state=RunState.SKIPPED, note=off.get(node))
         return {}
     _attempt(
         outcomes,
@@ -306,7 +309,7 @@ def _drive_branches(
         lambda: write_session_floor(
             store,
             (),
-            session=session_key(recording_stem(store)),
+            session=declared_session_key(store),
             background_members=(write_speech_residual(store, run_dir),),
         ),
     )
@@ -333,8 +336,10 @@ def drive_decisions(
 ) -> dict[str, Path]:
     """Run BACKGROUND, TAXONOMY, routing, the routed branches, QUALITY, COHORT and REDACT over a preprocessed store.
 
-    Every input is the store and the sidecars under ``run_dir``, so the caller may be a graph pass
-    that has just run PREPROCESS or a driver replaying over a finished run. A branch routing
+    The stages are driven in :data:`~senselab.audio.workflows.triage.workflow.STAGES` order, each through its call in
+    the table below. Every input is the store and the sidecars under ``run_dir``, so the caller may be a graph pass
+    that has just run PREPROCESS or a driver replaying over a finished run. A stage the workflow leaves off (noted
+    :data:`~senselab.audio.workflows.triage.workflow.OFF_IN_WORKFLOW`, plan step 11), a branch routing
     declined, one no node implements (noted :data:`NO_NODE`) and one withheld by a critical failure
     (noted :data:`WITHHELD_CRITICAL`) are all recorded ``SKIPPED`` and never called. A branch that
     did not complete and owns the declared family gets a ``task_extent_absent`` finding from
@@ -355,61 +360,84 @@ def drive_decisions(
     Returns:
         REDACT's released pair, empty unless it cleared one.
     """
-    _attempt(
-        outcomes,
-        BACKGROUND_NODE,
-        lambda: write_background(
+    off = off_notes(config.values)
+    routed_runs: set[str] = set()
+    withheld: str | None = None
+    artifacts: dict[str, Path] = {}
+
+    def _routing() -> NodeResult:
+        nonlocal withheld
+        result = routing(store, None, config, hint, run_dir=run_dir)
+        if result is not None:  # None is recorded by _attempt as "routing returned no result"
+            routed_runs.update(result.runs)
+            withheld = WITHHELD_CRITICAL if result.critical else None
+        return result
+
+    def _redact() -> NodeResult:
+        result = redact(
+            store,
+            _SOURCE_STREAM,
+            config,
+            hint,
+            run_dir=run_dir,
+            artifacts_dir=artifacts_dir,
+            task_family=declared_task_family(store),
+        )
+        if result is not None:
+            artifacts.update(result.artifacts)
+        return result
+
+    calls: dict[str, Callable[[], Any]] = {
+        BACKGROUND_NODE: lambda: write_background(
             store,
             run_dir,
             clips=[span.extent for span in clip_spans(store, _SOURCE_STREAM) if span.extent is not None],
         ),
-    )
-    _attempt(outcomes, "TAXONOMY", lambda: taxonomy(store, _CONDITIONED_STREAM, config, hint, run_dir=run_dir))
-    routed = _attempt(outcomes, "routing", lambda: routing(store, None, config, hint, run_dir=run_dir))
-    selected = set(routed.runs) if routed is not None else set()
-    withheld = WITHHELD_CRITICAL if routed is not None and routed.critical else None
-    branches: dict[str, Callable[[], BranchResult]] = {
+        "TAXONOMY": lambda: taxonomy(store, _CONDITIONED_STREAM, config, hint, run_dir=run_dir),
+        "routing": _routing,
         "AIRWAY": lambda: airway(store, _CONDITIONED_STREAM, config, hint, run_dir=run_dir),
         "SPEECH": lambda: speech(store, _CONDITIONED_STREAM, config, hint, run_dir=run_dir, enrollment=enrollment),
         "VOICE": lambda: voice(store, _CONDITIONED_STREAM, config, hint, run_dir=run_dir),
+        QUALITY: lambda: quality(store, _SOURCE_STREAM, config, hint, run_dir=run_dir),
+        COHORT_NODE: lambda: write_cohort_unavailable(store),
+        "REDACT": _redact,
+        REVIEW_NODE: lambda: review(store, config, hint),
     }
-    for branch in BRANCHES:
-        call = branches.get(branch)
-        if call is None:
-            outcomes[branch] = NodeOutcome(node=branch, state=RunState.SKIPPED, note=NO_NODE)
-        elif branch in selected:
-            _attempt(outcomes, branch, call)
+
+    def _held(name: str) -> NodeOutcome | None:
+        """The outcome of a stage that is not called on this recording, or None when it is called."""
+        if name in off:
+            return NodeOutcome(node=name, state=RunState.SKIPPED, note=off[name])
+        if name == SECOND_OPINION:
+            return NodeOutcome(node=name, state=RunState.SKIPPED, note=SECOND_OPINION_DRIVER)
+        if name not in calls:
+            return NodeOutcome(node=name, state=RunState.SKIPPED, note=NO_NODE)
+        if name in BRANCHES and name not in routed_runs:
+            return NodeOutcome(node=name, state=RunState.SKIPPED, note=withheld)
+        if name == "REDACT" and not ("SPEECH" in routed_runs and _speech_found_pii(store)):
+            return NodeOutcome(node=name, state=RunState.SKIPPED)
+        return None
+
+    driven = STAGE_NAMES[STAGE_NAMES.index(BACKGROUND_NODE) : STAGE_NAMES.index("VERDICT")]
+    last_branch = [name for name in driven if name in BRANCHES][-1]
+    for name in driven:
+        held = _held(name)
+        if held is not None:
+            outcomes[name] = held
         else:
-            outcomes[branch] = NodeOutcome(node=branch, state=RunState.SKIPPED, note=withheld)
-    family = declared_task_family(store, hint)
-    for branch in BRANCHES:
-        outcome = outcomes[branch]
-        if outcome.state is not RunState.COMPLETED:
-            record_unrun_owner(
-                store, branch, family, outcome.note or outcome.error or outcome.state.value, signal=_CONDITIONED_STREAM
-            )
-    _attempt(outcomes, QUALITY, lambda: quality(store, _SOURCE_STREAM, config, hint, run_dir=run_dir))
-    _attempt(outcomes, COHORT_NODE, lambda: write_cohort_unavailable(store))
-    if "SPEECH" in selected and _speech_found_pii(store):
-        redacted = _attempt(
-            outcomes,
-            "REDACT",
-            lambda: redact(
-                store,
-                _SOURCE_STREAM,
-                config,
-                hint,
-                run_dir=run_dir,
-                artifacts_dir=artifacts_dir,
-                task_family=declared_task_family(store, hint),
-            ),
-        )
-        artifacts = dict(redacted.artifacts) if redacted is not None else {}
-    else:
-        outcomes["REDACT"] = NodeOutcome(node="REDACT", state=RunState.SKIPPED)
-        artifacts = {}
-    _attempt(outcomes, REVIEW_NODE, lambda: review(store, config, hint))
-    outcomes[SECOND_OPINION] = NodeOutcome(node=SECOND_OPINION, state=RunState.SKIPPED, note=SECOND_OPINION_DRIVER)
+            _attempt(outcomes, name, calls[name])
+        if name == last_branch:
+            family = declared_task_family(store)
+            for branch in BRANCHES:
+                outcome = outcomes[branch]
+                if outcome.state is not RunState.COMPLETED:
+                    record_unrun_owner(
+                        store,
+                        branch,
+                        family,
+                        outcome.note or outcome.error or outcome.state.value,
+                        signal=_CONDITIONED_STREAM,
+                    )
     return artifacts
 
 
@@ -452,8 +480,33 @@ def _write_log(path: Path, source: Path, config: TriageConfig, result: TriageRun
         result: What the run produced.
     """
     payload: dict[str, Any] = {
-        "source": str(source),
-        "config": {"name": config.name, "version": config.version, "config_hash": config.config_hash},
+        "source": os.path.abspath(source),
+        "config": {
+            "name": config.name,
+            "version": config.version,
+            "config_hash": config.config_hash,
+            **(
+                {
+                    "profile": {
+                        "name": config.profile.name,
+                        "version": config.profile.version,
+                        "digest": config.profile.digest,
+                        "extends": [
+                            {"name": layer.name, "version": layer.version, "digest": layer.digest}
+                            for layer in config.profile.chain()[:-1]
+                        ],
+                        "unlisted_files": unlisted_files(config.profile),
+                        **(
+                            {"pilot": True, "unfitted": unfitted_values(running_stages(config.values))}
+                            if config.profile.pilot
+                            else {}
+                        ),
+                    }
+                }
+                if config.profile is not None
+                else {}
+            ),
+        },
         "run_dir": str(result.run_dir),
         "artifacts_dir": str(result.artifacts_dir),
         "store": str(result.store_path),
@@ -468,12 +521,37 @@ def _write_log(path: Path, source: Path, config: TriageConfig, result: TriageRun
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
+def corpus_path_of(source: Path, corpus_root: Path | None) -> str | None:
+    """A recording's path relative to its corpus's root, less its extension, as a POSIX string, or None without a root.
+
+    Args:
+        source: The recording.
+        corpus_root: The corpus's root, or None.
+
+    Returns:
+        The relative path without its file extension (``p01/s2/recording`` for ``p01/s2/recording.wav``), so a
+        re-encoded copy of a recording keeps its id; or None. Symbolic links are not followed, so a git-annex or
+        DataLad corpus gives the path under the root, not the content object's.
+
+    Raises:
+        ValueError: If ``source`` is not under ``corpus_root``.
+    """
+    if corpus_root is None:
+        return None
+    try:
+        relative = Path(os.path.abspath(source)).relative_to(Path(os.path.abspath(corpus_root)))
+    except ValueError as error:
+        raise ValueError(f"{source} is not under the corpus root {corpus_root}") from error
+    return relative.with_suffix("").as_posix()
+
+
 def run_triage(
     source: Path,
     out_dir: Path,
     config: TriageConfig,
     hint: AudioHints | None = None,
     enrollment: Enrollment | None = None,
+    corpus_root: Path | None = None,
 ) -> TriageRunResult:
     """Triage one recording: the whole graph, one store, one fresh run directory.
 
@@ -485,20 +563,36 @@ def run_triage(
         source: The recording to triage.
         out_dir: Where the run root is created.
         config: The triage configuration.
-        hint: What the recording was declared to contain, if anything.
+        hint: What the recording was declared to contain, if anything. A hint, or none, declaring no participant,
+            session or task is run as given, with no identity: refusing one is the caller's decision (the
+            ``triage_audio`` and ``triage_corpus`` drivers refuse it unless told to run without an identity).
         enrollment: The target speaker's enrollment, handed to SPEECH when the caller supplied one.
+        corpus_root: The corpus's root: the recording's path relative to it is its id where the hint declares none
+            (plan step 9b); without one, and without a declared id, the id is the file stem.
 
     Returns:
         The file verdict, the per-node outcomes and errors, the run's paths, REDACT's released pair
         and REPORT's two products.
+
+    Raises:
+        ValueError: If ``source`` is not under ``corpus_root``.
     """
+    require_dataset_values(config.values)
     source = Path(source)
-    layout = prepare_run_layout(Path(out_dir), source.stem)
+    resolve_task(hint)
+    corpus_path = corpus_path_of(source, corpus_root)
+    layout = prepare_run_layout(
+        Path(out_dir), source.stem, identity_of(hint, stem=source.stem, corpus_path=corpus_path)
+    )
     store = ProvStore(run_id=layout.root.name)
     outcomes: dict[str, NodeOutcome] = {}
 
     with record_venv_use() as used_venvs:
-        admitted = _attempt(outcomes, "ADMIT", lambda: admit(store, source, config, hint, run_dir=layout.run_dir))
+        admitted = _attempt(
+            outcomes,
+            "ADMIT",
+            lambda: admit(store, source, config, hint, run_dir=layout.run_dir, corpus_path=corpus_path),
+        )
         measurable = (
             admitted is not None and admitted.verdict.outcome is not Outcome.FAIL and admitted.audio is not None
         )
@@ -516,10 +610,11 @@ def run_triage(
                 enrollment=enrollment,
             )
         else:
+            off = off_notes(config.values)
             for node in GRAPH_ORDER[1:-1]:
-                outcomes[node] = NodeOutcome(node=node, state=RunState.SKIPPED)
+                outcomes[node] = NodeOutcome(node=node, state=RunState.SKIPPED, note=off.get(node))
             if admitted is not None:
-                family = declared_task_family(store, hint)
+                family = declared_task_family(store)
                 for branch in BRANCHES:
                     record_unrun_owner(store, branch, family, ADMIT_REFUSED, signal=_CONDITIONED_STREAM)
 

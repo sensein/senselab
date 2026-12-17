@@ -20,9 +20,9 @@ from senselab.audio.data_structures import AudioHints
 from senselab.audio.tasks.classification.label_scores import label_scores
 from senselab.audio.workflows.triage.classifier_ontology import PROFILE_PATH_KEY, corroboration_sets
 from senselab.audio.workflows.triage.config import TriageConfig
+from senselab.audio.workflows.triage.identity import declared_task_id
 from senselab.audio.workflows.triage.nodes.airway_task import measure_airway_task
 from senselab.audio.workflows.triage.nodes.branches import (
-    AIRWAY_EXPECTATIONS,
     DETECT_GROUP,
     NO_TASK_ACTIVITY,
     NOT_SEPARABLE_BY_THIS_DESIGN,
@@ -40,6 +40,7 @@ from senselab.audio.workflows.triage.nodes.branches import (
     acquisition_covariates,
     airway_span,
     amplitude_spans,
+    branch_expectation,
     branch_params,
     contest,
     count,
@@ -51,6 +52,7 @@ from senselab.audio.workflows.triage.nodes.branches import (
     duration,
     events_in_span,
     hull,
+    in_family_expectation,
     instructed_fraction,
     measured,
     merge,
@@ -79,7 +81,6 @@ from senselab.audio.workflows.triage.nodes.common import (
     software_agent,
     write_report,
 )
-from senselab.audio.workflows.triage.routing_analysis.families import task_id_of
 from senselab.audio.workflows.triage.task_speech import write_task_speech
 from senselab.audio.workflows.triage.vocabulary import TASK
 from senselab.utils.prov_store import Entity, ProvStore
@@ -108,11 +109,12 @@ WINDOW_RUN_BOUNDARIES = "hear_window_run"
 TASK_EXTENT = "task_extent"
 """The role of the one span covering the part of the recording that serves the task."""
 
+ROUTE_VARIANT = "route"
+"""The ``AudioHints.task_variant`` key a recording declares its route under (``nose`` or ``mouth``)."""
+
 ACTIVITY_ENVELOPE = "activity_envelope"
 """``extent_from`` on a ``task_extent`` taken over the amplitude spans because no event was placed."""
 
-ROUTE_INDEX_KEY = "airway.route_by_task_index"
-"""The config key mapping a task's trailing index to the route its instruction prescribes."""
 
 INSTRUMENT_ABSENT = "event_instrument"
 """The measurement name recording that a derivative a mode needs never reached the store."""
@@ -582,52 +584,24 @@ def lexical_intrusions(store: ProvStore) -> list[Finding]:
     return out
 
 
-def declared_task_ids(store: ProvStore, hint: AudioHints | None) -> list[str]:
-    """Every task id the store and the hint carry, best carrier first, trailing index intact.
-
-    The foundation's ``declared_task_family`` collapses the trailing index, so the id is read again
-    here rather than recovered from the family.
-
-    Args:
-        store: The provenance store.
-        hint: The recording's hints, or None.
-
-    Returns:
-        The candidate task ids, lowercased.
-    """
-    found: list[str] = []
-    token = (hint.metadata or {}).get("task_token") if hint is not None else None
-    if isinstance(token, str) and token.strip():
-        found.append(token.strip().lower())
-    recording = stream_entity(store, "recording")
-    path = None if recording is None else recording.attributes.get("path")
-    if path:
-        found.append(task_id_of(Path(str(path)).stem))
-    return found
-
-
-def declared_route(
-    expectation: Expectation, store: ProvStore, hint: AudioHints | None, params: BranchParams
-) -> str | None:
-    """The route the instruction prescribes, from the row or from the task's trailing index.
+def declared_route(expectation: Expectation, store: ProvStore, params: BranchParams) -> str | None:
+    """The route the instruction prescribes: the task's, or the recording's where the task declares it per recording.
 
     Args:
         expectation: The row.
         store: The provenance store.
-        hint: What the recording was declared to contain.
-        params: The operating points, whose config carries the index map.
+        params: The operating points. Unread.
 
     Returns:
-        The declared route, or None when neither carrier names one.
+        The declared route, or None when neither the task nor the recording's hint names one.
     """
-    if not expectation.route_from_index:
+    if not expectation.route_per_recording:
         return expectation.declared_route
-    routes = {str(index): str(route) for index, route in (params.config.require(ROUTE_INDEX_KEY) or {}).items()}
-    for task_id in declared_task_ids(store, hint):
-        segment = task_id.rsplit("-", 1)[-1]
-        if segment in routes:
-            return routes[segment]
-    return None
+    from senselab.audio.workflows.triage.task_catalogue import recorded_task  # noqa: PLC0415
+
+    task = recorded_task(store)
+    route = task.variant.get(ROUTE_VARIANT) if task is not None else None
+    return str(route) if route else None
 
 
 def route_findings(
@@ -644,8 +618,8 @@ def route_findings(
     Returns:
         The declared route and the findings — nothing at all for a row that declares no route.
     """
-    route = declared_route(expectation, store, hint, params)
-    if route is None and not expectation.route_from_index:
+    route = declared_route(expectation, store, params)
+    if route is None and not expectation.route_per_recording:
         return None, []
     return route, [
         count("declared_route", None, route),
@@ -1046,7 +1020,7 @@ def align_airway(
     """
     if run_dir is None:
         raise ValueError("align_airway reads persisted derivatives and needs the run directory")
-    expectation = AIRWAY_EXPECTATIONS[task_family]
+    expectation = in_family_expectation(store, NODE, task_family)
     params.bind(expectation.pattern, task_family)
     if expectation.pattern is Pattern.EVENT_SERIES:
         result = _airway_event_series(expectation, store, hint, params, run_dir)
@@ -1179,7 +1153,7 @@ def airway(
     """
     params = branch_params(config)
     software = software_agent(store)
-    mode, family = mode_of(NODE, store, hint)
+    mode, family = mode_of(NODE, store)
     activity = store.activity(node=NODE, step=mode, parameters={"task_family": family, "source": source})
     store.was_associated_with(activity, software)
     stream = stream_entity(store, source)
@@ -1202,14 +1176,15 @@ def airway(
     findings = [*result.deviations, *params.record()]
     span_ids = propose_spans(store, activity, software, result.components)
     finding_ids = write_findings(store, activity, software, findings, signal=source)
-    if mode == "align" and family in AIRWAY_EXPECTATIONS:
+    declared = branch_expectation(store, NODE, family)
+    if mode == "align" and family is not None and declared is not None:
         finding_ids.extend(
             measure_airway_task(
                 store,
                 activity,
                 software,
                 family=family,
-                expectation=AIRWAY_EXPECTATIONS[family],
+                expectation=declared,
                 sampling_hz=float(config.require("resample.target_hz")),
                 language=None if hint is None else str(hint.metadata.get("language") or "") or None,
                 run_dir=run_dir,

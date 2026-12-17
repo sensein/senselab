@@ -34,6 +34,9 @@ dependencies = [
   "torchvision>=0.23",
   "torchcodec>=0.7",
   "torchaudio>=2.8",
+  # utils/file_lock.py subclasses UnixFileLock and relies on its acquire internals, verified up to 4.2.x;
+  # filelock 4.3.3 moved them (filelock._unix no longer exists) and 4.6 rebuilt them.
+  "filelock>=3.20,<4.3",
   # ML frameworks (these pull packaging, joblib, etc.)
   "huggingface-hub>=1.3",  # transformers>=5.0 needs hf-hub>=1.3
   "transformers>=5.3",  # >=5.3 required for VibeVoiceAsrForConditionalGeneration (VibeVoice-ASR-HF diarization backend)
@@ -235,6 +238,8 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "src/tests/**/*.py" = []
+# The page embeds its JavaScript as one string; wrapping a line would change the page it writes.
+"src/senselab/audio/workflows/triage/drivers/free_speech_review_page.py" = ["E501"]
 # Notebooks: cells share state but ruff lints per-cell, causing false positives
 "tutorials/**/*.ipynb" = ["F821", "E402", "I001", "F811", "ANN001", "ANN201", "D103"]
 
