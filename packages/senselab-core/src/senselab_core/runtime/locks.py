@@ -114,12 +114,10 @@ def lease(  # noqa: PLR0913 - the resource, its settings, then where, how and on
         if (injected := _injected(clock)) is not None:
             timing = {"clock": partial(_storage_now, injected, path.parent), "monotonic": injected.now}
             timing["sleep"] = injected.sleep
-        held = DirectoryLease.at(
-            lockfile(path).name if opened is not None else lockfile(path),
-            settings,
-            directory=opened,
-            mode=mode,
-            **timing,
+        held = (
+            DirectoryLease.at(lockfile(path), settings, mode=mode, **timing)
+            if opened is None
+            else DirectoryLease.under(opened, lockfile(path).name, settings, mode=mode, **timing)
         )
         with held:
             for broke in held.broke:
