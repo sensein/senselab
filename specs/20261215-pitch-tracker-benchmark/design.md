@@ -28,6 +28,13 @@ Both are read from their archives (inode caps on scratch). The original Keele mi
   synthetic 100-400-100 Hz glide; the results file reports it. Local smoke (macOS, 2026-12-15): Praat ac, pYIN,
   SwiftF0 and FCPE 0 to 1 ms; torchcrepe 2 to 3 ms; Praat cc 8 ms. Praat cc is therefore not used on the
   laryngograph.
+- FCPE's frame k is labelled `k * hop` (the tracker's `arange * hop`). The mel window of that frame is centred 5 ms
+  later (an impulse at 0.505 s peaks in frame 50's mel), which the Task 13b review took for a 5 ms early label. It is
+  not: on glides of 300 Hz per second (100-400, 400-100 and 200-500 Hz) FCPE's f0 at frame k matches the glide at
+  `k * hop` (mean absolute error 0.3 to 0.5 Hz) and not at `k * hop` plus or minus 5 ms (1.0 to 2.0 Hz), the model's
+  output being aligned to `k * hop`, as the self-check lag of 0 to 1 ms above says. The reference offset is fitted
+  from Praat autocorrelation, never from FCPE, so a 5 ms error would not have been absorbed; there is none, and the
+  FCPE scores are not affected.
 - Tracks are resampled to the reference times: voicing and confidence from the nearest frame, f0 interpolated in log
   frequency between two voiced neighbours.
 
