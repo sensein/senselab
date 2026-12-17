@@ -130,12 +130,30 @@ def test_the_percentiles_are_taken_over_the_voiced_f0_inside_the_search_range() 
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("hertz", [50.0, 55.0, 120.0, 300.0, 599.0, 600.0])
-def test_the_range_of_a_steady_tone_inside_the_search_range_is_ordered_and_inside_it(hertz: float) -> None:
-    """For tones of 50 to 600 Hz the floor is under the ceiling, both lie in 50 to 600 Hz, and FCPE gave the range."""
-    got, wide = _range([hertz] * 100)
-    assert 50.0 <= got["pitch_floor"] < got["pitch_ceiling"] <= 600.0, got
-    assert got["pitch_range_from_fcpe"] == 1.0 and wide.passes == 0
+def test_the_range_of_generated_voiced_f0_is_inside_the_search_range_and_ordered() -> None:
+    """For 300 generated f0 sets, steady, mixed and across the search range, the range is ordered or the fallback."""
+    rng = numpy.random.default_rng(11)
+    for _ in range(300):
+        size = int(rng.integers(1, 120))
+        centre = float(numpy.exp(rng.uniform(numpy.log(30.0), numpy.log(900.0))))
+        spread = float(rng.choice([0.0, 0.01, 0.3, 2.0]))
+        voiced = centre * numpy.exp(spread * rng.standard_normal(size))
+        voiced = numpy.where(rng.random(size) < rng.choice([0.0, 0.02, 0.5]), rng.uniform(30.0, 900.0, size), voiced)
+        margin = float(rng.choice([1.0, 1.2, 2.0]))
+        got = Engine(list(voiced)).derive_range(
+            WideSound([120.0] * 100), voiced, {**BACKEND, "fcpe_range_margin": margin}
+        )
+        assert 50.0 <= got["pitch_floor"] < got["pitch_ceiling"] <= 600.0, (voiced, margin, got)
+        if got["pitch_range_from_fcpe"]:
+            assert numpy.any((voiced >= 50.0) & (voiced <= 600.0))
+
+
+@pytest.mark.logic
+def test_a_few_frames_at_one_pitch_among_frames_outside_the_search_range_make_a_range_and_say_so() -> None:
+    """One frame at 51 Hz among 99 at 800 Hz: the range is [50, 61.2] from FCPE, and 99 frames are outside it."""
+    got, wide = _range([51.0] + [800.0] * 99)
+    assert [got["pitch_floor"], got["pitch_ceiling"]] == pytest.approx([50.0, 51.0 * 1.2])
+    assert (got["pitch_range_from_fcpe"], got["pitch_frames_outside_range"], wide.passes) == (1.0, 99.0, 0)
 
 
 @pytest.mark.logic
@@ -257,8 +275,8 @@ def _local_infer(hop: int = 160, window: int = 1024) -> Callable[[numpy.ndarray]
 
 @pytest.mark.logic
 @pytest.mark.parametrize("samples", [16000, 16021, 40000, 96159])
-def test_chunks_stitched_at_frame_boundaries_equal_the_single_pass(samples: int) -> None:
-    """A recording over several chunks gives the frames the one pass gives, f0 and confidence."""
+def test_chunks_of_a_local_model_stitched_at_frame_boundaries_equal_the_single_pass(samples: int) -> None:
+    """For a model whose frame depends on its window alone, chunks stitched give the one pass's frames."""
     x = numpy.random.default_rng(3).standard_normal(samples)
     infer, frames = _local_infer(), pr.frames_inside(samples, 160)
     want = infer(x)

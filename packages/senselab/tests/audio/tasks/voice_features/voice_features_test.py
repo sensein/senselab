@@ -1021,23 +1021,35 @@ def test_a_given_range_leaves_the_f0_mean_and_track_alone_and_counts_the_voiced_
 
 
 @pytest.mark.env
-def test_fcpe_over_several_chunks_equals_the_single_pass(real_worker: RealWorkers) -> None:
-    """9 s of speech-like audio in chunks of 2.5 s with 1 s of context give the single pass's frames and voicing."""
-    samples = numpy.concatenate(
-        [voice_signals.voiced(3.0), voice_signals.excursion("120 to 330")[:48000], voice_signals.voiced(3.0)]
-    )
-    audio = _audio(samples)
+def test_fcpe_at_one_chunking_gives_the_same_output_twice(real_worker: RealWorkers) -> None:
+    """9 s of speech-like audio in chunks of 2.5 s gives identical f0 and confidence on a second run."""
+    audio = _audio(_chunked_item())
     chunked = {
         "backend_params": praat_backend.PraatParams(fcpe_chunk_s=2.5, fcpe_overlap_s=1.0).model_dump(mode="json")
     }
     names = {"output": "track", "features": ["f0_hz", "f0_strength"]}
-    single = _irregular(_recording(_real(real_worker, "praat", audio, **names)["tracks"]), "f0")
-    stitched = _irregular(_recording(_real(real_worker, "praat", audio, **names, **chunked)["tracks"]), "f0")
-    assert single.timestamps_ns.tolist() == stitched.timestamps_ns.tolist() and single.timestamps_ns.size > 800
-    bound = yaml.safe_load((HERE / "data" / "fcpe_chunking.yaml").read_text())
-    f0, strength = (
-        [c.name for c in single.channels].index("f0_hz"),
-        [c.name for c in single.channels].index("f0_strength"),
+    first = _irregular(_recording(_real(real_worker, "praat", audio, **names, **chunked)["tracks"]), "f0")
+    second = _irregular(_recording(_real(real_worker, "praat", audio, **names, **chunked)["tracks"]), "f0")
+    assert first.timestamps_ns.size > 800 and first.timestamps_ns.tolist() == second.timestamps_ns.tolist()
+    assert numpy.array_equal(first.data, second.data, equal_nan=True)
+
+
+@pytest.mark.env
+def test_an_item_no_longer_than_the_chunk_equals_the_single_pass(real_worker: RealWorkers) -> None:
+    """A 9 s item with a chunk of 9 s or of 240 s is one pass either way, so f0 and confidence are identical."""
+    audio = _audio(_chunked_item())
+    names = {"output": "track", "features": ["f0_hz", "f0_strength"]}
+    tracks = []
+    for chunk in (9.0, 240.0):
+        backend = praat_backend.PraatParams(fcpe_chunk_s=chunk, fcpe_overlap_s=1.0).model_dump(mode="json")
+        found = _real(real_worker, "praat", audio, **names, backend_params=backend)["tracks"]
+        tracks.append(_irregular(_recording(found), "f0"))
+    assert tracks[0].timestamps_ns.tolist() == tracks[1].timestamps_ns.tolist()
+    assert numpy.array_equal(tracks[0].data, tracks[1].data, equal_nan=True)
+
+
+def _chunked_item() -> numpy.ndarray:
+    """9 s of speech-like audio: two voices and an excursion voice."""
+    return numpy.concatenate(
+        [voice_signals.voiced(3.0), voice_signals.excursion("120 to 330")[:48000], voice_signals.voiced(3.0)]
     )
-    numpy.testing.assert_allclose(stitched.data[f0], single.data[f0], rtol=bound["f0_rtol"], equal_nan=True)
-    numpy.testing.assert_allclose(stitched.data[strength], single.data[strength], rtol=0, atol=bound["confidence_atol"])

@@ -35,10 +35,14 @@ class PraatParams(BackendParams):
         default=1.2, ge=1.0, description="Divides the floor percentile and multiplies the ceiling percentile."
     )
     fcpe_chunk_s: float = Field(
-        default=240.0, gt=0, description="Seconds of audio FCPE runs per model pass; the result does not depend on it."
+        default=240.0,
+        gt=0,
+        description="Seconds of audio per FCPE pass; results for an item longer than this depend on it.",
     )
     fcpe_overlap_s: float = Field(
-        default=1.0, ge=0.96, description="Seconds of context either side of a chunk, over FCPE's receptive field."
+        default=1.0,
+        ge=0.96,
+        description="Seconds of context either side of a chunk, over the receptive field of FCPE's convolutions.",
     )
     search_floor_hz: float = Field(default=50.0, gt=0, description="Lowest f0 of the range and of the wide search.")
     search_ceiling_hz: float = Field(default=600.0, gt=0, description="Highest f0 of the range and of the wide search.")

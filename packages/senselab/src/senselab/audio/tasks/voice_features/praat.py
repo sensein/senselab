@@ -188,7 +188,7 @@ def frames_inside(samples: int, hop: int) -> int:
 
 
 Infer = Callable[[numpy.ndarray], tuple[numpy.ndarray, numpy.ndarray]]
-"""A model pass: the f0 and the confidence of each frame of a waveform, frame j centred as `frame_centres` says."""
+"""A model pass: the f0 and the confidence of each frame of a waveform, frame j at `j * hop` samples."""
 
 
 def stitched(  # noqa: PLR0913 - the model pass, the audio and the chunking
@@ -196,8 +196,9 @@ def stitched(  # noqa: PLR0913 - the model pass, the audio and the chunking
 ) -> tuple[numpy.ndarray, numpy.ndarray]:
     """Return `frames` frames of `infer` over `samples`, in chunks of `chunk` frames with `overlap` frames of context.
 
-    Each pass sees its chunk's samples and `overlap` frames either side; only the chunk's own frames are kept, so with
-    an overlap over the model's receptive field the result is the single pass's.
+    Each pass sees its chunk's samples and `overlap` frames either side; only the chunk's own frames are kept. An item
+    of one chunk or less is the single pass; for a longer one the result depends on the chunking, as the model's output
+    depends on everything in its pass.
     """
     f0, confidence = numpy.empty(frames), numpy.empty(frames)
     for start in range(0, frames, chunk):
