@@ -1252,30 +1252,29 @@ each isolated):
   "missing for this row and column"; amended in place, never released. The comparison already reads NaN as absent, so a
   missing value agrees with a missing value and not with a number; `signal.summarize` leaves it out of every statistic
   and of `count`, and a group with none measured reads NaN in a column that is not a level.
-- **f0 range (owner, 2026-12-15).** The derived range is 1.x's narrowing by default, a provisional choice until a
-  pitch-tracker benchmark against laryngograph ground truth picks the default method (register R-366). Setting the
-  backend param `pitch_range_margin` `m` widens it to `min_voiced / m` and `max_voiced * m` inside the search range,
-  so a frame the wide pass found voiced is never cut off; `pitch_range_widened` says it moved, and
-  `pitch_frames_outside_range` counts the voiced frames of the wide pass outside the range finally used (NaN where
-  `f0_range_hz` is given). A given `f0_range_hz` is used as given. A widened range is a superset of 1.x's (register
-  R-363). `praat` is backend version 3 (version 2 widened by default; version 3 narrows by default).
-- **Pitch from FCPE (owner, 2026-12-16; Task 13b, register R-366).** `praat` takes its f0 from FCPE: `f0_hz`,
-  `f0_strength` (FCPE's latent peak), `mean_f0_hertz` and `std_f0_hertz` are FCPE's, voiced where the peak is over the
-  backend param `fcpe_voicing_threshold` (0.3). The f0 track sits at FCPE's own 10 ms frames. Praat measures the other
-  groups over the range [p1 / 1.2, p99 * 1.2] of FCPE's voiced f0, clipped to 50 to 600 Hz, 1.x's narrowing
-  where FCPE has no voiced frame; `pitch_range_from_fcpe` records which. A given `f0_range_hz` is used exactly by Praat
-  and bounds FCPE's voiced frames. `pitch_range_margin` and `pitch_range_widened` are removed. `praat` is backend
-  version 4; its env holds torch and torchfcpe beside parselmouth (its own env group, P-24).
+- **Pitch from FCPE (owner, 2026-12-16; Task 13b, register R-366, which replaces the provisional 1.x narrowing of
+  2026-12-15 and the opt-in widening `pitch_range_margin`, `pitch_range_widened`, both removed).** `praat` takes its f0
+  from FCPE (torchfcpe, weights pinned by sha256): `f0_hz`, `f0_strength` (FCPE's latent peak), `mean_f0_hertz` and
+  `std_f0_hertz`, voiced where the peak is over the backend param `fcpe_voicing_threshold` (0.3). The f0 track sits at
+  FCPE's own 10 ms frames, frame k at k * 10 ms; a `hop_length_s` with an f0 track feature is refused at plan time
+  (`Offers.fixed`). Praat measures the other groups over the range [p1 / 1.2, p99 * 1.2] of FCPE's voiced f0 inside the
+  search range, clipped to 50 to 600 Hz; where none lies inside it, or the range is not ordered, the range is 1.x's
+  narrowing, and `pitch_range_from_fcpe` records which. A given `f0_range_hz` is used exactly by Praat and does not
+  touch FCPE: the f0 track and mean are over all of FCPE's voiced frames, and `pitch_frames_outside_range` counts those
+  outside the given range (R-363). FCPE runs in chunks of `fcpe_chunk_s` with `fcpe_overlap_s` of context, so its memory
+  does not grow with the item. `praat` is backend version 4; its env holds torch and torchfcpe beside parselmouth (its
+  own env group, P-24).
 - **Summary.** One row `[0, length)` on the audio's clock, one named column with a unit per feature. `praat` offers the
   37 summary names of 1.x's composite, each group measured on its own: a feature Praat leaves undefined is NaN, as in
   1.x, and the f0 range is derived only for the groups that read it. A given `f0_range_hz` is echoed in
-  `pitch_floor` and `pitch_ceiling`; `pitch_frames` and `pitch_range_fell_back` are then NaN. `opensmile` offers the 88
+  `pitch_floor` and `pitch_ceiling`; `pitch_frames`, `pitch_range_fell_back` and `pitch_range_from_fcpe` are then NaN. `opensmile` offers the 88
   eGeMAPSv02 functionals.
-- **Tracks (owner, 2026-12-15).** `praat` gives one `recording@3.0` of irregular groups at Praat's own frame times in
-  whole ns (1.x's shape): `f0` (`f0_hz`, `f0_strength`), `hnr` (`hnr_db`) and `formants` (`f1_hz`..`f4_hz`,
-  `b1_hz`..`b4_hz`). A frame with no value is NaN; Praat's 0 Hz and -200 dB placeholders are not values.
-- **Plan-time.** `BackendSpec.offers` (`Offers(param, by, values)`) lists, for each value of `output`, the `features` a
-  backend gives, and `unsupported()` names a feature outside it, so a typo fails at plan time. `opensmile` fixes its
+- **Tracks (owner, 2026-12-15).** `praat` gives one `recording@3.0` of irregular groups in whole ns (1.x's shape):
+  `f0` (`f0_hz`, `f0_strength`, at FCPE's frames), `hnr` (`hnr_db`) and `formants` (`f1_hz`..`f4_hz`, `b1_hz`..`b4_hz`),
+  the last two at Praat's own frame times. A frame with no value is NaN; Praat's 0 Hz and -200 dB placeholders are not values.
+- **Plan-time.** `BackendSpec.offers` (`Offers(param, by, values, fixed)`) lists, for each value of `output`, the
+  `features` a backend gives, and `unsupported()` names a feature outside it, so a typo fails at plan time; a `fixed`
+  entry limits another param where a named feature is chosen (the `praat` f0 track and `hop_length_s`). `opensmile` fixes its
   framing: `supports` refuses `output="track"`, an f0 range, a window or a hop.
 - **Licenses (owner, 2026-12-15: ship opensmile, flagged).** `praat-parselmouth` is GPL-3.0-or-later in its own env.
   The `opensmile` wheel's license file is the audEERING Research License (`LicenseRef-audEERING-Research`, in the
