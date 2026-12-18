@@ -127,8 +127,7 @@ PitchRangeRule = Literal["narrowing", "binned", "fixed"]
 - ``"fixed"``: the search range itself, with no narrowing.
 """
 
-# senselab 1.3's binned rule, kept so values computed with 1.3 can be recomputed. The two ranges follow
-# Vogel et al. 2009, https://doi.org/10.3758/BRM.41.2.318.
+# senselab 1.3's binned rule: threshold, outlier trim and the two ranges (see doc.md).
 DEFAULT_BINNED_THRESHOLD_HZ = 170.0
 DEFAULT_BINNED_OUTLIER_Z = 2.0
 DEFAULT_BINNED_LOW_RANGE_HZ: Tuple[float, float] = (60.0, 250.0)
@@ -156,9 +155,6 @@ class VoicedIntervalCppSettings:
     gets Praat's own ``To PowerCepstrogram`` and ``Get CPPS``, and values at or below
     ``drop_at_or_below_db`` are discarded before the mean and standard deviation. The defaults are
     1.3's values.
-
-    Kept separate from :class:`CppsSettings` on purpose: triage records ``CppsSettings`` field by
-    field, so new fields there would change what existing runs recorded.
 
     Attributes:
         voicing_threshold: Voicing threshold of the pitch analysis that finds voiced intervals.
@@ -525,6 +521,32 @@ def _no_pitch_range(*, failed: float = 0.0) -> Dict[str, float]:
     }
 
 
+def _check_pitch_settings(
+    pitch_range_rule: str,
+    search_floor_hz: float,
+    search_ceiling_hz: float,
+    binned_low_range_hz: Tuple[float, float],
+    binned_high_range_hz: Tuple[float, float],
+    pitch_voicing_threshold: float,
+    pitch_silence_threshold: float,
+) -> None:
+    """Raise ``ValueError`` for a pitch setting no analysis can use, so it is the caller's error, not a NaN."""
+    if pitch_range_rule not in ("narrowing", "binned", "fixed"):
+        raise ValueError(f"unknown pitch_range_rule {pitch_range_rule!r}")
+    ranges = {"search range": (search_floor_hz, search_ceiling_hz)}
+    if pitch_range_rule == "binned":
+        ranges.update({"binned_low_range_hz": binned_low_range_hz, "binned_high_range_hz": binned_high_range_hz})
+    for name, (low, high) in ranges.items():
+        if not 0 < low < high:
+            raise ValueError(f"{name} must satisfy 0 < floor < ceiling, got ({low}, {high})")
+    for name, value in (
+        ("pitch_voicing_threshold", pitch_voicing_threshold),
+        ("pitch_silence_threshold", pitch_silence_threshold),
+    ):
+        if not 0 <= value <= 1:
+            raise ValueError(f"{name} must be between 0 and 1, got {value}")
+
+
 def extract_pitch_values(
     snd: Union[parselmouth.Sound, Path, Audio],
     search_floor_hz: float = 50.0,
@@ -586,7 +608,7 @@ def extract_pitch_values(
             Praat's 0.03.
 
     Returns:
-        dict: Five float keys, on all three return paths:
+        dict: Five float keys, on every return path:
 
             - pitch_floor (float): The lowest pitch value to use in future pitch extraction algorithms.
             - pitch_ceiling (float): The highest pitch value to use in future pitch extraction algorithms.
@@ -627,9 +649,15 @@ def extract_pitch_values(
         raise ModuleNotFoundError(
             "`parselmouth` is not installed. Please install senselab audio dependencies using `pip install senselab`."
         )
-    # checked before the try, so an unknown rule is the caller's error, not a failed analysis
-    if pitch_range_rule not in ("narrowing", "binned", "fixed"):
-        raise ValueError(f"unknown pitch_range_rule {pitch_range_rule!r}")
+    _check_pitch_settings(
+        pitch_range_rule,
+        search_floor_hz,
+        search_ceiling_hz,
+        binned_low_range_hz,
+        binned_high_range_hz,
+        pitch_voicing_threshold,
+        pitch_silence_threshold,
+    )
 
     try:
         if not isinstance(snd, parselmouth.Sound):
@@ -659,9 +687,7 @@ def extract_pitch_values(
                 "pitch_range_fell_back": 0.0,
             }
         if pitch_range_rule == "binned":
-            # senselab 1.3, operation for operation. It has no empty-contour guard: with no voiced
-            # frame (or a contour of one value) the trimmed mean is NaN, the threshold test is
-            # False and the high range is returned. That is kept, because 1.3 computed it so.
+            # senselab 1.3's rule; no voiced frame, or a one-value contour, gives the high range (doc.md)
             with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
                 pitch_values_z = (pitch_values - np.mean(pitch_values)) / np.std(pitch_values)
@@ -1787,6 +1813,8 @@ def extract_praat_parselmouth_features_from_audios(
         cpps (CppsSettings): Forwarded to :func:`extract_cpp_descriptors` (``cpp_method="frames"``).
         pitch_range_rule (PitchRangeRule): Forwarded to :func:`extract_pitch_values`.
             ``"binned"`` with ``cpp_method="voiced_intervals"`` applies senselab 1.3's Praat rules.
+            ``"binned"`` gives a recording with no voiced frame the high range, not NaN, so the
+            measures that use the range are computed on it; ``pitch_frames`` is then 0.
         binned_threshold_hz (float): Forwarded to :func:`extract_pitch_values`.
         binned_outlier_z (float): Forwarded to :func:`extract_pitch_values`.
         binned_low_range_hz (tuple): Forwarded to :func:`extract_pitch_values`.
@@ -1798,7 +1826,8 @@ def extract_praat_parselmouth_features_from_audios(
             Defaults to Praat's 0.03.
         cpp_method (CppMethod): ``"frames"`` (default, :func:`extract_cpp_descriptors`) or
             ``"voiced_intervals"`` (senselab 1.3, :func:`extract_cpp_descriptors_voiced_intervals`,
-            under the recording's pitch range and ``time_step``).
+            under the recording's pitch range and ``time_step``). With ``"voiced_intervals"``,
+            ``cepstral_peak_prominence_frames`` counts voiced intervals, not frames.
         cpp_voiced_intervals (VoicedIntervalCppSettings): Settings of the ``"voiced_intervals"`` method.
         speech_rate (bool): Whether to extract speech rate. Defaults to True.
         intensity_descriptors (bool): Whether to extract intensity descriptors. Defaults to True.
@@ -1846,9 +1875,7 @@ def extract_praat_parselmouth_features_from_audios(
 
     # Utility function to extract features per-audio worker
     def _extract_one(snd: Audio, settings_key: str = "") -> Dict[str, Any]:
-        # ``settings_key`` is unused in the body. It is an argument only so joblib hashes it into
-        # the cache key, and this function is the one cached, so a change to its body still clears
-        # the cache.
+        # settings_key is unused here; it is hashed into the cache key (doc.md)
         # Shared precomputations
         pitch_values_out = extract_pitch_values(
             snd=snd,
@@ -1950,10 +1977,8 @@ def extract_praat_parselmouth_features_from_audios(
                 frame_shift=time_step,
                 settings=cpp_voiced_intervals,
             )
-        elif cpp_method == "frames":
-            cpp_out = extract_cpp_descriptors(snd=snd, settings=cpps)
         else:
-            raise ValueError(f"unknown cpp_method {cpp_method!r}")
+            cpp_out = extract_cpp_descriptors(snd=snd, settings=cpps)
 
         audio_duration_out = extract_audio_duration(snd=snd) if duration else None
 
@@ -2046,14 +2071,19 @@ def extract_praat_parselmouth_features_from_audios(
 
         return feature_data
 
-    if pitch_range_rule not in ("narrowing", "binned", "fixed"):
-        raise ValueError(f"unknown pitch_range_rule {pitch_range_rule!r}")
+    _check_pitch_settings(
+        pitch_range_rule,
+        search_floor_hz,
+        search_ceiling_hz,
+        binned_low_range_hz,
+        binned_high_range_hz,
+        pitch_voicing_threshold,
+        pitch_silence_threshold,
+    )
     if cpp_method not in ("frames", "voiced_intervals"):
         raise ValueError(f"unknown cpp_method {cpp_method!r}")
 
-    # Every setting the closure reads, passed to the cached call so it is part of the cache key:
-    # joblib hashes a function's code and arguments, not the values a closure captures, so without
-    # this a cache filled under one setting would answer for another.
+    # every setting the closure reads, in the cache key (doc.md)
     settings_key = repr(
         {
             name: value

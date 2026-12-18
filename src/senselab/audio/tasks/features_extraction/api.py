@@ -571,9 +571,7 @@ def extract_features_from_audios(
     if not any([use_opensmile, use_parselmouth, use_torchaudio, use_squim, use_sparc, use_ppgs]):
         return [{} for _ in audios]
 
-    # Every setting _extract_one reads, passed to the cached call so it is part of the cache key:
-    # joblib hashes a function's code and arguments, not the values a closure captures, so without
-    # this a cache filled under one setting would answer for another.
+    # every setting _extract_one reads, in the cache key (see praat_parselmouth's doc.md section)
     settings_key = repr(
         {
             "opensmile": opensmile,
@@ -588,7 +586,7 @@ def extract_features_from_audios(
     )
 
     def _extract_one(a: Audio, settings_key: str = "") -> Dict[str, Any]:
-        # ``settings_key`` is unused in the body; it is an argument only so joblib hashes it.
+        # settings_key is unused here; it is hashed into the cache key
         out: Dict[str, Any] = {}
         if use_opensmile:
             my_opensmile = {**default_opensmile, **(opensmile if isinstance(opensmile, dict) else {})}

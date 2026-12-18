@@ -224,3 +224,25 @@ follow 1.3's rules but differ by the conversion.
 
 Through `extract_features_from_audios`, pass the same keys in `parselmouth={...}`. The settings are
 part of the cache key of both functions, so one `cache_dir` can hold results under several settings.
+
+Notes on these options:
+
+- **Why the 1.3 rules are kept:** so values computed with senselab 1.3 can be recomputed. The binned
+  rule's two ranges follow Vogel et al. 2009, https://doi.org/10.3758/BRM.41.2.318.
+- **`"binned"` with no voiced frame:** 1.3's rule has no empty-contour guard. With no voiced frame,
+  or a contour of one value, the trimmed mean is NaN, the threshold test is false and the high range
+  (100–500 Hz) is returned with `pitch_failed` 0, so the measures that use the range are computed on
+  that recording. This is kept because 1.3 computed it so; check `pitch_frames` (0) to find these
+  recordings.
+- **`"voiced_intervals"` is operation for operation 1.3,** including a failure of Praat's
+  `To PowerCepstrogram` making the whole recording's CPP NaN. `cepstral_peak_prominence_frames` then
+  counts voiced intervals, not frames.
+- **`VoicedIntervalCppSettings` is separate from `CppsSettings`:** triage records `CppsSettings` field
+  by field, so new fields there would change what existing runs recorded.
+- **Invalid settings raise `ValueError`** before any analysis: an unknown `pitch_range_rule` or
+  `cpp_method`, a range whose floor is not below its ceiling, or a threshold outside 0–1. A failed
+  analysis, by contrast, returns NaN with `pitch_failed` 1.
+- **The cache key:** joblib hashes a cached function's code and arguments, not the values a closure
+  captures. So both functions pass every setting the closure reads as an argument (`settings_key`);
+  without it, a cache filled under one setting would answer for another. The cached functions changed
+  with these options, so existing caches are recomputed once.
