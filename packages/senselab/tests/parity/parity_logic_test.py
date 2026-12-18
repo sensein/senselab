@@ -296,14 +296,18 @@ def test_a_parity_decision_records_the_thresholds_of_its_run_config(tmp_path: Pa
 
 @pytest.mark.logic
 def test_a_backend_the_profile_cannot_place_is_not_run_and_never_passes() -> None:
-    """A cpu-only backend under a cuda-only profile has a placement gap, is recorded unrun, and `decide` refuses it."""
+    """A cpu-only backend under a profile with no cpu class has a placement gap, is unrun, and `decide` refuses it."""
     importlib.import_module("senselab")
     importlib.import_module("senselab_core.runtime.fake_backend")
     profiles = importlib.import_module("senselab_core.runtime.profiles")
     laptop = profiles.ExecutionProfile.load("laptop")
     _, backend = par.resolve("fake.echo", "fake")
     assert par.placement_gap("fake.echo", None, backend, laptop.model_copy(update={"devices": ("cpu",)})) is None
-    gap = par.placement_gap("fake.echo", None, backend, laptop.model_copy(update={"devices": ("cuda",)}))
+    assert par.placement_gap("fake.echo", None, backend, laptop.model_copy(update={"devices": ("cuda",)})) is None
+    no_cpu = {name: c for name, c in laptop.resource_classes.items() if c.device != "cpu"}
+    gap = par.placement_gap(
+        "fake.echo", None, backend, laptop.model_copy(update={"devices": ("cuda",), "resource_classes": no_cpu})
+    )
     assert gap is not None and "'fake'" in gap
     out = par.ParityOutputs(
         flatten="flatten@2", task="fake.echo", backend="fake", stack=backend.stack, device="cpu", model=None,
