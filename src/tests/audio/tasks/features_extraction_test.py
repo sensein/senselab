@@ -26,7 +26,6 @@ from senselab.audio.tasks.features_extraction.praat_parselmouth import (
     DEFAULT_PITCH_PINNED_OCTAVE_RATIO,
     DEFAULT_PITCH_PINNED_PERCENTILE,
     DEFAULT_VOICED_INTERVAL_CPP_SETTINGS,
-    V4_PRAAT_SETTINGS,
     CppsSettings,
     VoicedIntervalCppSettings,
     _robust_line_fit,
@@ -933,8 +932,16 @@ class TestTheWorkerTimeoutScalesWithTheBatch:
         assert _worker_timeout_s(471 * 15.0) > 600.0
 
 
-class TestV4ReleaseSettings:
-    """The settings that recompute the B2AI v4.0.0 values (senselab 1.3.0) stay selectable."""
+SENSELAB_1_3_PRAAT_RULES = {
+    "pitch_range_rule": "binned",
+    "search_floor_hz": 50.0,
+    "search_ceiling_hz": 600.0,
+    "cpp_method": "voiced_intervals",
+}
+
+
+class TestSenselab13Rules:
+    """senselab 1.3's Praat rules, the binned pitch range and voiced-interval CPP, stay selectable."""
 
     def test_binned_rule_picks_the_low_range_for_a_low_voice(self) -> None:
         """1.3's rule: a trimmed mean under 170 Hz gives 60-250 Hz."""
@@ -991,15 +998,15 @@ class TestV4ReleaseSettings:
         assert measured["cpp_frames"] == 0.0
         assert np.isnan(measured["mean_cpp"])
 
-    def test_v4_settings_select_both_v4_methods(self) -> None:
-        """V4_PRAAT_SETTINGS picks the binned range and the voiced-interval CPP."""
+    def test_the_1_3_rules_select_both_1_3_methods(self) -> None:
+        """The 1.3 options pick the binned range and the voiced-interval CPP."""
         audio = _buzz(120.0, seconds=2.0)
-        [v4] = extract_praat_parselmouth_features_from_audios([audio], **V4_PRAAT_SETTINGS)
-        assert (v4["pitch_floor"], v4["pitch_ceiling"]) == (60.0, 250.0)
+        [rules_1_3] = extract_praat_parselmouth_features_from_audios([audio], **SENSELAB_1_3_PRAAT_RULES)
+        assert (rules_1_3["pitch_floor"], rules_1_3["pitch_ceiling"]) == (60.0, 250.0)
         expected = extract_cpp_descriptors_voiced_intervals(audio, 60.0, 250.0, 0.005)
-        assert v4["cepstral_peak_prominence_mean"] == expected["mean_cpp"]
+        assert rules_1_3["cepstral_peak_prominence_mean"] == expected["mean_cpp"]
         [default] = extract_praat_parselmouth_features_from_audios([audio])
-        assert default["cepstral_peak_prominence_mean"] != v4["cepstral_peak_prominence_mean"]
+        assert default["cepstral_peak_prominence_mean"] != rules_1_3["cepstral_peak_prominence_mean"]
 
     def test_voicing_defaults_are_praats(self) -> None:
         """Passing Praat's own voicing and silence thresholds changes nothing."""
@@ -1025,15 +1032,22 @@ class TestV4ReleaseSettings:
         audio = _buzz(120.0, seconds=2.0)
         off = dict(opensmile=False, torchaudio=False, torchaudio_squim=False, sparc=False, ppgs=False)
         [default] = extract_features_from_audios([audio], cache_dir=tmp_path, **off)
-        [v4] = extract_features_from_audios([audio], parselmouth={**V4_PRAAT_SETTINGS}, cache_dir=tmp_path, **off)
-        assert (v4["praat_parselmouth"]["pitch_floor"], v4["praat_parselmouth"]["pitch_ceiling"]) == (60.0, 250.0)
+        [rules_1_3] = extract_features_from_audios(
+            [audio], parselmouth={**SENSELAB_1_3_PRAAT_RULES}, cache_dir=tmp_path, **off
+        )
+        assert (rules_1_3["praat_parselmouth"]["pitch_floor"], rules_1_3["praat_parselmouth"]["pitch_ceiling"]) == (
+            60.0,
+            250.0,
+        )
         default_range = (default["praat_parselmouth"]["pitch_floor"], default["praat_parselmouth"]["pitch_ceiling"])
         assert default_range != (60.0, 250.0)
 
     def test_the_cache_separates_settings(self, tmp_path: Path) -> None:
-        """A cache filled under the default settings must not answer for the v4 settings."""
+        """A cache filled under the default settings must not answer for the 1.3 rules."""
         audio = _buzz(120.0, seconds=2.0)
         [default] = extract_praat_parselmouth_features_from_audios([audio], cache_dir=tmp_path)
-        [v4] = extract_praat_parselmouth_features_from_audios([audio], cache_dir=tmp_path, **V4_PRAAT_SETTINGS)
-        assert (v4["pitch_floor"], v4["pitch_ceiling"]) == (60.0, 250.0)
+        [rules_1_3] = extract_praat_parselmouth_features_from_audios(
+            [audio], cache_dir=tmp_path, **SENSELAB_1_3_PRAAT_RULES
+        )
+        assert (rules_1_3["pitch_floor"], rules_1_3["pitch_ceiling"]) == (60.0, 250.0)
         assert (default["pitch_floor"], default["pitch_ceiling"]) != (60.0, 250.0)

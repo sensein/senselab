@@ -175,7 +175,7 @@ widths and logistic-equivalent sigmas; `ppg_boundary_probability` gives a contin
 summarise events against speaker spans. Definitions and measurements:
 `specs/20261017-104500-sparse-ppg-boundaries/design.md`.
 
-### Praat: pitch-range rule, CPP method, and recomputing the B2AI v4.0.0 values
+### Praat: pitch-range rule, CPP method, voicing, and senselab 1.3's rules
 
 Every Praat measure that needs a pitch range (pitch, intensity, HNR, slope and tilt, formants,
 spectral moments, jitter, shimmer) takes it from `extract_pitch_values`, which offers three rules:
@@ -194,33 +194,33 @@ with values of 4 dB or less dropped (`extract_cpp_descriptors_voiced_intervals`,
 `pitch_voicing_threshold` and `pitch_silence_threshold` set Praat's voicing and silence thresholds
 for the range's wide pass and for the pass that mean and SD F0 come from. They default to Praat's own
 0.45 and 0.03. A higher voicing threshold calls fewer unvoiced frames voiced and drops some voiced
-ones, so the right value depends on the recordings. In the B2AI v4.1 tests (sensein/b2aiprep#373),
-held out by speaker, 0.65 was best on Bridge2AI's clinical and home recordings, where breath and noise
-otherwise get called voiced; on clean laboratory speech with a laryngograph reference Praat's 0.45 was
-best, because false voicing there is near zero at any threshold.
+ones, so the right value depends on the recordings: in tests held out by speaker
+(sensein/b2aiprep#373), 0.65 was best on clinical and home recordings, where breath and noise
+otherwise get called voiced, and Praat's 0.45 on clean laboratory speech, where false voicing is near
+zero at any threshold.
 
-The B2AI v4.0.0 release was computed with senselab 1.3.0. `V4_PRAAT_SETTINGS` applies that version's
-Praat feature rules (the binned pitch range and voiced-interval CPP) to whatever audio it is given:
+senselab 1.3's Praat feature rules are the binned pitch range and voiced-interval CPP:
 
 ```python
 from senselab.audio.tasks.features_extraction.praat_parselmouth import (
-    V4_PRAAT_SETTINGS,
     extract_praat_parselmouth_features_from_audios,
 )
 
 [features] = extract_praat_parselmouth_features_from_audios(
-    [audio], time_step=0.01, window_length=0.025, **V4_PRAAT_SETTINGS
+    [audio],
+    pitch_range_rule="binned",
+    search_floor_hz=50.0,
+    search_ceiling_hz=600.0,
+    cpp_method="voiced_intervals",
 )
 ```
 
-These settings cover feature extraction only. senselab 1.3.0's `resample_audios` also low-passed the
-release's 16 kHz audio at 7.9 kHz, even from 16 kHz to 16 kHz; that audio-conversion change is
-intentional and is not part of `V4_PRAAT_SETTINGS`. So the values match the released ones exactly
-only on 16 kHz audio prepared the v4.0.0 way (`resample_audios(..., 16000, lowcut=7900.0)`). For other
-source rates 1.3.0 designed that filter at the target rate and used a different resampler, so this
-recipe does not reproduce its conversion there. On audio from the current conversion the features
-follow the v4.0.0 rules but differ by the conversion.
+These options cover feature extraction only. senselab 1.3's `resample_audios` also low-passed 16 kHz
+audio at 7.9 kHz, even from 16 kHz to 16 kHz, which is not part of them. So they reproduce 1.3's
+values exactly only on 16 kHz audio prepared that way (`resample_audios(..., 16000, lowcut=7900.0)`).
+For other source rates 1.3 designed that filter at the target rate and used a different resampler, so
+this does not reproduce its conversion there; on audio from the current conversion the features
+follow 1.3's rules but differ by the conversion.
 
-Through `extract_features_from_audios`, pass `parselmouth={"time_step": 0.01, "window_length": 0.025,
-**V4_PRAAT_SETTINGS}`. The settings are part of the cache key of both functions, so one `cache_dir`
-can hold results under several settings.
+Through `extract_features_from_audios`, pass the same keys in `parselmouth={...}`. The settings are
+part of the cache key of both functions, so one `cache_dir` can hold results under several settings.

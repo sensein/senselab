@@ -121,13 +121,13 @@ PitchRangeRule = Literal["narrowing", "binned", "fixed"]
 """How :func:`extract_pitch_values` turns its wide search into the range every other measure uses.
 
 - ``"narrowing"`` (default): the per-recording percentile rule.
-- ``"binned"``: senselab 1.3's rule, the one the B2AI v4.0.0 release was computed with. The wide
+- ``"binned"``: senselab 1.3's rule. The wide
   pass's contour is trimmed at ``binned_outlier_z`` standard deviations; if the trimmed mean is
   below ``binned_threshold_hz`` the low range is used, otherwise the high range.
 - ``"fixed"``: the search range itself, with no narrowing.
 """
 
-# senselab 1.3's binned rule, kept so the v4.0.0 values can be recomputed. The two ranges follow
+# senselab 1.3's binned rule, kept so values computed with 1.3 can be recomputed. The two ranges follow
 # Vogel et al. 2009, https://doi.org/10.3758/BRM.41.2.318.
 DEFAULT_BINNED_THRESHOLD_HZ = 170.0
 DEFAULT_BINNED_OUTLIER_Z = 2.0
@@ -143,14 +143,13 @@ CppMethod = Literal["frames", "voiced_intervals"]
 """How the cepstral peak prominence scalars are pooled.
 
 - ``"frames"`` (default): :func:`extract_cpp_descriptors`, every frame of the recording.
-- ``"voiced_intervals"``: senselab 1.3's method, the one the B2AI v4.0.0 release was computed with:
-  :func:`extract_cpp_descriptors_voiced_intervals`.
+- ``"voiced_intervals"``: senselab 1.3's method, :func:`extract_cpp_descriptors_voiced_intervals`.
 """
 
 
 @dataclass(frozen=True)
 class VoicedIntervalCppSettings:
-    """Every setting of senselab 1.3's voiced-interval CPP, the v4.0.0 release's method.
+    """Every setting of senselab 1.3's voiced-interval CPP.
 
     The recording is split into voiced and unvoiced intervals (``To Pitch (ac)`` under the
     recording's pitch range, ``To PointProcess (cc)``, ``To TextGrid (vuv)``); each voiced interval
@@ -204,23 +203,6 @@ class VoicedIntervalCppSettings:
 
 DEFAULT_VOICED_INTERVAL_CPP_SETTINGS = VoicedIntervalCppSettings()
 """senselab 1.3's values."""
-
-V4_PRAAT_SETTINGS: Dict[str, Any] = {
-    "pitch_range_rule": "binned",
-    "search_floor_hz": 50.0,
-    "search_ceiling_hz": 600.0,
-    "cpp_method": "voiced_intervals",
-}
-"""Keyword arguments of :func:`extract_praat_parselmouth_features_from_audios` that apply the B2AI
-v4.0.0 release's Praat rules (senselab 1.3.0): the binned pitch range and voiced-interval CPP.
-
-They cover feature extraction only. b2aiprep 4.0.0 also passed ``time_step=0.01`` and
-``window_length=0.025``, which stay the caller's to pass. The released values are matched exactly
-only on the release's own 16 kHz audio prepared the v4.0.0 way: senselab 1.3.0's ``resample_audios``
-low-passed it at 7.9 kHz, an audio-conversion change made on purpose and not part of these settings.
-For other source rates 1.3.0's filter and resampler differ from today's, so exact equality is not
-claimed there. Pass as
-``parselmouth={**V4_PRAAT_SETTINGS, ...}`` to ``extract_features_from_audios``."""
 
 
 def get_sound(audio: Union[Path, Audio], sampling_rate: int = 16000) -> parselmouth.Sound:
@@ -590,8 +572,8 @@ def extract_pitch_values(
         pitch_pinned_octave_ratio (float): Multiple of the search floor that percentile must clear
             for the narrowing to be used at all. In triage, read it from
             ``praat_features.pitch_pinned_octave_ratio``.
-        pitch_range_rule (PitchRangeRule): ``"narrowing"`` (default), ``"binned"`` (senselab 1.3, the
-            v4.0.0 release) or ``"fixed"`` (the search range as given). The five coefficients above
+        pitch_range_rule (PitchRangeRule): ``"narrowing"`` (default), ``"binned"`` (senselab 1.3) or
+            ``"fixed"`` (the search range as given). The five coefficients above
             apply to ``"narrowing"`` only.
         binned_threshold_hz (float): ``"binned"``: trimmed mean below which the low range is used.
         binned_outlier_z (float): ``"binned"``: frames beyond this many standard deviations are
@@ -679,7 +661,7 @@ def extract_pitch_values(
         if pitch_range_rule == "binned":
             # senselab 1.3, operation for operation. It has no empty-contour guard: with no voiced
             # frame (or a contour of one value) the trimmed mean is NaN, the threshold test is
-            # False and the high range is returned. That is kept, because v4.0.0 was computed so.
+            # False and the high range is returned. That is kept, because 1.3 computed it so.
             with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
                 pitch_values_z = (pitch_values - np.mean(pitch_values)) / np.std(pitch_values)
@@ -1236,8 +1218,8 @@ def extract_cpp_descriptors_voiced_intervals(
 ) -> Dict[str, float]:
     """Extract Cepstral Peak Prominence over voiced intervals: senselab 1.3's method.
 
-    This is the method the B2AI v4.0.0 release's ``cepstral_peak_prominence_*`` values were
-    computed with, kept so those values can be recomputed. The recording is split into voiced and
+    It is kept so ``cepstral_peak_prominence_*`` values computed with senselab 1.3 can be
+    recomputed. The recording is split into voiced and
     unvoiced intervals under its pitch range; each voiced interval gets Praat's own
     ``To PowerCepstrogram`` and ``Get CPPS``, values at or below ``settings.drop_at_or_below_db``
     are discarded, and the rest are pooled. Adapted from https://osf.io/ctwgr and
@@ -1804,8 +1786,7 @@ def extract_praat_parselmouth_features_from_audios(
         pitch_pinned_octave_ratio (float): Forwarded to :func:`extract_pitch_values`.
         cpps (CppsSettings): Forwarded to :func:`extract_cpp_descriptors` (``cpp_method="frames"``).
         pitch_range_rule (PitchRangeRule): Forwarded to :func:`extract_pitch_values`.
-            ``"binned"`` with ``cpp_method="voiced_intervals"`` reproduces the B2AI v4.0.0 release;
-            see :data:`V4_PRAAT_SETTINGS`.
+            ``"binned"`` with ``cpp_method="voiced_intervals"`` applies senselab 1.3's Praat rules.
         binned_threshold_hz (float): Forwarded to :func:`extract_pitch_values`.
         binned_outlier_z (float): Forwarded to :func:`extract_pitch_values`.
         binned_low_range_hz (tuple): Forwarded to :func:`extract_pitch_values`.
