@@ -1,6 +1,7 @@
 """This script contains unit tests for the features extraction tasks."""
 
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import parselmouth
@@ -25,10 +26,13 @@ from senselab.audio.tasks.features_extraction.praat_parselmouth import (
     DEFAULT_PITCH_FLOOR_DIVISOR,
     DEFAULT_PITCH_PINNED_OCTAVE_RATIO,
     DEFAULT_PITCH_PINNED_PERCENTILE,
+    DEFAULT_VOICED_INTERVAL_CPP_SETTINGS,
     CppsSettings,
+    VoicedIntervalCppSettings,
     _robust_line_fit,
     extract_audio_duration,
     extract_cpp_descriptors,
+    extract_cpp_descriptors_voiced_intervals,
     extract_harmonicity_descriptors,
     extract_intensity_descriptors,
     extract_jitter,
@@ -927,3 +931,189 @@ class TestTheWorkerTimeoutScalesWithTheBatch:
         from senselab.audio.tasks.features_extraction.ppg import _worker_timeout_s
 
         assert _worker_timeout_s(471 * 15.0) > 600.0
+
+
+SENSELAB_1_3_PRAAT_RULES: Dict[str, Any] = {
+    "pitch_range_rule": "binned",
+    "search_floor_hz": 50.0,
+    "search_ceiling_hz": 600.0,
+    "cpp_method": "voiced_intervals",
+}
+
+
+def _vibrato_buzz(f0: float, seconds: float = 1.0, depth: float = 0.02) -> Audio:
+    """Return a harmonic buzz whose F0 swings by ``depth`` at 5 Hz, so its contour is never one value."""
+    t = np.arange(int(seconds * 16000)) / 16000
+    phase = 2 * np.pi * np.cumsum(f0 * (1 + depth * np.sin(2 * np.pi * 5 * t))) / 16000
+    wave = sum((0.3 / (h + 1) * np.sin((h + 1) * phase) for h in range(6)), np.zeros_like(t))
+    return Audio(waveform=wave.astype(np.float32)[None, :], sampling_rate=16000)
+
+
+class TestSenselab13Rules:
+    """senselab 1.3's Praat rules, the binned pitch range and voiced-interval CPP, stay selectable."""
+
+    def test_binned_rule_picks_the_low_range_for_a_low_voice(self) -> None:
+        """1.3's rule: a trimmed mean under 170 Hz gives 60-250 Hz."""
+        derived = extract_pitch_values(_vibrato_buzz(120.0), pitch_range_rule="binned")
+        assert (derived["pitch_floor"], derived["pitch_ceiling"]) == (60.0, 250.0)
+        assert derived["pitch_frames"] > 0.0
+
+    def test_binned_rule_picks_the_high_range_for_a_high_voice(self) -> None:
+        """1.3's rule: a trimmed mean at or above 170 Hz gives 100-500 Hz."""
+        derived = extract_pitch_values(_vibrato_buzz(220.0), pitch_range_rule="binned")
+        assert (derived["pitch_floor"], derived["pitch_ceiling"]) == (100.0, 500.0)
+
+    def test_binned_rule_gives_the_high_range_to_silence_as_1_3_did(self) -> None:
+        """1.3 had no empty-contour guard: NaN < 170 is False, so silence got 100-500 Hz."""
+        silence = Audio(waveform=np.zeros((1, 16000), dtype=np.float32), sampling_rate=16000)
+        derived = extract_pitch_values(silence, pitch_range_rule="binned")
+        assert (derived["pitch_floor"], derived["pitch_ceiling"]) == (100.0, 500.0)
+        assert derived["pitch_frames"] == 0.0
+        narrowed = extract_pitch_values(silence)
+        assert np.isnan(narrowed["pitch_floor"]), "the default rule keeps its guard"
+
+    def test_binned_rule_parameters_move_the_choice(self) -> None:
+        """The threshold and both ranges are parameters, defaulting to 1.3's values."""
+        derived = extract_pitch_values(
+            _buzz(120.0), pitch_range_rule="binned", binned_threshold_hz=100.0, binned_high_range_hz=(75.0, 400.0)
+        )
+        assert (derived["pitch_floor"], derived["pitch_ceiling"]) == (75.0, 400.0)
+
+    def test_fixed_rule_returns_the_search_range(self) -> None:
+        """A caller can run one wide range, e.g. 50-1200 Hz, with no narrowing."""
+        derived = extract_pitch_values(
+            _buzz(150.0), search_floor_hz=50.0, search_ceiling_hz=1200.0, pitch_range_rule="fixed"
+        )
+        assert (derived["pitch_floor"], derived["pitch_ceiling"]) == (50.0, 1200.0)
+        assert derived["pitch_range_fell_back"] == 0.0
+
+    def test_unknown_rule_is_refused(self) -> None:
+        """A misspelled rule is the caller's error: refused, not recorded as a failed analysis."""
+        with pytest.raises(ValueError, match="pitch_range_rule"):
+            extract_pitch_values(_buzz(150.0), pitch_range_rule="bined")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="pitch_range_rule"):
+            extract_praat_parselmouth_features_from_audios([_buzz(150.0)], pitch_range_rule="bined")  # type: ignore[arg-type]
+
+    def test_unknown_cpp_method_is_refused(self) -> None:
+        """A misspelled CPP method is the caller's error, like a misspelled pitch rule."""
+        with pytest.raises(ValueError, match="cpp_method"):
+            extract_praat_parselmouth_features_from_audios([_buzz(150.0)], cpp_method="voiced")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "settings, match",
+        [
+            ({"search_floor_hz": 600.0, "search_ceiling_hz": 50.0}, "search range"),
+            ({"pitch_range_rule": "fixed", "search_floor_hz": 0.0}, "search range"),
+            ({"pitch_range_rule": "binned", "binned_low_range_hz": (250.0, 60.0)}, "binned_low_range_hz"),
+            ({"pitch_voicing_threshold": 1.5}, "pitch_voicing_threshold"),
+            ({"pitch_silence_threshold": -0.1}, "pitch_silence_threshold"),
+        ],
+    )
+    def test_settings_no_analysis_can_use_are_refused(self, settings: Dict[str, Any], match: str) -> None:
+        """An inverted range or a threshold outside 0-1 raises, rather than coming back as NaN features."""
+        with pytest.raises(ValueError, match=match):
+            extract_pitch_values(_buzz(150.0), **settings)
+        with pytest.raises(ValueError, match=match):
+            extract_praat_parselmouth_features_from_audios([_buzz(150.0)], **settings)
+
+    def test_voiced_interval_cpp_on_silence_is_nan(self) -> None:
+        """With no voiced interval, 1.3's CPP has nothing to pool: NaN, not an error."""
+        silence = Audio(waveform=np.zeros((1, 16000), dtype=np.float32), sampling_rate=16000)
+        measured = extract_cpp_descriptors_voiced_intervals(silence, 100.0, 500.0, 0.005)
+        assert np.isnan(measured["mean_cpp"])
+        assert not measured["cpp_frames"] > 0.0
+
+    def test_voiced_interval_cpp_measures_a_voiced_buzz(self) -> None:
+        """1.3's CPP: one value per voiced interval, Praat's own Get CPPS."""
+        measured = extract_cpp_descriptors_voiced_intervals(_buzz(150.0, seconds=2.0), 100.0, 500.0, 0.005)
+        assert measured["cpp_frames"] >= 1.0
+        assert measured["mean_cpp"] > DEFAULT_VOICED_INTERVAL_CPP_SETTINGS.drop_at_or_below_db
+
+    def test_voiced_interval_cpp_drops_values_at_or_below_the_cut(self) -> None:
+        """Raising the cut above every interval's value leaves nothing, as in 1.3."""
+        settings = VoicedIntervalCppSettings(drop_at_or_below_db=1000.0)
+        measured = extract_cpp_descriptors_voiced_intervals(_buzz(150.0, seconds=2.0), 100.0, 500.0, 0.005, settings)
+        assert measured["cpp_frames"] == 0.0
+        assert np.isnan(measured["mean_cpp"])
+
+    def test_the_1_3_rules_select_both_1_3_methods(self) -> None:
+        """The 1.3 options pick the binned range and the voiced-interval CPP."""
+        audio = _buzz(120.0, seconds=2.0)
+        [rules_1_3] = extract_praat_parselmouth_features_from_audios([audio], **SENSELAB_1_3_PRAAT_RULES)
+        assert (rules_1_3["pitch_floor"], rules_1_3["pitch_ceiling"]) == (60.0, 250.0)
+        expected = extract_cpp_descriptors_voiced_intervals(audio, 60.0, 250.0, 0.005)
+        assert rules_1_3["cepstral_peak_prominence_mean"] == expected["mean_cpp"]
+        [default] = extract_praat_parselmouth_features_from_audios([audio])
+        assert default["cepstral_peak_prominence_mean"] != rules_1_3["cepstral_peak_prominence_mean"]
+
+    def test_voicing_defaults_are_praats(self) -> None:
+        """Passing Praat's own voicing and silence thresholds changes nothing."""
+        audio = _buzz(150.0, seconds=2.0)
+        [default] = extract_praat_parselmouth_features_from_audios([audio])
+        [explicit] = extract_praat_parselmouth_features_from_audios(
+            [audio], pitch_voicing_threshold=0.45, pitch_silence_threshold=0.03
+        )
+        assert default["mean_f0_hertz"] == explicit["mean_f0_hertz"]
+        assert default["pitch_frames"] == explicit["pitch_frames"]
+
+    def test_a_higher_voicing_threshold_voices_fewer_noisy_frames(self) -> None:
+        """On a buzz buried in noise, a stricter voicing threshold keeps fewer frames voiced."""
+        rng = np.random.default_rng(0)
+        buzz = _buzz(150.0, seconds=2.0).waveform.numpy()
+        noisy = Audio(waveform=(buzz + rng.normal(0.0, 0.25, buzz.shape)).astype(np.float32), sampling_rate=16000)
+        loose = extract_pitch_values(noisy, pitch_voicing_threshold=0.3)
+        strict = extract_pitch_values(noisy, pitch_voicing_threshold=0.8)
+        assert strict["pitch_frames"] < loose["pitch_frames"]
+
+    def test_a_higher_silence_threshold_drops_quiet_voiced_frames(self) -> None:
+        """Frames quieter than the silence threshold (relative to the peak) are unvoiced; raising it drops them."""
+        loud = _buzz(150.0, seconds=1.0).waveform.numpy()
+        quiet = 0.05 * _buzz(150.0, seconds=1.0).waveform.numpy()
+        audio = Audio(waveform=np.concatenate([loud, quiet], axis=1), sampling_rate=16000)
+        praats = extract_pitch_values(audio, pitch_range_rule="fixed")
+        strict = extract_pitch_values(audio, pitch_range_rule="fixed", pitch_silence_threshold=0.2)
+        assert strict["pitch_frames"] < praats["pitch_frames"]
+
+    def test_the_cache_answers_identical_settings(self, tmp_path: Path) -> None:
+        """Identical settings hit the same cache entry; a key that changed on every call would add one."""
+
+        def entries() -> int:
+            return len(list(tmp_path.rglob("output.pkl")))
+
+        audio = _buzz(120.0, seconds=2.0)
+        [first] = extract_praat_parselmouth_features_from_audios(
+            [audio], cache_dir=tmp_path, **SENSELAB_1_3_PRAAT_RULES
+        )
+        assert entries() == 1
+        [again] = extract_praat_parselmouth_features_from_audios(
+            [audio], cache_dir=tmp_path, **dict(reversed(list(SENSELAB_1_3_PRAAT_RULES.items())))
+        )
+        assert entries() == 1, "the same settings, given in another order, must hit the cache"
+        assert again == first
+        extract_praat_parselmouth_features_from_audios([audio], cache_dir=tmp_path)
+        assert entries() == 2, "other settings get their own entry"
+
+    def test_the_api_cache_separates_settings(self, tmp_path: Path) -> None:
+        """extract_features_from_audios' own cache must not answer for other Praat settings either."""
+        audio = _buzz(120.0, seconds=2.0)
+        off = dict(opensmile=False, torchaudio=False, torchaudio_squim=False, sparc=False, ppgs=False)
+        [default] = extract_features_from_audios([audio], cache_dir=tmp_path, **off)
+        [rules_1_3] = extract_features_from_audios(
+            [audio], parselmouth={**SENSELAB_1_3_PRAAT_RULES}, cache_dir=tmp_path, **off
+        )
+        assert (rules_1_3["praat_parselmouth"]["pitch_floor"], rules_1_3["praat_parselmouth"]["pitch_ceiling"]) == (
+            60.0,
+            250.0,
+        )
+        default_range = (default["praat_parselmouth"]["pitch_floor"], default["praat_parselmouth"]["pitch_ceiling"])
+        assert default_range != (60.0, 250.0)
+
+    def test_the_cache_separates_settings(self, tmp_path: Path) -> None:
+        """A cache filled under the default settings must not answer for the 1.3 rules."""
+        audio = _buzz(120.0, seconds=2.0)
+        [default] = extract_praat_parselmouth_features_from_audios([audio], cache_dir=tmp_path)
+        [rules_1_3] = extract_praat_parselmouth_features_from_audios(
+            [audio], cache_dir=tmp_path, **SENSELAB_1_3_PRAAT_RULES
+        )
+        assert (rules_1_3["pitch_floor"], rules_1_3["pitch_ceiling"]) == (60.0, 250.0)
+        assert (default["pitch_floor"], default["pitch_ceiling"]) != (60.0, 250.0)
