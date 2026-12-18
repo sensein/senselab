@@ -1,6 +1,7 @@
 """This script contains unit tests for the features extraction tasks."""
 
 from pathlib import Path
+from typing import Any, Dict
 
 import numpy as np
 import parselmouth
@@ -932,7 +933,7 @@ class TestTheWorkerTimeoutScalesWithTheBatch:
         assert _worker_timeout_s(471 * 15.0) > 600.0
 
 
-SENSELAB_1_3_PRAAT_RULES = {
+SENSELAB_1_3_PRAAT_RULES: Dict[str, Any] = {
     "pitch_range_rule": "binned",
     "search_floor_hz": 50.0,
     "search_ceiling_hz": 600.0,
