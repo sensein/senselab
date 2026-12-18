@@ -69,9 +69,10 @@ TEMPLATE_PREFIX = "template:"
 # section 4.3); a record holding it at any depth is never served whole
 DEFERRED = "deferred"
 
-# The digest of the providers of a task's provided fields, under a name no field has
-PROVIDED_KEY = "Provided"
-BATCHED_KEY = "Batched"
+# The digests of the providers of a task's provided fields and of its batched callable,
+# under names no field can have (they are not identifiers)
+PROVIDED_KEY = "task:provided"
+BATCHED_KEY = "task:batched"
 
 # The attributes of a field that shape the command line, besides its type (RFC 0004
 # section 5.1). Documentation (``help``) is left out, and so is everything that does not
@@ -221,13 +222,9 @@ def library_values(task: "Task") -> list[str]:
     library or the engine, of user code, of no single distribution (the context records it
     as unknown), or with an unversioned registered digest is left out, as are the values of
     unkeyed inputs."""
-    from senselab_core.vendor.pydra.compose.base.field import is_keyed
-    from senselab_core.vendor.pydra.engine.context import _value_modules
+    from senselab_core.vendor.pydra.engine.context import input_value_modules
 
-    modules: set[str] = set()
-    for field in get_fields(task):
-        if field.name != task._executor_name and is_keyed(task, field):
-            _value_modules(getattr(task, field.name), modules, skip_unversioned=True)
+    modules = input_value_modules(task)
     owners = {
         o
         for m in modules

@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from typing import Literal
 
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import BackendParams, Env, Offers, TaskParams, backend, task
+from senselab_core.kernel.declare import BackendParams, Env, Fixed, Offers, TaskParams, backend, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, Recording
 
@@ -35,7 +35,10 @@ class VoiceFeaturesParams(TaskParams):
         default=None, gt=0, allow_inf_nan=False, description="Analysis window in seconds; None takes the backend's."
     )
     hop_length_s: float | None = Field(
-        default=None, gt=0, allow_inf_nan=False, description="Frame step in seconds; None takes the backend's."
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Frame step in seconds; None takes the backend's (the `praat` f0 track is fixed at 10 ms).",
     )
 
     @model_validator(mode="after")
@@ -70,10 +73,12 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
     offers: Mapping[str, tuple[str, ...]],
     params: type[BackendParams] = BackendParams,
     supports: Mapping[str, tuple[object, ...]] | None = None,
+    fixed: tuple[Fixed, ...] = (),
 ) -> Callable[[type], type]:
     """Return the decorator that declares backend `name` of `audio.voice_features`: isolated, CPU, batch invariant.
 
-    `offers` lists the `features` the backend gives for each `output`; a call naming another fails at plan time.
+    `offers` lists the `features` the backend gives for each `output`; a call naming another fails at plan time, as
+    does one giving a param a value `fixed` does not allow where a feature it names is chosen.
     """
     return backend(
         task="audio.voice_features",
@@ -89,5 +94,5 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
         devices=("cpu",),
         batch_invariant=True,
         supports=supports or {},
-        offers=Offers(param="features", by="output", values=offers),
+        offers=Offers(param="features", by="output", values=offers, fixed=fixed),
     )

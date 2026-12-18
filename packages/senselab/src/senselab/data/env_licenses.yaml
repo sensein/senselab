@@ -1137,14 +1137,14 @@ envs:
         how: pep639
       version: 2.46.3
     pydra:
-      commit: 95e89a9ee4da01aeb9967def7e7d07b1b5de5705
+      commit: 57de3257d13a3deff0e036afca523704806baf3b
       expression: Apache-2.0
       license_blob: ed4d8faa5e5b59d758d116119dc7df43bdda45ae
-      source: vendored from https://github.com/satra/pydra at 95e89a9ee4da01aeb9967def7e7d07b1b5de5705
+      source: vendored from https://github.com/satra/pydra at 57de3257d13a3deff0e036afca523704806baf3b
       verified:
-        date: '2026-12-11'
+        date: '2026-12-16'
         how: manual
-      version: 1.0a13.dev421+g95e89a9ee
+      version: 1.0a13.dev449+g57de3257d
     pyyaml:
       expression: MIT
       source: pyyaml 6.0.3 license-field
@@ -2857,20 +2857,118 @@ envs:
         how: classifier
       version: 1.2.0
   praat:
+    einops:
+      expression: MIT
+      source: einops 0.8.2 license-field
+      verified:
+        date: '2026-12-16'
+        how: license-field
+      version: 0.8.2
+    filelock:
+      expression: MIT
+      source: filelock 4.0.9 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 4.0.9
+    fsspec:
+      expression: BSD-3-Clause
+      source: fsspec 2026.9.0 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 2026.9.0
+    hyper-connections:
+      expression: MIT
+      source: hyper-connections 0.4.11 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 0.4.11
+    jinja2:
+      expression: BSD-3-Clause
+      source: jinja2 3.1.6 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 3.1.6
+    local-attention:
+      expression: MIT
+      source: local-attention 1.11.2 license-field
+      verified:
+        date: '2026-12-16'
+        how: license-field
+      version: 1.11.2
+    markupsafe:
+      expression: BSD-3-Clause
+      source: markupsafe 3.0.3 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 3.0.3
+    mpmath:
+      expression: BSD-3-Clause
+      source: mpmath 1.3.0 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 1.3.0
+    networkx:
+      expression: BSD-3-Clause
+      source: networkx 3.7 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: '3.7'
     numpy:
       expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
       source: numpy 2.5.3 License-Expression
       verified:
-        date: '2026-12-15'
+        date: '2026-12-16'
         how: pep639
       version: 2.5.3
     praat-parselmouth:
       expression: GPL-3.0-or-later
       source: praat-parselmouth 0.4.7 classifier
       verified:
-        date: '2026-12-15'
+        date: '2026-12-16'
         how: classifier
       version: 0.4.7
+    setuptools:
+      expression: MIT
+      source: setuptools 81.0.0 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 81.0.0
+    sympy:
+      expression: BSD-3-Clause
+      source: sympy 1.14.0 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 1.14.0
+    torch-einops-utils:
+      expression: MIT
+      source: torch-einops-utils 0.1.34 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 0.1.34
+    torchfcpe:
+      expression: MIT
+      source: torchfcpe 0.0.4 manual
+      verified:
+        date: '2026-12-16'
+        how: manual
+      version: 0.0.4
+    typing-extensions:
+      expression: PSF-2.0
+      source: typing-extensions 4.16.0 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 4.16.0
   pyannote:
     aiohappyeyeballs:
       expression: PSF-2.0

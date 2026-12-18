@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.declare import Offers
+from senselab_core.kernel.declare import Fixed, Offers
 from senselab_core.kernel.license import License, LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.runtime.execution.events import ClassActuals, PlacementRecord
@@ -71,8 +71,22 @@ def _register_offers(register: Register) -> None:
         lambda: [
             Offers(param="picks", by="kind", values={"a": ("x", "y"), "b": ("z",)}),
             Offers(param="p", by="q", values={}),
+            Offers(
+                param="picks",
+                by="kind",
+                values={"a": ("x",)},
+                fixed=(Fixed(names=("x",), param="step", values=(None, 0.5), reason="x steps at 0.5"),),
+            ),
         ],
-        invalid_updates=[{"param": ""}, {"by": ""}, {"values": 1}, {"values": {"a": ("",)}}],
+        invalid_updates=[{"param": ""}, {"by": ""}, {"values": 1}, {"values": {"a": ("",)}}, {"fixed": 1}],
+    )
+    register(
+        Fixed,
+        lambda: [
+            Fixed(names=("x",), param="step", values=(None,), reason="x steps at a fixed rate"),
+            Fixed(names=("x", "y"), param="step", values=(1, 2.5, "a", True), reason="r"),
+        ],
+        invalid_updates=[{"names": ()}, {"param": ""}, {"values": ()}, {"reason": ""}, {"names": ("",)}],
     )
 
 

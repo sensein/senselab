@@ -131,6 +131,11 @@ overrides:
   source: opensmile 2.6.0 wheel licenses/LICENSE, the audEERING Research License Agreement; the package classifier reads MIT
   verified: {date: '2026-12-15', how: manual}
   reason: The wheel's license file grants non-commercial use only and covers the Python package, not only its bundled core.
+- package: torchfcpe
+  expression: MIT
+  source: torchfcpe 0.0.4 wheel dist-info/LICENSE, the MIT License (Copyright 2023 CN_ChiTu); the wheel ships no other license file
+  verified: {date: '2026-12-16', how: manual}
+  reason: The wheel's license file is the only license record of the package and of its bundled weights fcpe_c_v001.pt (sha256 b9aeaeb6...), which carry no license of their own.
 
 # Third-party code vendored into a distribution's source, by name: the distribution that ships it, its license, its
 # license file and its source record. Its `host` env record names the record's commit and license blob.

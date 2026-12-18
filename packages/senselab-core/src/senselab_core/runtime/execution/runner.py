@@ -70,6 +70,7 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     RunCancelled,
     Unplaced,
+    WorkerSpec,
 )
 from senselab_core.runtime.execution.fragments import (
     UNIT_KINDS,
@@ -113,6 +114,7 @@ from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, StorageDir, private_dir
 from senselab_core.vendor.pydra.compose.workflow import WorkflowTask
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
+from senselab_core.vendor.pydra.engine.context import job_context as pydra_context
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
 from senselab_core.vendor.pydra.engine.partial import Block
@@ -193,12 +195,35 @@ class _EpochLease:
         return None
 
 
+PLACED = "senselab_placed"
+"""The context field of a node's job naming the env and device its worker is placed on (`PlacedContext`)."""
+
+
+class PlacedContext:
+    """The context a run's job is slotted by: pydra's, plus the env and device of its node's worker.
+
+    The env and device are unkeyed inputs (`WorkerSpec`), so jobs of one checksum on two of them share a slot only
+    when both are equal.
+    """
+
+    def context(self, job: Job, phase: str) -> dict[str, Any]:  # noqa: ARG002 - pydra's identity protocol
+        """Return pydra's context of `job` with `PLACED`, the env and device of its worker, when it has one."""
+        found = dict(pydra_context(job.task, job.environment))
+        worker = getattr(job.task, "worker", None)
+        if isinstance(worker, WorkerSpec):
+            found[PLACED] = {"env": worker.env, "device": worker.device}
+        return found
+
+
 class SenselabStore(ResultStore):  # type: ignore[misc]  # pydra is untyped
     """pydra's `ResultStore` over one run: completion records in memory by checksum and context slot, never pickled.
 
     It holds what pydra reads to resolve a downstream input and to mark a job done; `lookup` returns a record of its
-    own context's slot only. `cache_root` holds only the workflow job's own files; a lease writes nothing there.
+    own context's slot only. `cache_root` holds only the workflow job's own files; a lease writes nothing there. A job's
+    context is `PlacedContext`'s.
     """
+
+    identity = PlacedContext()
 
     def __init__(self, cache_root: Path, served: Callable[[Sequence[Job]], int] | None = None) -> None:
         """Hold the run's records under `cache_root`; `served` counts what the run's `PortableStore` would serve."""
@@ -516,11 +541,11 @@ class _Driver:
         self.handles: list[Any] = []
         self.refs: dict[Job, ResultRef] = {}
         self.entries: dict[EntryAddress, ResultRef] = {}
-        self.first: dict[str, ResultRef] = {}
+        self.first: dict[tuple[str, str], ResultRef] = {}
         self.twins: dict[str, dict[tuple[int, ...], Job]] = {}
         self.held: list[tuple[str, str]] = []
         self.cancelled: RunCancelled | None = None
-        self.withdrawn: set[str] = set()
+        self.withdrawn: set[tuple[str, str]] = set()
         self.ended_cancelled: set[tuple[str, tuple[int, ...]]] = set()
         self.completed = 0
 
@@ -670,10 +695,10 @@ class _Driver:
         node, element = _senselab(job)
         if node is None:
             return
-        if job.checksum in self.withdrawn:
+        if job.slot in self.withdrawn:
             self._cancelled(node, element)
             return
-        ref = _at(self.first[job.checksum], node, element)
+        ref = _at(self.first[job.slot], node, element)
         self.refs[job] = ref
         if element in self.results.get(node, {}) or element in self.twins.get(node, {}):
             return  # the same senselab job: a gather's copy of its node
@@ -720,7 +745,7 @@ class _Driver:
         if self.cancelled is None:
             graph.complete(job, NotRun("the run was stopped before it was sent", held=True))
             return
-        self.withdrawn.add(job.checksum)
+        self.withdrawn.add(job.slot)
         graph.complete(job, Failed(self.cancelled))
         self._cancelled(node, element)
 
@@ -797,12 +822,12 @@ class _Driver:
         return None if result is None else ref_of(pool_job, carry, result, self.session.store)
 
     def _twin(self, job: Job, carry: JobCarry) -> ResultRef | None:
-        """Return the result of the run's first job of `carry`'s key as this job's, served exact.
+        """Return the result of the run's first job of `job`'s slot (`Job.slot`) as this job's, served exact.
 
         The first job's entry is read for its context alone, for the reuse record; None when it no longer records the
         first job's output identity.
         """
-        first = self.first.get(carry.key_digest)
+        first = self.first.get(job.slot)
         if first is None or first.entry is None or first.output_identity is None:
             return None
         try:
@@ -874,7 +899,7 @@ class _Driver:
         job = batch.jobs[element]
         batch.given.add(element)
         self.settle(batch.node, ref)
-        self.first.setdefault(job.checksum, ref)
+        self.first.setdefault(job.slot, ref)
         if batch.served:
             return
         self.refs[job] = ref
@@ -903,7 +928,7 @@ class _Driver:
             job = batch.jobs[element]
             ref = ResultRef(job=self._job_ref(batch.node, element), key_digest=job.checksum, failure=failure)
             self.settle(batch.node, ref)
-            self.first.setdefault(job.checksum, ref)
+            self.first.setdefault(job.slot, ref)
             self.refs[job] = ref
             if not batch.served:
                 graph.complete(job, Failed(error))
