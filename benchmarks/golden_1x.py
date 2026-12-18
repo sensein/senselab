@@ -6,7 +6,7 @@ A golden script runs in the environment of a synced 1.x checkout and imports thi
 import io
 import re
 import tarfile
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -142,3 +142,27 @@ def require_worker_device(device: str, cuda_available: bool) -> None:
         raise RuntimeError(
             f"the reference worker is asked for {device} and torch.cuda.is_available() is {cuda_available}"
         )
+
+
+def utterance_texts(archive: Path, names: Sequence[str]) -> dict[str, str]:
+    """Return the reference text of each utterance in `names`, read from the chapter transcripts of the `archive`.
+
+    A name is `speaker-chapter-utterance`.
+
+    Raises:
+        ValueError: a name has no transcript in the archive.
+    """
+    chapters = {name.rsplit("-", 1)[0] for name in names}
+    found: dict[str, str] = {}
+    with tarfile.open(archive, "r|gz") as tar:
+        for member in tar:
+            handle = tar.extractfile(member) if member.name.endswith(".trans.txt") else None
+            if handle is None or Path(member.name).name.removesuffix(".trans.txt") not in chapters:
+                continue
+            for line in handle.read().decode("utf-8").splitlines():
+                name, text = line.split(" ", 1)
+                found[name] = text
+    missing = [name for name in names if name not in found]
+    if missing:
+        raise ValueError(f"{archive} holds no transcript of {missing}")
+    return {name: found[name] for name in names}

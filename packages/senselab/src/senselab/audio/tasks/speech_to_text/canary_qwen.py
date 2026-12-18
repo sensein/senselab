@@ -18,7 +18,7 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
-from senselab.item_faults import init_model, mono_samples
+from senselab.item_faults import init_model, max_new_tokens_params, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.canary_qwen"
 MODEL_ID = "nvidia/canary-qwen-2.5b"
@@ -175,15 +175,4 @@ def transcript(text: str) -> dict[str, Any]:
 
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
-    known = ["max_new_tokens"]
-    unknown = sorted(set(given) - set(known))
-    if unknown:
-        raise ValueError(f"unknown backend params {unknown}; known: {known}")
-    tuning = {"max_new_tokens": MAX_NEW_TOKENS} | dict(given)
-    if (
-        isinstance(tuning["max_new_tokens"], bool)
-        or not isinstance(tuning["max_new_tokens"], int)
-        or tuning["max_new_tokens"] < 1
-    ):
-        raise ValueError(f"max_new_tokens is an integer of at least 1, got {tuning['max_new_tokens']!r}")
-    return tuning
+    return max_new_tokens_params(given, MAX_NEW_TOKENS)

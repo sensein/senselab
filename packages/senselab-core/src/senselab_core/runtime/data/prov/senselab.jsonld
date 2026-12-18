@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@2.2"
+            "owl:versionInfo": "senselab-vocab@2.3"
         },
         {
             "@id": "senselab:Run",
@@ -179,6 +179,17 @@
                 "@id": "rdf:JSON"
             },
             "rdfs:comment": "Each element of an upstream list output the activity's job read: its input port, and the element's key, port, index, identity and hasher."
+        },
+        {
+            "@id": "senselab:unplaced",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "Each segment of the activity's item that its backend left without spans: the segment's index, the backend, the fault class that kept it from placing the segment, and the message."
         },
         {
             "@id": "senselab:nodeId",

@@ -29,6 +29,8 @@ sets:
     ids: [CC-BY-NC-4.0, CC-BY-NC-SA-4.0, CC-BY-NC-ND-4.0]
   research-license:
     ids: [LicenseRef-audEERING-Research]
+  gpl-3-only:
+    ids: [GPL-3.0-only]
   nemo-undeclared:
     ids: [LicenseRef-public-domain, LicenseRef-Artistic-1.0]
 
@@ -49,6 +51,8 @@ distributions:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
   env-lock/opensmile:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, research-license]
+  env-lock/qwen-asr:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, gpl-3-only]
   env-lock/nemo:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, nemo-undeclared]
 
@@ -105,6 +109,7 @@ manual:
 - {package: namex, expression: Apache-2.0, source: 'namex 0.1.0 wheel dist-info/licenses/LICENSE (Apache License, Version 2.0)', verified: {date: '2026-12-15', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: brouhaha, expression: MIT, source: 'brouhaha 0.9.0 built from commit 9132cbe62ac78f90abdbc21bcf6ec6cfe9bb4891, wheel dist-info/licenses/LICENSE (MIT License, Copyright (c) 2020 CNRS)', verified: {date: '2026-12-15', how: manual}, reason: 'The lock pins it by git commit, so there is no version to read its metadata by.'}
 - {package: antlr4-python3-runtime, expression: BSD-3-Clause, source: antlr4-python3-runtime 4.9.3 METADATA License field BSD; the ANTLR project LICENSE.txt at tag 4.9.3 is the BSD 3-clause license, verified: {date: '2026-12-15', how: manual}, reason: The installed metadata and the PyPI release name the license BSD with no version of it.}
+- {package: soynlp, expression: GPL-3.0-only, source: 'soynlp 0.0.493 wheel dist-info/METADATA classifier License :: OSI Approved :: GNU General Public License v3 (GPLv3); the wheel ships no license file', verified: {date: '2026-12-16', how: manual}, reason: The License field reads UNKNOWN and only a classifier names the license.}
 - {package: overrides, expression: Apache-2.0, source: 'overrides 7.7.0 wheel dist-info/LICENSE (Apache License, Version 2.0)', verified: {date: '2026-12-15', how: manual}, reason: 'The License field reads `Apache License, Version 2.0`, which no alias of the policy spells.'}
 - {package: text-unidecode, expression: GPL-2.0-or-later OR LicenseRef-Artistic-1.0, source: 'text_unidecode 1.3 wheel dist-info/LICENSE.txt: either the GPL or GPLv2+, or the Artistic License (the original text, Package and Standard Version)', verified: {date: '2026-12-15', how: manual}, reason: 'The installed metadata names the license Artistic License and the classifiers three licenses, with no expression.'}
 - {package: wget, expression: LicenseRef-public-domain, source: 'wget 3.2 sdist PKG-INFO: License Public Domain (the sdist ships no license text)', verified: {date: '2026-12-15', how: manual}, reason: 'The package declares Public Domain, which is no SPDX identifier.'}

@@ -1,0 +1,157 @@
+"""Worker of backend `qwen-aligner` of `audio.align`: Qwen3-ForcedAligner in the `qwen_asr` library.
+
+`load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds it at once; `handle`
+answers one `transcript@3.0` wire form, or one typed fault, per item, each item alone. Imports are stdlib, numpy and
+`senselab_worker`; `huggingface_hub`, `torch` and `qwen_asr` load when the model is built.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+import numpy
+from senselab_worker.fake import injected
+from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
+
+from senselab.audio.tasks.forced_alignment.common import (
+    DEFAULT_LANGUAGE,
+    Region,
+    State,
+    TooLong,
+    Word,
+    loaded,
+    samples_of,
+    serve,
+    shifted,
+    window,
+)
+from senselab.item_faults import mono_samples
+
+WORKER_MODULE = "senselab.audio.tasks.forced_alignment.qwen_aligner"
+MODEL_ID = "Qwen/Qwen3-ForcedAligner-0.6B"
+EXPECTED_RATE = 16_000
+STEP_NS = 80_000_000
+"""The time step of the aligner's spans, its `timestamp_segment_time` of 80 ms."""
+MIN_INPUT_NS = 12_562_500
+"""The shortest audio, 201 samples: the audio features reflect-pad 200 samples each side, so fewer fail."""
+MAX_INPUT_SAMPLES = 180 * EXPECTED_RATE
+"""The longest audio of one alignment: 180 s, the length the library hands the aligner at most."""
+STUB_VOICED = 0.01
+"""The amplitude above which the stub hears a frame as speech."""
+STUB_FRAME = 320
+"""The samples of the frames the stub hears, 20 ms."""
+LANGUAGES = {
+    "zh": "Chinese",
+    "en": "English",
+    "de": "German",
+    "es": "Spanish",
+    "fr": "French",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "ko": "Korean",
+    "ja": "Japanese",
+}
+"""The languages of the aligner with an ISO 639-1 code, by code; the library names them in English."""
+
+
+class StubModel:
+    """The fake stack's model: each word of the text placed in an even share of the audio's voiced part."""
+
+    step_ns = STEP_NS
+
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+        """Return the words of `text` spread evenly over the voiced part of `samples`.
+
+        The voiced part runs from the first 20 ms frame with a sample above `STUB_VOICED` to the end of the last, or is
+        all the samples when no frame has one; there is no word for no word or no sample.
+        """
+        words = text.split()
+        if not words or not samples.size:
+            return []
+        frames = [
+            i for i in range(0, samples.size, STUB_FRAME) if numpy.abs(samples[i : i + STUB_FRAME]).max() > STUB_VOICED
+        ]
+        first, last = (frames[0], min(samples.size, frames[-1] + STUB_FRAME)) if frames else (0, samples.size)
+        share = (last - first) / EXPECTED_RATE / len(words)
+        return [
+            (w, first / EXPECTED_RATE + i * share, first / EXPECTED_RATE + (i + 1) * share) for i, w in enumerate(words)
+        ]
+
+
+class Library:
+    """Qwen3-ForcedAligner from a pinned snapshot, on one device in float32."""
+
+    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+        """Download the model at its commit and load it from that local snapshot."""
+        import huggingface_hub  # noqa: PLC0415 - loads when the model is built
+        import torch  # noqa: PLC0415 - as above
+        from qwen_asr import Qwen3ForcedAligner  # noqa: PLC0415 - as above
+
+        path = huggingface_hub.snapshot_download(str(model["id"]), revision=str(model["identity"]))
+        self.aligner = Qwen3ForcedAligner.from_pretrained(path, dtype=torch.float32)
+        self.aligner.model = self.aligner.model.to(device).eval()
+        self.step_ns = round(self.aligner.timestamp_segment_time * 1_000_000)
+
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:
+        """Return `(word, start_s, end_s)` of the words the aligner places of `text` in `samples`."""
+        [result] = self.aligner.align((samples, EXPECTED_RATE), text, language)
+        return [(i.text, float(i.start_time), float(i.end_time)) for i in result]
+
+
+def load(init: dict[str, Any]) -> State:
+    """Return the worker's state from `init`.
+
+    Raises:
+        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+    """
+    return loaded(init, "qwen-aligner", StubModel, Library)
+
+
+def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+
+    `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`; none is English). A segment is placed in
+    its own span, or in all the audio when it has none; each of its words is the unit the aligner returns.
+
+    Raises:
+        ValueError: on a language outside `LANGUAGES` or an unknown backend param.
+    """
+    if params.get("backend_params"):
+        raise ValueError(f"qwen-aligner takes no backend params, got {sorted(params['backend_params'])}")
+    code = params.get("language") or DEFAULT_LANGUAGE
+    if code not in LANGUAGES:
+        raise ValueError(f"qwen-aligner takes language {sorted(LANGUAGES)}, got {code!r}")
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
+        return region.text, _place(state.model, samples, region, LANGUAGES[code])
+
+    def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
+        return mono_samples(item, faults, EXPECTED_RATE, "qwen-aligner", MIN_INPUT_NS)
+
+    return serve(items, injected(params), read, place, "qwen-aligner", "aligner", EXPECTED_RATE, STEP_NS)
+
+
+def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) -> list[Word]:  # noqa: ANN401 - a model
+    if not region.text.split():
+        raise ContentFault("a segment has no word to place")
+    length = region.end - region.start
+    if length > MAX_INPUT_SAMPLES:
+        raise TooLong(
+            f"qwen-aligner places at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a segment, "
+            f"got {length * NS_PER_S // EXPECTED_RATE}"
+        )
+    if length * NS_PER_S < MIN_INPUT_NS * EXPECTED_RATE:
+        raise ContentFault(f"a segment span is under the {MIN_INPUT_NS} ns qwen-aligner needs")
+    around = window(samples, region, padded=False)
+    found = model.align(around.samples, region.text, language)
+    if not found:
+        raise ContentFault("the aligner placed no word of a segment")
+    size = around.samples.size
+    return [
+        shifted(Word(text, _clamped(start, size), _clamped(end, size)), around.origin) for text, start, end in found
+    ]
+
+
+def _clamped(seconds: float, length: int) -> int:
+    return min(length, samples_of(round(seconds * NS_PER_S), EXPECTED_RATE))

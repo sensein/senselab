@@ -82,6 +82,15 @@ groups:
   attribution: true
   ids: [LicenseRef-openrail]
 - derivation: >-
+    The BigCode OpenRAIL-M license a hub card names `bigcode-openrail-m`, with no license file in the repository: a
+    use-based license whose grant depends on the behavioural restrictions of its text, which the card does not
+    reproduce. Commercial use is therefore not derivable from the identifier and is unknown; a redistribution carries
+    the license and its restrictions with it, so the notice is kept.
+  commercial_use: unknown
+  copyleft: none
+  attribution: true
+  ids: [LicenseRef-bigcode-openrail-m]
+- derivation: >-
     Vendor end-user agreements (NVIDIA CUDA runtime libraries and the CUTLASS DSL): proprietary text whose
     redistribution and commercial-use terms are not derivable from an identifier, so commercial use is unknown.
     No copyleft; the agreement is to be kept with any redistribution.

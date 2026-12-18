@@ -92,6 +92,23 @@ FaultName = Annotated[Literal["content", "resource", "infrastructure"], BeforeVa
 """A `FaultClass` by its value; given a `FaultClass`, its value is held."""
 
 
+class Unplaced(Frozen):
+    """Why one segment of a job's item was left without spans: its index, the backend, and the typed reason.
+
+    `fault` is the class of the fault that kept the backend from placing the segment, `message` its text.
+    """
+
+    segment: Annotated[int, Field(ge=0)]
+    backend: NonEmptyStr
+    fault: FaultName
+    message: str
+
+    @field_validator("message")
+    @classmethod
+    def _render_message(cls, v: str) -> str:
+        return stored_message(v)
+
+
 class FaultRecord(Frozen):
     """A job's failure: its fault class, the exception's type and message, whether it is a gap, whether it is charged.
 
@@ -385,7 +402,8 @@ class ResultRef(Frozen):
     (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
     port, in item order, and `element_lengths_ns` the span of each item of a port of recordings; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
-    `Absent` of each port whose whole value is one. All are taken when the result was given.
+    `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. All are taken when
+    the result was given.
     """
 
     job: JobRef
@@ -414,6 +432,7 @@ class ResultRef(Frozen):
     absent: Annotated[Mapping[str, Absent], AfterValidator(FrozenMapping), PlainSerializer(scalars_form)] = (
         FrozenMapping({})
     )
+    notes: tuple[Unplaced, ...] = ()
 
     @model_validator(mode="after")
     def _check_one(self) -> "ResultRef":

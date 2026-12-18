@@ -69,6 +69,7 @@ from senselab_core.runtime.execution.executor import (
     Read,
     ResultRef,
     RunCancelled,
+    Unplaced,
     WorkerSpec,
 )
 from senselab_core.runtime.execution.fragments import (
@@ -955,6 +956,8 @@ class _Driver:
             entry=ref.entry,
             reuse=ref.served,
         )
+        for note in ref.notes:
+            self.log("unplaced", node, ref.job.element, key=ref.key_digest, unplaced=note)
 
     def log(  # noqa: PLR0913 - the fields of an event
         self,
@@ -969,6 +972,7 @@ class _Driver:
         reuse: str | None = None,
         upstream: tuple[str, ...] = (),
         absent: Absent | None = None,
+        unplaced: Unplaced | None = None,
     ) -> None:
         """Append the event of `kind` for the job of `node` at `element`, with the node's placement and env."""
         placement = self.placed.placement.nodes[self._leaf(node)]
@@ -985,6 +989,7 @@ class _Driver:
             reuse=reuse,
             upstream=upstream,
             absent=absent,
+            unplaced=unplaced,
         )
 
 

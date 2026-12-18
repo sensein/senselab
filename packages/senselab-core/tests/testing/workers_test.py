@@ -100,6 +100,18 @@ def test_worker_runs_in_the_opened_env_on_the_catalogue_pin(env_python: Path, tm
         workers(fake.ECHO.name, "absent")
 
 
+def test_a_worker_may_be_started_on_a_declared_model_and_not_on_another(env_python: Path) -> None:  # noqa: ARG001 - the fixture's effect
+    """`model` names one of the backend's declared models, which loads in place of the first; another is refused."""
+    workers = RealWorkers(ExecutionProfile.load())
+    worker = workers(fake.ECHO.name, "fake-isolated", TOY)
+    assert (
+        isinstance(worker, WorkerClient) and "outputs" in worker.run([{"id": "a", "inputs": {"payload": "a"}}], {})[0]
+    )
+    with pytest.raises(ValueError, match="does not declare model 'other/model'"):
+        workers(fake.ECHO.name, "fake-isolated", "other/model")
+    workers.close()
+
+
 def test_starting_a_worker_stops_the_one_before(env_python: Path) -> None:  # noqa: ARG001 - the fixture's effect
     """Two models never share the device: the second start stops the first worker."""
     workers = RealWorkers(ExecutionProfile.load())

@@ -35,6 +35,10 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.metrics.tasks.resample_error",
     "senselab.audio.tasks.speech_to_text.huggingface",
     "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
+    "senselab.audio.tasks.speech_to_text.qwen_asr_backend",
+    "senselab.audio.tasks.forced_alignment.qwen_aligner_backend",
+    "senselab.audio.tasks.forced_alignment.mms_backend",
+    "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend",
     "senselab.audio.tasks.speech_to_text.canary_qwen_backend",
     "senselab.audio.tasks.speaker_diarization.pyannote_backend",
     "senselab.audio.tasks.speaker_diarization.sortformer_backend",
@@ -71,6 +75,25 @@ class SpeechToText:
     inputs = {"audio": Audio}
     outputs = {"transcript": Transcript}
     Params = SpeechToTextParams
+
+
+class AlignParams(TaskParams):
+    """Params of `audio.align`: `language`, an ISO 639-1 code; none is English."""
+
+    language: str | None = None
+
+
+@task(name="audio.align", version="1", kind="transform", data_sources=_PROFILE)
+class Align:
+    """Place the words of a `Transcript` on its audio: each segment divides into words with spans on the model's grid.
+
+    A segment is placed within its own span, read as time from the start of the audio and clipped to it, or within all
+    the audio when it has none; the output is on the audio's clock.
+    """
+
+    inputs = {"audio": Audio, "transcript": Transcript}
+    outputs = {"transcript": Transcript}
+    Params = AlignParams
 
 
 class DiarizeParams(TaskParams):

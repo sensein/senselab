@@ -38,7 +38,7 @@ from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.executor import FaultRecord, Unplaced
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -213,6 +213,10 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
         return _failed(ItemFailed(FaultRecord.of(result["error"])))
     policy = carry.run.identity_policy
     try:
+        notes = [Unplaced.model_validate(n).model_dump(mode="json") for n in result.get("notes", ())]
+    except ValueError as exc:
+        return _failed(ItemFailed(FaultRecord.from_exception(exc)))
+    try:
         read, outputs = as_stored(job.call.task, as_wire(result["outputs"]), job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
     except OutputTypeMismatch as exc:
@@ -235,6 +239,7 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
         lengths,
         classes_in(outputs),
         absent,
+        notes,
     )
     outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of

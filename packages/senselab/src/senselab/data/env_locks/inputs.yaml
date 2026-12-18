@@ -86,3 +86,11 @@ envs:
     - pyarrow<18
     - numba>=0.60
     - huggingface-hub<2
+  qwen-asr:
+    python: '3.12'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - qwen-asr==0.0.6
+    - torch>=2.8,<2.9
+    - torchaudio>=2.8,<2.9
+    - numba>=0.60

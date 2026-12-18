@@ -60,6 +60,7 @@ def test_the_policy_file_loads_with_a_set_per_distribution() -> None:
         "env-lock/praat",
         "env-lock/opensmile",
         "env-lock/nemo",
+        "env-lock/qwen-asr",
     }
     assert POLICY.on_missing == "raise"
     assert POLICY.distributions["senselab-worker"] < POLICY.distributions["senselab-core"]

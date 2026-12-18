@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 3ff2984322b78393f62324f1dfea26d1890a14e7b55b1597a9ed1b993ff7aa56
+    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 3ff2984322b78393f62324f1dfea26d1890a14e7b55b1597a9ed1b993ff7aa56
+    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
     owner: 1b
     status: open
     former_defaults: {}
@@ -1196,14 +1196,14 @@ groups:
     task: audio.speech_to_text
     params: {}
     backend: qwen-asr
-    model:
+    model: Qwen/Qwen3-ASR-1.7B
     replaces: src/senselab/audio/tasks/speech_to_text/qwen.py:<module>
     line: 1
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/speech_to_text/qwen.py
     sha256: ab4b3804d00ae53305bca948f94a05f4140686951ee37af148b6e8a6a56b36ba
     owner: '19'
-    status: open
+    status: ported
     former_defaults: {}
   - name: transcribe_granite
     task: audio.speech_to_text
@@ -2115,7 +2115,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 3ff2984322b78393f62324f1dfea26d1890a14e7b55b1597a9ed1b993ff7aa56
+    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
     owner: 1b
     status: open
     former_defaults: {}
@@ -2213,7 +2213,7 @@ groups:
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/forced_alignment/mms_fa.py
     sha256: 3b6f947b155e20f6d02f2362ff9ae2f99af8623501d393f86c73888b2e4779c3
-    owner: '19'
+    owner: Phase 5
     status: open
     former_defaults:
       timeout_s: '600.0'

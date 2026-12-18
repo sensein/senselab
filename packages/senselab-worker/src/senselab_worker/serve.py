@@ -204,6 +204,8 @@ def call_handle(
 def _well_formed(entry: object) -> bool:
     if type(entry) is not dict or len(entry.keys() & {"outputs", "error"}) != 1:
         return False
+    if "notes" in entry and ("outputs" not in entry or type(entry["notes"]) is not list):
+        return False
     return type(entry["outputs"]) is dict if "outputs" in entry else isinstance(entry["error"], BaseException)
 
 
@@ -213,7 +215,9 @@ def _result(request_id: str, item_id: str, entry: dict[str, Any], array_dir: Pat
     try:
         if "error" in entry:
             return dump_line({**head, "error": error_record(entry["error"])}, "result")
-        return dump_line({**head, "outputs": to_wire(entry["outputs"], array_dir=array_dir, at="outputs")}, "result")
+        wired = to_wire(entry["outputs"], array_dir=array_dir, at="outputs")
+        notes = {"notes": entry["notes"]} if "notes" in entry else {}
+        return dump_line({**head, "outputs": wired, **notes}, "result")
     except PASS_THROUGH:
         raise
     except (LineTooLarge, ValueTooLarge) as exc:

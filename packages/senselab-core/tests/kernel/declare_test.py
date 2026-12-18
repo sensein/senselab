@@ -863,3 +863,12 @@ def test_a_declaration_carries_its_data_sources() -> None:
         outputs = {"text": Text}
 
     assert registry.spec("t.data").data_sources == ("data/a.yaml",)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("ports", [{"outputs": {"_notes": "Track"}}, {"inputs": {"_audio": "Audio"}}])
+def test_a_port_name_starting_with_an_underscore_is_reserved_and_refused_at_declaration(ports: dict[str, Any]) -> None:
+    """Names with a leading underscore are the runtime's (`_fault`), so a task cannot declare a port of one."""
+    with pytest.raises(ValidationError, match="reserved"):
+        _task(**ports)
+    assert _task() is not None

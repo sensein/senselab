@@ -23,7 +23,7 @@ from senselab_core.runtime.compare import RunConfigFile, Threshold
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.consolidation import load_inventory
-from senselab_core.testing.golden import check_reference, reference_python, run_golden
+from senselab_core.testing.golden import check_reference, check_resolved, reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
 
 HERE = Path(__file__).resolve().parent
@@ -93,18 +93,6 @@ def require_overlapping_speakers(golden: Sequence[Mapping[str, Any]], got: Seque
     """
     assert max(speakers_of(i) for i in golden) >= 2, "no 1.x item has two speakers"
     assert max(got) >= 2, "no 2.x item has two speakers"
-
-
-def check_resolved(golden: Mapping[str, Any], pins: Mapping[str, str]) -> None:
-    """Check that 1.x, loading by `main`, resolved each repository of `pins` to its pinned commit.
-
-    Raises:
-        AssertionError: a repository resolved to another commit, or not at all.
-    """
-    for repo, sha in pins.items():
-        assert golden.get("resolved", {}).get(repo) == sha, (
-            f"1.x resolved {repo} to {golden.get('resolved', {}).get(repo)}, not {sha}"
-        )
 
 
 def _device_params() -> list[str]:
