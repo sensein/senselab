@@ -26,6 +26,7 @@ from senselab_core.runtime.profiles import (
     WrittenFormsGiven,
     packaged_profiles,
     resolve_execution,
+    resource_class,
 )
 from senselab_core.testing.contracts import base_call
 
@@ -163,6 +164,19 @@ def test_cpu_is_implicit_in_a_profile_that_lists_only_accelerators() -> None:
     cuda_only = _registry(_backend("b1", "one", devices=("cuda",)))
     with pytest.raises(NoDevice, match=platform.node()):
         resolve_execution(TASK, _entry(), _profile(devices=["cuda"]), NO_GPU, cuda_only, CAT)
+
+
+@pytest.mark.logic
+def test_a_profile_with_cpu_and_gpu_classes_gives_each_backend_the_class_of_its_device() -> None:
+    """A cuda backend takes a gpu class and a cpu-only backend a cpu class, whichever devices the profile lists."""
+    gpu_backend, cpu_backend = _backend("g", "one", devices=("cuda",)), _backend("c", "two", devices=("cpu",))
+    for devices in (["cuda", "cpu"], ["cuda"], ["cpu", "cuda"]):
+        profile = ExecutionProfile.load(CLUSTER, {"devices": devices})
+        assert resource_class(gpu_backend, profile, None)[0].startswith("gpu")  # type: ignore[index]
+        assert resource_class(cpu_backend, profile, None)[0].startswith("cpu")  # type: ignore[index]
+    full = _profile(devices=["cuda"])
+    no_cpu_class = {n: c for n, c in full.resource_classes.items() if c.device != "cpu"}
+    assert resource_class(cpu_backend, full.model_copy(update={"resource_classes": no_cpu_class}), None) is None
 
 
 @pytest.mark.logic

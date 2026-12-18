@@ -26,6 +26,7 @@ from senselab_core.testing.consolidation import load_inventory
 
 import senselab as sl
 
+CLUSTER = Path(__file__).resolve().parents[2].parent / "senselab-core" / "tests" / "data" / "profiles" / "cluster.yaml"
 MEMBERS = Path(__file__).resolve().parents[1] / "consolidation" / "members.yaml"
 OTHER_MODEL = "org/other-diarizer@" + "a" * 40
 
@@ -182,3 +183,28 @@ def test_the_pipeline_plans_on_a_gpu_node_under_a_profile_listing_only_cuda(
     dataset = sl.Dataset.from_records([{"id": "r0", "inputs": {"audio": str(tmp_path / "a.wav")}}])
     placed = sl.plan(outer, dataset, execution=execution, hardware=gpu)
     assert placed.graph.nodes
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("devices", [["cuda", "cpu"], ["cuda"]])
+def test_a_cluster_plan_puts_diarize_in_a_gpu_class_and_spans_in_a_cpu_class(
+    devices: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under a Slurm profile with cpu and gpu classes the two nodes are two classes, so two kinds of worker job."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    soundfile.write(tmp_path / "a.wav", numpy.full(EXPECTED_RATE, 0.01, dtype="float32"), EXPECTED_RATE)
+    outer = sl.Pipeline("voice_of_each_record")
+    outer.output(
+        voice=outer.add(voice_activity.build(), audio=outer.map(outer.input("audio", "list[Audio]"))).out.voice
+    )
+    roots = {"isolated": str(tmp_path / "envs"), "server": str(tmp_path / "envs")}
+    execution = ExecutionProfile.load(CLUSTER, {"devices": devices, "env_roots": roots})
+    assert execution.substrate.kind == "slurm"
+    dataset = sl.Dataset.from_records([{"id": "r0", "inputs": {"audio": str(tmp_path / "a.wav")}}])
+    placed = sl.plan(outer, dataset, execution=execution)
+    classes = {n: p.resource_class for n, p in placed.placement.nodes.items()}
+    assert classes == {"voice_activity/diarize": "gpu:h100", "voice_activity/spans": "cpu"}
+    explained = placed.explain()
+    assert "resource class gpu:h100, partition" in explained and "resource class cpu, partition" in explained
+    asked = {c.resource_class: c.device for c in placed.placement_request().classes}
+    assert asked == {"gpu:h100": "cuda", "cpu": "cpu"}
