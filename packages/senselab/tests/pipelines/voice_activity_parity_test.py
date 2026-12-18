@@ -10,12 +10,8 @@ import pytest
 import soundfile
 from senselab._api.facade import session
 from senselab._api.packaged import CATALOGUE
-from senselab.audio.tasks.speaker_diarization.pyannote import (
-    EXPECTED_RATE,
-    MODEL_ID,
-    SEGMENTATION_STEP_SAMPLES,
-    frame_step_ns,
-)
+from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MODEL_ID, SEGMENTATION_STEP_SAMPLES
+from senselab.audio.tasks.speaker_diarization.turns import frame_step_ns
 from senselab.pipelines import voice_activity
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form
