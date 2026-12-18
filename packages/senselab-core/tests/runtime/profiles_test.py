@@ -152,6 +152,20 @@ def test_device_follows_profile_order() -> None:
 
 
 @pytest.mark.logic
+def test_cpu_is_implicit_in_a_profile_that_lists_only_accelerators() -> None:
+    """A profile listing only `cuda` still places a cpu-only backend, on a host with and without a GPU, and last."""
+    cpu_only = _registry(_backend("b1", "one", devices=("cpu",)))
+    for hardware in (GPU, NO_GPU, None):
+        assert resolve_execution(TASK, _entry(), _profile(devices=["cuda"]), hardware, cpu_only, CAT).device == "cpu"
+    both = _registry(_backend("b1", "one", devices=("cpu", "cuda")))
+    assert resolve_execution(TASK, _entry(), _profile(devices=["cuda"]), GPU, both, CAT).device == "cuda"
+    assert resolve_execution(TASK, _entry(), _profile(devices=["cuda"]), NO_GPU, both, CAT).device == "cpu"
+    cuda_only = _registry(_backend("b1", "one", devices=("cuda",)))
+    with pytest.raises(NoDevice, match=platform.node()):
+        resolve_execution(TASK, _entry(), _profile(devices=["cuda"]), NO_GPU, cuda_only, CAT)
+
+
+@pytest.mark.logic
 def test_unknown_profile_key_suggests(tmp_path: Path) -> None:
     """A misspelt key, top level or nested, is refused with the closest known key."""
     with pytest.raises(UnknownProfileKey, match="did you mean 'retry'"):

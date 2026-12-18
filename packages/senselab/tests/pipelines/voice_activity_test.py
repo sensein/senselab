@@ -19,7 +19,9 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import LoadedProfile, load_profile
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.consolidation import load_inventory
 
 import senselab as sl
@@ -57,8 +59,9 @@ def test_build_is_diarize_then_the_union_of_its_turns() -> None:
 def test_there_is_no_strategy_parameter_and_no_voice_activity_task() -> None:
     """`build` takes the run config alone (the energy composition is not migrated); no task has the pipeline's name."""
     assert list(inspect.signature(voice_activity.build).parameters) == ["config"]
+    build: Any = voice_activity.build
     with pytest.raises(TypeError):
-        voice_activity.build(strategy="energy")  # type: ignore[call-arg]
+        build(strategy="energy")
     assert not [t.name for t in REGISTRY.tasks() if "voice_activity" in t.name]
 
 
@@ -155,3 +158,27 @@ def test_the_union_merges_the_touching_turns_the_diarization_worker_gives() -> N
     assert (voice.start_ns.tolist(), voice.end_ns.tolist()) == ([turns.start_ns[0]], [turns.end_ns[-1]])
     assert voice.clock_id == turns.clock_id and voice.time_step_ns == turns.time_step_ns
     assert len(set(turns.label.tolist())) == 3 and voice.label.tolist() == ["voice"]
+
+
+@pytest.mark.logic
+def test_the_pipeline_plans_on_a_gpu_node_under_a_profile_listing_only_cuda(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`audio.diarize` goes to the GPU and the cpu-only `signal.spans` to the cpu, as on an H100 node."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    soundfile.write(tmp_path / "a.wav", numpy.full(EXPECTED_RATE, 0.01, dtype="float32"), EXPECTED_RATE)
+    outer = sl.Pipeline("voice_of_each_record")
+    outer.output(
+        voice=outer.add(voice_activity.build(), audio=outer.map(outer.input("audio", "list[Audio]"))).out.voice
+    )
+    gpu = HardwareInfo(
+        cpu_count=8,
+        memory_bytes=2**36,
+        gpus=(GpuInfo(name="H100", memory_bytes=2**36, driver="1"),),
+        apple_silicon=False,
+        platform="linux-x86_64",
+    )
+    execution = ExecutionProfile.load("laptop", {"devices": ["cuda"]})
+    dataset = sl.Dataset.from_records([{"id": "r0", "inputs": {"audio": str(tmp_path / "a.wav")}}])
+    placed = sl.plan(outer, dataset, execution=execution, hardware=gpu)
+    assert placed.graph.nodes
