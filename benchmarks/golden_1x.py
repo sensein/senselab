@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -116,11 +116,12 @@ def private_hf_home(root: Path, hub: Path, pins: Mapping[str, str]) -> Path:
     return root
 
 
-def bind_private_hf_home(pins: Mapping[str, str]) -> dict[str, str]:
+def bind_private_hf_home(pins: Mapping[str, str], files: Mapping[str, Sequence[str]] | None = None) -> dict[str, str]:
     """Point this process at a private Hugging Face home whose `main` of each repository in `pins` is its commit.
 
     A snapshot missing from the default cache is fetched first by its commit, in another interpreter, so no process
-    here reads a ref. Call it before 1.x's `senselab` or `huggingface_hub` is imported. Return the commit each `main`
+    here reads a ref. `files` names, per repository, the patterns of the files to fetch; with none, the whole
+    repository. Call it before 1.x's `senselab` or `huggingface_hub` is imported. Return the commit each `main`
     resolves to in 1.x's own resolver.
     """
     code = (
@@ -128,10 +129,10 @@ def bind_private_hf_home(pins: Mapping[str, str]) -> dict[str, str]:
         "from huggingface_hub import constants, snapshot_download\n"
         "print(constants.HF_HUB_CACHE)\n"
         "for spec in sys.argv[1:]:\n"
-        "    repo, sha = spec.split(',')\n"
-        "    snapshot_download(repo, revision=sha)\n"
+        "    repo, sha, *patterns = spec.split(',')\n"
+        "    snapshot_download(repo, revision=sha, allow_patterns=patterns or None)\n"
     )
-    specs = [f"{repo},{sha}" for repo, sha in pins.items()]
+    specs = [",".join([repo, sha, *(files or {}).get(repo, ())]) for repo, sha in pins.items()]
     done = subprocess.run([sys.executable, "-c", code, *specs], check=True, capture_output=True, text=True)  # noqa: S603
     home = private_hf_home(Path(tempfile.mkdtemp(prefix="golden-hf-")), Path(done.stdout.splitlines()[0]), pins)
     os.environ.update({"HF_HOME": str(home), "HF_HUB_CACHE": str(home / "hub"), "HF_HUB_OFFLINE": "1"})
@@ -171,3 +172,27 @@ def require_worker_device(device: str, cuda_available: bool) -> None:
         raise RuntimeError(
             f"the reference worker is asked for {device} and torch.cuda.is_available() is {cuda_available}"
         )
+
+
+def utterance_texts(archive: Path, names: Sequence[str]) -> dict[str, str]:
+    """Return the reference text of each utterance in `names`, read from the chapter transcripts of the `archive`.
+
+    A name is `speaker-chapter-utterance`.
+
+    Raises:
+        ValueError: a name has no transcript in the archive.
+    """
+    chapters = {name.rsplit("-", 1)[0] for name in names}
+    found: dict[str, str] = {}
+    with tarfile.open(archive, "r|gz") as tar:
+        for member in tar:
+            handle = tar.extractfile(member) if member.name.endswith(".trans.txt") else None
+            if handle is None or Path(member.name).name.removesuffix(".trans.txt") not in chapters:
+                continue
+            for line in handle.read().decode("utf-8").splitlines():
+                name, text = line.split(" ", 1)
+                found[name] = text
+    missing = [name for name in names if name not in found]
+    if missing:
+        raise ValueError(f"{archive} holds no transcript of {missing}")
+    return {name: found[name] for name in names}

@@ -1,0 +1,44 @@
+"""Backend `canary-qwen` of `audio.speech_to_text`: NVIDIA Canary-Qwen 2.5B in the locked `nemo` env."""
+
+from pathlib import Path
+
+from pydantic import Field
+from senselab_core.kernel.declare import BackendParams, Env, backend
+
+from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
+from senselab.audio.tasks.speech_to_text.canary_qwen import (
+    LANGUAGES,
+    MAX_NEW_TOKENS,
+    MIN_INPUT_NS,
+    MODEL_ID,
+    WORKER_MODULE,
+)
+
+_HERE = Path(__file__).parent
+_WORKER_SOURCES = {
+    f"{__package__}.{name}": str(_HERE / f"{name}.py") for name in ("canary_qwen", "transcript_wire")
+} | {"senselab.item_faults": str(_HERE.parents[2] / "item_faults.py")}
+
+
+class CanaryQwenParams(BackendParams):
+    """Backend params of `canary-qwen`: `max_new_tokens`, the generated tokens an item may take before it is cut off."""
+
+    max_new_tokens: int = Field(default=MAX_NEW_TOKENS, ge=1)
+
+
+@backend(
+    task="audio.speech_to_text",
+    name="canary-qwen",
+    version="1",
+    stack="nemo",
+    env=Env.isolated("nemo"),
+    models=(MODEL_ID,),
+    params=CanaryQwenParams,
+    worker=WORKER_MODULE,
+    worker_sources=_WORKER_SOURCES,
+    min_input_ns=MIN_INPUT_NS,
+    supports={"language": LANGUAGES},
+    **ISOLATED_CUDA_CPU,
+)
+class CanaryQwen:
+    """NVIDIA Canary-Qwen 2.5B over the pinned catalogue model: English text, up to 40 s, one untimed segment."""

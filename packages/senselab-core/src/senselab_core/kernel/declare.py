@@ -253,6 +253,13 @@ class TaskSpec(Frozen):
     bounded_by_input: tuple[NonEmptyStr, ...] = ()
 
     @model_validator(mode="after")
+    def _ports_are_not_reserved(self) -> "TaskSpec":
+        reserved = sorted(p for p in (*self.inputs, *self.outputs) if p.startswith("_"))
+        if reserved:
+            raise ValueError(f"{self.name}: port names starting with an underscore are reserved, got {reserved}")
+        return self
+
+    @model_validator(mode="after")
     def _like_names_an_input_of_the_output_type(self) -> "TaskSpec":
         for output, port in self.like.items():
             declared = self.inputs.get(port)
@@ -414,11 +421,27 @@ class ServerConfig(Frozen):
     settings: Params
 
 
+SupportedValue = bool | int | float | str | None
+
+
+class Fixed(Frozen):
+    """The values a task param is limited to where one of `names` is chosen, and why.
+
+    `values` are matched as `Supports` values are: the same value of the same type.
+    """
+
+    names: Annotated[tuple[NonEmptyStr, ...], Field(min_length=1)]
+    param: NonEmptyStr
+    values: Annotated[tuple[SupportedValue, ...], Field(min_length=1)]
+    reason: NonEmptyStr
+
+
 class Offers(Frozen):
     """The values a subset-valued task param may hold, for each value of the param that selects the list.
 
     `param` is a task param holding a tuple of names, or None for all of them; `by` is a task param whose value
-    picks which entry of `values` those names must lie in.
+    picks which entry of `values` those names must lie in. Each `fixed` entry limits another task param where the
+    names chosen include one of its own.
     """
 
     param: NonEmptyStr
@@ -428,10 +451,10 @@ class Offers(Frozen):
         AfterValidator(lambda v: FrozenMapping({k: tuple(x) for k, x in v.items()})),
         PlainSerializer(dict),
     ]
+    fixed: tuple[Fixed, ...] = ()
 
 
 TunableValue = bool | int | float | str
-SupportedValue = bool | int | float | str | None
 Supports = Annotated[
     Mapping[str, tuple[SupportedValue, ...]],
     AfterValidator(lambda v: FrozenMapping({k: _non_empty(k, x) for k, x in v.items()})),
@@ -541,14 +564,22 @@ class BackendSpec(Frozen):
             if not any(_same(getattr(params, name), value) for value in allowed)
         ]
         offers = self.offers
-        chosen = None if offers is None else getattr(params, offers.param)
-        if offers is not None and chosen is not None:
-            selector = getattr(params, offers.by)
-            offered = offers.values.get(selector, ())
+        if offers is None:
+            return refused
+        chosen = getattr(params, offers.param)
+        selector = getattr(params, offers.by)
+        offered = offers.values.get(selector, ())
+        if chosen is not None:
             outside = [n for n in chosen if n not in offered]
             if outside:
                 listed = ", ".join(offered) or "nothing"
                 refused.append(f"{offers.param}={outside!r} ({offers.by}={selector!r} offers {listed})")
+        taken = set(offered if chosen is None else chosen)
+        refused += [
+            f"{fix.param}={getattr(params, fix.param)!r} ({fix.reason})"
+            for fix in offers.fixed
+            if taken & set(fix.names) and not any(_same(getattr(params, fix.param), v) for v in fix.values)
+        ]
         return refused
 
     @model_validator(mode="after")
@@ -691,9 +722,16 @@ def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
     """Refuse an `offers` whose `param` or `by` is no param of `task`."""
     if backend.offers is None:
         return
-    unknown = sorted({backend.offers.param, backend.offers.by} - set(task.params.model_fields))
+    unknown = sorted(
+        {backend.offers.param, backend.offers.by, *(f.param for f in backend.offers.fixed)}
+        - set(task.params.model_fields)
+    )
     if unknown:
         raise ValueError(f"backend {backend.name!r} offers on {unknown}, not params of {task.name!r}")
+    listed = {n for names in backend.offers.values.values() for n in names}
+    stray = sorted({n for f in backend.offers.fixed for n in f.names} - listed)
+    if stray:
+        raise ValueError(f"backend {backend.name!r} has fixed values for {stray}, which it does not offer")
 
 
 def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:

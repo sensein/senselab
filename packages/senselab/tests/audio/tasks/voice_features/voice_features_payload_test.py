@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy
 import pytest
+from praat_engine_test import ScriptedFcpe
 from senselab.audio.tasks.voice_features import praat as pr
 from senselab.audio.tasks.voice_features.declaration import VoiceFeaturesParams
 from senselab.audio.tasks.voice_features.praat_backend import PraatParams
@@ -50,6 +51,6 @@ def test_a_request_without_the_declared_params_is_a_typed_error_naming_them() ->
     """A caller that sends no backend params gets a `ValueError` naming each, not a `KeyError`."""
     settings = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=None, backend={})
     with pytest.raises(ValueError, match="search_floor_hz.*max_formants|max_formants.*search_floor_hz"):
-        pr.PraatEngine(LIBRARY).summary(SAMPLES, ["duration"], settings)
+        pr.PraatEngine(LIBRARY, ScriptedFcpe()).summary(SAMPLES, ["duration"], settings)
     with pytest.raises(ValueError, match="pre_emphasis_from_hz"):
-        pr.PraatEngine(LIBRARY).tracks(SAMPLES, ["f1_hz"], settings)
+        pr.PraatEngine(LIBRARY, ScriptedFcpe()).tracks(SAMPLES, ["f1_hz"], settings)

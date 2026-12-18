@@ -699,7 +699,7 @@ class WorkerClient:
             )
         except ArrayIntegrityError as exc:
             return {"id": result["item"], "error": _mapped(error_record(exc))}
-        return {"id": result["item"], "outputs": outputs}
+        return {"id": result["item"], "outputs": outputs, **({"notes": result["notes"]} if "notes" in result else {})}
 
     def _owned(self, paths: set[Path]) -> set[str]:
         root = self._array_dir.resolve()

@@ -98,7 +98,7 @@ def test_every_runtime_lease_is_built_from_lease_settings() -> None:
         if path != LOCKS
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
-        and _called(node).split(".")[-1] in {"DirectoryLease", "LeaseSettings", "at"}
+        and _called(node).split(".")[-1] in {"DirectoryLease", "LeaseSettings", "at", "under"}
         and "Lease" in _called(node)
     )
     assert built == []

@@ -18,6 +18,14 @@ CLASSIFY_MODELS = ("MIT/ast-finetuned-audioset-10-10-0.4593", "superb/wav2vec2-b
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
+NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
+NEMO_TOKENIZER = "Qwen/Qwen3-1.7B"
+QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
+ALIGN_MODELS = (
+    "Qwen/Qwen3-ForcedAligner-0.6B",
+    "facebook/mms-1b-all",
+    "drivendata/pasketti-phonetic",
+)
 
 
 def _packaged() -> Catalogue:
@@ -29,7 +37,14 @@ def test_packaged_catalogue_loads() -> None:
     """Every Phase 2 and 4 model is an entry pinned by identity; each task has a default; the hubs are allowlisted."""
     catalogue = _packaged()
     assert {e.id for e in catalogue.entries} == set(
-        PHASE_2_MODELS + PHASE_4_MODELS + CLASSIFY_MODELS + (ENHANCE_MODEL, SCENE_QUALITY_MODEL)
+        PHASE_2_MODELS
+        + PHASE_4_MODELS
+        + CLASSIFY_MODELS
+        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL)
+        + NEMO_MODELS
+        + (NEMO_TOKENIZER,)
+        + QWEN_MODELS
+        + ALIGN_MODELS
     )
     for task in ("audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
@@ -48,11 +63,22 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.commercial_use == "unknown"
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.gated
     assert catalogue.default("audio.scene_quality").id == SCENE_QUALITY_MODEL
+    assert catalogue.entry("nvidia/diar_sortformer_4spk-v1").license.commercial_use == "no"
+    assert catalogue.entry("nvidia/canary-qwen-2.5b").license.commercial_use == "yes"
+    assert catalogue.entry("Qwen/Qwen3-ASR-1.7B").license.commercial_use == "yes"
+    assert catalogue.entry("drivendata/pasketti-word").license.commercial_use == "unknown"
+    assert catalogue.entry("facebook/mms-1b-all").license.commercial_use == "no"
+    assert catalogue.default("audio.diarize").id == "pyannote/speaker-diarization-community-1"
+    assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
+    assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)
     assert catalogue.sources() == (
         "MIT",
+        "Qwen",
+        "drivendata",
         "facebook",
         "google",
         "jh4574",
+        "nvidia",
         "nyralabs",
         "openai",
         "pyannote",

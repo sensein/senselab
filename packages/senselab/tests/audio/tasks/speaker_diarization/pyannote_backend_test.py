@@ -10,6 +10,7 @@ from senselab.audio.tasks.speaker_diarization import pyannote as pa
 from senselab.audio.tasks.speaker_diarization import (
     pyannote_backend,  # noqa: F401 - declares the backend
 )
+from senselab.audio.tasks.speaker_diarization import turns as turns_wire
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
@@ -28,6 +29,7 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
 SINCNET_STEP_NS = 16_875_000  # invariant: 270 samples at 16 kHz, SincNet's strides 10 * 3 * 3 * 3
 PARAMS: dict[str, Any] = {"num_speakers": None, "min_speakers": None, "max_speakers": None, "backend_params": {}}
+PYANNOTE = next(b for b in REGISTRY.backends("audio.diarize") if b.name == "pyannote")
 
 
 def _tone(seconds: float = 1.0, rate: int = 16000, channels: int = 1, gain: float = 0.3) -> Audio:
@@ -67,13 +69,13 @@ def test_speaker_hint_sets_the_count_and_unset_hints_are_not_passed() -> None:
     """`num_speakers` reaches the model; silence-length audio gives an empty table, not a fault."""
     wired = _run([_item("a", _tone(3.0))], num_speakers=3)[0]["outputs"]["turns"]
     assert len(wired["label"]) == 3
-    assert pa.intervals([], "c", 0, SINCNET_STEP_NS)["label"].size == 0
+    assert turns_wire.intervals([], "c", 0, SINCNET_STEP_NS)["label"].size == 0
 
 
 @pytest.mark.logic
 def test_turns_are_clamped_and_ordered() -> None:
     """Out-of-range and unordered turns become ordered integer ns inside `[0, duration]`."""
-    wired = pa.intervals([("B", 0.5, 9.0), ("A", -1.0, 0.25)], "c", 1_000_000_000, SINCNET_STEP_NS)
+    wired = turns_wire.intervals([("B", 0.5, 9.0), ("A", -1.0, 0.25)], "c", 1_000_000_000, SINCNET_STEP_NS)
     assert list(wired["label"]) == ["A", "B"]
     assert list(wired["start_ns"]) == [0, 500_000_000] and list(wired["end_ns"]) == [250_000_000, 1_000_000_000]
 
@@ -125,7 +127,7 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 @pytest.mark.contract
 def test_backend_serves_the_community_model_and_declares_its_isolated_env() -> None:
     """One isolated backend `pyannote` over the default `audio.diarize` model, placed by its worker sources."""
-    (spec,) = REGISTRY.backends("audio.diarize")
+    spec = PYANNOTE
     assert spec.name == "pyannote" and spec.models == (pa.MODEL_ID,) and spec.batch_invariant
     assert spec.min_input_ns == pa.MIN_INPUT_NS
     assert spec.env.kind == "isolated" and spec.env.name == "pyannote" and spec.worker in spec.worker_sources
@@ -185,7 +187,7 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers, exclusive: bool
 @pytest.mark.model
 def test_declared_minimum_is_the_loaded_models_receptive_field(real_worker: RealWorkers) -> None:
     """In the backend's env, the segmentation model's receptive field is `SEGMENTATION_RECEPTIVE_FIELD_SAMPLES`."""
-    (spec,) = REGISTRY.backends("audio.diarize")
+    spec = PYANNOTE
     entry = CATALOGUE.entry(pa.MODEL_ID)
     python = packaged().open_env(spec, real_worker.profile, real_worker.device).python
     code = (
@@ -206,14 +208,15 @@ def test_turns_state_the_segmentation_models_frame_step() -> None:
     [result] = _run([_item("a", _tone(2.0))])
     turns = from_wire_form(result["outputs"]["turns"])
     assert isinstance(turns, Intervals)
-    assert turns.time_step_ns == pa.frame_step_ns(pa.SEGMENTATION_STEP_SAMPLES, pa.EXPECTED_RATE) == SINCNET_STEP_NS
+    step = turns_wire.frame_step_ns(pa.SEGMENTATION_STEP_SAMPLES, pa.EXPECTED_RATE)
+    assert turns.time_step_ns == step == SINCNET_STEP_NS
 
 
 @pytest.mark.env
 @pytest.mark.model
 def test_declared_frame_step_is_the_loaded_models(real_worker: RealWorkers) -> None:
     """In the backend's env the segmentation model's frame step is `SEGMENTATION_STEP_SAMPLES`, and turns carry it."""
-    (spec,) = REGISTRY.backends("audio.diarize")
+    spec = PYANNOTE
     entry = CATALOGUE.entry(pa.MODEL_ID)
     python = packaged().open_env(spec, real_worker.profile, real_worker.device).python
     code = (
@@ -229,4 +232,4 @@ def test_declared_frame_step_is_the_loaded_models(real_worker: RealWorkers) -> N
     step, rate = (int(x) for x in done.stdout.split()[-2:])
     assert (step, rate) == (pa.SEGMENTATION_STEP_SAMPLES, pa.EXPECTED_RATE)
     [result] = real_worker("audio.diarize", "pyannote").run([_item("a", _tone(3.0))], PARAMS)
-    assert result["outputs"]["turns"]["time_step_ns"] == pa.frame_step_ns(step, rate)
+    assert result["outputs"]["turns"]["time_step_ns"] == turns_wire.frame_step_ns(step, rate)

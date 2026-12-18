@@ -30,7 +30,13 @@ import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.resample_error
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
+import senselab.audio.tasks.speech_to_text.qwen_asr_backend
+import senselab.audio.tasks.forced_alignment.qwen_aligner_backend
+import senselab.audio.tasks.forced_alignment.mms_backend
+import senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend
+import senselab.audio.tasks.speech_to_text.canary_qwen_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
+import senselab.audio.tasks.speaker_diarization.sortformer_backend
 import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.audio.tasks.voice_features.declaration
 import senselab.audio.tasks.voice_features.praat_backend
@@ -159,6 +165,94 @@ class audio:
             timestamps=timestamps,
             backend_params=backend_params,
         )(audio)
+
+    class Align(ConfiguredTask):
+        """The configured, immutable task audio.align v1 (transform): audio, transcript -> transcript."""
+
+        name = "audio.align"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            language: str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "language": language,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            language: str | None = UNSET,
+        ) -> "audio.Align":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "language": language,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "transcript": transcript,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "transcript": transcript,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def align(
+        audio: Audio | str | PathLike[str],
+        transcript: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        language: str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.Align` on the inputs: exactly `audio.Align(model, **params)(...)`."""
+        return _audio_Align(
+            model,
+            language=language,
+            backend_params=backend_params,
+        )(audio, transcript)
 
     class Diarize(ConfiguredTask):
         """The configured, immutable task audio.diarize v2 (transform): audio -> turns."""
@@ -2898,6 +2992,7 @@ class text:
         )(text)
 
 
+_audio_Align = audio.Align
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
 _audio_Embeddings = audio.Embeddings

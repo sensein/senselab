@@ -145,7 +145,7 @@ def _reference(
 def _at_range(
     praat: types.ModuleType, phonation: types.ModuleType, audio: _Audio, floor: float, ceiling: float
 ) -> dict[str, Any]:
-    """Return the 1.x pass-2 summary and f0 track of `audio` over the f0 range `[floor, ceiling]`, never widened."""
+    """Return the 1.x pass-2 summary, f0 track and hnr track of `audio` over the f0 range `[floor, ceiling]`."""
     snd = praat.get_sound(audio)
     pitch = praat.extract_pitch_descriptors(snd, floor, ceiling, HOP_S)
     intensity = praat.extract_intensity_descriptors(snd, floor, HOP_S)
@@ -170,9 +170,21 @@ def _at_range(
         **praat.extract_shimmer(snd, floor, ceiling),
     }
     times, f0, _ = phonation.f0_track(audio, f0_min_hz=floor, f0_max_hz=ceiling, hop_s=HOP_S)
+    hnr_times, hnr = phonation.hnr_track(
+        audio,
+        f0_min_hz=floor,
+        hop_s=HOP_S,
+        silence_threshold=HNR_SILENCE_THRESHOLD,
+        periods_per_window=HNR_PERIODS_PER_WINDOW,
+    )
     return {
         "summary": {k: float(v) for k, v in summary.items()},
-        "tracks": {"f0_times": _array(times), "f0_hz": _array(f0)},
+        "tracks": {
+            "f0_times": _array(times),
+            "f0_hz": _array(f0),
+            "hnr_times": _array(hnr_times),
+            "hnr_db": _array(hnr),
+        },
     }
 
 

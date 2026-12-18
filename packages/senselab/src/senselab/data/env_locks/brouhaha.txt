@@ -154,7 +154,7 @@ attrs==26.1.0 \
     --hash=sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32
     # via aiohttp
 brouhaha @ git+https://github.com/marianne-m/brouhaha-vad.git@9132cbe62ac78f90abdbc21bcf6ec6cfe9bb4891
-    # via -r ./requirements.in
+    # via -r requirements.in
 certifi==2026.7.22 \
     --hash=sha256:62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775 \
     --hash=sha256:741e2c3b351ddf169a738da9f2c048608ff7f2c5cc02f1ebc6b118bb090d5d55
@@ -751,7 +751,7 @@ huggingface-hub==0.23.5 \
     --hash=sha256:67a9caba79b71235be3752852ca27da86bd54311d2424ca8afdb8dda056edf98 \
     --hash=sha256:d7a7d337615e11a45cc14a0ce5a605db6b038dc24af42866f731684825226e90
     # via
-    #   -r ./requirements.in
+    #   -r requirements.in
     #   pyannote-audio
     #   speechbrain
 hyperpyyaml==1.2.3 \
@@ -925,7 +925,7 @@ lightning==2.6.6 \
     --hash=sha256:1c6329e241f8a85f29fedead89c1ee138b36caa08de60c260c6a7eaee81c8295 \
     --hash=sha256:2bcbd6ee840071cd076c7dc9953d7ac1040df92f1c5fa76583aae644f037ab85
     # via
-    #   -c ./constraints.txt
+    #   -c constraints.txt
     #   pyannote-audio
 lightning-utilities==0.15.3 \
     --hash=sha256:6c55f1bee70084a1cbeaa41ada96e4b3a0fea5909e844dd335bd80f5a73c5f91 \
@@ -1323,7 +1323,7 @@ numpy==1.26.4 \
     --hash=sha256:f870204a840a60da0b12273ef34f7051e98c3b5961b61b0c2c1be6dfd64fbcd3 \
     --hash=sha256:ffa75af20b44f8dba823498024771d5ac50620e6915abac414251bd971b4529f
     # via
-    #   -r ./requirements.in
+    #   -r requirements.in
     #   asteroid-filterbanks
     #   brouhaha
     #   contourpy
@@ -1776,7 +1776,7 @@ pytorch-lightning==2.6.6 \
     --hash=sha256:52c52b20522dd3d3feb3bb3aae2dbe3f291e8e836d4111a74cfd72e9df018834 \
     --hash=sha256:71f95c7b22f25c4f91cc659e1734bcdc6c69c8b66543f2ed2d78dbe29ce2f167
     # via
-    #   -c ./constraints.txt
+    #   -c constraints.txt
     #   lightning
 pytorch-metric-learning==2.9.0 \
     --hash=sha256:27a626caf5e2876a0fd666605a78cb67ef7597e25d7a68c18053dd503830701f \
@@ -2147,7 +2147,7 @@ soundfile==0.14.0 \
     --hash=sha256:e090704718e124e7c844695236f1fce8d18a5e761eaf7c82dfcd124620805f98 \
     --hash=sha256:e85724a90bc99a6e8062c0b4ddf725f53b2a3b70afd4da875e9d2cfc4e92f377
     # via
-    #   -r ./requirements.in
+    #   -r requirements.in
     #   pyannote-audio
 speechbrain==0.5.16 \
     --hash=sha256:3b400b077d5b9c260c54ceadd4a1ae8e06d6f0b768e8e552bc0448b816f9050d \

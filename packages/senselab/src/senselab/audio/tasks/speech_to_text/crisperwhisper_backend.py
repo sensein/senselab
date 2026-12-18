@@ -17,7 +17,7 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     f"{__package__}.{name}": str(_HERE / f"{name}.py")
-    for name in ("crisperwhisper", "token_confidence", "whisper_frontend", "window_confidence")
+    for name in ("crisperwhisper", "token_confidence", "transcript_wire", "whisper_frontend", "window_confidence")
 } | {"senselab.item_faults": str(_HERE.parents[2] / "item_faults.py")}
 
 

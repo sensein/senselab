@@ -18,7 +18,15 @@ groups:
   commercial_use: true
   copyleft: none
   attribution: false
-  ids: [MIT-0, 0BSD, Unlicense, CC0-1.0, Zlib]
+  ids: [MIT-0, 0BSD, Unlicense, CC0-1.0, Zlib, LicenseRef-public-domain]
+- derivation: >-
+    The original Artistic License 1.0 as text-unidecode ships it (its LICENSE.txt, offered with the GPL): use and
+    redistribution are allowed, and a modified Package must be marked and made available under the Standard Version
+    terms, so commercial use is allowed and the copyleft is weak. The notice is kept.
+  commercial_use: true
+  copyleft: weak
+  attribution: true
+  ids: [LicenseRef-Artistic-1.0]
 - derivation: >-
     GPL-3.0-or-later with the GCC Runtime Library Exception: the exception removes the copyleft condition for
     the program that uses the runtime libraries, so the combination behaves as a permissive license with notice.
@@ -73,6 +81,15 @@ groups:
   copyleft: none
   attribution: true
   ids: [LicenseRef-openrail]
+- derivation: >-
+    The BigCode OpenRAIL-M license a hub card names `bigcode-openrail-m`, with no license file in the repository: a
+    use-based license whose grant depends on the behavioural restrictions of its text, which the card does not
+    reproduce. Commercial use is therefore not derivable from the identifier and is unknown; a redistribution carries
+    the license and its restrictions with it, so the notice is kept.
+  commercial_use: unknown
+  copyleft: none
+  attribution: true
+  ids: [LicenseRef-bigcode-openrail-m]
 - derivation: >-
     Vendor end-user agreements (NVIDIA CUDA runtime libraries and the CUTLASS DSL): proprietary text whose
     redistribution and commercial-use terms are not derivable from an identifier, so commercial use is unknown.

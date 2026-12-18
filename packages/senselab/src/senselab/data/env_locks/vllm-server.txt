@@ -2513,7 +2513,7 @@ numpy==2.3.5 ; python_full_version < '3.13' \
     --hash=sha256:ffe22d2b05504f786c867c8395de703937f934272eb67586817b46188b4ded6d \
     --hash=sha256:fffe29a1ef00883599d1dc2c51aa2e5d80afe49523c261a74933df395c15c520
     # via
-    #   -r /tmp/env-lock-vllm-server-6ok3j5kh/requirements.in
+    #   -r requirements.in
     #   cuda-core
     #   flashinfer-python
     #   humming-kernels
@@ -2606,7 +2606,7 @@ numpy==2.4.6 ; python_full_version >= '3.13' \
     --hash=sha256:f407cb6b8e9d6d8c626bc73c945db1706035af8fd632295547bf1c9e46d092d6 \
     --hash=sha256:f74a575920ab21fe304421a3fc28793d82e299cae9eccb37084e9fc7f3617c20
     # via
-    #   -r /tmp/env-lock-vllm-server-6ok3j5kh/requirements.in
+    #   -r requirements.in
     #   cuda-core
     #   flashinfer-python
     #   humming-kernels
@@ -4937,7 +4937,7 @@ vllm==0.31.0 \
     --hash=sha256:39132b433967f0962d03d8a5f633b9bee6b32708f566c7d5637b79f8d0ef3433 \
     --hash=sha256:56edd19c798510b6da5ae4dd38b3bdf55ea7ae261b339a906df006dc3faf751d \
     --hash=sha256:dde46f1efbe846e5bd0c5c4ec6ec71842c42254c7ff3d9bebb2a57028715d380
-    # via -r /tmp/env-lock-vllm-server-6ok3j5kh/requirements.in
+    # via -r requirements.in
 watchfiles==1.3.0 \
     --hash=sha256:000b9688fc8133037a8b075c8ebf98f32844ff8964dda61e85c1db547dafc441 \
     --hash=sha256:025b108f2d5cc2799cb941f79380df3e8b22bfb589c218e801767fe78d598c95 \

@@ -26,6 +26,7 @@ from senselab_core.vendor.pydra.engine.context import _nonce, job_context
 from senselab_core.vendor.pydra.engine.lease import LeaseLost, LeaseTimeout
 from senselab_core.vendor.pydra.engine.store import (
     check_declared_code,
+    context_key,
     lease_still_held,
     remove_from_cache,
 )
@@ -453,6 +454,12 @@ class Job(ty.Generic[TaskType]):
             return self._checksum
         self._checksum = self.unsuffixed_checksum + absence_suffix(self.absent)
         return self._checksum
+
+    @property
+    def slot(self) -> tuple[str, str]:
+        """The job's store slot, its checksum and context key: jobs with equal slots
+        share one run."""
+        return self.checksum, context_key(self.context)
 
     @property
     def unsuffixed_checksum(self) -> str:

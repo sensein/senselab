@@ -239,11 +239,9 @@ def _echo_namespace() -> dict[str, Any]:
 @pytest.mark.logic
 @pytest.mark.parametrize("port", ["_audio_Listen", "_x"])
 def test_a_port_starting_with_underscore_is_refused_naming_it(port: str) -> None:
-    """A port starting with `_` could shadow a class alias inside its task function, so rendering refuses it."""
-    registry = Registry()
-    registry.add_task(fake.ECHO.model_copy(update={"name": "audio.listen", "inputs": {port: "json"}}))
-    with pytest.raises(ValueError, match=re.escape(f"names ['{port}']")):
-        generator.render(registry)
+    """A port starting with `_` could shadow a class alias inside its task function, so a declaration refuses it."""
+    with pytest.raises(ValueError, match=re.escape(f"reserved, got ['{port}']")):
+        fake.ECHO.model_copy(update={"name": "audio.listen", "inputs": {port: "json"}})
 
 
 @pytest.mark.contract

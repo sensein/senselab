@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 802edd5aa13ca1e75c6e76595054545d393c08fe3bd7078c6e9f00f17ae98cee
+    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 802edd5aa13ca1e75c6e76595054545d393c08fe3bd7078c6e9f00f17ae98cee
+    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
     owner: 1b
     status: open
     former_defaults: {}
@@ -1190,20 +1190,20 @@ groups:
     source: src/senselab/audio/tasks/speech_to_text/canary_qwen.py
     sha256: fc234ea12e902e5f4c76a15caa5642abcea247518a2da2ef1c32146a8af123f1
     owner: '18'
-    status: open
+    status: ported
     former_defaults: {}
   - name: transcribe_qwen
     task: audio.speech_to_text
     params: {}
     backend: qwen-asr
-    model:
+    model: Qwen/Qwen3-ASR-1.7B
     replaces: src/senselab/audio/tasks/speech_to_text/qwen.py:<module>
     line: 1
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/speech_to_text/qwen.py
     sha256: ab4b3804d00ae53305bca948f94a05f4140686951ee37af148b6e8a6a56b36ba
     owner: '19'
-    status: open
+    status: ported
     former_defaults: {}
   - name: transcribe_granite
     task: audio.speech_to_text
@@ -2111,7 +2111,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 802edd5aa13ca1e75c6e76595054545d393c08fe3bd7078c6e9f00f17ae98cee
+    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
     owner: 1b
     status: open
     former_defaults: {}
@@ -2139,14 +2139,14 @@ groups:
     task: audio.diarize
     params: {}
     backend: sortformer
-    model:
+    model: nvidia/diar_sortformer_4spk-v1
     replaces: src/senselab/audio/tasks/speaker_diarization/nvidia.py:diarize_audios_with_nvidia_sortformer
     line: 118
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/speaker_diarization/nvidia.py
     sha256: 54872170f41c3747bbba480eb8c56ee51371ef63048fd5b36683ed62c6000064
     owner: '18'
-    status: open
+    status: ported
     former_defaults:
       model: None
   - name: diarize_diarizen
@@ -2209,7 +2209,7 @@ groups:
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/forced_alignment/mms_fa.py
     sha256: 3b6f947b155e20f6d02f2362ff9ae2f99af8623501d393f86c73888b2e4779c3
-    owner: '19'
+    owner: Phase 5
     status: open
     former_defaults:
       timeout_s: '600.0'

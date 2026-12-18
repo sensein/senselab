@@ -21,6 +21,7 @@ from senselab_core.runtime.execution.executor import (
     PlanFragment,
     PortRef,
     ResultRef,
+    Unplaced,
     UpstreamRef,
     WorkerSpec,
 )
@@ -44,6 +45,7 @@ _STORED = UpstreamRef(
 )
 _GATHER = gather_identity([_PORT])
 _LOOP_END = LoopEnd(rounds=2, stopped="max-rounds")
+_UNPLACED = Unplaced(segment=1, backend="mms", fault="content", message="a segment holds 10 ms")
 _ABSENT = AbsentRead(absent=Absent(cause_class="content", cause="unfitted"), port_identity=_PORT, port_hasher=_HASHER)
 
 
@@ -299,6 +301,22 @@ def register_node_input_samples(register: Register) -> None:
     )
 
 
+def _unplaced_event(job: JobRef) -> Event:
+    """Return an `unplaced` event of `job`: segment 1 of its item, left unplaced by `mms`."""
+    return Event(
+        kind="unplaced",
+        node="n",
+        job=job,
+        key=_CHECKSUM,
+        attempt="a",
+        ordinal=1,
+        writer="w",
+        seq=9,
+        t_ns=10,
+        unplaced=_UNPLACED,
+    )
+
+
 def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults: tuple[FaultRecord, ...]) -> None:
     """Register the samples of the run events, which name `jobs` and `faults`, and of the run's state."""
     register(
@@ -362,6 +380,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             Event(
                 kind="loop", node="n", job=jobs[0], attempt="a", ordinal=1, writer="w", seq=8, t_ns=9, loop=_LOOP_END
             ),
+            _unplaced_event(jobs[0]),
             Event(
                 kind="placement",
                 attempt="a",
@@ -375,7 +394,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             ),
         ],
         invalid_updates=[
-            {"format": "run-event@9.0"},
+            {"format": "run-event@10.0"},
             {"entry": _OTHER_ENTRY.model_dump()},
             {"kind": "other"},
             {"attempt": ""},
@@ -391,12 +410,22 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             {"loop": {"rounds": -1, "stopped": "until"}},
         ],
     )
+    register_ending_samples(register)
+    register_state_samples(register)
+
+
+def register_ending_samples(register: Register) -> None:
+    """Register the samples of how a loop element ended and of a segment a backend left unplaced."""
     register(
         LoopEnd,
         lambda: [_LOOP_END, LoopEnd(rounds=1, stopped="until"), LoopEnd(rounds=0, stopped="error")],
         invalid_updates=[{"rounds": -1}, {"stopped": "converged"}],
     )
-    register_state_samples(register)
+    register(
+        Unplaced,
+        lambda: [_UNPLACED, Unplaced(segment=0, backend="qwen-aligner", fault="resource", message="")],
+        invalid_updates=[{"segment": -1}, {"backend": ""}, {"fault": "other"}],
+    )
 
 
 def register_state_samples(register: Register) -> None:

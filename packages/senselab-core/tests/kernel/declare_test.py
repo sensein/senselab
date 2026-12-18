@@ -20,6 +20,7 @@ from senselab_core.kernel.declare import (
     BackendSpec,
     DuplicateDeclaration,
     Env,
+    Fixed,
     InconsistentInputs,
     InputsAgree,
     NonCanonicalParams,
@@ -55,6 +56,10 @@ class _Params(TaskParams):
 class _Picks(TaskParams):
     kind: str = "a"
     picks: tuple[str, ...] | None = None
+
+
+class _Steps(_Picks):
+    step: float | None = None
 
 
 class _Bounds(TaskParams):
@@ -775,6 +780,29 @@ def test_backend_offers_the_values_a_subset_param_may_hold_per_selecting_param()
 
 
 @pytest.mark.logic
+def test_offers_fixed_values_refuse_a_param_only_where_a_listed_name_is_chosen() -> None:
+    """A `Fixed` entry limits `param` to its values when `picks` holds, or is None for, one of its names."""
+    fixed = Fixed(names=("x",), param="step", values=(None,), reason="x steps at a fixed 10 ms")
+    registry = Registry()
+    registry.add_task(_task(params=_Steps))
+    offering = _backend(offers=Offers(param="picks", by="kind", values={"a": ("x", "y"), "b": ("y",)}, fixed=(fixed,)))
+    registry.add_backend(offering)
+    assert offering.unsupported(_Steps(picks=("y",), step=0.5)) == []
+    assert offering.unsupported(_Steps(kind="b", step=0.5)) == []
+    assert offering.unsupported(_Steps(picks=("x", "y"))) == []
+    assert offering.unsupported(_Steps(picks=("x",), step=0.5)) == ["step=0.5 (x steps at a fixed 10 ms)"]
+    assert offering.unsupported(_Steps(step=0.5)) == ["step=0.5 (x steps at a fixed 10 ms)"]
+    for bad in (
+        Fixed(names=("x",), param="nope", values=(None,), reason="r"),
+        Fixed(names=("q",), param="step", values=(None,), reason="r"),
+    ):
+        with pytest.raises(ValueError, match="offers on|fixed values"):
+            registry.add_backend(
+                _backend(name="b2", offers=Offers(param="picks", by="kind", values={"a": ("x",)}, fixed=(bad,)))
+            )
+
+
+@pytest.mark.logic
 def test_a_task_cannot_replace_itself_and_lists_what_it_retired() -> None:
     """`replaces` never names the task itself; `retired` lists the names a task replaced."""
     registry = Registry()
@@ -835,3 +863,12 @@ def test_a_declaration_carries_its_data_sources() -> None:
         outputs = {"text": Text}
 
     assert registry.spec("t.data").data_sources == ("data/a.yaml",)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("ports", [{"outputs": {"_notes": "Track"}}, {"inputs": {"_audio": "Audio"}}])
+def test_a_port_name_starting_with_an_underscore_is_reserved_and_refused_at_declaration(ports: dict[str, Any]) -> None:
+    """Names with a leading underscore are the runtime's (`_fault`), so a task cannot declare a port of one."""
+    with pytest.raises(ValidationError, match="reserved"):
+        _task(**ports)
+    assert _task() is not None

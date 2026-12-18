@@ -9,7 +9,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.execution.absence import check_cause, from_pydra
 from senselab_core.runtime.execution.events import UNPLACEABLE
-from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, JobRef, ResultRef
+from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, JobRef, ResultRef, Unplaced
 from senselab_core.runtime.execution.nodes import ELEMENTS, SCALAR
 from senselab_core.runtime.execution.outputs import PORTS
 from senselab_core.runtime.execution.portable import (
@@ -17,6 +17,7 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
     LENGTHS,
     JobCarry,
+    recorded_notes,
     recorded_output,
     recorded_ports,
 )
@@ -74,6 +75,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
             raise ValueError(f"the result of {ref} names no output identity")
         recorded = recorded_ports(result.context)
         absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
+        notes = tuple(Unplaced.model_validate(n) for n in recorded_notes(result.context))
     except ValueError as err:
         return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
     summary = dict(result.outputs)
@@ -94,6 +96,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
             if n.startswith(SCALAR)
         },
         absent=absent,
+        notes=notes,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
     )
