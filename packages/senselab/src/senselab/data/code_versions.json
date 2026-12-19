@@ -368,7 +368,7 @@
                 "senselab.audio.tasks.transformers_host": "9a9b3a227df50b23577e4321722f4dbf577ff2b31d967ad8ab9033af342c3323",
                 "senselab.float32": "8dcaac2b68cd22115edd9bf60f59bbc94bcbe672423f10245a861676b559740c",
                 "senselab.item_faults": "e907f92949d8515d132acc00d90bd3467f4ecf492c6c38130662b1a484bc5461",
-                "senselab/data/embedding_memory.yaml": "24afd59523de3f12f4e8a23e996259904d85021c15026bd7c98d125115b614da",
+                "senselab/data/embedding_memory.yaml": "08d2a706e878abc736d28b4d2f2a2fe001f2b11ba03ac8bc86287df53da3f269",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
                 "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
