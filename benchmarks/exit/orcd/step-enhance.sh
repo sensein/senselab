@@ -20,6 +20,9 @@
 #          --time=04:00:00 --job-name=orcd-enhance-gpu --output="$WORK_ROOT/orcd-enhance-gpu-%j.out" \
 #          --export=ALL,TIER=gpu,ALLOC_GUARD=<guard>,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
 #          step-enhance.sh
+# TIER=cpu-peak, on a CPU node of at least 64G (`--mem=64G`, the 60 s case peaks near 30 GB): only the CPU peak of one segment
+# at 5, 10, 20, 30, 45 and 60 s (junit properties `cpu_peak_gb_<s>s`); no 1.x checkout. Number it must show: every peak
+# at most `segment_memory_gb(s)`; the test fails otherwise.
 # Optional: REF_1X_SRC (clone source of the 1.x checkout; default CHECKOUT_SRC, else GitHub), SYNC_ARGS_1X (default
 # `--locked --all-extras`).
 # Results in $WORK_ROOT/results/orcd-enhance-<tier>-<job>/: pytest.log, junit.xml, sync-1x.log.
@@ -34,19 +37,20 @@ source "$SCRIPTS_DIR/lib.sh"
 [ -n "${HF_TOKEN:-}" ] || { echo "HF_TOKEN is not set and ~/.cache/huggingface/token is empty: pyannote/brouhaha is gated, so it must name an account that accepted its conditions" >&2; exit 2; }
 REF_1X_SHA="${REF_1X_SHA:-c4bb902b71725dd758dfad92b9f6fc182c71fef6}"
 [[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
-TIER="${TIER:?TIER is cpu or gpu}"
+TIER="${TIER:?TIER is cpu, cpu-peak or gpu}"
 case "$TIER" in
-  cpu) orcd_setup enhance-cpu "" local ;;
+  cpu | cpu-peak) orcd_setup "enhance-$TIER" "" local ;;
   gpu)
     orcd_need ALLOC_GUARD
     "$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
     nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }
     orcd_setup enhance-gpu "gpu:h100,svc:h100" local
     ;;
-  *) echo "TIER is cpu or gpu" >&2; exit 2 ;;
+  *) echo "TIER is cpu, cpu-peak or gpu" >&2; exit 2 ;;
 esac
 export SENSELAB_CACHE="$WORK/cache"
 set +e
+if [ "$TIER" != cpu-peak ]; then
 {
   git clone -q "${REF_1X_SRC:-${CHECKOUT_SRC:-https://github.com/sensein/senselab}}" "$WORK/checkout-1x" &&
     git -C "$WORK/checkout-1x" checkout -q --detach "$REF_1X_SHA" &&
@@ -57,7 +61,13 @@ set +e
 export ENHANCE_1X_PYTHON="$WORK/checkout-1x/.venv/bin/python"
 "$ENHANCE_1X_PYTHON" -c "import senselab.audio.tasks.speech_enhancement, senselab.audio.tasks.scene_quality" ||
   { echo "REF_1X_SHA is not a 1.x commit" >&2; exit 3; }
+fi
 TESTS=(packages/senselab/tests/audio/tasks/enhancement packages/senselab/tests/audio/tasks/scene_quality)
+KEYWORD=()
+if [ "$TIER" = cpu-peak ]; then
+  TESTS=(packages/senselab/tests/audio/tasks/enhancement/enhancement_speechbrain_backend_test.py)
+  KEYWORD=(-k test_cpu_peak_of_one_segment)
+fi
 if [ "$TIER" = gpu ]; then
   TESTS+=(
     "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_sepformer]"
@@ -65,7 +75,7 @@ if [ "$TIER" = gpu ]; then
   )
 fi
 MARKS="logic or contract or env or limits or usecase or gpu or model"
-uv run --no-sync pytest "${TESTS[@]}" -m "$MARKS" -p no:cacheprovider -q -rfEsx --durations=25 \
+uv run --no-sync pytest "${TESTS[@]}" "${KEYWORD[@]}" -m "$MARKS" -p no:cacheprovider -q -rfEsx --durations=25 \
   --timeout=900 --basetemp="$WORK/pytest-enhance" -o log_cli=true --log-cli-level=WARNING \
   --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 STATUS=${PIPESTATUS[0]}

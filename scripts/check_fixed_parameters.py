@@ -37,7 +37,7 @@ ALLOWED_FORMAT = "invariants@1.0"
 SOURCE = re.compile(r"^packages/[^/]+/src/.+\.py$")
 THIRD_PARTY = "packages/senselab-core/src/senselab_core/vendor/pydra/"
 """Vendored third-party code, outside this check."""
-SUFFIXES = ("_S", "_MS", "_BYTES", "_ATTEMPTS", "_RETRIES", "_WORKERS", "_ITEMS", "_POLLS", "_BUDGET", "_MODE")
+SUFFIXES = ("_S", "_MS", "_BYTES", "_ATTEMPTS", "_RETRIES", "_WORKERS", "_ITEMS", "_POLLS", "_BUDGET", "_GB", "_MODE")
 CALLS = ("sleep", "wait", "join")
 BEAT_NAMES = frozenset({"renew_fraction", "stale_after", "stale_after_s"})
 DECLARED = re.compile(r"#\s*invariant:\s*\S")
@@ -98,7 +98,9 @@ def sites(path: str, source: str) -> list[tuple[Site, bool]]:
             target, value = stmt.target, stmt.value
         if isinstance(target, ast.Name) and target.id.endswith(SUFFIXES) and value is not None and _numeric(value):
             found.append(Site(path, stmt.lineno, target.id))
-    found += [Site(path, n.lineno, "beat factor") for n in ast.walk(tree) if isinstance(n, ast.BinOp) and _beat_factor(n)]
+    found += [
+        Site(path, n.lineno, "beat factor") for n in ast.walk(tree) if isinstance(n, ast.BinOp) and _beat_factor(n)
+    ]
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue

@@ -12,7 +12,7 @@ Imports are stdlib, numpy and `senselab_worker`; `torch` and the library load wh
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -20,6 +20,7 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
+from senselab.audio.tasks.enhancement.data.sepformer_memory import SEPFORMER_MEMORY
 from senselab.audio.tasks.pinned_speechbrain import load_pinned
 from senselab.item_faults import init_model, mono_samples
 
@@ -33,9 +34,6 @@ ENCODER_STRIDE: Final = 8  # invariant: `kernel_stride` of the encoder in the mo
 CHUNK_FRAMES: Final = 250  # invariant: `K` of the masknet in the model's hyperparameters
 POSITION_LIMIT: Final = 2500  # invariant: `max_len` of SpeechBrain's `PositionalEncoding`, over the inter-chunk axis
 BACKEND_PARAMS = ("segment_s", "memory_budget_gb", "silence_peak")
-MEMORY_GB_PER_SECOND = 0.1666
-MEMORY_GB_PER_SECOND_SQUARED = 0.00575
-DEFAULT_MEMORY_BUDGET_GB = 2.0
 DEFAULT_SILENCE_PEAK = 1e-4
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 
@@ -72,6 +70,37 @@ MAX_SEGMENT_SAMPLES: Final = _largest(
     POSITION_LIMIT * CHUNK_FRAMES * ENCODER_STRIDE,
     lambda n: inter_chunks(n + MIN_INPUT_SAMPLES - 1) <= POSITION_LIMIT,
 )
+
+
+def fit_envelope(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    """Return `(a, b)` of `a s + b s^2`, the upper envelope of the `(seconds, peak GB)` `points` of least area.
+
+    The optimum of this linear program over `a, b >= 0` is where two bounds meet, or one meets an axis.
+
+    Raises:
+        ValueError: when `points` is empty or holds a length or peak that is no finite number above 0.
+    """
+    if not points or not all(math.isfinite(x) and x > 0 for point in points for x in point):
+        raise ValueError("peaks are (seconds, GB) pairs of finite numbers above 0, at least one")
+    weights = (sum(s for s, _ in points), sum(s * s for s, _ in points))
+    candidates = [(y / s, 0.0) for s, y in points] + [(0.0, y / (s * s)) for s, y in points]
+    for i, (s1, y1) in enumerate(points):
+        for s2, y2 in points[i + 1 :]:
+            determinant = s1 * s2 * s2 - s2 * s1 * s1
+            if determinant:
+                candidates.append(((y1 * s2 * s2 - y2 * s1 * s1) / determinant, (s1 * y2 - s2 * y1) / determinant))
+    feasible = [
+        (a, b)
+        for a, b in candidates
+        if a >= 0 and b >= 0 and all(a * s + b * s * s >= y * (1 - 1e-12) for s, y in points)
+    ]
+    return min(feasible, key=lambda ab: ab[0] * weights[0] + ab[1] * weights[1])
+
+
+MEMORY_GB_PER_SECOND, MEMORY_GB_PER_SECOND_SQUARED = fit_envelope(
+    [(row["seconds"], row["peak_gb"]) for row in SEPFORMER_MEMORY["peaks"]]
+)
+DEFAULT_MEMORY_BUDGET_GB = SEPFORMER_MEMORY["default_budget_gb"]
 
 
 def segment_memory_gb(seconds: float) -> float:

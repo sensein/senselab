@@ -1,15 +1,20 @@
 """The `sepformer` backend of `audio.enhance`: its enhanced audio, segments, peak, faults, model and worker contract."""
 
+import json
+import platform
+import subprocess
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import numpy
 import pytest
 from pydantic import ValidationError
-from senselab._api.packaged import CATALOGUE
+from senselab._api.packaged import CATALOGUE, PACKAGED
 from senselab.audio.tasks.enhancement import speechbrain as sf
+from senselab.audio.tasks.enhancement.data.sepformer_memory import SEPFORMER_MEMORY
 from senselab.audio.tasks.enhancement.speechbrain_backend import SepformerParams
 from senselab_core.kernel.declare import REGISTRY, call_identity
 from senselab_core.kernel.signals import Audio
@@ -29,6 +34,7 @@ RATE = 16_000
 DEFAULTS: dict[str, Any] = {"segment_s": 10.0, "memory_budget_gb": None, "silence_peak": 1e-4}
 FILLED: dict[str, Any] = {"segment_s": None, "memory_budget_gb": None, "silence_peak": 1e-4}
 SILENCE_PEAK = 1e-4
+PEAK_RUN_CAP_S = 1800
 PARAMS: dict[str, Any] = {"backend_params": DEFAULTS}
 
 
@@ -305,11 +311,52 @@ def test_the_modelled_memory_rises_with_the_segment_and_so_does_the_segment_with
 
 
 @pytest.mark.logic
-def test_the_model_bounds_every_measured_cpu_peak() -> None:
-    """The coefficients are an upper envelope of the CPU peaks measured above the loaded model."""
-    measured_gb = {1: 0.171, 2: 0.356, 5: 0.906, 10: 1.588, 15: 2.369, 16: 4.055, 20: 5.555, 25: 7.710, 30: 10.17}
-    for seconds, peak in measured_gb.items():
-        assert sf.segment_memory_gb(seconds) >= peak, seconds
+def test_the_model_bounds_every_measured_peak_in_the_data_file() -> None:
+    """The coefficients are the fit of the data file: an upper envelope of every peak recorded there."""
+    for row in SEPFORMER_MEMORY["peaks"]:
+        assert sf.segment_memory_gb(row["seconds"]) >= row["peak_gb"] * (1 - 1e-9), row
+    assert (sf.MEMORY_GB_PER_SECOND, sf.MEMORY_GB_PER_SECOND_SQUARED) == sf.fit_envelope(
+        [(row["seconds"], row["peak_gb"]) for row in SEPFORMER_MEMORY["peaks"]]
+    )
+
+
+@pytest.mark.logic
+def test_the_data_file_states_its_unit_and_every_peak_its_device_host_and_source() -> None:
+    """Each row names where it was measured; a figure is positive and finite; the unit is decimal GB."""
+    assert SEPFORMER_MEMORY["unit"] == "GB = 1e9 bytes"
+    assert SEPFORMER_MEMORY["default_budget_gb"] == sf.DEFAULT_MEMORY_BUDGET_GB
+    for row in SEPFORMER_MEMORY["peaks"]:
+        assert set(row) == {"device", "platform", "torch", "seconds", "peak_gb", "source"}, row
+        assert row["device"] in {"cpu", "cuda"} and row["seconds"] > 0 and 0 < row["peak_gb"] < 1e3, row
+    assert {row["device"] for row in SEPFORMER_MEMORY["peaks"]} == {"cpu", "cuda"}
+
+
+@pytest.mark.logic
+def test_the_fit_recovers_a_parabola_and_bounds_noisy_points_with_the_least_area() -> None:
+    """Points on `a s + b s^2` give a and b; scattered points are bounded, and no feasible grid pair has less area."""
+    exact = [(s, 0.2 * s + 0.01 * s * s) for s in (1.0, 2.0, 5.0, 9.0)]
+    assert sf.fit_envelope(exact) == pytest.approx((0.2, 0.01), rel=1e-9)
+    assert sf.fit_envelope([(1.0, 0.0001), (10.0, 1.0)]) == pytest.approx((0.0, 0.01), rel=1e-9)
+    concave = sf.fit_envelope([(1.0, 0.95), (2.0, 1.8), (4.0, 3.2)])
+    assert min(concave) >= 0
+    points = [(1.0, 0.3), (2.0, 0.5), (4.0, 1.4), (5.0, 1.5), (8.0, 4.0), (9.0, 5.5)]
+    a, b = sf.fit_envelope(points)
+    assert all(a * s + b * s * s >= y * (1 - 1e-9) for s, y in points)
+    area = a * sum(s for s, _ in points) + b * sum(s * s for s, _ in points)
+    for ga in (n / 100 for n in range(0, 200)):
+        for gb in (n / 1000 for n in range(0, 200)):
+            if all(ga * s + gb * s * s >= y for s, y in points):
+                assert area <= ga * sum(s for s, _ in points) + gb * sum(s * s for s, _ in points) + 1e-9
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("points", [[], [(1.0, -1.0)], [(0.0, 1.0)], [(float("nan"), 1.0)], [(1.0, float("inf"))]])
+def test_the_fit_refuses_no_points_and_figures_that_are_no_positive_finite_numbers(
+    points: list[tuple[float, float]],
+) -> None:
+    """An empty table, a negative or zero length or peak and a non-finite figure are errors."""
+    with pytest.raises(ValueError, match="peaks"):
+        sf.fit_envelope(points)
 
 
 @pytest.mark.logic
@@ -353,10 +400,9 @@ def test_the_inter_chunk_count_is_what_the_models_segmentation_gives(samples: in
 
 
 @pytest.mark.logic
-def test_the_limit_is_the_position_table_read_from_the_model_and_the_default_segment_is_pinned() -> None:
-    """`PositionalEncoding` of the model holds 2500 positions; the longest segment and the default's are then fixed."""
+def test_the_limit_is_the_position_table_read_from_the_model() -> None:
+    """`PositionalEncoding` of the model holds 2500 positions; the longest segment is then fixed."""
     assert sf.POSITION_LIMIT == 2_500 and sf.MAX_SEGMENT_SAMPLES == 2_499_007 - sf.MIN_INPUT_SAMPLES + 1
-    assert sf.budget_segment_samples(sf.DEFAULT_MEMORY_BUDGET_GB) == 146_058
 
 
 @pytest.mark.logic
@@ -668,6 +714,30 @@ def test_cuda_peak_of_one_segment_with_real_weights(
         assert peak - allocated <= sf.segment_memory_gb(seconds) * 1e9, seconds
         peaks.append(peak)
     assert peaks == sorted(peaks)
+
+
+@pytest.mark.limits
+@pytest.mark.model
+@pytest.mark.parametrize("seconds", [5, 10, 20, 30, 45, 60])
+def test_cpu_peak_of_one_segment_with_real_weights(
+    seconds: int, site_profile: Callable[..., Any], record_property: Callable[[str, object], None]
+) -> None:
+    """One CPU `separate()` call in the env interpreter peaks, above the loaded model, within the modelled memory."""
+    (spec,) = [b for b in REGISTRY.backends("audio.enhance") if b.name == "sepformer"]
+    interpreter = PACKAGED.open_env(spec, site_profile(), "cpu").python
+    script = Path(__file__).parents[6] / "benchmarks" / "sepformer_peak.py"
+    revision = CATALOGUE.entry(sf.MODEL_ID).revision
+    run = subprocess.run(
+        [str(interpreter), str(script), sf.MODEL_ID, revision, str(seconds)],
+        capture_output=True,
+        text=True,
+        timeout=PEAK_RUN_CAP_S,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr[-2000:]
+    peak_gb = json.loads(run.stdout.splitlines()[-1])["above_bytes"] / 1e9
+    record_property(f"cpu_peak_gb_{seconds}s", peak_gb)
+    assert peak_gb <= sf.segment_memory_gb(seconds), (seconds, peak_gb, platform.platform())
 
 
 @pytest.mark.limits

@@ -166,7 +166,7 @@
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab.signal.tasks.windows": "b1e0598bbd223e3d13522a204fcd10ca1c026522207662974840bf555663664d",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
-                "senselab/data/catalogue.yaml": "445e3d0477f760314f5033ce9cb0282e7573263b1ad8e1a687c72b9b6409ec37",
+                "senselab/data/catalogue.yaml": "1351fe759b5f1385ca763431b4875d73bbba44911172309a1778ebd06383139c",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -414,8 +414,9 @@
         "audio.enhance/sepformer": {
             "version": "2",
             "sources": {
-                "senselab.audio.tasks.enhancement.speechbrain": "ab7864c244d98efe2aea9cb7e3185f9b29a7ae21aceca4d36033a5285e10d6a1",
-                "senselab.audio.tasks.enhancement.speechbrain_backend": "517c26d58159d9a6bfcfa8919baa910f072774d4295b4b8bcb122b03f3a5cd1c",
+                "senselab.audio.tasks.enhancement.data.sepformer_memory": "26a9f990f1d56cdcbcdc1bbacc0f3be2898b8bcf3dd38c1a4ef1f04586a6c458",
+                "senselab.audio.tasks.enhancement.speechbrain": "6aca991018340d3c6ab7cc9ff480c781a70c32bd1addef24af44809dbf097748",
+                "senselab.audio.tasks.enhancement.speechbrain_backend": "e2c281c4f6adb2d6550b02af1747ea7a4c0f74e48ef9f24a99bd31e6967ebe97",
                 "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
                 "senselab.audio.tasks.pinned_speechbrain": "342991d48eb7f6f496c11a261fa23c0f1fe90ceba3847c432460ebce1d49cab4",
                 "senselab.item_faults": "b489d03764a6f0693779774ce89522175b54a8c45943b3d870d281f700d8028b",
