@@ -89,6 +89,7 @@ def _golden(kind: str, model: str, revision: str, device: str, directory: Path) 
         revision,
         device,
         str(sf.DEFAULT_SEGMENT_SECONDS),
+        device=device,
     )
 
 

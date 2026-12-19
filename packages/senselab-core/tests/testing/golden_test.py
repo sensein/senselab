@@ -1,6 +1,7 @@
 """The 1.x golden helpers: the interpreter of a synced 1.x checkout and a generator run in it."""
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -61,3 +62,24 @@ def test_the_golden_must_have_resolved_the_pins_it_records() -> None:
         check_resolved({"resolved": {"org/m": "a" * 40}}, pins)
     with pytest.raises(AssertionError, match="org/m"):
         check_resolved({}, pins)
+
+
+ENV_GENERATOR = """import json, os, sys
+out, archive, count, *rest = sys.argv[1:]
+open(out, "w").write(json.dumps({"items": [{}] * int(count), "visible": os.environ.get("CUDA_VISIBLE_DEVICES")}))
+"""
+
+
+@pytest.mark.logic
+def test_a_cpu_golden_runs_with_no_cuda_device_visible_and_a_cuda_one_keeps_its_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked for cpu, the generator sees no GPU, so 1.x cannot silently use cuda; any other device inherits."""
+    generator = tmp_path / "gen.py"
+    generator.write_text(ENV_GENERATOR)
+    archive, out = tmp_path / "a.tar.gz", tmp_path / "record.json"
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    assert run_golden(sys.executable, generator, archive, 1, out, device="cpu")["visible"] == ""
+    assert run_golden(sys.executable, generator, archive, 1, out, device="cuda")["visible"] == "0"
+    assert run_golden(sys.executable, generator, archive, 1, out)["visible"] == "0"
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"

@@ -4,8 +4,12 @@ A golden script runs in the environment of a synced 1.x checkout and imports thi
 """
 
 import io
+import os
 import re
+import subprocess
+import sys
 import tarfile
+import tempfile
 from collections.abc import Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -110,6 +114,32 @@ def private_hf_home(root: Path, hub: Path, pins: Mapping[str, str]) -> Path:
         (target / "snapshots" / sha).symlink_to(source / "snapshots" / sha)
         (target / "refs" / "main").write_text(sha)
     return root
+
+
+def bind_private_hf_home(pins: Mapping[str, str], files: Mapping[str, Sequence[str]] | None = None) -> dict[str, str]:
+    """Point this process at a private Hugging Face home whose `main` of each repository in `pins` is its commit.
+
+    A snapshot missing from the default cache is fetched first by its commit, in another interpreter, so no process
+    here reads a ref. `files` names, per repository, the patterns of the files to fetch; with none, the whole
+    repository. Call it before 1.x's `senselab` or `huggingface_hub` is imported. Return the commit each `main`
+    resolves to in 1.x's own resolver.
+    """
+    code = (
+        "import sys\n"
+        "from huggingface_hub import constants, snapshot_download\n"
+        "print(constants.HF_HUB_CACHE)\n"
+        "for spec in sys.argv[1:]:\n"
+        "    repo, sha, *patterns = spec.split(',')\n"
+        "    snapshot_download(repo, revision=sha, allow_patterns=patterns or None)\n"
+    )
+    specs = [",".join([repo, sha, *(files or {}).get(repo, ())]) for repo, sha in pins.items()]
+    done = subprocess.run([sys.executable, "-c", code, *specs], check=True, capture_output=True, text=True)  # noqa: S603
+    home = private_hf_home(Path(tempfile.mkdtemp(prefix="golden-hf-")), Path(done.stdout.splitlines()[0]), pins)
+    os.environ.update({"HF_HOME": str(home), "HF_HUB_CACHE": str(home / "hub"), "HF_HUB_OFFLINE": "1"})
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    from senselab.utils.dependencies import resolve_model  # noqa: PLC0415 - 1.x, after the home is set
+
+    return {repo: str(resolve_model(repo, "main")[0]) for repo in pins}
 
 
 def offline_load_of(hub_cache: Path, model_id: str, commit: str, environ: MutableMapping[str, str]) -> None:
