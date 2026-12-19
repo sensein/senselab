@@ -2,34 +2,44 @@
 
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from senselab_core.kernel.declare import BackendParams, Env, backend
 
 from senselab.audio.tasks.enhancement.speechbrain import (
-    DEFAULT_SEGMENT_SECONDS,
+    DEFAULT_MEMORY_BUDGET_GB,
     DEFAULT_SILENCE_PEAK,
     MIN_INPUT_NS,
     MODEL_ID,
     WORKER_MODULE,
+    check_memory_budget_gb,
     check_segment_s,
     check_silence_peak,
+    segment_samples,
 )
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "speechbrain.py"),
+    "senselab.audio.tasks.enhancement.data.sepformer_memory": str(_HERE / "data" / "sepformer_memory.py"),
     "senselab.audio.tasks.pinned_speechbrain": str(_HERE.parent / "pinned_speechbrain.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
 }
 
 
 class SepformerParams(BackendParams):
-    """Backend params of `sepformer`: the `segment_s` an item is cut into and the `silence_peak` of silence."""
+    """Backend params of `sepformer`: the segment an item is cut into, by length or memory, and `silence_peak`."""
 
-    segment_s: float = Field(
-        default=DEFAULT_SEGMENT_SECONDS,
-        description="Seconds of one segment; a longer item is enhanced in segments, each alone.",
+    segment_s: float | None = Field(
+        default=None,
+        description="Seconds of one segment; a longer item is enhanced in segments, each alone. Not with a budget.",
+    )
+    memory_budget_gb: float | None = Field(
+        default=None,
+        description=(
+            "GB one segment's forward pass may use above the loaded model; the segment is the longest that fits, "
+            f"at most the model's limit. Not with segment_s. Neither given: {DEFAULT_MEMORY_BUDGET_GB} GB."
+        ),
     )
     silence_peak: float = Field(
         default=DEFAULT_SILENCE_PEAK,
@@ -38,8 +48,18 @@ class SepformerParams(BackendParams):
 
     @field_validator("segment_s", mode="before")
     @classmethod
-    def _segment(cls, value: object) -> float:
-        return check_segment_s(value)
+    def _segment(cls, value: object) -> float | None:
+        return None if value is None else check_segment_s(value)
+
+    @field_validator("memory_budget_gb", mode="before")
+    @classmethod
+    def _budget(cls, value: object) -> float | None:
+        return None if value is None else check_memory_budget_gb(value)
+
+    @model_validator(mode="after")
+    def _one_segment_rule(self) -> "SepformerParams":
+        segment_samples(self.segment_s, self.memory_budget_gb)
+        return self
 
     @field_validator("silence_peak", mode="before")
     @classmethod
@@ -50,7 +70,7 @@ class SepformerParams(BackendParams):
 @backend(
     task="audio.enhance",
     name="sepformer",
-    version="1",
+    version="2",
     stack="speechbrain",
     env=Env.isolated("speechbrain"),
     models=(MODEL_ID,),
