@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy
-import yaml
+from senselab_core.runtime.config import dump_yaml
 
 TAG = "embedding-memory"
 FORMAT = "embedding-memory@1"
@@ -71,9 +71,7 @@ def main() -> None:
     parser.add_argument("logs", type=Path, nargs="+")
     arguments = parser.parse_args()
     lines = [line for log in arguments.logs for line in log.read_text().splitlines()]
-    arguments.out.write_text(
-        yaml.safe_dump(build(lines, arguments.default_pass_bytes, arguments.headroom), sort_keys=False)
-    )
+    arguments.out.write_text(dump_yaml(build(lines, arguments.default_pass_bytes, arguments.headroom)))
 
 
 if __name__ == "__main__":

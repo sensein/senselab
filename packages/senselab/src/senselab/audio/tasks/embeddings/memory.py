@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
 
-import yaml
+from senselab_core.runtime.config import load_yaml
 
 PROFILE_FILE = "data/embedding_memory.yaml"
 FORMAT = "embedding-memory@1"
@@ -40,8 +40,7 @@ def memory_profile() -> MemoryProfile:
     Raises:
         ValueError: the file is not of format `embedding-memory@1`.
     """
-    root = resources.files("senselab").joinpath(PROFILE_FILE)
-    raw = yaml.safe_load(root.read_text("utf-8"))
+    raw = load_yaml(resources.files("senselab").joinpath(PROFILE_FILE), PROFILE_FILE)
     if raw.get("format") != FORMAT:
         raise ValueError(f"{PROFILE_FILE} is not of format {FORMAT}")
     costs = {
