@@ -17,6 +17,7 @@ from senselab.audio.tasks.embeddings import (
 )
 from senselab.audio.tasks.embeddings.common import STUB_DIMENSION
 from senselab.signal.tasks import crop, windows
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Embedding, Intervals
 from senselab_core.kernel.signals import Audio
@@ -102,6 +103,17 @@ def test_faults_stay_with_their_item() -> None:
     faulted = _run(items, faults={"fail_items": ["a"], "oom_items": ["b"]})
     assert isinstance(faulted[0]["error"], ContentFault) and isinstance(faulted[1]["error"], ResourceFault)
     assert numpy.array_equal(_vector(faulted[2]), _vector(clean[2]))
+
+
+@pytest.mark.logic
+def test_the_layer_output_is_absent_and_other_layers_or_pooling_are_refused() -> None:
+    """The backend gives the output layer mean-pooled: `layer_embeddings` is `Absent`, any other choice an error."""
+    absent = from_wire_form(_run([_item("a", _tone())])[0]["outputs"]["layer_embeddings"])
+    assert isinstance(absent, Absent) and absent.cause == "not-measured"
+    choices: list[dict[str, Any]] = [{"layers": "all"}, {"pool": "none"}]
+    for params in choices:
+        with pytest.raises(ValueError, match="mean-pooled only"):
+            _run([_item("a", _tone())], **params)
 
 
 @pytest.mark.logic

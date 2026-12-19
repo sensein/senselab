@@ -11,7 +11,10 @@ from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
     models=(WAV2VEC2_MODEL, WHISPER_MODEL),
     worker=WORKER_MODULE,
     min_input_ns=MIN_INPUT_NS,
-    **TRANSFORMERS_HOST,
+    **{**TRANSFORMERS_HOST, "version": "2"},
 )
 class Transformers:
-    """A transformers audio encoder over the pinned catalogue model it is called with; each item is encoded alone."""
+    """A transformers audio encoder over the pinned catalogue model it is called with; each item is encoded alone.
+
+    It gives every `layers` and `pool` of the task.
+    """

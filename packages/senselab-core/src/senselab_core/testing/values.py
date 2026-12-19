@@ -113,6 +113,7 @@ from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
 from senselab_core.testing.identity_samples import register_identity_samples
 from senselab_core.testing.interval_samples import valued_intervals
+from senselab_core.testing.layer_samples import register_layer_samples
 from senselab_core.testing.placement_samples import register_placement_samples
 from senselab_core.testing.signal_samples import register_signal_samples
 
@@ -1191,6 +1192,7 @@ _register_runtime_samples()
 register_placement_samples(register_samples, _license())
 register_execution_samples(register_samples)
 register_absent_samples(register_samples)
+register_layer_samples(register_samples)
 register_dataset_profile_samples(register_samples)
 register_signal_samples(register_samples)
 register_identity_samples(register_samples)

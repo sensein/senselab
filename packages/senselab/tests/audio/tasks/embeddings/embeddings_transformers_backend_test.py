@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy
 import pytest
+import soundfile
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.embeddings import (
     transformers as tf,
@@ -14,8 +15,9 @@ from senselab.audio.tasks.embeddings import (
     transformers_backend,  # noqa: F401 - declares the backend
 )
 from senselab.audio.tasks.embeddings.common import State
-from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.declare import REGISTRY, UnsupportedParams
+from senselab_core.kernel.results import Embedding, LayerEmbeddings
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.hardware import HardwareInfo
@@ -26,6 +28,8 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
+
+import senselab as sl
 
 torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
@@ -224,6 +228,16 @@ def test_a_model_with_a_decoder_holds_and_is_charged_for_its_encoder_only() -> N
 
 
 @pytest.mark.logic
+def test_extract_ssl_embeddings_is_ported_as_all_layers_unpooled_and_a_usecase_test_runs_it() -> None:
+    """The member is `layers="all"`, `pool="none"` of `audio.embeddings`, ported by 14b; its parity test exists."""
+    inventory = load_inventory(MEMBERS)
+    (member,) = [m for g in inventory.groups for m in g.members if m.name == "extract_ssl_embeddings"]
+    assert (member.status, member.owner, member.params) == ("ported", "14b", {"layers": "all", "pool": "none"})
+    parity = Path(__file__).with_name("ssl_embeddings_parity_test.py").read_text()
+    assert "def test_member_extract_ssl_embeddings_parity" in parity
+
+
+@pytest.mark.logic
 def test_speaker_embedding_windows_stays_open_for_phase_5() -> None:
     """Windowed vectors are another output type: the member is open, owned by Phase 5, and `windowing` is gone."""
     inventory = load_inventory(MEMBERS)
@@ -238,10 +252,10 @@ def test_encoder_decoder_audio_past_one_window_is_embedded_window_by_window() ->
     samples = _samples(35.0, seed=1)
     window = WHISPER_WINDOW_S * RATE
     states = encoder.states(samples)
-    assert states.shape == (WHISPER_POSITIONS + 250, HIDDEN)
+    assert states.shape == (1, WHISPER_POSITIONS + 250, HIDDEN)
     first, rest = encoder.states(samples[:window]), encoder.states(samples[window:])
-    assert first.shape == (WHISPER_POSITIONS, HIDDEN) and rest.shape == (250, HIDDEN)
-    assert numpy.array_equal(states, numpy.concatenate([first, rest]))
+    assert first.shape == (1, WHISPER_POSITIONS, HIDDEN) and rest.shape == (1, 250, HIDDEN)
+    assert numpy.array_equal(states, numpy.concatenate([first, rest], axis=1))
 
 
 @pytest.mark.logic
@@ -323,3 +337,193 @@ def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers) -> N
     assert all("outputs" in r for r in clean) and faulted[1]["error"]["fault"] is FaultClass.CONTENT
     assert numpy.array_equal(_vector(faulted[0]), _vector(clean[0]))
     assert numpy.array_equal(_vector(faulted[2]), _vector(clean[2]))
+
+
+STEP_NS = 20_000_000
+"""Invariant: 320 samples at 16 kHz, the frame step of both tiny models (their conv strides' product, Whisper's window
+over its positions)."""
+NS = 1_000_000_000
+
+
+def _layer_out(result: dict[str, Any]) -> LayerEmbeddings:
+    out = from_wire_form(result["outputs"]["layer_embeddings"])
+    assert isinstance(out, LayerEmbeddings)
+    return out
+
+
+def _state(build: Any) -> State:  # noqa: ANN401 - a tiny-encoder factory
+    return State(build(), f"tiny:{build.__name__}")
+
+
+def _one(state: State, audio: Audio, **params: Any) -> dict[str, Any]:  # noqa: ANN401 - a task param
+    [result] = tf.handle(state, [_item("a", audio)], {**PARAMS, **params})
+    return result
+
+
+def _data(audio: Audio) -> numpy.ndarray:
+    data: numpy.ndarray = numpy.asarray(wire_form(audio)["groups"]["audio"]["data"])[0]
+    return data
+
+
+@pytest.mark.logic
+def test_all_layers_of_wav2vec2_are_its_hidden_states_embedding_layer_first() -> None:
+    """`states(layers="all")` is the model's `hidden_states` stacked: the embedding layer's output, then each block."""
+    encoder, samples = _wav2vec2(), _samples(1.0)
+    features = encoder.extractor(samples, sampling_rate=RATE, return_tensors="pt").input_values
+    with torch.inference_mode():
+        hidden = encoder.model(features, output_hidden_states=True).hidden_states
+    expected = torch.stack([h[0] for h in hidden]).numpy()
+    stack = encoder.states(samples, "all")
+    assert stack.dtype == numpy.float32 and stack.shape == (LAYERS + 1, 49, HIDDEN)
+    numpy.testing.assert_allclose(stack, expected, rtol=1e-6, atol=1e-7)
+    assert numpy.array_equal(stack[-1:], encoder.states(samples, "output"))
+
+
+@pytest.mark.logic
+def test_all_layers_of_an_encoder_decoder_join_its_encoder_windows_and_end_at_the_output_layer() -> None:
+    """35 s gives each hidden layer of the 30 s window and of the 5 s remainder's first 250 frames, joined in time."""
+    encoder, samples = _whisper(), _samples(35.0, seed=2)
+    window = WHISPER_WINDOW_S * RATE
+    stack = encoder.states(samples, "all")
+    assert stack.shape == (LAYERS + 1, WHISPER_POSITIONS + 250, HIDDEN)
+    first, rest = encoder.states(samples[:window], "all"), encoder.states(samples[window:], "all")
+    assert numpy.array_equal(stack, numpy.concatenate([first, rest], axis=1))
+    assert numpy.array_equal(stack[-1:], encoder.states(samples, "output"))
+    assert not numpy.array_equal(stack[0], stack[-1])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("layers", "pool"), [("output", "mean"), ("all", "mean"), ("all", "none"), ("output", "none")])
+def test_the_output_not_asked_for_is_absent(layers: str, pool: str) -> None:
+    """The output layer mean-pooled is `embedding`, any other choice is `layer_embeddings`; the other is `Absent`."""
+    outputs = _one(_state(_wav2vec2), _tone(1.0), layers=layers, pool=pool)["outputs"]
+    default = (layers, pool) == ("output", "mean")
+    filled, empty = ("embedding", "layer_embeddings") if default else ("layer_embeddings", "embedding")
+    absent = from_wire_form(outputs[empty])
+    assert isinstance(absent, Absent) and absent.cause == "not-measured"
+    assert outputs[filled]["format"] == ("embedding@1.0" if default else "layer-embeddings@1.0")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("build", [_wav2vec2, _whisper], ids=["wav2vec2", "whisper"])
+def test_pooled_layers_are_each_layers_frame_mean_over_one_frame_spanning_the_item(build: Any) -> None:  # noqa: ANN401
+    """`all` with `mean`: one frame per layer, the mean of that layer's frames, spanning the whole item."""
+    state, audio = _state(build), _tone(1.5)
+    out = _layer_out(_one(state, audio, layers="all", pool="mean"))
+    frames = state.model.states(_data(audio), "all")
+    assert out.layers == tuple(range(LAYERS + 1)) and out.states.shape == (LAYERS + 1, 1, HIDDEN)
+    assert out.states.dtype == numpy.float32
+    numpy.testing.assert_allclose(out.states[:, 0], frames.mean(axis=1, dtype=numpy.float64), rtol=1e-6, atol=1e-7)
+    assert (out.start_ns.tolist(), out.end_ns.tolist()) == ([0], [round(1.5 * NS)])
+    assert out.time_step_ns == STEP_NS and out.space == "tiny:" + build.__name__
+
+
+@pytest.mark.logic
+def test_unpooled_frames_sit_on_the_models_grid_in_exact_ns_clamped_to_the_item() -> None:
+    """Frame `j` of 49 for 1 s is the cell `[j * 20 ms, (j + 1) * 20 ms)`, the last ending with the audio."""
+    audio = _tone(1.0)
+    out = _layer_out(_one(_state(_wav2vec2), audio, layers="all", pool="none"))
+    assert out.states.shape == (LAYERS + 1, 49, HIDDEN)
+    assert out.start_ns.tolist() == [j * STEP_NS for j in range(49)]
+    assert out.end_ns.tolist() == [min((j + 1) * STEP_NS, NS) for j in range(49)]
+    assert out.clock_id == wire_form(audio)["anchor"]["clock_id"]
+
+
+@pytest.mark.logic
+def test_the_last_frame_of_an_item_that_ends_inside_a_frame_ends_with_the_audio() -> None:
+    """A Whisper item of 2 s and 7 samples has 101 frames; the last cell holds the 7 samples and ends at the audio."""
+    samples = 2 * RATE + 7
+    out = _layer_out(_one(_state(_whisper), _tone(samples / RATE), layers="output", pool="none"))
+    assert out.states.shape[1] == 101
+    assert (out.start_ns[-1], out.end_ns[-1]) == (100 * STEP_NS, samples * NS // RATE)
+
+
+@pytest.mark.logic
+def test_unpooled_frames_of_an_encoder_decoder_run_across_its_windows_on_one_grid() -> None:
+    """35 s of Whisper is 1750 frames at 20 ms, the last cell ending at 35 s."""
+    out = _layer_out(_one(_state(_whisper), _tone(35.0), layers="output", pool="none"))
+    assert out.states.shape == (1, WHISPER_POSITIONS + 250, HIDDEN) and out.layers == (LAYERS,)
+    assert out.start_ns[-1] == (WHISPER_POSITIONS + 249) * STEP_NS and out.end_ns[-1] == 35 * NS
+    assert numpy.all(numpy.diff(out.start_ns) == STEP_NS)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("build", [_wav2vec2, _whisper], ids=["wav2vec2", "whisper"])
+@pytest.mark.parametrize("pool", ["mean", "none"])
+def test_all_layers_do_not_depend_on_batch_mates(build: Any, pool: str) -> None:  # noqa: ANN401 - a tiny-encoder factory
+    """Items of different lengths, alone or together, give byte-equal stacks and spans."""
+    state = _state(build)
+    params = {**PARAMS, "layers": "all", "pool": pool}
+    items = [_item("a", _tone(0.5, hz=300)), _item("b", _tone(3.0, hz=500)), _item("c", _tone(1.0, hz=700))]
+    together = tf.handle(state, items, params)
+    for item, result in zip(items, together, strict=True):
+        alone, joined = _layer_out(tf.handle(state, [item], params)[0]), _layer_out(result)
+        assert numpy.array_equal(joined.states, alone.states) and numpy.array_equal(joined.end_ns, alone.end_ns)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("params", [{"layers": "last"}, {"pool": "max"}, {"layers": 3}], ids=str)
+def test_a_layers_or_pool_the_worker_does_not_know_is_refused(params: dict[str, Any]) -> None:
+    """The worker refuses a value outside the task's choices, whatever the plan said."""
+    with pytest.raises(ValueError, match="layers|pool"):
+        _stub([_item("a", _tone())], **params)
+
+
+@pytest.mark.logic
+def test_the_stub_serves_every_choice() -> None:
+    """The load stub answers all four choices with finite, deterministic values."""
+    state = tf.load({"stub": True, "device": "cpu"})
+    for layers, pool in (("output", "mean"), ("all", "mean"), ("all", "none"), ("output", "none")):
+        params = {**PARAMS, "layers": layers, "pool": pool}
+        first = tf.handle(state, [_item("a", _tone())], params)
+        again = tf.handle(state, [_item("a", _tone())], params)
+        assert "error" not in first[0] and first[0]["outputs"].keys() == again[0]["outputs"].keys()
+    out = _layer_out(first[0])
+    assert numpy.isfinite(out.states).all() and out.states.shape[0] == 1
+
+
+@pytest.mark.logic
+def test_a_frame_grid_that_is_not_whole_samples_is_refused_at_load() -> None:
+    """A window that its positions do not divide has no whole-sample frame step, and the encoder says so."""
+    model, extractor = _whisper_parts()
+    model.config.max_source_positions = WHISPER_POSITIONS - 1
+    with pytest.raises(ValueError, match="frame step"):
+        tf.Encoder(model, extractor, "cpu")
+
+
+@pytest.mark.logic
+def test_an_item_longer_than_the_all_layers_limit_is_a_content_fault_and_the_output_layer_is_not_limited() -> None:
+    """Over `max_layer_samples`, `layers="all"` fails that item naming the limit; `output` and shorter items run."""
+    encoder = _wav2vec2()
+    encoder.max_layer_samples = 2 * RATE
+    state = State(encoder, "tiny")
+    long, short = _item("l", _tone(2.5)), _item("s", _tone(1.0))
+    params = {**PARAMS, "layers": "all", "pool": "mean"}
+    over, under = tf.handle(state, [long, short], params)
+    assert isinstance(over["error"], ContentFault) and str(2 * NS) in str(over["error"])
+    assert "outputs" in under
+    assert "outputs" in tf.handle(state, [long], PARAMS)[0]
+
+
+@pytest.mark.contract
+def test_every_model_the_backend_serves_declares_an_all_layers_limit_and_only_those() -> None:
+    """The limits name exactly the backend's models, each a positive number of samples; a new model needs one."""
+    (spec,) = [b for b in REGISTRY.backends("audio.embeddings") if b.name == "transformers"]
+    assert set(tf.ALL_LAYERS_SAMPLES) == set(spec.models)
+    assert all(limit > 0 for limit in tf.ALL_LAYERS_SAMPLES.values())
+
+
+@pytest.mark.logic
+def test_all_layers_are_refused_at_plan_time_by_a_backend_that_does_not_give_them(tmp_path: Path) -> None:
+    """`speechbrain` refuses `layers="all"` and `pool="none"` with a typed error; `transformers` plans both."""
+    path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
+    path.parent.mkdir(parents=True)
+    soundfile.write(path, numpy.zeros(160, dtype=numpy.float32), RATE)
+    dataset = sl.Dataset.layout(tmp_path / "bids")
+    model = f"{tf.WAV2VEC2_MODEL}@{CATALOGUE.entry(tf.WAV2VEC2_MODEL).revision}"
+    choices: list[dict[str, Any]] = [{"layers": "all"}, {"pool": "none"}, {"layers": "all", "pool": "none"}]
+    for params in choices:
+        with pytest.raises(UnsupportedParams, match="supports"):
+            sl.plan(sl.audio.Embeddings(**params), dataset)
+        sl.plan(sl.audio.Embeddings(model=model, **params), dataset)
+    sl.plan(sl.audio.Embeddings(), dataset)

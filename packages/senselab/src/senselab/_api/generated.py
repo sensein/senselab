@@ -350,7 +350,7 @@ class audio:
         )(audio)
 
     class Embeddings(ConfiguredTask):
-        """The configured, immutable task audio.embeddings v1 (transform): audio -> embedding."""
+        """The configured, immutable task audio.embeddings v2 (transform): audio -> embedding, layer_embeddings."""
 
         name = "audio.embeddings"
 
@@ -358,8 +358,8 @@ class audio:
             self,
             model: ModelRef | str | None = None,
             *,
-            layers: Literal["output"] = "output",
-            pool: Literal["mean"] = "mean",
+            layers: Literal["output", "all"] = "output",
+            pool: Literal["mean", "none"] = "mean",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -375,8 +375,8 @@ class audio:
         def with_params(
             self,
             *,
-            layers: Literal["output"] = UNSET,
-            pool: Literal["mean"] = UNSET,
+            layers: Literal["output", "all"] = UNSET,
+            pool: Literal["mean", "none"] = UNSET,
         ) -> "audio.Embeddings":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -426,8 +426,8 @@ class audio:
         audio: Audio | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        layers: Literal["output"] = "output",
-        pool: Literal["mean"] = "mean",
+        layers: Literal["output", "all"] = "output",
+        pool: Literal["mean", "none"] = "mean",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `audio.Embeddings` on the inputs: exactly `audio.Embeddings(model, **params)(...)`."""

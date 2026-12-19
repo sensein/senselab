@@ -1,18 +1,21 @@
 #!/bin/bash
-# Step ssl (Task 14): the `transformers` backend of `audio.embeddings` against 1.x on LibriSpeech, and its batch-invariance
-# run. TIER=cpu, on a CPU node: the logic, contract, env and usecase tests of packages/senselab/tests/audio/tasks/embeddings/
+# Step ssl (Tasks 14 and 14b): the `transformers` backend of `audio.embeddings` against 1.x on LibriSpeech (the output
+# layer mean-pooled, and every hidden layer of every frame), the all-layers limit measured, and the batch-invariance run.
+# TIER=cpu, on a CPU node: the logic, contract, env and usecase tests of packages/senselab/tests/audio/tasks/embeddings/
 # on the cpu device. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the same
 # tests on cpu and cuda, then the generated batch-invariance case of the backend.
-# The usecase test compares the first LibriSpeech test-clean utterances with a live 1.x run: REF_1X_SHA (alpha, 40-hex,
+# The usecase tests compare the first LibriSpeech test-clean utterances with a live 1.x run: REF_1X_SHA (alpha, 40-hex,
 # pushed) and REF_1X_WHISPER_SHA (the head of alpha PR 649, which runs a Whisper-style model's encoder only) are each
 # cloned and `uv sync`ed in their own checkouts, and their interpreters run benchmarks/ssl_embeddings_golden_1x.py.
-# At most 900 s per test. Never `-n`.
+# Each test is bounded at 900 s: it runs 1.x and loads a 1.5 B-parameter model. Never `-n`.
+# PASS shows: parity tests passed for both models on every device; `all-layers limit` lines for both models each at most
+# 4096 MiB above the weights; the batch-invariance case passed (gpu).
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --dependency=afterok:<prepare job> --partition="$CPU_PARTITION" --cpus-per-task=8 --mem=32G --time=03:00:00 \
 #          --job-name=orcd-ssl-cpu --output="$WORK_ROOT/orcd-ssl-cpu-%j.out" \
 #          --export=ALL,TIER=cpu,SHA=<40-hex>,REF_1X_SHA=<40-hex>,REF_1X_WHISPER_SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
 #          step-ssl.sh
-#   sbatch --dependency=afterok:<prepare job> --partition="$GPU_PARTITION" --gres=gpu:h100:1 --cpus-per-task=8 --mem=96G \
+#   sbatch --dependency=afterok:<prepare job> --partition="$GPU_PARTITION" --gres=gpu:h100:1 --cpus-per-task=8 --mem=64G \
 #          --time=04:00:00 --job-name=orcd-ssl-gpu --output="$WORK_ROOT/orcd-ssl-gpu-%j.out" \
 #          --export=ALL,TIER=gpu,ALLOC_GUARD=<guard>,SHA=<40-hex>,REF_1X_SHA=<40-hex>,REF_1X_WHISPER_SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
 #          step-ssl.sh

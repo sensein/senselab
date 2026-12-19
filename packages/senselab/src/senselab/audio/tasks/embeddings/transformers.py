@@ -1,9 +1,10 @@
 """Worker of backend `transformers` of `audio.embeddings`: one vector per item from a transformers audio encoder.
 
-The vector is the mean over time of the model's output layer, in float32. A model with a decoder (Whisper) runs its
-encoder only, over consecutive windows of the feature extractor's `n_samples`, joined in time. `load` takes the pinned
-model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one `embedding@1.0` wire form, or one
-typed fault, per item. Each item is encoded alone. `torch` and `transformers` load when the encoder is built.
+The vector is the mean over time of the model's output layer, in float32; `layers="all"` gives every hidden layer and
+`pool="none"` every frame, as `layer-embeddings@1.0`. A model with a decoder (Whisper) runs its encoder only, over
+consecutive windows of the feature extractor's `n_samples`, joined in time. `load` takes the pinned model in
+`init["model"]` (or `"stub": True` for the stub model); `handle` answers one wire form, or one typed fault, per item.
+Each item is encoded alone. `torch` and `transformers` load when the encoder is built.
 """
 
 import math
@@ -20,6 +21,11 @@ WORKER_MODULE = "senselab.audio.tasks.embeddings.transformers"
 WAV2VEC2_MODEL = "facebook/wav2vec2-base"
 WHISPER_MODEL = "openai/whisper-large-v3"
 EXPECTED_RATE = 16_000
+ALL_LAYERS_SAMPLES: dict[str, int] = {
+    WAV2VEC2_MODEL: 90 * EXPECTED_RATE,
+    WHISPER_MODEL: 210 * EXPECTED_RATE,
+}
+"""Per model, the longest item in samples that `layers="all"` takes."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 CONV_KERNELS = (10, 3, 3, 3, 3, 2, 2)
 CONV_STRIDES = (5, 2, 2, 2, 2, 2, 2)
@@ -39,23 +45,42 @@ MIN_INPUT_NS = RECEPTIVE_FIELD * NS_PER_S // EXPECTED_RATE
 
 
 class Encoder:
-    """A transformers audio model and its feature extractor on one device, embedding one item at a time."""
+    """A transformers audio model and its feature extractor on one device, embedding one item at a time.
 
-    def __init__(self, model: Any, extractor: Any, device: str) -> None:  # noqa: ANN401 - transformers objects
+    `frame_step_samples` is the samples between frames, `output_layer` the index of the last hidden state and
+    `max_layer_samples` the longest item `layers="all"` takes (None for no limit).
+    """
+
+    def __init__(  # noqa: PLR0913 - the model, its extractor, the device and the all-layers limit
+        self,
+        model: Any,  # noqa: ANN401 - a transformers object
+        extractor: Any,  # noqa: ANN401 - as above
+        device: str,
+        max_layer_samples: int | None = None,
+    ) -> None:
         """Put `model`, or its encoder alone when it has a decoder, on `device` in eval mode.
 
         Raises:
-            ValueError: when the extractor's rate is not `EXPECTED_RATE`, or the model has a decoder and the extractor
-                names no window length `n_samples`.
+            ValueError: when the extractor's rate is not `EXPECTED_RATE`, the model has a decoder and the extractor
+                names no window length `n_samples`, or the frame step is not a whole number of samples.
         """
         if int(extractor.sampling_rate) != EXPECTED_RATE:
             raise ValueError(f"the feature extractor takes {extractor.sampling_rate} Hz, not {EXPECTED_RATE} Hz")
         self.window: int | None = None
-        if model.config.is_encoder_decoder:
+        config = model.config
+        if not config.is_encoder_decoder:
+            step, remainder = math.prod(config.conv_stride), 0
+        else:
             if not hasattr(extractor, "n_samples"):
                 raise ValueError("a model with a decoder runs its encoder over windows; the extractor has no n_samples")
             self.window = int(extractor.n_samples)
+            step, remainder = divmod(self.window, int(config.max_source_positions))
             model = model.get_encoder()
+        if step < 1 or remainder:
+            raise ValueError(f"the model's frame step is not a whole number of samples: {step} remainder {remainder}")
+        self.frame_step_samples = step
+        self.output_layer = int(config.num_hidden_layers)
+        self.max_layer_samples = max_layer_samples
         self.model = model.to(device).eval()
         self.extractor = extractor
         self.device = device
@@ -71,10 +96,11 @@ class Encoder:
             AutoModel.from_pretrained(name, revision=commit, dtype=torch.float32),
             AutoFeatureExtractor.from_pretrained(name, revision=commit),  # type: ignore[no-untyped-call]
             device,
+            ALL_LAYERS_SAMPLES.get(name),
         )
 
-    def states(self, samples: numpy.ndarray) -> numpy.ndarray:
-        """Return the output layer's `(frames, hidden)` states of `samples` as float32.
+    def states(self, samples: numpy.ndarray, layers: str = "output") -> numpy.ndarray:
+        """Return the `(layers, frames, hidden)` states of `samples` as float32: the output layer or every hidden one.
 
         A model with a decoder is cut into windows; window `k` fills frames `[k * F, (k + 1) * F)`, `F` the frames of
         a full window, and the last window keeps only the frames its samples cover.
@@ -88,15 +114,18 @@ class Encoder:
                 chunk = samples[start : start + step]
                 inputs = self.extractor(chunk, sampling_rate=EXPECTED_RATE, return_tensors="pt")
                 features = inputs[self.extractor.model_input_names[0]].to(self.device)
-                hidden = self.model(features).last_hidden_state[0]
+                out = self.model(features, output_hidden_states=layers == "all")
+                held = out.hidden_states if layers == "all" else (out.last_hidden_state,)
+                hidden = torch.stack([h[0] for h in held])
                 if self.window is not None:
-                    hidden = hidden[: math.ceil(chunk.size * hidden.shape[0] / self.window)]
+                    hidden = hidden[:, : math.ceil(chunk.size * hidden.shape[1] / self.window)]
                 pieces.append(hidden.float().cpu().numpy())
-        return numpy.concatenate(pieces).astype(numpy.float32, copy=False)
+        return numpy.concatenate(pieces, axis=1).astype(numpy.float32, copy=False)
 
     def embed(self, samples: numpy.ndarray) -> numpy.ndarray:
-        """Return the 1-D float32 mean over time of `states(samples)`."""
-        return self.states(samples).mean(axis=0, dtype=numpy.float64).astype(numpy.float32)
+        """Return the 1-D float32 mean over time of the output layer of `samples`."""
+        pooled: numpy.ndarray = self.states(samples)[0].mean(axis=0, dtype=numpy.float64)
+        return pooled.astype(numpy.float32)
 
 
 def load(init: dict[str, Any]) -> State:
@@ -121,9 +150,9 @@ def state_bytes(state: State) -> int:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"embedding": <embedding@1.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"embedding": ..., "layer_embeddings": ...}}` per item, or its typed fault.
 
     Raises:
-        ValueError: on a backend param; this backend takes none.
+        ValueError: on a backend param, which this backend takes none, or a `layers` or `pool` it does not know.
     """
-    return handle_items(state, items, params, "transformers", EXPECTED_RATE, MIN_INPUT_NS)
+    return handle_items(state, items, params, "transformers", EXPECTED_RATE, MIN_INPUT_NS, layered=True)

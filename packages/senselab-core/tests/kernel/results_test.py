@@ -11,6 +11,7 @@ from senselab_core.kernel.results import (
     Embedding,
     Events,
     Intervals,
+    LayerEmbeddings,
     Metric,
     TextSpans,
     Transcript,
@@ -20,7 +21,7 @@ from senselab_core.kernel.results import (
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime.compare import RunConfigFile, compare
+from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 
 SPAN = Span(start_ns=0, end_ns=1_000, clock_id="c")
 STEP = 1  # invariant: a nanosecond grid holds every time these tests write
@@ -319,3 +320,98 @@ def test_a_missing_value_agrees_with_a_missing_value_and_not_with_a_number() -> 
     assert compare(out(numpy.nan), out(numpy.nan), thresholds).agree
     assert not compare(out(numpy.nan), out(2.0), thresholds).agree
     assert not compare(out(2.0), out(numpy.nan), thresholds).agree
+
+
+def _layers(**changes: object) -> LayerEmbeddings:
+    """Two layers of three frames of a four-dimensional embedding, one frame every 10 ns."""
+    fields: dict[str, object] = {
+        "states": numpy.arange(24, dtype=numpy.float32).reshape(2, 3, 4),
+        "layers": (0, 12),
+        "start_ns": [0, 10, 20],
+        "end_ns": [10, 20, 25],
+        "clock_id": "c",
+        "time_step_ns": 10,
+        "space": "model@abc",
+    }
+    return LayerEmbeddings.model_validate(fields | changes)
+
+
+@pytest.mark.logic
+def test_layer_embeddings_are_float32_frames_of_named_layers_on_a_clock() -> None:
+    """The states keep their float32 dtype, are read-only, and round-trip on the wire as `layer-embeddings@1.0`."""
+    held = _layers()
+    assert held.format == "layer-embeddings@1.0" and held.states.dtype == numpy.float32
+    assert not held.states.flags.writeable and held.layers == (0, 12)
+    assert cast(LayerEmbeddings, from_wire_form(wire_form(held))) == held
+    assert digest_of(held) != digest_of(_layers(layers=(0, 11)))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"states": numpy.ones((3, 4), dtype=numpy.float32)},
+        {"states": numpy.ones((2, 3, 0), dtype=numpy.float32)},
+        {"states": numpy.ones((2, 0, 4), dtype=numpy.float32), "start_ns": [], "end_ns": []},
+        {"states": numpy.full((2, 3, 4), numpy.nan, dtype=numpy.float32)},
+        {"states": numpy.full((2, 3, 4), numpy.inf, dtype=numpy.float32)},
+        {"layers": (0,)},
+        {"layers": (12, 0)},
+        {"layers": (3, 3)},
+        {"layers": (-1, 3)},
+        {"start_ns": [0, 10], "end_ns": [10, 20]},
+        {"end_ns": [10, 20]},
+        {"end_ns": [10, 5, 25]},
+        {"start_ns": [0, 20, 10], "end_ns": [10, 25, 25]},
+        {"time_step_ns": 0},
+        {"space": ""},
+    ],
+    ids=[
+        "two-dimensional",
+        "no-hidden",
+        "no-frames",
+        "nan",
+        "inf",
+        "fewer-layers",
+        "descending",
+        "repeated",
+        "negative",
+        "frames-differ-from-times",
+        "ends-differ-from-starts",
+        "end-before-start",
+        "starts-unordered",
+        "zero-step",
+        "no-space",
+    ],
+)
+def test_layer_embeddings_refuse_what_is_not_a_finite_stack_of_timed_frames(changes: dict[str, object]) -> None:
+    """A stack must be 3-D and finite, with a layer index per layer, a span per frame, and ordered spans."""
+    with pytest.raises(ValidationError):
+        _layers(**changes)
+
+
+@pytest.mark.logic
+def test_layer_embeddings_compare_by_states_within_the_embedding_bound_and_by_layers_exactly() -> None:
+    """States agree within the embedding threshold, layer indices and the space exactly, frames within one step."""
+    thresholds = RunConfigFile.load().thresholds
+    bound = thresholds.by_name["embedding"].atol
+
+    def out(held: LayerEmbeddings) -> dict[str, object]:
+        return {"layer_embeddings": wire_form(held)}
+
+    base = _layers()
+    nudged = base.states + numpy.float32(bound / 2)
+    assert compare(out(base), out(_layers(states=nudged)), thresholds).agree
+    assert not compare(out(base), out(_layers(states=base.states + numpy.float32(2 * bound))), thresholds).agree
+    assert not compare(out(base), out(_layers(layers=(0, 11))), thresholds).agree
+    assert not compare(out(base), out(_layers(space="other")), thresholds).agree
+    assert compare(out(base), out(_layers(start_ns=[0, 10, 21])), thresholds).agree
+    assert not compare(out(base), out(_layers(start_ns=[0, 10, 40], end_ns=[10, 20, 50])), thresholds).agree
+
+
+@pytest.mark.logic
+def test_layer_embeddings_hold_content_in_their_states() -> None:
+    """The type's `holds` rule is its states: a stack of filled frames holds content, a form with none does not."""
+    wire = wire_form(_layers())
+    assert holds_content({"l": wire})
+    assert not holds_content({"l": {**wire, "states": []}})
