@@ -11,7 +11,7 @@ Each of the first `COUNT` utterances of the LibriSpeech tarball `ARCHIVE` is pro
 `REVISION`. The record holds each utterance's 16 kHz samples as the hex of little-endian float64 and the 1.x result in
 the same form: the enhanced samples, or the `vad`, `snr_db` and `c50_db` frames with their `frame_hop_s`. A SpeechBrain
 model loads float32, as 2.x does, and the enhancement record names its dtype. 1.x enhances in segments of
-`SEGMENT_S` seconds (its `MAX_DURATION_SECONDS`), the value the 2.x run is given as `segment_s`.
+`SEGMENT_S` seconds (its `MAX_DURATION_SECONDS`), the segment of the 2.x run: its `segment_s`, or its budget's.
 """
 
 import argparse

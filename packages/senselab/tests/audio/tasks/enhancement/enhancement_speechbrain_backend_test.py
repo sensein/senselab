@@ -1,17 +1,22 @@
 """The `sepformer` backend of `audio.enhance`: its enhanced audio, segments, peak, faults, model and worker contract."""
 
+import json
+import platform
+import subprocess
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import numpy
 import pytest
 from pydantic import ValidationError
-from senselab._api.packaged import CATALOGUE
+from senselab._api.packaged import CATALOGUE, PACKAGED
 from senselab.audio.tasks.enhancement import speechbrain as sf
+from senselab.audio.tasks.enhancement.data.sepformer_memory import SEPFORMER_MEMORY
 from senselab.audio.tasks.enhancement.speechbrain_backend import SepformerParams
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, call_identity
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import request_reports
@@ -26,8 +31,10 @@ from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 LOCK_RECORDS = packaged_lock_records("senselab")
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
 RATE = 16_000
-DEFAULTS: dict[str, Any] = {"segment_s": 10.0, "silence_peak": 1e-4}
+DEFAULTS: dict[str, Any] = {"segment_s": 10.0, "memory_budget_gb": None, "silence_peak": 1e-4}
+FILLED: dict[str, Any] = {"segment_s": None, "memory_budget_gb": None, "silence_peak": 1e-4}
 SILENCE_PEAK = 1e-4
+PEAK_RUN_CAP_S = 1800
 PARAMS: dict[str, Any] = {"backend_params": DEFAULTS}
 
 
@@ -262,10 +269,285 @@ def test_params_filled_with_their_defaults_give_the_result_of_none() -> None:
     state = sf.load({"stub": True, "device": "cpu"})
     filled = sf.handle(state, [item], {"backend_params": spec.params().model_dump()})
     absent = sf.handle(state, [item], {})
-    assert spec.params().model_dump() == DEFAULTS
+    assert spec.params().model_dump() == FILLED
     assert numpy.array_equal(_enhanced(filled[0]).read(), _enhanced(absent[0]).read())
-    one_segment = _run([item], segment_s=1_000.0)
+    one_segment = _run([item], segment_s=100.0)
     assert not numpy.array_equal(_enhanced(filled[0]).read(), _enhanced(one_segment[0]).read())
+
+
+class Recorder:
+    """A model that records the length of every segment it is given and returns it unchanged."""
+
+    def __init__(self) -> None:
+        """Start with no segments seen."""
+        self.lengths: list[int] = []
+
+    def separate(self, samples: numpy.ndarray) -> numpy.ndarray:
+        """Record `samples.size` and return `samples`."""
+        self.lengths.append(int(samples.size))
+        return samples
+
+
+BUDGETS = [1e-3, 0.05, 0.17, 0.5, 1.0, 2.0, 2.5, 4.0, 10.0, 35.0]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("budget", BUDGETS)
+def test_a_budget_gives_the_largest_segment_whose_modelled_memory_fits_it(budget: float) -> None:
+    """The segment's modelled memory is at most the budget, and one sample more would exceed it."""
+    n = sf.budget_segment_samples(budget)
+    assert sf.segment_memory_gb(n / RATE) <= budget
+    assert sf.segment_memory_gb((n + 1) / RATE) > budget
+
+
+@pytest.mark.logic
+def test_the_modelled_memory_rises_with_the_segment_and_so_does_the_segment_with_the_budget() -> None:
+    """A larger segment needs more memory and a larger budget allows a longer segment."""
+    seconds = [0.5, 1, 2, 5, 10, 20, 30, 60]
+    memory = [sf.segment_memory_gb(s) for s in seconds]
+    assert memory == sorted(memory) and len(set(memory)) == len(memory)
+    segments = [sf.budget_segment_samples(b) for b in BUDGETS]
+    assert segments == sorted(segments) and len(set(segments)) == len(segments)
+
+
+@pytest.mark.logic
+def test_the_model_bounds_every_measured_peak_in_the_data_file() -> None:
+    """The coefficients are the fit of the data file: an upper envelope of every peak recorded there."""
+    for row in SEPFORMER_MEMORY["peaks"]:
+        assert sf.segment_memory_gb(row["seconds"]) >= row["peak_gb"] * (1 - 1e-9), row
+    assert (sf.MEMORY_GB_PER_SECOND, sf.MEMORY_GB_PER_SECOND_SQUARED) == sf.fit_envelope(
+        [(row["seconds"], row["peak_gb"]) for row in SEPFORMER_MEMORY["peaks"]]
+    )
+
+
+@pytest.mark.logic
+def test_the_fit_weighs_every_length_alike_so_short_segments_are_not_overestimated() -> None:
+    """Relative slack keeps the model within 25 % of the CPU peaks up to 5 s, where an area fit is 60 % over."""
+    short = [row for row in SEPFORMER_MEMORY["peaks"] if row["seconds"] <= 5]
+    assert short
+    for row in short:
+        assert sf.segment_memory_gb(row["seconds"]) <= 1.25 * row["peak_gb"] or row["device"] == "cuda", row
+
+
+@pytest.mark.logic
+def test_the_data_file_states_its_unit_and_every_peak_its_device_host_and_source() -> None:
+    """Each row names where it was measured; a figure is positive and finite; the unit is decimal GB."""
+    assert SEPFORMER_MEMORY["unit"] == "GB = 1e9 bytes"
+    assert SEPFORMER_MEMORY["default_budget_gb"] == sf.DEFAULT_MEMORY_BUDGET_GB
+    for row in SEPFORMER_MEMORY["peaks"]:
+        assert set(row) == {"device", "platform", "torch", "seconds", "peak_gb", "source"}, row
+        assert row["device"] in {"cpu", "cuda"} and row["seconds"] > 0 and 0 < row["peak_gb"] < 1e3, row
+    assert {row["device"] for row in SEPFORMER_MEMORY["peaks"]} == {"cpu", "cuda"}
+
+
+@pytest.mark.logic
+def test_the_fit_recovers_a_parabola_and_bounds_noisy_points_with_the_least_relative_slack() -> None:
+    """Points on `a s + b s^2` give a and b; scattered points are bounded, and no feasible grid pair has less slack."""
+    exact = [(s, 0.2 * s + 0.01 * s * s) for s in (1.0, 2.0, 5.0, 9.0)]
+    assert sf.fit_envelope(exact) == pytest.approx((0.2, 0.01), rel=1e-9)
+    assert sf.fit_envelope([(1.0, 0.0001), (10.0, 1.0)]) == pytest.approx((0.0, 0.01), rel=1e-9)
+    concave = sf.fit_envelope([(1.0, 0.95), (2.0, 1.8), (4.0, 3.2)])
+    assert min(concave) >= 0
+    points = [(1.0, 0.3), (2.0, 0.5), (4.0, 1.4), (5.0, 1.5), (8.0, 4.0), (9.0, 5.5)]
+    a, b = sf.fit_envelope(points)
+    assert all(a * s + b * s * s >= y * (1 - 1e-9) for s, y in points)
+
+    def slack(x: float, z: float) -> float:
+        return sum((x * s + z * s * s - y) / y for s, y in points)
+
+    for ga in (n / 100 for n in range(0, 200)):
+        for gb in (n / 1000 for n in range(0, 200)):
+            if all(ga * s + gb * s * s >= y for s, y in points):
+                assert slack(a, b) <= slack(ga, gb) + 1e-9
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("points", [[], [(1.0, -1.0)], [(0.0, 1.0)], [(float("nan"), 1.0)], [(1.0, float("inf"))]])
+def test_the_fit_refuses_no_points_and_figures_that_are_no_positive_finite_numbers(
+    points: list[tuple[float, float]],
+) -> None:
+    """An empty table, a negative or zero length or peak and a non-finite figure are errors."""
+    with pytest.raises(ValueError, match="peaks"):
+        sf.fit_envelope(points)
+
+
+@pytest.mark.logic
+def test_a_budget_above_the_models_limit_gives_the_limit_and_one_under_the_minimum_is_refused() -> None:
+    """A huge budget is clamped to the longest segment the model takes; a budget that fits no input is an error."""
+    assert sf.budget_segment_samples(1e9) == sf.MAX_SEGMENT_SAMPLES
+    smallest = sf.segment_memory_gb(sf.MIN_INPUT_SAMPLES / RATE)
+    assert sf.budget_segment_samples(smallest) == sf.MIN_INPUT_SAMPLES
+    with pytest.raises(ValueError, match="memory_budget_gb"):
+        sf.budget_segment_samples(smallest / 2)
+
+
+@pytest.mark.logic
+def test_the_longest_segment_keeps_the_inter_chunk_sequence_within_the_models_position_table() -> None:
+    """A segment, even with the tail joined to it, never has more inter-chunk positions than the model encodes."""
+    joined = sf.MAX_SEGMENT_SAMPLES + sf.MIN_INPUT_SAMPLES - 1
+    assert sf.inter_chunks(joined) <= sf.POSITION_LIMIT < sf.inter_chunks(joined + 1)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("samples", "chunks"),
+    [
+        (16, 2),
+        (17, 2),
+        (1_000, 2),
+        (1_008, 4),
+        (2_008, 4),
+        (3_000, 4),
+        (3_008, 6),
+        (16_000, 18),
+        (160_000, 162),
+        (2_000_000, 2_002),
+        (2_499_007, 2_500),
+        (2_499_008, 2_502),
+    ],
+)
+def test_the_inter_chunk_count_is_what_the_models_segmentation_gives(samples: int, chunks: int) -> None:
+    """The counts are those read from the model's own `_Segmentation` at these lengths (kernel 16, stride 8, K 250)."""
+    assert sf.inter_chunks(samples) == chunks
+
+
+@pytest.mark.logic
+def test_the_limit_is_the_position_table_read_from_the_model() -> None:
+    """`PositionalEncoding` of the model holds 2500 positions; the longest segment is then fixed."""
+    assert sf.POSITION_LIMIT == 2_500 and sf.MAX_SEGMENT_SAMPLES == 2_499_007 - sf.MIN_INPUT_SAMPLES + 1
+
+
+@pytest.mark.logic
+def test_a_budget_of_zero_is_refused_as_no_positive_number() -> None:
+    """Zero is no budget: refused for what it is, not for fitting no segment."""
+    with pytest.raises(ValueError, match="above 0"):
+        sf.check_memory_budget_gb(0.0)
+
+
+def _separator(kernel: int = 16, stride: int = 8, chunk: int = 250) -> Any:  # noqa: ANN401 - a stand-in separator
+    return SimpleNamespace(
+        mods=SimpleNamespace(
+            masknet=SimpleNamespace(K=chunk),
+            encoder=SimpleNamespace(conv1d=SimpleNamespace(kernel_size=(kernel,), stride=(stride,))),
+        )
+    )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("wrong", [{"kernel": 32}, {"stride": 4}, {"chunk": 100}])
+def test_a_model_of_another_geometry_is_refused_at_load(wrong: dict[str, int]) -> None:
+    """The limit is derived from the encoder's kernel and stride and the masknet's chunk length."""
+    sf.check_geometry(_separator())
+    with pytest.raises(ValueError, match="geometry"):
+        sf.check_geometry(_separator(**wrong))
+
+
+@pytest.mark.logic
+def test_an_item_is_cut_at_the_segment_its_budget_allows() -> None:
+    """A long item under a budget reaches the model in segments of exactly the budget's length, then the rest."""
+    budget = sf.segment_memory_gb(1.0) * 1.001
+    segment = sf.budget_segment_samples(budget)
+    assert RATE - 20 < segment <= RATE + 20
+    model = Recorder()
+    [result] = _run([_item("a", _audio(3 * segment + 700))], model=model, segment_s=None, memory_budget_gb=budget)
+    assert model.lengths == [segment, segment, segment, 700] and "outputs" in result
+
+
+@pytest.mark.logic
+def test_the_default_budget_sets_the_segment_when_neither_param_is_given() -> None:
+    """With no `segment_s` and no budget the default budget decides the cuts."""
+    segment = sf.budget_segment_samples(sf.DEFAULT_MEMORY_BUDGET_GB)
+    model = Recorder()
+    _run([_item("a", _audio(2 * segment + 100))], model=model, segment_s=None)
+    assert model.lengths == [segment, segment, 100]
+    assert sf.segment_samples(None, None) == segment
+    assert sf.segment_memory_gb(segment / RATE) <= sf.DEFAULT_MEMORY_BUDGET_GB
+
+
+@pytest.mark.logic
+def test_segment_s_and_a_budget_together_are_refused_in_the_worker_and_at_plan_time() -> None:
+    """Both set is ambiguous: no param is ignored, so it is an error naming both."""
+    with pytest.raises(ValueError, match="segment_s.*memory_budget_gb"):
+        _run([_item("a", _audio(1_000))], segment_s=5.0, memory_budget_gb=1.0)
+    with pytest.raises(ValidationError, match="segment_s.*memory_budget_gb"):
+        SepformerParams(segment_s=5.0, memory_budget_gb=1.0)
+    assert SepformerParams(memory_budget_gb=1.0).segment_s is None
+    assert SepformerParams(segment_s=5.0).memory_budget_gb is None
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("budget", [0.0, -1.0, float("nan"), float("inf"), "1", True])
+def test_a_budget_that_is_no_positive_finite_number_is_refused(budget: Any) -> None:  # noqa: ANN401
+    """`memory_budget_gb` is a finite number of gigabytes above zero, in the worker and at plan time."""
+    with pytest.raises(ValueError, match="memory_budget_gb"):
+        _run([_item("a", _audio(1_000))], segment_s=None, memory_budget_gb=budget)
+    with pytest.raises(ValidationError, match="memory_budget_gb"):
+        SepformerParams(memory_budget_gb=budget)
+
+
+@pytest.mark.logic
+def test_a_budget_that_fits_no_input_is_refused_at_plan_time() -> None:
+    """A budget under the memory of the minimum segment fails when the params are built, not item by item."""
+    with pytest.raises(ValidationError, match="memory_budget_gb"):
+        SepformerParams(memory_budget_gb=1e-12)
+
+
+@pytest.mark.logic
+def test_segment_s_beyond_the_models_limit_is_refused_and_at_it_accepted() -> None:
+    """The longest segment is the model's own limit; a `segment_s` over it fails before any work."""
+    longest = sf.MAX_SEGMENT_SAMPLES / RATE
+    assert SepformerParams(segment_s=longest).segment_s == longest
+    with pytest.raises(ValidationError, match="segment_s"):
+        SepformerParams(segment_s=longest + 1 / RATE)
+    with pytest.raises(ValueError, match="segment_s"):
+        _run([_item("a", _audio(1_000))], segment_s=longest + 1 / RATE)
+
+
+@pytest.mark.logic
+def test_a_recording_longer_than_the_limit_reaches_the_model_in_segments_within_it() -> None:
+    """With a budget beyond any host's, every segment of a long item is within the model's position table."""
+    model = Recorder()
+    frames = 2 * sf.MAX_SEGMENT_SAMPLES + 7
+    [result] = _run([_item("a", _audio(frames))], model=model, segment_s=None, memory_budget_gb=1e9)
+    assert "outputs" in result and sum(model.lengths) == frames
+    assert model.lengths == [sf.MAX_SEGMENT_SAMPLES, sf.MAX_SEGMENT_SAMPLES + 7]
+    assert all(sf.inter_chunks(n) <= sf.POSITION_LIMIT for n in model.lengths)
+
+
+@pytest.mark.logic
+def test_the_same_budget_gives_the_same_audio_and_another_budget_another() -> None:
+    """The enhancement is a function of the item and its budget: repeated it is equal, and the cuts decide it."""
+    x = _signal(3 * RATE, seed=5)
+    budget = sf.segment_memory_gb(1.0) * 1.001
+    first = _enhanced(_run([_item("a", _audio(x))], segment_s=None, memory_budget_gb=budget)[0]).read()
+    again = _enhanced(_run([_item("a", _audio(x))], segment_s=None, memory_budget_gb=budget)[0]).read()
+    other = _enhanced(_run([_item("a", _audio(x))], segment_s=None, memory_budget_gb=budget * 3)[0]).read()
+    assert numpy.array_equal(first, again) and not numpy.array_equal(first, other)
+
+
+@pytest.mark.logic
+def test_the_budget_and_segment_s_enter_the_call_identity() -> None:
+    """Both change the result, so both are in the call identity: two budgets key differently, as do two segments."""
+    task = REGISTRY.spec("audio.enhance")
+    (backend,) = [b for b in REGISTRY.backends("audio.enhance") if b.name == "sepformer"]
+
+    def digest(**params: Any) -> str:  # noqa: ANN401
+        identity = call_identity(task, backend, params=task.params(), backend_params=backend.params(**params))
+        return str(identity.digest())
+
+    assert len({digest(memory_budget_gb=1.0), digest(memory_budget_gb=2.0), digest(segment_s=5.0), digest()}) == 4
+    assert digest(memory_budget_gb=1.0) == digest(memory_budget_gb=1.0)
+
+
+@pytest.mark.logic
+def test_a_budget_cut_equals_the_same_segment_given_as_segment_s() -> None:
+    """The budget only chooses the cut: its segment given as `segment_s` yields the same samples."""
+    x = _signal(35_000, seed=9)
+    budget = sf.segment_memory_gb(1.0) * 1.001
+    segment = sf.budget_segment_samples(budget)
+    by_budget = _enhanced(_run([_item("a", _audio(x))], segment_s=None, memory_budget_gb=budget)[0]).read()
+    by_length = _enhanced(_run([_item("a", _audio(x))], segment_s=segment / RATE)[0]).read()
+    assert numpy.array_equal(by_budget, by_length)
 
 
 @pytest.mark.logic
@@ -287,12 +569,13 @@ def test_the_separator_loads_at_the_commit_from_the_snapshot_and_refuses_a_path_
 
     class Separator:
         paths: dict[str, str] = {"encoder": f"{snapshot}/encoder.ckpt"}
+        geometry = _separator().mods
 
         @classmethod
         def from_hparams(cls, **kwargs: Any) -> Any:  # noqa: ANN401 - the third-party signature
             seen["load"] = kwargs
             pretrainer = SimpleNamespace(paths=cls.paths)
-            return SimpleNamespace(hparams=SimpleNamespace(pretrainer=pretrainer, num_spks=1))
+            return SimpleNamespace(hparams=SimpleNamespace(pretrainer=pretrainer, num_spks=1), mods=cls.geometry)
 
     def snapshot_download(repo: str, revision: str) -> str:
         seen["download"] = (repo, revision)
@@ -312,6 +595,10 @@ def test_the_separator_loads_at_the_commit_from_the_snapshot_and_refuses_a_path_
     assert "overrides" not in seen["load"]
     Separator.paths = {"encoder": f"{sf.MODEL_ID}/encoder.ckpt"}
     with pytest.raises(RuntimeError, match="outside the pinned snapshot"):
+        sf.Separator(model, "cpu")
+    Separator.paths = {"encoder": f"{snapshot}/encoder.ckpt"}
+    Separator.geometry = _separator(stride=4).mods
+    with pytest.raises(ValueError, match="geometry"):
         sf.Separator(model, "cpu")
 
 
@@ -421,16 +708,60 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
 def test_cuda_peak_of_one_segment_with_real_weights(
     real_worker: RealWorkers, record_property: Callable[[str, object], None]
 ) -> None:
-    """One segment of 10, 20, 30 and 60 s reports its device peak and the bytes allocated after it, the loaded model."""
+    """One segment of 5 to 60 s reports its device peak and the bytes allocated after it, the loaded model.
+
+    The peak above the loaded model never exceeds the modelled memory of the segment.
+    """
     worker = real_worker("audio.enhance", "sepformer")
     peaks = []
-    for seconds in (10, 20, 30, 60):
+    for seconds in (5, 10, 15, 16, 20, 30, 45, 60):
         params = {"backend_params": {**DEFAULTS, "segment_s": float(seconds)}}
         with request_reports.collected() as reports:
             [result] = worker.run([_item(f"{seconds}s", _audio(seconds * RATE))], params)
         assert "outputs" in result, result.get("error")
         assert reports[-1].device is not None, "the worker reported no device peak"
-        record_property(f"peak_bytes_{seconds}s", reports[-1].device[0])
-        record_property(f"allocated_bytes_{seconds}s", reports[-1].device[1])
-        peaks.append(reports[-1].device[0])
+        peak, allocated = reports[-1].device
+        record_property(f"peak_bytes_{seconds}s", peak)
+        record_property(f"allocated_bytes_{seconds}s", allocated)
+        assert peak - allocated <= sf.segment_memory_gb(seconds) * 1e9, seconds
+        peaks.append(peak)
     assert peaks == sorted(peaks)
+
+
+@pytest.mark.limits
+@pytest.mark.model
+@pytest.mark.parametrize("seconds", [5, 10, 20, 30, 45, 60])
+def test_cpu_peak_of_one_segment_with_real_weights(
+    seconds: int, site_profile: Callable[..., Any], record_property: Callable[[str, object], None]
+) -> None:
+    """One CPU `separate()` call in the env interpreter peaks, above the loaded model, within the modelled memory."""
+    (spec,) = [b for b in REGISTRY.backends("audio.enhance") if b.name == "sepformer"]
+    interpreter = PACKAGED.open_env(spec, site_profile(), "cpu").python
+    script = Path(__file__).parents[6] / "benchmarks" / "sepformer_peak.py"
+    revision = CATALOGUE.entry(sf.MODEL_ID).revision
+    run = subprocess.run(
+        [str(interpreter), str(script), sf.MODEL_ID, revision, str(seconds)],
+        capture_output=True,
+        text=True,
+        timeout=PEAK_RUN_CAP_S,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr[-2000:]
+    peak_gb = json.loads(run.stdout.splitlines()[-1])["above_bytes"] / 1e9
+    record_property(f"cpu_peak_gb_{seconds}s", peak_gb)
+    assert peak_gb <= sf.segment_memory_gb(seconds), (seconds, peak_gb, platform.platform())
+
+
+@pytest.mark.limits
+@pytest.mark.model
+def test_a_budget_cuts_a_long_item_with_real_weights(real_worker: RealWorkers) -> None:
+    """On the pinned model a 12 s item under a 0.5 GB budget (segments of about 2.7 s) keeps its length and peak."""
+    worker = real_worker("audio.enhance", "sepformer")
+    audio = _audio(12 * RATE)
+    [result] = worker.run(
+        [_item("a", audio)], {"backend_params": {**DEFAULTS, "segment_s": None, "memory_budget_gb": 0.5}}
+    )
+    assert "outputs" in result, result.get("error")
+    out = _enhanced(result).read()
+    assert out.shape == audio.read().shape and numpy.isfinite(out).all()
+    assert numpy.abs(out).max() <= numpy.abs(audio.read()).max() * (1 + 1e-6)

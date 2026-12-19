@@ -28,6 +28,8 @@ GENERATOR = ROOT / "benchmarks" / "enhance_scene_golden_1x.py"
 UTTERANCES = 3
 """How many LibriSpeech utterances each parity run compares."""
 RATE = 16_000
+SPLITTING_BUDGET_GB = 0.5
+"""A budget whose segment (about 2.7 s) cuts each 3.3 to 5.9 s utterance into two or three."""
 ONE_X_PYTHON = "ENHANCE_1X_PYTHON"
 """The variable naming the interpreter of the synced 1.x checkout of `REFERENCE_1X`."""
 MODULES_1X = "senselab.audio.tasks.speech_enhancement, senselab.audio.tasks.scene_quality"
@@ -74,7 +76,9 @@ def compare_frames(item: Mapping[str, Any], got: Intervals, bound: Threshold) ->
     return float(difference.max())
 
 
-def _golden(kind: str, model: str, revision: str, device: str, directory: Path) -> dict[str, Any]:
+def _golden(  # noqa: PLR0913 - the kind, the model and its revision, the device, the directory and the segment
+    kind: str, model: str, revision: str, device: str, directory: Path, segment_s: float
+) -> dict[str, Any]:
     python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULES_1X)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     reference = directory / f"{kind}-{device}.json"
@@ -88,7 +92,7 @@ def _golden(kind: str, model: str, revision: str, device: str, directory: Path) 
         model,
         revision,
         device,
-        str(sf.DEFAULT_SEGMENT_SECONDS),
+        str(segment_s),
         device=device,
     )
 
@@ -120,22 +124,29 @@ def worker_on(site_profile: Callable[..., ExecutionProfile]) -> Iterator[Callabl
 @pytest.mark.usecase
 @pytest.mark.model
 @pytest.mark.parametrize("device", _device_params())
-def test_member_enhance_audios_parity(
+@pytest.mark.parametrize("budget", [sf.DEFAULT_MEMORY_BUDGET_GB, SPLITTING_BUDGET_GB], ids=["default", "splitting"])
+def test_member_enhance_audios_parity(  # noqa: PLR0913 - the device, the budget, the directory, the worker and the record
     device: str,
+    budget: float,
     tmp_path: Path,
     worker_on: Callable[[str, str, str], Any],
     record_property: Callable[[str, object], None],
 ) -> None:
-    """The enhanced samples equal 1.x `enhance_audios` with SepFormer within the samples threshold, on each device."""
+    """The enhanced samples equal 1.x `enhance_audios` cut at the budget's segment, within the samples threshold.
+
+    1.x is given the budget's segment in seconds; the splitting budget cuts each utterance into several segments.
+    """
     assert (_member("enhance_audios").task, _member("enhance_audios").backend) == ("audio.enhance", "sepformer")
-    golden = _golden("enhance", sf.MODEL_ID, CATALOGUE.entry(sf.MODEL_ID).revision, device, tmp_path)
+    segment = sf.budget_segment_samples(budget)
+    golden = _golden("enhance", sf.MODEL_ID, CATALOGUE.entry(sf.MODEL_ID).revision, device, tmp_path, segment / RATE)
     assert golden["dtype"] == "torch.float32"
     worker = worker_on("audio.enhance", "sepformer", device)
     bound = RunConfigFile.load().thresholds.by_name["samples"]
     worst = 0.0
     for item in golden["items"]:
         samples = _floats(item["samples"]).astype(numpy.float32)
-        params = {"backend_params": {"segment_s": sf.DEFAULT_SEGMENT_SECONDS}}
+        assert budget == sf.DEFAULT_MEMORY_BUDGET_GB or len(samples) > segment
+        params = {"backend_params": {"memory_budget_gb": budget}}
         [result] = worker.run([_wire(item["id"], samples)], params)
         assert "outputs" in result, result.get("error")
         got = from_wire_form(result["outputs"]["enhanced"])
@@ -154,7 +165,7 @@ def test_brouhaha_frames_parity(
     record_property: Callable[[str, object], None],
 ) -> None:
     """The frames equal 1.x `extract_brouhaha_frames`, count and values, within the value threshold, on each device."""
-    golden = _golden("scene", bh.MODEL_ID, CATALOGUE.entry(bh.MODEL_ID).revision, device, tmp_path)
+    golden = _golden("scene", bh.MODEL_ID, CATALOGUE.entry(bh.MODEL_ID).revision, device, tmp_path, 1.0)
     assert golden["device"] == device and all(i["worker_cuda"] == (device == "cuda") for i in golden["items"])
     worker = worker_on("audio.scene_quality", "brouhaha", device)
     bound = RunConfigFile.load().thresholds.by_name["value"]

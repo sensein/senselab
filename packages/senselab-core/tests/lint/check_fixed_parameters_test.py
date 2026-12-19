@@ -30,6 +30,7 @@ def _problems(
     "source",
     [
         "POLL_S = 0.05\n",
+        "MEMORY_BUDGET_GB = 2.0\n",
         "COMMIT_ATTEMPTS: int = 3\n",
         "WINDOW_BYTES = 16 * 2**20\n",
         "LEASE_DIR_MODE = 0o2770\n",
