@@ -43,17 +43,22 @@ def check_resolved(golden: Mapping[str, Any], pins: Mapping[str, str]) -> None:
         assert found == sha, f"1.x resolved {repo} to {found}, not {sha}"
 
 
-def run_golden(python: str, generator: Path, archive: Path, count: int, out: Path, *args: str) -> dict[str, Any]:
+def run_golden(  # noqa: PLR0913 - the interpreter, the generator, its inputs and output, its arguments and the device
+    python: str, generator: Path, archive: Path, count: int, out: Path, *args: str, device: str | None = None
+) -> dict[str, Any]:
     """Run `generator` under `python` on the first `count` utterances of `archive` and return its record at `out`.
 
-    The generator takes `OUT ARCHIVE COUNT` then `args`; its record holds an `items` list.
+    The generator takes `OUT ARCHIVE COUNT` then `args`; its record holds an `items` list. For `device` `cpu` it runs
+    with no CUDA device visible, so 1.x cannot fall back to cuda behind a recorded `cpu`; any other `device` inherits
+    this process's environment.
 
     Raises:
         subprocess.CalledProcessError: the generator failed.
         AssertionError: the record holds another number of items than `count`.
     """
+    environment = {**os.environ, "CUDA_VISIBLE_DEVICES": ""} if device == "cpu" else None
     subprocess.run(  # noqa: S603 - the 1.x interpreter and our generator, both named by the run
-        [python, str(generator), str(out), str(archive), str(count), *args], check=True
+        [python, str(generator), str(out), str(archive), str(count), *args], check=True, env=environment
     )
     record: dict[str, Any] = json.loads(out.read_text())
     assert len(record["items"]) == count, f"the generator returned {len(record['items'])} items, not {count}"

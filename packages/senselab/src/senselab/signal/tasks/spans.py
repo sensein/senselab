@@ -46,8 +46,18 @@ class SpansParams(TaskParams):
         examples=[0.15],
     )
 
+    label: str | None = Field(
+        default=None,
+        min_length=1,
+        description="The label of every result row of `union`, `intersect`, `subtract` and `merge_gaps`; with none, "
+        "the label of the first interval that contributed. `min_duration` keeps its rows' labels and refuses it.",
+        examples=["voice"],
+    )
+
     @model_validator(mode="after")
     def _the_op_has_its_parameter(self) -> "SpansParams":
+        if self.label is not None and self.op == "min_duration":
+            raise ValueError("label is given with the operations that write labels, not with min_duration")
         needs = {"merge_gaps": "gap_s", "min_duration": "duration_s"}
         for name in ("gap_s", "duration_s"):
             if (getattr(self, name) is not None) != (needs.get(self.op) == name):
@@ -57,7 +67,7 @@ class SpansParams(TaskParams):
         return self
 
 
-@task(name="signal.spans", version="1", kind="transform")
+@task(name="signal.spans", version="2", kind="transform")
 class Spans:
     """Combine, join or filter intervals on one clock, in integer nanoseconds.
 
@@ -65,9 +75,9 @@ class Spans:
     nothing, and the result is in normal form, its intervals sorted and neither overlapping nor touching. `subtract`
     removes every input after the first from the first. `merge_gaps` joins intervals apart by at most `gap_s` and keeps
     empty ones as points. Each result interval carries the label of the first interval of the first input that
-    contributed to it, and no value columns; `min_duration` keeps whole rows with their labels and values. A gap and a
-    duration are compared exactly. The result is on the inputs' clock at their coarsest `time_step_ns`; inputs on other
-    clocks are refused, and `merge_gaps` and `min_duration` take one input.
+    contributed to it, or `label` when given, and no value columns; `min_duration` keeps whole rows with their labels
+    and values. A gap and a duration are compared exactly. The result is on the inputs' clock at their coarsest
+    `time_step_ns`; inputs on other clocks are refused, and `merge_gaps` and `min_duration` take one input.
     """
 
     inputs = {"spans": list[Intervals]}
@@ -139,8 +149,9 @@ def _stacked(inputs: Sequence[Intervals]) -> Normal:
     )
 
 
-def _result(clock: str, step: int, form: Normal) -> Intervals:
-    return Intervals(start_ns=form[0], end_ns=form[1], label=form[2], clock_id=clock, time_step_ns=step)
+def _result(clock: str, step: int, form: Normal, label: str | None = None) -> Intervals:
+    labels = form[2] if label is None else numpy.full(form[0].size, label)
+    return Intervals(start_ns=form[0], end_ns=form[1], label=labels, clock_id=clock, time_step_ns=step)
 
 
 def _work(inputs: Mapping[str, Any], params: SpansParams) -> dict[str, Any]:
@@ -171,16 +182,20 @@ def _work(inputs: Mapping[str, Any], params: SpansParams) -> dict[str, Any]:
             )
         }
     if params.op == "merge_gaps":
-        return {"spans": _result(clock, step, merged(*_stacked(given), series.seconds_ns(params.gap_s or 0.0)))}
+        return {
+            "spans": _result(
+                clock, step, merged(*_stacked(given), series.seconds_ns(params.gap_s or 0.0)), params.label
+            )
+        }
     if params.op == "union":
-        return {"spans": _result(clock, step, _normal(*_stacked(given)))}
+        return {"spans": _result(clock, step, _normal(*_stacked(given)), params.label)}
     first, rest = _normal(*_stacked(given[:1])), given[1:]
     others = _normal(*_stacked(rest)) if rest else None
     if params.op == "subtract":
-        return {"spans": _result(clock, step, first if others is None else minus(first, others))}
+        return {"spans": _result(clock, step, first if others is None else minus(first, others), params.label)}
     for later in rest:
         first = meet(first, _normal(*_stacked([later])))
-    return {"spans": _result(clock, step, first)}
+    return {"spans": _result(clock, step, first, params.label)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

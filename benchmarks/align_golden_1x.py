@@ -21,15 +21,11 @@ resolver, and its `device` the device the run was placed on.
 
 import argparse
 import json
-import os
-import subprocess
-import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
 import torch
-from golden_1x import RATE, hex_of, private_hf_home, require_worker_device, utterance_texts, utterances
+from golden_1x import RATE, bind_private_hf_home, hex_of, require_worker_device, utterance_texts, utterances
 
 KINDS = ("asr", "align-qwen", "align-mms")
 FILES = {
@@ -100,37 +96,12 @@ def _align_mms(  # noqa: ANN401 - 1.x objects
     return [[w.text, w.start, w.end] for w in words], own, str(model.dtype)
 
 
-def _fetch(pins: dict[str, str]) -> Path:
-    """Fetch each pinned snapshot missing from the default cache by its commit; return that cache's directory."""
-    code = (
-        "import sys\n"
-        "from huggingface_hub import constants, snapshot_download\n"
-        "print(constants.HF_HUB_CACHE)\n"
-        "for spec in sys.argv[1:]:\n"
-        "    repo, sha, *patterns = spec.split(',')\n"
-        "    snapshot_download(repo, revision=sha, allow_patterns=patterns)\n"
-    )
-    specs = [",".join([repo, sha, *FILES[repo]]) for repo, sha in pins.items()]
-    done = subprocess.run([sys.executable, "-c", code, *specs], check=True, capture_output=True, text=True)  # noqa: S603
-    return Path(done.stdout.splitlines()[0])
-
-
-def _bind(pins: dict[str, str]) -> dict[str, str]:
-    """Point this process at a private Hugging Face home whose `main` is each pin; return what 1.x resolves them to."""
-    home = private_hf_home(Path(tempfile.mkdtemp(prefix="golden-hf-")), _fetch(pins), pins)
-    os.environ.update({"HF_HOME": str(home), "HF_HUB_CACHE": str(home / "hub"), "HF_HUB_OFFLINE": "1"})
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    from senselab.utils.dependencies import resolve_model  # noqa: PLC0415 - 1.x, after the home is set
-
-    return {repo: str(resolve_model(repo, "main")[0]) for repo in pins}
-
-
 def main(  # noqa: PLR0913 - the output, the archive and count, what to run and on, and the pins
     out: Path, archive: Path, count: int, kind: str, model_id: str, revision: str, device: str, pins: dict[str, str]
 ) -> None:
     """Process the first `count` utterances with 1.x and write the records to `out`."""
     require_worker_device(device, torch.cuda.is_available())
-    resolved = _bind({model_id: revision, **pins})
+    resolved = bind_private_hf_home({model_id: revision, **pins}, FILES)
     from senselab.audio.data_structures import Audio  # noqa: PLC0415 - 1.x
     from senselab.utils.data_structures import DeviceType  # noqa: PLC0415 - 1.x
 

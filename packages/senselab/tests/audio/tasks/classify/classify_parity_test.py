@@ -137,7 +137,7 @@ def _golden(kind: str, model: str, revision: str, device: str, directory: Path) 
     python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULE_1X)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     reference = directory / f"{kind}-{device}.json"
-    return run_golden(python, GENERATOR, archive, UTTERANCES, reference, kind, model, revision, device)
+    return run_golden(python, GENERATOR, archive, UTTERANCES, reference, kind, model, revision, device, device=device)
 
 
 def _samples(item: Mapping[str, Any]) -> numpy.ndarray:

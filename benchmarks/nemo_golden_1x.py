@@ -22,16 +22,12 @@ which holds that snapshot alone; a snapshot not yet in the default cache is fetc
 
 import argparse
 import json
-import os
-import subprocess
-import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
 import numpy
 import torch
-from golden_1x import RATE, hex_of, private_hf_home, utterances
+from golden_1x import RATE, bind_private_hf_home, hex_of, utterances
 
 KINDS = ("diarize", "asr")
 FILES = {
@@ -62,31 +58,6 @@ def _asr(audio: Any, model_id: str, revision: str, device: Any) -> dict[str, Any
     return {"text": line.text}
 
 
-def _fetch(pins: dict[str, str]) -> Path:
-    """Fetch each pinned snapshot missing from the default cache by its commit; return that cache's directory."""
-    code = (
-        "import sys\n"
-        "from huggingface_hub import constants, snapshot_download\n"
-        "print(constants.HF_HUB_CACHE)\n"
-        "for spec in sys.argv[1:]:\n"
-        "    repo, sha, *patterns = spec.split(',')\n"
-        "    snapshot_download(repo, revision=sha, allow_patterns=patterns)\n"
-    )
-    specs = [",".join([repo, sha, *FILES[repo]]) for repo, sha in pins.items()]
-    done = subprocess.run([sys.executable, "-c", code, *specs], check=True, capture_output=True, text=True)  # noqa: S603
-    return Path(done.stdout.splitlines()[0])
-
-
-def _bind(pins: dict[str, str]) -> dict[str, str]:
-    """Point this process at a private Hugging Face home whose `main` is each pin; return what 1.x resolves them to."""
-    home = private_hf_home(Path(tempfile.mkdtemp(prefix="golden-hf-")), _fetch(pins), pins)
-    os.environ.update({"HF_HOME": str(home), "HF_HUB_CACHE": str(home / "hub"), "HF_HUB_OFFLINE": "1"})
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    from senselab.utils.dependencies import resolve_model  # noqa: PLC0415 - 1.x, after the home is set
-
-    return {repo: str(resolve_model(repo, "main")[0]) for repo in pins}
-
-
 def _inputs(path: Path) -> list[tuple[str, numpy.ndarray]]:
     return [
         (item["id"], numpy.frombuffer(bytes.fromhex(item["samples"]), dtype="<f8").astype(numpy.float32))
@@ -106,7 +77,7 @@ def main(  # noqa: PLR0913 - the output, the archive and count, what to run and 
     inputs: Path | None,
 ) -> None:
     """Process the inputs with 1.x and write the records to `out`."""
-    resolved = _bind({model_id: revision, **pins})
+    resolved = bind_private_hf_home({model_id: revision, **pins}, FILES)
     given = _inputs(inputs) if inputs else utterances(archive, count)
     from senselab.audio.data_structures import Audio  # noqa: PLC0415 - 1.x
     from senselab.utils.data_structures import DeviceType  # noqa: PLC0415 - 1.x

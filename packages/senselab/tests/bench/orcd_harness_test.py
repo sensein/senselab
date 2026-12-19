@@ -582,11 +582,13 @@ def test_the_classify_step_defaults_to_alpha_and_refuses_a_checkout_that_is_not_
     assert text.index(refusal[0]) < text.index("uv run --no-sync pytest")
 
 
-def _enhance_step(tmp_path: Path, tier: str, **extra: str) -> subprocess.CompletedProcess[str]:
-    """Run step-enhance.sh with `tmp_path` as HOME and no site variables, so it stops at its first refusal."""
+def _enhance_step(
+    tmp_path: Path, tier: str, script: str = "step-enhance.sh", **extra: str
+) -> subprocess.CompletedProcess[str]:
+    """Run `script` with `tmp_path` as HOME and no site variables, so it stops at its first refusal."""
     environment = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SCRIPTS_DIR": str(STEPS), "TIER": tier, **extra}
     return subprocess.run(
-        ["bash", str(STEPS / "step-enhance.sh")],
+        ["bash", str(STEPS / script)],
         capture_output=True,
         text=True,
         check=False,
@@ -602,6 +604,27 @@ def test_the_enhance_step_refuses_a_missing_hf_token_before_any_work(tier: str, 
     done = _enhance_step(tmp_path, tier)
     assert done.returncode == 2 and "HF_TOKEN" in done.stderr and "pyannote/brouhaha" in done.stderr, done.stderr
     assert not (tmp_path / "work").exists()
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("tier", ["cpu", "gpu"])
+def test_the_voice_activity_step_refuses_a_missing_hf_token_before_any_work(tier: str, tmp_path: Path) -> None:
+    """The diarization model is gated: with no token the step exits 2 naming the model, before any setup."""
+    done = _enhance_step(tmp_path, tier, "step-voice-activity.sh")
+    assert done.returncode == 2 and "HF_TOKEN" in done.stderr, done.stderr
+    assert "pyannote/speaker-diarization-community-1" in done.stderr and not (tmp_path / "work").exists()
+
+
+@pytest.mark.logic
+def test_the_voice_activity_step_defaults_to_alpha_and_refuses_a_checkout_that_is_not_1x() -> None:
+    """The 1.x reference is alpha `c4bb902b`, pinned, and a checkout that cannot import 1.x's VAD module exits 3."""
+    commands = _commands(STEPS / "step-voice-activity.sh")
+    text = "\n".join(commands)
+    assert 'REF_1X_SHA="${REF_1X_SHA:-c4bb902b71725dd758dfad92b9f6fc182c71fef6}"' in text
+    assert '[[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]]' in text and '"$(git -C "$WORK/checkout-1x" rev-parse HEAD)"' in text
+    refusal = [c for c in commands if "senselab.audio.tasks.voice_activity_detection" in c]
+    assert len(refusal) == 1 and '"$VOICE_ACTIVITY_1X_PYTHON" -c' in refusal[0] and "exit 3" in refusal[0]
+    assert text.index(refusal[0]) < text.index("uv run --no-sync pytest")
 
 
 @pytest.mark.logic

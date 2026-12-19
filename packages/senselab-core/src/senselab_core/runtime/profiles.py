@@ -433,15 +433,15 @@ def resource_class(
 ) -> tuple[str, ResourceClass] | None:
     """Return the first resource class of `profile` that runs `backend`, by name, or None.
 
-    Devices are taken in `profile.devices` order and classes in profile order; a class runs the backend when the
-    backend declares its device and, with `hardware` given, this host has that device (and GPU type). With
-    `hardware` None the class is not judged against this host, as when a scheduler places the worker. A server
-    backend takes a service class (`svc:<id>`) that runs it before any other class, so its consumers share one
-    registered server; no other backend is placed on a service class.
+    Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes in
+    profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
+    host has that device (and GPU type). With `hardware` None the class is not judged against this host, as when a
+    scheduler places the worker. A server backend takes a service class (`svc:<id>`) that runs it before any other
+    class, so its consumers share one registered server; no other backend is placed on a service class.
     """
     server = backend.env.kind == "server"
     for services in (True, False) if server else (False,):
-        for device in profile.devices:
+        for device in (*profile.devices, *(() if "cpu" in profile.devices else ("cpu",))):
             if device not in backend.devices:
                 continue
             for name, resource in profile.resource_classes.items():

@@ -308,7 +308,7 @@ def test_packaged_pipelines_lists_each_modules_ports_and_listing(
         ("resampling", {"series": "RegularSeries"}, {"series": "RegularSeries"})
     ]
     assert found[0]["listing"] == _resampled().listing()
-    assert sl.packaged_pipelines() == []
+    assert "resampling" not in [f["name"] for f in sl.packaged_pipelines()]
 
 
 @pytest.mark.logic
