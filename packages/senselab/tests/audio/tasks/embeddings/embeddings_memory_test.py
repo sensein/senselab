@@ -55,53 +55,50 @@ def test_the_limit_never_passes_the_longest_item_the_cost_was_measured_at() -> N
 
 
 @pytest.mark.logic
-def test_the_pass_bytes_are_the_default_or_the_memory_less_weights_times_the_headroom() -> None:
-    """No worker memory takes the default; a given memory gives `(memory - weights) * headroom`, at least 0."""
-    profile = memory.MemoryProfile(default_pass_bytes=1000, headroom=0.5, costs={})
-    assert memory.pass_bytes(profile, None, weights_bytes=300) == 1000
-    assert memory.pass_bytes(profile, 2300, weights_bytes=300) == 1000
-    assert memory.pass_bytes(profile, 4300, weights_bytes=300) == 2000
-    assert memory.pass_bytes(profile, 200, weights_bytes=300) == 0
-
-
-@pytest.mark.logic
-def test_an_encoder_limits_the_modes_it_has_a_cost_for_and_follows_the_memory_it_is_given() -> None:
-    """A mode without a cost is unlimited; the limit grows with the worker's memory."""
+def test_an_encoder_limits_the_modes_it_has_a_cost_for_under_the_default_pass_bytes() -> None:
+    """A mode without a cost is unlimited; a mode with one is limited to what the profile's pass bytes allow."""
     encoder = _encoder({"all": COST})
-    weights = tf.state_bytes(State(encoder, "tiny"))
-    assert encoder.max_samples("output", None) is None
-    small, large = encoder.max_samples("all", weights + 10_000), encoder.max_samples("all", weights + 40_000)
-    assert small is not None and large is not None and 0 < small < large
+    encoder.profile = memory.MemoryProfile(default_pass_bytes=1100, costs={})
+    assert encoder.max_samples("output") is None
+    assert encoder.max_samples("all") == 100 * RATE
 
 
 @pytest.mark.logic
 def test_an_item_over_the_limit_of_its_mode_is_a_content_fault_for_the_default_mode_too() -> None:
     """With a cost for `output`, the one-vector path refuses a long item and names the limit; shorter items run."""
-    encoder = _encoder({"output": memory.Cost(fixed_bytes=0, bytes_per_second=1.0), "all": COST})
+    encoder = _encoder({"output": memory.Cost(fixed_bytes=0, bytes_per_second=1.0)})
+    encoder.profile = memory.MemoryProfile(default_pass_bytes=1, costs={})
     state = State(encoder, "tiny")
-    weights = tf.state_bytes(state)
-    # One second of audio is the limit of `output` under this worker memory (headroom 1 in the test profile).
-    encoder.profile = memory.MemoryProfile(default_pass_bytes=1, headroom=1.0, costs={})
-    params = {"layers": "output", "pool": "mean", "backend_params": {"memory_bytes": weights + 1}}
+    params = {"layers": "output", "pool": "mean", "backend_params": {}}
     over, under = tf.handle(state, [_item(1.5), _item(0.5)], params)
     assert isinstance(over["error"], ContentFault) and "1000000000 ns" in str(over["error"])
     assert "outputs" in under
 
 
 @pytest.mark.logic
-def test_the_backend_param_raises_the_limit_and_is_validated() -> None:
-    """`memory_bytes` lets a longer item through; a non-positive or unknown backend param is refused."""
-    encoder = _encoder({"all": memory.Cost(fixed_bytes=0, bytes_per_second=1.0)})
-    encoder.profile = memory.MemoryProfile(default_pass_bytes=1, headroom=1.0, costs={})
-    state = State(encoder, "tiny")
-    weights = tf.state_bytes(state)
-    base = {"layers": "all", "pool": "mean"}
-    [refused] = tf.handle(state, [_item(1.5)], {**base, "backend_params": {}})
-    [allowed] = tf.handle(state, [_item(1.5)], {**base, "backend_params": {"memory_bytes": weights + 2}})
-    assert isinstance(refused["error"], ContentFault) and "outputs" in allowed
-    for bad in ({"memory_bytes": 0}, {"memory_bytes": -5}, {"memory": 1}):
-        with pytest.raises(ValueError, match="memory"):
-            tf.handle(state, [_item(0.5)], {**base, "backend_params": bad})
+def test_when_the_measured_range_binds_the_fault_says_the_cost_is_measured_to_it() -> None:
+    """Past the longest measured length the fault names that length and says to split the audio, with no param."""
+    measured = memory.Cost(fixed_bytes=0, bytes_per_second=1.0, measured=((0.5, 1), (1.0, 1)))
+    encoder = _encoder({"all": measured})
+    encoder.profile = memory.MemoryProfile(default_pass_bytes=10**9, costs={})
+    [result] = tf.handle(State(encoder, "tiny"), [_item(1.5)], {"layers": "all", "pool": "mean", "backend_params": {}})
+    message = str(result["error"])
+    assert isinstance(result["error"], ContentFault)
+    assert "the cost is measured to 1 s; split the audio" in message and "memory_bytes" not in message
+
+
+@pytest.mark.logic
+def test_the_backend_has_no_params_and_refuses_one() -> None:
+    """A backend param is an unknown key: the limit comes from the profile alone, so no param splits the call key."""
+    encoder = _encoder({"all": COST})
+    with pytest.raises(ValueError, match="unknown backend params"):
+        tf.handle(
+            State(encoder, "tiny"),
+            [_item(0.5)],
+            {"layers": "all", "pool": "mean", "backend_params": {"memory_bytes": 1}},
+        )
+    (spec,) = [b for b in REGISTRY.backends("audio.embeddings") if b.name == "transformers"]
+    assert not spec.params.model_fields
 
 
 @pytest.mark.contract
@@ -110,7 +107,7 @@ def test_the_packaged_profile_covers_exactly_the_backends_models_with_costs_that
     (spec,) = [b for b in REGISTRY.backends("audio.embeddings") if b.name == "transformers"]
     profile = memory.memory_profile()
     assert set(profile.costs) == set(spec.models)
-    assert profile.default_pass_bytes > 0 and 0 < profile.headroom <= 1
+    assert profile.default_pass_bytes > 0
     for model, devices in profile.costs.items():
         assert set(devices) == {"cpu", "cuda"}, model
         for device, modes in devices.items():
@@ -124,8 +121,7 @@ def test_the_packaged_profile_covers_exactly_the_backends_models_with_costs_that
 
 
 @pytest.mark.contract
-def test_the_backend_declares_the_memory_profile_as_a_data_source_and_the_param() -> None:
-    """The profile file is a declared data source of the backend, and `memory_bytes` is its one backend param."""
+def test_the_backend_declares_the_memory_profile_as_a_data_source() -> None:
+    """The profile file is a declared data source of the backend."""
     (spec,) = [b for b in REGISTRY.backends("audio.embeddings") if b.name == "transformers"]
     assert "data/embedding_memory.yaml" in spec.data_sources
-    assert set(spec.params.model_fields) == {"memory_bytes"}

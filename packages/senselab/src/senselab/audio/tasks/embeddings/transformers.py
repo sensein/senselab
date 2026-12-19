@@ -12,8 +12,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy
-from pydantic import Field
-from senselab_core.kernel.declare import BackendParams
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.embeddings import memory
@@ -25,17 +23,6 @@ WORKER_MODULE = "senselab.audio.tasks.embeddings.transformers"
 WAV2VEC2_MODEL = "facebook/wav2vec2-base"
 WHISPER_MODEL = "openai/whisper-large-v3"
 EXPECTED_RATE = 16_000
-
-
-class TransformersParams(BackendParams):
-    """Backend params of `transformers`: the memory of one worker the length limit is derived from."""
-
-    memory_bytes: int | None = Field(
-        default=None,
-        gt=0,
-        description="Memory of one worker in bytes; None takes the profile's default pass bytes.",
-        examples=[68719476736],
-    )
 
 
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
@@ -137,16 +124,17 @@ class Encoder:
                 pieces.append(hidden.float().cpu().numpy())
         return numpy.concatenate(pieces, axis=1).astype(numpy.float32, copy=False)
 
-    def max_samples(self, layers: str, memory_bytes: int | None) -> int | None:
-        """Return the longest item, in samples, `layers` takes under `memory_bytes` of worker memory; None for no limit.
-
-        `memory_bytes` None takes the profile's default pass bytes.
-        """
+    def max_samples(self, layers: str) -> int | None:
+        """Return the longest item, in samples, `layers` takes under the profile's pass bytes; None for no limit."""
         cost = self.costs.get(layers)
         if cost is None:
             return None
-        weights = sum(p.numel() * p.element_size() for p in self.model.parameters())
-        return memory.limit_samples(cost, EXPECTED_RATE, memory.pass_bytes(self.profile, memory_bytes, weights))
+        return memory.limit_samples(cost, EXPECTED_RATE, self.profile.default_pass_bytes)
+
+    def measured_samples(self, layers: str) -> int | None:
+        """Return the longest item, in samples, the cost of `layers` was measured at; None when it has no cost."""
+        cost = self.costs.get(layers)
+        return None if cost is None else memory.measured_samples(cost, EXPECTED_RATE)
 
     def embed(self, samples: numpy.ndarray) -> numpy.ndarray:
         """Return the 1-D float32 mean over time of the output layer of `samples`."""

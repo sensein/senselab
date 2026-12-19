@@ -2,7 +2,7 @@
 
 Usage::
 
-    python benchmarks/fit_embedding_memory.py OUT.yaml DEFAULT_PASS_BYTES HEADROOM LOG [LOG ...]
+    python benchmarks/fit_embedding_memory.py OUT.yaml DEFAULT_PASS_BYTES LOG [LOG ...]
 
 Each line of a `LOG` the ladder test (`all_layers_limit_test.py`) printed as `embedding-memory MODEL DEVICE LAYERS
 SECONDS BYTES` is a measured peak above the weights. For each model, device kind and `layers` the cost is the least
@@ -43,7 +43,7 @@ def fit(points: Sequence[tuple[float, int]]) -> tuple[int, float]:
     return fixed, slope
 
 
-def build(lines: Iterable[str], default_pass_bytes: int, headroom: float) -> dict[str, Any]:
+def build(lines: Iterable[str], default_pass_bytes: int) -> dict[str, Any]:
     """Return the profile document of the `embedding-memory` lines in `lines`."""
     found: dict[tuple[str, str, str], list[tuple[float, int]]] = {}
     for line in lines:
@@ -59,7 +59,7 @@ def build(lines: Iterable[str], default_pass_bytes: int, headroom: float) -> dic
             "bytes_per_second": slope,
             "measured": [[s, b] for s, b in points],
         }
-    return {"format": FORMAT, "default_pass_bytes": default_pass_bytes, "headroom": headroom, "models": models}
+    return {"format": FORMAT, "default_pass_bytes": default_pass_bytes, "models": models}
 
 
 def main() -> None:
@@ -67,11 +67,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("default_pass_bytes", type=int)
-    parser.add_argument("headroom", type=float)
     parser.add_argument("logs", type=Path, nargs="+")
     arguments = parser.parse_args()
     lines = [line for log in arguments.logs for line in log.read_text().splitlines()]
-    arguments.out.write_text(dump_yaml(build(lines, arguments.default_pass_bytes, arguments.headroom)))
+    arguments.out.write_text(dump_yaml(build(lines, arguments.default_pass_bytes)))
 
 
 if __name__ == "__main__":

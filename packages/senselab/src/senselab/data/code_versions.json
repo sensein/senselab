@@ -166,7 +166,7 @@
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab.signal.tasks.windows": "b1e0598bbd223e3d13522a204fcd10ca1c026522207662974840bf555663664d",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
-                "senselab/data/catalogue.yaml": "ea7e97ef0c99aff0d3c7c727cc1f0f98e6ca0ffae7552b814484845dfebfbb35",
+                "senselab/data/catalogue.yaml": "559bcd6469f18494989c1a4b67bb637cba63f1ab3666297e7c7f95282c90e720",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -332,7 +332,7 @@
         "audio.embeddings/speechbrain": {
             "version": "2",
             "sources": {
-                "senselab.audio.tasks.embeddings.common": "1ff4383eafccc28a9735412707bce95f4c1abaec222fa1e8a0e97e4d24652473",
+                "senselab.audio.tasks.embeddings.common": "5444c139f6390146daa03394c18883c2395be55b1eab7639015460c13aabdd65",
                 "senselab.audio.tasks.embeddings.speechbrain": "b644945583e0283927148fd36687fc6cfb71707ea1b2357ca0908f3a1ffb2822",
                 "senselab.audio.tasks.embeddings.speechbrain_backend": "efcc375eda36a84423f2683c8391252af4feb868ea0b7e64c5c5c22e99de1d3d",
                 "senselab.audio.tasks.pinned_speechbrain": "342991d48eb7f6f496c11a261fa23c0f1fe90ceba3847c432460ebce1d49cab4",
@@ -361,14 +361,14 @@
         "audio.embeddings/transformers": {
             "version": "3",
             "sources": {
-                "senselab.audio.tasks.embeddings.common": "1ff4383eafccc28a9735412707bce95f4c1abaec222fa1e8a0e97e4d24652473",
-                "senselab.audio.tasks.embeddings.memory": "90744f4b2f19250a1400c76cc49ccca3f5f70208913a413ca6e49850dae11665",
-                "senselab.audio.tasks.embeddings.transformers": "6b662cc6e1ede23d4a26d3d01d6c2bd1b8cb0b299d3383901cadf24946388560",
-                "senselab.audio.tasks.embeddings.transformers_backend": "757e870c6dade4d03831b273ecf1a87082d97eea0213488acabbfbf901af3361",
+                "senselab.audio.tasks.embeddings.common": "5444c139f6390146daa03394c18883c2395be55b1eab7639015460c13aabdd65",
+                "senselab.audio.tasks.embeddings.memory": "8bc47e23a5b35bf1092163c1b4e067d9fd49f6bdb064d2ba99eefdfb679e7090",
+                "senselab.audio.tasks.embeddings.transformers": "64a791061dcb2cf0403a49d388abb8a0343e0b54ecd53364e39e3f3d5145101c",
+                "senselab.audio.tasks.embeddings.transformers_backend": "1220428dd0b6940e7438d6b4ca261fdc34d9dc670c5fa7691a0e7ae3045c18e1",
                 "senselab.audio.tasks.transformers_host": "9a9b3a227df50b23577e4321722f4dbf577ff2b31d967ad8ab9033af342c3323",
                 "senselab.float32": "8dcaac2b68cd22115edd9bf60f59bbc94bcbe672423f10245a861676b559740c",
                 "senselab.item_faults": "e907f92949d8515d132acc00d90bd3467f4ecf492c6c38130662b1a484bc5461",
-                "senselab/data/embedding_memory.yaml": "08d2a706e878abc736d28b4d2f2a2fe001f2b11ba03ac8bc86287df53da3f269",
+                "senselab/data/embedding_memory.yaml": "1eea75a96113ddb7cefd8ecdbbe37ec98d2fa6baeca9d690cab8140474d6b6bd",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
                 "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",

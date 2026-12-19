@@ -8,7 +8,6 @@ from senselab.audio.tasks.embeddings.transformers import (
     WAV2VEC2_MODEL,
     WHISPER_MODEL,
     WORKER_MODULE,
-    TransformersParams,
 )
 from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
 
@@ -18,7 +17,6 @@ from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
     models=(WAV2VEC2_MODEL, WHISPER_MODEL),
     worker=WORKER_MODULE,
     min_input_ns=MIN_INPUT_NS,
-    params=TransformersParams,
     data_sources=(PROFILE_FILE,),
     **{**TRANSFORMERS_HOST, "version": "3"},
 )

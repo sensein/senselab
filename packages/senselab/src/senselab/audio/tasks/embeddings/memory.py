@@ -27,10 +27,9 @@ class Cost:
 
 @dataclass(frozen=True)
 class MemoryProfile:
-    """Costs by model, device kind and `layers`; the pass bytes without a worker memory; the share of memory usable."""
+    """Costs by model, device kind and `layers`, and the bytes one pass may use above the weights."""
 
     default_pass_bytes: int
-    headroom: float
     costs: Mapping[str, Mapping[str, Mapping[str, Cost]]]
 
 
@@ -57,14 +56,12 @@ def memory_profile() -> MemoryProfile:
         }
         for model, devices in raw["models"].items()
     }
-    return MemoryProfile(int(raw["default_pass_bytes"]), float(raw["headroom"]), costs)
+    return MemoryProfile(int(raw["default_pass_bytes"]), costs)
 
 
-def pass_bytes(profile: MemoryProfile, memory_bytes: int | None, weights_bytes: int) -> int:
-    """Return the bytes one pass may use: the default, or `(memory_bytes - weights_bytes) * headroom`, at least 0."""
-    if memory_bytes is None:
-        return profile.default_pass_bytes
-    return max(0, math.floor((memory_bytes - weights_bytes) * profile.headroom))
+def measured_samples(cost: Cost, rate: int) -> int | None:
+    """Return the longest item, in samples at `rate`, the cost was measured at; None for a cost with no points."""
+    return math.floor(max(s for s, _ in cost.measured) * rate) if cost.measured else None
 
 
 def limit_samples(cost: Cost, rate: int, pass_bytes: int) -> int:
@@ -75,4 +72,5 @@ def limit_samples(cost: Cost, rate: int, pass_bytes: int) -> int:
     if pass_bytes < cost.fixed_bytes:
         return 0
     samples = math.floor((pass_bytes - cost.fixed_bytes) / cost.bytes_per_second * rate)
-    return min(samples, math.floor(max(s for s, _ in cost.measured) * rate)) if cost.measured else samples
+    measured = measured_samples(cost, rate)
+    return samples if measured is None else min(samples, measured)

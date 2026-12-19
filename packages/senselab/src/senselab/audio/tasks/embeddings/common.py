@@ -16,8 +16,6 @@ STUB_OUTPUT_LAYER = 2
 STUB_STEP_SAMPLES = 320
 LAYERS = ("output", "all")
 POOLS = ("mean", "none")
-MEMORY_PARAM = "memory_bytes"
-"""The backend param of a layered backend: the memory of one worker, which its length limit is derived from."""
 DEFAULT_CHOICE = (LAYERS[0], POOLS[0])
 """The `layers` and `pool` that give one `Embedding`."""
 
@@ -38,8 +36,12 @@ class StubModel:
         frames = -(-samples.size // self.frame_step_samples)
         return self._rng(samples).standard_normal((count, frames, STUB_DIMENSION)).astype(numpy.float32)
 
-    def max_samples(self, layers: str, memory_bytes: int | None) -> int | None:  # noqa: ARG002 - a stub has no memory cost
+    def max_samples(self, layers: str) -> int | None:  # noqa: ARG002 - a stub has no memory cost
         """Return None: the stub's items are not length-bound."""
+        return None
+
+    def measured_samples(self, layers: str) -> int | None:  # noqa: ARG002 - a stub has no memory cost
+        """Return None: the stub has no measured cost."""
         return None
 
     @staticmethod
@@ -62,24 +64,26 @@ def _choice(params: dict[str, Any], name: str, allowed: tuple[str, ...]) -> str:
     return str(value)
 
 
-def check_length(  # noqa: PLR0913 - the model, the item, the choice and the worker memory
+def check_length(  # noqa: PLR0913 - the model, the item, the choice and the rate
     model: Any,  # noqa: ANN401 - an encoder
     samples: numpy.ndarray,
     rate: int,
     layers: str,
-    memory_bytes: int | None,
 ) -> None:
-    """Raise a content fault when `samples` is over the longest item `model` takes for `layers` under `memory_bytes`.
+    """Raise a content fault when `samples` is over the longest item `model` takes for `layers`.
 
     Raises:
-        ContentFault: the item is longer than `model.max_samples(layers, memory_bytes)`.
+        ContentFault: the item is longer than `model.max_samples(layers)`.
     """
-    limit = model.max_samples(layers, memory_bytes)
-    if limit is not None and samples.size > limit:
-        raise ContentFault(
-            f"layers={layers!r} takes at most {limit * NS_PER_S // rate} ns of audio under this worker's memory, got "
-            f"{samples.size * NS_PER_S // rate}; split the audio first or give `memory_bytes` the worker's memory"
-        )
+    limit = model.max_samples(layers)
+    if limit is None or samples.size <= limit:
+        return
+    got = f"got {samples.size * NS_PER_S // rate} ns"
+    if limit == model.measured_samples(layers):
+        raise ContentFault(f"the cost is measured to {limit // rate} s; split the audio ({got})")
+    raise ContentFault(
+        f"layers={layers!r} takes at most {limit * NS_PER_S // rate} ns of audio, {got}; split the audio"
+    )
 
 
 def layer_wire(  # noqa: PLR0913 - the model's states, the item's audio, and the two choices
@@ -131,17 +135,10 @@ def handle_items(  # noqa: PLR0913 - the loaded state, the request, and the audi
 
     Raises:
         ValueError: on a backend param, a `layers` or `pool` outside the task's, or a choice a backend that is not
-            `layered` does not give; a layered backend's one backend param is `memory_bytes`.
+            `layered` does not give.
     """
-    given = dict(params.get("backend_params") or {})
-    known = [MEMORY_PARAM] if layered else []
-    if unknown := sorted(set(given) - set(known)):
-        raise ValueError(f"unknown backend params {unknown}; known: {known}")
-    memory_bytes = given.get(MEMORY_PARAM)
-    if memory_bytes is not None and (
-        not isinstance(memory_bytes, int) or isinstance(memory_bytes, bool) or memory_bytes < 1
-    ):
-        raise ValueError(f"{MEMORY_PARAM} is a positive number of bytes, got {memory_bytes!r}")
+    if params.get("backend_params"):
+        raise ValueError(f"unknown backend params {sorted(params['backend_params'])}; known: []")
     choice = (_choice(params, "layers", LAYERS), _choice(params, "pool", POOLS))
     if choice != DEFAULT_CHOICE and not layered:
         raise ValueError(f"{who} gives the output layer mean-pooled only, not layers={choice[0]!r}, pool={choice[1]!r}")
@@ -151,7 +148,7 @@ def handle_items(  # noqa: PLR0913 - the loaded state, the request, and the audi
         try:
             samples, clock_id = mono_samples(item, faults, rate, who, min_input_ns)
             if layered:
-                check_length(state.model, samples, rate, choice[0], memory_bytes)
+                check_length(state.model, samples, rate, choice[0])
             if choice == DEFAULT_CHOICE:
                 vector = state.model.embed(samples)
                 outputs = {

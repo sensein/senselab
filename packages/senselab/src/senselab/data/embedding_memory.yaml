@@ -1,6 +1,5 @@
 format: embedding-memory@1
 default_pass_bytes: 4294967296
-headroom: 0.9
 models:
   facebook/wav2vec2-base:
     cpu:

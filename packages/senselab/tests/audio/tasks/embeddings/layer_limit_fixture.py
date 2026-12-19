@@ -21,8 +21,6 @@ PROC = Path("/proc/self")
 RESET_PEAK = "5"
 """Written to `clear_refs`, it resets the peak resident set (`VmHWM`) of the process."""
 KIB = 1024
-UNLIMITED_BYTES = 2**62
-"""Invariant: more memory than any host has, so that a worker given it refuses no length."""
 
 
 def status_kib(field: str) -> int:
@@ -36,7 +34,7 @@ def main(  # noqa: PLR0913 - the model and its revision, the device, the length,
 ) -> dict[str, float | str]:
     """Return the peak bytes over the loaded weights of one `layers` pass over `seconds` of audio on `device`.
 
-    `limit` is `unlimited` to give the worker so much memory that its length limit refuses nothing.
+    `limit` is `unlimited` to drop the worker's length limit, so that a ladder can be measured past it.
     """
     torch = importlib.import_module("torch")
     state = tf.load({"model": {"source": "hf", "id": model, "identity": revision}, "device": device})
@@ -50,11 +48,12 @@ def main(  # noqa: PLR0913 - the model and its revision, the device, the length,
         torch.cuda.reset_peak_memory_stats()
     (PROC / "clear_refs").write_text(RESET_PEAK)
     loaded = status_kib("VmRSS")
-    backend_params = {"memory_bytes": UNLIMITED_BYTES} if limit == "unlimited" else {}
+    if limit == "unlimited":
+        state.model.costs = {}
     [result] = tf.handle(
         state,
         [item],
-        {"layers": layers, "pool": "none" if layers == "all" else "mean", "backend_params": backend_params},
+        {"layers": layers, "pool": "none" if layers == "all" else "mean", "backend_params": {}},
     )
     assert "outputs" in result, result
     peaks = [(status_kib("VmHWM") - loaded) * KIB]

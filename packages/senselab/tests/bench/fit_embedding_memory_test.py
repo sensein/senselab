@@ -53,9 +53,9 @@ def test_the_profile_is_built_from_the_log_lines_of_the_ladder_and_nothing_else(
         "embedding-memory m/a cpu output 10 100",
         "embedding-memory m/a cpu output 20 150",
     ]
-    built = _script().build(lines, default_pass_bytes=1000, headroom=0.9)
+    built = _script().build(lines, default_pass_bytes=1000)
     assert built["format"] == "embedding-memory@1"
-    assert built["default_pass_bytes"] == 1000 and built["headroom"] == 0.9
+    assert built["default_pass_bytes"] == 1000
     modes = built["models"]["m/a"]
     assert set(modes) == {"cpu", "cuda"} and set(modes["cpu"]) == {"all", "output"} and set(modes["cuda"]) == {"all"}
     assert modes["cpu"]["all"]["measured"] == [[10.0, 600], [20.0, 1100]]
