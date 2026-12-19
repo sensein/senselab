@@ -36,9 +36,10 @@ def test_a_pass_at_the_all_layers_limit_stays_inside_the_budget(
     model: str, device: str, record_property: Callable[[str, object], None]
 ) -> None:
     """An item of exactly the limit peaks at most `BUDGET_BYTES` above the loaded weights, alone in a process."""
+    if device == "cpu" and not sys.platform.startswith("linux"):
+        pytest.skip("the resident peak of a pass alone is readable on Linux only")
     seconds = tf.ALL_LAYERS_SAMPLES[model] / tf.EXPECTED_RATE
-    loaded = 0.0 if device == "cuda" else _peak(model, device, "load")
-    above = max(0.0, _peak(model, device, str(seconds)) - loaded)
+    above = _peak(model, device, str(seconds))
     record_property("peak_above_weights_mib", round(above / 2**20))
     print(f"all-layers limit {model} {device}: {seconds:g} s peaks {above / 2**20:.0f} MiB above the weights")
     assert above <= BUDGET_BYTES
