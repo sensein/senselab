@@ -412,10 +412,10 @@
             }
         },
         "audio.enhance/sepformer": {
-            "version": "1",
+            "version": "2",
             "sources": {
-                "senselab.audio.tasks.enhancement.speechbrain": "b16b0a50288f34d2f202e7b2410cdef9905a5401fcfb019d837523905e45634e",
-                "senselab.audio.tasks.enhancement.speechbrain_backend": "3653c6d49b54420737937bfc1480185ddb995638f6891b0858f0f0512a70e4d0",
+                "senselab.audio.tasks.enhancement.speechbrain": "ab7864c244d98efe2aea9cb7e3185f9b29a7ae21aceca4d36033a5285e10d6a1",
+                "senselab.audio.tasks.enhancement.speechbrain_backend": "517c26d58159d9a6bfcfa8919baa910f072774d4295b4b8bcb122b03f3a5cd1c",
                 "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
                 "senselab.audio.tasks.pinned_speechbrain": "342991d48eb7f6f496c11a261fa23c0f1fe90ceba3847c432460ebce1d49cab4",
                 "senselab.item_faults": "b489d03764a6f0693779774ce89522175b54a8c45943b3d870d281f700d8028b",

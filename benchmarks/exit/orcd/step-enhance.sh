@@ -26,8 +26,9 @@
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: pytest exited 0, tests ran, none failed or errored.
 # Numbers it must show: every enhanced sample within the run config's `samples` threshold of 1.x's, and every Brouhaha
 # frame count equal to 1.x's with its values within the `value` threshold, on cpu and on cuda.
-# It also records the device peak of one SepFormer segment of 10, 20, 30 and 60 s on the H100 (junit properties
-# `peak_bytes_<s>s`, with `allocated_bytes_<s>s`, the loaded model, to read the peak above it), which grows with the segment; the 10 s default rests on the cpu measurements until then.
+# It also records the device peak of one SepFormer segment of 5, 10, 15, 16, 20, 30, 45 and 60 s on the H100 (junit
+# properties `peak_bytes_<s>s`, with `allocated_bytes_<s>s`, the loaded model, to read the peak above it). Number it
+# must show: the peak above the loaded model is at most `segment_memory_gb(s)` at every length; the test fails otherwise.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 [ -n "${HF_TOKEN:-}" ] || { echo "HF_TOKEN is not set and ~/.cache/huggingface/token is empty: pyannote/brouhaha is gated, so it must name an account that accepted its conditions" >&2; exit 2; }
