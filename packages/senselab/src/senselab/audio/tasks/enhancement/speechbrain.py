@@ -73,7 +73,9 @@ MAX_SEGMENT_SAMPLES: Final = _largest(
 
 
 def fit_envelope(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
-    """Return `(a, b)` of `a s + b s^2`, the upper envelope of the `(seconds, peak GB)` `points` of least area.
+    """Return `(a, b)` of `a s + b s^2`, the upper envelope of `(seconds, peak GB)` `points` of least relative slack.
+
+    Relative slack is the sum over `points` of (model - peak) / peak, so each length weighs the same.
 
     The optimum of this linear program over `a, b >= 0` is where two bounds meet, or one meets an axis.
 
@@ -82,7 +84,7 @@ def fit_envelope(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
     """
     if not points or not all(math.isfinite(x) and x > 0 for point in points for x in point):
         raise ValueError("peaks are (seconds, GB) pairs of finite numbers above 0, at least one")
-    weights = (sum(s for s, _ in points), sum(s * s for s, _ in points))
+    weights = (sum(s / y for s, y in points), sum(s * s / y for s, y in points))
     candidates = [(y / s, 0.0) for s, y in points] + [(0.0, y / (s * s)) for s, y in points]
     for i, (s1, y1) in enumerate(points):
         for s2, y2 in points[i + 1 :]:

@@ -321,6 +321,15 @@ def test_the_model_bounds_every_measured_peak_in_the_data_file() -> None:
 
 
 @pytest.mark.logic
+def test_the_fit_weighs_every_length_alike_so_short_segments_are_not_overestimated() -> None:
+    """Relative slack keeps the model within 25 % of the CPU peaks up to 5 s, where an area fit is 60 % over."""
+    short = [row for row in SEPFORMER_MEMORY["peaks"] if row["seconds"] <= 5]
+    assert short
+    for row in short:
+        assert sf.segment_memory_gb(row["seconds"]) <= 1.25 * row["peak_gb"] or row["device"] == "cuda", row
+
+
+@pytest.mark.logic
 def test_the_data_file_states_its_unit_and_every_peak_its_device_host_and_source() -> None:
     """Each row names where it was measured; a figure is positive and finite; the unit is decimal GB."""
     assert SEPFORMER_MEMORY["unit"] == "GB = 1e9 bytes"
@@ -332,8 +341,8 @@ def test_the_data_file_states_its_unit_and_every_peak_its_device_host_and_source
 
 
 @pytest.mark.logic
-def test_the_fit_recovers_a_parabola_and_bounds_noisy_points_with_the_least_area() -> None:
-    """Points on `a s + b s^2` give a and b; scattered points are bounded, and no feasible grid pair has less area."""
+def test_the_fit_recovers_a_parabola_and_bounds_noisy_points_with_the_least_relative_slack() -> None:
+    """Points on `a s + b s^2` give a and b; scattered points are bounded, and no feasible grid pair has less slack."""
     exact = [(s, 0.2 * s + 0.01 * s * s) for s in (1.0, 2.0, 5.0, 9.0)]
     assert sf.fit_envelope(exact) == pytest.approx((0.2, 0.01), rel=1e-9)
     assert sf.fit_envelope([(1.0, 0.0001), (10.0, 1.0)]) == pytest.approx((0.0, 0.01), rel=1e-9)
@@ -342,11 +351,14 @@ def test_the_fit_recovers_a_parabola_and_bounds_noisy_points_with_the_least_area
     points = [(1.0, 0.3), (2.0, 0.5), (4.0, 1.4), (5.0, 1.5), (8.0, 4.0), (9.0, 5.5)]
     a, b = sf.fit_envelope(points)
     assert all(a * s + b * s * s >= y * (1 - 1e-9) for s, y in points)
-    area = a * sum(s for s, _ in points) + b * sum(s * s for s, _ in points)
+
+    def slack(x: float, z: float) -> float:
+        return sum((x * s + z * s * s - y) / y for s, y in points)
+
     for ga in (n / 100 for n in range(0, 200)):
         for gb in (n / 1000 for n in range(0, 200)):
             if all(ga * s + gb * s * s >= y for s, y in points):
-                assert area <= ga * sum(s for s, _ in points) + gb * sum(s * s for s, _ in points) + 1e-9
+                assert slack(a, b) <= slack(ga, gb) + 1e-9
 
 
 @pytest.mark.logic
