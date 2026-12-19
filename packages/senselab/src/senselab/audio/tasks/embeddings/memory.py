@@ -69,7 +69,11 @@ def pass_bytes(profile: MemoryProfile, memory_bytes: int | None, weights_bytes: 
 
 
 def limit_samples(cost: Cost, rate: int, pass_bytes: int) -> int:
-    """Return the longest item, in samples at `rate`, whose cost is within `pass_bytes`; 0 if its fixed part is not."""
+    """Return the longest item, in samples at `rate`, whose cost is within `pass_bytes`; 0 if its fixed part is not.
+
+    The line is trusted over the lengths it was measured at, so the limit stops at the longest of them.
+    """
     if pass_bytes < cost.fixed_bytes:
         return 0
-    return math.floor((pass_bytes - cost.fixed_bytes) / cost.bytes_per_second * rate)
+    samples = math.floor((pass_bytes - cost.fixed_bytes) / cost.bytes_per_second * rate)
+    return min(samples, math.floor(max(s for s, _ in cost.measured) * rate)) if cost.measured else samples

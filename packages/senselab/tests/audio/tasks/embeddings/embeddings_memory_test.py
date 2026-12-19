@@ -46,6 +46,15 @@ def test_the_longest_item_is_the_longest_whose_cost_fits_the_pass_bytes() -> Non
 
 
 @pytest.mark.logic
+def test_the_limit_never_passes_the_longest_item_the_cost_was_measured_at() -> None:
+    """A line is trusted over the lengths it was measured at; past them the limit stops, whatever the bytes allow."""
+    measured = memory.Cost(fixed_bytes=100, bytes_per_second=10.0, measured=((50.0, 600), (80.0, 900)))
+    assert memory.limit_samples(measured, RATE, 100_000) == 80 * RATE
+    assert memory.limit_samples(measured, RATE, 700) == 60 * RATE
+    assert memory.limit_samples(COST, RATE, 100_000) > 80 * RATE
+
+
+@pytest.mark.logic
 def test_the_pass_bytes_are_the_default_or_the_memory_less_weights_times_the_headroom() -> None:
     """No worker memory takes the default; a given memory gives `(memory - weights) * headroom`, at least 0."""
     profile = memory.MemoryProfile(default_pass_bytes=1000, headroom=0.5, costs={})

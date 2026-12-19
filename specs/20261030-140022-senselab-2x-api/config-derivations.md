@@ -938,14 +938,16 @@ The memory limit of `audio.embeddings` (`transformers`) is derived, not packaged
 
 The ladder is ORCD job 33739622 (an H100 node, Linux, real weights at the pinned commits, one process per length, the worker given unlimited memory so that no length is refused). A pass peaks at the larger of the process's peak resident set (`VmHWM` after a reset past the load, less the resident set after it) and, on `cuda`, the allocator's peak above the weights; the stack of an unpooled pass is held on the host. The fit is the least squares line raised to the point furthest above it (`benchmarks/fit_embedding_memory.py`):
 
-| Model | Device | `layers` | Peak MiB at 30 / 60 / 120 / 180 s | Fixed MiB | MiB per second | Limit at the default, s |
+| Model | Device | `layers` | Peak MiB at 30 / 60 / 120 / 180 s | Fixed MiB | MiB per second | Line's limit at the default, s |
 |---|---|---|---|---|---|---|
-| facebook/wav2vec2-base | cpu | all | 675 / 959 / 1911 / 2846 | 231 | 14.79 | 261 |
-| facebook/wav2vec2-base | cpu | output | 549 / 959 / 1906 / 2848 | 86 | 15.43 | 260 |
-| facebook/wav2vec2-base | cuda | all | 522 / 754 / 1507 / 2261 | 167 | 11.82 | 332 |
-| facebook/wav2vec2-base | cuda | output | 407 / 754 / 1507 / 2261 | 35 | 12.40 | 327 |
-| openai/whisper-large-v3 | cpu | all | 961 / 1580 / 2863 / 3602 | 717 | 17.89 | 189 |
-| openai/whisper-large-v3 | cuda | all | 865 / 1365 / 2333 / 3299 | 393 | 16.20 | 229 |
+| facebook/wav2vec2-base | cpu | all | 675 / 959 / 1911 / 2846 | 231 | 14.79 | 261, held at 180 |
+| facebook/wav2vec2-base | cpu | output | 549 / 959 / 1906 / 2848 | 86 | 15.43 | 260, held at 180 |
+| facebook/wav2vec2-base | cuda | all | 522 / 754 / 1507 / 2261 | 167 | 11.82 | 332, held at 180 |
+| facebook/wav2vec2-base | cuda | output | 407 / 754 / 1507 / 2261 | 35 | 12.40 | 327, held at 180 |
+| openai/whisper-large-v3 | cpu | all | 961 / 1580 / 2863 / 3602 | 717 | 17.89 | 189, held at 180 |
+| openai/whisper-large-v3 | cuda | all | 865 / 1365 / 2333 / 3299 | 393 | 16.20 | 229, held at 180 |
+
+The line is trusted over the lengths it was measured at, so a limit stops at the longest of them, 180 s. ORCD job 33741512 ran a pass at each line's own limit and found the extrapolation wrong for wav2vec2-base: 4407 MiB on the CPU at 261 s, 4176 on cuda at 332 s (attention grows faster than the line past the ladder); Whisper's were inside (3817 MiB at 189 s on the CPU, 4078 on cuda at 229 s).
 
 The one-vector path (`layers="output"`) of wav2vec2-base costs as much as `all` (attention over the whole item, not the stack, dominates: 13 layers x 768 x 4 bytes x 50 frames is 2 MiB per second of the 13 to 16 MiB per second), so one limit covers both. Whisper's windows are run one at a time, so its one-vector path is flat in the length (228 to 474 MiB over 30 to 180 s, the audio and its features) and has no entry: it is not length-bound. Whisper's `all` grows with the stack, 33 layers x 1280 x 4 bytes x 50 frames is 8 MiB per second, twice that while the windows are joined. The figures are Linux's; this Mac read 3663 MiB for wav2vec2-base at 90 s under psutil sampling, where this fit gives about 1.6 GiB at that length, so a host with another allocator should measure its own ladder (the test prints the lines and the script fits them).
 
