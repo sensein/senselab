@@ -47,6 +47,8 @@ def _golden(model: str, device: str, tmp_path: Path) -> dict[str, Any]:
     )
     check_resolved(golden, {model: revision})
     assert golden["dtype"] == "torch.float32" and golden["device"] == device
+    assert golden["tf32"] == {"cudnn": False, "matmul": False}, "1.x ran with TF32 on"
+    assert "allow_tf32" in golden["quirks_disabled"].split(","), "speechbrain left TF32 on"
     return golden
 
 

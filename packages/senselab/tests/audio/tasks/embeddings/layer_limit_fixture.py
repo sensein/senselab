@@ -1,9 +1,9 @@
 """One run of the real worker, for the all-layers memory limit: its peak memory over the loaded weights.
 
-Usage: layer_limit_fixture.py MODEL REVISION DEVICE SECONDS. It loads the model, then runs one `layers="all"`,
-`pool="none"` pass over SECONDS of noise and prints one JSON line. On `cpu` (Linux only) the peak resident set is reset
-after the load, so the figure is the pass's peak less the resident set after the load; on `cuda` it is the allocator's
-peak during the pass above what the weights hold.
+Usage: layer_limit_fixture.py MODEL REVISION DEVICE SECONDS LAYERS. It loads the model, then runs one pass of LAYERS
+(`all` with `pool="none"`, `output` with `pool="mean"`) over SECONDS of noise and prints one JSON line. On `cpu` (Linux
+only) the peak resident set is reset after the load, so the figure is the pass's peak less the resident set after the
+load; on `cuda` it is the allocator's peak during the pass above what the weights hold.
 """
 
 import importlib
@@ -28,8 +28,8 @@ def status_kib(field: str) -> int:
     return int(line.split()[1])
 
 
-def main(model: str, revision: str, device: str, seconds: str) -> dict[str, float | str]:
-    """Return the peak bytes over the loaded weights of one pass over `seconds` of audio on `device`."""
+def main(model: str, revision: str, device: str, seconds: str, layers: str) -> dict[str, float | str]:
+    """Return the peak bytes over the loaded weights of one `layers` pass over `seconds` of audio on `device`."""
     torch = importlib.import_module("torch")
     state = tf.load({"model": {"source": "hf", "id": model, "identity": revision}, "device": device})
     samples = (numpy.random.default_rng(0).standard_normal(round(float(seconds) * tf.EXPECTED_RATE)) * 0.1).astype(
@@ -43,11 +43,13 @@ def main(model: str, revision: str, device: str, seconds: str) -> dict[str, floa
     else:
         (PROC / "clear_refs").write_text(RESET_PEAK)
         loaded = status_kib("VmRSS")
-    [result] = tf.handle(state, [item], {"layers": "all", "pool": "none", "backend_params": {}})
+    [result] = tf.handle(
+        state, [item], {"layers": layers, "pool": "none" if layers == "all" else "mean", "backend_params": {}}
+    )
     assert "outputs" in result, result
     above = torch.cuda.max_memory_allocated() - held if device == "cuda" else (status_kib("VmHWM") - loaded) * KIB
     return {"seconds": seconds, "peak_bytes": float(above)}
 
 
 if __name__ == "__main__":
-    print(json.dumps(main(*sys.argv[1:5])))
+    print(json.dumps(main(*sys.argv[1:6])))

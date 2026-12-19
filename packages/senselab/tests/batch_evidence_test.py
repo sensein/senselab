@@ -9,7 +9,6 @@ from senselab_core.runtime.envs import lock_file_sha
 REGISTRY = PACKAGED.registry
 BACKENDS = {backend_label(REGISTRY, b): b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)}
 RECORDED = {
-    "audio.embeddings/transformers",
     "audio.classify/transformers",
     "yamnet",
     "sepformer",

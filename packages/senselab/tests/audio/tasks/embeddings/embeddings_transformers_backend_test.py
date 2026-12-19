@@ -228,6 +228,29 @@ def test_a_model_with_a_decoder_holds_and_is_charged_for_its_encoder_only() -> N
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("build", [_wav2vec2, _whisper], ids=["wav2vec2", "whisper"])
+def test_the_forward_runs_without_tf32_whatever_the_process_holds(build: Any) -> None:  # noqa: ANN401 - a factory
+    """With TF32 on in the process, every forward of `states` sees it off, and the process is as it was after."""
+    encoder, seen = build(), []
+    backends = torch.backends
+    saved = (backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+    backends.cudnn.allow_tf32 = backends.cuda.matmul.allow_tf32 = True
+    torch.set_float32_matmul_precision("high")
+    try:
+        encoder.model.register_forward_pre_hook(
+            lambda *_: seen.append(
+                (backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+            )
+        )
+        encoder.states(_samples(1.0))
+        after = (backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+    finally:
+        backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32 = saved[0], saved[1]
+        torch.set_float32_matmul_precision(saved[2])
+    assert seen == [(False, False, "highest")] and after == (True, True, "high")
+
+
+@pytest.mark.logic
 def test_extract_ssl_embeddings_is_ported_as_all_layers_unpooled_and_a_usecase_test_runs_it() -> None:
     """The member is `layers="all"`, `pool="none"` of `audio.embeddings`, ported by 14b; its parity test exists."""
     inventory = load_inventory(MEMBERS)
@@ -489,28 +512,6 @@ def test_a_frame_grid_that_is_not_whole_samples_is_refused_at_load() -> None:
     model.config.max_source_positions = WHISPER_POSITIONS - 1
     with pytest.raises(ValueError, match="frame step"):
         tf.Encoder(model, extractor, "cpu")
-
-
-@pytest.mark.logic
-def test_an_item_longer_than_the_all_layers_limit_is_a_content_fault_and_the_output_layer_is_not_limited() -> None:
-    """Over `max_layer_samples`, `layers="all"` fails that item naming the limit; `output` and shorter items run."""
-    encoder = _wav2vec2()
-    encoder.max_layer_samples = 2 * RATE
-    state = State(encoder, "tiny")
-    long, short = _item("l", _tone(2.5)), _item("s", _tone(1.0))
-    params = {**PARAMS, "layers": "all", "pool": "mean"}
-    over, under = tf.handle(state, [long, short], params)
-    assert isinstance(over["error"], ContentFault) and str(2 * NS) in str(over["error"])
-    assert "outputs" in under
-    assert "outputs" in tf.handle(state, [long], PARAMS)[0]
-
-
-@pytest.mark.contract
-def test_every_model_the_backend_serves_declares_an_all_layers_limit_and_only_those() -> None:
-    """The limits name exactly the backend's models, each a positive number of samples; a new model needs one."""
-    (spec,) = [b for b in REGISTRY.backends("audio.embeddings") if b.name == "transformers"]
-    assert set(tf.ALL_LAYERS_SAMPLES) == set(spec.models)
-    assert all(limit > 0 for limit in tf.ALL_LAYERS_SAMPLES.values())
 
 
 @pytest.mark.logic

@@ -949,6 +949,20 @@ On a Linux CPU node (ORCD, H100 job 33719612, the same worker) Whisper large-v3 
 
 `UTTERANCES` 3 as in Task 14. The all-layers parity compares each layer of each frame of the first three LibriSpeech test-clean utterances with 1.x's `(layers, frames, hidden)` tensor, both float32 (the golden forces and records `torch.float32`, and records the commit `main` resolved to in 1.x's own resolver, which the test checks against the catalogue's), within the run config's `embedding` threshold (atol 0.1), the packaged bound; the maximum absolute difference and the layer it is at are recorded. The Whisper reference is alpha PR 649's head, which returns every hidden state of the encoder over windows; wav2vec2's is alpha, which returns `torch.cat(hidden_states)`. The golden saves the tensor as a float32 `.npy` beside its record, since three utterances of Whisper's 33 layers are hundreds of MB.
 
+## packages/senselab/src/senselab/data/embedding_memory.yaml
+
+### default_pass_bytes
+
+The bytes one pass over one item may use above the loaded weights when no worker memory is given (`memory_bytes`, the backend param): 4 GiB, the per-worker budget set for the span limits of `audio.align`, so that one worker stays inside about 8 GiB with the largest weights here and a 16 GB host runs two.
+
+### headroom
+
+The share of a worker's memory a pass may fill after the weights, 0.9: the profile's `sizing.memory_headroom` default, the same share a batch may fill.
+
+### models
+
+The measured cost of a pass above the weights, per model, device kind and `layers`: `fixed_bytes + bytes_per_second * seconds`, the least squares line through the measured peaks raised to the point furthest above it (`benchmarks/fit_embedding_memory.py`), so that no measured peak is above it. A `layers` with no entry for a model is not length-bound. The peaks are the lines `embedding-memory` that the ladder test (`all_layers_limit_test.py`) prints on ORCD at 30, 60, 120 and 180 s, the CPU peak read from `VmHWM` after a reset past the load and the CUDA peak from the allocator. A longer item than `(pass bytes - fixed_bytes) / bytes_per_second` seconds is a content fault; the pass bytes are `default_pass_bytes`, or `(memory_bytes - weights) * headroom` when the worker's memory is given.
+
 ## packages/senselab/src/senselab/data/catalogue.yaml (Task 16)
 
 ### MIT/ast-finetuned-audioset-10-10-0.4593, superb/wav2vec2-base-superb-er, jh4574/yamnet

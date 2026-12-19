@@ -9,8 +9,10 @@
 # cloned and `uv sync`ed in their own checkouts, and their interpreters run benchmarks/ssl_embeddings_golden_1x.py.
 # Each test is bounded at 900 s: it runs 1.x and loads a 1.5 B-parameter model. Never `-n`.
 # The summary prints each passing test's output (-rP), which carries the parity differences and the limit peaks.
-# PASS shows: parity tests passed for both models on every device; `all-layers limit` lines for both models each at most
-# 4096 MiB above the weights; the batch-invariance case passed (gpu).
+# PASS shows: parity tests passed for both models on every device (1.x run with TF32 off, recorded in the golden);
+# `derived limit` lines at most the default pass bytes above the weights; `embedding-memory` lines (the ladder
+# `benchmarks/fit_embedding_memory.py` fits the memory profile from); `float32 cost` lines (the median time of a 30 s
+# item with TF32 off and with the process's flags, on the GPU); the batch-invariance case passed (gpu).
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --dependency=afterok:<prepare job> --partition="$CPU_PARTITION" --cpus-per-task=8 --mem=32G --time=03:00:00 \
 #          --job-name=orcd-ssl-cpu --output="$WORK_ROOT/orcd-ssl-cpu-%j.out" \

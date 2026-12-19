@@ -10,18 +10,32 @@ count of the 1.x tensor `(layers, frames, hidden)` and the mean over frames of i
 little-endian float64 so every digit survives. The whole tensor is the float32 `.npy` file `states_file`, beside `OUT`.
 
 1.x loads the model by its `main` ref. The run therefore gets a job-private Hugging Face home whose `main` of `MODEL` is
-`REVISION` and which holds that snapshot alone. The model loads float32, as 2.x does. The record's `resolved` is the
-commit `main` resolved to in 1.x's own resolver, `dtype` the loaded model's, and `device` the device the run was placed
-on.
+`REVISION` and which holds that snapshot alone. The model loads float32, as 2.x does, and runs with TF32 off: 1.x's
+speechbrain turns it on at import unless its `allow_tf32` quirk is disabled, so the quirk is disabled before any import
+and the flags are cleared after them. The record's `resolved` is the commit `main` resolved to in 1.x's own resolver,
+`dtype` the loaded model's, `device` the device the run was placed on, `tf32` the flags the passes ran under and
+`quirks_disabled` the speechbrain quirks switched off.
 """
 
 import argparse
 import json
+import os
 from pathlib import Path
 
-import numpy
-import torch
-from golden_1x import RATE, bind_private_hf_home, float32_loads, hex_of, loaded_dtype, require_worker_device, utterances
+QUIRKS = "SB_DISABLE_QUIRKS"
+os.environ[QUIRKS] = ",".join(filter(None, [os.environ.get(QUIRKS), "allow_tf32"]))
+
+import numpy  # noqa: E402 - after the quirk is disabled
+import torch  # noqa: E402
+from golden_1x import (  # noqa: E402
+    RATE,
+    bind_private_hf_home,
+    float32_loads,
+    hex_of,
+    loaded_dtype,
+    require_worker_device,
+    utterances,
+)
 
 FILES = {
     "facebook/wav2vec2-base": ["config.json", "preprocessor_config.json", "pytorch_model.bin"],
@@ -44,6 +58,8 @@ def main(  # noqa: PLR0913 - the output, the archive and count, the model and it
     from senselab.utils.data_structures import DeviceType, HFModel  # noqa: PLC0415 - 1.x
 
     float32_loads(AutoModel)
+    torch.backends.cudnn.allow_tf32 = False
+    torch.backends.cuda.matmul.allow_tf32 = False
     spec = HFModel(path_or_uri=model_id, revision=revision)
     items = []
     for name, samples in utterances(archive, count):
@@ -67,6 +83,8 @@ def main(  # noqa: PLR0913 - the output, the archive and count, the model and it
         "device": device,
         "resolved": resolved,
         "dtype": loaded_dtype(SSLEmbeddingsFactory._model),
+        "tf32": {"cudnn": torch.backends.cudnn.allow_tf32, "matmul": torch.backends.cuda.matmul.allow_tf32},
+        "quirks_disabled": os.environ[QUIRKS],
         "items": items,
     }
     out.write_text(json.dumps(record, indent=1))

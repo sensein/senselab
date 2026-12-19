@@ -8,24 +8,36 @@ Each item is encoded alone. `torch` and `transformers` load when the encoder is 
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy
+from pydantic import Field
+from senselab_core.kernel.declare import BackendParams
 from senselab_worker.units import NS_PER_S
 
+from senselab.audio.tasks.embeddings import memory
 from senselab.audio.tasks.embeddings.common import State, StubModel, handle_items
+from senselab.float32 import exact_float32
 from senselab.item_faults import init_model
 
 WORKER_MODULE = "senselab.audio.tasks.embeddings.transformers"
 WAV2VEC2_MODEL = "facebook/wav2vec2-base"
 WHISPER_MODEL = "openai/whisper-large-v3"
 EXPECTED_RATE = 16_000
-ALL_LAYERS_SAMPLES: dict[str, int] = {
-    WAV2VEC2_MODEL: 90 * EXPECTED_RATE,
-    WHISPER_MODEL: 180 * EXPECTED_RATE,
-}
-"""Per model, the longest item in samples that `layers="all"` takes."""
+
+
+class TransformersParams(BackendParams):
+    """Backend params of `transformers`: the memory of one worker the length limit is derived from."""
+
+    memory_bytes: int | None = Field(
+        default=None,
+        gt=0,
+        description="Memory of one worker in bytes; None takes the profile's default pass bytes.",
+        examples=[68719476736],
+    )
+
+
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 CONV_KERNELS = (10, 3, 3, 3, 3, 2, 2)
 CONV_STRIDES = (5, 2, 2, 2, 2, 2, 2)
@@ -48,7 +60,7 @@ class Encoder:
     """A transformers audio model and its feature extractor on one device, embedding one item at a time.
 
     `frame_step_samples` is the samples between frames, `output_layer` the index of the last hidden state and
-    `max_layer_samples` the longest item `layers="all"` takes (None for no limit).
+    `costs` the memory cost of a pass by `layers` (`memory.memory_profile`, None for no limit).
     """
 
     def __init__(  # noqa: PLR0913 - the model, its extractor, the device and the all-layers limit
@@ -56,7 +68,7 @@ class Encoder:
         model: Any,  # noqa: ANN401 - a transformers object
         extractor: Any,  # noqa: ANN401 - as above
         device: str,
-        max_layer_samples: int | None = None,
+        costs: Mapping[str, memory.Cost] | None = None,
     ) -> None:
         """Put `model`, or its encoder alone when it has a decoder, on `device` in eval mode.
 
@@ -80,7 +92,8 @@ class Encoder:
             raise ValueError(f"the model's frame step is not a whole number of samples: {step} remainder {remainder}")
         self.frame_step_samples = step
         self.output_layer = int(config.num_hidden_layers)
-        self.max_layer_samples = max_layer_samples
+        self.costs = costs or {}
+        self.profile = memory.memory_profile()
         self.model = model.to(device).eval()
         self.extractor = extractor
         self.device = device
@@ -96,11 +109,13 @@ class Encoder:
             AutoModel.from_pretrained(name, revision=commit, dtype=torch.float32),
             AutoFeatureExtractor.from_pretrained(name, revision=commit),  # type: ignore[no-untyped-call]
             device,
-            ALL_LAYERS_SAMPLES.get(name),
+            memory.memory_profile().costs.get(name, {}).get("cuda" if device.startswith("cuda") else "cpu"),
         )
 
     def states(self, samples: numpy.ndarray, layers: str = "output") -> numpy.ndarray:
-        """Return the `(layers, frames, hidden)` states of `samples` as float32: the output layer or every hidden one.
+        """Return the `(layers, frames, hidden)` states of `samples` as float32, computed without TF32.
+
+        The states are the output layer or every hidden one.
 
         A model with a decoder is cut into windows; window `k` fills frames `[k * F, (k + 1) * F)`, `F` the frames of
         a full window, and the last window keeps only the frames its samples cover.
@@ -109,7 +124,7 @@ class Encoder:
 
         step = samples.size if self.window is None else self.window
         pieces = []
-        with torch.inference_mode():
+        with exact_float32(), torch.inference_mode():
             for start in range(0, samples.size, step):
                 chunk = samples[start : start + step]
                 inputs = self.extractor(chunk, sampling_rate=EXPECTED_RATE, return_tensors="pt")
@@ -121,6 +136,17 @@ class Encoder:
                     hidden = hidden[:, : math.ceil(chunk.size * hidden.shape[1] / self.window)]
                 pieces.append(hidden.float().cpu().numpy())
         return numpy.concatenate(pieces, axis=1).astype(numpy.float32, copy=False)
+
+    def max_samples(self, layers: str, memory_bytes: int | None) -> int | None:
+        """Return the longest item, in samples, `layers` takes under `memory_bytes` of worker memory; None for no limit.
+
+        `memory_bytes` None takes the profile's default pass bytes.
+        """
+        cost = self.costs.get(layers)
+        if cost is None:
+            return None
+        weights = sum(p.numel() * p.element_size() for p in self.model.parameters())
+        return memory.limit_samples(cost, EXPECTED_RATE, memory.pass_bytes(self.profile, memory_bytes, weights))
 
     def embed(self, samples: numpy.ndarray) -> numpy.ndarray:
         """Return the 1-D float32 mean over time of the output layer of `samples`."""
