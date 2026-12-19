@@ -32,9 +32,9 @@ LADDER_CASES = [
 """The models and `layers` whose peaks the ladder measures, including the one-vector path of Whisper, which is flat."""
 
 
-def _peak(model: str, device: str, seconds: float, layers: str) -> float:
+def _peak(model: str, device: str, seconds: float, layers: str, limit: str) -> float:
     done = subprocess.run(  # noqa: S603 - this interpreter and the fixture beside this file
-        [sys.executable, str(PROBE), model, CATALOGUE.entry(model).revision, device, str(seconds), layers],
+        [sys.executable, str(PROBE), model, CATALOGUE.entry(model).revision, device, str(seconds), layers, limit],
         check=True,
         capture_output=True,
         text=True,
@@ -43,7 +43,7 @@ def _peak(model: str, device: str, seconds: float, layers: str) -> float:
 
 
 def _skip_without_a_readable_peak(device: str) -> None:
-    if device == "cpu" and not sys.platform.startswith("linux"):
+    if not sys.platform.startswith("linux"):
         pytest.skip("the resident peak of a pass alone is readable on Linux only")
 
 
@@ -58,7 +58,7 @@ def test_a_pass_at_the_derived_limit_stays_inside_the_default_pass_bytes(
     _skip_without_a_readable_peak(device)
     cost = PROFILE.costs[model]["cuda" if device == "cuda" else "cpu"][layers]
     seconds = memory.limit_samples(cost, tf.EXPECTED_RATE, PROFILE.default_pass_bytes) / tf.EXPECTED_RATE
-    above = _peak(model, device, seconds, layers)
+    above = _peak(model, device, seconds, layers, "limited")
     record_property("peak_above_weights_mib", round(above / 2**20))
     print(f"derived limit {model} {device} {layers}: {seconds:g} s peaks {above / 2**20:.0f} MiB above the weights")
     assert above <= PROFILE.default_pass_bytes
@@ -72,4 +72,5 @@ def test_the_ladder_of_peaks_the_profile_is_fitted_from(model: str, layers: str,
     """Print the peak above the weights at each length of the ladder, as the lines `fit_embedding_memory.py` reads."""
     _skip_without_a_readable_peak(device)
     for seconds in LADDER_S:
-        print(f"embedding-memory {model} {device} {layers} {seconds} {_peak(model, device, seconds, layers):.0f}")
+        peak = _peak(model, device, seconds, layers, "unlimited")
+        print(f"embedding-memory {model} {device} {layers} {seconds} {peak:.0f}")
