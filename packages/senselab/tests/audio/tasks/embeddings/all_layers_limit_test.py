@@ -18,6 +18,16 @@ BUDGET_BYTES = 4 * 2**30
 DEVICES = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
 
 
+def _peak(model: str, device: str, seconds: str) -> float:
+    done = subprocess.run(  # noqa: S603 - this interpreter and the fixture beside this file
+        [sys.executable, str(PROBE), model, CATALOGUE.entry(model).revision, device, seconds],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return float(json.loads(done.stdout.splitlines()[-1])["peak_bytes"])
+
+
 @pytest.mark.usecase
 @pytest.mark.model
 @pytest.mark.parametrize("device", DEVICES)
@@ -25,15 +35,10 @@ DEVICES = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
 def test_a_pass_at_the_all_layers_limit_stays_inside_the_budget(
     model: str, device: str, record_property: Callable[[str, object], None]
 ) -> None:
-    """An item of exactly the limit peaks at most `BUDGET_BYTES` above the weights of a worker alone in its process."""
+    """An item of exactly the limit peaks at most `BUDGET_BYTES` above the loaded weights, alone in a process."""
     seconds = tf.ALL_LAYERS_SAMPLES[model] / tf.EXPECTED_RATE
-    done = subprocess.run(  # noqa: S603 - this interpreter and the probe beside this file
-        [sys.executable, str(PROBE), model, CATALOGUE.entry(model).revision, device, str(seconds)],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    peak = json.loads(done.stdout.splitlines()[-1])["peak_above_weights_bytes"]
-    record_property("peak_above_weights_mib", round(peak / 2**20))
-    print(f"all-layers limit {model} {device}: {seconds:g} s peaks {peak / 2**20:.0f} MiB above the weights")
-    assert peak <= BUDGET_BYTES
+    loaded = 0.0 if device == "cuda" else _peak(model, device, "load")
+    above = max(0.0, _peak(model, device, str(seconds)) - loaded)
+    record_property("peak_above_weights_mib", round(above / 2**20))
+    print(f"all-layers limit {model} {device}: {seconds:g} s peaks {above / 2**20:.0f} MiB above the weights")
+    assert above <= BUDGET_BYTES

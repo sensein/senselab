@@ -1,57 +1,48 @@
-"""One pass of the real worker over `layers="all"` audio at a given length: its peak memory above the loaded weights.
+"""One run of the real worker, for the all-layers memory limit: its peak memory over the loaded weights.
 
-Usage: layer_limit_fixture.py MODEL REVISION DEVICE SECONDS. Prints one JSON line. On `cpu` the peak is the resident set
-sampled every `SAMPLE_S`; on `cuda` it is the allocator's peak.
+Usage: layer_limit_fixture.py MODEL REVISION DEVICE SECONDS. With SECONDS `load` it only loads the model; otherwise it
+also runs one `layers="all"`, `pool="none"` pass over that many seconds of noise. It prints one JSON line. On `cpu` the
+figure is the process's peak resident set, whose difference between the two runs is the pass's peak over the load's
+(and not below zero); on `cuda` it is the allocator's peak during the pass above what the weights hold.
 """
 
-import gc
+import importlib
 import json
+import resource
 import sys
-import threading
 
 import numpy
-import psutil
 from senselab.audio.tasks.embeddings import transformers as tf
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
 
-SAMPLE_S = 0.02
-"""Seconds between resident-set samples; a peak shorter than this can be missed, which only lowers the figure."""
+BYTES_PER_RSS_UNIT = 1 if sys.platform == "darwin" else 1024
+"""`ru_maxrss` is in bytes on macOS and in KiB on Linux."""
 
 
-def main(model: str, revision: str, device: str, seconds: float) -> dict[str, float]:
-    """Return the peak bytes above the loaded weights of one `layers="all"`, `pool="none"` pass over `seconds`."""
-    import torch  # noqa: PLC0415 - the worker's own stack
+def peak_rss_bytes() -> int:
+    """Return the process's peak resident set so far, in bytes."""
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * BYTES_PER_RSS_UNIT
 
+
+def main(model: str, revision: str, device: str, seconds: str) -> dict[str, float | str]:
+    """Return the peak bytes of loading `model` on `device`, and of a pass over `seconds` when it is a number."""
+    torch = importlib.import_module("torch")
     state = tf.load({"model": {"source": "hf", "id": model, "identity": revision}, "device": device})
-    samples = (numpy.random.default_rng(0).standard_normal(round(seconds * tf.EXPECTED_RATE)) * 0.1).astype(
-        numpy.float32
-    )
-    item = {"id": "a", "inputs": {"audio": wire_form(Audio.from_array(samples[None, :], tf.EXPECTED_RATE))}}
-    gc.collect()
-    process, stop = psutil.Process(), threading.Event()
-    base = process.memory_info().rss
-    peak = [base]
     if device == "cuda":
         torch.cuda.synchronize()
-        base = torch.cuda.memory_allocated()
+        held = torch.cuda.memory_allocated()
         torch.cuda.reset_peak_memory_stats()
-
-    def watch() -> None:
-        while not stop.wait(SAMPLE_S):
-            peak[0] = max(peak[0], process.memory_info().rss)
-
-    sampler = threading.Thread(target=watch)
-    sampler.start()
-    [result] = tf.handle(state, [item], {"layers": "all", "pool": "none", "backend_params": {}})
-    stop.set()
-    sampler.join()
-    assert "outputs" in result, result
-    above = (
-        torch.cuda.max_memory_allocated() - base if device == "cuda" else max(peak[0], process.memory_info().rss) - base
-    )
-    return {"seconds": seconds, "peak_above_weights_bytes": float(above)}
+    if seconds != "load":
+        samples = (numpy.random.default_rng(0).standard_normal(round(float(seconds) * tf.EXPECTED_RATE)) * 0.1).astype(
+            numpy.float32
+        )
+        item = {"id": "a", "inputs": {"audio": wire_form(Audio.from_array(samples[None, :], tf.EXPECTED_RATE))}}
+        [result] = tf.handle(state, [item], {"layers": "all", "pool": "none", "backend_params": {}})
+        assert "outputs" in result, result
+    peak = torch.cuda.max_memory_allocated() - held if device == "cuda" else peak_rss_bytes()
+    return {"seconds": seconds, "peak_bytes": float(peak)}
 
 
 if __name__ == "__main__":
-    print(json.dumps(main(sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]))))
+    print(json.dumps(main(*sys.argv[1:5])))
