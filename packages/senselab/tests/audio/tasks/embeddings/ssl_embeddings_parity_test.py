@@ -123,7 +123,8 @@ def test_member_extract_ssl_embeddings_parity(
         assert got.layers == tuple(range(expected.shape[0])) and got.time_step_ns == got.start_ns[1] - got.start_ns[0]
         per_layer = numpy.abs(got.states - expected).max(axis=(1, 2))
         worst = per_layer if worst.size == 0 else numpy.maximum(worst, per_layer)
-        assert numpy.isclose(got.states, expected, rtol=bound.rtol, atol=bound.atol).all(), item["id"]
+        agree = numpy.isclose(got.states, expected, rtol=bound.rtol, atol=bound.atol).all()
+        assert agree, f"{item['id']}: max abs difference by layer {numpy.round(per_layer, 6).tolist()}"
     record_property("max_abs_difference", float(worst.max()))
     record_property("max_abs_difference_layer", int(worst.argmax()))
     print(f"all-layers parity {model} {device}: max abs {worst.max():.3e} at layer {worst.argmax()} of {worst.size}")

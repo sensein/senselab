@@ -8,6 +8,7 @@
 # pushed) and REF_1X_WHISPER_SHA (the head of alpha PR 649, which runs a Whisper-style model's encoder only) are each
 # cloned and `uv sync`ed in their own checkouts, and their interpreters run benchmarks/ssl_embeddings_golden_1x.py.
 # Each test is bounded at 900 s: it runs 1.x and loads a 1.5 B-parameter model. Never `-n`.
+# The summary prints each passing test's output (-rP), which carries the parity differences and the limit peaks.
 # PASS shows: parity tests passed for both models on every device; `all-layers limit` lines for both models each at most
 # 4096 MiB above the weights; the batch-invariance case passed (gpu).
 # Submit after step-prepare.sh (placeholders, P-28):
@@ -62,7 +63,7 @@ if [ "$TIER" = gpu ]; then
   TESTS+=("packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_audio.embeddings/transformers]")
 fi
 MARKS="logic or contract or env or usecase or gpu or model"
-uv run --no-sync pytest "${TESTS[@]}" -m "$MARKS" -p no:cacheprovider -q -rfEsx --durations=25 \
+uv run --no-sync pytest "${TESTS[@]}" -m "$MARKS" -p no:cacheprovider -q -rfEsxP --durations=25 \
   --timeout=900 --basetemp="$WORK/pytest-ssl" -o log_cli=true --log-cli-level=WARNING \
   --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 STATUS=${PIPESTATUS[0]}

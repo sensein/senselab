@@ -362,7 +362,7 @@
             "version": "2",
             "sources": {
                 "senselab.audio.tasks.embeddings.common": "c291096cdfd8df0e8b47afe64752fe4f0fdb133ca6f0d37b8580850b6b3086e0",
-                "senselab.audio.tasks.embeddings.transformers": "23fa63d246994ce606939789ebf645922897133f575a74736d9fff7c1ec73468",
+                "senselab.audio.tasks.embeddings.transformers": "b0f856bf1eafab95744d879ef55293ed5550ceb7688f1f4744b1915b999aea20",
                 "senselab.audio.tasks.embeddings.transformers_backend": "3bee533f96dd36a651d9edb5b5ca6d7cd83343fe62712dd3737c694d8c71a75d",
                 "senselab.audio.tasks.transformers_host": "9a9b3a227df50b23577e4321722f4dbf577ff2b31d967ad8ab9033af342c3323",
                 "senselab.item_faults": "e907f92949d8515d132acc00d90bd3467f4ecf492c6c38130662b1a484bc5461",

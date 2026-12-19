@@ -23,7 +23,7 @@ WHISPER_MODEL = "openai/whisper-large-v3"
 EXPECTED_RATE = 16_000
 ALL_LAYERS_SAMPLES: dict[str, int] = {
     WAV2VEC2_MODEL: 90 * EXPECTED_RATE,
-    WHISPER_MODEL: 210 * EXPECTED_RATE,
+    WHISPER_MODEL: 180 * EXPECTED_RATE,
 }
 """Per model, the longest item in samples that `layers="all"` takes."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
