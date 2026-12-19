@@ -279,6 +279,10 @@ Phase 2 Task 22f.
   attestation adds the observed `served_model` and names its observed entries in `driver.observed` (R-178, Phase 2
   Task 34).
 
+## Amendment 2026-12-17: `layer-embeddings@1.0`
+
+- 2026-12-17: data format `layer-embeddings@1.0` (`LayerEmbeddings`: finite float `states` `(layers, frames, hidden)` in one `space`, strictly increasing `layers` (hidden-state indices, 0 the embedding layer's output), a span `[start_ns, end_ns)` per frame on `clock_id`, and the frame step `time_step_ns`). It is the output of `audio.embeddings` for any choice but the output layer mean-pooled, which stays `embedding@1.0`; a pooled stack is one frame spanning the item. Its comparison reads `states` under the `embedding` threshold, its spans within one frame, and everything else exact; `holds` is `states`; the `close` identity policy quantises it as `embedding@1` (Phase 4 Task 14b).
+
 ## Amendment 2026-11-01: kernel types of the Phase 2 tasks and their wire forms
 
 - 2026-11-01: data formats `text@1.0` (`PlainText`: canonical text and its content identity, `content:` +

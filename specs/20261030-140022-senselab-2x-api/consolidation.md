@@ -55,7 +55,11 @@ they held, which the registry now refuses naming the replacement. The `text.pii_
 `pii_spans` (`profiles/pii_spans.yaml`, `server_settings/pii_spans_vllm.yaml`): a slice names configuration, not a
 task, and renaming it would re-key its readers for no behaviour.
 
-**C-1's scope (controller ruling, 2026-11-29).** `audio.embeddings` keeps only what one `Embedding` vector represents:
+**C-1's scope (controller ruling, 2026-11-29; widened by the owner, 2026-12-17).** The owner decided: one vector by
+default, with the option of every layer from a model that allows it. `audio.embeddings`@2 takes `layers` (`output`,
+`all`) and `pool` (`mean`, `none`); the default is one `Embedding`, any other choice one `LayerEmbeddings`, and a
+backend that does not give a choice refuses it at plan time (`supports`). Windowed vectors stay later tasks. The
+ruling as first made: `audio.embeddings` keeps only what one `Embedding` vector represents:
 `layers="output"`, `pool="mean"`, no window. Unpooled frames, other layers and windowed vectors are other output
 types: each is a later task of its own, or a signal-level pooling task composed after a frame-level one. C-1's members
 at those configurations (`extract_ssl_embeddings`, `extract_ssl_embeddings_s3prl`, `hear_embeddings`,
@@ -85,7 +89,7 @@ counts as neither open nor closed.
 
 | Id | Replacement | `Params` and backends | Owner | Members | Status | Note |
 |---|---|---|---|---|---|---|
-| C-1 | `audio.embeddings`@1 | `layers="output"`, `pool="mean"` (one vector); backends `speechbrain`, `transformers` (14); other layers, unpooled or windowed outputs are later tasks | Phase 5 | 7 | open | Task 14 (PR 711 on the code line): the `transformers` backend (wav2vec2-style encoders; a model with a decoder runs its encoder only, alpha PR 649) is ported; `windowing.py` is deleted, and the windows are `signal.windows` cut by `signal.crop`. `extract_ssl_embeddings` (every layer, unpooled) and `speaker_embedding_windows` (windowed vectors) move to Phase 5 with `extract_ssl_embeddings_s3prl` and `hear_embeddings`, so the group stays open (R-358) |
+| C-1 | `audio.embeddings`@2 | `layers` (`output`, `all`) and `pool` (`mean`, `none`), default one vector; backends `speechbrain` (output, mean), `transformers` (14, 14b); windowed outputs are later tasks | Phase 5 | 7 | open | Task 14 (PR 711 on the code line): the `transformers` backend (wav2vec2-style encoders; a model with a decoder runs its encoder only, alpha PR 649) is ported; `windowing.py` is deleted, and the windows are `signal.windows` cut by `signal.crop`. Task 14b (owner decision 2026-12-17): `extract_ssl_embeddings` (every layer, unpooled) is ported as `layers="all"`, `pool="none"`, output `LayerEmbeddings` (`layer-embeddings@1.0`). `speaker_embedding_windows` (windowed vectors) moves to Phase 5 with `extract_ssl_embeddings_s3prl` and `hear_embeddings`, so the group stays open (R-358) |
 | C-2 | `signal.envelope`@1 | `method` (`hilbert`, `rms`), `smooth_s`, `units` (`linear`, `dbfs`); output `envelope`, `like=series`; backend `numpy` | 11b | 5 | closed | the four 1.x members ported (Task 11b), parity against 1.x at the pool mark on synthetic input (`tests/signal/data/envelope_1x.json`); `rms_dbfs_track` is not migrated; the open ceiling is 35. Gap: triage's Butterworth and percentile dB smoothing (`preprocess.py`) has no 2.x composition, as decibels exist only inside this task; its owner is the deferred triage rebuild or a `signal.level` task, not a smoother flag on this one |
 | C-3 | `signal.spectrum`@1 | `representation` (`welch`, `ltas`, `gammatone`), `measures` (`band_power`, `rolloff_hz`, `spectral_entropy`, `dominant_hz`, `continuity`), `bands`, `frame_s`, `hop_s`; settings and bands per channel type in `signal/data/spectrum.yaml`; output one `Intervals` with the measures as value columns; backend `numpy` | 11c | 8 | closed | the six migrated members ported (Task 11c), parity against 1.x at the pool mark on synthetic input (`tests/signal/data/spectrum_1x.json`); `spectral_flatness` (audio_analysis) and `review_band_powers` (triage review page) are not migrated; the open ceiling is 34. `signal.windows` split to C-14. `intervals@3` adds the value columns (design §4.15, ADR-006) |
 | C-4 | `signal.qc`@1 | `measures` (one formula each, bounds in `signal/data/qc.yaml` per channel type), `window_s` (`None` = the whole recording); clip, gap and flatline `Intervals`; no verdict; backend `numpy` | 12a | 24 | open | activity and span algebra split to C-15, C-16; the three Task 12a members (`detect_clip_events`, `detect_disruptions`, `disruption_extents`) ported, parity against 1.x at the pool mark on synthetic input (`tests/signal/data/signal_qc_1x.json`); the group stays open for the Phase 5 `qc_*` members; `level_clipped_fraction` is not migrated. Outputs: `clipping`, `gaps`, `flatline`, `discontinuities` and `measures` (design §4.15) |
@@ -143,7 +147,7 @@ counts as neither open nor closed.
 | `speaker_embeddings` | `packages/senselab/src/senselab/_api/declarations.py:69` | M | 1b | none | none |
 | `speaker_embedding_windows` | `packages/senselab/src/senselab/signal/tasks/windows.py:84` | tree | Phase 5 | `window_s=1.0`, `hop_s=0.5` | none |
 | `extract_speaker_embeddings` | `audio/tasks/speaker_embeddings/api.py:32` | M | 1b | `model=None` | none |
-| `extract_ssl_embeddings` | `audio/tasks/ssl_embeddings/api.py:24` | M | Phase 5 | `cache_dir=None` | none |
+| `extract_ssl_embeddings` | `audio/tasks/ssl_embeddings/api.py:24` | M | 14b | `cache_dir=None` | none |
 | `extract_ssl_embeddings_s3prl` | `audio/tasks/ssl_embeddings/s3prl.py:1` | M | Phase 5 | none | none |
 | `adaptive_embed_windows` | `audio/workflows/audio_analysis/adaptive/backends.py:152` | M | not migrated | none | none |
 | `hear_embeddings` | `audio/tasks/health_acoustics/api.py:101` | M | Phase 5 | `model='hear'`, `hop_length=DEFAULT_EMBEDDING_HOP_SECONDS`, `batch_size=8` | `DEFAULT_EMBEDDING_HOP_SECONDS=1.0` |

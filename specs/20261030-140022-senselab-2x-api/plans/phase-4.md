@@ -2100,12 +2100,20 @@ speechbrain outputs stay byte-equal, so no key changes).
 **Interfaces:** the `transformers` backend returns one vector, the mean over frames of the output layer
 (`layers="output"`, `pool="mean"`, the one-vector ruling of 2026-11-29), so it declares no `supports`; encoder-decoder
 models use the encoder only (#649). The brief's wider `supports` (`last`, `all`, integer tuples, `none`) needs an
-unpooled output type and is R-358; `extract_ssl_embeddings` (every layer, unpooled) moves to Phase 5.
+unpooled output type and was R-358; the owner decided on 2026-12-17 that all layers are an option (Task 14b below).
 
 - [x] **Step 1–3 (PR 711; the ORCD runs, review and C-1 closing are owed):** contract tests; `test_encoder_decoder_uses_encoder_only` (tiny config, no download);
   `test_member_ssl_embeddings_parity` (1.x, ORCD, cpu and H100); `test_speechbrain_outputs_unchanged_by_signal_windows`;
   `test_batch_invariant_transformers_embeddings`; review, commit, CI green; C-1 closed; ledger (if #649 is open, the row
   names the PR head SHA and Task 1 reconciles on merge).
+
+### Task 14b: all layers of `audio.embeddings` (owner decision, 2026-12-17)
+
+**Model:** sonnet implements; opus reviews. **Tier:** logic, contract, env, usecase (ORCD H100). **Implements:** C-1's `extract_ssl_embeddings`; R-358. **Depends on:** Task 14.
+
+**Interfaces:** `EmbeddingsParams.layers` (`output`, `all`) and `.pool` (`mean`, `none`); outputs `embedding` and `layer_embeddings` (`LayerEmbeddings`, `layer-embeddings@1.0`), one `Absent`; `BackendSpec.supports` on `speechbrain`; per-model `ALL_LAYERS_SAMPLES` under a 4 GiB per-worker budget.
+
+- [x] **Steps:** result type with its comparison, identity policy and samples; task `audio.embeddings`@2; the `transformers` encoder returning every hidden layer; plan-time refusal by `speechbrain`; parity against 1.x on LibriSpeech for both models (`step-ssl.sh`); the limits measured; derivations and R-358; review, CI green.
 
 ### Task 15: explore_conversation and health_measurements as pipelines
 
