@@ -93,7 +93,15 @@ def _golden(device: str, directory: Path) -> dict[str, Any]:
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     revision = CATALOGUE.entry(MODEL_ID).revision
     golden = run_golden(
-        python, GENERATOR, archive, RECORDINGS, directory / f"voice-{device}.json", MODEL_ID, revision, device
+        python,
+        GENERATOR,
+        archive,
+        RECORDINGS,
+        directory / f"voice-{device}.json",
+        MODEL_ID,
+        revision,
+        device,
+        device=device,
     )
     check_resolved(golden, {MODEL_ID: revision})
     assert golden["device"] == device

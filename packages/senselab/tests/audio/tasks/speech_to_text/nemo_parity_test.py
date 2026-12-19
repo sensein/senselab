@@ -153,7 +153,7 @@ def _golden(  # noqa: PLR0913 - the kind, the model and its revision, the device
     python = reference_python(ONE_X_PYTHON, REFERENCE_1X, MODULES_1X)
     archive = fetch(DataManifest.load(LIBRISPEECH), cache_root=default_cache_root())["test-clean.tar.gz"]
     out = directory / f"{kind}-{device}.json"
-    return run_golden(python, GENERATOR, archive, count, out, kind, model, revision, device, *extra)
+    return run_golden(python, GENERATOR, archive, count, out, kind, model, revision, device, *extra, device=device)
 
 
 def _diarization_inputs(directory: Path) -> tuple[list[str], int]:
