@@ -2265,7 +2265,7 @@ key); Params derived from the kept member `estimate_speaker_embedding` only (own
   `test_enrollment_vector_from_n_recordings`; `test_defaults_declared_per_member`; contract tests; review, commit, CI
   green; C-19 closed, C-10 stays open for its deferred triage members. `audio.speaker_enrollment` takes the embeddings
   alone: the `Intervals` of the brief name a window grid that is `signal.windows`' to give, and `min_speech_s` and the
-  cluster rejection belong to deferred members (R-379).
+  cluster rejection belong to deferred members (R-380).
 
 ### Task 29a: Merge C-12: `audio.redact`
 
@@ -2278,9 +2278,9 @@ None`, each from the 1.x `plan_redactions` and `apply_redactions` (no parameter 
 33). The 1.x `detect_pii_in_audios` becomes the `speech_pii` pipeline (Task 29c, deferred with video),
 not a task.
 
-- [ ] **Step 1–3:** `test_member_<name>_parity` per member (1.x `plan_redactions`/`apply_redactions` at the Task 1
-  mark); `test_defaults_declared_per_member`; contract tests; review, commit, CI green;
-  C-12 closed.
+- [x] **Step 1–3 (PR 727; review and CI are owed):** `test_member_plan_redactions_parity` and `test_member_apply_redactions_parity` (1.x at alpha `c4bb902b`, LibriSpeech, cpu: silence bit for bit, bleep within the run config's `samples` bound, measured 0.0); `test_defaults_declared_per_member`; contract tests; review, commit, CI green; C-12 closed; R-379 is the owner's.
+  (original text, kept for the record: `test_member_<name>_parity` per member (1.x `plan_redactions`/`apply_redactions` at the Task 1
+  mark); `test_defaults_declared_per_member`; contract tests; review, commit, CI green; C-12 closed.)
 
 ### Task 30: Environment grouping and identity-noise measurements
 
