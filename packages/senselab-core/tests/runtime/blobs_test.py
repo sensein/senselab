@@ -339,25 +339,23 @@ def test_a_writer_that_reaches_a_content_the_collector_has_claimed_leaves_its_bl
 
 
 def test_a_collector_puts_back_a_claimed_content_that_was_touched_or_is_named_again(
-    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    store: Store, anchor: dict[str, Any]
 ) -> None:
     """Between claim and removal the content's age and references are read again; a young or named one is restored."""
     old = _kept(store, b"touched", anchor)
+    name = old["stamp"]["content"]
     _aged(store, old)
-    claim = blobs._claimed  # noqa: SLF001
 
-    def claimed_then_touched(parent: Any, name: str) -> str | None:  # noqa: ANN401
-        made = claim(parent, name)
-        if made is not None:
-            os.utime(Path(parent.path) / made)
-        return made
+    def touched() -> bool:
+        [claim] = _claimed(store)
+        os.utime(_blobs(store) / claim)
+        return True
 
-    with monkeypatch.context() as patch:
-        patch.setattr(blobs, "_claimed", claimed_then_touched)
-        assert blobs.collect(store, set) == []
+    with store.sidecar(blobs.SIDECAR) as sidecar:
+        assert not blobs._reap(sidecar, name, time.time() - 60, touched)  # noqa: SLF001
     assert Path(old["source"]).read_bytes() == b"touched" and not _claimed(store)
     _aged(store, old)
-    named = [set(), {old["stamp"]["content"]}]
+    named = [set(), {name}]
     assert blobs.collect(store, lambda: named.pop(0) if named else set()) == []
     assert Path(old["source"]).exists() and not _claimed(store)
 
@@ -385,20 +383,18 @@ def test_a_writer_whose_content_directory_is_claimed_after_it_opened_it_starts_a
     assert claimed.exists()
 
 
-def test_a_request_directory_touched_after_its_claim_is_put_back(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_request_directory_touched_after_its_claim_is_put_back(store: Store) -> None:
     """A worker's touch landing between the claim and the re-check keeps its request directory."""
     live = blobs.incoming_dir(store)
     os.utime(live, (0.0, 0.0))
-    claim = blobs._claimed  # noqa: SLF001
 
-    def claimed_then_touched(parent: Any, name: str) -> str | None:  # noqa: ANN401
-        made = claim(parent, name)
-        if made is not None:
-            os.utime(Path(parent.path) / made)
-        return made
+    def touched() -> bool:
+        [claim] = [p for p in live.parent.iterdir() if p.name.startswith(blobs.CLAIM)]
+        os.utime(claim)
+        return True
 
-    monkeypatch.setattr(blobs, "_claimed", claimed_then_touched)
-    assert blobs.collect(store, set) == []
+    with store.sidecar(blobs.SIDECAR) as sidecar, sidecar.child(blobs.INCOMING) as incoming:
+        assert not blobs._reap(incoming, live.name, time.time() - 60, touched)  # noqa: SLF001
     assert live.exists()
 
 

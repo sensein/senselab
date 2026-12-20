@@ -288,29 +288,31 @@ def _claimed(parent: Any, name: str) -> str | None:  # noqa: ANN401 - an open St
     return claim
 
 
-def _released(parent: Any, name: str, claim: str, *, removable: bool) -> bool:  # noqa: ANN401 - an open StorageDir
-    """Remove the claimed `claim` if `removable`, else put it back as `name`; return whether it was removed.
+def _reap(parent: Any, name: str, cutoff: float, also: Callable[[], bool] = lambda: True) -> bool:  # noqa: ANN401
+    """Remove `name` from the open StorageDir `parent` if older than `cutoff` and `also()` holds; say if it did.
 
-    A name taken in the meantime by a writer's new directory is not replaced: the claimed one is removed, since the
-    writer's holds the same content.
+    It is claimed by a rename first, then `also()` and its age are read again: a writer that reached it in between has
+    touched it, or an entry names it now, and it is put back. A name a writer has made anew meanwhile is not replaced;
+    the claimed one is removed, since the writer's holds the same content.
     """
-    if not removable:
-        try:
-            parent.rename(claim, parent, name)
-            return False
-        except OSError:
-            pass
-    parent.remove_tree(claim)
-    return True
+    if not _old(parent, name, cutoff) or not (claim := _claimed(parent, name)):
+        return False
+    if also() and _old(parent, claim, cutoff):
+        parent.remove_tree(claim)
+        return True
+    try:
+        parent.rename(claim, parent, name)
+    except OSError:
+        parent.remove_tree(claim)
+        return True
+    return False
 
 
 def collect(store: Store, referenced: Callable[[], set[str]]) -> list[str]:
     """Remove the blobs `referenced()` does not name and the request directories, both older than the staging age.
 
     A blob younger than that may belong to an entry not yet committed, and a request directory is touched by its
-    worker while it runs, so each stays while young. A candidate is claimed by a rename to a `gc-` name, then its
-    age and the references are read again: a writer that reached it in between has touched it, or an entry names it
-    now, and it is put back. A claim left by a collector that died is removed once old.
+    worker while it runs, so each stays while young (`_reap`). A claim a dead collector left is removed once old.
 
     Returns the names removed.
     """
@@ -318,18 +320,18 @@ def collect(store: Store, referenced: Callable[[], set[str]]) -> list[str]:
     cutoff = time.time() - store.policy.ages.staging
     with store.sidecar(SIDECAR) as blobs:
         with blobs.child(INCOMING, create=True, mode=store.policy.side_mode) as incoming:
-            for name in sorted(incoming.names()):
-                if _REQUEST.fullmatch(name) and _old(incoming, name, cutoff) and (claim := _claimed(incoming, name)):
-                    if _released(incoming, name, claim, removable=_old(incoming, claim, cutoff)):
-                        removed.append(f"{INCOMING}/{name}")
+            removed += [
+                f"{INCOMING}/{n}"
+                for n in sorted(incoming.names())
+                if _REQUEST.fullmatch(n) and _reap(incoming, n, cutoff)
+            ]
         for name in sorted(blobs.names()):
             if name.startswith(CLAIM):
                 if _old(blobs, name, cutoff):
                     blobs.remove_tree(name)
-            elif _CONTENT.fullmatch(name) and name not in referenced() and _old(blobs, name, cutoff):
-                if claim := _claimed(blobs, name):
-                    if _released(blobs, name, claim, removable=name not in referenced() and _old(blobs, claim, cutoff)):
-                        removed.append(name)
+            elif _CONTENT.fullmatch(name) and name not in referenced():
+                if _reap(blobs, name, cutoff, lambda: name not in referenced()):
+                    removed.append(name)
     return removed
 
 
