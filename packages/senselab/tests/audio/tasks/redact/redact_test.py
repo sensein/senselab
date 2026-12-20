@@ -153,8 +153,8 @@ def test_a_segment_without_words_is_masked_over_its_own_span() -> None:
         [fx.over("first part second part", "second", "X")],
         pad_s=0.0,
     )
-    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 2000))
-    assert _rows(masked) == [(100 * MS, 2000 * MS, "X")]
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
+    assert _rows(masked) == [(0, 2000 * MS, "X")]
 
 
 @pytest.mark.logic
@@ -564,23 +564,13 @@ def test_a_qwen_asr_segment_with_a_collapsed_word_masks_the_word_and_keeps_the_n
 
 
 @pytest.mark.logic
-def test_a_segment_without_words_is_masked_between_its_neighbours() -> None:
-    """Segments at 100-300 and 600-800 ms: the second masks 100 ms to the end, the first 0 to 800 ms."""
+def test_a_segment_without_words_is_masked_over_the_whole_recording_when_there_are_several() -> None:
+    """Segments at 100-300 and 600-800 ms with no words: a span in either masks 0 to the end of the audio."""
     text = "one two three four"
     transcript = fx.segments(("one two", 100, 300), ("three four", 600, 800))
-    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "three", "N")], pad_s=0.0)
-    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 2000))
-    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "one", "N")], pad_s=0.0)
-    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 800))
-
-
-@pytest.mark.logic
-def test_segments_out_of_time_order_refuse_the_item() -> None:
-    """A timed segment that starts before the one before it is refused."""
-    text = "one two three four"
-    transcript = fx.segments(("one two", 500, 600), ("three four", 100, 200))
-    error = fx.refused(fx.audio(), transcript, [fx.over(text, "three", "N")], pad_s=0.0)
-    assert isinstance(error, ContentFault) and "time order" in str(error)
+    for part in ("one", "three"):
+        out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, part, "N")], pad_s=0.0)
+        assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
 
 
 @pytest.mark.logic
@@ -612,6 +602,7 @@ _LAYOUT = st.lists(
         st.lists(st.sampled_from(["keep", "upper", "drop", "comma"]), min_size=4, max_size=4),
         st.integers(0, 600),
         st.booleans(),
+        st.booleans(),
     ),
     min_size=1,
     max_size=3,
@@ -622,26 +613,29 @@ _LAYOUT = st.lists(
 @given(layout=_LAYOUT)
 @settings(max_examples=150, deadline=None)
 def test_overlapping_segments_never_move_a_mask_off_its_word(
-    layout: list[tuple[list[str], list[str], int, bool]],
+    layout: list[tuple[list[str], list[str], int, bool, bool]],
 ) -> None:
-    """Segments overlapping by up to 600 ms, with dropped or recased words, leak nothing."""
+    """Segments overlapping or nested, with dropped, recased or no words and hull spans, leak nothing."""
     parts, words_at, start, texts = [], [], 0, []
-    for stems, ops, back, wants_hull in layout:
+    for stems, ops, back, wants_hull, wordless in layout:
         hull = wants_hull
         start = max(0, start - back)
         entries, truth = [], []
         for j, (stem, op) in enumerate(zip(stems, ops, strict=False)):
             a = start + j * 100
             truth.append((a, a + 100))
-            if op != "drop":
+            if op != "drop" and not wordless:
                 entries.append((stem.upper() if op == "upper" else stem + ("," if op == "comma" else ""), a, a + 100))
-        if not entries:
+        if not entries and not wordless:
             return
-        first, last = (
-            (min(a for _, a, _ in entries), max(b for _, _, b in entries))
-            if hull
-            else (start, start + len(stems) * 100)
-        )
+        if hull:
+            first, last = (
+                (min(a for _, a, _ in entries), max(b for _, _, b in entries))
+                if entries
+                else (start + 100, start + 200)
+            )
+        else:
+            first, last = start, start + len(stems) * 100
         parts.append((" ".join(stems), (first, last), entries))
         words_at.append((stems, truth))
         texts.append(" ".join(stems))
@@ -709,3 +703,34 @@ def test_wordless_segments_that_overlap_mask_the_whole_recording() -> None:
     for part in ("one", "three"):
         out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, part, "N")], pad_s=0.0)
         assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
+
+
+@pytest.mark.logic
+def test_a_word_spoken_in_a_wordless_segment_whose_hull_hides_a_nested_neighbour_is_still_masked() -> None:
+    """B has no words, hull 1000-1500 ms; its "Smith" at 2600-2900 ms is past C (2000-2500 ms) nested in its turn."""
+    transcript = fx.segmented(
+        [
+            ("hello", (0, 400), [("hello", 0, 400)]),
+            ("so I told Smith", (1000, 1500), []),
+            ("yeah", (2000, 2500), [("yeah", 2000, 2500)]),
+        ]
+    )
+    text = "hello so I told Smith yeah"
+    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(2600, 2900)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_word_spoken_in_a_wordless_segment_past_two_nested_neighbours_is_still_masked() -> None:
+    """The same with a fourth segment D (2600-2700 ms) also nested: "Smith" at 3100-3300 ms is masked."""
+    transcript = fx.segmented(
+        [
+            ("hello", (0, 400), [("hello", 0, 400)]),
+            ("so I told Smith", (1000, 1500), []),
+            ("yeah", (2000, 2500), [("yeah", 2000, 2500)]),
+            ("okay", (2600, 2700), [("okay", 2600, 2700)]),
+        ]
+    )
+    text = "hello so I told Smith yeah okay"
+    out, _ = fx.redact(fx.audio(frames=4000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(3100, 3300)) <= set(_zeroed(fx.samples(out)).tolist())

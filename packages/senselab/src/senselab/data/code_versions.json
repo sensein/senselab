@@ -448,7 +448,7 @@
         "audio.redact": {
             "version": "1",
             "sources": {
-                "senselab.audio.tasks.redact.mask": "cb6c39aff068fb4418b7d29e5d6163019dae89f49cc3c42b2449da576f0fd20f",
+                "senselab.audio.tasks.redact.mask": "a80810a8e739bfb5cd3b42733b5448768d5cdc6b463f5fea8c4362c23266a519",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -478,7 +478,7 @@
         "audio.redact/numpy": {
             "version": "1",
             "sources": {
-                "senselab.audio.tasks.redact.mask": "cb6c39aff068fb4418b7d29e5d6163019dae89f49cc3c42b2449da576f0fd20f",
+                "senselab.audio.tasks.redact.mask": "a80810a8e739bfb5cd3b42733b5448768d5cdc6b463f5fea8c4362c23266a519",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
