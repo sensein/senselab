@@ -507,13 +507,13 @@ def test_results_give_a_failed_group_its_failure(tmp_path: Path) -> None:
 def test_results_read_per_record_and_per_group_outputs_of_one_graph(tmp_path: Path) -> None:
     """A per-record output is keyed by record and a per-group one by group; a failed record blocks its group."""
     outputs = {**GROUPED, "titled": "t.value"}
-    results = run_results(_over(["a", "fail", "c"], ["p1", "p2", "p1"], outputs=outputs), tmp_path)
+    results = run_results(_over(["a", "b", "fail"], ["p1", "p1", "p2"], outputs=outputs), tmp_path)
     titled, joined = results.outputs("titled"), results.outputs("joined")
-    failed = titled["r1"]
+    failed = titled["r2"]
     assert isinstance(failed, FaultRecord) and failed.type == "Untitled"
-    assert titled == {"r0": "t:a", "r1": failed, "r2": "t:c"}
-    assert joined == {"p1": "t:a+t:c", "p2": NotRun("blocked", failed)}
-    assert [r for r, _ in results.failures] == [Record(id="r1", entities={"participant": "p2"})]
+    assert titled == {"r0": "t:a", "r1": "t:b", "r2": failed}
+    assert joined == {"p1": "t:a+t:b", "p2": NotRun("blocked", failed)}
+    assert [r for r, _ in results.failures] == [Record(id="r2", entities={"participant": "p2"})]
 
 
 def test_results_key_two_groupings_by_their_own_values(tmp_path: Path) -> None:
