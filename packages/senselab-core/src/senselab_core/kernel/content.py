@@ -19,6 +19,7 @@ from senselab_core.kernel.identity import (
     policy_slice,
     quantised,
 )
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import PlainText, Recording, RegularGroup, group_content
 from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
 
@@ -28,9 +29,12 @@ _WIRE_TYPES = tuple(WIRE_FORMATS.values())
 def source_identity(value: object) -> str | None:
     """Return the content identity of a file-backed value, or None when `value` is not one.
 
-    A recording holding a stamped group has its own identity and a stamped group the digest of its fields with the
-    file's content root; neither holds the path or the stamp's stat fields, so one file at two paths is one identity.
+    A video and a recording holding a stamped group have their own identity, and a stamped group the digest of its
+    fields with the file's content root; none holds the path or the stamp's stat fields, so one file at two paths
+    is one identity.
     """
+    if isinstance(value, Video):
+        return value.identity
     if isinstance(value, Recording) and any(
         isinstance(g, RegularGroup) and g.source_stamp is not None for g in value.groups.values()
     ):

@@ -1,0 +1,143 @@
+"""Container files through PyAV: the streams of a file and the samples of one of its audio streams.
+
+Imports are stdlib and numpy; `av` loads when a function first needs it. A source is a binary file open at its
+start, so a caller can hand over a file whose reads it checks.
+"""
+
+import importlib
+from collections.abc import Iterator
+from fractions import Fraction
+from typing import Any, BinaryIO, NamedTuple
+
+import numpy
+
+from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
+
+__all__ = ["Decoded", "NotAContainer", "decode_audio", "library_version", "probe"]
+
+
+class NotAContainer(ContentFault):
+    """The file is not a container PyAV opens."""
+
+
+class Decoded(NamedTuple):
+    """The samples of an audio stream and their layout."""
+
+    samples: numpy.ndarray
+    """Float32 full-scale samples, `(channels, frames)`."""
+    sampling_rate: float
+
+
+def _av() -> Any:  # noqa: ANN401 - the av module
+    try:
+        return importlib.import_module("av")
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(
+            "reading a video container needs the `av` package; install it or run in the pyav env"
+        ) from exc
+
+
+def library_version() -> str | None:
+    """Return the installed `av` version, or None when it is not installed."""
+    try:
+        return str(_av().__version__)
+    except ModuleNotFoundError:
+        return None
+
+
+def _ns(ticks: int | None, time_base: Fraction | None) -> int | None:
+    """Return `ticks` of `time_base` seconds as integer nanoseconds, rounded half to even; None when either is None."""
+    if ticks is None or time_base is None:
+        return None
+    return round(Fraction(ticks) * Fraction(time_base) * NS_PER_S)
+
+
+def _open(av: Any, source: BinaryIO) -> Any:  # noqa: ANN401 - an av container
+    try:
+        return av.open(source)
+    except av.error.FFmpegError as exc:
+        raise NotAContainer(f"not a container PyAV opens: {exc}") from exc
+
+
+def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
+    """Return the plain form of stream `s`, or None for a kind a video does not hold."""
+    start = _ns(s.start_time, s.time_base) or 0
+    base = {
+        "index": s.index,
+        "codec": s.codec_context.name,
+        "start_ns": start,
+        "duration_ns": _ns(s.duration, s.time_base),
+    }
+    context = s.codec_context
+    if s.type == "video":
+        rate = None if s.average_rate is None else float(s.average_rate)
+        return {
+            **base,
+            "kind": "video",
+            "width": context.width,
+            "height": context.height,
+            "frame_rate": rate,
+            "frames": s.frames or None,
+        }
+    if s.type == "audio":
+        return {
+            **base,
+            "kind": "audio",
+            "sampling_rate": float(context.sample_rate),
+            "channels": context.layout.nb_channels,
+        }
+    return None
+
+
+def probe(source: BinaryIO) -> list[dict[str, Any]]:
+    """Return the video and audio streams of the container open on `source`, as stream fields.
+
+    Each stream is the fields of a `VideoStream` or an `AudioStream`.
+    A stream with no start time starts at zero. Frames are not decoded.
+
+    Raises:
+        NotAContainer: if PyAV cannot open it.
+        ModuleNotFoundError: if `av` is not installed.
+    """
+    av = _av()
+    with _open(av, source) as opened:
+        return [found for s in opened.streams if (found := _stream(s)) is not None]
+
+
+def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av container and its decoded frames
+    yield from opened.decode(opened.streams[index])
+
+
+def decode_audio(source: BinaryIO, index: int) -> Decoded:
+    """Return the samples of the audio stream `index` of the container open on `source`, in its rate and channels.
+
+    Integer samples are divided by their full scale, as a sound file's are.
+
+    Raises:
+        NotAContainer: if PyAV cannot open it.
+        ContentFault: if the stream's timestamps jump or overlap by more than a sample, or it holds no samples.
+        ModuleNotFoundError: if `av` is not installed.
+    """
+    av = _av()
+    with _open(av, source) as opened:
+        stream = opened.streams[index]
+        rate = float(stream.codec_context.sample_rate)
+        resampler = None
+        parts: list[numpy.ndarray] = []
+        first_ns: int | None = None
+        held = 0
+        for frame in _frames(opened, index):
+            at = _ns(frame.pts, frame.time_base)
+            if at is not None:
+                first_ns = at if first_ns is None else first_ns
+                drift = abs(at - first_ns - round(Fraction(held) * NS_PER_S / Fraction(rate)))
+                if drift * Fraction(rate) > NS_PER_S:
+                    raise ContentFault(f"audio stream {index} has a timestamp jump of {drift} ns after {held} samples")
+            resampler = resampler or av.AudioResampler(format="fltp", layout=frame.layout, rate=frame.rate)
+            for out in resampler.resample(frame):
+                parts.append(out.to_ndarray())
+                held += out.samples
+        if not parts:
+            raise ContentFault(f"audio stream {index} holds no samples")
+        return Decoded(numpy.concatenate(parts, axis=1).astype(numpy.float32), rate)

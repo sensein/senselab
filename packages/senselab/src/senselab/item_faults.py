@@ -1,6 +1,6 @@
 """Injected per-item faults and audio checks shared by the isolated backends; imports numpy and `senselab_worker`."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 import numpy
@@ -34,6 +34,20 @@ def raise_injected(item_id: str, faults: FakeFaults) -> None:
         raise ContentFault(f"injected failure for item {item_id}")
     if item_id in faults.oom_items:
         raise ResourceFault(f"injected out of memory for item {item_id}")
+
+
+def per_item(
+    items: list[dict[str, Any]], faults: FakeFaults, outputs: Callable[[dict[str, Any]], dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return one `{"outputs": outputs(item)}` per item, or its `{"error": exception}`; faults are injected first."""
+    results: list[dict[str, Any]] = []
+    for item in items:
+        try:
+            raise_injected(item["id"], faults)
+            results.append({"outputs": outputs(item)})
+        except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
+            results.append({"error": exc})
+    return results
 
 
 def mono_samples(

@@ -3,7 +3,8 @@
 A value's wire form is its `model_dump()` with `format` set to its registered tag (`WIRE_FORMATS`): nested
 values are objects, arrays stay arrays (the worker codec sends them as `.npy` files), tuples are lists. A
 regular group read from a file travels as `RegularGroup.decoded_from` builds it, its decoded samples with the file's
-stamp, so it keeps the file's identity and no path reaches a worker.
+stamp, so it keeps the file's identity and no path reaches a worker. A `Video` travels as it is, its path and stamp
+included: a worker reads the file and checks it against the stamp.
 """
 
 from collections.abc import Mapping
@@ -12,6 +13,7 @@ from typing import Any
 from senselab_core.kernel._base import Frozen, FrozenMapping
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.results import (
     Annotation,
@@ -45,6 +47,7 @@ _FORMATTED: tuple[type[Formatted], ...] = (
     TextSpans,
     Trials,
     Metric,
+    Video,
 )
 _SIGNALS: dict[str, type[Frozen]] = {
     "recording@3.0": Recording,

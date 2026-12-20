@@ -40,8 +40,9 @@ from senselab_core.kernel.identity import (
     text_identity_fields,
 )
 from senselab_core.kernel.license import License
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import PlainText, Recording, StaleSource, UndecodableSource, text_identity
-from senselab_core.runtime import series_io
+from senselab_core.runtime import series_io, video_io
 from senselab_core.runtime.audio_io import DECODER, open_audio
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
@@ -57,9 +58,10 @@ from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 
 ITEM_ID = "call"
-_READERS: Mapping[str, tuple[Callable[[str | PathLike[str]], Recording], str]] = {
-    "Audio": (open_audio, DECODER),
-    "RegularSeries": (open_audio, DECODER),
+_READERS: Mapping[str, tuple[Callable[[str | PathLike[str]], Recording | Video], Callable[[], str]]] = {
+    "Audio": (open_audio, lambda: DECODER),
+    "RegularSeries": (open_audio, lambda: DECODER),
+    "Video": (video_io.open_video, video_io.decoder),
 }
 
 
@@ -428,7 +430,7 @@ def input_binding(port_type: str) -> Literal["path", "text", "value"]:
 
 def input_decoder(port_type: str) -> str | None:
     """Return the decoder a path given for `port_type` is read by: its reader's, None for a type without one."""
-    return _READERS[port_type][1] if port_type in _READERS else None
+    return _READERS[port_type][1]() if port_type in _READERS else None
 
 
 def _with_identities(model: type[BaseModel], value: Mapping[str, Any]) -> dict[str, Any]:
@@ -472,11 +474,12 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
     if isinstance(value, str | PathLike) and port_type in kernel_types():
         if port_type not in _READERS:
             raise ValueError(f"input {port!r} is a {port_type}, which is not read from a path; pass the value")
-        reader, decoder = _READERS[port_type]
+        reader, named = _READERS[port_type]
         try:
             value = reader(value)
         except (OSError, StaleSource, UndecodableSource) as err:
             raise InputUnreadable(f"input {port!r} cannot be read: {err}") from err
+        decoder = named()
     series_io.refuse_table_backed(port, value)
     return input_identity(value), value, decoder
 

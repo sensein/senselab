@@ -37,6 +37,8 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "content-root@2",
         "audio@4",
         "audio-file@1",
+        "video-file@1",
+        "video-info@1",
         "weights@3",
         "value@2",
         "provenance-id@4",

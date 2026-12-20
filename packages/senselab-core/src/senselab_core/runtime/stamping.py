@@ -15,7 +15,7 @@ from typing import BinaryIO, NamedTuple, Protocol, TypeVar
 from senselab_worker.chunked import ChunkChecked
 from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, ContentId, content_identity, content_root
 
-from senselab_core.kernel.signals import ChannelInfo, SourceStamp, StaleSource
+from senselab_core.kernel.signals import ChannelInfo, FileStamp, SourceStamp, StaleSource
 
 SOURCE_MEMO_ENTRIES = 65_536
 """How many (path, stamp) entries the per-process stamp memo keeps; the least recently used is evicted first."""
@@ -98,7 +98,7 @@ VERIFIED = Memo(SOURCE_MEMO_ENTRIES)
 """The ctime, by (path, stamp digest), of each file this process stamped; a stamp with one is checked by `os.stat`."""
 
 
-def remember(path: str | os.PathLike[str], stamp: SourceStamp, ctime_ns: int) -> None:
+def remember(path: str | os.PathLike[str], stamp: FileStamp, ctime_ns: int) -> None:
     """Record the ctime of the file at `path` that `stamp` was verified against, so `check` of it is an `os.stat`."""
     VERIFIED.put((os.fspath(path), stamp.canonical_digest()), ctime_ns)
 
@@ -108,7 +108,7 @@ def _stat_fields(st: os.stat_result) -> tuple[int, int, int]:
     return st.st_size, st.st_mtime_ns, st.st_ino
 
 
-def _stamped_fields(stamp: SourceStamp) -> tuple[int, int, int]:
+def _stamped_fields(stamp: FileStamp) -> tuple[int, int, int]:
     return stamp.size, stamp.mtime_ns, stamp.inode
 
 
@@ -172,21 +172,33 @@ def stamp(
     return taken
 
 
-def check(recorded: SourceStamp, path: str | os.PathLike[str], codec: Codec[T]) -> None:
-    """Check that the file at `path` still has the stamp `recorded`.
+def checked_by_stat(recorded: FileStamp, path: str | os.PathLike[str]) -> bool:
+    """Check `recorded` against the file at `path` by `os.stat` when this process took or verified it; else False.
 
-    A stamp this process took from the file at `path` is checked by `os.stat` alone, its ctime included,
-    so a rewrite that restores size and mtime is caught; any other stamp is checked as a decode checks it
-    (`verified`), reading only the chunks the header lies in.
+    The ctime is checked too, so a rewrite that restores size and mtime is caught.
 
     Raises:
         StaleSource: if the file differs from the stamp.
     """
     ctime_ns = VERIFIED.get((os.fspath(path), recorded.canonical_digest()))
-    if ctime_ns is not None:
-        st = os.stat(path)
-        if (*_stat_fields(st), st.st_ctime_ns) != (*_stamped_fields(recorded), ctime_ns):
-            raise StaleSource(f"{path} changed since it was opened: recorded {recorded!r}")
+    if ctime_ns is None:
+        return False
+    st = os.stat(path)
+    if (*_stat_fields(st), st.st_ctime_ns) != (*_stamped_fields(recorded), ctime_ns):
+        raise StaleSource(f"{path} changed since it was opened: recorded {recorded!r}")
+    return True
+
+
+def check(recorded: SourceStamp, path: str | os.PathLike[str], codec: Codec[T]) -> None:
+    """Check that the file at `path` still has the stamp `recorded`.
+
+    A stamp this process took from the file at `path` is checked by `os.stat` alone (`checked_by_stat`); any other
+    stamp is checked as a decode checks it (`verified`), reading only the chunks the header lies in.
+
+    Raises:
+        StaleSource: if the file differs from the stamp.
+    """
+    if checked_by_stat(recorded, path):
         return
     with verified(path, recorded, codec) as (_, ctime_ns):
         pass
@@ -196,7 +208,7 @@ def check(recorded: SourceStamp, path: str | os.PathLike[str], codec: Codec[T]) 
 class _ChunkChecked(ChunkChecked):
     """A `ChunkChecked` over the chunks a stamp records, whose differing chunk is a `StaleSource`."""
 
-    def __init__(self, fd: int, stamp: SourceStamp, path: object) -> None:
+    def __init__(self, fd: int, stamp: FileStamp, path: object) -> None:
         super().__init__(fd, stamp.size, stamp.chunk_size, stamp.chunks, path, StaleSource)
 
 

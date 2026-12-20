@@ -57,6 +57,7 @@ def test_the_policy_file_loads_with_a_set_per_distribution() -> None:
         "senselab-core",
         "senselab-worker",
         "env-lock",
+        "env-lock/av",
         "env-lock/praat",
         "env-lock/opensmile",
         "env-lock/nemo",

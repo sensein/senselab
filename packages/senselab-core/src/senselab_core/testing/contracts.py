@@ -62,6 +62,7 @@ from senselab_core.runtime.licenses import LockRecords, backend_license, check_l
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.testing.synth_video import contract_video
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
@@ -173,6 +174,11 @@ def _text(item: str, port: str) -> dict[str, Any]:
     return PlainText(content=f"Maria Lopez called {port} from 617-555-{digits:04d} about item {item}.").model_dump()
 
 
+def _video(item: str, port: str) -> dict[str, Any]:
+    """Return the wire form of a synthetic video whose length and pattern are set by the item and port."""
+    return contract_video(item, port, _digits(item, port))
+
+
 def _digits(item: str, port: str) -> int:
     return int(identity_digest("contract-probe@1", [item, port])[:4], 16)
 
@@ -268,6 +274,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "RegularSeries": _regular_series,
     "Recording": _recording,
     "Audio": _audio,
+    "Video": _video,
     "Text": _text,
     "Transcript": _transcript,
     "Intervals": _intervals,

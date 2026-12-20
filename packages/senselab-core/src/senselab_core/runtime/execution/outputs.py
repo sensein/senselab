@@ -15,6 +15,7 @@ from senselab_core.kernel.content import Keyed, content_identity
 from senselab_core.kernel.declare import TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import readable
 from senselab_core.kernel.identity import IdentityPolicy
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
@@ -39,14 +40,14 @@ class IdentitiesMismatch(ValueError):
 
 
 def anchors_of(values: Iterable[object]) -> Anchors:
-    """Return, for each recording input not on the clock its identity names, that clock's anchor and its own.
+    """Return, for each recording or video input not on the clock its identity names, that clock's anchor and its own.
 
     Raises:
         AmbiguousClock: two recording inputs of one content carry different anchors.
     """
     readers: dict[str, TimeAnchor] = {}
     for v in values:
-        if isinstance(v, Recording) and readers.setdefault(v.identity, v.anchor) != v.anchor:
+        if isinstance(v, Recording | Video) and readers.setdefault(v.identity, v.anchor) != v.anchor:
             raise AmbiguousClock(f"recording inputs of {v.identity} carry anchors on two clocks; pass one anchor")
     return tuple(
         (TimeAnchor(clock_id=identity, absolute_start_ns=None), anchor)

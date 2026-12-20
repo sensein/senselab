@@ -91,35 +91,42 @@ class ChannelInfo(Frozen):
     reference: str | None = None
 
 
-class SourceStamp(Frozen):
-    """What a source file was when a reader opened it: its stat fields, a digest of its sound header, and its content.
+class FileStamp(Frozen):
+    """What a file was when a reader opened it: its stat fields, a digest of its header, and its chunked content.
 
-    `header` is `value_digest("soundfile.info", {frames, channels, samplerate, format, subtype})`;
-    `frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel
-    layout the stamp was taken under, so a stamp of the same file under another layout is another stamp.
     `chunks` are the sha256 of each consecutive `chunk_size`-byte chunk of the file and `content` their root, as
-    `senselab_worker.hashing.content_identity` gives them; `content` is the identity root of a recording of that
+    `senselab_worker.hashing.content_identity` gives them; `content` is the identity root of a value read from that
     file. A windowed read verifies only the chunks it touches. Stamps are taken and checked by
-    `senselab_core.runtime.stamping`.
+    `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.
     """
 
     size: int = Field(ge=0)
     mtime_ns: int
     inode: int = Field(ge=0)
     device: int = Field(ge=0)
-    frames: int = Field(ge=0)
-    channels: tuple[ChannelInfo, ...] = Field(min_length=1)
-    sampling_rate: Rate
     header: NonEmptyStr
     chunk_size: int = Field(ge=1)
     chunks: tuple[Hex64, ...]
     content: Hex64
 
     @model_validator(mode="after")
-    def _one_digest_per_chunk(self) -> "SourceStamp":
+    def _one_digest_per_chunk(self) -> Self:
         if len(self.chunks) != -(-self.size // self.chunk_size):
             raise ValueError(f"{len(self.chunks)} chunk digests for {self.size} bytes in {self.chunk_size}-byte chunks")
         return self
+
+
+class SourceStamp(FileStamp):
+    """What a sound file was when a reader opened it: its `FileStamp`, the layout of its samples.
+
+    `header` is `value_digest("soundfile.info", {frames, channels, samplerate, format, subtype})`;
+    `frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel
+    layout the stamp was taken under, so a stamp of the same file under another layout is another stamp.
+    """
+
+    frames: int = Field(ge=0)
+    channels: tuple[ChannelInfo, ...] = Field(min_length=1)
+    sampling_rate: Rate
 
 
 class SourceReader(Protocol):
