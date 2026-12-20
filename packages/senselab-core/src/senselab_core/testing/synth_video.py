@@ -54,6 +54,12 @@ def _tone(first: int, count: int) -> bytes:
     return numpy.round(wave * PCM_FULL_SCALE).astype("<i2").tobytes()
 
 
+def avi_audio(frames: int) -> numpy.ndarray:
+    """Return the `(1, samples)` float32 full-scale samples a decoder reads from the audio of `write_avi`."""
+    pcm = numpy.frombuffer(_tone(0, frames * (AVI_AUDIO_RATE // AVI_FPS)), dtype="<i2")
+    return (pcm.astype(numpy.float32) / numpy.float32(PCM_FULL_SCALE + 1))[None, :]
+
+
 def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
     """Write an AVI of `frames` 24-bit RGB frames and mono 16-bit audio of a tone, and return `path`.
 
