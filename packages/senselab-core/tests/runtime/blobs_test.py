@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import blobs, video_io
+from senselab_core.runtime import blobs, storage, video_io
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 from senselab_core.runtime.execution.portable import SenselabReuse, collect_store, open_store, recorded_blobs
 from senselab_core.runtime.store import output_identity
@@ -473,6 +473,63 @@ def test_a_writer_whose_content_directory_is_claimed_after_it_moved_the_file_in_
     assert fired and Path(kept["source"]).read_bytes() == b"carried" and Path(kept["source"]).parent == holder
 
 
+def test_a_put_back_never_replaces_the_directory_a_writer_made_under_the_name(
+    store: Store, anchor: dict[str, Any]
+) -> None:
+    """A claim put back while a writer has made its own empty directory keeps the writer's and merges its file in."""
+    old = _kept(store, b"merged", anchor)
+    name = old["stamp"]["content"]
+    holder = Path(old["source"]).parent
+    _aged(store, old)
+    reads: list[int] = []
+    made: list[int] = []
+
+    def referenced() -> set[str]:
+        reads.append(1)
+        if len(reads) == 2:  # the claim is made; a writer makes an empty directory; an entry now names the content
+            holder.mkdir()
+            made.append(holder.stat().st_ino)
+            return {name}
+        return set()
+
+    assert blobs.collect(store, referenced) == []
+    assert holder.stat().st_ino == made[0] and not _claimed(store)
+    assert Path(old["source"]).read_bytes() == b"merged"
+
+
+def test_a_writer_whose_destination_vanished_before_the_move_in_retries_while_its_source_exists(
+    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A destination removed after the writer's touch is not the source's fault: the install starts again."""
+    incoming = blobs.incoming_dir(store)
+    form = _written(incoming, "e.mp4", b"retried", anchor)
+    holder = _blobs(store) / from_wire_form(form).stamp.content  # type: ignore[attr-defined]
+    fired: list[int] = []
+    utime = os.utime
+
+    def removing(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - os.utime's own signature
+        utime(*args, **kwargs)
+        if not fired:
+            fired.append(1)
+            shutil.rmtree(holder)
+
+    monkeypatch.setattr(os, "utime", removing)
+    kept = blobs.keep(store, incoming, [form])[0]
+    assert fired and Path(kept["source"]).read_bytes() == b"retried"
+
+
+def test_a_writer_whose_source_is_gone_is_a_content_fault(store: Store, anchor: dict[str, Any]) -> None:
+    """Only a source that is no longer there is the item's fault."""
+    incoming = blobs.incoming_dir(store)
+    form = _written(incoming, "f.mp4", b"vanished", anchor)
+    video = from_wire_form(form)
+    assert isinstance(video, Video)
+    taken = video_io.stamp(video.source)
+    (incoming / "f.mp4").unlink()
+    with pytest.raises(ContentFault, match="gone"):
+        blobs._install(store, incoming, "f.mp4", taken)  # noqa: SLF001
+
+
 def test_the_content_directory_is_touched_without_explicit_times(
     store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -519,3 +576,15 @@ def test_the_output_directory_is_touched_while_the_body_runs_and_not_when_the_re
         while tmp_path.stat().st_mtime == 0.0 and time.monotonic() < deadline:
             threading.Event().wait(0.01)
     assert tmp_path.stat().st_mtime > 0.0
+
+
+def test_a_rename_with_no_replace_refuses_an_existing_name_even_an_empty_directory(tmp_path: Path) -> None:
+    """The put-back's rename leaves a directory that is there, empty or not, and moves into a free name."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    with pytest.raises(FileExistsError):
+        storage.rename_no_replace(tmp_path, "a", "b")
+    storage.rename_no_replace(tmp_path, "a", "c")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["b", "c"]
+    with pytest.raises(FileNotFoundError):
+        storage.rename_no_replace(tmp_path, "a", "d")

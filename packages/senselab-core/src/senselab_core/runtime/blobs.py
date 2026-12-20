@@ -163,20 +163,31 @@ def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
         origin, where = request, name
         try:
             while True:
-                with blobs.child(taken.content, create=True, mode=store.policy.side_mode) as holder:
-                    if not storage.touch_directory(Path(holder.path), holder.fstat()):
-                        continue
-                    kept = _move_in(origin, where, holder, final, taken, store.policy.file_mode)
-                    if _names(blobs, taken.content, holder):
-                        return Path(holder.path) / final
-                    if origin is not request:
-                        origin.close()
-                    origin, where = holder.dup(), kept
-        except FileNotFoundError as exc:
-            raise ContentFault(f"the output file {incoming / name} is gone: {exc.strerror or exc}") from exc
+                try:
+                    with blobs.child(taken.content, create=True, mode=store.policy.side_mode) as holder:
+                        if not storage.touch_directory(Path(holder.path), holder.fstat()):
+                            continue
+                        kept = _move_in(origin, where, holder, final, taken, store.policy.file_mode)
+                        if _names(blobs, taken.content, holder):
+                            return Path(holder.path) / final
+                        if origin is not request:
+                            origin.close()
+                        origin, where = holder.dup(), kept
+                except FileNotFoundError as exc:
+                    if not _present(origin, where):
+                        raise ContentFault(f"the output file {incoming / name} is gone: {exc.strerror or exc}") from exc
         finally:
             if origin is not request:
                 origin.close()
+
+
+def _present(parent: Any, name: str) -> bool:  # noqa: ANN401 - an open StorageDir
+    """Whether `name` is in `parent`."""
+    try:
+        parent.lstat(name)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _names(blobs: Any, content: str, holder: Any) -> bool:  # noqa: ANN401 - open StorageDirs
@@ -321,21 +332,30 @@ def _claim_time(name: str) -> float | None:
 def _released(parent: Any, name: str, claim: str, *, remove: bool) -> bool:  # noqa: ANN401 - an open StorageDir
     """Remove the claimed `claim` if `remove`, else put it back as `name`; say whether this collector removed it.
 
-    A claim that is gone is another collector's. A name a writer has made anew meanwhile is not replaced: the claimed
-    directory is removed, since the writer's holds the same content.
+    A claim that is gone is another collector's. The put-back never replaces a directory: where a writer has made
+    `name` anew meanwhile, the claim's file is moved into it if it has none, and the claim is removed.
     """
     try:
         if not remove:
             try:
-                parent.rename(claim, parent, name)
+                storage.rename_no_replace(Path(parent.path), claim, name)
                 return False
-            except OSError as exc:
-                if isinstance(exc, FileNotFoundError):
-                    return False
+            except FileExistsError:
+                _merged(parent, claim, name)
+                parent.remove_tree(claim)
+                return False
         parent.remove_tree(claim)
     except FileNotFoundError:
         return False
     return True
+
+
+def _merged(parent: Any, claim: str, name: str) -> None:  # noqa: ANN401 - an open StorageDir
+    """Move each blob file of the claimed directory into `name` in `parent` that does not hold it."""
+    with parent.child(claim) as old, parent.child(name) as new:
+        for file in old.names():
+            if _NAME.fullmatch(file) and not _present(new, file):
+                old.rename(file, new, file)
 
 
 def _old(parent: Any, name: str, cutoff: float) -> bool:  # noqa: ANN401 - an open StorageDir

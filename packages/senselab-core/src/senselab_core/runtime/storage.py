@@ -24,6 +24,7 @@
 """
 
 import contextlib
+import ctypes
 import errno
 import logging
 import os
@@ -168,6 +169,37 @@ def set_mode(fd: int, mode: int) -> None:
         except PermissionError:
             if attempt == mode & ~stat.S_ISGID:
                 raise
+
+
+_AT_FDCWD = -100  # invariant: the value of AT_FDCWD in <fcntl.h> on Linux
+_RENAME_NOREPLACE = 1  # invariant: renameat2's flag on Linux
+_RENAME_EXCL = 4  # invariant: renamex_np's flag on macOS
+
+
+def rename_no_replace(parent: Path, source: str, target: str) -> None:
+    """Rename `source` to `target` in the directory at `parent`, which must not hold `target`.
+
+    The kernel refuses to replace it where the platform has such a rename (`renameat2` or `renamex_np`); elsewhere
+    the name is checked first, which leaves a window.
+
+    Raises:
+        FileExistsError: `target` exists.
+        FileNotFoundError: `source` does not.
+    """
+    old, new = os.fspath(parent / source).encode(), os.fspath(parent / target).encode()
+    libc = ctypes.CDLL(None, use_errno=True)
+    if hasattr(libc, "renameat2"):
+        done = libc.renameat2(_AT_FDCWD, old, _AT_FDCWD, new, _RENAME_NOREPLACE)
+    elif hasattr(libc, "renamex_np"):
+        done = libc.renamex_np(old, new, _RENAME_EXCL)
+    else:
+        if os.path.lexists(parent / target):
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(parent / target))
+        os.rename(parent / source, parent / target)
+        return
+    if done != 0:
+        code = ctypes.get_errno()
+        raise (FileExistsError if code == errno.EEXIST else OSError)(code, os.strerror(code), str(parent / target))
 
 
 def touch_directory(path: Path, expected: os.stat_result) -> bool:
