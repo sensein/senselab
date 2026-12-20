@@ -19,7 +19,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import read_events, run_dir_of
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.run import Output, ResultSet
+from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.planner import NotRunYet, plan, resume
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root

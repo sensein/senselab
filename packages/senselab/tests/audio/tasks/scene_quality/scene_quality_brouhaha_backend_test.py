@@ -1,6 +1,7 @@
 """The `brouhaha` backend of `audio.scene_quality`: its frames, faults, model and the isolated worker's contract."""
 
 import sys
+from fractions import Fraction
 from types import SimpleNamespace
 from typing import Any
 
@@ -87,16 +88,26 @@ def test_output_is_one_row_per_frame_with_a_column_each_for_vad_snr_and_c50() ->
     assert list(out.label) == list(range(len(out.start_ns)))
 
 
+def _centred_cells(frames: int, duration_ns: int) -> tuple[list[int], list[int]]:
+    """Each frame's step cell centred on the middle of its receptive field `[k * step, k * step + field)`, clamped."""
+    step, field = bh.FRAME_STEP_SAMPLES, bh.RECEPTIVE_FIELD_SAMPLES
+    centres = [(Fraction(field, 2) + k * step) * SAMPLE_NS for k in range(frames)]
+    half = Fraction(step, 2) * SAMPLE_NS
+
+    def clamped(t: Fraction) -> int:
+        return int(max(Fraction(0), min(Fraction(duration_ns), t)))
+
+    return [clamped(c - half) for c in centres], [clamped(c + half) for c in centres]
+
+
 @pytest.mark.logic
 @pytest.mark.parametrize("samples", [991, 992, 1_260, 1_261, 2_700, 2_701, 16_000, 100_001])
-def test_each_frame_is_a_step_cell_from_its_start_and_the_last_ends_with_the_audio(samples: int) -> None:
-    """Row i is `[i * step, (i + 1) * step)` clamped to the audio's end, at lengths that are not a step multiple."""
+def test_each_frame_is_a_step_cell_centred_on_its_receptive_field_and_clamped_to_the_audio(samples: int) -> None:
+    """Row k is the step cell centred on `k * step + field / 2`, at lengths that are not a step multiple."""
     out = _frames(_run([_item("a", _audio(samples))])[0])
-    step, duration = bh.FRAME_STEP_SAMPLES * SAMPLE_NS, samples * SAMPLE_NS
-    assert len(out.start_ns) == bh.StubModel.frame_count(samples)
-    assert list(out.start_ns) == [min(i * step, duration) for i in range(len(out.start_ns))]
-    assert list(out.end_ns) == [min((i + 1) * step, duration) for i in range(len(out.start_ns))]
-    assert out.end_ns[-1] == duration and (out.start_ns <= out.end_ns).all()
+    starts, ends = _centred_cells(bh.StubModel.frame_count(samples), samples * SAMPLE_NS)
+    assert list(out.start_ns) == starts and list(out.end_ns) == ends
+    assert out.end_ns[-1] == samples * SAMPLE_NS and (out.start_ns <= out.end_ns).all()
 
 
 @pytest.mark.logic
@@ -191,15 +202,16 @@ SWEEP = [*range(bh.RECEPTIVE_FIELD_SAMPLES, 4_000, 7), 96_000, 96_120, 216_000, 
 
 @pytest.mark.logic
 @pytest.mark.parametrize("extra", [0, 1])
-def test_the_rows_tile_the_audio_whether_or_not_the_model_returns_a_frame_past_the_step_cells(extra: int) -> None:
-    """A frame whose step cell starts at or past the audio's end is dropped: a row per cell, the last ending with it."""
-    step = bh.FRAME_STEP_SAMPLES * SAMPLE_NS
+def test_the_rows_are_the_audio_s_frames_whether_or_not_the_model_returns_a_frame_past_the_step_cells(
+    extra: int,
+) -> None:
+    """A frame past the audio's step cells is dropped: a row per frame of the audio, the last ending with it."""
     for samples in SWEEP:
         [result] = _run([_item("a", _audio(samples))], model=Extra(extra))
         out, values = _frames(result), _values(result)
         cells = bh.StubModel.frame_count(samples)
-        assert list(out.start_ns) == [i * step for i in range(cells)], samples
-        assert out.end_ns[-1] == samples * SAMPLE_NS and out.start_ns[-1] < samples * SAMPLE_NS, samples
+        assert list(out.start_ns) == _centred_cells(cells, samples * SAMPLE_NS)[0], samples
+        assert out.end_ns[-1] == samples * SAMPLE_NS, samples
         assert list(values[:, 0]) == list(range(cells)), samples
     assert len({n % bh.FRAME_STEP_SAMPLES for n in SWEEP}) == bh.FRAME_STEP_SAMPLES
 

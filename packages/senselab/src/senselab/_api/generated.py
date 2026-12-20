@@ -46,6 +46,9 @@ import senselab.audio.tasks.classify.transformers_backend
 import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
+import senselab.audio.tasks.redact.mask
+import senselab.multimodal.tasks.demux.declaration
+import senselab.multimodal.tasks.demux.pyav_backend
 import senselab.labels.tasks.membership
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
@@ -63,16 +66,18 @@ from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Text
 from senselab_core.runtime.call import Result, TaskCall
-from senselab_core.runtime.execution.run import ResultSet
+from senselab_core.runtime.execution.results import ResultSet
 from typing import Any, Literal
 
 __all__ = [
     "audio",
     "labels",
     "metrics",
+    "multimodal",
     "signal",
     "text",
 ]
@@ -1113,6 +1118,111 @@ class audio:
             backend_params=backend_params,
         )(audio)
 
+    class Redact(ConfiguredTask):
+        """The configured, immutable task audio.redact v1 (transform): audio, spans, transcript -> audio, masked."""
+
+        name = "audio.redact"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            pad_s: float,
+            fill: Literal["silence", "bleep"],
+            bleep_hz: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            pad_s: float = UNSET,
+            fill: Literal["silence", "bleep"] = UNSET,
+            bleep_hz: float | None = UNSET,
+        ) -> "audio.Redact":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: TextSpans | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                    "transcript": transcript,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: TextSpans | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                    "transcript": transcript,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def redact(
+        audio: Audio | str | PathLike[str],
+        spans: TextSpans | str | PathLike[str],
+        transcript: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        pad_s: float,
+        fill: Literal["silence", "bleep"],
+        bleep_hz: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.Redact` on the inputs: exactly `audio.Redact(model, **params)(...)`."""
+        return _audio_Redact(
+            model,
+            pad_s=pad_s,
+            fill=fill,
+            bleep_hz=bleep_hz,
+            backend_params=backend_params,
+        )(audio, spans, transcript)
+
 
 class labels:
     """The `labels.*` tasks."""
@@ -1619,11 +1729,98 @@ class metrics:
         )(reference, hypothesis)
 
 
+class multimodal:
+    """The `multimodal.*` tasks."""
+
+    class Demux(ConfiguredTask):
+        """The configured, immutable task multimodal.demux v1 (transform): video -> audio."""
+
+        name = "multimodal.demux"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            stream: int | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "stream": stream,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            stream: int | None = UNSET,
+        ) -> "multimodal.Demux":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "stream": stream,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def demux(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        stream: int | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `multimodal.Demux` on the inputs: exactly `multimodal.Demux(model, **params)(...)`."""
+        return _multimodal_Demux(
+            model,
+            stream=stream,
+            backend_params=backend_params,
+        )(video)
+
+
 class signal:
     """The `signal.*` tasks."""
 
     class Resample(ConfiguredTask):
-        """The configured, immutable task signal.resample v4 (transform): series -> series."""
+        """The configured, immutable task signal.resample v5 (transform): series -> series."""
 
         name = "signal.resample"
 
@@ -3330,6 +3527,7 @@ _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
 _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
+_audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
@@ -3341,6 +3539,7 @@ _metrics_Eer = metrics.Eer
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
+_multimodal_Demux = multimodal.Demux
 _signal_Activity = signal.Activity
 _signal_Channels = signal.Channels
 _signal_Crop = signal.Crop

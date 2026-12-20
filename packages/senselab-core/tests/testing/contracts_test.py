@@ -31,12 +31,21 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
+from senselab_core.kernel.results import TextSpans, Transcript
+from senselab_core.kernel.signals import Audio, PlainText
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.worker_client import WorkerFatal
 from senselab_core.testing import contracts
-from senselab_core.testing.contracts import PLACEMENT_ONLY, WIRE_INPUTS, batch_invariance_cases, contract_cases
+from senselab_core.testing.contracts import (
+    PLACEMENT_ONLY,
+    WIRE_INPUTS,
+    batch_invariance_cases,
+    contract_cases,
+    contract_items,
+)
 from senselab_worker.fake import FakeFaults
 
 
@@ -595,3 +604,21 @@ def test_like_keeps_class_fails_a_class_dropped_or_refused_without_naming_it(mod
     """A bare group for accelerometry, or a plain content fault on it, is a class dropped: the case fails."""
     with pytest.raises(AssertionError):
         contracts._like_keeps_class(*_like_identity(mode))
+
+
+@pytest.mark.logic
+def test_contract_items_of_one_recording_share_its_clock_and_the_text_of_its_spans() -> None:
+    """Each item's transcript is on its audio's clock and inside it, over the text of its spans, its words timed."""
+    task = _registry({"inputs": {"audio": "Audio", "spans": "TextSpans", "transcript": "Transcript"}}).tasks()[0]
+    duration = contracts.AUDIO_FRAMES * 10**9 // contracts.AUDIO_RATE
+    for item in contract_items(task):
+        audio, spans, transcript = (from_wire_form(item["inputs"][p]) for p in ("audio", "spans", "transcript"))
+        assert isinstance(audio, Audio) and isinstance(spans, TextSpans) and isinstance(transcript, Transcript)
+        assert transcript.extent is not None and transcript.extent.end_ns <= duration
+        nodes = [m for segment in transcript.segments for m in segment.nodes()]
+        assert {m.span.clock_id for m in nodes if m.span} | {transcript.extent.clock_id} == {audio.anchor.clock_id}
+        text = " ".join(n.text for n in transcript.segments)
+        assert spans.text == PlainText(content=text).identity and spans.length == len(text)
+        words = [m for n in transcript.segments for m in n.children]
+        assert [w.text for w in words] == text.split()
+        assert all(w.span is not None and w.span.end_ns > w.span.start_ns for w in words)

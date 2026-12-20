@@ -37,10 +37,11 @@ environments.
   models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each
   window; changing `top_k` never reruns the model. `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
-  frame with voice activity, SNR and C50 (Brouhaha, in its own env). `audio.speaker_enrollment` pools the embeddings
-  of one speaker's recordings into one unit enrolment vector (run over a participant key), and
-  `audio.speaker_similarity` scores two embeddings by cosine or centred cosine; both run on the host and rerun no
-  model. Pipelines are not ported yet.
+  frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
+  and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
+  audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrolment vector (run over a
+  participant key), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
+  `audio.embedding_centre` centre them; all run on the host and rerun no model. Pipelines are not ported yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.

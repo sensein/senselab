@@ -99,6 +99,7 @@ IssueCode = Literal[
     "group_mismatch",
     "over_without_records",
     "split_nested_output",
+    "output_per_element",
     "cycle",
     "unbound_input",
     "route_outputs_differ",

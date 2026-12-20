@@ -10,6 +10,7 @@ import numpy
 import pytest
 from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.token_confidence import (
+    Blocks,
     capture_token_confidence,
     merge_confidence_blocks,
     word_confidences,
@@ -21,7 +22,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault, ResourceFault, error_record
+from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault, error_record
 from senselab_worker.serve import call_handle
 
 LOCK_RECORDS = packaged_lock_records("senselab")
@@ -128,7 +129,64 @@ def test_capture_leaves_a_generate_that_refuses_the_flags_untouched() -> None:
     pipe = Pipe()
     with capture_token_confidence(pipe) as blocks:
         assert pipe.model.generate(1) == 2
-    assert blocks == [] and "generate" not in vars(pipe.model)
+    assert blocks == [] and blocks.missed == 1 and "generate" not in vars(pipe.model)
+
+
+def _scored(*, logits: list[Any], sequences: Any, special_token_ids: object = None) -> list[dict[str, Any]]:  # noqa: ANN401
+    """One block per row, its token the row's id; `logits` of `["unreadable"]` cannot be scored."""
+    if logits == ["unreadable"]:
+        raise ValueError("unreadable logits")
+    return [{"tokens": [int(row[0])], "token_logprob": [-0.5], "avg_logprob": -0.5} for row in sequences]
+
+
+class _Generating:
+    """A pipeline whose model generates for the rows it is given; a call marked `bad` returns unreadable logits."""
+
+    def __init__(self) -> None:
+        self.model = SimpleNamespace(generate=self._generate)
+
+    @staticmethod
+    def _generate(rows: list[int], bad: bool, **flags: bool) -> Any:  # noqa: ANN401
+        return SimpleNamespace(logits=["unreadable"] if bad else [rows], sequences=numpy.array(rows).reshape(-1, 1))
+
+
+@pytest.mark.logic
+def test_a_confidence_block_is_never_paired_with_an_item_by_position_when_a_call_recorded_none() -> None:
+    """Two items over three windows, the call holding the second item's window unreadable: the blocks are not paired."""
+    pipe = _Generating()
+    with capture_token_confidence(pipe, score=_scored) as blocks:
+        pipe.model.generate([0, 1], False)
+        pipe.model.generate([2], True)
+    assert len(blocks) == 2 and blocks.missed == 1
+    with pytest.raises(InfrastructureFault, match="cannot be paired"):
+        hf._block(blocks, 2, 1)
+
+
+@pytest.mark.logic
+def test_a_call_whose_output_has_no_logits_or_segments_is_a_missed_call() -> None:
+    """A generate output with nothing to score adds no block and counts as missed."""
+    model = SimpleNamespace(generate=lambda rows, **flags: SimpleNamespace(sequences=numpy.array(rows).reshape(-1, 1)))
+    with capture_token_confidence(SimpleNamespace(model=model), score=_scored) as blocks:
+        model.generate([0])
+    assert list(blocks) == [] and blocks.missed == 1
+
+
+@pytest.mark.logic
+def test_blocks_of_calls_that_all_recorded_pair_with_their_items() -> None:
+    """Two items with a window each, every call recorded: item `i` takes block `i`."""
+    pipe = _Generating()
+    with capture_token_confidence(pipe, score=_scored) as blocks:
+        pipe.model.generate([0], False)
+        pipe.model.generate([1], False)
+    assert blocks.missed == 0 and [hf._block(blocks, 2, i) for i in (0, 1)] == list(blocks)
+
+
+@pytest.mark.logic
+def test_a_lone_items_partial_blocks_are_not_merged_into_a_confidence() -> None:
+    """One window of a lone item recorded and another not: the mean over the one is not the item's confidence."""
+    blocks = Blocks([{"tokens": [1], "token_logprob": [-1.0], "avg_logprob": -1.0}])
+    blocks.missed = 1
+    assert hf._block(blocks, 1, 0) is None
 
 
 @pytest.mark.logic

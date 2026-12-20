@@ -14,6 +14,7 @@ from senselab_core.kernel.dataset import InputManifest, Record
 from senselab_core.kernel.plan import LogicalPlan, plan_hash
 from senselab_core.runtime import planner
 from senselab_core.runtime.config import load_yaml
+from senselab_core.runtime.execution import results as results_module
 from senselab_core.runtime.execution import run as run_module
 from senselab_core.runtime.execution.events import RunStatus
 from senselab_core.runtime.execution.warm import PoolSession, worker_classes
@@ -110,12 +111,20 @@ Fields: {_api.field_names(RunStatus)}.
 
 ## `ResultSet`
 
-{_api.doc(run_module.ResultSet)}
+{_api.doc(results_module.ResultSet)}
 
-{_api.members(run_module.ResultSet, ("outputs", "to_frame"))}
+{_api.members(results_module.ResultSet, ("outputs", "to_frame"))}
 Properties:
 
-{_api.properties(run_module.ResultSet, ("failures", "shared"))}
+{_api.properties(results_module.ResultSet, ("failures", "shared", "groups"))}
+
+## `Group`
+
+{_api.doc(results_module.Group)}
+
+## `OnceJob`
+
+{_api.doc(results_module.OnceJob)}
 
 ## Resuming a run
 

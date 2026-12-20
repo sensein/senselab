@@ -151,3 +151,11 @@ types:
       second: {close: embedding}
       same: exact
       space: exact
+  video@1:
+    fields:
+      format: exact
+      identity: exact
+      anchor.*: exact
+      source: exact
+      stamp*: exact
+      streams*: exact

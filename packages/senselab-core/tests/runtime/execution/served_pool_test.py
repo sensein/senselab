@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.runtime.execution.run import start
+from senselab_core.testing import pools
 from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
@@ -55,3 +56,27 @@ def test_closing_the_helper_stops_its_workers_without_waiting_for_them_to_idle_o
     finally:  # a worker close left running would never idle out: stop it, so the failure does not hang the session
         for worker in pool.workers:
             worker.stop.set()
+
+
+GIB = 2**30
+"""Host byte counts a fake reader gives: one GiB, a size no test process reaches by its own loads."""
+
+
+def test_since_start_reads_the_bytes_gained_over_the_resident_bytes_at_its_start() -> None:
+    """`since_start` subtracts the resident bytes its reader gave when made, keeps None, and gives no negative bytes."""
+    held: dict[str, tuple[int, int | None]] = {"now": (5 * GIB, 6 * GIB)}
+    gained = pools.since_start(lambda: held["now"])
+    held["now"] = (7 * GIB, 8 * GIB)
+    assert gained() == (2 * GIB, 3 * GIB)
+    held["now"] = (4 * GIB, None)
+    assert gained() == (0, None)
+
+
+def test_a_served_worker_reads_the_host_bytes_gained_since_it_started(tmp_path: Path) -> None:
+    """Each worker on a thread of this process reads the host bytes its reader gained since that worker started."""
+    held: dict[str, tuple[int, int | None]] = {"now": (5 * GIB, 6 * GIB)}
+    with served(tmp_path / "pool", store=tmp_path / "store", memory=lambda: held["now"]) as (_, pool):
+        held["now"] = (7 * GIB, 8 * GIB)
+        pool.serve()
+        held["now"] = (8 * GIB, 9 * GIB)
+        assert [worker.memory() for worker in pool.workers] == [(3 * GIB, 4 * GIB), (1 * GIB, 2 * GIB)]

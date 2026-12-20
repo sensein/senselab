@@ -19,12 +19,13 @@ from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import FakeFaults, injected, without_fault
-from senselab_worker.faults import FaultClass, classify
+from senselab_worker.faults import FaultClass, InfrastructureFault, classify
 from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.audio.tasks.speech_to_text.token_confidence import (
+    Blocks,
     capture_token_confidence,
     merge_confidence_blocks,
     special_token_ids,
@@ -58,7 +59,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="2",
+    version="3",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -234,8 +235,17 @@ def _transcribe(
     ]
 
 
-def _block(blocks: list[dict[str, Any]], count: int, index: int) -> dict[str, Any] | None:
-    """Return the confidence block of item `index`: one per item, or all merged for a lone item, else none."""
+def _block(blocks: Blocks, count: int, index: int) -> dict[str, Any] | None:
+    """Return the confidence block of item `index`: one per item, or all merged for a lone item, else none.
+
+    Raises:
+        InfrastructureFault: if several items ran and some generate call recorded no block, so no block can be
+            attributed to its item.
+    """
+    if count > 1 and blocks and blocks.missed:
+        raise InfrastructureFault(f"{blocks.missed} generate calls recorded no confidence; blocks cannot be paired")
+    if blocks.missed:
+        return None
     if len(blocks) == count:
         return blocks[index]
     if count == 1 and blocks:

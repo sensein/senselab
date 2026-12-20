@@ -12,6 +12,7 @@ from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile
+from senselab_core.runtime.execution.results import NotRun
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.workers import RealWorkers
 
@@ -22,6 +23,8 @@ MODEL = "speechbrain/spkrec-ecapa-voxceleb"
 RATE = 16_000
 WINDOW_S, HOP_S = 2.0, 1.0
 """The enrolment windows of 1.x's profile: each recording is cut into windows of this length and hop."""
+FIRST, SECOND = "01", "02"
+"""The participants of the layout: two one-window recordings of the first, one two-window recording of the second."""
 TWO_WINDOWS_S = 3.0
 """A recording of this length holds two windows of `WINDOW_S` on a `HOP_S` hop."""
 
@@ -85,21 +88,24 @@ def _embedded(workers: RealWorkers, signals: list[numpy.ndarray]) -> list[numpy.
     return found
 
 
-def _enrolled(tmp_path: Path, profile: ExecutionProfile, aggregate: Aggregate) -> list[numpy.ndarray]:
+def _enrolled(tmp_path: Path, profile: ExecutionProfile, aggregate: Aggregate) -> dict[str, numpy.ndarray]:
+    """Run the pipeline over the layout and return each participant's enrolment by its id."""
     with sl.use(execution=profile, store=tmp_path / f"store-{aggregate}"):
         results = sl.run(_pipeline(aggregate), sl.Dataset.layout(tmp_path / "bids"))
     assert not results.failures
-    vectors = []
-    for raw in results.outputs("speaker").values():
-        assert isinstance(raw, Mapping), raw
+    assert all(not isinstance(given, NotRun) for _, given in results.groups["sub"]), results.groups["sub"]
+    found = {}
+    for participant, raw in results.outputs("speaker").items():
+        assert isinstance(raw, Mapping), (participant, raw)
         got = from_wire_form(raw)
         assert isinstance(got, Embedding)
-        vectors.append(numpy.asarray(got.vector, dtype=numpy.float64))
-    return vectors
+        found[participant] = numpy.asarray(got.vector, dtype=numpy.float64)
+    assert sorted(found) == [FIRST, SECOND]
+    return found
 
 
-def _nearest(vectors: list[numpy.ndarray], expected: numpy.ndarray, bound: Any) -> bool:  # noqa: ANN401
-    return any(numpy.isclose(v, expected, rtol=bound.rtol, atol=bound.atol).all() for v in vectors)
+def _is(vector: numpy.ndarray, expected: numpy.ndarray, bound: Any) -> bool:  # noqa: ANN401
+    return bool(numpy.isclose(vector, expected, rtol=bound.rtol, atol=bound.atol).all())
 
 
 @pytest.mark.usecase
@@ -119,12 +125,9 @@ def test_each_participants_enrolment_reads_the_windows_of_its_recordings_flat_an
     )
     assert not numpy.allclose(first_a, second_a, atol=1e-3) and not numpy.allclose(first_b, second_b, atol=1e-3)
     medoids = _enrolled(tmp_path, profile, "medoid")
-    assert len(medoids) == 2
-    assert _nearest(medoids, first_a, bound) and not _nearest(medoids, second_a, bound), "recordings out of order"
-    assert _nearest(medoids, first_b, bound) and not _nearest(medoids, second_b, bound), "windows out of order"
+    assert _is(medoids[FIRST], first_a, bound) and not _is(medoids[FIRST], second_a, bound), "recordings out of order"
+    assert _is(medoids[SECOND], first_b, bound) and not _is(medoids[SECOND], second_b, bound), "windows out of order"
     means = _enrolled(tmp_path, profile, "spherical_mean")
-    assert _nearest(means, _unit(first_a + second_a), bound), (
-        "the first participant's list is not both recordings, flat"
-    )
-    assert _nearest(means, _unit(first_b + second_b), bound), "the second participant's list is not both windows, flat"
+    assert _is(means[FIRST], _unit(first_a + second_a), bound), "the first participant's list is not both recordings"
+    assert _is(means[SECOND], _unit(first_b + second_b), bound), "the second participant's list is not both windows"
     record_property("participants", len(medoids))

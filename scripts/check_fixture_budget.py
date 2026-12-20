@@ -44,16 +44,16 @@ def load_budget(path: Path = BUDGET) -> dict[str, int]:
     return limits
 
 
-def load_exempt_prefix(path: Path = BUDGET) -> str:
-    """Return the path prefix whose files the budget does not count; an empty one is refused."""
-    value = yaml.safe_load(path.read_text()).get("exempt_prefix")
-    if not isinstance(value, str) or not value:
-        raise ValueError(f"{path}: exempt_prefix needs a path prefix")
-    return value
+def load_exempt_prefixes(path: Path = BUDGET) -> tuple[str, ...]:
+    """Return the path prefixes whose files the budget does not count; none, or an empty one, is refused."""
+    value = yaml.safe_load(path.read_text()).get("exempt_prefixes")
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
+        raise ValueError(f"{path}: exempt_prefixes needs a list of path prefixes")
+    return tuple(value)
 
 
 _LIMITS = load_budget()
-EXEMPT_PREFIX = load_exempt_prefix()
+EXEMPT_PREFIXES = load_exempt_prefixes()
 FILE_MAX_BYTES = _LIMITS["file_max_bytes"]
 DATA_TOTAL_MAX_BYTES = _LIMITS["data_total_max_bytes"]
 
@@ -95,7 +95,7 @@ def check(objects: Sequence[TrackedObject]) -> list[str]:
             out.append(f"{o.path}: tracked submodule; pull its data through a manifest")
         elif o.mode not in REGULAR_MODES:
             out.append(f"{o.path}: tracked object of mode {o.mode}; only regular files may be committed")
-        elif o.path.startswith(BUDGETED) and not o.path.startswith(EXEMPT_PREFIX):
+        elif o.path.startswith(BUDGETED) and not o.path.startswith(EXEMPT_PREFIXES):
             if o.size > FILE_MAX_BYTES:
                 out.append(f"{o.path}: {o.size} bytes exceeds the {FILE_MAX_BYTES} byte per-file limit; {_FIX}")
             if not o.path.endswith(CODE_SUFFIXES):

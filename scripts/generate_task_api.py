@@ -134,7 +134,7 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
         ("senselab_core.runtime.call", "Result"),
         ("senselab_core.runtime.call", "TaskCall"),
         ("senselab_core.kernel.dataset", "Dataset"),
-        ("senselab_core.runtime.execution.run", "ResultSet"),
+        ("senselab_core.runtime.execution.results", "ResultSet"),
         ("senselab._api.call", "UNSET"),
         ("senselab_core.kernel.identity", "ModelRef"),
         ("collections.abc", "Mapping"),
