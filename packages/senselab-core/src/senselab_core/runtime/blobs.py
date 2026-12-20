@@ -31,7 +31,7 @@ from senselab_core.kernel.formats import readable
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.signals import BlobStamp, FileStamp
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import stamping, video_io
+from senselab_core.runtime import stamping, storage, video_io
 
 SIDECAR = "blobs"
 """The name of the store sidecar that holds the files its results keep."""
@@ -46,6 +46,7 @@ SUFFIX = ".mp4"
 _NAME = re.compile(r"[0-9a-f]{64}\.mp4")
 _REQUEST = re.compile(r"[0-9a-f]{32}")
 _CONTENT = re.compile(r"[0-9a-f]{64}")
+_CLAIM = re.compile(r"gc-(\d+)-[0-9a-f]{32}")
 _STAT_FIELDS = ("mtime_ns", "inode", "device")
 
 
@@ -133,8 +134,11 @@ def _kept(store: Store, incoming: Path, form: Mapping[str, Any]) -> dict[str, An
     if (taken.size, taken.content) != (claimed.stamp.size, claimed.stamp.content):
         raise ContentFault(f"the stamp of the output file {source} does not describe its bytes")
     target = _install(store, incoming, source.name, taken)
-    stamping.remember(target, taken, target.stat().st_ctime_ns)
-    return wire_form(Video(source=str(target), stamp=_over(target, taken), anchor=claimed.anchor))
+    try:
+        stamping.remember(target, taken, target.stat().st_ctime_ns)
+        return wire_form(Video(source=str(target), stamp=_over(target, taken), anchor=claimed.anchor))
+    except FileNotFoundError as exc:
+        raise ContentFault(f"the kept file {target} is gone: {exc.strerror or exc}") from exc
 
 
 def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
@@ -142,57 +146,74 @@ def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
 
     The file gets the policy's mode and is synced first, the directory after, and a name already there is never
     replaced by a file of the same content, so the inode a reader resolved stays. One of other bytes is replaced.
-    The content's directory is touched, and checked to still be the one named, before the file moves into it, so a
-    collector that claimed it meanwhile either sees it young and puts it back or leaves the writer to open a new one.
-    A retry opens a directory it has just touched, which a collector does not claim while it is young, so the loop ends.
+    The content's directory is touched, and checked to be the one named, before the file moves into it, and checked
+    again after the link: a collector that claimed it meanwhile puts it back when it sees it young, and a writer that
+    finds it claimed carries the file to a new directory. A retry opens a directory it has just touched, which a
+    collector does not claim while it is young, so the loop ends.
+
+    Raises:
+        ContentFault: the file is gone from where the request wrote it.
     """
-    while True:
-        try:
-            return _installed(store, incoming, name, taken)
-        except _Claimed:
-            continue
-
-
-class _Claimed(Exception):  # noqa: N818 - a signal inside this module, never raised out of it
-    """The directory of a content was claimed by a collector between its being opened and its being used."""
-
-
-def _installed(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
-    final, staged = f"{taken.content}{SUFFIX}", f"{uuid.uuid4().hex}.part"
+    final = f"{taken.content}{SUFFIX}"
     with (
         store.sidecar(SIDECAR) as blobs,
         blobs.child(INCOMING) as parent,
-        parent.child(incoming.name) as source,
-        blobs.child(taken.content, create=True, mode=store.policy.side_mode) as holder,
+        parent.child(incoming.name) as request,
     ):
-        now = time.time()
-        holder.set_times((now, now))
+        origin, where = request, name
         try:
-            named = blobs.lstat(taken.content).st_ino
+            while True:
+                with blobs.child(taken.content, create=True, mode=store.policy.side_mode) as holder:
+                    if not storage.touch_directory(Path(holder.path), holder.fstat()):
+                        continue
+                    kept = _move_in(origin, where, holder, final, taken, store.policy.file_mode)
+                    if _names(blobs, taken.content, holder):
+                        return Path(holder.path) / final
+                    if origin is not request:
+                        origin.close()
+                    origin, where = holder.dup(), kept
         except FileNotFoundError as exc:
-            raise _Claimed from exc
-        if named != holder.fstat().st_ino:
-            raise _Claimed
-        source.rename(name, holder, staged)
-        holder.set_mode(store.policy.file_mode, staged)
-        fd = os.open(Path(holder.path) / staged, os.O_RDONLY)
-        try:
-            os.fsync(fd)
+            raise ContentFault(f"the output file {incoming / name} is gone: {exc.strerror or exc}") from exc
         finally:
-            os.close(fd)
+            if origin is not request:
+                origin.close()
+
+
+def _names(blobs: Any, content: str, holder: Any) -> bool:  # noqa: ANN401 - open StorageDirs
+    """Whether the name `content` in `blobs` is `holder`'s directory."""
+    try:
+        return bool(blobs.lstat(content).st_ino == holder.fstat().st_ino)
+    except FileNotFoundError:
+        return False
+
+
+def _move_in(origin: Any, where: str, holder: Any, final: str, taken: FileStamp, mode: int) -> str:  # noqa: ANN401, PLR0913
+    """Move `origin/where` into `holder`, link it as `final` if nothing is there, else keep that or replace it.
+
+    Returns the name the file has in `holder` afterwards: `final`, or its staged name when `holder` is no longer
+    reachable by path to compare what is there.
+    """
+    staged = f"{uuid.uuid4().hex}.part"
+    origin.rename(where, holder, staged)
+    holder.set_mode(mode, staged)
+    with holder.open_read(staged) as staged_file:
+        os.fsync(staged_file.fileno())
+    try:
+        holder.link(staged, final)
+    except FileExistsError:
         try:
-            holder.link(staged, final)
-        except FileExistsError:
-            if video_io.stamp(Path(holder.path) / final).content != taken.content:
-                holder.replace(staged, final)
+            same = video_io.stamp(Path(holder.path) / final).content == taken.content
+        except FileNotFoundError:
+            return staged
+        if not same:
+            holder.replace(staged, final)
         else:
-            holder.unlink(staged)
-            holder.sync()
-            return Path(holder.path) / final
-        with contextlib.suppress(FileNotFoundError):
-            holder.unlink(staged)
-        holder.sync()
-        return Path(holder.path) / final
+            with contextlib.suppress(FileNotFoundError):
+                holder.unlink(staged)
+    else:
+        holder.unlink(staged)
+    holder.sync()
+    return final
 
 
 def _over(target: Path, taken: FileStamp) -> FileStamp:
@@ -279,8 +300,11 @@ def missing(store: Store, blobs: Sequence[Mapping[str, Any]]) -> bool:
 
 
 def _claimed(parent: Any, name: str) -> str | None:  # noqa: ANN401 - an open StorageDir
-    """Rename `name` in `parent` to a name of its own so no writer reaches it by `name`; None if it is already gone."""
-    claim = f"{CLAIM}{uuid.uuid4().hex}"
+    """Rename `name` in `parent` to a name of its own, carrying the time, so no writer reaches it by `name`.
+
+    Returns None if it is already gone.
+    """
+    claim = f"{CLAIM}{int(time.time())}-{uuid.uuid4().hex}"
     try:
         parent.rename(name, parent, claim)
     except FileNotFoundError:
@@ -288,51 +312,30 @@ def _claimed(parent: Any, name: str) -> str | None:  # noqa: ANN401 - an open St
     return claim
 
 
-def _reap(parent: Any, name: str, cutoff: float, also: Callable[[], bool] = lambda: True) -> bool:  # noqa: ANN401
-    """Remove `name` from the open StorageDir `parent` if older than `cutoff` and `also()` holds; say if it did.
+def _claim_time(name: str) -> float | None:
+    """Return the time a claim's name carries, or None for a name that is no claim's."""
+    found = _CLAIM.fullmatch(name)
+    return float(found.group(1)) if found else None
 
-    It is claimed by a rename first, then `also()` and its age are read again: a writer that reached it in between has
-    touched it, or an entry names it now, and it is put back. A name a writer has made anew meanwhile is not replaced;
-    the claimed one is removed, since the writer's holds the same content.
+
+def _released(parent: Any, name: str, claim: str, *, remove: bool) -> bool:  # noqa: ANN401 - an open StorageDir
+    """Remove the claimed `claim` if `remove`, else put it back as `name`; say whether this collector removed it.
+
+    A claim that is gone is another collector's. A name a writer has made anew meanwhile is not replaced: the claimed
+    directory is removed, since the writer's holds the same content.
     """
-    if not _old(parent, name, cutoff) or not (claim := _claimed(parent, name)):
-        return False
-    if also() and _old(parent, claim, cutoff):
-        parent.remove_tree(claim)
-        return True
     try:
-        parent.rename(claim, parent, name)
-    except OSError:
+        if not remove:
+            try:
+                parent.rename(claim, parent, name)
+                return False
+            except OSError as exc:
+                if isinstance(exc, FileNotFoundError):
+                    return False
         parent.remove_tree(claim)
-        return True
-    return False
-
-
-def collect(store: Store, referenced: Callable[[], set[str]]) -> list[str]:
-    """Remove the blobs `referenced()` does not name and the request directories, both older than the staging age.
-
-    A blob younger than that may belong to an entry not yet committed, and a request directory is touched by its
-    worker while it runs, so each stays while young (`_reap`). A claim a dead collector left is removed once old.
-
-    Returns the names removed.
-    """
-    removed: list[str] = []
-    cutoff = time.time() - store.policy.ages.staging
-    with store.sidecar(SIDECAR) as blobs:
-        with blobs.child(INCOMING, create=True, mode=store.policy.side_mode) as incoming:
-            removed += [
-                f"{INCOMING}/{n}"
-                for n in sorted(incoming.names())
-                if _REQUEST.fullmatch(n) and _reap(incoming, n, cutoff)
-            ]
-        for name in sorted(blobs.names()):
-            if name.startswith(CLAIM):
-                if _old(blobs, name, cutoff):
-                    blobs.remove_tree(name)
-            elif _CONTENT.fullmatch(name) and name not in referenced():
-                if _reap(blobs, name, cutoff, lambda: name not in referenced()):
-                    removed.append(name)
-    return removed
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _old(parent: Any, name: str, cutoff: float) -> bool:  # noqa: ANN401 - an open StorageDir
@@ -341,6 +344,46 @@ def _old(parent: Any, name: str, cutoff: float) -> bool:  # noqa: ANN401 - an op
         return bool(parent.lstat(name).st_mtime < cutoff)
     except FileNotFoundError:
         return False
+
+
+def collect(store: Store, referenced: Callable[[], set[str]]) -> list[str]:
+    """Remove the blobs `referenced()` does not name and the request directories, both older than the staging age.
+
+    A blob younger than that may belong to an entry not yet committed, and a request directory is touched by its
+    worker while it runs, so each stays while young. Each candidate is claimed by a rename to a name that carries the
+    time, so no writer reaches it; the references are then read once more, after all the claims, and its age again. A
+    claim whose directory was touched meanwhile, or is named now, is put back. A claim older than the staging age by
+    its name, which a collector that died left, is removed.
+
+    Returns the names removed.
+    """
+    removed: list[str] = []
+    cutoff = time.time() - store.policy.ages.staging
+    with store.sidecar(SIDECAR) as blobs, blobs.child(INCOMING, create=True, mode=store.policy.side_mode) as incoming:
+        named = referenced()
+        requests = [
+            (name, claim)
+            for name in sorted(n for n in incoming.names() if _REQUEST.fullmatch(n) and _old(incoming, n, cutoff))
+            if (claim := _claimed(incoming, name))
+        ]
+        contents = [
+            (name, claim)
+            for name in sorted(blobs.names())
+            if _CONTENT.fullmatch(name) and name not in named and _old(blobs, name, cutoff)
+            if (claim := _claimed(blobs, name))
+        ]
+        named = referenced() if requests or contents else named
+        for name, claim in requests:
+            if _released(incoming, name, claim, remove=_old(incoming, claim, cutoff)):
+                removed.append(f"{INCOMING}/{name}")
+        for name, claim in contents:
+            if _released(blobs, name, claim, remove=name not in named and _old(blobs, claim, cutoff)):
+                removed.append(name)
+        for name in blobs.names():
+            if (made := _claim_time(name)) is not None and made < cutoff:
+                with contextlib.suppress(FileNotFoundError):
+                    blobs.remove_tree(name)
+    return removed
 
 
 def referenced_by(store_path: Path) -> set[str]:

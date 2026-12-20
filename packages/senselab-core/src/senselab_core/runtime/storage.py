@@ -170,6 +170,25 @@ def set_mode(fd: int, mode: int) -> None:
                 raise
 
 
+def touch_directory(path: Path, expected: os.stat_result) -> bool:
+    """Set the times of the directory at `path` to now, if it is still the one `expected` describes; say if it was.
+
+    The times are not given, which needs only write permission on the directory, as a second user of a shared store has.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    try:
+        found = os.fstat(fd)
+        if (found.st_ino, found.st_dev) != (expected.st_ino, expected.st_dev):
+            return False
+        os.utime(fd, None)
+        return True
+    finally:
+        os.close(fd)
+
+
 _UMASK_LOCK = threading.Lock()
 
 

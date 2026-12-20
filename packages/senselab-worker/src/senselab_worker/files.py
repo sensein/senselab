@@ -3,7 +3,6 @@
 import contextlib
 import os
 import threading
-import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -73,9 +72,8 @@ def keep_fresh(params: Mapping[str, Any]) -> Iterator[None]:
 
     def touch() -> None:
         while not stop.wait(float(every)):
-            now = time.time()
             with contextlib.suppress(OSError):
-                os.utime(path, (now, now))
+                os.utime(path)
 
     thread = threading.Thread(target=touch, daemon=True)
     thread.start()

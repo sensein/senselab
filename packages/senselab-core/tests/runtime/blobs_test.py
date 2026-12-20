@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import stat
 import threading
 import time
@@ -322,20 +323,36 @@ def _claimed(store: Store) -> list[str]:
 def test_a_writer_that_reaches_a_content_the_collector_has_claimed_leaves_its_blob_in_place(
     store: Store, anchor: dict[str, Any]
 ) -> None:
-    """A writer arriving between the claim and the re-check installs its own copy; the old directory is dropped."""
+    """A writer arriving between the claims and the re-check installs its own copy; the old directory is dropped."""
     old = _kept(store, b"raced", anchor)
     _aged(store, old)
     reads: list[int] = []
 
     def referenced() -> set[str]:
         reads.append(1)
-        if len(reads) == 2:  # the claim has been made: a writer arrives, and an entry now names the content
+        if len(reads) == 2:  # every claim is made: a writer arrives, and an entry now names the content
             _kept(store, b"raced", anchor, "b.mp4")
             return {old["stamp"]["content"]}
         return set()
 
     blobs.collect(store, referenced)
     assert Path(old["source"]).read_bytes() == b"raced" and not _claimed(store)
+
+
+def test_the_references_are_read_once_before_the_claims_and_once_after_all_of_them(
+    store: Store, anchor: dict[str, Any]
+) -> None:
+    """The set an entry walk builds is read twice however many content directories there are."""
+    for n in range(5):
+        _aged(store, _kept(store, f"b{n}".encode(), anchor, f"{n}.mp4"))
+    reads: list[int] = []
+
+    def referenced() -> set[str]:
+        reads.append(1)
+        return set()
+
+    assert len(blobs.collect(store, referenced)) == 5
+    assert len(reads) == 2
 
 
 def test_a_collector_puts_back_a_claimed_content_that_was_touched_or_is_named_again(
@@ -345,14 +362,16 @@ def test_a_collector_puts_back_a_claimed_content_that_was_touched_or_is_named_ag
     old = _kept(store, b"touched", anchor)
     name = old["stamp"]["content"]
     _aged(store, old)
+    reads: list[int] = []
 
-    def touched() -> bool:
-        [claim] = _claimed(store)
-        os.utime(_blobs(store) / claim)
-        return True
+    def touched() -> set[str]:
+        reads.append(1)
+        if len(reads) == 2:
+            [claim] = _claimed(store)
+            os.utime(_blobs(store) / claim)
+        return set()
 
-    with store.sidecar(blobs.SIDECAR) as sidecar:
-        assert not blobs._reap(sidecar, name, time.time() - 60, touched)  # noqa: SLF001
+    assert blobs.collect(store, touched) == []
     assert Path(old["source"]).read_bytes() == b"touched" and not _claimed(store)
     _aged(store, old)
     named = [set(), {name}]
@@ -360,41 +379,130 @@ def test_a_collector_puts_back_a_claimed_content_that_was_touched_or_is_named_ag
     assert Path(old["source"]).exists() and not _claimed(store)
 
 
-def test_a_writer_whose_content_directory_is_claimed_after_it_opened_it_starts_again(
+def test_a_second_collector_leaves_the_claim_of_the_first_alone_whatever_the_age_of_its_content(
+    store: Store, anchor: dict[str, Any]
+) -> None:
+    """A claim is aged by the time in its name, not by the old content's mtime, so a collector in between keeps it."""
+    old = _kept(store, b"two", anchor)
+    _aged(store, old)
+    inner: list[list[str]] = []
+    reads: list[int] = []
+
+    def referenced() -> set[str]:
+        reads.append(1)
+        if len(reads) == 2:
+            inner.append(blobs.collect(store, set))  # the second collector, while the first holds its claim
+        return set()
+
+    assert blobs.collect(store, referenced) == [old["stamp"]["content"]]
+    assert inner == [[]]
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_a_collector_whose_claim_was_removed_by_another_neither_raises_nor_reports_it(
+    store: Store, anchor: dict[str, Any], named: bool
+) -> None:
+    """A claim gone at the re-check, whether to remove or to put back, is another collector's."""
+    old = _kept(store, b"gone", anchor)
+    _aged(store, old)
+    reads: list[int] = []
+
+    def referenced() -> set[str]:
+        reads.append(1)
+        if len(reads) == 2:
+            for claim in _claimed(store):
+                shutil.rmtree(_blobs(store) / claim)
+            return {old["stamp"]["content"]} if named else set()
+        return set()
+
+    assert blobs.collect(store, referenced) == []
+    assert not Path(old["source"]).exists()
+
+
+def test_a_stale_claim_is_removed_by_the_time_in_its_name(store: Store) -> None:
+    """A claim a dead collector left goes once the time its name carries is older than the staging age."""
+    now = time.time()
+    stale = _blobs(store) / f"{blobs.CLAIM}{int(now - store.policy.ages.staging - 10)}-{'a' * 32}"
+    fresh = _blobs(store) / f"{blobs.CLAIM}{int(now)}-{'b' * 32}"
+    for claim in (stale, fresh):
+        claim.mkdir(parents=True)
+        os.utime(claim, (now, now))  # an mtime that says nothing
+    blobs.collect(store, set)
+    assert not stale.exists() and fresh.exists()
+
+
+def test_a_writer_whose_content_directory_is_claimed_after_its_check_starts_again(
     store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A claim landing between the writer opening the directory and checking it is seen; the install starts again."""
+    """A claim landing after the writer checked the directory, before the file moves in, is seen by the re-check."""
     old = _kept(store, b"again", anchor)
     holder = Path(old["source"]).parent
-    claimed = holder.with_name(blobs.CLAIM + "x")
-    clock = time.time
     fired: list[int] = []
+    utime = os.utime
 
-    def claiming() -> float:
+    def claiming(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - os.utime's own signature
         if not fired:
             fired.append(1)
-            holder.rename(claimed)
-            holder.mkdir()  # another writer has made the content's directory anew
-        return float(clock())
+            holder.rename(holder.with_name(blobs.CLAIM + "0-" + "c" * 32))
+        utime(*args, **kwargs)
 
-    monkeypatch.setattr(time, "time", claiming)
+    monkeypatch.setattr(os, "utime", claiming)
     kept = _kept(store, b"again", anchor, "c.mp4")
     assert fired and Path(kept["source"]).parent == holder and Path(kept["source"]).read_bytes() == b"again"
-    assert claimed.exists()
+
+
+def test_a_writer_whose_content_directory_is_claimed_after_it_moved_the_file_in_carries_it_to_a_new_one(
+    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A claim landing after the move-in is found by the check after the link; the file is taken to a new directory."""
+    incoming = blobs.incoming_dir(store)
+    form = _written(incoming, "d.mp4", b"carried", anchor)
+    content = from_wire_form(form).stamp.content  # type: ignore[attr-defined]
+    holder = _blobs(store) / content
+    fired: list[int] = []
+    fsync = os.fsync
+
+    def claiming(fd: int) -> None:
+        if not fired:
+            fired.append(1)
+            holder.rename(holder.with_name(blobs.CLAIM + "0-" + "d" * 32))
+        fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", claiming)
+    kept = blobs.keep(store, incoming, [form])[0]
+    assert fired and Path(kept["source"]).read_bytes() == b"carried" and Path(kept["source"]).parent == holder
+
+
+def test_the_content_directory_is_touched_without_explicit_times(
+    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user who only has write permission may touch it: `utime` is called with no times, never with a pair."""
+    calls: list[tuple[Any, ...]] = []
+    utime = os.utime
+
+    def recording(path: Any, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+        calls.append((*args, kwargs.get("times")))
+        utime(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "utime", recording)
+    _kept(store, b"touch", anchor)
+    assert calls and all(c[0] is None for c in calls)
 
 
 def test_a_request_directory_touched_after_its_claim_is_put_back(store: Store) -> None:
     """A worker's touch landing between the claim and the re-check keeps its request directory."""
     live = blobs.incoming_dir(store)
     os.utime(live, (0.0, 0.0))
+    reads: list[int] = []
 
-    def touched() -> bool:
-        [claim] = [p for p in live.parent.iterdir() if p.name.startswith(blobs.CLAIM)]
-        os.utime(claim)
-        return True
+    def touched() -> set[str]:
+        reads.append(1)
+        if len(reads) == 2:
+            [claim] = [p for p in live.parent.iterdir() if p.name.startswith(blobs.CLAIM)]
+            os.utime(claim)
+        return set()
 
-    with store.sidecar(blobs.SIDECAR) as sidecar, sidecar.child(blobs.INCOMING) as incoming:
-        assert not blobs._reap(incoming, live.name, time.time() - 60, touched)  # noqa: SLF001
+    assert blobs.collect(store, touched) == []
     assert live.exists()
 
 
