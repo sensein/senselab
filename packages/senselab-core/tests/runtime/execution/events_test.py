@@ -18,7 +18,8 @@ from senselab_core.runtime.execution.events import (
     terminal_events,
 )
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, JobRef
-from senselab_core.runtime.execution.run import MissingExtra, NotRun, Output, ResultSet, Run
+from senselab_core.runtime.execution.results import MissingExtra, NotRun, Output, ResultSet
+from senselab_core.runtime.execution.run import Run
 
 PLAN = "ab" * 32
 CHECKSUM = "python-" + "ab" * 32
@@ -314,7 +315,7 @@ def test_result_set_iterates_in_record_order_and_gives_outputs_by_port() -> None
     results = _results()
     assert [r.id for r, _ in results] == ["sub-01/a.wav", "sub-02/a.wav", "sub-03/a.wav"] and len(results) == 3
     assert results.outputs("score") == {"sub-01/a.wav": 0.5, "sub-02/a.wav": CONTENT, "sub-03/a.wav": 0.25}
-    assert [r.id for r, _ in results.failures] == ["sub-02/a.wav"]
+    assert [r for r, _ in results.failures] == [results[1][0]]
 
 
 @pytest.mark.logic

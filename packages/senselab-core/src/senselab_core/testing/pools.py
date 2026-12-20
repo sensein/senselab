@@ -24,7 +24,7 @@ from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.providers import model_of
-from senselab_core.runtime.execution.run import NotRun, Output
+from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.warm import PoolSession, classify, worker_classes
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -300,7 +300,7 @@ def migrate_pickle_cache(cache: Path, store: PortableStore) -> list[tuple[str, s
 
 
 def entry_contexts(run: Any) -> list[Mapping[str, Any]]:  # noqa: ANN401 - a Run
-    """Return the recorded context of each distinct entry the results of `run` name (`Output.entries`), in record order.
+    """Return the recorded context of each distinct entry the results of `run` name (`Output.entries`), records first.
 
     Each context is read alone from the run's store (`outputs=()`), its recorded-only sections kept; a fault or a
     not-run record names no entry.
@@ -311,7 +311,8 @@ def entry_contexts(run: Any) -> list[Mapping[str, Any]]:  # noqa: ANN401 - a Run
     store = run.store()
     seen: set[tuple[str, str]] = set()
     found = []
-    for _, given in run.results():
+    results = run.results()
+    for _, given in [*results, *(item for items in results.groups.values() for item in items)]:
         if isinstance(given, FaultRecord | NotRun):
             continue
         if not isinstance(given, Output):

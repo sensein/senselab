@@ -26,7 +26,7 @@ from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.outputs import AmbiguousClock, OutputTypeMismatch
-from senselab_core.runtime.execution.run import ResultSet
+from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.keys import MissingProfileSlice
 from senselab_core.runtime.licenses import LicenseRefused

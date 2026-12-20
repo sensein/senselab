@@ -10,7 +10,8 @@ from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, Event, EventLog, read_events
 from senselab_core.runtime.execution.executor import ResultRef
 from senselab_core.runtime.execution.portable import open_store, read_outputs
-from senselab_core.runtime.execution.run import ResultSet, bind_sources
+from senselab_core.runtime.execution.results import ResultSet
+from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import Plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 

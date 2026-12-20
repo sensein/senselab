@@ -28,14 +28,8 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.events import Event, read_events
 from senselab_core.runtime.execution.provenance_check import check_provenance
-from senselab_core.runtime.execution.run import (
-    ConflictingSources,
-    InputChanged,
-    Output,
-    Run,
-    load_plan,
-    stored_policy,
-)
+from senselab_core.runtime.execution.results import Output
+from senselab_core.runtime.execution.run import ConflictingSources, InputChanged, Run, load_plan, stored_policy
 from senselab_core.runtime.licenses import (
     LaxerLicensePolicy,
     LicensePolicy,
