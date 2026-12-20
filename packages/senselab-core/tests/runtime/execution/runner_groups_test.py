@@ -373,6 +373,17 @@ def test_over_gather_into_a_list_of_lists_port_is_refused_at_plan() -> None:
         _plan(_windows(NESTED, "lists"), [{"spans": s} for s in SEGMENTS], entities=["p1", "p2", "p1"])
 
 
+def test_over_gather_of_a_per_record_node_beside_a_group_read_is_every_record(tmp_path: Path) -> None:
+    """A gather of a per-record node into an over node read per group too is every record, in record order."""
+    extra = (
+        _task("k", LISTED, over="participant"),
+        _edge("t.value", "k.values", "gather"),
+        _edge("j.value", "k.label"),
+    )
+    outcome, values = _run(_over("abc", ["p1", "p2", "p1"], *extra), tmp_path)
+    assert outcome.done and values["k"] == {(0,): "t:a+t:c:t:a+t:b+t:c", (1,): "t:b:t:a+t:b+t:c"}
+
+
 def test_over_gather_of_a_per_record_node_alone_is_refused_at_plan() -> None:
     """A gather of a per-record node is every record, so an over node it alone reads is invalid, not not run yet."""
     with pytest.raises(InvalidGraph, match="'k' groups over 'participant' with no per-record or per-group read"):
