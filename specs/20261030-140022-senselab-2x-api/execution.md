@@ -509,6 +509,11 @@ are recorded here (R-200).
   `identity_digest("port-gather@1", [element port identities in element order])`, so changing any element or the
   order changes the downstream key. The fragment's `gathered` maps it to the ordered element identities, each of
   which `upstream` maps to its stored entry; `execute` reads them into one list in element order.
+  *Amended 2026-12-19.* A gather into an `over` node (design section 4.5) is the same rule over one flat sequence:
+  every element of the group's records, by record and then by element, under the one `port-gather@1` digest. Moving
+  a record within its group or an element within its record moves the group's key; a change to another group does
+  not. The compiler reads the source through its grouped copy, combined over its element field and the records, the
+  records grouped by the group's positions, so no per-record gather copy runs for it.
 - **Upstream reads are recorded.** An execution that reads an upstream input records `prov:used` of the stored
   entry's output entity (the one the upstream activity generated) on the downstream port, once per element for a
   gathered input, so the PROV graph links each downstream activity to the upstream execution it read.
