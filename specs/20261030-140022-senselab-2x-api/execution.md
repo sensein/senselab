@@ -1005,3 +1005,29 @@ Supersedes the "A pool job" paragraph of the S1b amendment and the coordinator's
   the run aborts and a held job get none, so the run reads not done. ADR-008 amendment 2026-12-08 lists the evidence.
 - `Run.status` adds the pool's holds (`pool_status` of the manifest's pool root) as `RunStatus.holds`; a run of another
   account reads without them. Broken envs are no longer derived from `failed` events: the pool's hold is the record.
+
+## Amendment 2026-12-20: a run's results are read in the shape each output runs (Phase 4, results of `over`)
+
+Found on ORCD in the speaker-enrolment pipeline test: three records in two participant groups read
+`{r0: group 0's value, r1: group 1's value, r2: NotRun("pending")}`, with no failure. `Run.results()` read every split
+node's job at the record's row, but an `over` node's jobs are at the group's index; a per-element node's are at
+`(row, k)`, so any graph with one read every record as pending.
+
+- **Each graph output has one shape**, from its node's splits (`node_splits`): per record (its elements included), per
+  group of an `over` key, or once. `Run.results()` reads an output only in its shape.
+- **Per group.** An output of a node run per group is one value per group, keyed by the key's value:
+  `ResultSet.outputs(name)` is `{"p1": ..., "p2": ...}`, never keyed by record and never repeated per record.
+  `ResultSet.groups[key]` holds each `Group(key, value, records)` and what it gave, in key value order (`Plan.groups`).
+  A group whose job failed gives its fault and is in `failures` as its `Group`, after the records; a group a failed
+  record blocked gives `NotRun("blocked")` naming that record's fault. A group's `Output.loops` is empty, since no loop
+  runs per group.
+- **Per record.** A record gives a fault, block or cancel from its own jobs, its per-element jobs included, never from
+  a group's.
+- **Per element.** An output of a node run per element has no value per record or group: `outputs(name)` raises
+  `OutputPerElement`. Gather it to read it.
+- **`NotRun("pending")` is a job with no terminal event**, never a job read at a position its node does not run at.
+- **Other readers.** `plan.explain()`, the CLI's event lines and provenance (`senselab:element`) name a job by its node
+  and element as run and map no element to a record, so they do not share the defect. No dataset write-back of outputs
+  exists. `testing.pools.entry_contexts` reads the groups' entries after the records'.
+- `MissingExtra`, `Output`, `NotRun`, `Group`, `OutputPerElement`, `ResultSet` and `read_results` move from
+  `runtime/execution/run.py` to `runtime/execution/results.py`, which keeps `run.py` within the 1200-line budget.
