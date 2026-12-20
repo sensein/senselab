@@ -1241,3 +1241,11 @@ is, and two runs that kept one file in two stores are the same video. Every othe
 among them, stays `exact`. `video-blob@1` is the form a store entry holds a video in: it compares `exact` on its blob path,
 stamp and anchor and holds its content at `stamp.content`; the blob's path is named by the content, so two stores' entries of
 one video are equal.
+
+## packages/senselab-core/src/senselab_core/runtime/blobs.py (Task 29d)
+
+A blob and a request directory are removed only when older than `ages.staging` (`staging_stale_s`, derived under the store
+policy above): the blob of an entry is kept before the entry is committed, and a request that is still running holds its
+directory, so a younger one may belong to a live writer. The same age bounds a crashed host's leftovers. `min_frame_px`
+of the `nvenc` backend, 160, is above the 145x49 smallest frame of the oldest NVENC H.264 encoders, so the batch case
+generates videos that encoder accepts.

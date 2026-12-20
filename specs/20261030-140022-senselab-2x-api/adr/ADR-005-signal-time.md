@@ -158,7 +158,19 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   the anchor. It names no absolute path and no inode, so the output identity (`output@3` over the entry's
   form) is the same wherever the store is and whoever wrote it; reading the entry resolves the form back to the
   `video@1.0` form over the blob, its stat fields read from the file (`blobs.resolved`). An entry whose blob is gone is not
-  read: the job runs again.
+  read: the job runs again. The entry's recorded context lists each blob it names with its size (`senselab.blobs`), and
+  reuse checks that each is present in the store at that size; a blob that is gone or cut short makes the job a miss, which
+  is recomputed and re-keeps the file.
+- The host installs a blob with the store's sidecar API and the store policy's modes: the file is synced, linked under
+  its content name only if none is there (a file of the same content already there is kept, one of other bytes is
+  replaced), and the directory synced. Outputs of one request are written under `sidecars/blobs/incoming/<request>/`,
+  which the request removes when it ends.
+- Retention. A blob is kept while a recorded entry context names it. `collect_store` removes a blob no entry names and
+  a request directory left by a crashed host, each only when older than the policy's `ages.staging`, so a blob whose
+  entry is not yet committed is not removed.
+- The encode mode (`remux`, `audio-only` or `encode`) and the encoder are a note of the item's result (`EncodeMode`,
+  beside `Unplaced`), recorded in the context (`senselab.encoding`) and the provenance attribute `senselab:encoding`.
+  A remux is taken only of a source that is H.264 High, so the output is High whatever the mode.
 - An output `Video` is on its input's clock (`like=` the input): the worker returns the input's anchor, so a re-encode of a
   recording is the same recording on the same clock and a `multimodal.demux` of either is on that clock. The clock is not
   renamed after the new file's identity.
