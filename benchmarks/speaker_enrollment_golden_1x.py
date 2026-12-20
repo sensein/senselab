@@ -8,8 +8,9 @@ The first `PER_SPEAKER` utterances of each of the first `SPEAKERS` speakers of t
 record's `items`, one per speaker. Each holds its utterances' 16 kHz samples and per-window embeddings (the vectors
 `extract_per_window_embeddings` gives on its grid), and the centroid `estimate_speaker_embedding_from_audios` returns
 for the default aggregator and, through `describe_embedding_distribution` on the same windows, the other two,
-as the hex of little-endian float64 so every digit survives. `pairs` hold `verify_speaker`'s score
-for pairs of utterances cropped to the shortest utterance's whole seconds, so no pair is padded. `centred` holds
+as the hex of little-endian float64 so every digit survives. `pairs` hold `verify_speaker`'s score and the two
+embeddings it compared (as one batch) for pairs of utterances cropped to the shortest utterance's whole seconds, so
+no pair is padded. `centred` holds
 HeAR-sized vectors and the `centred_cosine_similarity` of them against their mean.
 
 1.x loads the model by its `main` ref, so the run gets a job-private Hugging Face home whose `main` of `MODEL` is
@@ -110,9 +111,14 @@ def _floats(form: str) -> numpy.ndarray:
     return numpy.frombuffer(bytes.fromhex(form), dtype="<f8")
 
 
-def _pairs(by_speaker: dict[str, list[tuple[str, numpy.ndarray]]], device: str) -> list[dict[str, Any]]:
+def _pairs(
+    by_speaker: dict[str, list[tuple[str, numpy.ndarray]]], model: str, revision: str, device: str
+) -> list[dict[str, Any]]:
+    from senselab.audio.tasks.speaker_embeddings.speechbrain import SpeechBrainEmbeddings  # noqa: PLC0415 - 1.x
+
     from senselab.audio.data_structures import Audio  # noqa: PLC0415 - 1.x
     from senselab.audio.tasks.speaker_verification.speaker_verification import verify_speaker  # noqa: PLC0415 - 1.x
+    from senselab.utils.data_structures import DeviceType, SpeechBrainModel  # noqa: PLC0415 - 1.x
 
     crop_s = min(len(s) for utterances in by_speaker.values() for _, s in utterances) // RATE
     assert crop_s >= 1, "an utterance is shorter than one second"
@@ -121,6 +127,9 @@ def _pairs(by_speaker: dict[str, list[tuple[str, numpy.ndarray]]], device: str) 
     for (name_a, a), (name_b, b) in itertools.combinations(heads, 2):
         pair = [Audio(waveform=torch.from_numpy(x)[None, :], sampling_rate=RATE) for x in (a, b)]
         [(score, prediction)] = verify_speaker([(pair[0], pair[1])])
+        embedded = SpeechBrainEmbeddings.extract_speechbrain_speaker_embeddings_from_audios(
+            audios=pair, model=SpeechBrainModel(path_or_uri=model, revision=revision), device=DeviceType(device)
+        )
         found.append(
             {
                 "a": name_a,
@@ -128,6 +137,7 @@ def _pairs(by_speaker: dict[str, list[tuple[str, numpy.ndarray]]], device: str) 
                 "same": name_a.split("-")[0] == name_b.split("-")[0],
                 "crop": crop_s,
                 "score": score,
+                "embeddings": [hex_of(e) for e in embedded],
                 "prediction": bool(prediction),
             }
         )
@@ -161,7 +171,7 @@ def main(  # noqa: PLR0913 - the output, the archive and its counts, the model a
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
     by_speaker = utterances_by_speaker(archive, speakers, per_speaker)
-    pairs, centred = _pairs(by_speaker, device), _centred()
+    pairs, centred = _pairs(by_speaker, model, revision, device), _centred()
     record = {
         "model": model,
         "revision": revision,

@@ -16,6 +16,9 @@ from senselab.signal.tasks import series
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speaker_enrollment.centroid"
+ROUNDING = float(numpy.finfo(numpy.float32).eps)
+"""The relative error of an embedding's components, which are float32: a sum of unit directions no longer than this
+many times their count is rounding noise, not a direction."""
 MIN_RECORDINGS = 2
 """The fewest embeddings with a direction an enrolment pools; one recording is not a distribution of the speaker."""
 
@@ -37,7 +40,7 @@ def load(init: dict[str, Any]) -> None:
 def _mean_direction(units: numpy.ndarray) -> numpy.ndarray:
     total = units.sum(axis=0)
     norm = float(numpy.linalg.norm(total))
-    if norm == 0.0:
+    if norm <= ROUNDING * len(units):
         raise ContentFault("the recordings sum to zero, so they have no mean direction")
     return total / norm
 
@@ -61,6 +64,7 @@ def _trimmed_mean_direction(units: numpy.ndarray, fraction: float) -> numpy.ndar
 
 def _medoid(units: numpy.ndarray) -> numpy.ndarray:
     angle = numpy.arccos(numpy.clip(units @ units.T, -1.0, 1.0))
+    numpy.fill_diagonal(angle, 0.0)
     return numpy.array(units[int(numpy.argmin(angle.sum(axis=1)))], dtype=numpy.float64)
 
 

@@ -3,6 +3,7 @@
 from typing import Literal
 
 from pydantic import Field, model_validator
+from senselab_core.kernel._base import FiniteFloat
 from senselab_core.kernel.declare import ParamsOrdered, TaskParams, task
 from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
@@ -260,7 +261,7 @@ class SpeakerSimilarityParams(TaskParams):
         description="`cosine`: the cosine of the embeddings. `centred_cosine`: the cosine less `centre` from each.",
         examples=["centred_cosine"],
     )
-    centre: tuple[float, ...] | None = Field(
+    centre: tuple[FiniteFloat, ...] | None = Field(
         default=None,
         description="The mean embedding of the session or recording, in the embeddings' space; `centred_cosine` only.",
         examples=[[0.1, -0.2, 0.3]],

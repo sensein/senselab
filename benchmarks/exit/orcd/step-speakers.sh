@@ -22,8 +22,9 @@
 # `--locked --all-extras`).
 # Results in $WORK_ROOT/results/orcd-speakers-<tier>-<job>/: pytest.log, junit.xml, sync-1x.log.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: pytest exited 0, tests ran, none failed or errored.
-# Numbers it must show: the `max abs` and `max cosine distance` lines of the parity tests, each within the run config's
-# `score` threshold, on every device run.
+# Numbers it must show, on every device run: the enrolment on 1.x's window vectors, the verification score of 1.x's own
+# pair embeddings and the centred cosine, each within the run config's `score` threshold; the end-to-end enrolment
+# (elementwise) and the end-to-end verification scores, each within its `embedding` threshold.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 REF_1X_SHA="${REF_1X_SHA:-c4bb902b71725dd758dfad92b9f6fc182c71fef6}"

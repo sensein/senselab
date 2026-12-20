@@ -125,6 +125,23 @@ def test_an_embedding_on_the_centre_has_no_centred_direction() -> None:
 
 
 @pytest.mark.logic
+def test_an_embedding_equal_to_the_centre_to_float32_rounding_has_no_centred_direction() -> None:
+    """A centre given in float64 that equals the float32 embedding but for rounding leaves no direction to score."""
+    vector = numpy.array([0.1, 0.2, 0.3, 0.4], dtype=numpy.float32)
+    centre = (vector.astype(numpy.float64) * (1 + 1e-9)).tolist()
+    with pytest.raises(ContentFault, match="centre"):
+        _score(vector, [0.0, 1.0, 0.0, 0.0], measure="centred_cosine", centre=centre)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_a_non_finite_centre_is_refused_when_the_params_are_built(bad: float) -> None:
+    """A centre with a nan or an infinity never reaches a worker."""
+    with pytest.raises(ValidationError):
+        SpeakerSimilarityParams(measure="centred_cosine", centre=(0.0, bad))
+
+
+@pytest.mark.logic
 def test_embeddings_of_different_spaces_or_sizes_or_a_centre_of_another_size_are_a_content_fault() -> None:
     """The two embeddings are in one space and size, and the centre has that size."""
     error = _run(_embedding([1.0, 2.0]), _embedding([1.0, 2.0], "other@" + "b" * 40))["error"]

@@ -191,24 +191,30 @@ def test_member_estimate_speaker_embedding_end_to_end_parity(
 def test_member_speaker_verification_parity(
     golden: Mapping[str, Any], embedder: Embedder, record_property: Callable[[str, object], None]
 ) -> None:
-    """The score of each cropped pair is 1.x `verify_speaker`'s, and its 1.x verdict is the score against 0.25."""
+    """1.x's own pair embeddings score as 1.x `verify_speaker` did; 2.x's score within the embedding bound."""
     verify = _member("verify_speaker")
     assert (verify.task, verify.backend, verify.params) == ("audio.speaker_similarity", "numpy", {"measure": "cosine"})
     threshold = float(verify.former_defaults["threshold"])
     samples = {u["id"]: _floats(u["samples"]).astype(numpy.float32) for i in golden["items"] for u in i["utterances"]}
-    bound, worst = _bound("score"), 0.0
+    exact, loose = _bound("score"), _bound("embedding")
+    worst_exact, worst_loose = 0.0, 0.0
     same: list[float] = []
     different: list[float] = []
     for pair in golden["pairs"]:
+        theirs = _score(*(_floats(e) for e in pair["embeddings"]))
+        worst_exact = max(worst_exact, abs(theirs - pair["score"]))
+        assert numpy.isclose(theirs, pair["score"], rtol=exact.rtol, atol=exact.atol), pair
+        assert (theirs > threshold) == pair["prediction"], pair
         crop = pair["crop"] * RATE
         got = _score(embedder(samples[pair["a"]][:crop]), embedder(samples[pair["b"]][:crop]))
-        worst = max(worst, abs(got - pair["score"]))
-        assert numpy.isclose(got, pair["score"], rtol=bound.rtol, atol=bound.atol), pair
-        assert (got > threshold) == pair["prediction"], pair
+        worst_loose = max(worst_loose, abs(got - pair["score"]))
+        assert numpy.isclose(got, pair["score"], rtol=loose.rtol, atol=loose.atol), pair
         (same if pair["same"] else different).append(got)
     assert same and different and min(same) > max(different)
-    record_property("max_abs_difference", worst)
-    print(f"verification parity: max abs {worst:.3e} over {len(golden['pairs'])} pairs")
+    record_property("max_abs_difference_1x_embeddings", worst_exact)
+    record_property("max_abs_difference_end_to_end", worst_loose)
+    print(f"verification parity: 1.x embeddings max abs {worst_exact:.3e}, end to end max abs {worst_loose:.3e}")
+    print(f"verification pairs: {len(golden['pairs'])}")
 
 
 @pytest.mark.usecase

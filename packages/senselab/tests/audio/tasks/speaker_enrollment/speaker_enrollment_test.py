@@ -13,7 +13,6 @@ from pydantic import ValidationError
 from senselab._api.declarations import SpeakerEnrollmentParams
 from senselab.audio.tasks.speaker_enrollment import centroid
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
@@ -179,6 +178,22 @@ def test_recordings_that_cancel_have_no_mean_direction() -> None:
 
 
 @pytest.mark.logic
+def test_recordings_that_cancel_to_rounding_have_no_mean_direction() -> None:
+    """Two recordings that are opposite but for float32 rounding sum to noise, not to a direction."""
+    v = _speakers(1, 1)[0][0].astype(numpy.float32)
+    with pytest.raises(ContentFault, match="no mean direction"):
+        _enrol([v, -v * numpy.float32(1 + 1e-7)])
+
+
+@pytest.mark.logic
+def test_the_medoid_of_equally_central_recordings_is_the_first_given() -> None:
+    """With two recordings each is as central as the other; the first in input order is the medoid, either way round."""
+    a, b = _speakers(1, 2)[0]
+    assert numpy.allclose(_enrol([a, b], aggregate="medoid").vector, _unit(a), atol=1e-6)
+    assert numpy.allclose(_enrol([b, a], aggregate="medoid").vector, _unit(b), atol=1e-6)
+
+
+@pytest.mark.logic
 def test_recordings_of_different_spaces_or_sizes_are_a_content_fault() -> None:
     """Vectors of two models, or of two sizes, are not one speaker's evidence in one space."""
     a, b = _speakers(1, 2)[0]
@@ -196,21 +211,11 @@ def test_enrollment_over_participants_gathers_each_participants_recordings(tmp_p
         path = root / f"sub-{subject}" / "audio" / f"sub-{subject}_task-{task}_audio.wav"
         path.parent.mkdir(parents=True, exist_ok=True)
         soundfile.write(path, numpy.zeros(16000, dtype=numpy.float32), 16000)
-    graph = Graph.model_validate(
-        {
-            "inputs": {"audio": "list[Audio]"},
-            "nodes": [
-                {"id": "embed", "task": "audio.embeddings", "task_version": "2"},
-                {"id": "enrol", "task": "audio.speaker_enrollment", "task_version": "1", "over": "sub"},
-            ],
-            "edges": [
-                {"source": "input.audio", "target": "embed.audio", "kind": "map"},
-                {"source": "embed.embedding", "target": "enrol.embeddings", "kind": "plain"},
-            ],
-            "outputs": {"speaker": "enrol.embedding"},
-        }
-    )
-    placed = sl.plan(graph, sl.Dataset.layout(root))
+    pipeline = sl.Pipeline("enrolling")
+    embedded = pipeline.add(sl.audio.Embeddings(), audio=pipeline.map(pipeline.input("audio", "list[Audio]")))
+    enrolled = pipeline.add(sl.audio.SpeakerEnrollment(), over="sub", embeddings=embedded.out.embedding)
+    pipeline.output(speaker=enrolled.out.embedding)
+    placed = sl.plan(pipeline, sl.Dataset.layout(root))
     assert sorted(len(rows) for rows in placed.groups["sub"]) == [2, 2]
     assert [n.task for n in placed.graph.nodes] == ["audio.embeddings", "audio.speaker_enrollment"]
 

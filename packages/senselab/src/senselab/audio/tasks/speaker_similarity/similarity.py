@@ -18,6 +18,8 @@ from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speaker_similarity.similarity"
 PRODUCER = "audio.speaker_similarity"
+ROUNDING = float(numpy.finfo(numpy.float32).eps)
+"""The relative error of an embedding's components, which are float32: a vector within this of the centre is it."""
 UNTIMED = "untimed"
 """The clock of the result's span, empty at 0: a similarity of two embeddings is about no time."""
 
@@ -39,7 +41,8 @@ def load(init: dict[str, Any]) -> None:
 def _direction(vector: numpy.ndarray, name: str, centre: numpy.ndarray | None) -> numpy.ndarray:
     moved = vector if centre is None else vector - centre
     norm = float(numpy.linalg.norm(moved))
-    if norm == 0.0:
+    scale = float(max(numpy.linalg.norm(vector), 0.0 if centre is None else numpy.linalg.norm(centre)))
+    if norm <= ROUNDING * scale:
         raise ContentFault(f"the {name} embedding has no direction" + ("" if centre is None else " from the centre"))
     return moved / norm
 
