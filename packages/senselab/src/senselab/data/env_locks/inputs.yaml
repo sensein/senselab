@@ -64,6 +64,11 @@ envs:
     requirements:
     - tensorflow>=2.16
     - huggingface-hub>=1.0
+  av:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - av>=19.0.2,<20
   brouhaha:
     python: '3.11'
     max_cuda: [12, 1]

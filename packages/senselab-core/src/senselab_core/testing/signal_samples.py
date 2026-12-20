@@ -6,6 +6,7 @@ from typing import Any
 import numpy
 
 from senselab_core.kernel.signals import Accelerometry, ChannelInfo, RegularGroup, RegularRecording
+from senselab_core.testing.media_samples import register_media_samples
 from senselab_core.testing.synth import accelerometry
 
 Register = Callable[..., None]
@@ -16,7 +17,8 @@ Refused = Callable[..., BaseException]
 
 
 def register_signal_samples(register: Register) -> None:
-    """Register samples of `RegularRecording` and `Accelerometry` with `register` (`values.register_samples`)."""
+    """Register samples of `RegularRecording`, `Accelerometry` and the video types (`values.register_samples`)."""
+    register_media_samples(register)
     channel = ChannelInfo(name="c", type="ecg", units="mV")
 
     def held(seed: int) -> RegularRecording:

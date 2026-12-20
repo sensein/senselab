@@ -3,7 +3,7 @@
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import packaged
 
-from senselab import audio, labels, metrics, signal, text
+from senselab import audio, labels, metrics, multimodal, signal, text
 from senselab._api.describe import describe, models, packaged_pipelines, tasks, validate
 from senselab._api.facade import (
     Dataset,
@@ -23,6 +23,7 @@ __all__ = [
     "labels",
     "metrics",
     "models",
+    "multimodal",
     "packaged_pipelines",
     "plan",
     "register_identity_policy",
