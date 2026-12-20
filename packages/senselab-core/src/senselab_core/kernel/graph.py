@@ -97,6 +97,7 @@ IssueCode = Literal[
     "gather_into_split",
     "over_fed_per_element",
     "group_mismatch",
+    "over_without_records",
     "split_nested_output",
     "cycle",
     "unbound_input",
@@ -781,8 +782,9 @@ class _Splits:
     A `map` from a root graph input splits over the records (`_RECORD_AXIS`); in a nested graph it splits over that
     input; a `map` from a node output adds a split over that output to the source's; `plain` and `collect` carry the
     source's splits; `gather` drops the source's last. A node's splits are its longest contribution, of which every
-    other is a prefix. An `over` node splits over its groups, its record-split inputs gathered per group; a group's
-    output reaches each record of the group, so it adds nothing to a record-split node's splits.
+    other is a prefix. An `over` node splits over its groups, its record-split inputs gathered per group, so a gather
+    from a (record, element) split into it is one list per group of every element of its records; a group's output
+    reaches each record of the group, so it adds nothing to a record-split node's splits.
     """
 
     root: bool
@@ -815,7 +817,13 @@ class _Splits:
         parts.append((part, port, where))
 
     def grouped(self, node: Node | Leaf, parts: list[_Part]) -> None:
-        """Set an `over` node's splits, reporting a contribution that is per element or of another group."""
+        """Set an `over` node's splits, reporting a contribution that is per element or of another group.
+
+        An edge whose contribution is split reads per record or per group; an `over` node with none is reported.
+        """
+        if not any(part for part, port, _ in parts if port is not None):
+            message = f"{node.id!r} groups over {node.over!r} with no per-record or per-group read"
+            self.report("over_without_records", node.id, None, message)
         for part, port, where in parts:
             group = group_key(part)
             if part in ((), (_RECORD_AXIS,)) or group == node.over:
@@ -903,12 +911,13 @@ def hoisted_nodes(graph: Graph) -> dict[str, tuple[str, ...]]:
 
 
 def fan_out_issues(graph: "Graph | LeafGraph") -> list[GraphIssue]:
-    """Return the fan-out issues of the root graph `graph`, each reported on the port it feeds.
+    """Return the fan-out issues of the root graph `graph`, each on the port it feeds or, for a node's own, its node.
 
     `nested_fan_out`: a node split over two splits neither of which nests in the other (two lists that would cross).
     `gather_into_split`: a `gather` into a node still split over what it gathers. `over_fed_per_element`: an `over`
-    node fed per element. `group_mismatch`: an `over` node fed by a node of another group. Several `map` edges from
-    root graph inputs into one node are valid: the record lists zip per record.
+    node fed per element. `group_mismatch`: an `over` node fed by a node of another group. `over_without_records`: an
+    `over` node that no per-record or per-group read reaches. Several `map` edges from root graph inputs into one node
+    are valid: the record lists zip per record.
     """
     return _splits(graph).issues
 
@@ -966,7 +975,10 @@ class _Level:
         return declared[port]
 
     def carried(self, index: int, edge: Edge, source: str) -> str | None:
-        """The type `edge` delivers into its port: per element for `map`, a list for `gather`, per group for `over`."""
+        """The type `edge` delivers into its port: per element for `map`, a list for `gather`, per group for `over`.
+
+        A gather into an `over` node is one list per group, not a list per record.
+        """
         listed = LIST_PORT.match(source)
         if edge.kind == "map":
             if listed is None:
@@ -974,7 +986,8 @@ class _Level:
             source = listed[1]
         elif edge.kind == "gather":
             source = f"list[{source}]"
-        if self.by_id[split(edge.target)[0]].over is not None and self.splits.contributed.get(index) == (_RECORD_AXIS,):
+        grouped = self.by_id[split(edge.target)[0]].over is not None
+        if grouped and edge.kind != "gather" and self.splits.contributed.get(index) == (_RECORD_AXIS,):
             return f"list[{source}]"
         return source
 

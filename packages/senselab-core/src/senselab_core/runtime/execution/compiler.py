@@ -371,11 +371,20 @@ class _Level:
     added: dict[str, Any] = field(default_factory=dict)
 
     def build(self) -> None:
-        """Add every node of the level, a combined copy of each node a `gather` edge reads, and each route's selects."""
+        """Add every node of the level, a combined copy of each node a `gather` edge reads, and each route's selects.
+
+        A gather into an `over` node from a per-element source reads its grouped copy instead (`_grouped`).
+        """
         nodes = self._nodes()
         routes = {node for node, held in nodes.items() if isinstance(held, RouteNode)}
         wiring = {node: self._feeds(node) for node in nodes if node not in routes}
-        gathered = {f.source for fed in wiring.values() for f in fed if f.edge.kind == "gather"}
+        grouped = {n for n, held in nodes.items() if held.over is not None}
+        gathered = {
+            f.source
+            for n, fed in wiring.items()
+            for f in fed
+            if f.edge.kind == "gather" and not (n in grouped and self._reads_grouped(f))
+        }
         makers = {node: self._maker(node, held) for node, held in nodes.items() if not isinstance(held, RouteNode)}
         for node, held in nodes.items():
             if isinstance(held, RouteNode):
@@ -386,7 +395,8 @@ class _Level:
                 if name not in self.added:
                     field = f"{RECORDS}.{RECORD_FIELD}"
                     by = {field: self.compiled.positions[str(held.over)]}
-                    grouped = self._wired(source, wiring[source], makers[source]).combine(field, by=by)
+                    combiner = list(dict.fromkeys((self._combined_over(source, wiring[source]), field)))
+                    grouped = self._wired(source, wiring[source], makers[source]).combine(combiner, by=by)
                     self.added[name] = workflow.add(grouped, name=name, resources=self._resources(source))
             gates, paired = self._gating(node)
             self.added[node_name(node)] = workflow.add(
@@ -411,18 +421,22 @@ class _Level:
         return None if record is None else ComputeResources(tags=(record.resource_class,))
 
     def _grouped(self, node: str, fed: Sequence[Feed]) -> list[str]:
-        """Return the per-record sources an `over` node `node` reads by a plain edge, each through its grouped copy."""
+        """Return the sources an `over` node `node` reads through a grouped copy: per record plainly, or per element.
+
+        A per-element source, which a gather reads, is combined over its element field and its records alike; a
+        gather of a per-record source reads every record (`gathered_name`).
+        """
         held = next((n for n in self.graph.nodes if n.id == node), None)
         if held is None or held.over is None:
             return []
-        return [
-            f.source
-            for f in fed
-            if f.edge.kind == "plain"
-            and f.source != INPUT
-            and self.axes[f.source]
-            and group_key(self.axes[f.source]) is None
-        ]
+        return [f.source for f in fed if self._reads_grouped(f)]
+
+    def _reads_grouped(self, feed: Feed) -> bool:
+        """Whether `feed`, into an `over` node, reads its source's grouped copy (`_grouped`)."""
+        axes = self.axes.get(feed.source, ()) if feed.source != INPUT else ()
+        if not axes or group_key(axes) is not None:
+            return False
+        return feed.edge.kind == "plain" or (feed.edge.kind == "gather" and any(map(element_axis, axes)))
 
     def first(self, node: str) -> Any:  # noqa: ANN401 - a lazy output
         """Return `node`'s first output port, the plan workflow's output of it; a hoisted node's, if it gives it."""
@@ -526,14 +540,13 @@ class _Level:
         paired |= set(gated)
         items: dict[str, Any] = {}
         held = next((n for n in self.graph.nodes if n.id == node), None)
-        grouped = set(self._grouped(node, fed))
         collected: dict[str, list[tuple[int, Any]]] = {}
         for feed in fed:
             name = port_input(feed.port)
             if feed.edge.kind == "map" and feed.source != INPUT and self._held(feed) is None:
                 items[name] = getattr(self.added[node_name(feed.source)], f"{ELEMENTS}{feed.source_port}")
                 continue
-            key = str(held.over) if held is not None and feed.source in grouped else None
+            key = str(held.over) if held is not None and held.over is not None and self._reads_grouped(feed) else None
             value, pair = self._read(feed, key)
             if pair is not None:
                 paired.add(pair)
