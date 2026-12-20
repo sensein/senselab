@@ -25,7 +25,9 @@ from senselab.audio.tasks.forced_alignment.common import (
     aligned,
     left_message,
     loaded,
+    ns_of,
     samples_of,
+    span,
     unspan_collapsed,
 )
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, STEP_NS
@@ -215,7 +217,8 @@ def transcript(
     """Return the `transcript@3.0` wire form of `decoded` at `timestamps`, and the text of the words with no span.
 
     `total` is the samples of audio. `word` gives one segment dividing into words, `segment` the same segment without
-    words, `none` one untimed segment on no grid; no text gives no segment. A word's times are clamped to the audio; a
+    words, spanning all the audio, `none` one untimed segment on no grid; no text gives no segment. A word's times
+    are clamped to the audio; a
     word of no length and the words that share its boundaries have none (`unspan_collapsed`).
 
     Raises:
@@ -233,7 +236,7 @@ def transcript(
     placed = aligned([Region(decoded.text, 0, total)], [words], total, EXPECTED_RATE, clock_id, step)
     if timestamps == "segment":
         placed["segments"][0]["children"] = []
-        left = []
+        placed["segments"][0]["span"] = span(0, ns_of(total, EXPECTED_RATE), clock_id)
     return placed, left
 
 
