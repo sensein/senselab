@@ -153,8 +153,9 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   of the file's content identity. It reads the bytes itself and refuses (a content fault) a file outside the request's
   directory and a file whose size or content differs from the worker's stamp; a blob of that name whose bytes differ is
   replaced, and two outputs of one content are one file. The output `Video` is stamped over the kept file.
-- A store entry holds the output as `video-blob@1.0`: the blob's path under `sidecars/blobs` and the stamp without the stat
-  fields, with the anchor. It names no absolute path and no inode, so the output identity (`output@3` over the entry's
+- A store entry holds the output as `video-blob@1.0` (`VideoBlob`, a wire type that is no port value, over a `BlobStamp`:
+  the stamp without the stat fields, which `FileStamp` extends): the blob's path under `sidecars/blobs`, the stamp and
+  the anchor. It names no absolute path and no inode, so the output identity (`output@3` over the entry's
   form) is the same wherever the store is and whoever wrote it; reading the entry resolves the form back to the
   `video@1.0` form over the blob, its stat fields read from the file (`blobs.resolved`). An entry whose blob is gone is not
   read: the job runs again.

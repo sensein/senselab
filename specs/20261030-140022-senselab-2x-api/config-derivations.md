@@ -1232,3 +1232,12 @@ Added from the licenses its packages declare: `X11`, `HPND`, `HPND-sell-variant`
 ## packages/senselab/src/senselab/data/env_locks/ffmpeg.pixi.toml (Task 29d)
 
 The env is the conda-forge `ffmpeg` of the `gpl_*` build, which enables libx264 (the encoder the 1.x standard needs) and the other GPL libraries, with `ffprobe`, and the `h264_nvenc` encoder that loads the driver's NVENC library at run time (the build constrains `__cuda >=12.8`). `python 3.12.*` is the version of the other envs and `numpy` is what the worker runtime imports. Only `linux-64` is locked: the cluster is the only place the env is built (owner, 2026-12-14), and a lock of another platform would be an unverified one. The lock (`ffmpeg.pixi.lock`) is the resolution `pixi lock` made on 2026-12-20 (pixi 0.49.0), every package pinned by build and sha256; it is not re-resolved by a build.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (Task 29d)
+
+`video@1` holds its content at `stamp.content`, and a video with none is empty. Its `source` and the stat fields of its stamp
+(`mtime_ns`, `inode`, `device`) are `ignored`: a path and a host's reading of a file are where and when it was read, not what it
+is, and two runs that kept one file in two stores are the same video. Every other field, the stamp's chunk digests and root
+among them, stays `exact`. `video-blob@1` is the form a store entry holds a video in: it compares `exact` on its blob path,
+stamp and anchor and holds its content at `stamp.content`; the blob's path is named by the content, so two stores' entries of
+one video are equal.
