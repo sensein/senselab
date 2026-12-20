@@ -16,7 +16,7 @@ from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events
 from senselab_core.runtime.execution.executor import FaultRecord, ResultRef
 from senselab_core.runtime.execution.portable import read_outputs
-from senselab_core.runtime.execution.results import Group, NotRun, Output, OutputPerElement
+from senselab_core.runtime.execution.results import Group, NotRun, OnceJob, Output
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import InvalidGraph, NotRunYet, Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, entry_contexts, served
@@ -526,7 +526,7 @@ def test_results_key_two_groupings_by_their_own_values(tmp_path: Path) -> None:
 
 
 def test_results_read_records_beside_per_element_jobs(tmp_path: Path) -> None:
-    """A record gives its gather of per-element reads or a failed element's failure; a per-element output is refused."""
+    """A record gives its gather of per-element reads, or a failed element's failure."""
     document = {
         "inputs": {"spans": "list[json]"},
         "nodes": [_task("split", SPLIT), _task("read", FRAGILE), _task("j", JOIN)],
@@ -535,14 +535,46 @@ def test_results_read_records_beside_per_element_jobs(tmp_path: Path) -> None:
             _edge("split.segments", "read.fragile", "map"),
             _edge("read.value", "j.values", "gather"),
         ],
-        "outputs": {"joined": "j.value", "heard": "read.value"},
+        "outputs": {"joined": "j.value"},
     }
     results = run_results(_plan(document, [{"spans": s} for s in ("b,c", "a", "d")]), tmp_path)
     joined = results.outputs("joined")
     assert isinstance(joined["r1"], FaultRecord) and joined["r1"].type == "Unhearable"
     assert isinstance(joined["r0"], str) and joined["r0"].count("+") == 1 and isinstance(joined["r2"], str)
-    with pytest.raises(OutputPerElement, match="'heard'"):
-        results.outputs("heard")
+
+
+def test_a_per_element_graph_output_is_refused_at_plan() -> None:
+    """A graph output of a node run per element has no value per record or group, so planning refuses it."""
+    document = {**_segments(HEAR), "outputs": {"heard": "read.value"}}
+    with pytest.raises(InvalidGraph, match="output 'heard' runs per element"):
+        _plan(document, [{"spans": s} for s in SEGMENTS])
+
+
+def test_results_name_a_failed_once_job_as_the_cause_and_failure(tmp_path: Path) -> None:
+    """A failed job run once blocks the records and groups reading it, naming its fault, and is in `failures`."""
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [
+            _task("t", TITLE),
+            _task("g", JOIN),
+            _task("j", LISTED, over="participant"),
+            _task("u", BOTH),
+        ],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("t.value", "g.values", "gather"),
+            _edge("t.value", "j.values"),
+            _edge("g.value", "j.label"),
+            _edge("t.value", "u.left"),
+            _edge("g.value", "u.right"),
+        ],
+        "outputs": {"joined": "j.value", "both": "u.value"},
+    }
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "veto", "c")], ["p1", "p2", "p1"]), tmp_path)
+    [(job, fault)] = results.failures
+    assert job == OnceJob("g", ()) and fault.type == "Vetoed"
+    assert results.outputs("joined") == {"p1": NotRun("blocked", fault), "p2": NotRun("blocked", fault)}
+    assert results.outputs("both") == {f"r{i}": NotRun("blocked", fault) for i in range(3)}
 
 
 def test_results_give_an_over_gather_of_elements_per_group(tmp_path: Path) -> None:

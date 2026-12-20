@@ -122,6 +122,10 @@ Properties:
 
 {_api.doc(results_module.Group)}
 
+## `OnceJob`
+
+{_api.doc(results_module.OnceJob)}
+
 ## Resuming a run
 
 `senselab.resume` starts a run again from its run directory by its plan hash; see the

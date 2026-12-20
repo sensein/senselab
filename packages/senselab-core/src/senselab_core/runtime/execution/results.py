@@ -4,7 +4,7 @@
 `over` key, or once.
 """
 
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -69,12 +69,12 @@ class Group:
     records: tuple[str, ...]
 
 
-class OutputPerElement(LookupError, Refused):
-    """A graph output runs per element of a list, so it has no value per record or group."""
+@dataclass(frozen=True)
+class OnceJob:
+    """A job run once for the run rather than per record or group: its node and its element (`()` for the one)."""
 
-    def __init__(self, port: str) -> None:
-        """Name the output."""
-        super().__init__(f"output {port!r} runs per element; gather it into a node to read it per record or group")
+    node: str
+    element: tuple[int, ...]
 
 
 Given = Output | FaultRecord | NotRun
@@ -91,7 +91,7 @@ class ResultSet:
     An entry may be given as a callable, which is called once, on first access; a `Run`'s results read each record's
     outputs from the result store that way. `shared` holds the graph outputs of nodes that run once for every record
     (a gather and what follows it); `groups` holds, per grouping key, the graph outputs of its nodes and each group's
-    `(Group, what it gave)` in key value order. `per_element` names the graph outputs of nodes run per element. `run`
+    `(Group, what it gave)` in key value order. `once_failed` holds each job run once that failed, with its fault. `run`
     is the `Run` they belong to, if any.
     """
 
@@ -101,7 +101,7 @@ class ResultSet:
         shared: Mapping[str, "Given | Callable[[], Given]"] | None = None,
         groups: Mapping[str, tuple[Sequence[str], Sequence[GroupEntry]]] | None = None,
         *,
-        per_element: Collection[str] = (),
+        once_failed: Sequence[tuple[OnceJob, FaultRecord]] = (),
         run: "Run | None" = None,
     ) -> None:
         """Hold `entries` in the order given."""
@@ -109,7 +109,7 @@ class ResultSet:
         self._shared = dict(shared or {})
         self._groups = {key: list(held) for key, (_, held) in (groups or {}).items()}
         self._grouped = {name: key for key, (names, _) in (groups or {}).items() for name in names}
-        self._per_element = frozenset(per_element)
+        self._once_failed = list(once_failed)
         self.run = run
 
     def _given(self, index: int) -> Item:
@@ -151,10 +151,10 @@ class ResultSet:
         return self._given(index)
 
     @property
-    def failures(self) -> list[tuple[Record | Group, FaultRecord]]:
-        """The records that failed, then the groups, with their faults."""
+    def failures(self) -> list[tuple[Record | Group | OnceJob, FaultRecord]]:
+        """The records that failed, then the groups, then the jobs run once, with their faults."""
         held = [*self, *(item for items in self.groups.values() for item in items)]
-        return [(r, o) for r, o in held if isinstance(o, FaultRecord)]
+        return [*((r, o) for r, o in held if isinstance(o, FaultRecord)), *self._once_failed]
 
     def outputs(self, port: str) -> dict[str, object]:
         """Return output `port` of each record by its id, or of each group by its key value, as `port` runs.
@@ -162,11 +162,8 @@ class ResultSet:
         A fault or `NotRun` stands in for a record or group that gave no outputs.
 
         Raises:
-            OutputPerElement: `port` runs per element.
             KeyError: a record or group that gave outputs has no output `port`.
         """
-        if port in self._per_element:
-            raise OutputPerElement(port)
         key = self._grouped.get(port)
         held = [(r.id, o) for r, o in self] if key is None else [(g.value, o) for g, o in self.groups[key]]
         return {name: o.outputs[port] if isinstance(o, Output) else o for name, o in held}
@@ -258,8 +255,8 @@ class _Reader:
         return any(map(element_axis, self._splits(node)))
 
     def _within(self, scope: _Scope, node: str, element: tuple[int, ...]) -> bool:
-        """Whether job `(node, element)` is one of `scope`'s, or, for a group, of one of its records."""
-        if scope.row is None:
+        """Whether job `(node, element)` is one of `scope`'s, of one of a group's records, or a job run once."""
+        if scope.row is None or self.kind(node) == _Scope():
             return True
         axes = self._splits(node)
         if axes[:1] == (INPUT,):
@@ -351,13 +348,8 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     graph, rows, grouping = placed.graph, placed.manifest.rows, placed.groups
     reader = _Reader(graph, events, read, grouping)
     named: dict[_Scope, list[str]] = {}
-    per_element = []
     for name in sorted(graph.outputs):
-        node = split(graph.outputs[name])[0]
-        if reader.per_element(node):
-            per_element.append(name)
-        else:
-            named.setdefault(reader.kind(node), []).append(name)
+        named.setdefault(reader.kind(split(graph.outputs[name])[0]), []).append(name)
     entries: list[Entry] = [
         (Record(id=row.id, entities=row.entities), _later(reader, named.get(_Scope(0), []), _Scope(i)))
         for i, row in enumerate(rows)
@@ -376,4 +368,5 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
         )
         for key, found in grouping.items()
     }
-    return ResultSet(entries, shared, groups, per_element=per_element, run=run)
+    once = [(OnceJob(node, element), fault) for node, element, fault in reader.failed if reader.kind(node) == _Scope()]
+    return ResultSet(entries, shared, groups, once_failed=once, run=run)

@@ -99,6 +99,7 @@ IssueCode = Literal[
     "group_mismatch",
     "over_without_records",
     "split_nested_output",
+    "output_per_element",
     "cycle",
     "unbound_input",
     "route_outputs_differ",
@@ -1114,13 +1115,15 @@ class _Level:
             self.issue("type_mismatch", node, port, f"{where}: {carried} is not {target}")
 
     def output_types(self) -> dict[str, str]:
-        """Return the graph's output types by name; a nested graph's output from a split node is `nested_fan_out`."""
+        """Return the graph's output types by name; a split nested output or a per-element root output is an issue."""
         found: dict[str, str] = {}
         for name, ref in self.graph.outputs.items():
             port_type = self.lookup(ref, "outputs", f"output {name!r} ({ref})")
             node, port = split(ref)
             if self.prefix and self.splits.axes.get(node):
                 self.issue("split_nested_output", node, port, f"output {name!r} of a nested graph runs per element")
+            elif not self.prefix and any(map(element_axis, self.splits.axes.get(node, ()))):
+                self.issue("output_per_element", node, port, f"output {name!r} runs per element; gather it to read it")
             if port_type is not None:
                 found[name] = port_type
         return found

@@ -803,6 +803,20 @@ def test_a_nested_graph_splits_per_mapped_input_and_does_not_group() -> None:
 
 
 @pytest.mark.logic
+def test_a_root_output_from_a_per_element_node_is_output_per_element() -> None:
+    """A root graph output is per record, per group or once: an output of a node split per element is refused."""
+    chunked = _graph(
+        {"clips": "list[Audio]"},
+        [_node("c", "speech.chunk"), _node("e", "speech.embed")],
+        [("input.clips", "c.audio", "map"), ("c.clips", "e.audio", "map")],
+    )
+    per_element = Graph.model_validate({**chunked.model_dump(), "outputs": {"v": "e.embedding"}})
+    assert _codes(per_element) == [("output_per_element", "e", "embedding")]
+    per_record = Graph.model_validate({**chunked.model_dump(), "outputs": {"v": "c.clips"}})
+    assert _codes(per_record) == []
+
+
+@pytest.mark.logic
 def test_a_nested_graph_output_from_a_split_node_is_split_nested_output() -> None:
     """A nested graph returns only unsplit outputs: an output of a node mapped over an inner input is refused."""
     inner = {
