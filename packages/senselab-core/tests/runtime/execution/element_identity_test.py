@@ -2,8 +2,10 @@
 
 import dataclasses
 import functools
+import itertools
 import json
 import os
+import shutil
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -221,13 +223,37 @@ def _graph(nodes: Sequence[tuple[str, TaskSpec]], edges: Sequence[tuple[str, str
     )
 
 
+def _twins(directory: Path, count: int) -> list[Path]:
+    """Return `count` recordings of `samples("a")` in `directory`: one file written once and copied, with its times."""
+    paths = [directory / f"r{i}.wav" for i in range(count)]
+    soundfile.write(paths[0], samples("a"), RATE, subtype="FLOAT")
+    for path in paths[1:]:
+        shutil.copyfile(paths[0], path)
+    for path in paths:
+        os.utime(path, ns=(STAMP_NS, STAMP_NS))
+    return paths
+
+
+@pytest.mark.logic
+def test_twins_are_one_file_when_the_encoder_clock_ticks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A FLOAT WAV's PEAK chunk holds its write time; twins written in different seconds still share one identity."""
+    write, ticks = soundfile.write, itertools.count(1)
+
+    def ticking(path: Path, data: object, rate: int, subtype: str) -> None:
+        write(path, data, rate, subtype=subtype)
+        raw = bytearray(path.read_bytes())
+        at = raw.index(b"PEAK") + 12  # invariant: chunk id, size and version precede the PEAK timestamp
+        raw[at : at + 4] = next(ticks).to_bytes(4, "little")
+        path.write_bytes(bytes(raw))
+
+    monkeypatch.setattr(soundfile, "write", ticking)
+    assert len({bind_input("recording", "Audio", str(p))[0] for p in _twins(tmp_path, 2)}) == 1
+
+
 @pytest.mark.contract
 def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path) -> None:
     """A list output's items are stored on the identity clock, so a twin record never reads another record's clock."""
-    paths = [tmp_path / f"r{i}.wav" for i in range(2)]
-    for path in paths:
-        soundfile.write(path, samples("a"), RATE, subtype="FLOAT")
-        os.utime(path, ns=(STAMP_NS, STAMP_NS))
+    paths = _twins(tmp_path, 2)
     read = bind_input("recording", "Audio", str(paths[0]))[1]
     assert isinstance(read, Audio)
     on_x = read.model_copy(update={"anchor": TimeAnchor(clock_id="reader-x", absolute_start_ns=0)})
