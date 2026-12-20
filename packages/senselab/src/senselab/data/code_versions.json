@@ -448,7 +448,7 @@
         "audio.redact": {
             "version": "1",
             "sources": {
-                "senselab.audio.tasks.redact.mask": "a0953cca58ac41d1ea7f5c54f6cff530871e549c53e359add722e06227d5a7f1",
+                "senselab.audio.tasks.redact.mask": "a9bc7bfd7b7f6a85bd3c7b3f508965e5beaf5782022ac92457a352145852acc9",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -478,7 +478,7 @@
         "audio.redact/numpy": {
             "version": "1",
             "sources": {
-                "senselab.audio.tasks.redact.mask": "a0953cca58ac41d1ea7f5c54f6cff530871e549c53e359add722e06227d5a7f1",
+                "senselab.audio.tasks.redact.mask": "a9bc7bfd7b7f6a85bd3c7b3f508965e5beaf5782022ac92457a352145852acc9",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -643,13 +643,13 @@
             }
         },
         "audio.speech_to_text/qwen-asr": {
-            "version": "1",
+            "version": "2",
             "sources": {
                 "senselab.audio.tasks.forced_alignment.common": "23abe3d918ae1120cc2bef1f5fb6ad8418524deef54c27441344d1058939e8be",
                 "senselab.audio.tasks.forced_alignment.qwen_aligner": "20dd845a7adc48aa540d3180433a2e74b62e2e992cae2c21ef6e0e0c5c5217ab",
                 "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
                 "senselab.audio.tasks.qwen_env": "d8c0ae85a5924a408c370a96ba4824a2013cb990d32ce134287ff6a60bbb91db",
-                "senselab.audio.tasks.speech_to_text.qwen_asr": "9b01ad47566cf4a4f5d3322691ad822c1b924379fbdf5f110ce5a9f740003ced",
+                "senselab.audio.tasks.speech_to_text.qwen_asr": "921f85ad5f398423b04d7d41aecb677dbd8e3c8e110af741084c254614aed371",
                 "senselab.audio.tasks.speech_to_text.qwen_asr_backend": "65debca952f2a6228572947b77d6d5b83d8f3b6ddbf247da8b6100758fa9e514",
                 "senselab.audio.tasks.speech_to_text.transcript_wire": "505e41615798c0f00d5f0df3baee522e2701f4a480e0b51e52c224edab990a90",
                 "senselab.item_faults": "e907f92949d8515d132acc00d90bd3467f4ecf492c6c38130662b1a484bc5461",

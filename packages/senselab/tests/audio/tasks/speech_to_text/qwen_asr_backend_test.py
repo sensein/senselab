@@ -560,8 +560,10 @@ def test_the_notes_of_the_words_left_without_a_span_are_one_note_of_the_item() -
 
 
 @pytest.mark.logic
-def test_at_the_segment_level_no_word_is_in_the_transcript_and_none_is_named() -> None:
-    """Words are not part of a `segment` transcript, so none is left without a span."""
-    words = [("a", 0.0, 0.5), ("b", 0.5, 0.5)]
-    wire, left = qa.transcript(_decoded("a b", words), "segment", "clock", 32000, STEP)
-    assert wire["segments"][0]["children"] == [] and left == []
+def test_segment_level_spans_all_the_audio_and_keeps_the_words_left_without_a_span() -> None:
+    """A word the aligner collapsed is reported even at segment level, and the segment is not the hull of the others."""
+    decoded = _decoded("call me Smith", [("call", 0.1, 0.4), ("me", 1.2, 1.2), ("Smith", 1.2, 1.2)])
+    wire, left = qa.transcript(decoded, "segment", "clock", 32000, STEP)
+    assert left == ["me", "Smith"]
+    assert wire["segments"][0]["children"] == []
+    assert wire["segments"][0]["span"] == {"start_ns": 0, "end_ns": 2_000_000_000, "clock_id": "clock"}

@@ -12,9 +12,11 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.audio.tasks.redact import mask
+from senselab.audio.tasks.speech_to_text import qwen_asr
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals, Transcript
 from senselab_core.kernel.signals import Audio, RegularGroup
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
@@ -436,13 +438,13 @@ def test_a_word_in_another_case_is_placed_in_order() -> None:
 
 @pytest.mark.logic
 def test_a_possessive_is_placed_by_its_segment() -> None:
-    """The text has "Smith's" where the words have "Smith": the extra letter is masked with the whole segment."""
+    """The text has "Smith's" where the words have "Smith": the extra letter is masked with the segment."""
     text = "Smith's car"
     transcript = fx.words(text, words=["Smith", "car"])
     out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
     assert set(range(0, 100)) <= set(_zeroed(fx.samples(out)).tolist())
     out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 6, 7, "N")], pad_s=0.0)
-    assert set(range(0, 200)) == set(_zeroed(fx.samples(out)).tolist())
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
 
 
 @pytest.mark.logic
@@ -498,12 +500,13 @@ _STEMS = ["bob", "smith", "amy", "x", "ab"]
 @given(
     stems=st.lists(st.sampled_from(_STEMS), min_size=2, max_size=7),
     ops=st.lists(st.sampled_from(["keep", "upper", "drop", "split", "swap", "comma"]), min_size=7, max_size=7),
+    hull=st.booleans(),
 )
 @settings(max_examples=120, deadline=None)
 def test_whatever_the_words_do_every_span_is_masked_at_its_true_time_or_refused(
-    stems: list[str], ops: list[str]
+    stems: list[str], ops: list[str], hull: bool
 ) -> None:
-    """Words that change case, split, drop out, swap or gain punctuation never move a span's mask off its true word."""
+    """Words that change case, split, drop, swap or gain punctuation never move a mask off its word."""
     text = " ".join(stems)
     emitted: list[tuple[str, int, int]] = []
     for i, (stem, op) in enumerate(zip(stems, ops, strict=False)):
@@ -518,7 +521,8 @@ def test_whatever_the_words_do_every_span_is_masked_at_its_true_time_or_refused(
             emitted.append((stem.upper() if op == "upper" else stem + ("," if op == "comma" else ""), a, b))
     if not emitted:
         return
-    transcript = fx.timed_segment(text, emitted, whole_ms=(0, len(stems) * 100))
+    whole = (min(a for _, a, _ in emitted), max(b for _, _, b in emitted)) if hull else (0, len(stems) * 100)
+    transcript = fx.timed_segment(text, emitted, whole_ms=whole)
     audio = fx.audio(frames=len(stems) * 100 + 100)
     at = 0
     for i, stem in enumerate(stems):
@@ -536,3 +540,44 @@ def test_a_spelling_difference_in_an_untimed_segment_is_refused() -> None:
     transcript = fx.words(text, words=["Smith", "car"], segment_timed=False)
     error = fx.refused(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
     assert isinstance(error, ContentFault) and "no time" in str(error)
+
+
+@pytest.mark.logic
+def test_a_word_the_producer_left_out_of_a_segment_span_is_still_masked() -> None:
+    """Text "call me Smith", words call and me, the segment span the hull of those: "Smith" at 700+ ms is masked."""
+    text = "call me Smith"
+    transcript = fx.timed_segment(text, [("call", 100, 400), ("me", 500, 700)], whole_ms=(100, 700))
+    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(700, 1100)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_qwen_asr_segment_with_a_collapsed_word_masks_the_word_and_keeps_the_note() -> None:
+    """The real producer at segment level: "Smith", collapsed by the aligner, is masked and reported."""
+    decoded = qwen_asr.Decoded("call me Smith", [("call", 0.1, 0.4), ("me", 1.2, 1.2), ("Smith", 1.2, 1.2)])
+    wire, left = qwen_asr.transcript(decoded, "segment", fx.CLOCK, 32_000, 80_000_000)
+    transcript = from_wire_form(wire)
+    assert isinstance(transcript, Transcript) and left
+    text = "call me Smith"
+    out, _ = fx.redact(fx.audio(frames=32_000, rate=16_000.0), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(19_200, 32_000)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_segment_without_words_is_masked_between_its_neighbours() -> None:
+    """Segments at 100-300 and 600-800 ms: a span in the second masks from 300 ms, in the first from the start."""
+    text = "one two three four"
+    transcript = fx.segments(("one two", 100, 300), ("three four", 600, 800))
+    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "three", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(300, 800))
+    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "one", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 600))
+
+
+@pytest.mark.logic
+def test_segments_out_of_time_order_refuse_the_item() -> None:
+    """A timed segment that starts before the one before it is refused."""
+    text = "one two three four"
+    transcript = fx.segments(("one two", 500, 600), ("three four", 100, 200))
+    error = fx.refused(fx.audio(), transcript, [fx.over(text, "three", "N")], pad_s=0.0)
+    assert isinstance(error, ContentFault) and "time order" in str(error)
