@@ -9,6 +9,14 @@ from senselab_worker.fake import FakeFaults
 from senselab_worker.faults import ContentFault, ResourceFault
 from senselab_worker.units import NS_PER_S
 
+NOT_MEASURED: dict[str, Any] = {
+    "format": "absent@1.0",
+    "cause_class": "content",
+    "cause": "not-measured",
+    "source": None,
+}
+"""The wire form of an output the call did not ask for: one of a task's outputs that a param chooses between."""
+
 
 def clamp_ns(start_s: float | None, end_s: float | None, floor_ns: int, duration_ns: int) -> tuple[int, int]:
     """Return `(start, end)` in ns of a timed stamp in seconds, inside `[floor_ns, duration_ns]` and ordered.

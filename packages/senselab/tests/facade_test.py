@@ -179,12 +179,23 @@ def test_a_task_over_a_layout_binds_its_single_input(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("params", [{"layers": "all"}, {"pool": "none"}, {"window_s": 1.0}, {"layers": (2, 3)}])
-def test_embeddings_params_admit_one_vector_only(params: dict[str, Any]) -> None:
-    """`audio.embeddings` takes only the output layer, mean-pooled: another layer, pooling or a window is refused."""
+@pytest.mark.parametrize("params", [{"window_s": 1.0}, {"layers": (2, 3)}, {"layers": "last"}, {"pool": "max"}])
+def test_embeddings_params_refuse_what_they_do_not_name(params: dict[str, Any]) -> None:
+    """`audio.embeddings` takes the output layer or all layers, pooled by mean or not at all; nothing else."""
     with pytest.raises(ApiError):
         sl.audio.Embeddings.from_mapping(params=params)
-    sl.audio.Embeddings(layers="output", pool="mean")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "params",
+    [{}, {"layers": "all"}, {"pool": "none"}, {"layers": "all", "pool": "none"}],
+    ids=["default", "all", "none", "both"],
+)
+def test_embeddings_params_admit_the_layers_and_pooling_they_name(params: dict[str, Any]) -> None:
+    """Each choice of layers and pooling builds; the default is one vector from the output layer."""
+    held = sl.audio.Embeddings(**params).params.model_dump()
+    assert held == {"layers": "output", "pool": "mean"} | params
 
 
 @pytest.mark.logic

@@ -13,7 +13,17 @@ from senselab_core.kernel._base import Frozen, FrozenMapping
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.results import Annotation, Embedding, Events, Intervals, Metric, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import (
+    Annotation,
+    Embedding,
+    Events,
+    Intervals,
+    LayerEmbeddings,
+    Metric,
+    TextSpans,
+    Transcript,
+    Trials,
+)
 from senselab_core.kernel.signals import Accelerometry, Audio, PlainText, Recording, RegularGroup, SourceReader
 from senselab_core.kernel.time import TimeMap
 
@@ -27,6 +37,7 @@ _FORMATTED: tuple[type[Formatted], ...] = (
     TimeMap,
     Annotation,
     Embedding,
+    LayerEmbeddings,
     Intervals,
     Events,
     PlainText,

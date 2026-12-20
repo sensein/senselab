@@ -31,6 +31,13 @@ def _finite_vector(v: object) -> numpy.ndarray:
     return require_finite(a, "an embedding")
 
 
+def _finite_stack(v: object) -> numpy.ndarray:
+    a = as_numeric_array(v, 3)
+    if 0 in a.shape:
+        raise ValueError("layer embeddings hold at least one layer, one frame and one dimension")
+    return require_finite(a, "layer embeddings")
+
+
 def _finite_column(v: object) -> numpy.ndarray:
     return require_finite(as_numeric_array(v, 1), "a score column")
 
@@ -97,6 +104,42 @@ class Embedding(Formatted):
         ArrayForm(("number",), 1, None, "The embedding's finite components."),
     ]
     space: NonEmptyStr
+
+
+class LayerEmbeddings(Formatted):
+    """Finite `states` `(layers, frames, hidden)` in `space`: layer `layers[i]` of the model at frame cell `j`.
+
+    A frame is a cell `[start_ns[j], end_ns[j])` of the model's frame grid on `clock_id`, `time_step_ns` apart;
+    `layers` are the model's hidden-state indices (0 the embedding layer's output, the last the output layer). A
+    pooled result is one frame spanning the item.
+    """
+
+    format: FormatTag = "layer-embeddings@1.0"
+    clock_fields: ClassVar[tuple[str, ...]] = ("start_ns", "end_ns")
+
+    states: Annotated[
+        numpy.ndarray,
+        BeforeValidator(_finite_stack),
+        ArrayForm(("number",), 3, None, "Layers, then frames, then the embedding's components, in `space`."),
+    ]
+    layers: tuple[Annotated[int, Strict(), Field(ge=0)], ...]
+    start_ns: NsArray
+    end_ns: NsArray
+    clock_id: NonEmptyStr
+    time_step_ns: TimeStep
+    space: NonEmptyStr
+
+    @model_validator(mode="after")
+    def _check_axes(self) -> "LayerEmbeddings":
+        layers, frames, _ = self.states.shape
+        if len(self.layers) != layers or any(a >= b for a, b in zip(self.layers, self.layers[1:], strict=False)):
+            raise ValueError(f"{layers} layers need {layers} increasing layer indices, got {self.layers}")
+        _check_lengths(start_ns=self.start_ns, end_ns=self.end_ns)
+        if len(self.start_ns) != frames:
+            raise ValueError(f"{frames} frames need {frames} spans, got {len(self.start_ns)}")
+        if numpy.any(self.end_ns < self.start_ns) or numpy.any(numpy.diff(self.start_ns) < 0):
+            raise ValueError("a frame ends before it starts, or frames are not ordered by start")
+        return self
 
 
 class Intervals(Formatted):

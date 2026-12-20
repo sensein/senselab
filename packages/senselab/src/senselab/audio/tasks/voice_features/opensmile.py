@@ -17,14 +17,13 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.voice_features.common import (
     MIN_INPUT_NS,
-    NOT_MEASURED,
     State,
     check_init,
     chosen,
     duration_ns,
     intervals_wire,
 )
-from senselab.item_faults import raise_injected, wire_audio
+from senselab.item_faults import NOT_MEASURED, raise_injected, wire_audio
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.opensmile"
 HARMONIC = "H"

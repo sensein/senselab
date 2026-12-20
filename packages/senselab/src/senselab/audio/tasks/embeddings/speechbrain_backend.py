@@ -18,7 +18,7 @@ _WORKER_SOURCES = {
 @backend(
     task="audio.embeddings",
     name="speechbrain",
-    version="1",
+    version="2",
     stack="speechbrain",
     env=Env.isolated("speechbrain"),
     models=(MODEL_ID,),
@@ -28,6 +28,7 @@ _WORKER_SOURCES = {
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     min_input_ns=MIN_INPUT_NS,
+    supports={"layers": ("output",), "pool": ("mean",)},
 )
 class SpeechBrain:
     """The SpeechBrain speaker encoder over the pinned catalogue model it is called with; each item is encoded alone."""
