@@ -168,6 +168,12 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 - Retention. A blob is kept while a recorded entry context names it. `collect_store` removes a blob no entry names and
   a request directory left by a crashed host, each only when older than the policy's `ages.staging`, so a blob whose
   entry is not yet committed is not removed.
+  A collector reads the references once before its claims and once after all of them. It claims a candidate by renaming
+  it to a name that carries the time (`gc-<seconds>-<id>`), reads its age again, and removes it only if still old and
+  unnamed; otherwise it puts it back. A claim whose directory is gone belongs to another collector, and a claim a dead
+  collector left is removed by the time in its name. A writer touches the content directory (no times given, so write
+  permission suffices), and after linking checks that the content name still is its directory, else carries the file to
+  a new one. The worker touches the request directory while it runs.
 - The encode mode (`remux`, `audio-only` or `encode`) and the encoder are a note of the item's result (`EncodeMode`,
   beside `Unplaced`), recorded in the context (`senselab.encoding`) and the provenance attribute `senselab:encoding`.
   A remux is taken only of a source that is H.264 High, so the output is High whatever the mode.
