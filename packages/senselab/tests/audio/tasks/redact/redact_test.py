@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.audio.tasks.redact import mask
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Intervals, Transcript
 from senselab_core.kernel.signals import Audio, RegularGroup
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
@@ -166,12 +166,14 @@ def test_spans_are_read_over_segments_joined_by_one_space() -> None:
 
 
 @pytest.mark.logic
-def test_a_word_is_found_by_its_whole_token_with_punctuation_attached() -> None:
-    """A word "Smith" in a token "Smith," is the token; a span over the comma touches it and masks the word."""
+def test_a_span_over_a_word_and_its_comma_masks_the_word_and_a_comma_alone_is_refused() -> None:
+    """Punctuation is not spoken: "Smith," masks "Smith"; a span over the comma alone selects no word."""
     text = "Dr Smith, please"
     audio = fx.audio()
-    out, _ = fx.redact(audio, fx.words(text, words=["Dr", "Smith", "please"]), [fx.chars(text, 8, 9, "N")], pad_s=0.0)
+    transcript = fx.words(text, words=["Dr", "Smith", "please"])
+    out, _ = fx.redact(audio, transcript, [fx.chars(text, 3, 9, "N")], pad_s=0.0)
     assert _zeroed(fx.samples(out)).tolist() == list(range(100, 200))
+    assert isinstance(fx.refused(audio, transcript, [fx.chars(text, 8, 9, "N")], pad_s=0.0), ContentFault)
 
 
 @pytest.mark.logic
@@ -403,3 +405,134 @@ def test_defaults_declared_per_member() -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and backend satisfy the generated contract."""
     case()
+
+
+def _covers(transcript: Transcript, text: str, part: str, wanted: range) -> None:
+    """Check the span over the last `part` of `text` masks the samples `wanted` at least, or is refused."""
+    at = text.rindex(part)
+    out = fx.attempt(fx.audio(), transcript, [fx.chars(text, at, at + len(part), "N")], pad_s=0.0)
+    assert out is None or set(wanted) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_word_that_misses_its_token_never_takes_a_later_token_of_the_same_text() -> None:
+    """Text "Smith's dog met Smith" with words "Smith dog met Smith": the last name is masked at 300-400 ms."""
+    text = "Smith's dog met Smith"
+    transcript = fx.words(text, words=["Smith", "dog", "met", "Smith"])
+    _covers(transcript, text, "Smith", range(300, 400))
+    out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
+    assert set(range(0, 100)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_word_in_another_case_is_placed_in_order() -> None:
+    """Text "Bob told bob" with words "bob told bob": the span over the last name masks 200 to 300 ms only."""
+    text = "Bob told bob"
+    last = text.rindex("bob")
+    transcript = fx.words(text, words=["bob", "told", "bob"])
+    out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, last, last + 3, "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(200, 300))
+
+
+@pytest.mark.logic
+def test_a_possessive_is_placed_by_its_segment() -> None:
+    """The text has "Smith's" where the words have "Smith": the extra letter is masked with the whole segment."""
+    text = "Smith's car"
+    transcript = fx.words(text, words=["Smith", "car"])
+    out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
+    assert set(range(0, 100)) <= set(_zeroed(fx.samples(out)).tolist())
+    out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 6, 7, "N")], pad_s=0.0)
+    assert set(range(0, 200)) == set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("text", "words", "part", "want"),
+    [
+        ("Call O'Brien now", ["Call", "O", "Brien", "now"], "Brien", (200, 300)),
+        ("the U.S. now", ["the", "US", "now"], "U.S.", (100, 200)),
+        ("Dr SMITH, please", ["dr", "smith", "please"], "SMITH", (100, 200)),
+        ("Call Ｓｍｉｔｈ now", ["Call", "Smith", "now"], "Ｓｍｉｔｈ", (100, 200)),
+    ],
+)
+def test_spelling_that_differs_in_case_and_punctuation_is_placed_word_by_word(
+    text: str, words: list[str], part: str, want: tuple[int, int]
+) -> None:
+    """Case, apostrophes and full stops do not change what is said: each word owns its own letters."""
+    out, _ = fx.redact(fx.audio(), fx.words(text, words=words), [fx.over(text, part, "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(*want))
+
+
+@pytest.mark.logic
+def test_a_script_without_spaces_is_placed_by_character() -> None:
+    """A Chinese name in a text with no spaces and one word per character: the span over two characters masks theirs."""
+    text = "我叫张三"
+    transcript = fx.words(text, words=list(text))
+    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "张三", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(200, 400))
+
+
+@pytest.mark.logic
+def test_words_whose_times_go_backwards_refuse_the_item() -> None:
+    """Words in stream order must not start earlier than the word before; the item is refused."""
+    text = "one two three"
+    transcript = fx.timed_segment(text, [("one", 200, 300), ("two", 100, 200), ("three", 300, 400)])
+    error = fx.refused(fx.audio(), transcript, [fx.over(text, "three", "N")], pad_s=0.0)
+    assert isinstance(error, ContentFault) and "time order" in str(error)
+
+
+@pytest.mark.logic
+def test_a_replaced_word_is_refused_not_placed_by_the_segment() -> None:
+    """Text "3" against the word "three" is a different content, not a spelling: refused."""
+    text = "call 3 times"
+    error = fx.refused(
+        fx.audio(), fx.words(text, words=["call", "three", "times"]), [fx.over(text, "3", "N")], pad_s=0.0
+    )
+    assert isinstance(error, ContentFault) and "no word of the transcript matches" in str(error)
+
+
+_STEMS = ["bob", "smith", "amy", "x", "ab"]
+
+
+@pytest.mark.logic
+@given(
+    stems=st.lists(st.sampled_from(_STEMS), min_size=2, max_size=7),
+    ops=st.lists(st.sampled_from(["keep", "upper", "drop", "split", "swap", "comma"]), min_size=7, max_size=7),
+)
+@settings(max_examples=120, deadline=None)
+def test_whatever_the_words_do_every_span_is_masked_at_its_true_time_or_refused(
+    stems: list[str], ops: list[str]
+) -> None:
+    """Words that change case, split, drop out, swap or gain punctuation never move a span's mask off its true word."""
+    text = " ".join(stems)
+    emitted: list[tuple[str, int, int]] = []
+    for i, (stem, op) in enumerate(zip(stems, ops, strict=False)):
+        a, b = i * 100, (i + 1) * 100
+        if op == "drop":
+            continue
+        if op == "split" and len(stem) > 1:
+            emitted += [(stem[:1], a, b), (stem[1:], a, b)]
+        elif op == "swap" and emitted:
+            emitted.insert(len(emitted) - 1, (stem, a, b))
+        else:
+            emitted.append((stem.upper() if op == "upper" else stem + ("," if op == "comma" else ""), a, b))
+    if not emitted:
+        return
+    transcript = fx.timed_segment(text, emitted, whole_ms=(0, len(stems) * 100))
+    audio = fx.audio(frames=len(stems) * 100 + 100)
+    at = 0
+    for i, stem in enumerate(stems):
+        spans = [fx.chars(text, at, at + len(stem), "N")]
+        out = fx.attempt(audio, transcript, spans, pad_s=0.0)
+        if out is not None:
+            assert set(range(i * 100, (i + 1) * 100)) <= set(_zeroed(fx.samples(out)).tolist()), (text, emitted, i)
+        at += len(stem) + 1
+
+
+@pytest.mark.logic
+def test_a_spelling_difference_in_an_untimed_segment_is_refused() -> None:
+    """With no span for the segment there is nowhere to place "Smith's" coarsely: the item is refused."""
+    text = "Smith's car"
+    transcript = fx.words(text, words=["Smith", "car"], segment_timed=False)
+    error = fx.refused(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
+    assert isinstance(error, ContentFault) and "no time" in str(error)
