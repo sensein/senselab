@@ -43,7 +43,8 @@ def _embedding(vector: Any, space: str = SPACE) -> Embedding:  # noqa: ANN401
 
 def _run(wired: list[Any], **params: Any) -> dict[str, Any]:  # noqa: ANN401
     [result] = centroid.handle(None, [{"id": "p", "inputs": {"embeddings": wired}}], {**params, "backend_params": {}})
-    return result
+    found: dict[str, Any] = result
+    return found
 
 
 def _enrol(vectors: list[Any], space: str = SPACE, **params: Any) -> Embedding:  # noqa: ANN401
@@ -218,6 +219,73 @@ def test_enrollment_over_participants_gathers_each_participants_recordings(tmp_p
     placed = sl.plan(pipeline, sl.Dataset.layout(root))
     assert sorted(len(rows) for rows in placed.groups["sub"]) == [2, 2]
     assert [n.task for n in placed.graph.nodes] == ["audio.embeddings", "audio.speaker_enrollment"]
+
+
+WINDOW_S, HOP_S = 2.0, 1.0
+"""The enrolment windows of 1.x's profile, the `length_s` and `hop_s` of the `signal.windows` node of the pipeline."""
+
+
+def _windowed_enrolment() -> sl.Pipeline:
+    """Windows, an embedding of each, one enrolment per participant of all its windows, then centred and scored."""
+    pipeline = sl.Pipeline("enrolling")
+    audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    windows = pipeline.add(sl.signal.Windows(length_s=WINDOW_S, hop_s=HOP_S), series=audio)
+    clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+    embedded = pipeline.add(sl.audio.Embeddings(), audio=pipeline.map(clips.out.clips))
+    enrolled = pipeline.add(
+        sl.audio.SpeakerEnrollment(), over="sub", embeddings=pipeline.gather(embedded.out.embedding)
+    )
+    centred = pipeline.add(
+        sl.audio.EmbeddingCentre(),
+        over="sub",
+        embedding=enrolled.out.embedding,
+        centre=pipeline.input("centre", "Embedding"),
+    )
+    scored = pipeline.add(
+        sl.audio.SpeakerSimilarity(),
+        over="sub",
+        left=centred.out.centred,
+        right=pipeline.input("reference", "Embedding"),
+    )
+    pipeline.output(similarity=scored.out.similarity)
+    return pipeline
+
+
+@pytest.mark.logic
+def test_a_participants_windows_of_all_recordings_gather_into_one_enrolment(tmp_path: Path) -> None:
+    """Windows, clips and per-clip embeddings gather per participant into one enrolment, centred and scored."""
+    root = tmp_path / "bids"
+    for subject, task in [("01", "read"), ("01", "free"), ("02", "read")]:
+        path = root / f"sub-{subject}" / "audio" / f"sub-{subject}_task-{task}_audio.wav"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        soundfile.write(path, numpy.zeros(int(3 * 16000), dtype=numpy.float32), 16000)
+    known = _embedding(numpy.ones(DIM))
+    pipeline = _windowed_enrolment()
+    placed = sl.plan(pipeline, sl.Dataset.layout(root), inputs={"centre": known, "reference": known})
+    kinds = {e.target: e.kind for e in placed.graph.edges}
+    assert kinds["speaker_enrollment.embeddings"] == "gather"
+    assert kinds["embedding_centre.embedding"] == "plain" and kinds["speaker_similarity.left"] == "plain"
+    assert sorted(len(rows) for rows in placed.groups["sub"]) == [1, 2]
+    assert [n.task for n in placed.graph.nodes] == [
+        "signal.windows",
+        "signal.crop",
+        "audio.embeddings",
+        "audio.speaker_enrollment",
+        "audio.embedding_centre",
+        "audio.speaker_similarity",
+    ]
+
+
+@pytest.mark.logic
+def test_the_enrolment_cannot_read_the_windows_of_recordings_but_through_a_gather() -> None:
+    """A plain edge from the per-window embeddings into the enrolment is refused, so the gather is what pools them."""
+    pipeline = sl.Pipeline("enrolling")
+    audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    windows = pipeline.add(sl.signal.Windows(length_s=WINDOW_S, hop_s=HOP_S), series=audio)
+    clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+    embedded = pipeline.add(sl.audio.Embeddings(), audio=pipeline.map(clips.out.clips))
+    with pytest.raises(Exception, match="list"):
+        pipeline.add(sl.audio.SpeakerEnrollment(), over="sub", embeddings=embedded.out.embedding)
 
 
 def _intruded(own: int = 20, intruders: int = 6, seed: int = 11) -> tuple[list[numpy.ndarray], list[numpy.ndarray]]:
