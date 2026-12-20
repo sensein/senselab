@@ -43,7 +43,7 @@ class ResampleParams(TaskParams):
     )
 
 
-@task(name="signal.resample", version="4", kind="transform", like={"series": "series"}, data_sources=(_KERNEL_FILE,))
+@task(name="signal.resample", version="5", kind="transform", like={"series": "series"}, data_sources=(_KERNEL_FILE,))
 class Resample:
     """Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
 
@@ -60,7 +60,7 @@ class Resample:
     WORKER_MODULE,
     requirements=("numpy", "pyyaml"),
     name="numpy-sinc",
-    version="4",
+    version="5",
     data_sources=(_KERNEL_FILE,),
 )
 class NumpySinc:
@@ -111,7 +111,12 @@ def resample_array(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
     """Return `x` `(channels, samples)` resampled from `rate` to `target` Hz, in float64, zero outside the signal.
 
     The output has `ceil(samples * target / rate)` samples, sample `m` at `m / target` seconds.
+
+    Raises:
+        ContentFault: if `x` has no samples.
     """
+    if x.shape[1] == 0:
+        raise ContentFault("a series without samples cannot be resampled")
     ratio = Fraction(target, rate)
     up, down = ratio.numerator, ratio.denominator
     channels, n = x.shape

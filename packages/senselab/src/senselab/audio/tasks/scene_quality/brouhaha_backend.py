@@ -18,7 +18,7 @@ _WORKER_SOURCES = {
 @backend(
     task="audio.scene_quality",
     name="brouhaha",
-    version="1",
+    version="2",
     stack="brouhaha",
     env=Env.isolated("brouhaha"),
     models=(MODEL_ID,),
