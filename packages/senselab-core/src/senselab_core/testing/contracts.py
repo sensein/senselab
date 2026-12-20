@@ -40,6 +40,7 @@ from pydantic import BaseModel, ValidationError
 from senselab_worker.digest import identity_digest, npy_digest
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import FaultClass, UnsupportedInput
+from senselab_worker.files import OUTPUT_DIR_KEY
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
@@ -56,13 +57,14 @@ from senselab_core.kernel.results import Intervals, TextSpans, Transcript, Trans
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.blobs import video_ports
 from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare, holds_content
 from senselab_core.runtime.keys import SINGLE, Call, Placement, call_identity_of, fixed_formation, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.synth_video import contract_video
+from senselab_core.testing.synth_video import contract_outputs, contract_video
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
@@ -457,12 +459,14 @@ def probe_params(task: TaskSpec) -> TaskParams:
 def probe_request(task: TaskSpec) -> dict[str, Any]:
     """Return the params of a contract request: `probe_params`, and `slices` with each declared slice's sample.
 
-    A declared slice with no entry in `SLICE_PROBES` is sent no value.
+    A declared slice with no entry in `SLICE_PROBES` is sent no value. A task with a video output is sent the
+    directory its worker writes into (`OUTPUT_DIR_KEY`).
     """
     params = probe_params(task).model_dump(mode="json")
     names = zip(task.profile_slices, task.resolved_slices(params), strict=True)
     slices = {name: SLICE_PROBES[declared] for declared, name in names if declared in SLICE_PROBES}
-    return {**params, **({"slices": slices} if slices else {})}
+    outputs = {OUTPUT_DIR_KEY: str(contract_outputs())} if video_ports(task) else {}
+    return {**params, **({"slices": slices} if slices else {}), **outputs}
 
 
 def _task_cases(task: TaskSpec) -> list[tuple[str, Callable[[TaskSpec], None]]]:

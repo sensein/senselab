@@ -91,19 +91,15 @@ class ChannelInfo(Frozen):
     reference: str | None = None
 
 
-class FileStamp(Frozen):
-    """What a file was when a reader opened it: its stat fields, a digest of its header, and its chunked content.
+class BlobStamp(Frozen):
+    """The size, header and chunked content of a file, and none of the stat fields of the host it is on.
 
     `chunks` are the sha256 of each consecutive `chunk_size`-byte chunk of the file and `content` their root, as
     `senselab_worker.hashing.content_identity` gives them; `content` is the identity root of a value read from that
-    file. A windowed read verifies only the chunks it touches. Stamps are taken and checked by
-    `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.
+    file. A windowed read verifies only the chunks it touches.
     """
 
     size: int = Field(ge=0)
-    mtime_ns: int
-    inode: int = Field(ge=0)
-    device: int = Field(ge=0)
     header: NonEmptyStr
     chunk_size: int = Field(ge=1)
     chunks: tuple[Hex64, ...]
@@ -114,6 +110,17 @@ class FileStamp(Frozen):
         if len(self.chunks) != -(-self.size // self.chunk_size):
             raise ValueError(f"{len(self.chunks)} chunk digests for {self.size} bytes in {self.chunk_size}-byte chunks")
         return self
+
+
+class FileStamp(BlobStamp):
+    """What a file was when a reader opened it: a `BlobStamp` and its stat fields.
+
+    Stamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.
+    """
+
+    mtime_ns: int
+    inode: int = Field(ge=0)
+    device: int = Field(ge=0)
 
 
 class SourceStamp(FileStamp):

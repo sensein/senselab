@@ -167,6 +167,13 @@ def scratch_directory() -> Path:
     return path
 
 
+def contract_outputs() -> Path:
+    """Return the directory a contract request names for a worker's output files, in `scratch_directory`."""
+    path = scratch_directory() / "outputs"
+    path.mkdir(exist_ok=True)
+    return path
+
+
 def contract_video(item: str, port: str, digits: int) -> dict[str, Any]:
     """Return the wire form of a synthetic video for `item` and `port`, its file in `scratch_directory`.
 

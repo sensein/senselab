@@ -1,4 +1,4 @@
-format: catalogue@2.1
+format: catalogue@2.2
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
 # the model is the default of.
@@ -9,6 +9,8 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: [audio.speech_to_text]
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: MIT
     source: openai/whisper-large-v3-turbo README.md at 41f01f3fe87f28c78e2fbf8b568835947dd65ed9
@@ -20,6 +22,8 @@ entries:
   backends: [crisperwhisper]
   stacks: [crisperwhisper]
   default_for: []
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: LicenseRef-nyra-health-non-commercial-research
     source: nyralabs/CrisperWhisper2.0_turbo README.md at de0369c8a68025b7f6e86387b6eb5a3b369787c8 (license_name nyra-health-non-commercial-research)
@@ -53,6 +57,8 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: []
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: Apache-2.0
     source: facebook/wav2vec2-base README.md at 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8
@@ -64,6 +70,8 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: []
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: Apache-2.0
     source: openai/whisper-large-v3 README.md at 06f233fe06e710322aca913c1bc4249a0d71fce1
@@ -76,6 +84,8 @@ entries:
   stacks: [transformers]
   default_for: [audio.classify]
   max_input: {samples: 164080, sampling_rate: 16000}
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: BSD-3-Clause
     source: MIT/ast-finetuned-audioset-10-10-0.4593 README.md at f826b80d28226b62986cc218e5cec390b1096902
@@ -87,6 +97,8 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: []
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: Apache-2.0
     source: superb/wav2vec2-base-superb-er README.md at 441a7599c3b22107314dcbd9166621c5c83f2cc5
@@ -218,6 +230,8 @@ entries:
   stacks: [transformers]
   default_for: []
   max_input: {samples: 960000, sampling_rate: 16000}
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: CC-BY-NC-4.0
     source: facebook/mms-1b-all README.md at 3d33597edbdaaba14a8e858e2c8caa76e3cec0cd (license cc-by-nc-4.0; the repository ships no license file)
@@ -230,6 +244,8 @@ entries:
   stacks: [transformers]
   default_for: []
   max_input: {samples: 480000, sampling_rate: 16000}
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: LicenseRef-bigcode-openrail-m
     source: drivendata/pasketti-phonetic README.md at 675dfe392a2af7050f1374eeab4458cb1f003b3e (license bigcode-openrail-m; the repository ships no license file)

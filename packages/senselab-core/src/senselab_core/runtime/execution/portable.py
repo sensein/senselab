@@ -38,6 +38,7 @@ from senselab_core.kernel.identity import (
     policy_slice,
 )
 from senselab_core.kernel.license import License
+from senselab_core.runtime import blobs
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.compare import compare
 from senselab_core.runtime.envs import EnvHandle
@@ -799,7 +800,9 @@ def stored_port(store: PortableStore, entry: EntryAddress, port: str) -> object:
         OSError, ValueError: the entry cannot be read.
     """
     name = f"{PORT}{port}"
-    return store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]
+    return blobs.resolved(store.path, {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]})[
+        port
+    ]
 
 
 def read_context(store: PortableStore, entry: EntryAddress) -> dict[str, Any]:
@@ -820,6 +823,7 @@ def read_entry(
     """
     try:
         found = store.read(entry_ref(store, entry), None)
+        held = blobs.resolved(store.path, held_outputs(found))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as err:
@@ -827,7 +831,7 @@ def read_entry(
         return None
     if recorded_output(found.context) != identity:
         return None
-    return held_outputs(found), stored_context(found.context)
+    return held, stored_context(found.context)
 
 
 def held_outputs(result: "Result") -> dict[str, object]:

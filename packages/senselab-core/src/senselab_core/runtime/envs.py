@@ -26,7 +26,7 @@ import tempfile
 import tomllib
 import urllib.request
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -250,6 +250,41 @@ class Uv:
         return subprocess.run([*self.command, *args], capture_output=True, text=True, check=False)
 
 
+PIXI_LOCK_SUFFIX = ".pixi.lock"
+"""The suffix of the lock of a pixi env; its manifest sits beside it as `<name>.pixi.toml`."""
+PIXI_PREFIX = Path(".pixi") / "envs" / "default"
+CONDA_SET_TAG = "conda-set@1"
+"""The `identity_digest` tag of the conda packages a pixi env holds."""
+
+
+@dataclass(frozen=True)
+class Pixi:
+    """The `pixi` command line a pixi env's build runs through."""
+
+    command: tuple[str, ...]
+
+    @classmethod
+    def find(cls) -> "Pixi":
+        """Return `pixi` from `PATH`, else the one in the `bin` of the `.pixi` directory of the home directory.
+
+        Raises:
+            FileNotFoundError: neither is an executable.
+        """
+        for candidate in (shutil.which("pixi"), Path.home() / ".pixi" / "bin" / "pixi"):
+            if candidate and os.access(candidate, os.X_OK):
+                return cls((str(candidate),))
+        raise FileNotFoundError("pixi not found on PATH or in the bin of the home directory's .pixi")
+
+    def __call__(self, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run `pixi <args>`, capturing its output; the caller reads `returncode`."""
+        return subprocess.run([*self.command, *args], capture_output=True, text=True, check=False)
+
+
+def is_pixi_lock(lock: Path) -> bool:
+    """Return whether `lock` is the lock of a pixi env."""
+    return Path(lock).name.endswith(PIXI_LOCK_SUFFIX)
+
+
 def pick_torch_index(
     device: str, *, override: str | None = None, max_cuda: tuple[int, int] | None = None
 ) -> TorchIndex:
@@ -280,10 +315,14 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     requirements: Sequence[str] = (),
     workers: Mapping[str, Path] | None = None,
     uv: Uv | None = None,
+    pixi: Pixi | None = None,
     network: Network = "online",
     clock: Clock = SystemClock(),  # noqa: B008 - stateless
 ) -> EnvHandle:
     """Return the env `env` built from `lock` for `device` and overlaid with `workers` under `root`, built once.
+
+    A lock named `<name>.pixi.lock` is a pixi env: it and its manifest `<name>.pixi.toml` beside it are copied into the
+    build's directory and `pixi install --locked` makes the prefix, which holds its own interpreter and no torch.
 
     The torch build is the one `device` needs (`pick_torch_index`), whichever host builds it, so a worker on another
     node runs an env built for its own device. A published env is never changed: an env of another lock, torch
@@ -306,6 +345,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
             site-packages as that module, beside the worker runtime, when the env is built.
         uv: The `uv` command; `Uv.find()` when None.
         timeout_s: Seconds one request to a PyTorch index may take; the packaged profile's `timeouts.fetch_s` when None.
+        pixi: The `pixi` command of a pixi env; `Pixi.find()` when None.
         network: The profile's `network`; an `offline` profile uses a built env and builds none.
         clock: How the build lease reads time and waits.
 
@@ -318,6 +358,8 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         LeaseTimeout: as `locks.lease`.
         Offline: the env is not built and `network` is `offline`.
     """
+    if env.kind != "host" and lock is not None and is_pixi_lock(lock):
+        return _ensure_pixi(env, lock, Path(root), lease, workers or {}, pixi or Pixi.find(), network, clock)
     uv = uv or Uv.find()
     if env.kind == "host":
         if not requirements:
@@ -336,12 +378,65 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     parsed = EnvLock.read(lock)
     stem, index = _stem(env, parsed, settings, workers, device)
     root = Path(root)
+    return _ensure_built(
+        env,
+        parsed.path,
+        root,
+        stem,
+        without_userinfo(index.url) if index else None,
+        lambda lock_sha: _build(root, stem, parsed, lock_sha, index, uv, device, workers or {}),
+        lease,
+        network,
+        clock,
+    )
+
+
+def _ensure_pixi(  # noqa: PLR0913 - the env, its lock and root, the lease, the overlay and the two boundaries
+    env: Env,
+    lock: Path,
+    root: Path,
+    lease: JobLease,
+    workers: Mapping[str, Path],
+    pixi: Pixi,
+    network: Network,
+    clock: Clock,
+) -> EnvHandle:
+    """Return the pixi env `env` built from `lock` and the manifest beside it, overlaid with `workers`, built once."""
+    manifest = lock.with_name(lock.name.removesuffix(".lock") + ".toml")
+    if not manifest.is_file():
+        raise EnvLockError(f"the pixi lock {lock} has no manifest {manifest.name} beside it")
+    stem = f"{env.name}-{overlay_digest(workers)[:16]}"
+    return _ensure_built(
+        env,
+        lock,
+        root,
+        stem,
+        None,
+        lambda sha: _build_pixi(root, stem, lock, manifest, sha, pixi, workers),
+        lease,
+        network,
+        clock,
+    )
+
+
+def _ensure_built(  # noqa: PLR0913 - the env, its lock and root and name, the build and the lease it runs under
+    env: Env,
+    lock: Path,
+    root: Path,
+    stem: str,
+    torch_url: str | None,
+    build: Callable[[str], "EnvRecord"],
+    lease: JobLease,
+    network: Network,
+    clock: Clock,
+) -> EnvHandle:
+    """Return the handle of the build named `stem`: the recorded one when it is of this lock, else `build(lock_sha)`."""
     root.mkdir(parents=True, exist_ok=True)
-    lock_sha = lock_file_sha(parsed.path)
-    wanted = (lock_sha, without_userinfo(index.url) if index else None)
+    lock_sha = lock_file_sha(lock)
+    wanted = (lock_sha, torch_url)
     current = _read_record(root, stem)
     if current is not None and (current.lock_sha, current.torch_index) == wanted:
-        return _handle(root, current, parsed.path, env.name)
+        return _handle(root, current, lock, env.name)
     with locks.lease(
         root / stem,
         settings=locks.settings_on(lease, root),
@@ -352,12 +447,12 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         current = _read_record(root, stem)
         if current is None or (current.lock_sha, current.torch_index) != wanted:
             require_online(network, f"building env {stem}")
-            current = _build(root, stem, parsed, lock_sha, index, uv, device, workers or {})
+            current = build(lock_sha)
             if not held.prove():
                 logger.warning("env %s: its build lease was lost; the build is used here and not published", stem)
             else:
                 write_atomically(root / f"{stem}.json", current.model_dump_json().encode())
-    return _handle(root, current, parsed.path, env.name)
+    return _handle(root, current, lock, env.name)
 
 
 def _stem(
@@ -388,13 +483,16 @@ def current_env(  # noqa: PLR0913 - the env, its lock, root, profile settings, d
     Raises:
         EnvLockError: the lock's header lacks what a build needs.
     """
-    parsed = EnvLock.read(lock)
-    stem, index = _stem(env, parsed, settings, workers, device)
+    if is_pixi_lock(lock):
+        path, stem, torch_url = lock, f"{env.name}-{overlay_digest(workers or {})[:16]}", None
+    else:
+        parsed = EnvLock.read(lock)
+        stem, index = _stem(env, parsed, settings, workers, device)
+        path, torch_url = parsed.path, without_userinfo(index.url) if index else None
     current = _read_record(Path(root), stem) if Path(root).is_dir() else None
-    wanted = (lock_file_sha(parsed.path), without_userinfo(index.url) if index else None)
-    if current is None or (current.lock_sha, current.torch_index) != wanted:
+    if current is None or (current.lock_sha, current.torch_index) != (lock_file_sha(path), torch_url):
         return None
-    return _handle(Path(root), current, parsed.path, env.name)
+    return _handle(Path(root), current, path, env.name)
 
 
 def env_built(  # noqa: PLR0913 - as `current_env`
@@ -512,17 +610,57 @@ def _build(  # noqa: PLR0913 - one build's inputs
     )
 
 
-def _check(result: subprocess.CompletedProcess[str], what: str) -> subprocess.CompletedProcess[str]:
+def _build_pixi(  # noqa: PLR0913 - one build's inputs
+    root: Path, stem: str, lock: Path, manifest: Path, lock_sha: str, pixi: Pixi, workers: Mapping[str, Path]
+) -> EnvRecord:
+    directory = root / f"{stem}-{uuid.uuid4().hex}"
+    logger.info("building pixi env %s", stem)
+    try:
+        directory.mkdir(parents=True)
+        shutil.copyfile(manifest, directory / "pixi.toml")
+        shutil.copyfile(lock, directory / "pixi.lock")
+        _check(pixi("install", "--locked", "--manifest-path", str(directory / "pixi.toml")), "install", "pixi")
+        _overlay(_site(directory), workers)
+        _group_readable(directory)
+        prefix = directory / PIXI_PREFIX
+        interpreter = next(iter(sorted((prefix / "conda-meta").glob("python-[0-9]*.json"))), None)
+        version = interpreter.name.split("-")[1] if interpreter else "unknown"
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    return EnvRecord(
+        directory=directory.name,
+        lock_sha=lock_sha,
+        torch_index=None,
+        python_version=version,
+        wheel_set=_conda_set(prefix),
+    )
+
+
+def _conda_set(prefix: Path) -> str:
+    """Return `identity_digest("conda-set@1", [...])` over the `conda-meta/*.json` names in `prefix`."""
+    names = sorted(p.name.removesuffix(".json") for p in (prefix / "conda-meta").glob("*.json"))
+    return identity_digest(CONDA_SET_TAG, names)
+
+
+def _check(result: subprocess.CompletedProcess[str], what: str, tool: str = "uv") -> subprocess.CompletedProcess[str]:
     if result.returncode:
-        raise RuntimeError(f"uv could not {what} (exit {result.returncode}): {result.stderr.strip()}")
+        raise RuntimeError(f"{tool} could not {what} (exit {result.returncode}): {result.stderr.strip()}")
     return result
 
 
+def _prefix(directory: Path) -> Path:
+    """Return the prefix of a build: the pixi prefix it holds, else the venv it is."""
+    pixi = directory / PIXI_PREFIX
+    return pixi if pixi.is_dir() else directory
+
+
 def _python(directory: Path) -> Path:
-    return directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    return _prefix(directory) / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
 
 def _site(directory: Path) -> Path:
+    directory = _prefix(directory)
     found = (
         [directory / "Lib" / "site-packages"]
         if sys.platform == "win32"

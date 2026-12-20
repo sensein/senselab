@@ -22,6 +22,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 
 DATA = Path(packaged.__file__).resolve().parents[1] / "data"
 INPUTS = read_lock_inputs(DATA / "env_locks" / "inputs.yaml")
+PIXI_ENVS = frozenset(p.name.removesuffix(".pixi.lock") for p in (DATA / "env_locks").glob("*.pixi.lock"))
 SHARED = EnvGrouping.parse("format: env-grouping@1\ngroups:\n- {name: speech, envs: [pyannote, speechbrain]}\n")
 
 
@@ -35,8 +36,9 @@ def test_backend_env_resolves_to_group() -> None:
     """A backend of a grouped env is built from the group's lock; the others keep their own."""
     backends = _isolated_backends()
     for backend in backends:
-        expected = "speech.txt" if backend.env.name in ("pyannote", "speechbrain") else f"{backend.env.name}.txt"
-        assert packaged.env_lock(backend, grouping=SHARED).name == expected
+        suffix = ".pixi.lock" if backend.env.name in PIXI_ENVS else ".txt"
+        name = "speech" if backend.env.name in ("pyannote", "speechbrain") else backend.env.name
+        assert packaged.env_lock(backend, grouping=SHARED).name == f"{name}{suffix}"
     assert any(b.env.name == "speechbrain" for b in backends)
 
 

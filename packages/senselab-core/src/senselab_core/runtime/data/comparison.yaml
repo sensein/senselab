@@ -151,10 +151,20 @@ types:
       same: exact
       space: exact
   video@1:
+    holds: stamp.content
     fields:
       format: exact
       identity: exact
       anchor.*: exact
-      source: exact
+      source: ignored
+      stamp.mtime_ns: ignored
+      stamp.inode: ignored
+      stamp.device: ignored
       stamp*: exact
-      streams*: exact
+  video-blob@1:
+    holds: stamp.content
+    fields:
+      format: exact
+      blob: exact
+      anchor.*: exact
+      stamp*: exact

@@ -2,8 +2,8 @@
 
 from collections.abc import Callable
 
-from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import FileStamp
+from senselab_core.kernel.media import Video, VideoBlob
+from senselab_core.kernel.signals import BlobStamp, FileStamp
 from senselab_core.testing.synth_video import scratch_directory, synth_video
 
 Register = Callable[..., None]
@@ -16,8 +16,12 @@ def _videos() -> list[Video]:
     return [synth_video(scratch_directory() / f"{n}.avi", frames=n) for n in SAMPLE_FRAMES]
 
 
+def _blob_stamps() -> list[BlobStamp]:
+    return [BlobStamp.model_validate(v.stamp.model_dump(exclude={"mtime_ns", "inode", "device"})) for v in _videos()]
+
+
 def register_media_samples(register: Register) -> None:
-    """Register samples of `Video`, its streams and `FileStamp` with `register` (`values.register_samples`)."""
+    """Register samples of `Video`, its stamps and `VideoBlob` with `register` (`values.register_samples`)."""
     register(
         Video,
         _videos,
@@ -27,4 +31,13 @@ def register_media_samples(register: Register) -> None:
         FileStamp,
         lambda: [v.stamp for v in _videos()],
         invalid_updates=[{"size": -1}, {"chunk_size": 0}, {"chunks": ()}],
+    )
+    register(BlobStamp, _blob_stamps, invalid_updates=[{"size": -1}, {"chunk_size": 0}, {"chunks": ()}])
+    register(
+        VideoBlob,
+        lambda: [
+            VideoBlob(blob=f"{s.content}/{s.content}.mp4", stamp=s, anchor=v.anchor)
+            for s, v in zip(_blob_stamps(), _videos(), strict=True)
+        ],
+        invalid_updates=[{"blob": ""}, {"anchor": {"clock_id": ""}}],
     )

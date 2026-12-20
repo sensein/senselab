@@ -1,8 +1,8 @@
-"""Samples of the parts of the catalogue, its batch-invariance evidence and input limits, for the value contracts."""
+"""Samples of the parts of the catalogue, its evidence, input limits and input targets, for the value contracts."""
 
 from collections.abc import Callable
 
-from senselab_core.runtime.catalogue import BatchEvidence, MaxInput
+from senselab_core.runtime.catalogue import BatchEvidence, InputSource, InputTarget, MaxInput, ModelInput
 
 Register = Callable[..., None]
 """`values.register_samples`."""
@@ -24,8 +24,13 @@ def batch_evidence(**changed: object) -> BatchEvidence:
     return BatchEvidence.model_validate(fields | changed)
 
 
+def input_target(value: int | float | tuple[int, int] | str, key: str = "k") -> InputTarget:
+    """Return a target of `value` read from `key` of a processor config."""
+    return InputTarget(value=value, source=InputSource(file="preprocessor_config.json", key=key))
+
+
 def register_catalogue_part_samples(register: Register) -> None:
-    """Register the samples of `BatchEvidence` and `MaxInput` through `register`."""
+    """Register the samples of the parts of the catalogue through `register`."""
     register(
         MaxInput,
         lambda: [MaxInput(samples=164080, sampling_rate=16000), MaxInput(samples=1, sampling_rate=8000)],
@@ -35,4 +40,25 @@ def register_catalogue_part_samples(register: Register) -> None:
         BatchEvidence,
         lambda: [batch_evidence(), batch_evidence(model=None, device="cpu")],
         invalid_updates=[{"sha": "main"}, {"job": ""}, {"verdict": "fail"}, {"env_lock": ""}],
+    )
+    register(
+        InputSource,
+        lambda: [
+            InputSource(file="preprocessor_config.json", key="sampling_rate"),
+            InputSource(file="a.json", key="b"),
+        ],
+        invalid_updates=[{"file": ""}, {"key": ""}],
+    )
+    register(
+        InputTarget,
+        lambda: [input_target(16000), input_target((224, 224)), input_target("crop")],
+        invalid_updates=[{"source": {"file": "", "key": "k"}}],
+    )
+    register(
+        ModelInput,
+        lambda: [
+            ModelInput(audio_rate=input_target(16000)),
+            ModelInput(fps=input_target(4.0), resolution=input_target(448)),
+        ],
+        invalid_updates=[{"audio_rate": input_target(1.5)}, {"fps": input_target("fast")}],
     )
