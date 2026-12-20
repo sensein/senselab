@@ -1,6 +1,6 @@
 """Video: a stamped container file. Its streams and frames are read by a task in its env, never by the kernel."""
 
-import os
+import posixpath
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, ClassVar, Self
 
@@ -57,7 +57,7 @@ class Video(Formatted):
     @field_validator("source")
     @classmethod
     def _absolute(cls, value: str) -> str:
-        if not os.path.isabs(value):
+        if not posixpath.isabs(value):
             raise ValueError(
                 f"a video's path is absolute, got {value!r}: a worker does not share the caller's directory"
             )
