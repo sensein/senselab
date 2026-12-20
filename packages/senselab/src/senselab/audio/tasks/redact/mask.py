@@ -67,13 +67,13 @@ class Redact:
     `spans` are character spans over the transcript's text, its segments' texts joined by one space. Letters and
     digits are compared casefolded under NFKC, punctuation and spaces ignored. Where a segment's words spell the
     same as its text, each letter is spoken where its word is; where the words' letters are a subsequence of the
-    text's, every letter of the segment is spoken anywhere in the segment, from the start of the previous cluster of
-    overlapping timed segments to the end of the next (the audio's ends for the first and last); a segment with no
-    words is one such segment. A span's mask runs from the earliest start to the latest end of the places it
-    touches, grown by the transcript's `time_step_ns` (when coarser than a sample; that is the grid of the times,
-    and a model's timing error is what `pad_s` covers) and by `pad_s`, and clamped to the recording. Masks that
-    overlap or touch merge, their labels joined by `+`. A mask starts at the sample holding its start and ends after
-    the sample holding its end, in every channel.
+    text's, every letter of the segment is spoken anywhere in the recording; a segment with no words is spoken from
+    the start of the previous cluster of overlapping timed segments to the end of the next (the audio's ends for the
+    first and last, the whole recording when any timed segments overlap). A span's mask runs from the earliest start
+    to the latest end of the places it touches, grown by the transcript's `time_step_ns` (when coarser than a
+    sample; that is the grid of the times, and a model's timing error is what `pad_s` covers) and by `pad_s`, and
+    clamped to the recording. Masks that overlap or touch merge, their labels joined by `+`. A mask starts at the
+    sample holding its start and ends after the sample holding its end, in every channel.
 
     A span that cannot be placed fails its item with no audio: one that touches no letter, a touched place with no
     time, no duration, another clock than the audio's or outside it, letters that no word matches (other content, not
@@ -117,17 +117,19 @@ def _is_subsequence(part: str, whole: str) -> bool:
     return all(c in rest for c in part)
 
 
-def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Place | None], room: Span | None) -> None:
+def _place_segment(
+    segment: TranscriptNode, text: str, offset: int, at: list[Place | None], reach: tuple[Span | None, Span | None]
+) -> None:
     """Set `at[offset + i]` to where character `i` of the canonical `text` of `segment` is spoken.
 
-    Without words the segment's span, widened to `room`, covers all of its letters. With words, when the letters of
+    Without words the segment's span, widened to `reach[0]`, covers all of its letters. With words, when the letters of
     the text and of the words, in order, are the same, each letter has its word's span; when the words' letters are
-    a subsequence of the text's, every letter has the segment's span, `room` and the words'; otherwise no word
-    matches.
+    a subsequence of the text's, every letter has `reach[1]`, all of the recording; otherwise no word matches.
 
     Raises:
         ContentFault: the words' times decrease in the order of the text.
     """
+    room, audio = reach
     letters = _letters(text)
     stream = "".join(c for c, _ in letters)
     if not segment.children:
@@ -147,7 +149,7 @@ def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Pla
         return
     if _is_subsequence(spoken, stream):
         timed = tuple(w.span for w in segment.children if w.span is not None)
-        found = Place((segment.span, room, *timed)) if segment.span is not None else Place((None,))
+        found = Place((audio, *timed)) if segment.span is not None else Place((None,))
     else:
         found = Place(())
     for _, i in letters:
@@ -177,6 +179,11 @@ def _rooms(transcript: Transcript, duration_ns: Fraction) -> list[Span | None]:
             clusters.append([member])
             reach = member[1].end_ns
     rooms: list[Span | None] = [None] * len(transcript.segments)
+    if any(len(cluster) > 1 for cluster in clusters):
+        everywhere = math.floor(duration_ns)
+        for i, own in timed:
+            rooms[i] = Span(start_ns=0, end_ns=max(everywhere, own.end_ns), clock_id=own.clock_id)
+        return rooms
     for k, cluster in enumerate(clusters):
         before = min(m.start_ns for _, m in clusters[k - 1]) if k else 0
         after = max(m.end_ns for _, m in clusters[k + 1]) if k + 1 < len(clusters) else math.floor(duration_ns)
@@ -194,7 +201,14 @@ def _text_places(transcript: Transcript, duration_ns: Fraction) -> tuple[str, li
     at: list[Place | None] = [None] * len(text)
     offset = 0
     for segment, canonical, room in zip(transcript.segments, texts, _rooms(transcript, duration_ns), strict=True):
-        _place_segment(segment, canonical, offset, at, room)
+        every = (
+            None
+            if segment.span is None
+            else Span(
+                start_ns=0, end_ns=max(math.floor(duration_ns), segment.span.end_ns), clock_id=segment.span.clock_id
+            )
+        )
+        _place_segment(segment, canonical, offset, at, (room, every))
         offset += len(canonical) + 1
     return text, at
 

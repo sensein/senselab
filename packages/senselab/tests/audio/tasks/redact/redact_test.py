@@ -624,11 +624,10 @@ _LAYOUT = st.lists(
 def test_overlapping_segments_never_move_a_mask_off_its_word(
     layout: list[tuple[list[str], list[str], int, bool]],
 ) -> None:
-    """Segments overlapping by up to 600 ms, with dropped or recased words, leak nothing (hull spans: no overlap)."""
+    """Segments overlapping by up to 600 ms, with dropped or recased words, leak nothing."""
     parts, words_at, start, texts = [], [], 0, []
-    backs = [b for _, _, b, _ in layout]
-    for n, (stems, ops, back, wants_hull) in enumerate(layout):
-        hull = wants_hull and back == 0 and (n + 1 == len(layout) or backs[n + 1] == 0)
+    for stems, ops, back, wants_hull in layout:
+        hull = wants_hull
         start = max(0, start - back)
         entries, truth = [], []
         for j, (stem, op) in enumerate(zip(stems, ops, strict=False)):
@@ -686,3 +685,27 @@ def test_a_dropped_first_word_spoken_over_the_end_of_the_segment_before_is_still
     text = "one two Smith said yes"
     out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
     assert set(range(400, 500)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_word_dropped_under_a_neighbour_whose_hull_hides_the_overlap_is_still_masked() -> None:
+    """A's dropped "x" is spoken at 200-300 ms, under B, whose hull 199-299 ms is apart from A's 0-100 ms."""
+    transcript = fx.segmented(
+        [
+            ("amy bob x", (0, 100), [("amy,", 0, 100)]),
+            ("amy bob x", (199, 299), [("amy,", 199, 299)]),
+        ]
+    )
+    text = "amy bob x amy bob x"
+    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.chars(text, 8, 9, "N")], pad_s=0.0)
+    assert set(range(200, 300)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_wordless_segments_that_overlap_mask_the_whole_recording() -> None:
+    """Segments at 100-500 and 400-800 ms overlap, a third is at 1200-1400: a span in the first masks all."""
+    text = "one two three four five"
+    transcript = fx.segments(("one two", 100, 500), ("three four", 400, 800), ("five", 1200, 1400))
+    for part in ("one", "three"):
+        out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, part, "N")], pad_s=0.0)
+        assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
