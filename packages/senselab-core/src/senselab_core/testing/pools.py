@@ -65,6 +65,21 @@ POOL_PROFILE = ExecutionProfile.load(
 """A one-class CPU profile with fast polls and a short lease."""
 
 
+Memory = Callable[[], tuple[int | None, int | None]]
+"""Reads host bytes: resident now and at the peak, None where the host does not say."""
+
+
+def since_start(read: Memory) -> Memory:
+    """Return a reader of the bytes `read` gives above the resident bytes it gives now, each at least 0."""
+    base = read()[0]
+
+    def gained() -> tuple[int | None, int | None]:
+        current, peak = (None if v is None or base is None else max(v - base, 0) for v in read())
+        return current, peak
+
+    return gained
+
+
 class Served:
     """Pool workers of a session run on threads of this process, started by `serve`, stopped by `close`.
 
@@ -76,9 +91,13 @@ class Served:
         self,
         session: PoolSession,
         hardware: Callable[[], HardwareClass] = read_hardware,
-        memory: Callable[[], tuple[int | None, int | None]] = host_memory,
+        memory: Memory | None = None,
     ) -> None:
-        """Serve `session`'s pool; its workers read their hardware and host bytes with `hardware` and `memory`."""
+        """Serve `session`'s pool; its workers read their hardware with `hardware` and host bytes with `memory`.
+
+        `memory` None reads this process's bytes gained since each worker started (`since_start` of `host_memory`): the
+        workers share the process with the caller, whose own bytes are no worker's.
+        """
         self.session = session
         self.hardware, self.memory = hardware, memory
         self.threads: list[threading.Thread] = []
@@ -109,7 +128,7 @@ class Served:
             classify=classify,
             settings=self.session.pool.settings,
             hardware=self.hardware,
-            memory=self.memory,
+            memory=self.memory if self.memory is not None else since_start(host_memory),
             device_memory=lambda: None,
         )
         thread = threading.Thread(target=lambda: self.codes.append(worker.run()), name=f"pool-worker-{cls.name}")
@@ -165,7 +184,7 @@ def served(  # noqa: PLR0913 - the root, profile, workers and store, then keywor
     *,
     here: bool = True,
     hardware: Callable[[], HardwareClass] = read_hardware,
-    memory: Callable[[], tuple[int | None, int | None]] = host_memory,
+    memory: Memory | None = None,
     run_root: Path | None = None,
 ) -> Iterator[tuple[PoolSession, Served]]:
     """Open a session over `tmp_path` whose pool workers run here, `workers` of the first class, closed after.
@@ -173,8 +192,8 @@ def served(  # noqa: PLR0913 - the root, profile, workers and store, then keywor
     Its results are in the store at `store` (`<tmp_path>/store` when None), its runs' directories under `run_root`
     (`session_root(tmp_path)` when None). `here` false makes the session one whose
     workers its coordinator treats as on other hosts, as a Slurm pool's are. Workers read their hardware and host
-    bytes with `hardware` and `memory` (`Served`). The process's resident set is closed before and after, so a test's
-    loads are its own.
+    bytes with `hardware` and `memory`, None for the bytes gained since each started (`Served`). The process's resident
+    set is closed before and after, so a test's loads are its own.
     """
     resident.close_process_set()
     root = store if store is not None else tmp_path / "store"

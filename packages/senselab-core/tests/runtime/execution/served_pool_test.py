@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.runtime.execution.run import start
+from senselab_core.testing import pools
 from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
@@ -55,3 +56,18 @@ def test_closing_the_helper_stops_its_workers_without_waiting_for_them_to_idle_o
     finally:  # a worker close left running would never idle out: stop it, so the failure does not hang the session
         for worker in pool.workers:
             worker.stop.set()
+
+
+GIB = 2**30
+"""Host byte counts a fake reader gives: one GiB, a size no test process reaches by its own loads."""
+
+
+def test_a_served_worker_reads_the_host_bytes_gained_since_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker on a thread of this process measures what the process gained since it started, not the session's."""
+    held = {"now": (5 * GIB, 6 * GIB)}
+    monkeypatch.setattr(pools, "host_memory", lambda: held["now"])
+    with served(tmp_path / "pool", store=tmp_path / "store") as (_, pool):
+        held["now"] = (7 * GIB, 8 * GIB)
+        assert pool.workers[0].memory() == (2 * GIB, 3 * GIB)
