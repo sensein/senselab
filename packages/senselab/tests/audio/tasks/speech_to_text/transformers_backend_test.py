@@ -156,7 +156,7 @@ class _Windowed:
         self.calls: list[list[int]] = []
 
     def _generate(self, rows: list[int], bad: bool, **flags: bool) -> Any:  # noqa: ANN401
-        import torch  # noqa: PLC0415
+        torch = importlib.import_module("torch")
 
         self.calls.append(rows)
         if bad:
