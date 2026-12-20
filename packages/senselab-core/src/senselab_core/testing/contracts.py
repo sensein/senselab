@@ -178,13 +178,35 @@ def _digits(item: str, port: str) -> int:
 
 
 CONTRACT_STEP_NS = 1  # invariant: a nanosecond grid holds any time a contract value carries
+TRANSCRIPT_PORT = "transcript"
+"""The port whose contract transcript has the text the contract `TextSpans` are over; others add a digit of the port."""
+
+
+def _probe_text(item: str) -> str:
+    return f"{item}: call Ada Lovelace on 555 0100"
 
 
 def _transcript(item: str, port: str) -> dict[str, Any]:
-    """Return the wire form of a one-segment transcript, its last word set by the item and port."""
-    span = Span(start_ns=0, end_ns=1_000_000_000, clock_id="contract-clock")
-    node = TranscriptNode(text=f"{item} spoke twice then {_digits(item, port) % 7}", span=span)
-    return wire_form(Transcript(segments=(node,), extent=span, time_step_ns=CONTRACT_STEP_NS))
+    """Return the wire form of a one-segment transcript of timed words that fill the contract audio.
+
+    On port `TRANSCRIPT_PORT` its text is the one `_text_spans` are over; on another its last word is set by the port.
+    """
+    text = _probe_text(item) if port == TRANSCRIPT_PORT else f"{_probe_text(item)} {_digits(item, port) % 7}"
+    words = text.split()
+    total = AUDIO_FRAMES * NS_PER_S // AUDIO_RATE
+    each = total // len(words)
+    clock = "contract-clock"
+    nodes = tuple(
+        TranscriptNode(text=w, span=Span(start_ns=i * each, end_ns=(i + 1) * each, clock_id=clock))
+        for i, w in enumerate(words)
+    )
+    whole = Span(start_ns=0, end_ns=each * len(words), clock_id=clock)
+    segment = TranscriptNode(text=text, span=whole, children=nodes)
+    return wire_form(
+        Transcript(
+            segments=(segment,), extent=Span(start_ns=0, end_ns=total, clock_id=clock), time_step_ns=CONTRACT_STEP_NS
+        )
+    )
 
 
 def _intervals(item: str, port: str) -> dict[str, Any]:
@@ -231,7 +253,7 @@ def _trials(item: str, port: str) -> dict[str, Any]:
 
 def _text_spans(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of spans over the item's text, the second span's label set by the port."""
-    text = PlainText(content=f"{item}: call Ada Lovelace on 555 0100")
+    text = PlainText(content=_probe_text(item))
     label = "name" if _digits(item, port) % 2 else "person"
     return wire_form(TextSpans.over(text, start=[0, 3], end=[1, 9], label=numpy.array([label, "phone"])))
 
@@ -692,13 +714,37 @@ def _run_seed_probe(spec: dict[str, Any], seed: str, timeout: float) -> "subproc
     )
 
 
-def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
-    """Run the backend's worker on its load stub; a content fault on one item leaves its batch-mates unchanged."""
+def _on_clock(value: object, clock: str) -> object:
+    """Return `value` with every `clock_id` in it, however deep, naming `clock`."""
+    if isinstance(value, dict):
+        return {k: clock if k == "clock_id" and isinstance(v, str) else _on_clock(v, clock) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_on_clock(v, clock) for v in value]
+    return value
+
+
+def contract_items(task: TaskSpec, ids: Sequence[str] = ("a", "b", "c")) -> list[dict[str, Any]]:
+    """Return one contract item per id of `ids`, holding a wire value for each input port of `task`.
+
+    An item with one anchored recording has every other input on the recording's clock, as inputs of one recording are.
+    """
     missing = sorted(set(task.inputs.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
-    items = [
-        {"id": i, "inputs": {port: WIRE_INPUTS[t](i, port) for port, t in task.inputs.items()}} for i in ("a", "b", "c")
-    ]
+    items = []
+    for i in ids:
+        inputs = {port: WIRE_INPUTS[t](i, port) for port, t in task.inputs.items()}
+        anchored = [v["anchor"]["clock_id"] for v in inputs.values() if isinstance(v, dict) and "anchor" in v]
+        if len(anchored) == 1:
+            inputs = {
+                p: v if isinstance(v, dict) and "anchor" in v else _on_clock(v, anchored[0]) for p, v in inputs.items()
+            }
+        items.append({"id": i, "inputs": inputs})
+    return items
+
+
+def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
+    """Run the backend's worker on its load stub; a content fault on one item leaves its batch-mates unchanged."""
+    items = contract_items(task)
     params = probe_request(task)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch:
         with _stub_worker(backend, Path(scratch)) as w:
