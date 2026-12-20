@@ -67,13 +67,13 @@ class Redact:
     `spans` are character spans over the transcript's text, its segments' texts joined by one space. Letters and
     digits are compared casefolded under NFKC, punctuation and spaces ignored. Where a segment's words spell the
     same as its text, each letter is spoken where its word is; where the words' letters are a subsequence of the
-    text's, every letter of the segment is spoken anywhere in the segment, from the end of the timed segment before
-    it to the start of the one after (the extent's ends for the first and last); a segment with no words is one such
-    segment. A span's mask runs from the earliest start to the latest end of the places it touches, grown by the
-    transcript's `time_step_ns` (when coarser than a sample; that is the grid of the times, and a model's timing
-    error is what `pad_s` covers) and by `pad_s`, and clamped to the recording. Masks that overlap or touch merge,
-    their labels joined by `+`. A mask starts at the sample holding its start and ends after the sample holding its
-    end, in every channel.
+    text's, every letter of the segment is spoken anywhere in the segment, from the start of the previous cluster of
+    overlapping timed segments to the end of the next (the audio's ends for the first and last); a segment with no
+    words is one such segment. A span's mask runs from the earliest start to the latest end of the places it
+    touches, grown by the transcript's `time_step_ns` (when coarser than a sample; that is the grid of the times,
+    and a model's timing error is what `pad_s` covers) and by `pad_s`, and clamped to the recording. Masks that
+    overlap or touch merge, their labels joined by `+`. A mask starts at the sample holding its start and ends after
+    the sample holding its end, in every channel.
 
     A span that cannot be placed fails its item with no audio: one that touches no letter, a touched place with no
     time, no duration, another clock than the audio's or outside it, letters that no word matches (other content, not
@@ -154,10 +154,12 @@ def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Pla
         at[offset + i] = found
 
 
-def _rooms(transcript: Transcript) -> list[Span | None]:
-    """Return, per segment, the time between the end of the timed segment before it and the start of the one after.
+def _rooms(transcript: Transcript, duration_ns: Fraction) -> list[Span | None]:
+    """Return, per segment, the time from the start of the previous cluster to the end of the next one.
 
-    The first and last segment reach the extent's ends; an untimed segment has none.
+    Timed segments that overlap form a cluster; a segment's room runs from the start of the cluster before its own
+    (the start of the audio for the first) to the end of the cluster after it (the end of the audio for the last), so
+    that a word dropped at its edge and spoken over a neighbour is inside. An untimed segment has none.
 
     Raises:
         ContentFault: the timed segments do not start in order.
@@ -165,16 +167,25 @@ def _rooms(transcript: Transcript) -> list[Span | None]:
     timed = [(i, s.span) for i, s in enumerate(transcript.segments) if s.span is not None]
     if any(b.start_ns < a.start_ns for (_, a), (_, b) in zip(timed, timed[1:], strict=False)):
         raise ContentFault("the segments do not follow one another in time: not in time order")
+    clusters: list[list[tuple[int, Span]]] = []
+    reach = 0
+    for member in timed:
+        if clusters and member[1].start_ns < reach:
+            clusters[-1].append(member)
+            reach = max(reach, member[1].end_ns)
+        else:
+            clusters.append([member])
+            reach = member[1].end_ns
     rooms: list[Span | None] = [None] * len(transcript.segments)
-    extent = transcript.extent
-    for k, (i, own) in enumerate(timed):
-        before = timed[k - 1][1].end_ns if k else (extent.start_ns if extent else own.start_ns)
-        after = timed[k + 1][1].start_ns if k + 1 < len(timed) else (extent.end_ns if extent else own.end_ns)
-        rooms[i] = Span(start_ns=min(before, own.start_ns), end_ns=max(after, own.end_ns), clock_id=own.clock_id)
+    for k, cluster in enumerate(clusters):
+        before = min(m.start_ns for _, m in clusters[k - 1]) if k else 0
+        after = max(m.end_ns for _, m in clusters[k + 1]) if k + 1 < len(clusters) else math.floor(duration_ns)
+        for i, own in cluster:
+            rooms[i] = Span(start_ns=min(before, own.start_ns), end_ns=max(after, own.end_ns), clock_id=own.clock_id)
     return rooms
 
 
-def _text_places(transcript: Transcript) -> tuple[str, list[Place | None]]:
+def _text_places(transcript: Transcript, duration_ns: Fraction) -> tuple[str, list[Place | None]]:
     """Return the text the spans are over and, for each of its characters, where it is spoken (None: not a letter)."""
     texts = [canonical_text(s.text) for s in transcript.segments]
     text = " ".join(texts)
@@ -182,7 +193,7 @@ def _text_places(transcript: Transcript) -> tuple[str, list[Place | None]]:
         raise ContentFault("the transcript's text is not in canonical form, so span offsets over it have no meaning")
     at: list[Place | None] = [None] * len(text)
     offset = 0
-    for segment, canonical, room in zip(transcript.segments, texts, _rooms(transcript), strict=True):
+    for segment, canonical, room in zip(transcript.segments, texts, _rooms(transcript, duration_ns), strict=True):
         _place_segment(segment, canonical, offset, at, room)
         offset += len(canonical) + 1
     return text, at
@@ -290,10 +301,10 @@ def _work(inputs: Mapping[str, Any], params: RedactParams) -> dict[str, Any]:
         raise ContentFault(
             f"a bleep at {params.bleep_hz} Hz aliases at a sampling rate of {rate} Hz: it must be under half"
         )
-    text, at = _text_places(transcript)
+    duration_ns = Fraction(frames) * NS_PER_S / Fraction(rate)
+    text, at = _text_places(transcript, duration_ns)
     if spans.text != PlainText(content=text).identity or spans.length != len(text):
         raise ContentFault("the spans are over another text than the transcript's segments joined by one space")
-    duration_ns = Fraction(frames) * NS_PER_S / Fraction(rate)
     step = transcript.time_step_ns or 0
     rows = _masks(spans, at, step if step > series.step_ns(rate) else 0, series.clocks_of(audio), duration_ns)
     ranges = _ranges(_merged(rows, series.seconds_ns(params.pad_s)), rate, frames)

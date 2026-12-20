@@ -153,8 +153,8 @@ def test_a_segment_without_words_is_masked_over_its_own_span() -> None:
         [fx.over("first part second part", "second", "X")],
         pad_s=0.0,
     )
-    assert _zeroed(fx.samples(out)).tolist() == list(range(600, 900))
-    assert _rows(masked) == [(600 * MS, 900 * MS, "X")]
+    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 2000))
+    assert _rows(masked) == [(100 * MS, 2000 * MS, "X")]
 
 
 @pytest.mark.logic
@@ -565,13 +565,13 @@ def test_a_qwen_asr_segment_with_a_collapsed_word_masks_the_word_and_keeps_the_n
 
 @pytest.mark.logic
 def test_a_segment_without_words_is_masked_between_its_neighbours() -> None:
-    """Segments at 100-300 and 600-800 ms: a span in the second masks from 300 ms, in the first from the start."""
+    """Segments at 100-300 and 600-800 ms: the second masks 100 ms to the end, the first 0 to 800 ms."""
     text = "one two three four"
     transcript = fx.segments(("one two", 100, 300), ("three four", 600, 800))
     out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "three", "N")], pad_s=0.0)
-    assert _zeroed(fx.samples(out)).tolist() == list(range(300, 800))
+    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 2000))
     out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "one", "N")], pad_s=0.0)
-    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 600))
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 800))
 
 
 @pytest.mark.logic
@@ -581,3 +581,108 @@ def test_segments_out_of_time_order_refuse_the_item() -> None:
     transcript = fx.segments(("one two", 500, 600), ("three four", 100, 200))
     error = fx.refused(fx.audio(), transcript, [fx.over(text, "three", "N")], pad_s=0.0)
     assert isinstance(error, ContentFault) and "time order" in str(error)
+
+
+@pytest.mark.logic
+def test_a_word_dropped_from_a_segment_that_overlaps_the_one_before_is_still_masked() -> None:
+    """Dropped "Smith", spoken at 1200-1400 ms under the segment before, lies outside its hull span 1500-1800 ms."""
+    transcript = fx.segmented(
+        [
+            ("well I think so", (0, 2000), []),
+            ("Smith said yes", (1500, 1800), [("said", 1500, 1650), ("yes", 1650, 1800)]),
+        ]
+    )
+    text = "well I think so Smith said yes"
+    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(1200, 1400)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_hull_extent_does_not_bound_a_dropped_word() -> None:
+    """The segment span and the extent both are the hull of "call me": "Smith" at 750-1100 ms is still masked."""
+    text = "call me Smith"
+    transcript = fx.segmented([(text, (100, 700), [("call", 100, 400), ("me", 500, 700)])], extent_ms=(100, 700))
+    out, _ = fx.redact(fx.audio(frames=2000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(750, 1100)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+_LAYOUT = st.lists(
+    st.tuples(
+        st.lists(st.sampled_from(_STEMS), min_size=2, max_size=4),
+        st.lists(st.sampled_from(["keep", "upper", "drop", "comma"]), min_size=4, max_size=4),
+        st.integers(0, 600),
+        st.booleans(),
+    ),
+    min_size=1,
+    max_size=3,
+)
+
+
+@pytest.mark.logic
+@given(layout=_LAYOUT)
+@settings(max_examples=150, deadline=None)
+def test_overlapping_segments_never_move_a_mask_off_its_word(
+    layout: list[tuple[list[str], list[str], int, bool]],
+) -> None:
+    """Segments overlapping by up to 600 ms, with dropped or recased words, leak nothing (hull spans: no overlap)."""
+    parts, words_at, start, texts = [], [], 0, []
+    backs = [b for _, _, b, _ in layout]
+    for n, (stems, ops, back, wants_hull) in enumerate(layout):
+        hull = wants_hull and back == 0 and (n + 1 == len(layout) or backs[n + 1] == 0)
+        start = max(0, start - back)
+        entries, truth = [], []
+        for j, (stem, op) in enumerate(zip(stems, ops, strict=False)):
+            a = start + j * 100
+            truth.append((a, a + 100))
+            if op != "drop":
+                entries.append((stem.upper() if op == "upper" else stem + ("," if op == "comma" else ""), a, a + 100))
+        if not entries:
+            return
+        first, last = (
+            (min(a for _, a, _ in entries), max(b for _, _, b in entries))
+            if hull
+            else (start, start + len(stems) * 100)
+        )
+        parts.append((" ".join(stems), (first, last), entries))
+        words_at.append((stems, truth))
+        texts.append(" ".join(stems))
+        start += len(stems) * 100
+    transcript = fx.segmented(parts)
+    audio = fx.audio(frames=3000)
+    text = " ".join(texts)
+    at = 0
+    for stems, truth in words_at:
+        for stem, (a, b) in zip(stems, truth, strict=True):
+            out = fx.attempt(audio, transcript, [fx.chars(text, at, at + len(stem), "N")], pad_s=0.0)
+            if out is not None:
+                assert set(range(a, b)) <= set(_zeroed(fx.samples(out)).tolist()), (layout, a)
+            at += len(stem) + 1
+
+
+@pytest.mark.logic
+def test_a_word_dropped_from_a_third_segment_under_a_long_first_one_is_still_masked() -> None:
+    """A spans 0-2000 ms, B and C hull-span 1500-1800 and 1900-2200 ms; C's dropped first word is at 1300-1400 ms."""
+    transcript = fx.segmented(
+        [
+            ("well I think so", (0, 2000), []),
+            ("one said yes", (1500, 1800), [("said", 1500, 1650), ("yes", 1650, 1800)]),
+            ("Smith said no", (1900, 2200), [("said", 1900, 2050), ("no", 2050, 2200)]),
+        ]
+    )
+    text = "well I think so one said yes Smith said no"
+    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(1300, 1400)) <= set(_zeroed(fx.samples(out)).tolist())
+
+
+@pytest.mark.logic
+def test_a_dropped_first_word_spoken_over_the_end_of_the_segment_before_is_still_masked() -> None:
+    """B's hull starts at 600 ms but its dropped "Smith" is spoken at 400-500 ms, under the end of A (0-500 ms)."""
+    transcript = fx.segmented(
+        [
+            ("one two", (0, 500), [("one", 0, 250), ("two", 250, 500)]),
+            ("Smith said yes", (600, 900), [("said", 600, 750), ("yes", 750, 900)]),
+        ]
+    )
+    text = "one two Smith said yes"
+    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert set(range(400, 500)) <= set(_zeroed(fx.samples(out)).tolist())

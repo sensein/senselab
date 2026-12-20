@@ -247,3 +247,24 @@ def attempt(a: Audio, transcript: Transcript, spans: Spans, **params: Any) -> Au
     out = from_wire_form(result["outputs"]["audio"])
     assert isinstance(out, Audio)
     return out
+
+
+def segmented(
+    parts: Sequence[tuple[str, tuple[int, int], Sequence[tuple[str, int, int]]]],
+    extent_ms: tuple[int, int] | None = None,
+    step_ns: int = 1,
+) -> Transcript:
+    """Return segments `(text, (start_ms, end_ms), words)`, a word being `(text, start_ms, end_ms)`."""
+    nodes = [
+        TranscriptNode(
+            text=text,
+            span=_span(a * MS, b * MS, CLOCK),
+            children=tuple(TranscriptNode(text=w, span=_span(x * MS, y * MS, CLOCK)) for w, x, y in words),
+        )
+        for text, (a, b), words in parts
+    ]
+    if extent_ms is None:
+        return _transcript(nodes, round(FRAMES / RATE * 1e9), step_ns, CLOCK)
+    return Transcript(
+        segments=tuple(nodes), extent=_span(extent_ms[0] * MS, extent_ms[1] * MS, CLOCK), time_step_ns=step_ns
+    )
