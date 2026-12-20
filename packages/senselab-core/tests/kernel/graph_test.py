@@ -25,6 +25,7 @@ from senselab_core.kernel.graph import (
     hoisted_nodes,
     leaf_graph,
     mapped_nodes,
+    node_splits,
     order,
     validate,
     walk,
@@ -48,6 +49,7 @@ def _registry() -> Registry:
         ("speech.diarize", {"audio": "Audio"}, {"segments": "Intervals"}),
         ("speech.embed", {"audio": "Audio"}, {"embedding": "Embedding"}),
         ("speech.pool", {"embeddings": "list[Embedding]"}, {"embedding": "Embedding"}),
+        ("speech.pool_lists", {"lists": "list[list[Embedding]]"}, {"embedding": "Embedding"}),
         ("signal.describe", {"series": "RegularSeries"}, {"note": "Annotation"}),
         ("speech.fit_space", {"first": "Audio", "second": "Audio"}, {"events": "Events"}),
         ("speech.score", {"audio": "Audio", "pool": "list[Embedding]"}, {"note": "Annotation"}),
@@ -845,6 +847,68 @@ def test_an_over_node_fed_per_element_is_over_fed_per_element() -> None:
     nodes = [_node("c", "speech.chunk"), _node("e", "speech.embed"), {**_node("g", "speech.pool"), "over": "session"}]
     edges = [("input.clips", "c.audio", "map"), ("c.clips", "e.audio", "map"), ("e.embedding", "g.embeddings", "plain")]
     assert ("over_fed_per_element", "g", "embeddings") in _codes(_graph({"clips": "list[Audio]"}, nodes, edges))
+
+
+_WINDOWED = [_node("c", "speech.chunk"), _node("e", "speech.embed"), {**_node("g", "speech.pool"), "over": "session"}]
+"""Each record chunked into clips, each clip embedded, and `g` pooling over sessions."""
+_PER_CLIP = [("input.clips", "c.audio", "map"), ("c.clips", "e.audio", "map")]
+
+
+@pytest.mark.logic
+def test_a_gather_of_record_elements_into_an_over_node_is_one_flat_list_per_group() -> None:
+    """A gather into an `over` node from a node split over (record, element) delivers one `list[T]` per group."""
+    flat = _graph({"clips": "list[Audio]"}, _WINDOWED, [*_PER_CLIP, ("e.embedding", "g.embeddings", "gather")])
+    assert _codes(flat) == []
+    assert node_splits(flat)["g"] == ("over:session",)
+    nested = [*_WINDOWED[:2], {**_node("g", "speech.pool_lists"), "over": "session"}]
+    lists = _graph({"clips": "list[Audio]"}, nested, [*_PER_CLIP, ("e.embedding", "g.lists", "gather")])
+    assert _codes(lists) == [("type_mismatch", "g", "lists")]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("nodes", "edges", "issue"),
+    [
+        pytest.param(
+            [_node("e", "speech.embed"), {**_node("g", "speech.pool"), "over": "session"}],
+            [("input.clips", "e.audio", "map"), ("e.embedding", "g.embeddings", "gather")],
+            ("over_without_records", "g", None),
+            id="gather_of_records_alone",
+        ),
+        pytest.param(
+            [
+                _node("e", "speech.embed"),
+                {**_node("s", "speech.pool"), "over": "session"},
+                {**_node("g", "speech.pool"), "over": "session"},
+            ],
+            [
+                ("input.clips", "e.audio", "map"),
+                ("e.embedding", "s.embeddings", "plain"),
+                ("s.embedding", "g.embeddings", "gather"),
+            ],
+            ("over_without_records", "g", None),
+            id="gather_of_a_group_alone",
+        ),
+        pytest.param(
+            [*_WINDOWED[:2], _node("d", "speech.chunk"), _node("f", "speech.embed"), _WINDOWED[2]],
+            [*_PER_CLIP, ("c.clips", "d.audio", "map"), ("d.clips", "f.audio", "map")]
+            + [("f.embedding", "g.embeddings", "gather")],
+            ("over_fed_per_element", "g", "embeddings"),
+            id="two_elements_deep",
+        ),
+        pytest.param(
+            _WINDOWED,
+            [*_PER_CLIP, ("e.embedding", "g.embeddings", "plain")],
+            ("over_fed_per_element", "g", "embeddings"),
+            id="plain_edge",
+        ),
+    ],
+)
+def test_an_over_node_not_read_per_record_or_per_group_is_refused(
+    nodes: list[dict[str, Any]], edges: list[tuple[str, str, str]], issue: tuple[str, str, str | None]
+) -> None:
+    """An `over` node read below (record, element), or reached by no per-record or per-group read, is refused."""
+    assert issue in _codes(_graph({"clips": "list[Audio]"}, nodes, edges))
 
 
 @pytest.mark.logic
