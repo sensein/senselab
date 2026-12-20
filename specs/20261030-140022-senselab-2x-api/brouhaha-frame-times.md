@@ -13,6 +13,8 @@ receptive field, `k * 270 + 495.5` samples at 16 kHz, clamped to the audio.
 
 ## Measurement (CPU, pinned checkpoint, two clips)
 
+ORCD job 33788383, run from `2bf3441e8`, summary lines `A vad: frames=149 ... centroid[-1500,2500]=620`, `A snr: ... =504`, `A c50: ... =504` and `B vad/snr/c50: ... direction-averaged median 1836/325/234 ... n=24`. The clips are `src/tests/data_for_testing/had_that_curiosity.wav` (3.4 s) and `src/tests/data_for_testing/english_conversation_higgs_audio_v2.wav`, each resampled to 16 kHz mono.
+
 Offsets are in samples from `k * 270`; 495.5 is a frame centred on its receptive field, 0 is a frame at its start.
 
 | Probe | vad | snr | c50 |

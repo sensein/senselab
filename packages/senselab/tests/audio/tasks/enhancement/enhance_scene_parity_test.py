@@ -64,13 +64,16 @@ def compare_frames(item: Mapping[str, Any], got: Intervals, bound: Threshold) ->
     """Check `got` against the 1.x frames of `item` and return the largest absolute difference.
 
     Raises:
-        AssertionError: another number of frames, a row off the 1.x frame grid, or a value outside `bound`.
+        AssertionError: another number of frames, a row off the grid `bh.intervals` gives, or a value outside `bound`.
     """
     expected = numpy.column_stack([_floats(item[k]) for k in ("vad", "snr_db", "c50_db")])
     assert got.values is not None and got.values.shape == expected.shape, (item["id"], expected.shape)
     assert got.value_names == ("vad", "snr", "c50")
     step_ns = round(item["frame_hop_s"] * 1_000_000_000)
-    assert got.time_step_ns == step_ns and list(got.start_ns[:2]) == [0, step_ns][: len(got.start_ns)], item["id"]
+    samples = int(got.end_ns[-1]) // bh.SAMPLE_NS
+    grid = bh.intervals(expected, step_ns // bh.SAMPLE_NS, samples, "parity")
+    assert got.time_step_ns == step_ns, item["id"]
+    assert list(got.start_ns) == grid["start_ns"].tolist() and list(got.end_ns) == grid["end_ns"].tolist(), item["id"]
     difference = numpy.abs(got.values - expected)
     assert numpy.allclose(got.values, expected, rtol=bound.rtol, atol=bound.atol), (item["id"], difference.max(axis=0))
     return float(difference.max())

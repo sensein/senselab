@@ -136,8 +136,8 @@ def test_member_resample_audios_parity() -> None:
 @pytest.mark.logic
 def test_the_output_that_keeps_its_input_class_is_a_new_version() -> None:
     """Stored version 3 results are bare groups, so the class-keeping task and its backend are version 4."""
-    assert REGISTRY.spec("signal.resample").version == "4"
-    assert {b.version for b in REGISTRY.backends("signal.resample")} == {"4"}
+    assert REGISTRY.spec("signal.resample").version == "5"
+    assert {b.version for b in REGISTRY.backends("signal.resample")} == {"5"}
 
 
 @pytest.mark.logic

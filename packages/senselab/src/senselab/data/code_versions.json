@@ -1767,7 +1767,7 @@
             }
         },
         "signal.resample": {
-            "version": "4",
+            "version": "5",
             "sources": {
                 "senselab.signal.tasks.resample": "127c7a46dee7bf551eea3796de121ffb2d67814fa5d651fb4d68d02f5e9ad435",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
@@ -1799,7 +1799,7 @@
             }
         },
         "signal.resample/numpy-sinc": {
-            "version": "4",
+            "version": "5",
             "sources": {
                 "senselab.signal.tasks.resample": "127c7a46dee7bf551eea3796de121ffb2d67814fa5d651fb4d68d02f5e9ad435",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
