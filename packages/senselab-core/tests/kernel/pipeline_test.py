@@ -16,7 +16,7 @@ from senselab_core.kernel.graph import (
     collected,
 )
 from senselab_core.kernel.graph_form import graph_digest, read_graph
-from senselab_core.kernel.pipeline import Composable, Pipeline, PipelineError, UnknownPort
+from senselab_core.kernel.pipeline import Composable, Pipeline, PipelineError, Port, UnknownPort
 
 
 def _registry() -> Registry:
@@ -75,6 +75,18 @@ class FakeTask:
 
 def _pipeline(name: str = "p") -> Pipeline:
     return Pipeline(name, registry=REGISTRY)
+
+
+def _pool() -> Pipeline:
+    inner = _pipeline("pool")
+    pooled = inner.add(FakeTask("speech.pool"), embeddings=inner.input("embeddings", "list[Embedding]"))
+    inner.output(embedding=pooled.out.embedding)
+    return inner
+
+
+def _per_record(p: Pipeline) -> Port:
+    """An embedding of each record of `p`, a node split over the records."""
+    return p.add(FakeTask("speech.embed"), audio=p.map(p.input("audios", "list[Audio]")), id="per_record").out.embedding
 
 
 def _to_text() -> Pipeline:
@@ -171,6 +183,21 @@ def test_gather_needs_a_mapped_node_and_builds_a_gather_edge() -> None:
     with pytest.raises(PipelineError) as error:
         p.add(FakeTask("speech.merge"), notes=p.gather(chunk.out.clips), id="again")
     assert [i.code for i in error.value.issues] == ["gather_without_map"]
+
+
+@pytest.mark.logic
+def test_gather_into_an_over_node_pools_each_groups_elements_and_refuses_records_at_add() -> None:
+    """`gather` of a per-clip node into an `over` node is a `list[T]` per group; of a per-record node alone, refused."""
+    p = _pipeline()
+    clips = p.map(p.input("clips", "list[Audio]"))
+    chunk = p.add(FakeTask("speech.chunk"), audio=clips)
+    per_clip = p.add(FakeTask("speech.embed"), audio=p.map(chunk.out.clips))
+    p.add(FakeTask("speech.pool"), over="session", embeddings=p.gather(per_clip.out.embedding))
+    assert Edge(source="embed.embedding", target="pool.embeddings", kind="gather") in p.graph().edges
+    per_record = p.add(FakeTask("speech.embed"), audio=clips, id="whole")
+    with pytest.raises(PipelineError) as error:
+        p.add(FakeTask("speech.pool"), over="session", embeddings=p.gather(per_record.out.embedding), id="again")
+    assert [i.code for i in error.value.issues] == ["over_without_records"]
 
 
 @pytest.mark.logic
@@ -273,9 +300,9 @@ def test_node_options_reach_the_graph() -> None:
     """`over` on a pipeline node and `backend_params` of a task are carried into their nodes."""
     p = _pipeline()
     audio = p.input("audio", "Audio")
-    p.add(_to_text(), audio=audio, over="session")
+    p.add(_pool(), embeddings=_per_record(p), over="session")
     p.add(FakeTask("audio.diarize", backend_params={"fake": {"k": 1}}), audio=audio)
-    grouped, diarize = p.graph().nodes
+    _, grouped, diarize = p.graph().nodes
     assert isinstance(grouped, PipelineNode) and grouped.over == "session"
     assert isinstance(diarize, TaskNode) and dict(diarize.backend_params["fake"]) == {"k": 1}
 
@@ -373,7 +400,7 @@ def test_listing_shows_wiring_kinds_params_model_over_loops_and_otherwise() -> N
     p.add(FakeTask("speech.merge"), notes=p.gather(text.out.note))
     first, second = (p.add(FakeTask("speech.embed"), audio=audio, id=i) for i in ("first", "second"))
     p.add(FakeTask("speech.pool"), embeddings=[second.out.embedding, first.out.embedding])
-    p.add(_to_text(), audio=audio, over="session", id="by_session")
+    p.add(_pool(), embeddings=_per_record(p), over="session", id="by_session")
     ok = p.add(FakeTask("speech.has_speech"), audio=audio)
     p.route(ok.out.ok, _to_text(), otherwise=_to_text(), audio=audio)
     p.loop(
@@ -469,10 +496,10 @@ def test_nested_graph_rules_are_reported_when_the_node_is_added() -> None:
     assert error.value.issues[0].node == "mapped/to_text"
 
     grouped = _pipeline("grouped")
-    text = grouped.add(FakeTask("speech.to_text"), audio=grouped.input("audio", "Audio"), over="s")
-    grouped.output(note=text.out.note)
+    pooled = grouped.add(FakeTask("speech.pool"), embeddings=_per_record(grouped), over="s")
+    grouped.output(embedding=pooled.out.embedding)
     with pytest.raises(PipelineError, match="only the root graph groups"):
-        outer.add(grouped, audio=outer.input("audio2", "Audio"))
+        outer.add(grouped, audios=outer.input("audio2", "list[Audio]"))
     assert not outer.graph(validate=False).nodes
 
 

@@ -226,7 +226,7 @@ def test_over_node_no_record_reaches_refused_at_plan(extra: tuple[dict[str, Any]
         "nodes": [_task("t", TITLE), *(n for n in (*_UNREACHED, *extra) if "id" in n)],
         "edges": [_edge("input.name", "t.title", "map"), *(e for e in (*_UNREACHED, *extra) if "source" in e)],
     }
-    with pytest.raises(NotRunYet, match="node 'k' uses over='participant' with no per-record or per-group read"):
+    with pytest.raises(InvalidGraph, match="'k' groups over 'participant' with no per-record or per-group read"):
         _plan(document, [{"name": n} for n in "abc"], ["p1", "p2", "p1"], inputs={"label": "l"})
 
 
@@ -316,19 +316,67 @@ def test_collect_of_a_graph_input_refused_at_plan() -> None:
         _plan(document, [{"name": "x"}])
 
 
-def test_over_reading_a_gathered_element_split_refused_at_plan() -> None:
-    """An over node reading each record's gather of an element split is refused when planned."""
-    document = {
-        "inputs": {"spans": "list[json]"},
-        "nodes": [_task("split", SPLIT), _task("read", HEAR), _task("j", NESTED, over="participant")],
-        "edges": [
-            _edge("input.spans", "split.spans", "map"),
-            _edge("split.segments", "read.audio", "map"),
-            _edge("read.value", "j.lists", "gather"),
-        ],
-    }
-    with pytest.raises(NotRunYet, match="node 'j' uses a gather of read.value under over"):
-        _plan(document, [{"spans": s} for s in SEGMENTS], entities=["p1", "p2", "p1"])
+def _windows(reader: Any = JOIN, port: str = "values") -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
+    """Split each record's spans into segments, read each, and gather them into `j` over participant."""
+    document = _segments(HEAR)
+    document["nodes"] = [*document["nodes"], _task("j", reader, over="participant")]
+    document["edges"] = [*document["edges"], _edge("read.value", f"j.{port}", "gather")]
+    return document
+
+
+def _pooled(
+    spans: Sequence[str], entities: Sequence[str], root: Path
+) -> tuple[dict[str, Any], dict[tuple[int, ...], str]]:
+    """Run `_windows` over records of `spans` and `entities`; return the reads by element and `j`'s key per group."""
+    outcome, values = _run(_plan(_windows(), [{"spans": s} for s in spans], entities), root)
+    assert outcome.done
+    return values, {r.job.element: r.key_digest for r in outcome.results["j"]}
+
+
+def test_over_gathers_each_groups_elements_into_one_flat_list(tmp_path: Path) -> None:
+    """Segments of two records of one participant reach the over node as one list, by record then by segment."""
+    values, _ = _pooled(SEGMENTS, ["p1", "p2", "p1"], tmp_path)
+    read = values["read"]
+    first = [read[(r, i)] for r in (0, 2) for i in range(len(SEGMENTS[r].split(",")))]
+    assert values["j"] == {(0,): "+".join(first), (1,): read[(1, 0)]}
+
+
+def test_over_gather_of_a_failed_element_blocks_its_group_alone(tmp_path: Path) -> None:
+    """An element its reader refuses blocks its group's over node; the other group runs."""
+    document = _windows()
+    document["nodes"][1] = _task("read", FRAGILE)
+    document["edges"][1] = _edge("split.segments", "read.fragile", "map")
+    outcome, values = _run(_plan(document, [{"spans": s} for s in ("b,a", "c", "d")], ["p1", "p2", "p1"]), tmp_path)
+    assert values["j"] == {(1,): values["read"][(1, 0)]} and outcome.blocked["j"] == ((0,),)
+
+
+def test_over_gather_skips_empty_records_and_gives_an_empty_group_an_empty_list(tmp_path: Path) -> None:
+    """A record of no element adds nothing to its group's list; a group of such records reads the empty list."""
+    values, _ = _pooled(["b", "", "", "c"], ["p1", "p1", "p2", "p1"], tmp_path)
+    assert values["j"] == {(0,): f"{values['read'][(0, 0)]}+{values['read'][(3, 0)]}", (1,): ""}
+
+
+def test_over_gather_identity_is_the_ordered_elements(tmp_path: Path) -> None:
+    """A group's key moves when its elements' order does, and holds when only another group changes."""
+    _, keys = _pooled(SEGMENTS, ["p1", "p2", "p1"], tmp_path / "a")
+    _, other_group = _pooled([SEGMENTS[0], "h", SEGMENTS[2]], ["p1", "p2", "p1"], tmp_path / "b")
+    _, reordered = _pooled(["c,b", "d", "e,f,g"], ["p1", "p2", "p1"], tmp_path / "c")
+    _, records_swapped = _pooled([SEGMENTS[2], "d", SEGMENTS[0]], ["p1", "p2", "p1"], tmp_path / "d")
+    assert other_group[(0,)] == keys[(0,)] and other_group[(1,)] != keys[(1,)]
+    assert reordered[(0,)] != keys[(0,)] and records_swapped[(0,)] != keys[(0,)]
+    assert reordered[(1,)] == records_swapped[(1,)] == keys[(1,)]
+
+
+def test_over_gather_into_a_list_of_lists_port_is_refused_at_plan() -> None:
+    """A gather into an over node is one flat list per group, so a `list[list[json]]` port does not take it."""
+    with pytest.raises(InvalidGraph, match=r"list\[json\] is not list\[list\[json\]\]"):
+        _plan(_windows(NESTED, "lists"), [{"spans": s} for s in SEGMENTS], entities=["p1", "p2", "p1"])
+
+
+def test_over_gather_of_a_per_record_node_alone_is_refused_at_plan() -> None:
+    """A gather of a per-record node is every record, so an over node it alone reads is invalid, not not run yet."""
+    with pytest.raises(InvalidGraph, match="'k' groups over 'participant' with no per-record or per-group read"):
+        _over("ab", ["p1", "p2"], _task("k", JOIN, over="participant"), _edge("t.value", "k.values", "gather"))
 
 
 def _collect(*sources: str) -> list[dict[str, Any]]:
