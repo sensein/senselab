@@ -1,4 +1,4 @@
-"""`audio.speaker_similarity` (`numpy`): the cosine or centred cosine of two embeddings, as a scored `Annotation`."""
+"""`audio.speaker_similarity` (`numpy`): the cosine of two embeddings, as a scored `Annotation`."""
 
 from pathlib import Path
 from typing import Any
@@ -8,8 +8,6 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
-from pydantic import ValidationError
-from senselab._api.declarations import SpeakerSimilarityParams
 from senselab.audio.tasks.speaker_similarity import similarity
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Annotation, Embedding
@@ -31,14 +29,14 @@ def _embedding(vector: Any, space: str = SPACE) -> Embedding:  # noqa: ANN401
     return Embedding(vector=numpy.asarray(vector, dtype=numpy.float32), space=space)
 
 
-def _run(left: Embedding, right: Embedding, **params: Any) -> dict[str, Any]:  # noqa: ANN401
+def _run(left: Embedding, right: Embedding) -> dict[str, Any]:  # noqa: ANN401
     inputs = {"left": wire_form(left), "right": wire_form(right)}
-    [result] = similarity.handle(None, [{"id": "p", "inputs": inputs}], {**params, "backend_params": {}})
+    [result] = similarity.handle(None, [{"id": "p", "inputs": inputs}], {"backend_params": {}})
     return result
 
 
-def _score(left: Any, right: Any, **params: Any) -> Annotation:  # noqa: ANN401
-    result = _run(_embedding(left), _embedding(right), **params)
+def _score(left: Any, right: Any) -> Annotation:  # noqa: ANN401
+    result = _run(_embedding(left), _embedding(right))
     if "error" in result:
         raise result["error"]
     out = from_wire_form(result["outputs"]["similarity"])
@@ -46,8 +44,8 @@ def _score(left: Any, right: Any, **params: Any) -> Annotation:  # noqa: ANN401
     return out
 
 
-def _value(left: Any, right: Any, **params: Any) -> float:  # noqa: ANN401
-    score = _score(left, right, **params).score
+def _value(left: Any, right: Any) -> float:  # noqa: ANN401
+    score = _score(left, right).score
     assert score is not None
     return score
 
@@ -81,7 +79,7 @@ def test_the_result_is_a_scored_annotation_of_the_measure_and_no_verdict() -> No
     assert out.score is not None and numpy.isclose(out.score, 10 / 14)
     assert out.producer == "audio.speaker_similarity"
     assert (out.span.start_ns, out.span.end_ns) == (0, 0) and out.span.clock_id == similarity.UNTIMED
-    assert "threshold" not in SpeakerSimilarityParams.model_fields
+    assert not REGISTRY.spec("audio.speaker_similarity").params.model_fields
     assert holds_content(wire_form(out))
 
 
@@ -99,87 +97,34 @@ def test_cosine_is_symmetric_scale_free_and_within_one(a: numpy.ndarray, b: nump
 
 
 @pytest.mark.logic
-def test_centred_cosine_removes_the_component_every_embedding_shares() -> None:
-    """Embeddings sharing a large common part look alike by cosine; centred on the pool mean they separate."""
-    rng = numpy.random.default_rng(1)
-    shared = 20.0 * rng.normal(size=16)
-    pool = shared + rng.normal(size=(8, 16))
-    centre = pool.mean(axis=0)
-    left, right = pool[0], pool[1]
-    raw = _value(left, right)
-    centred = _value(left, right, measure="centred_cosine", centre=centre.tolist())
-    assert raw > 0.95 and centred < raw - 0.5
-    a, b = (left - centre) / numpy.linalg.norm(left - centre), (right - centre) / numpy.linalg.norm(right - centre)
-    assert numpy.isclose(centred, float(a @ b), atol=1e-5)
-    assert _score(left, right, measure="centred_cosine", centre=centre.tolist()).label == "centred_cosine"
+@pytest.mark.logic
+def test_embeddings_of_different_spaces_or_sizes_are_a_content_fault() -> None:
+    """The two embeddings are in one space and one size."""
+    error = _run(_embedding([1.0, 2.0]), _embedding([1.0, 2.0], "other@" + "b" * 40))["error"]
+    assert isinstance(error, ContentFault) and "space" in str(error)
+    error = _run(_embedding([1.0, 2.0]), _embedding([1.0, 2.0, 3.0]))["error"]
+    assert isinstance(error, ContentFault) and "size" in str(error)
 
 
 @pytest.mark.logic
-def test_an_embedding_on_the_centre_has_no_centred_direction() -> None:
-    """An embedding equal to the centre centres to zero; no similarity is invented for it."""
-    centre = [1.0, 2.0, 3.0]
-    with pytest.raises(ContentFault, match="centre"):
-        _score(centre, [0.0, 1.0, 0.0], measure="centred_cosine", centre=centre)
+def test_a_zero_embedding_has_no_direction() -> None:
+    """A zero vector has no cosine; no similarity is invented for it."""
     with pytest.raises(ContentFault, match="no direction"):
         _score([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
 
 
 @pytest.mark.logic
-def test_an_embedding_equal_to_the_centre_to_float32_rounding_has_no_centred_direction() -> None:
-    """A centre given in float64 that equals the float32 embedding but for rounding leaves no direction to score."""
-    vector = numpy.array([0.1, 0.2, 0.3, 0.4], dtype=numpy.float32)
-    centre = (vector.astype(numpy.float64) * (1 + 1e-9)).tolist()
-    with pytest.raises(ContentFault, match="centre"):
-        _score(vector, [0.0, 1.0, 0.0, 0.0], measure="centred_cosine", centre=centre)
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
-def test_a_non_finite_centre_is_refused_when_the_params_are_built(bad: float) -> None:
-    """A centre with a nan or an infinity never reaches a worker."""
-    with pytest.raises(ValidationError):
-        SpeakerSimilarityParams(measure="centred_cosine", centre=(0.0, bad))
-
-
-@pytest.mark.logic
-def test_embeddings_of_different_spaces_or_sizes_or_a_centre_of_another_size_are_a_content_fault() -> None:
-    """The two embeddings are in one space and size, and the centre has that size."""
-    error = _run(_embedding([1.0, 2.0]), _embedding([1.0, 2.0], "other@" + "b" * 40))["error"]
-    assert isinstance(error, ContentFault) and "space" in str(error)
-    error = _run(_embedding([1.0, 2.0]), _embedding([1.0, 2.0, 3.0]))["error"]
-    assert isinstance(error, ContentFault) and "size" in str(error)
-    error = _run(_embedding([1.0, 2.0]), _embedding([2.0, 1.0]), measure="centred_cosine", centre=[0.0, 0.0, 0.0])[
-        "error"
-    ]
-    assert isinstance(error, ContentFault) and "centre" in str(error)
-
-
-@pytest.mark.logic
-def test_params_are_the_measure_and_the_centre_it_needs() -> None:
-    """The centred cosine needs a centre and the cosine takes none; the default is the cosine."""
-    assert SpeakerSimilarityParams().measure == "cosine" and SpeakerSimilarityParams().centre is None
-    for bad in (
-        {"measure": "centred_cosine"},
-        {"measure": "cosine", "centre": [0.0, 1.0]},
-        {"measure": "euclidean"},
-        {"measure": "centred_cosine", "centre": []},
-    ):
-        with pytest.raises(ValidationError):
-            SpeakerSimilarityParams.model_validate(bad)
-    assert SpeakerSimilarityParams(measure="centred_cosine", centre=(0.0, 1.0)).centre == (0.0, 1.0)
-
-
-@pytest.mark.logic
 def test_defaults_declared_per_member() -> None:
-    """`verify_speaker` is the cosine and its threshold is no param; `centred_cosine_similarity` is the centred one."""
+    """`verify_speaker` is the cosine, which has no param, and its threshold is the caller's."""
     members = {m.name: m for g in load_inventory(MEMBERS).groups for m in g.members}
-    verify, centred = members["verify_speaker"], members["centred_cosine_similarity"]
-    assert (verify.task, verify.status, verify.backend) == ("audio.speaker_similarity", "ported", "numpy")
-    assert (centred.task, centred.status, centred.backend) == ("audio.speaker_similarity", "ported", "numpy")
-    assert SpeakerSimilarityParams.model_validate(verify.params) == SpeakerSimilarityParams()
-    assert SpeakerSimilarityParams.model_validate({**centred.params, "centre": [0.0]}).measure == "centred_cosine"
+    verify = members["verify_speaker"]
+    assert (verify.task, verify.status, verify.backend, verify.params) == (
+        "audio.speaker_similarity",
+        "ported",
+        "numpy",
+        {},
+    )
     assert verify.former_defaults == {"model": "None", "threshold": "0.25"}
-    assert centred.former_defaults == {"reference": "None", "mean": "None"}
 
 
 @pytest.mark.contract

@@ -5,25 +5,29 @@ runs no model, so changing `aggregate` never reruns the embedding model.
 """
 
 from collections.abc import Mapping, Sequence
+from importlib import resources
 from typing import Any
 
 import numpy
+from scipy.cluster.hierarchy import fcluster, linkage
+from scipy.spatial.distance import squareform
 from senselab_core.kernel.results import Embedding
+from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
 from senselab._api.declarations import SpeakerEnrollmentParams
+from senselab.audio.tasks.embedding_checks import MIN_EMBEDDINGS, ROUNDING, one_space
 from senselab.signal.tasks import series
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speaker_enrollment.centroid"
-ROUNDING = float(numpy.finfo(numpy.float32).eps)
-"""The relative error of an embedding's components, which are float32: a sum of unit directions no longer than this
-many times their count is rounding noise, not a direction."""
-MIN_RECORDINGS = 2
-"""The fewest embeddings with a direction an enrolment pools; one recording is not a distribution of the speaker."""
+GAP_FILE = "data/embedding_gap_significance.yaml"
+GAP_FORMAT = "embedding-gap-significance@1"
 
 
-@series.host_backend("audio.speaker_enrollment", WORKER_MODULE, requirements=("numpy",), data_sources=(SLICE_SOURCE,))
+@series.host_backend(
+    "audio.speaker_enrollment", WORKER_MODULE, requirements=("numpy", "scipy"), data_sources=(SLICE_SOURCE, GAP_FILE)
+)
 class Numpy:
     """The pooling in numpy, in float64."""
 
@@ -57,7 +61,7 @@ def _cosine_to_the_rest(units: numpy.ndarray) -> numpy.ndarray:
 
 def _trimmed_mean_direction(units: numpy.ndarray, fraction: float) -> numpy.ndarray:
     dropped = int(numpy.floor(fraction * len(units)))
-    if dropped < 1 or len(units) - dropped < MIN_RECORDINGS:
+    if dropped < 1 or len(units) - dropped < MIN_EMBEDDINGS:
         return _mean_direction(units)
     return _mean_direction(units[numpy.argsort(_cosine_to_the_rest(units), kind="stable")[dropped:]])
 
@@ -68,35 +72,65 @@ def _medoid(units: numpy.ndarray) -> numpy.ndarray:
     return numpy.array(units[int(numpy.argmin(angle.sum(axis=1)))], dtype=numpy.float64)
 
 
+def gap_margin() -> float:
+    """Return the packaged margin the top merge-height gap must beat the runner-up gap by to split a pool.
+
+    Raises:
+        ValueError: the file is not of format `GAP_FORMAT` or the margin is not positive.
+    """
+    raw = load_yaml(resources.files("senselab").joinpath(GAP_FILE), GAP_FILE)
+    if raw.get("format") != GAP_FORMAT or not float(raw["margin"]) > 0:
+        raise ValueError(f"{GAP_FILE} is not of format {GAP_FORMAT} with a positive margin")
+    return float(raw["margin"])
+
+
+def _dominant(units: numpy.ndarray) -> numpy.ndarray:
+    """Return the rows of the largest group of `units` under average-linkage clustering on angular distance.
+
+    The cut is at the largest gap between merge heights when it is `gap_margin()` times the runner-up gap, else the
+    pool is one group. The largest group of equal size with the lowest label wins.
+    """
+    angle = numpy.arccos(numpy.clip(units @ units.T, -1.0, 1.0))
+    numpy.fill_diagonal(angle, 0.0)
+    tree = linkage(squareform((angle + angle.T) / 2.0, checks=False), method="average")
+    heights = tree[:, 2]
+    gaps = numpy.diff(heights)
+    cut = float(heights.max()) if len(heights) else 0.0
+    if len(gaps) > 1:
+        low, high = numpy.argsort(gaps)[-2:]
+        if gaps[high] > gap_margin() * gaps[low]:
+            cut = float((heights[high] + heights[high + 1]) / 2.0)
+    labels = fcluster(tree, t=cut, criterion="distance")
+    dominant: numpy.ndarray = units[labels == numpy.argmax(numpy.bincount(labels))]
+    return dominant
+
+
 def enrol(embeddings: Sequence[Embedding], params: SpeakerEnrollmentParams) -> Embedding:
     """Return the enrolment `Embedding` of `embeddings`, in their space, a unit vector.
 
     Raises:
-        ContentFault: there is no embedding, they differ in space or size, fewer than `MIN_RECORDINGS` have a
+        ContentFault: there is no embedding, they differ in space or size, fewer than `MIN_EMBEDDINGS` have a
             direction, or the directions cancel.
     """
-    if not embeddings:
-        raise ContentFault("no recording to enrol")
-    spaces = sorted({e.space for e in embeddings})
-    if len(spaces) > 1:
-        raise ContentFault(f"the recordings are in {len(spaces)} spaces {spaces}; enrol the embeddings of one space")
-    sizes = sorted({len(e.vector) for e in embeddings})
-    if len(sizes) > 1:
-        raise ContentFault(f"the recordings have sizes {sizes}; enrol embeddings of one size")
+    space = one_space(embeddings, "recordings to enrol")
     raw = numpy.stack([numpy.asarray(e.vector, dtype=numpy.float64) for e in embeddings])
     norm = numpy.linalg.norm(raw, axis=1)
     units = raw[norm > 0] / norm[norm > 0, None]
-    if len(units) < MIN_RECORDINGS:
+    if len(units) < MIN_EMBEDDINGS:
         raise ContentFault(
-            f"an enrolment pools at least {MIN_RECORDINGS} recordings with a direction, got {len(units)}"
+            f"an enrolment pools at least {MIN_EMBEDDINGS} recordings with a direction, got {len(units)}"
         )
+    if params.reject_contamination:
+        units = _dominant(units)
+        if len(units) < MIN_EMBEDDINGS:
+            raise ContentFault(f"the dominant group of the recordings holds {len(units)}, fewer than {MIN_EMBEDDINGS}")
     if params.aggregate == "medoid":
         vector = _medoid(units)
     elif params.aggregate == "trimmed_mean":
         vector = _trimmed_mean_direction(units, params.trim_fraction)
     else:
         vector = _mean_direction(units)
-    return Embedding(vector=vector, space=spaces[0])
+    return Embedding(vector=vector, space=space)
 
 
 def _work(inputs: Mapping[str, Any], params: SpeakerEnrollmentParams) -> dict[str, Any]:

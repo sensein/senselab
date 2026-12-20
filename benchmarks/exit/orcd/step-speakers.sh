@@ -1,5 +1,5 @@
 #!/bin/bash
-# Step speakers (Task 20c): `audio.speaker_enrollment` and `audio.speaker_similarity` against 1.x on LibriSpeech, and the
+# Step speakers (Task 20c): `audio.speaker_enrollment`, `audio.speaker_similarity` and the centring tasks against 1.x on LibriSpeech, and the
 # batch-invariance run of each backend. TIER=cpu, on a CPU node: the logic, contract and usecase tests of
 # packages/senselab/tests/audio/tasks/speaker_enrollment/, speaker_similarity/ and speaker_parity/ on the cpu device.
 # TIER=gpu, on a typed H100 node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the same tests on cpu and
@@ -52,6 +52,7 @@ set +e
 export SPEAKER_ENROLLMENT_1X_PYTHON="$WORK/checkout-1x/.venv/bin/python"
 "$SPEAKER_ENROLLMENT_1X_PYTHON" -c "import senselab.audio.tasks.speaker_embeddings.api" || { echo "REF_1X_SHA is not a 1.x commit" >&2; exit 3; }
 TESTS=(
+  packages/senselab/tests/audio/tasks/embedding_centring
   packages/senselab/tests/audio/tasks/speaker_enrollment
   packages/senselab/tests/audio/tasks/speaker_similarity
   packages/senselab/tests/audio/tasks/speaker_parity
@@ -60,6 +61,8 @@ if [ "$TIER" = gpu ]; then
   TESTS+=(
     "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_audio.speaker_enrollment/numpy]"
     "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_audio.speaker_similarity/numpy]"
+    "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_audio.embedding_mean/numpy]"
+    "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_audio.embedding_centre/numpy]"
   )
 fi
 MARKS="logic or contract or env or usecase or gpu or model"

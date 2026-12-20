@@ -165,7 +165,7 @@ def test_zero_norm_recordings_are_set_aside_and_fewer_than_two_left_is_a_content
         _enrol([vectors[0], numpy.zeros(DIM)])
     with pytest.raises(ContentFault, match="at least 2"):
         _enrol([vectors[0]])
-    with pytest.raises(ContentFault, match="no recording"):
+    with pytest.raises(ContentFault, match="no embedding"):
         _enrol([])
 
 
@@ -220,12 +220,62 @@ def test_enrollment_over_participants_gathers_each_participants_recordings(tmp_p
     assert [n.task for n in placed.graph.nodes] == ["audio.embeddings", "audio.speaker_enrollment"]
 
 
+def _intruded(own: int = 20, intruders: int = 6, seed: int = 11) -> tuple[list[numpy.ndarray], list[numpy.ndarray]]:
+    """Return `own` recordings of one speaker and, apart, `intruders` of a second, far from the first."""
+    rng = numpy.random.default_rng(seed)
+    speaker, other = rng.normal(size=DIM), rng.normal(size=DIM)
+    return (
+        [speaker + 0.3 * rng.normal(size=DIM) for _ in range(own)],
+        [other + 0.3 * rng.normal(size=DIM) for _ in range(intruders)],
+    )
+
+
 @pytest.mark.logic
-def test_params_are_the_aggregate_and_its_trim_fraction() -> None:
+def test_rejecting_contamination_keeps_the_dominant_group_of_the_pool() -> None:
+    """With it on, a second speaker's recordings are dropped and the vector is the first speaker's mean direction."""
+    own, intruders = _intruded()
+    on = _enrol([*own, *intruders], reject_contamination=True)
+    assert numpy.allclose(on.vector, _enrol(own).vector, atol=1e-6)
+    off = _enrol([*own, *intruders])
+    assert not numpy.allclose(off.vector, on.vector, atol=1e-3)
+    assert numpy.allclose(off.vector, _enrol([*own, *intruders], reject_contamination=False).vector)
+
+
+@pytest.mark.logic
+def test_rejecting_contamination_of_a_homogeneous_pool_drops_nothing_and_does_not_depend_on_order() -> None:
+    """One speaker's recordings are one group, whatever order they come in; the selection is order-free."""
+    own, _ = _intruded(own=30, intruders=0)
+    assert numpy.allclose(_enrol(own, reject_contamination=True).vector, _enrol(own).vector, atol=1e-6)
+    own, intruders = _intruded()
+    pooled = [*own, *intruders]
+    order = numpy.random.default_rng(2).permutation(len(pooled))
+    shuffled = [pooled[i] for i in order]
+    assert numpy.allclose(
+        _enrol(shuffled, reject_contamination=True).vector, _enrol(pooled, reject_contamination=True).vector, atol=1e-6
+    )
+
+
+@pytest.mark.logic
+def test_rejecting_contamination_composes_with_the_other_aggregates() -> None:
+    """The dominant group is selected first, then pooled by the chosen aggregate."""
+    own, intruders = _intruded()
+    got = _enrol([*own, *intruders], aggregate="trimmed_mean", reject_contamination=True).vector
+    assert numpy.allclose(got, _enrol(own, aggregate="trimmed_mean").vector, atol=1e-6)
+
+
+@pytest.mark.logic
+def test_the_significance_margin_is_the_packaged_one() -> None:
+    """The top merge-height gap must beat the runner-up by the margin in the data file before it splits a pool."""
+    assert centroid.gap_margin() == 5.0
+
+
+@pytest.mark.logic
+def test_params_are_the_aggregate_its_trim_fraction_and_the_contamination_option() -> None:
     """The defaults are 1.x's; a trim fraction without the trimmed mean, or outside [0, 0.5), is refused."""
     params = SpeakerEnrollmentParams()
     assert (params.aggregate, params.trim_fraction) == ("spherical_mean", 0.1)
-    assert list(SpeakerEnrollmentParams.model_fields) == ["aggregate", "trim_fraction"]
+    assert list(SpeakerEnrollmentParams.model_fields) == ["aggregate", "trim_fraction", "reject_contamination"]
+    assert params.reject_contamination is False
     for bad in ({"aggregate": "mean"}, {"aggregate": "trimmed_mean", "trim_fraction": 0.5}, {"trim_fraction": 0.2}):
         with pytest.raises(ValidationError):
             SpeakerEnrollmentParams.model_validate(bad)

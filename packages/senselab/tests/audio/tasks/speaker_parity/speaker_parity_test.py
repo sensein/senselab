@@ -6,8 +6,9 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab._api.declarations import SpeakerSimilarityParams
 from senselab._api.packaged import CATALOGUE
+from senselab.audio.tasks.embedding_centring import centre as centre_worker
+from senselab.audio.tasks.embedding_centring import mean as mean_worker
 from senselab.audio.tasks.speaker_enrollment import centroid
 from senselab.audio.tasks.speaker_similarity import similarity
 from senselab.signal.tasks.windows import WindowsParams, windows_of
@@ -83,13 +84,16 @@ def _member(name: str) -> Any:  # noqa: ANN401 - an inventory member
     return member
 
 
+def _space() -> str:
+    return f"{MODEL}@{CATALOGUE.entry(MODEL).revision}"
+
+
 def _embedding(vector: numpy.ndarray) -> dict[str, Any]:
-    space = f"{MODEL}@{CATALOGUE.entry(MODEL).revision}"
-    return wire_form(Embedding(vector=vector.astype(numpy.float32), space=space))
+    return wire_form(Embedding(vector=vector.astype(numpy.float32), space=_space()))
 
 
-def _enrolled(vectors: list[numpy.ndarray], aggregate: str) -> numpy.ndarray:
-    params = {"aggregate": aggregate, "backend_params": {}}
+def _enrolled(vectors: list[numpy.ndarray], aggregate: str, reject: bool = False) -> numpy.ndarray:
+    params = {"aggregate": aggregate, "reject_contamination": reject, "backend_params": {}}
     inputs = {"embeddings": [_embedding(v) for v in vectors]}
     [result] = centroid.handle(None, [{"id": "speaker", "inputs": inputs}], params)
     assert "outputs" in result, result.get("error")
@@ -98,9 +102,9 @@ def _enrolled(vectors: list[numpy.ndarray], aggregate: str) -> numpy.ndarray:
     return numpy.asarray(out.vector, dtype=numpy.float64)
 
 
-def _score(left: numpy.ndarray, right: numpy.ndarray, **params: Any) -> float:  # noqa: ANN401
+def _score(left: numpy.ndarray, right: numpy.ndarray) -> float:
     inputs = {"left": _embedding(left), "right": _embedding(right)}
-    [result] = similarity.handle(None, [{"id": "pair", "inputs": inputs}], {**params, "backend_params": {}})
+    [result] = similarity.handle(None, [{"id": "pair", "inputs": inputs}], {"backend_params": {}})
     assert "outputs" in result, result.get("error")
     out = from_wire_form(result["outputs"]["similarity"])
     assert isinstance(out, Annotation) and out.score is not None
@@ -193,7 +197,7 @@ def test_member_speaker_verification_parity(
 ) -> None:
     """1.x's own pair embeddings score as 1.x `verify_speaker` did; 2.x's score within the embedding bound."""
     verify = _member("verify_speaker")
-    assert (verify.task, verify.backend, verify.params) == ("audio.speaker_similarity", "numpy", {"measure": "cosine"})
+    assert (verify.task, verify.backend, verify.params) == ("audio.speaker_similarity", "numpy", {})
     threshold = float(verify.former_defaults["threshold"])
     samples = {u["id"]: _floats(u["samples"]).astype(numpy.float32) for i in golden["items"] for u in i["utterances"]}
     exact, loose = _bound("score"), _bound("embedding")
@@ -217,33 +221,74 @@ def test_member_speaker_verification_parity(
     print(f"verification pairs: {len(golden['pairs'])}")
 
 
+def _centring(vectors: numpy.ndarray, centre: Embedding | None = None) -> Callable[[int, int], float]:
+    """Return the cosine of rows `i`, `j` of `vectors` centred on their mean, or on `centre`."""
+    if centre is None:
+        [pooled] = mean_worker.handle(
+            None,
+            [{"id": "pool", "inputs": {"embeddings": [_embedding(v) for v in vectors]}}],
+            {"backend_params": {}},
+        )
+        assert "outputs" in pooled, pooled.get("error")
+        found = from_wire_form(pooled["outputs"]["mean"])
+        assert isinstance(found, Embedding)
+        centre = found
+
+    def centred(row: numpy.ndarray) -> numpy.ndarray:
+        item = {"id": "row", "inputs": {"embedding": _embedding(row), "centre": wire_form(centre)}}
+        [result] = centre_worker.handle(None, [item], {"backend_params": {}})
+        assert "outputs" in result, result.get("error")
+        out = from_wire_form(result["outputs"]["centred"])
+        assert isinstance(out, Embedding)
+        return numpy.asarray(out.vector)
+
+    def cosine(i: int, j: int) -> float:
+        return _score(centred(vectors[i]), centred(vectors[j]))
+
+    return cosine
+
+
 @pytest.mark.usecase
 @pytest.mark.model
 def test_member_centred_cosine_similarity_parity(
     golden: Mapping[str, Any], record_property: Callable[[str, object], None]
 ) -> None:
-    """Every centred cosine of the six shared-component vectors is 1.x's, against their mean and against a reference."""
+    """Mean, centre, then cosine gives every centred cosine of the six shared-component vectors that 1.x gives."""
     centred = _member("centred_cosine_similarity")
-    assert (centred.task, centred.backend, centred.params) == (
-        "audio.speaker_similarity",
-        "numpy",
-        {"measure": "centred_cosine"},
-    )
+    assert (centred.task, centred.backend, centred.params) == ("audio.embedding_centre", "numpy", {})
     record, bound = golden["centred"], _bound("score")
     vectors = _floats(record["vectors"]).reshape(record["shape"])
-    centre = tuple(_floats(record["mean"]).tolist())
-    params = SpeakerSimilarityParams(measure="centred_cosine", centre=centre).model_dump(mode="json")
+    cosine = _centring(vectors)
     matrix, worst = _floats(record["matrix"]).reshape(len(vectors), len(vectors)), 0.0
     for i, j in numpy.ndindex(matrix.shape):
         if i == j:
             continue
-        got = _score(vectors[i], vectors[j], **params)
+        got = cosine(i, j)
         worst = max(worst, float(abs(got - matrix[i, j])))
         assert numpy.isclose(got, matrix[i, j], rtol=bound.rtol, atol=bound.atol), (i, j)
+    given = _centring(vectors, Embedding(vector=_floats(record["mean"]).astype(numpy.float32), space=_space()))
     with_mean = _floats(record["with_mean"]).reshape(2, 2)
     for i, j in numpy.ndindex(2, 2):
-        got = _score(vectors[i], vectors[2 + j], **params)
+        got = given(i, 2 + j)
         worst = max(worst, float(abs(got - with_mean[i, j])))
         assert numpy.isclose(got, with_mean[i, j], rtol=bound.rtol, atol=bound.atol), (i, j)
     record_property("max_abs_difference", worst)
     print(f"centred cosine parity: max abs {worst:.3e}")
+
+
+@pytest.mark.usecase
+@pytest.mark.model
+def test_member_estimate_speaker_embedding_with_contamination_rejected_parity(
+    golden: Mapping[str, Any], record_property: Callable[[str, object], None]
+) -> None:
+    """With the option on, a speaker's utterances plus another's give 1.x's centroid, the other's windows dropped."""
+    record, bound = golden["contaminated"], _bound("score")
+    assert record["method"].endswith("+dominant_cluster") and record["n_windows_dropped"] > 0
+    windows = {u["id"]: u["windows"] for i in golden["items"] for u in i["utterances"]}
+    vectors = [_floats(w["vector"]) for name in record["utterances"] for w in windows[name]]
+    got, wanted = _enrolled(vectors, "spherical_mean", reject=True), _floats(record["centroid"])
+    worst = float(numpy.abs(got - wanted).max())
+    assert numpy.isclose(got, wanted, rtol=bound.rtol, atol=bound.atol).all()
+    assert not numpy.allclose(got, _enrolled(vectors, "spherical_mean"), atol=1e-6), "nothing was dropped"
+    record_property("max_abs_difference", worst)
+    print(f"enrolment parity with contamination rejected: max abs {worst:.3e}, dropped {record['n_windows_dropped']}")

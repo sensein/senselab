@@ -13,6 +13,8 @@ __all__ = [
     "Align",
     "Classify",
     "Diarize",
+    "EmbeddingCentre",
+    "EmbeddingMean",
     "Embeddings",
     "Enhance",
     "SceneQuality",
@@ -23,6 +25,8 @@ __all__ = [
     "align",
     "classify",
     "diarize",
+    "embedding_centre",
+    "embedding_mean",
     "embeddings",
     "enhance",
     "scene_quality",
@@ -38,6 +42,8 @@ if TYPE_CHECKING:
     Align = _namespace.Align
     Classify = _namespace.Classify
     Diarize = _namespace.Diarize
+    EmbeddingCentre = _namespace.EmbeddingCentre
+    EmbeddingMean = _namespace.EmbeddingMean
     Embeddings = _namespace.Embeddings
     Enhance = _namespace.Enhance
     SceneQuality = _namespace.SceneQuality
@@ -48,6 +54,8 @@ if TYPE_CHECKING:
     align = _namespace.align
     classify = _namespace.classify
     diarize = _namespace.diarize
+    embedding_centre = _namespace.embedding_centre
+    embedding_mean = _namespace.embedding_mean
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
     scene_quality = _namespace.scene_quality

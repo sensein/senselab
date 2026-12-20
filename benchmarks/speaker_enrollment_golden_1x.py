@@ -10,8 +10,9 @@ record's `items`, one per speaker. Each holds its utterances' 16 kHz samples and
 for the default aggregator and, through `describe_embedding_distribution` on the same windows, the other two,
 as the hex of little-endian float64 so every digit survives. `pairs` hold `verify_speaker`'s score and the two
 embeddings it compared (as one batch) for pairs of utterances cropped to the shortest utterance's whole seconds, so
-no pair is padded. `centred` holds
-HeAR-sized vectors and the `centred_cosine_similarity` of them against their mean.
+no pair is padded. `contaminated` holds the centroid with `reject_contamination` of the last speaker's utterances
+and the second speaker's first `INTRUDER_UTTERANCES`. `centred` holds HeAR-sized vectors and the
+`centred_cosine_similarity` of them against their mean.
 
 1.x loads the model by its `main` ref, so the run gets a job-private Hugging Face home whose `main` of `MODEL` is
 `REVISION` and which holds that snapshot alone. The run has TF32 off: 1.x's speechbrain turns it on at import unless its
@@ -41,6 +42,8 @@ from golden_1x import (  # noqa: E402
 AGGREGATORS = ("spherical_mean", "trimmed_mean", "medoid")
 HEAR_DIM = 512
 """The size 1.x's `centred_cosine_similarity` accepts."""
+INTRUDER_UTTERANCES = 2
+"""How many utterances of a second speaker join the last speaker's, enough for 1.x to split them off."""
 CENTRED_VECTORS = 6
 """How many vectors the centred cosine is taken over."""
 CENTRED_SHARED = 5.0
@@ -104,6 +107,27 @@ def _speaker(
         "model_commit_sha": sha,
         "window_s": PROFILE_WINDOW_S,
         "hop_s": PROFILE_HOP_S,
+    }
+
+
+def _contaminated(by_speaker: dict[str, list[tuple[str, numpy.ndarray]]], device: str) -> dict[str, Any]:
+    from senselab.audio.data_structures import Audio  # noqa: PLC0415 - 1.x
+    from senselab.audio.tasks.speaker_embeddings.api import estimate_speaker_embedding_from_audios  # noqa: PLC0415
+    from senselab.utils.data_structures import DeviceType  # noqa: PLC0415 - 1.x
+
+    own, other = list(by_speaker)[-1], list(by_speaker)[1]
+    utterances = [*by_speaker[own], *by_speaker[other][:INTRUDER_UTTERANCES]]
+    found = estimate_speaker_embedding_from_audios(
+        [Audio(waveform=torch.from_numpy(s)[None, :], sampling_rate=RATE) for _, s in utterances],
+        device=DeviceType(device),
+        reject_contamination=True,
+        file_ids=[n for n, _ in utterances],
+    )
+    return {
+        "utterances": [n for n, _ in utterances],
+        "centroid": hex_of(found.vector),
+        "n_windows_dropped": found.provenance.n_windows_dropped,
+        "method": found.provenance.method,
     }
 
 
@@ -182,6 +206,7 @@ def main(  # noqa: PLR0913 - the output, the archive and its counts, the model a
         "items": [_speaker(name, utterances, model, revision, device) for name, utterances in by_speaker.items()],
         "pairs": pairs,
         "centred": centred,
+        "contaminated": _contaminated(by_speaker, device),
     }
     out.write_text(json.dumps(record, indent=1))
 

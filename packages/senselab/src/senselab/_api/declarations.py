@@ -3,7 +3,6 @@
 from typing import Literal
 
 from pydantic import Field, model_validator
-from senselab_core.kernel._base import FiniteFloat
 from senselab_core.kernel.declare import ParamsOrdered, TaskParams, task
 from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
@@ -55,6 +54,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.labels.tasks.membership",
     "senselab.audio.tasks.speaker_enrollment.centroid",
     "senselab.audio.tasks.speaker_similarity.similarity",
+    "senselab.audio.tasks.embedding_centring.mean",
+    "senselab.audio.tasks.embedding_centring.centre",
     "senselab.text.tasks.pii_spans.transformers_backend",
     "senselab.text.tasks.pii_spans.vllm_backend",
 )
@@ -233,6 +234,12 @@ class SpeakerEnrollmentParams(TaskParams):
         examples=[0.25],
     )
 
+    reject_contamination: bool = Field(
+        default=False,
+        description="Keep only the dominant group of the embeddings, found by clustering, before pooling them.",
+        examples=[True],
+    )
+
     @model_validator(mode="after")
     def _trim_fraction_belongs_to_the_trimmed_mean(self) -> "SpeakerEnrollmentParams":
         if self.aggregate != "trimmed_mean" and self.trim_fraction != type(self).model_fields["trim_fraction"].default:
@@ -245,7 +252,8 @@ class SpeakerEnrollment:
     """Pool the embeddings of one speaker's recordings into one enrolment `Embedding` in their space.
 
     The embeddings are unit-normalised on entry, so a recording counts by its direction and not its loudness; one with
-    no direction is set aside, and at least two are needed. Run it over a grouping key to enrol each participant.
+    no direction is set aside, and at least two are needed. With `reject_contamination` the embeddings are first
+    clustered by angle and only the largest group is kept. Run it over a grouping key to enrol each participant.
     """
 
     inputs = {"embeddings": list[Embedding]}
@@ -253,39 +261,32 @@ class SpeakerEnrollment:
     Params = SpeakerEnrollmentParams
 
 
-class SpeakerSimilarityParams(TaskParams):
-    """Params of `audio.speaker_similarity`: the `measure`, and for `centred_cosine` the `centre` it subtracts."""
-
-    measure: Literal["cosine", "centred_cosine"] = Field(
-        default="cosine",
-        description="`cosine`: the cosine of the embeddings. `centred_cosine`: the cosine less `centre` from each.",
-        examples=["centred_cosine"],
-    )
-    centre: tuple[FiniteFloat, ...] | None = Field(
-        default=None,
-        description="The mean embedding of the session or recording, in the embeddings' space; `centred_cosine` only.",
-        examples=[[0.1, -0.2, 0.3]],
-    )
-
-    @model_validator(mode="after")
-    def _centre_belongs_to_the_centred_cosine(self) -> "SpeakerSimilarityParams":
-        if self.measure == "centred_cosine" and not self.centre:
-            raise ValueError("centred_cosine needs a non-empty centre")
-        if self.measure == "cosine" and self.centre is not None:
-            raise ValueError("cosine takes no centre")
-        return self
-
-
 @task(name="audio.speaker_similarity", version="1", kind="transform", data_sources=_PROFILE)
 class SpeakerSimilarity:
-    """Score how alike two embeddings of one space are: an `Annotation` labelled by the measure, scored by it.
+    """Score how alike two embeddings of one space are: an `Annotation` labelled `cosine`, scored by their cosine.
 
-    The score is a measurement; whether it means the same speaker is the caller's threshold to apply.
+    The score is a measurement; whether it means the same speaker is the caller's threshold to apply. To compare
+    embeddings about a mean, give it the outputs of `audio.embedding_centre`.
     """
 
     inputs = {"left": Embedding, "right": Embedding}
     outputs = {"similarity": Annotation}
-    Params = SpeakerSimilarityParams
+
+
+@task(name="audio.embedding_mean", version="1", kind="transform", data_sources=_PROFILE)
+class EmbeddingMean:
+    """Average embeddings of one space, as given and not normalised: the `mean`, at least two of them."""
+
+    inputs = {"embeddings": list[Embedding]}
+    outputs = {"mean": Embedding}
+
+
+@task(name="audio.embedding_centre", version="1", kind="transform", data_sources=_PROFILE)
+class EmbeddingCentre:
+    """Subtract a `centre` of an embedding's space from it: the `centred` embedding, in the same space."""
+
+    inputs = {"embedding": Embedding, "centre": Embedding}
+    outputs = {"centred": Embedding}
 
 
 @task(name="audio.enhance", version="1", kind="transform", data_sources=_PROFILE)

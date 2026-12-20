@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 0b5d4944a276d1039e553115654ca31a2a2c2278c7538dd2efae6c7f93cc68ed
+    sha256: 87a0bb8440bb318e6af478c5a0ea5cabd960be366d62522e9d5b630371a41754
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 0b5d4944a276d1039e553115654ca31a2a2c2278c7538dd2efae6c7f93cc68ed
+    sha256: 87a0bb8440bb318e6af478c5a0ea5cabd960be366d62522e9d5b630371a41754
     owner: 1b
     status: open
     former_defaults: {}
@@ -1465,6 +1465,7 @@ groups:
     task: audio.speaker_enrollment
     params:
       aggregate: spherical_mean
+      reject_contamination: false
     backend: numpy
     model:
     replaces: src/senselab/audio/tasks/speaker_embeddings/api.py:estimate_speaker_embedding_from_audios
@@ -1978,8 +1979,7 @@ groups:
   members:
   - name: verify_speaker
     task: audio.speaker_similarity
-    params:
-      measure: cosine
+    params: {}
     backend: numpy
     model:
     replaces: src/senselab/audio/tasks/speaker_verification/speaker_verification.py:verify_speaker
@@ -1993,9 +1993,8 @@ groups:
       model: None
       threshold: '0.25'
   - name: centred_cosine_similarity
-    task: audio.speaker_similarity
-    params:
-      measure: centred_cosine
+    task: audio.embedding_centre
+    params: {}
     backend: numpy
     model:
     replaces: src/senselab/audio/tasks/health_acoustics/api.py:centred_cosine_similarity
@@ -2111,7 +2110,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 0b5d4944a276d1039e553115654ca31a2a2c2278c7538dd2efae6c7f93cc68ed
+    sha256: 87a0bb8440bb318e6af478c5a0ea5cabd960be366d62522e9d5b630371a41754
     owner: 1b
     status: open
     former_defaults: {}
