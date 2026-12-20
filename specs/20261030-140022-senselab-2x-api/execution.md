@@ -1032,6 +1032,10 @@ node's job at the record's row, but an `over` node's jobs are at the group's ind
   issues, ADR-001) before any job runs. Gather it to read it. It is not a `validate` issue, because the `Pipeline`
   builder validates each node it adds with that node's ports as probe outputs, so a mapped node would be refused at
   `add`. *Fix round 1 (review I-2):* the first version refused it only when read, after the whole run.
+- **A block names its nearest cause.** A blocked job's `because` is the fault of the nearest failed job upstream of it
+  in the leaf graph, within the blocked record's or group's jobs or a job run once, ancestors walked level by level and
+  ordered by graph order and then element. *Fix round 2 (review I-3):* a cause taken from any failed job of the scope
+  could name a once job the blocked job does not read.
 - **`NotRun("pending")` is a job with no terminal event**, never a job read at a position its node does not run at.
 - **Other readers.** `plan.explain()`, the CLI's event lines and provenance (`senselab:element`) name a job by its node
   and element as run and map no element to a record, so they do not share the defect. No dataset write-back of outputs
