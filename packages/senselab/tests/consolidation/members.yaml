@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
+    sha256: 22fdd19bb65e76e8904c5a485557d71a881971e166a49824f7ecf993ac990f49
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
+    sha256: 22fdd19bb65e76e8904c5a485557d71a881971e166a49824f7ecf993ac990f49
     owner: 1b
     status: open
     former_defaults: {}
@@ -1576,8 +1576,21 @@ groups:
   replacement: audio.redact
   version: '1'
   owner: 29a
-  status: open
+  status: closed
   members:
+  - name: plan_redactions
+    task: audio.redact
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/redaction/api.py:plan_redactions
+    line: 29
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/redaction/api.py
+    sha256: e22577fa247d73c3245f0e30aaf71fb78c8ab76ac6c7f3725d8fe244ac95682a
+    owner: 29a
+    status: ported
+    former_defaults: {}
   - name: apply_redactions
     task: audio.redact
     params: {}
@@ -1589,7 +1602,7 @@ groups:
     source: src/senselab/audio/tasks/redaction/api.py
     sha256: e22577fa247d73c3245f0e30aaf71fb78c8ab76ac6c7f3725d8fe244ac95682a
     owner: 29a
-    status: open
+    status: ported
     former_defaults:
       bleep_hz: None
 - id: C-13
@@ -1758,20 +1771,6 @@ groups:
     sha256: b496571bb37d98a8f35f90655fbb10df81b9ed5dfb371f948193538a46bbe2c0
     owner: 12a
     status: ported
-    former_defaults: {}
-  - name: plan_redactions
-    task: signal.spans
-    params:
-      op: merge_gaps
-    backend:
-    model:
-    replaces: src/senselab/audio/tasks/redaction/api.py:plan_redactions
-    line: 29
-    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
-    source: src/senselab/audio/tasks/redaction/api.py
-    sha256: e22577fa247d73c3245f0e30aaf71fb78c8ab76ac6c7f3725d8fe244ac95682a
-    owner: 29a
-    status: open
     former_defaults: {}
   - name: speaker_share_merge
     task: signal.spans
@@ -2111,7 +2110,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 482ba8fdb68725a9137b0f28d9d36d9b3878dfad002b812c1f5a6a657741ad1e
+    sha256: 22fdd19bb65e76e8904c5a485557d71a881971e166a49824f7ecf993ac990f49
     owner: 1b
     status: open
     former_defaults: {}

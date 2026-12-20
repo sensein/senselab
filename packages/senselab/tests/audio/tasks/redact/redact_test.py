@@ -1,0 +1,405 @@
+"""`audio.redact`: the words a text span touches, masked in the audio, and what is refused rather than left unmasked."""
+
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+import redact_fixture as fx
+import soundfile
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from pydantic import ValidationError
+from senselab.audio.tasks.redact import mask
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio, RegularGroup
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.consolidation import load_inventory
+from senselab_core.testing.contracts import contract_cases
+from senselab_worker.faults import ContentFault
+
+LOCK_RECORDS = packaged_lock_records("senselab")
+MEMBERS = Path(__file__).parents[3] / "consolidation" / "members.yaml"
+SPEECH = Path(__file__).parents[6] / "tutorial_audio_files" / "sample_speech.wav"
+WORDS = "my name is Alice Smith today"
+MS = fx.MS
+
+
+def _rows(found: Intervals) -> list[tuple[int, int, str]]:
+    return list(zip(found.start_ns.tolist(), found.end_ns.tolist(), found.label.tolist(), strict=True))
+
+
+def _zeroed(x: numpy.ndarray) -> numpy.ndarray:
+    return numpy.flatnonzero((x == 0).all(axis=0))
+
+
+@pytest.mark.logic
+def test_the_words_a_span_touches_are_silenced_and_nothing_else_changes() -> None:
+    """A span over "Alice Smith" zeroes those two words' samples in every channel; the rest is bit-identical."""
+    audio = fx.audio(channels=2)
+    out, masked = fx.redact(audio, fx.words(WORDS), [fx.over(WORDS, "Alice Smith", "NAME")], pad_s=0.0)
+    before, after = fx.samples(audio), fx.samples(out)
+    assert (after[:, 300:500] == 0).all()
+    assert numpy.array_equal(after[:, :300], before[:, :300]) and numpy.array_equal(after[:, 500:], before[:, 500:])
+    assert _rows(masked) == [(300 * MS, 500 * MS, "NAME")]
+    assert masked.clock_id == audio.anchor.clock_id
+
+
+@pytest.mark.logic
+def test_a_span_inside_a_word_masks_the_whole_word() -> None:
+    """Three characters of "Alice" mask all of "Alice", and only it."""
+    audio = fx.audio()
+    out, masked = fx.redact(audio, fx.words(WORDS), [fx.over(WORDS, "lic", "NAME")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(300, 400))
+    assert _rows(masked) == [(300 * MS, 400 * MS, "NAME")]
+
+
+@pytest.mark.logic
+def test_a_span_that_selects_no_word_fails_its_item() -> None:
+    """The space between two words, an empty span inside a word and a span past the text select nothing to mask."""
+    audio = fx.audio()
+    space = WORDS.index("is ") + 2
+    for span in ((space, space + 1), (WORDS.index("Alice") + 2,) * 2):
+        error = fx.refused(audio, fx.words(WORDS), [fx.chars(WORDS, *span, "NAME")], pad_s=0.0)
+        assert isinstance(error, ContentFault) and "no word to mask" in str(error)
+
+
+@pytest.mark.logic
+def test_no_spans_returns_the_audio_unchanged_and_no_intervals() -> None:
+    """A text with nothing found is redacted by nothing."""
+    audio = fx.audio()
+    out, masked = fx.redact(audio, fx.words(WORDS), [], pad_s=0.5)
+    assert numpy.array_equal(fx.samples(out), fx.samples(audio)) and not len(masked.start_ns)
+
+
+@pytest.mark.logic
+def test_padding_grows_both_sides_and_stops_at_the_recording() -> None:
+    """0.05 s of padding takes "Alice" from [300, 400) ms to [250, 450); a word at either end stops at it."""
+    audio = fx.audio()
+    out, masked = fx.redact(audio, fx.words(WORDS), [fx.over(WORDS, "Alice", "NAME")], pad_s=0.05)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(250, 450))
+    assert _rows(masked) == [(250 * MS, 450 * MS, "NAME")]
+    ends = fx.words(WORDS, times={"my": (0, 100 * MS), "today": (1900 * MS, 2000 * MS)})
+    out, masked = fx.redact(audio, ends, [fx.over(WORDS, "my", "A"), fx.over(WORDS, "today", "B")], pad_s=0.05)
+    assert _rows(masked) == [(0, 150 * MS, "A"), (1850 * MS, 2000 * MS, "B")]
+    assert _zeroed(fx.samples(out)).tolist() == [*range(150), *range(1850, 2000)]
+
+
+@pytest.mark.logic
+def test_padded_spans_that_overlap_merge_and_join_their_labels_once_in_order() -> None:
+    """Padded 0.01 s, words [100, 200), [200, 300) and [300, 400) are one mask; "today" [500, 600) is its own row."""
+    spans = [
+        fx.over(WORDS, "is", "DATE"),
+        fx.over(WORDS, "name", "NAME"),
+        fx.over(WORDS, "Alice", "NAME"),
+        fx.over(WORDS, "today", "NAME"),
+    ]
+    _, masked = fx.redact(fx.audio(), fx.words(WORDS), spans, pad_s=0.01)
+    assert _rows(masked) == [(90 * MS, 410 * MS, "NAME+DATE"), (490 * MS, 610 * MS, "NAME")]
+
+
+@pytest.mark.logic
+def test_padded_spans_that_touch_merge_and_ones_a_sample_apart_stay_two_rows() -> None:
+    """Words "name" [100, 200), "Alice" [300, 400) padded 0.05 s meet at 250 ms and merge; at 0.0499 s two rows."""
+    spans = [fx.over(WORDS, "name", "A"), fx.over(WORDS, "Alice", "B")]
+    _, merged = fx.redact(fx.audio(), fx.words(WORDS), spans, pad_s=0.05)
+    assert _rows(merged) == [(50 * MS, 450 * MS, "A+B")]
+    _, apart = fx.redact(fx.audio(), fx.words(WORDS), spans, pad_s=0.0499)
+    assert _rows(apart) == [(50 * MS, 250 * MS, "A"), (250 * MS, 450 * MS, "B")]
+
+
+@pytest.mark.logic
+def test_the_mask_rounds_outward_to_whole_samples() -> None:
+    """Words [100.4, 200.6) and [300.6, 400.4) ms at 1 kHz mask samples 100-200 and 300-400, the partly covered too."""
+    transcript = fx.words(WORDS, times={"name": (100_400_000, 200_600_000), "Alice": (300_600_000, 400_400_000)})
+    spans = [fx.over(WORDS, "name", "N"), fx.over(WORDS, "Alice", "M")]
+    out, masked = fx.redact(fx.audio(), transcript, spans, pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == [*range(100, 201), *range(300, 401)]
+    assert _rows(masked) == [(100 * MS, 201 * MS, "N"), (300 * MS, 401 * MS, "M")]
+
+
+@pytest.mark.logic
+def test_a_boundary_on_a_sample_is_not_moved_by_float_error() -> None:
+    """At 48 kHz 0.009 s is sample 432 exactly, though `int(0.009 * 48000)` is 431: the mask starts at 432."""
+    rate = 48_000.0
+    assert int(0.009 * rate) == 431
+    audio = fx.audio(frames=20_000, rate=rate)
+    transcript = fx.words("a b", times={"a": (9 * MS, 109 * MS)}, frames=20_000, rate=rate)
+    out, masked = fx.redact(audio, transcript, [fx.over("a b", "a", "L")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(432, 5232))
+    assert _rows(masked) == [(9 * MS, 109 * MS, "L")]
+
+
+@pytest.mark.logic
+def test_the_mask_widens_by_the_time_step_the_transcript_declares() -> None:
+    """Word times known to 80 ms may be that wrong either way: "Alice" [300, 400) masks [220, 480) at that grid."""
+    audio = fx.audio()
+    out, masked = fx.redact(audio, fx.words(WORDS, step_ns=80 * MS), [fx.over(WORDS, "Alice", "NAME")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(220, 480))
+    assert _rows(masked) == [(220 * MS, 480 * MS, "NAME")]
+
+
+@pytest.mark.logic
+def test_a_segment_without_words_is_masked_over_its_own_span() -> None:
+    """A segment timed as a whole, with no words, is masked whole when a span touches any of it."""
+    audio = fx.audio()
+    out, masked = fx.redact(
+        audio,
+        fx.segments(("first part", 100, 600), ("second part", 600, 900)),
+        [fx.over("first part second part", "second", "X")],
+        pad_s=0.0,
+    )
+    assert _zeroed(fx.samples(out)).tolist() == list(range(600, 900))
+    assert _rows(masked) == [(600 * MS, 900 * MS, "X")]
+
+
+@pytest.mark.logic
+def test_spans_are_read_over_segments_joined_by_one_space() -> None:
+    """Offsets run over the segments' texts joined by one space: a span in the second segment finds its word."""
+    audio = fx.audio()
+    transcript = fx.words_in_segments(["hello there", "Alice Smith"], start_ms=0, word_ms=100)
+    text = "hello there Alice Smith"
+    out, masked = fx.redact(audio, transcript, [fx.over(text, "Smith", "NAME")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(300, 400))
+
+
+@pytest.mark.logic
+def test_a_word_is_found_by_its_whole_token_with_punctuation_attached() -> None:
+    """A word "Smith" in a token "Smith," is the token; a span over the comma touches it and masks the word."""
+    text = "Dr Smith, please"
+    audio = fx.audio()
+    out, _ = fx.redact(audio, fx.words(text, words=["Dr", "Smith", "please"]), [fx.chars(text, 8, 9, "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 200))
+
+
+@pytest.mark.logic
+def test_bleep_is_a_tone_at_the_peak_of_what_it_masks_and_restarts_in_each_mask() -> None:
+    """The masked samples are `peak * sin(2 pi hz t)` from the mask's own start, per mask, the same in all channels."""
+    audio = fx.audio(channels=2)
+    spans = [fx.over(WORDS, "name", "A"), fx.over(WORDS, "Alice", "B")]
+    out, masked = fx.redact(audio, fx.words(WORDS), spans, pad_s=0.0, fill="bleep", bleep_hz=100.0)
+    before, after = fx.samples(audio), fx.samples(out)
+    for lo, hi in ((100, 200), (300, 400)):
+        peak = numpy.abs(before[:, lo:hi]).max()
+        t = numpy.arange(hi - lo, dtype=numpy.float32) / 1000.0
+        expected = (peak * numpy.sin(2.0 * numpy.pi * 100.0 * t)).astype(numpy.float32)
+        for channel in (0, 1):
+            assert numpy.allclose(after[channel, lo:hi], expected, atol=1e-6)
+    assert numpy.array_equal(after[:, :100], before[:, :100]) and len(masked.start_ns) == 2
+
+
+@pytest.mark.logic
+def test_what_a_mask_holds_depends_on_the_masked_samples_only_through_their_peak() -> None:
+    """Two recordings that differ everywhere inside the span, with the same peak there, mask to the same samples."""
+    first, second = fx.audio(seed=1), fx.audio(seed=2)
+    one, two = fx.samples(first).copy(), fx.samples(second).copy()
+    one[:, 300:400], two[:, 300:400] = one[:, 300:400] * 0.5, -two[:, 300:400][:, ::-1] * 0.25
+    one[0, 350], two[0, 399] = 0.7, 0.7
+    one[0, 300:400] = numpy.clip(one[0, 300:400], -0.7, 0.7)
+    two[0, 300:400] = numpy.clip(two[0, 300:400], -0.7, 0.7)
+    a, b = fx.audio_of(one, 1000.0), fx.audio_of(two, 1000.0)
+    assert not numpy.array_equal(one[:, 300:400], two[:, 300:400])
+    for fill, hz in (("silence", None), ("bleep", 100.0)):
+        out_a, _ = fx.redact(a, fx.words(WORDS), [fx.over(WORDS, "Alice", "N")], pad_s=0.0, fill=fill, bleep_hz=hz)
+        out_b, _ = fx.redact(b, fx.words(WORDS), [fx.over(WORDS, "Alice", "N")], pad_s=0.0, fill=fill, bleep_hz=hz)
+        assert numpy.array_equal(fx.samples(out_a)[:, 300:400], fx.samples(out_b)[:, 300:400]), fill
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("fill,hz", [("silence", None), ("bleep", 440.0)])
+def test_real_speech_is_gone_from_what_is_masked_and_untouched_elsewhere(
+    fill: str, hz: float | None, tmp_path: Path
+) -> None:
+    """On a speech recording, nothing correlates with the original inside the masks, even after a 16-bit round trip."""
+    samples, rate = soundfile.read(SPEECH, dtype="float32", always_2d=True)
+    audio = Audio.from_array(samples.T, float(rate))
+    words = [(f"w{i}", i * 0.5, i * 0.5 + 0.4) for i in range(int(samples.shape[0] / rate / 0.5) - 1)]
+    transcript = fx.timed_words(audio, words)
+    text = " ".join(w for w, _, _ in words)
+    spans = [fx.over(text, w, "PII") for w, _, _ in words[1::3]]
+    out, masked = fx.redact(audio, transcript, spans, pad_s=0.0, fill=fill, bleep_hz=hz)
+    before, after = fx.samples(audio), fx.samples(out)
+    inside = numpy.zeros(before.shape[1], dtype=bool)
+    for lo, hi in zip(masked.start_ns.tolist(), masked.end_ns.tolist(), strict=True):
+        inside[round(lo * rate / 1e9) : round(hi * rate / 1e9)] = True
+    assert inside.any() and not inside.all()
+    assert numpy.array_equal(after[:, ~inside], before[:, ~inside])
+    soundfile.write(tmp_path / "out.wav", after.T, rate, subtype="PCM_16")
+    again, _ = soundfile.read(tmp_path / "out.wav", dtype="float32", always_2d=True)
+    for channel in range(before.shape[0]):
+        original, kept = before[channel][inside], again[:, channel][inside]
+        if fill == "silence":
+            assert not kept.any()
+        else:
+            assert abs(float(numpy.corrcoef(original, kept)[0, 1])) < 0.1
+    group = out.groups["audio"]
+    assert isinstance(group, RegularGroup) and group.source is None
+
+
+@pytest.mark.logic
+@given(
+    starts=st.lists(st.integers(0, 1900), min_size=1, max_size=6, unique=True),
+    durations=st.lists(st.integers(1, 100), min_size=6, max_size=6),
+    pad_ms=st.integers(0, 40),
+    offset_us=st.integers(0, 999),
+)
+@settings(max_examples=40, deadline=None)
+def test_every_sample_of_every_padded_word_is_masked_and_none_a_sample_beyond(
+    starts: list[int], durations: list[int], pad_ms: int, offset_us: int
+) -> None:
+    """For any words, padding and sub-sample offset, the mask holds each padded word and goes under a sample past it."""
+    frames = 2100
+    spans = [(s * MS + offset_us * 1000, (s + d) * MS + offset_us * 1000) for s, d in zip(sorted(starts), durations)]
+    audio = fx.audio(frames=frames)
+    texts = [f"w{i}" for i in range(len(spans))]
+    transcript = fx.timed_words(audio, [(t, 0.0, 0.0) for t in texts], exact_ns=spans)
+    text = " ".join(texts)
+    out, _ = fx.redact(audio, transcript, [fx.over(text, t, "X") for t in texts], pad_s=pad_ms / 1000)
+    zero = numpy.zeros(frames, dtype=bool)
+    zero[_zeroed(fx.samples(out))] = True
+    want, near = numpy.zeros(frames, dtype=bool), numpy.zeros(frames, dtype=bool)
+    for a, b in spans:
+        lo, hi = max(0, a - pad_ms * MS), min(frames * MS, b + pad_ms * MS)
+        first, stop = lo // MS, -(-hi // MS)
+        want[first:stop] = True
+        near[max(0, first - 1) : min(frames, stop + 1)] = True
+    assert (zero | ~want).all(), "a sample of a padded word is not masked"
+    assert (near | ~zero).all(), "a sample more than one past a padded word is masked"
+    assert zero.sum() >= 1
+
+
+@pytest.mark.logic
+def test_params_have_no_default_for_the_padding_or_the_fill_and_a_bleep_needs_its_frequency() -> None:
+    """`pad_s` and `fill` are required; `bleep_hz` is given with a bleep and only then, above 0."""
+    ok = {"pad_s": 0.1, "fill": "silence"}
+    assert mask.RedactParams.model_validate(ok).bleep_hz is None
+    for bad in (
+        {"fill": "silence"},
+        {"pad_s": 0.1},
+        {**ok, "fill": "noise"},
+        {**ok, "pad_s": -0.1},
+        {**ok, "fill": "bleep"},
+        {**ok, "bleep_hz": 440.0},
+        {**ok, "fill": "bleep", "bleep_hz": 0.0},
+        {**ok, "unknown": 1},
+    ):
+        with pytest.raises(ValidationError):
+            mask.RedactParams.model_validate(bad)
+    assert mask.RedactParams.model_validate({**ok, "fill": "bleep", "bleep_hz": 440.0}).bleep_hz == 440.0
+
+
+@pytest.mark.logic
+def test_a_bleep_at_or_above_half_the_sampling_rate_is_refused() -> None:
+    """500 Hz at 1 kHz is a tone that aliases to nothing it names: refused, with the rate in the message."""
+    error = fx.refused(
+        fx.audio(), fx.words(WORDS), [fx.over(WORDS, "Alice", "N")], pad_s=0.0, fill="bleep", bleep_hz=500.0
+    )
+    assert isinstance(error, ContentFault) and "1000" in str(error)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("untimed word", "a word with no time"),
+        ("unmatched token", "no word of the transcript matches"),
+        ("other text", "another text"),
+        ("other clock", "a clock the audio is not on"),
+        ("beyond the audio", "a word outside the audio"),
+        ("no duration", "a word with no duration"),
+        ("untimed segment", "a word with no time"),
+    ],
+)
+def test_a_span_that_cannot_be_placed_fails_its_item_and_never_returns_unmasked_audio(case: str, reason: str) -> None:
+    """Each reason a touched word has no place in the audio is a content fault with no output, naming no text."""
+    transcript, spans, text = fx.unplaceable(case)
+    error = fx.refused(fx.audio(), transcript, spans, text, pad_s=0.0)
+    assert isinstance(error, ContentFault) and reason in str(error), error
+    assert fx.SECRET not in str(error)
+
+
+@pytest.mark.logic
+def test_a_span_over_several_words_masks_the_pauses_between_them() -> None:
+    """Words "Alice" [300, 400) and "Smith" [450, 500) under one span are masked from 300 to 500, the pause too."""
+    transcript = fx.words(WORDS, times={"Smith": (450 * MS, 500 * MS)})
+    out, masked = fx.redact(fx.audio(), transcript, [fx.over(WORDS, "Alice Smith", "NAME")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(300, 500))
+    assert _rows(masked) == [(300 * MS, 500 * MS, "NAME")]
+
+
+@pytest.mark.logic
+def test_masks_that_share_a_sample_are_one_row() -> None:
+    """Words 100 ns apart do not touch in ns but round out to share sample 200 at 1 kHz: one row, one tone."""
+    times = {"name": (100 * MS, 200 * MS + 100), "is": (200 * MS + 200, 300 * MS)}
+    spans = [fx.over(WORDS, "name", "A"), fx.over(WORDS, "is", "B")]
+    out, masked = fx.redact(fx.audio(), fx.words(WORDS, times=times), spans, pad_s=0.0, fill="bleep", bleep_hz=100.0)
+    assert _rows(masked) == [(100 * MS, 300 * MS, "A+B")]
+    t = numpy.arange(200, dtype=numpy.float32) / 1000.0
+    peak = numpy.abs(fx.samples(fx.audio())[:, 100:300]).max()
+    assert numpy.allclose(fx.samples(out)[0, 100:300], peak * numpy.sin(2.0 * numpy.pi * 100.0 * t), atol=1e-6)
+
+
+@pytest.mark.logic
+def test_the_reported_interval_covers_every_masked_sample_at_a_rate_not_dividing_a_second() -> None:
+    """At 44.1 kHz a sample is not whole ns: the interval covers the first masked sample and the last, fully."""
+    rate = 44_100.0
+    audio = fx.audio(frames=20_000, rate=rate)
+    transcript = fx.words("a b", times={"a": (10_000_001, 90_000_003)}, frames=20_000, rate=rate)
+    out, masked = fx.redact(audio, transcript, [fx.over("a b", "a", "L")], pad_s=0.0)
+    zero = _zeroed(fx.samples(out))
+    [(start, end, _)] = _rows(masked)
+    assert Fraction(start) <= Fraction(int(zero[0])) * 10**9 / Fraction(rate)
+    assert Fraction(end) >= Fraction(int(zero[-1]) + 1) * 10**9 / Fraction(rate)
+    assert zero.tolist() == list(range(int(zero[0]), int(zero[-1]) + 1))
+
+
+@pytest.mark.logic
+def test_a_word_the_spans_do_not_touch_may_be_unplaceable() -> None:
+    """An untimed word elsewhere in the text is not a reason to refuse a span on a timed one."""
+    audio = fx.audio()
+    transcript = fx.words(WORDS, times={"today": None})
+    out, masked = fx.redact(audio, transcript, [fx.over(WORDS, "Alice", "NAME")], pad_s=0.0)
+    assert _rows(masked) == [(300 * MS, 400 * MS, "NAME")]
+    assert _zeroed(fx.samples(out)).tolist() == list(range(300, 400))
+
+
+@pytest.mark.logic
+def test_an_item_that_fails_leaves_the_others_of_its_batch_as_they_would_be() -> None:
+    """Items are redacted alone: one with an unplaceable span fails, the item beside it is masked."""
+    audio = fx.audio()
+    good = fx.item("good", audio, fx.words(WORDS), [fx.over(WORDS, "Alice", "N")])
+    transcript, spans, text = fx.unplaceable("untimed word")
+    bad = fx.item("bad", audio, transcript, spans, text)
+    first, second = mask.handle(None, [bad, good], {"pad_s": 0.0, "fill": "silence", "backend_params": {}})
+    assert isinstance(first["error"], ContentFault) and "outputs" not in first
+    alone = mask.handle(None, [good], {"pad_s": 0.0, "fill": "silence", "backend_params": {}})[0]
+    assert fx.same(second, alone)
+
+
+@pytest.mark.logic
+def test_defaults_declared_per_member() -> None:
+    """The two 1.x members of C-12 are ported; `padding_ms` and `fill` had no default and `bleep_hz` was None."""
+    group = next(g for g in load_inventory(MEMBERS).groups if g.id == "C-12")
+    members = {m.name: m for m in group.members}
+    assert sorted(members) == ["apply_redactions", "plan_redactions"]
+    assert all(m.task == "audio.redact" and m.status == "ported" and m.owner == "29a" for m in members.values())
+    assert members["apply_redactions"].former_defaults == {"bleep_hz": "None"}
+    assert members["plan_redactions"].former_defaults == {}
+    fields = mask.RedactParams.model_fields
+    assert fields["pad_s"].is_required() and fields["fill"].is_required() and fields["bleep_hz"].default is None
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith(("audio.redact::", "audio.redact/numpy::"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and backend satisfy the generated contract."""
+    case()

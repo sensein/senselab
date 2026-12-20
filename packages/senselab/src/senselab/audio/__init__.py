@@ -15,6 +15,7 @@ __all__ = [
     "Diarize",
     "Embeddings",
     "Enhance",
+    "Redact",
     "SceneQuality",
     "SpeechToText",
     "VoiceFeatures",
@@ -23,6 +24,7 @@ __all__ = [
     "diarize",
     "embeddings",
     "enhance",
+    "redact",
     "scene_quality",
     "speech_to_text",
     "voice_features",
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
     Diarize = _namespace.Diarize
     Embeddings = _namespace.Embeddings
     Enhance = _namespace.Enhance
+    Redact = _namespace.Redact
     SceneQuality = _namespace.SceneQuality
     SpeechToText = _namespace.SpeechToText
     VoiceFeatures = _namespace.VoiceFeatures
@@ -44,6 +47,7 @@ if TYPE_CHECKING:
     diarize = _namespace.diarize
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
+    redact = _namespace.redact
     scene_quality = _namespace.scene_quality
     speech_to_text = _namespace.speech_to_text
     voice_features = _namespace.voice_features
