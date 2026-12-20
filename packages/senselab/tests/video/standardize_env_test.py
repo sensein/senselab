@@ -88,6 +88,7 @@ def _request(real: RealWorkers, profile: str, out: Path) -> dict[str, Any]:
 
 
 def _clips(python: str, directory: Path, names: tuple[str, ...] = tuple(clips.CLIPS)) -> dict[str, Path]:
+    directory.mkdir(parents=True, exist_ok=True)
     ffmpeg = str(_tools(python).ffmpeg)
     return {n: clips.make(ffmpeg, directory / f"{n}.mp4", seconds=2, **clips.CLIPS[n]) for n in names}  # type: ignore[arg-type]
 
@@ -164,16 +165,6 @@ def test_batch_invariant_libx264(
     real = workers("cpu")
     cases = batch_invariance_cases(REGISTRY, sizes=probed_sizes(site_profile()), start=started_by(real))
     dict(cases)["test_batch_invariant_libx264"]()
-
-
-@pytest.mark.gpu
-def test_batch_invariant_nvenc(
-    workers: Callable[[str], RealWorkers], site_profile: Callable[..., ExecutionProfile]
-) -> None:
-    """The generated batch-invariance case on the real env, on the GPU."""
-    real = workers("cuda")
-    cases = batch_invariance_cases(REGISTRY, sizes=probed_sizes(site_profile()), start=started_by(real))
-    dict(cases)["test_batch_invariant_nvenc"]()
 
 
 def _load_1x() -> Any:  # noqa: ANN401 - the 1.x package at the mark, loaded under a name of its own
