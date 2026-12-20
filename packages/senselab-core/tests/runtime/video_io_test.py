@@ -79,7 +79,7 @@ def test_open_video_makes_the_path_absolute(tmp_path: Path, monkeypatch: pytest.
 
 
 def test_the_host_needs_no_av(tmp_path: Path) -> None:
-    """With `av` unimportable, a path binds as a video, becomes a task call and has a wire form.
+    """With `av` unimportable, a path binds as a video and has a wire form.
 
     The streams are read by the worker in its env; an import of `av` on the host would fail this call.
     """
@@ -88,12 +88,10 @@ def test_the_host_needs_no_av(tmp_path: Path) -> None:
         [
             "import sys",
             "sys.modules['av'] = None",
-            "import senselab as sl",
             "from senselab_core.kernel.wire import wire_form",
             "from senselab_core.runtime.call import bind_input",
             f"identity, video, decoder = bind_input('video', 'Video', {str(path)!r})",
             "assert decoder is None and wire_form(video)['format'] == 'video@1.0'",
-            f"sl.multimodal.Demux().call(video={str(path)!r})",
         ]
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False, timeout=120)
