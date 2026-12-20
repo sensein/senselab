@@ -239,7 +239,7 @@ class SpeakerEnrollmentParams(TaskParams):
 
     reject_contamination: bool = Field(
         default=False,
-        description="Keep only the dominant group of the embeddings, found by clustering, before pooling them.",
+        description="Keep only the largest group of the embeddings, found by clustering on angle, before pooling them.",
         examples=[True],
     )
 

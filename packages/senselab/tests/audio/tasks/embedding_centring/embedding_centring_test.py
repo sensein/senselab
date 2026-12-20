@@ -7,6 +7,7 @@ import numpy
 import pytest
 from senselab.audio.tasks.embedding_centring import centre as centre_worker
 from senselab.audio.tasks.embedding_centring import mean as mean_worker
+from senselab.audio.tasks.speaker_enrollment import centroid as enrol_worker
 from senselab.audio.tasks.speaker_similarity import similarity as similarity_worker
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.graph import TaskNode
@@ -94,11 +95,11 @@ def test_the_mean_needs_two_embeddings_of_one_space_and_size() -> None:
 
 @pytest.mark.logic
 def test_the_centre_step_subtracts_the_centre_and_keeps_the_space() -> None:
-    """The centred embedding is the embedding less the centre, in the same space."""
+    """The centred embedding is the embedding less the centre, in a space that names the centre."""
     pool = _pool()
     centre = _mean(list(pool))
     out = _centred(pool[0], centre)
-    assert out.space == SPACE
+    assert out.space.startswith(f"{SPACE}-centred@") and out.space != SPACE
     assert numpy.allclose(out.vector, pool[0].astype(numpy.float32) - centre.vector, atol=1e-5)
 
 
@@ -121,6 +122,41 @@ def test_an_embedding_equal_to_the_centre_to_rounding_has_no_direction_from_it()
     centre = Embedding(vector=vector.astype(numpy.float64) * (1 + 1e-9), space=SPACE)
     with pytest.raises(ContentFault, match="centre"):
         _centred(vector, centre)
+
+
+def _enrolment_error(embeddings: list[Embedding]) -> Any:  # noqa: ANN401 - the item's error
+    inputs = {"embeddings": [wire_form(e) for e in embeddings]}
+    [result] = enrol_worker.handle(None, [{"id": "a", "inputs": inputs}], {"backend_params": {}})
+    return result.get("error")
+
+
+@pytest.mark.logic
+def test_a_centred_embedding_is_not_scored_against_a_raw_one() -> None:
+    """Centred and raw embeddings are in two spaces, so the cosine of one against the other is refused."""
+    pool = _pool()
+    centred = _centred(pool[0], _mean(list(pool)))
+    result = _result(similarity_worker, {"left": wire_form(centred), "right": wire_form(_embedding(pool[1]))})
+    assert isinstance(result["error"], ContentFault) and "space" in str(result["error"])
+
+
+@pytest.mark.logic
+def test_embeddings_centred_on_two_means_are_not_scored_against_each_other() -> None:
+    """Each centring names its centre in the space, so a cosine across two centres is refused."""
+    pool = _pool()
+    left = _centred(pool[0], _mean(list(pool[:4])))
+    right = _centred(pool[1], _mean(list(pool[4:])))
+    assert left.space != right.space
+    result = _result(similarity_worker, {"left": wire_form(left), "right": wire_form(right)})
+    assert isinstance(result["error"], ContentFault) and "space" in str(result["error"])
+
+
+@pytest.mark.logic
+def test_a_centred_embedding_is_not_enrolled_with_raw_ones() -> None:
+    """An enrolment pools embeddings of one space; a centred one among raw ones is refused."""
+    pool = _pool()
+    centred = _centred(pool[0], _mean(list(pool)))
+    error = _enrolment_error([centred, _embedding(pool[1]), _embedding(pool[2])])
+    assert isinstance(error, ContentFault) and "space" in str(error)
 
 
 @pytest.mark.logic

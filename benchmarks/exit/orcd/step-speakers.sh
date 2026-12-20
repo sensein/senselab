@@ -1,7 +1,7 @@
 #!/bin/bash
 # Step speakers (Task 20c): `audio.speaker_enrollment`, `audio.speaker_similarity` and the centring tasks against 1.x on LibriSpeech, and the
 # batch-invariance run of each backend. TIER=cpu, on a CPU node: the logic, contract and usecase tests of
-# packages/senselab/tests/audio/tasks/speaker_enrollment/, speaker_similarity/ and speaker_parity/ on the cpu device.
+# packages/senselab/tests/audio/tasks/embedding_centring/, speaker_enrollment/, speaker_similarity/ and speaker_parity/ on the cpu device.
 # TIER=gpu, on a typed H100 node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the same tests on cpu and
 # cuda, then the generated batch-invariance case of each backend.
 # The usecase tests compare the first utterances of three LibriSpeech test-clean speakers with a live 1.x run: REF_1X_SHA

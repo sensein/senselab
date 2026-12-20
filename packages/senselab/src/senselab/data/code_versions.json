@@ -4,7 +4,7 @@
         "audio.align": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -134,7 +134,7 @@
         "audio.classify": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -158,7 +158,7 @@
         "audio.classify/transformers": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.audio.tasks.classify.common": "e288a76ee6afa29185247c986e5419b337202c363e74bc31f809bf0d3030ee85",
                 "senselab.audio.tasks.classify.transformers": "6ba4a0f1d02da6ec1af1e995914b3f2c667fae0687df5700f577f43f3a3a5c8c",
                 "senselab.audio.tasks.classify.transformers_backend": "8ef4d72e4ec617c9a56cf71b0b2a439f6828bbba9dfbd69e98b49c509874bcc1",
@@ -231,7 +231,7 @@
         "audio.diarize": {
             "version": "2",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -312,7 +312,7 @@
         "audio.embedding_centre": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -336,7 +336,7 @@
         "audio.embedding_centre/numpy": {
             "version": "1",
             "sources": {
-                "senselab.audio.tasks.embedding_centring.centre": "41258b348733b2b9526b131c3205d07d38a58d4adb65369974a7d362e1a9fddb",
+                "senselab.audio.tasks.embedding_centring.centre": "4112f8eda06d9f177a58c26d5cca8745ae6bdb0ba3b96cf05f7b225ff6c6fb6f",
                 "senselab.audio.tasks.embedding_checks": "49c4448925ca40b18bb6a377a8d005a69b92db79293882ac827109e56d30506a",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
@@ -372,7 +372,7 @@
         "audio.embedding_mean": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -432,7 +432,7 @@
         "audio.embeddings": {
             "version": "2",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -518,7 +518,7 @@
         "audio.enhance": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -636,7 +636,7 @@
         "audio.scene_quality": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -689,7 +689,7 @@
         "audio.speaker_enrollment": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -713,7 +713,7 @@
         "audio.speaker_enrollment/numpy": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.audio.tasks.embedding_checks": "49c4448925ca40b18bb6a377a8d005a69b92db79293882ac827109e56d30506a",
                 "senselab.audio.tasks.speaker_enrollment.centroid": "399faefda5f7f287c97ffd7d0e66be77ba32040d7fd5505158148e2ddddbc3f7",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
@@ -751,7 +751,7 @@
         "audio.speaker_similarity": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -811,7 +811,7 @@
         "audio.speech_to_text": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -928,7 +928,7 @@
         "audio.speech_to_text/transformers": {
             "version": "3",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.audio.tasks.item_audio": "89fe29051927fda6d402ab36a214a9c1d67c55c6d5384b8fedc749835a6896e6",
                 "senselab.audio.tasks.speech_to_text.huggingface": "7830f62e78d56ef567dd25b12f6841e51a07819a05e00594cf451c51e45def79",
                 "senselab.audio.tasks.speech_to_text.token_confidence": "323eccee4b477037b9b8f8ec89ca8a66ce9d0bfde2665cbf60527f2d3b2df286",
@@ -1047,7 +1047,7 @@
         "labels.membership": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -1071,7 +1071,7 @@
         "labels.membership/numpy": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.labels.tasks.membership": "afe64aa770ba70c9c37a976c29e2d1d04822c34200dcd73ef81ca2b27cfee08f",
                 "senselab.signal.tasks.series": "9271495adc9c9958682fee2aee2ad00c53449cedcbe75fb4942bd2d91e5e9d95",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
@@ -2657,7 +2657,7 @@
         "text.pii_spans": {
             "version": "1",
             "sources": {
-                "senselab._api.declarations": "609188bd3f08499d93ba3b3df05606d613a152fb965a86760f6d066d7b9f82d2",
+                "senselab._api.declarations": "a6d21e01b05c10c79e61ce081ff0125ce7bccb4ac70a9bf04b32d838a7b07ae4",
                 "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
                 "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
