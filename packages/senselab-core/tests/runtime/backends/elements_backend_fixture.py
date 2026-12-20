@@ -7,10 +7,11 @@ the letter's and its anchor its position on one parent clock, so equal letters a
 false, `review:<path>` an environment absence until `<path>` exists, `missing` no output and anything else a content
 absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
 `fail`; `segment` and `label` give `<label>/<sum>`; `left` and `right` give `<left>&<right>`; `values` gives them
-`+`-joined, after `<label>:` when a `label` is given; `flags` gives each flag, or `absent:<cause>`, `+`-joined; `maybe`
-gives `m:<maybe>`, or for `content` and `environment` an absence of that class; `kept` gives `k:<kept>` or
-`absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a content absence. `step`
-(`<n>|<rule>`) gives a loop round's next `<n>|<rule>` on `value` and whether it is the last on `done` (`_step`).
+`+`-joined, after `<label>:` when a `label` is given, and fails when one is `t:veto`; `flags` gives each flag, or
+`absent:<cause>`, `+`-joined; `maybe` gives `m:<maybe>`, or for `content` and `environment` an absence of that class;
+`kept` gives `k:<kept>` or `absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a
+content absence. `step` (`<n>|<rule>`) gives a loop round's next `<n>|<rule>` on `value` and whether it is the last on
+`done` (`_step`).
 """
 
 from pathlib import Path
@@ -50,6 +51,8 @@ def _sum(audio: Any) -> str:  # noqa: ANN401 - a recording a job read
 
 REVIEW = "review:"
 """An `answer` prefix: `review:<path>` is an environment absence (`awaiting-review`) until `<path>` exists."""
+VETO = "t:veto"
+"""The member of `values` it refuses: the title of `veto`."""
 ABSENT_CAUSES = {"content": "no-speech", "environment": "resource-unavailable"}
 """The cause of the absence `maybe` gives for each class."""
 
@@ -134,6 +137,10 @@ class Untitled(ContentFault):
     """The title `fail`, which `title` refuses."""
 
 
+class Vetoed(ContentFault):
+    """A `values` list holding `t:veto`, which `values` refuses."""
+
+
 def _letter(audio: Audio) -> str:
     """Return the letter whose samples `audio` holds (`samples`)."""
     data = next(iter(audio.groups.values())).data
@@ -146,6 +153,8 @@ def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
         return {"error": Unhearable("the recording of letter a is not read")}
     if inputs.get("title") == "fail":
         return {"error": Untitled("the title fail is refused")}
+    if VETO in inputs.get("values", ()):
+        return {"error": Vetoed(f"values holding {VETO} are refused")}
     held = {"audio": inputs["fragile"]} if "fragile" in inputs else inputs
     return {"outputs": _absence_outputs(held) or _outputs(held)}
 

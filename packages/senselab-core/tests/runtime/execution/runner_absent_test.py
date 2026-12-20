@@ -20,7 +20,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import absence
 from senselab_core.runtime.execution.events import Event, run_dir_of
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
-from senselab_core.runtime.execution.run import Output
+from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, session_root

@@ -7,7 +7,8 @@ from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, 
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.outputs import anchors_of, decoded, rebound
-from senselab_core.runtime.execution.run import NotRun, Output, start
+from senselab_core.runtime.execution.results import NotRun, Output
+from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 

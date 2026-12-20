@@ -15,7 +15,8 @@ from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
-from senselab_core.runtime.execution.run import ResultSet, Run
+from senselab_core.runtime.execution.results import ResultSet
+from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.layout import layout_dataset
 from senselab_core.runtime.planner import Plan, one_node_graph

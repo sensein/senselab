@@ -13,7 +13,7 @@ from runs_fixture import run_served as _run
 from senselab_core.kernel.absent import Absent
 from senselab_core.runtime.execution.events import Event, LoopEnd, read_events, run_dir_of
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.run import Output
+from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.planner import NotRunYet, resume
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root

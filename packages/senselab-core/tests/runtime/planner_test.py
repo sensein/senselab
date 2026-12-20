@@ -1135,3 +1135,21 @@ def test_a_plan_probes_this_host_within_the_profiles_device_query_s(monkeypatch:
     monkeypatch.setattr(subprocess, "run", run)
     plan(_call(), _records("x"), execution=profile)
     assert seen and set(seen) == {13.5}
+
+
+@pytest.mark.logic
+def test_an_output_of_a_node_split_per_element_is_output_per_element() -> None:
+    """A root output of a node mapped over a list output is `output_per_element`; one per record is not an issue."""
+    node = {"task": "t.x", "task_version": "1"}
+    document = {
+        "inputs": {"clips": "list[Audio]"},
+        "nodes": [{"id": "c", **node}, {"id": "e", **node}],
+        "edges": [
+            {"source": "input.clips", "target": "c.audio", "kind": "map"},
+            {"source": "c.clips", "target": "e.audio", "kind": "map"},
+        ],
+    }
+    per_element = Graph.model_validate({**document, "outputs": {"v": "e.embedding", "w": "c.clips"}})
+    assert [(i.code, i.node, i.port) for i in planner.output_issues(per_element)] == [
+        ("output_per_element", "e", "embedding")
+    ]
