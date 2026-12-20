@@ -1036,6 +1036,14 @@ node's job at the record's row, but an `over` node's jobs are at the group's ind
   in the leaf graph, within the blocked record's or group's jobs or a job run once, ancestors walked level by level and
   ordered by graph order and then element. *Fix round 2 (review I-3):* a cause taken from any failed job of the scope
   could name a once job the blocked job does not read.
+  Ancestors are reached by edges and by route gates, and past a job run once every job of an ancestor is upstream.
+  *Fix round 3 (review I-4, I-5):* without the gates a record blocked through its route named no cause, and with the
+  blocked scope kept past a gather a failed record it read was not named for the others.
+- **In-thread pool workers measure their own bytes.** `testing.pools.served` workers share the test process, so by
+  default they read the host bytes gained since each started (`since_start` of `host_memory`). Reading the whole
+  process charged a long session's memory to them, and the fit refused a job against `POOL_PROFILE`'s 1 GiB grant
+  (CI, core 3.14, `Unplaceable`). Real subprocess workers and an explicit reader are unchanged. A larger test grant was
+  rejected: it would still compare against the session's memory, only later.
 - **`NotRun("pending")` is a job with no terminal event**, never a job read at a position its node does not run at.
 - **Other readers.** `plan.explain()`, the CLI's event lines and provenance (`senselab:element`) name a job by its node
   and element as run and map no element to a record, so they do not share the defect. No dataset write-back of outputs
