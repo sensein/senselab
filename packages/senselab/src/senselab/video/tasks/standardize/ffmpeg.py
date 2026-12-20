@@ -26,6 +26,9 @@ INIT_KEYS = frozenset({"stub", "device", "array_dir", "model", "encoder"})
 ENCODERS = {"cpu": "libx264", "cuda": "h264_nvenc"}
 """The encoder each device's backend runs."""
 RESOLUTION_MODES = ("fit", "pad", "crop", "stretch")
+REQUIRED_PROFILE = (
+    "High"  # invariant: the H.264 profile of the output, and the only one a source may have to be remuxed
+)
 STEREO = 2  # invariant: the channel count the stereo bitrate covers, and the one assumed for an unlabelled stream
 MIN_FPS_POINTS = 2  # invariant: two timestamps make one interval
 MIN_VFR_FRAMES = 3  # invariant: three frames make the two intervals a spacing is compared over
@@ -113,6 +116,7 @@ def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
         "width": v.get("width"),
         "height": v.get("height"),
         "codec": v.get("codec_name"),
+        "profile": v.get("profile"),
         "pix_fmt": v.get("pix_fmt"),
         "avg_frame_rate": v.get("avg_frame_rate"),
         "r_frame_rate": v.get("r_frame_rate"),
@@ -357,6 +361,7 @@ def verify_output(  # noqa: PLR0913 - the tools, source facts, expectations and 
         res["pts_ok"] = err is not None and err * 1000 <= float(check["pts_tolerance_ms"])
     res["keyint_ok"] = all(key == (i % keyint == 0) for i, (_, _, key) in enumerate(frames))
     res["no_bframes"] = all(kind != "B" for _, kind, _ in frames)
+    res["profile_ok"] = info.get("profile") == REQUIRED_PROFILE
     res["dims_ok"] = (info.get("width"), info.get("height")) == tuple(expect["dims"])
     audio = info.get("audio")
     if src_audio and audio:
@@ -368,7 +373,9 @@ def verify_output(  # noqa: PLR0913 - the tools, source facts, expectations and 
         )
     else:
         res["audio_ok"] = (src_audio is None) == (audio is None)
-    res["ok"] = all(res[k] for k in ("frames_equal", "pts_ok", "keyint_ok", "no_bframes", "dims_ok", "audio_ok"))
+    res["ok"] = all(
+        res[k] for k in ("frames_equal", "pts_ok", "keyint_ok", "no_bframes", "profile_ok", "dims_ok", "audio_ok")
+    )
     return res
 
 
@@ -403,7 +410,8 @@ def plan_encode(  # noqa: PLR0913 - the probe, frames, params, settings and the 
     )
     audio_copy = bool(audio) and audio["codec"] == "aac" and not retarget
     conforming = (
-        not fps and dims["identity"] and info["codec"] == "h264" and info["pix_fmt"] == "yuv420p"
+        not fps and dims["identity"] and info["codec"] == "h264" and info["profile"] == REQUIRED_PROFILE
+        and info["pix_fmt"] == "yuv420p"
         and info["rotation"] == 0 and all(kind != "B" for _, kind, _ in frames)
         and all(key == (i % keyint == 0) for i, (_, _, key) in enumerate(frames))
     )  # fmt: skip
@@ -436,8 +444,12 @@ class FfmpegEngine:
         """Run `tools`, encoding with `encoder`."""
         self._tools, self._encoder = tools, encoder
 
-    def standardize(self, video: Mapping[str, Any], item_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        """Return the wire form of the standardized `video`, or an absent form when the file has no such value.
+    def standardize(
+        self, video: Mapping[str, Any], item_id: str, params: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], str | None]:
+        """Return the wire form of the standardized `video` and its mode (`remux`, `audio-only`, `encode`).
+
+        An absent form, when the file has no such value, has no mode.
 
         Raises:
             ContentFault: the file differs from its stamp, is empty, or the encode or its check failed.
@@ -450,10 +462,10 @@ class FfmpegEngine:
         verify_file(src, stamp)
         info = probe_streams(self._tools, src, float(timeouts["probe_s"]))
         if info["error"]:
-            return absent(info["error"])
+            return absent(info["error"]), None
         frames = frame_list(self._tools, src, float(timeouts["probe_s"]))
         if not frames:
-            return absent("no-frames")
+            return absent("no-frames"), None
         plan = plan_encode(info, frames, params, settings, self._encoder)
         out = output_dir(params) / (hashlib.sha256(item_id.encode()).hexdigest()[:16] + ".mp4")
         out.unlink(missing_ok=True)
@@ -474,11 +486,13 @@ class FfmpegEngine:
         if not found["ok"]:
             out.unlink(missing_ok=True)
             failed = sorted(
-                k for k in ("frames_equal", "pts_ok", "keyint_ok", "no_bframes", "dims_ok", "audio_ok") if not found[k]
+                k
+                for k in ("frames_equal", "pts_ok", "keyint_ok", "no_bframes", "profile_ok", "dims_ok", "audio_ok")
+                if not found[k]
             )
             raise CheckFailed(f"the standardized {src} failed {failed}")
         verify_file(src, stamp)
-        return video_wire(out, video["anchor"])
+        return video_wire(out, video["anchor"]), plan["mode"]
 
 
 class StubEngine:
@@ -488,13 +502,15 @@ class StubEngine:
         """Stand in for `encoder`."""
         self._encoder = encoder
 
-    def standardize(self, video: Mapping[str, Any], item_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-        """Write and return a file of `stub`, the encoder, the request's params and the input's content root."""
+    def standardize(
+        self, video: Mapping[str, Any], item_id: str, params: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], str | None]:
+        """Write a file of `stub`, the encoder, the params and the input's content root, in mode `encode`."""
         shaping = {k: v for k, v in params.items() if k != OUTPUT_DIR_KEY and not k.startswith("_")}
         body = json.dumps([self._encoder, shaping, video["stamp"]["content"]], sort_keys=True).encode()
         out = output_dir(params) / (hashlib.sha256(item_id.encode()).hexdigest()[:16] + ".mp4")
         out.write_bytes(b"stub" + body)
-        return video_wire(out, video["anchor"])
+        return video_wire(out, video["anchor"]), "encode"
 
 
 def load(init: Mapping[str, Any]) -> StubEngine | FfmpegEngine:
@@ -525,9 +541,20 @@ def load(init: Mapping[str, Any]) -> StubEngine | FfmpegEngine:
 def handle(
     state: StubEngine | FfmpegEngine, items: list[dict[str, Any]], params: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"video": <video@1.0 wire form or absent>}}` per item, or its typed fault."""
+    """Return one `{"outputs": {"video": ...}, "notes": [<EncodeMode>]}` per item, or its typed fault.
+
+    The video is a `video@1.0` wire form, or an absent one; a result with a mode carries it as a note.
+    """
+    modes: dict[str, str] = {}
 
     def standardized(item: dict[str, Any]) -> dict[str, Any]:
-        return {"video": state.standardize(item["inputs"]["video"], str(item["id"]), params)}
+        wire, mode = state.standardize(item["inputs"]["video"], str(item["id"]), params)
+        if mode is not None:
+            modes[str(item["id"])] = mode
+        return {"video": wire}
 
-    return per_item(items, injected(params), standardized)
+    results = per_item(items, injected(params), standardized)
+    for item, result in zip(items, results, strict=True):
+        if "outputs" in result and str(item["id"]) in modes:
+            result["notes"] = [{"mode": modes[str(item["id"])], "encoder": state._encoder}]  # noqa: SLF001 - its own engine
+    return results

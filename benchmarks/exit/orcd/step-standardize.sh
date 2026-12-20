@@ -6,7 +6,8 @@
 # release (PIXI_VERSION, PIXI_SHA256) The 1.x package at the mark (MARK_1X, the commit of
 # members.yaml's `provisional` entry for C-49) is extracted from GitHub's branch it is on. Each run writes the sha256
 # of every clip's output to $OUT/digests.json with the CPU model; `benchmarks/exit/standardize_compare.py` compares the
-# files of two CPU jobs. At most 900 s per test. Never `-n`.
+# files of two CPU jobs. At most 900 s per test. Never `-n`. The env tests run on the locked build (SENSELAB_FFMPEG_BIN is
+# its prefix's bin), and the step fails if any of them skips.
 # Submit (placeholders, P-28; the partition and GPU type come from the site profile and `orcd_submit.py --plan`):
 #   sbatch --partition="$PARTITION" --cpus-per-task=8 --mem=32G --time=02:00:00 [--gres=gpu:<type>:1] --job-name=orcd-standardize \
 #          --output="$WORK_ROOT/orcd-standardize-%j.out" \
@@ -31,6 +32,13 @@ echo "$PIXI_SHA256  $PIXI_DIR/pixi.tgz" | sha256sum -c -
 tar -xzf "$PIXI_DIR/pixi.tgz" -C "$PIXI_DIR"
 export PATH="$PIXI_DIR:$PATH" PIXI_CACHE_DIR="$WORK_ROOT/pixi-cache"
 pixi --version | tee "$OUT/pixi.txt"
+LOCKS="packages/senselab/src/senselab/data/env_locks"
+mkdir -p "$WORK/ffmpeg-env"
+cp "$LOCKS/ffmpeg.pixi.toml" "$WORK/ffmpeg-env/pixi.toml"
+cp "$LOCKS/ffmpeg.pixi.lock" "$WORK/ffmpeg-env/pixi.lock"
+pixi install --locked --manifest-path "$WORK/ffmpeg-env/pixi.toml"
+export SENSELAB_FFMPEG_BIN="$WORK/ffmpeg-env/.pixi/envs/default/bin"
+"$SENSELAB_FFMPEG_BIN/ffmpeg" -hide_banner -version | head -1 | tee "$OUT/ffmpeg.txt"
 git fetch -q origin feat/video-standardize-encoding
 git cat-file -e "$MARK_1X^{commit}"
 mkdir -p "$WORK/mark1x"
@@ -51,4 +59,8 @@ uv run --no-sync pytest $TESTS \
   --timeout=900 --basetemp="$WORK/pytest-standardize" -o log_cli=true --log-cli-level=WARNING -o junit_family=xunit1 \
   --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 STATUS=${PIPESTATUS[0]}
+if grep -q "ffmpeg and ffprobe built with libx264 needed" "$OUT/pytest.log"; then
+  echo "the env tests skipped: the locked ffmpeg was not found" >&2
+  STATUS=1
+fi
 orcd_driver suite --out "$WORK/verdict.json" --tier "$TIER" --junit "$OUT/junit.xml" --status "$STATUS"

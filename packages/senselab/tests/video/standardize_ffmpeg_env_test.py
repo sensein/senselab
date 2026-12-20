@@ -81,7 +81,8 @@ def _standardize(
     video = video_io.open_video(src)
     request = StandardizeParams(**{"profile": "archival", **params}).model_dump(mode="json")
     request |= {"backend_params": {"settings": settings}, OUTPUT_DIR_KEY: str(out)}
-    return worker.FfmpegEngine(TOOLS, encoder).standardize(wire_form(video), name, request), video
+    form, _ = worker.FfmpegEngine(TOOLS, encoder).standardize(wire_form(video), name, request)
+    return form, video
 
 
 def _output(tmp_path: Path, src: Path, **params: Any) -> tuple[Path, Video]:  # noqa: ANN401
@@ -340,3 +341,41 @@ def test_the_same_request_gives_the_same_bytes(tmp_path: Path) -> None:
     src = _make(tmp_path / "src.mp4")
     digests: Callable[[str], str] = lambda name: video_io.stamp(_output(tmp_path, src, name=name)[0]).content  # noqa: E731
     assert len({digests("a"), digests("b"), digests("c")}) == 1
+
+
+def _mode(tmp_path: Path, src: Path, **params: Any) -> str:  # noqa: ANN401
+    """Return the mode the worker reports in its note for one standardization of `src`."""
+    out = tmp_path / "modes"
+    out.mkdir(exist_ok=True)
+    request = StandardizeParams(**{"profile": "archival", **params}).model_dump(mode="json")
+    request |= {"backend_params": {"settings": SETTINGS}, OUTPUT_DIR_KEY: str(out)}
+    item = {"id": "m", "inputs": {"video": wire_form(video_io.open_video(src))}}
+    [result] = worker.handle(worker.FfmpegEngine(TOOLS, "libx264"), [item], request)
+    [note] = result["notes"]
+    assert note["encoder"] == "libx264"
+    mode: str = note["mode"]
+    return mode
+
+
+def test_the_mode_a_result_reports_tells_a_remux_from_an_encode(tmp_path: Path) -> None:
+    """A camera-like source is encoded; the output of that is remuxed; a changed audio rate is an audio-only pass."""
+    first, _ = _output(tmp_path, _make(tmp_path / "src.mp4"), name="first")
+    assert _mode(tmp_path, tmp_path / "src.mp4") == "encode"
+    assert _mode(tmp_path, first) == "remux"
+    assert _mode(tmp_path, first, audio_rate=16000) == "audio-only"
+    changed, _ = _output(tmp_path, first, name="changed", audio_rate=16000)
+    [audio] = [s for s in _streams(changed) if s["codec_type"] == "audio"]
+    assert int(audio["sample_rate"]) == 16000
+
+
+def test_a_conforming_source_that_is_not_high_profile_is_encoded_to_high(tmp_path: Path) -> None:
+    """A Constrained Baseline source with the right GOP and size is not remuxed: its output is High."""
+    baseline = _make(
+        tmp_path / "base.mp4", extra=("-profile:v", "baseline", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0")
+    )
+    [source] = [s for s in _streams(baseline) if s["codec_type"] == "video"]
+    assert source["profile"] == "Constrained Baseline"
+    assert _mode(tmp_path, baseline) == "encode"
+    out, _ = _output(tmp_path, baseline)
+    [video] = [s for s in _streams(out) if s["codec_type"] == "video"]
+    assert video["profile"] == "High"

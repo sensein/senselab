@@ -493,7 +493,8 @@ class BackendSpec(Frozen):
     unless that lock covers each). `output_affecting` names the components of `OUTPUT_AFFECTING` that change this
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
-    its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum). `supports`
+    its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum);
+    `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum). `supports`
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
     packaged files its implementation reads (`DataPath`).
@@ -517,6 +518,7 @@ class BackendSpec(Frozen):
     requirements: tuple[NonEmptyStr, ...] = ()
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
+    min_frame_px: int | None = Field(default=None, gt=0)
     supports: Supports = FrozenMapping({})
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()

@@ -100,6 +100,12 @@ ABSENT_PORTS = "absent_ports"
 """The key of `JOB`'s section holding the `Absent` form of each output port whose whole value is one."""
 NOTES = "notes"
 """The key of `JOB`'s section listing the segments the job's item left unplaced, as `Unplaced` records."""
+ENCODING = "encoding"
+"""The key of `JOB`'s section listing how a video encoder produced the job's output, as `EncodeMode` records."""
+BLOBS = "blobs"
+"""The key of `JOB`'s section listing the blobs the job's entry names, each `{blob, size}` (`blobs.listed`)."""
+ENCODING_ATTRIBUTE = "senselab:encoding"
+"""The attribute of an execution whose item reported how it encoded its output."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
@@ -301,12 +307,16 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     absent: Sequence[str] = (),
     absent_ports: Mapping[str, object] | None = None,
     notes: Sequence[Mapping[str, object]] = (),
+    *,
+    encodings: Sequence[Mapping[str, object]] = (),
+    blobs: Sequence[Mapping[str, object]] = (),
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
     `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS` and `ELEMENT_LENGTHS`; `absent` the
     absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
-    `notes` the segments its item left unplaced, as `Unplaced` records.
+    `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
+    `EncodeMode` records; `blobs` the files its entry names, which reuse checks are still there.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -318,6 +328,8 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             ABSENT_SECTION: list(absent),
             ABSENT_PORTS: dict(absent_ports or {}),
             NOTES: [dict(n) for n in notes],
+            ENCODING: [dict(n) for n in encodings],
+            BLOBS: [dict(b) for b in blobs],
         }
         _VERIFIED.pop(checksum, None)
 
@@ -485,6 +497,20 @@ def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
     return notes if isinstance(notes, list) else []
 
 
+def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:
+    """Return the encoding records an entry's recorded `context` holds (`ran`): none for an entry that recorded none."""
+    section = context.get(JOB)
+    found = section.get(ENCODING) if isinstance(section, Mapping) else None
+    return found if isinstance(found, list) else []
+
+
+def recorded_blobs(context: Mapping[str, Any]) -> list[Any]:
+    """Return the blobs an entry's recorded `context` names (`ran`): none for an entry that recorded none."""
+    section = context.get(JOB)
+    found = section.get(BLOBS) if isinstance(section, Mapping) else None
+    return found if isinstance(found, list) else []
+
+
 def recorded_output(context: Mapping[str, Any]) -> str | None:
     """Return the output identity an entry's recorded `context` names (`ran`), None when it names none."""
     section = context.get(JOB)
@@ -555,6 +581,15 @@ class SenselabReuse:
         doc = doc_of(task)
         return self.decide(candidate, doc.run, doc.checksum, doc.lookup_context())
 
+    def _lost_blobs(self, candidate: Candidate) -> bool:
+        """Whether the entry names a blob its store no longer holds, or holds at another size: the job runs again."""
+        listed = recorded_blobs(candidate.context)
+        if not listed:
+            return False
+        if self._store is None or str(candidate.entry.root) != self._store.path:
+            return True
+        return blobs.missing(self._store, listed)
+
     def decide(self, candidate: Candidate, run: RunConfig, key: str, here: ExecutionContext) -> Verdict:
         """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
@@ -564,6 +599,9 @@ class SenselabReuse:
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
+        if self._lost_blobs(candidate):
+            own = self._store is not None and str(candidate.entry.root) == self._store.path
+            return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         if other_slice(candidate.context, run.identity_policy):
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
@@ -662,6 +700,8 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
         attributes[ELEMENTS_ATTRIBUTE] = section[ELEMENTS_READ]
     if notes := recorded_notes(context):
         attributes[UNPLACED_ATTRIBUTE] = notes
+    if encodings := recorded_encodings(context):
+        attributes[ENCODING_ATTRIBUTE] = encodings
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies
@@ -739,6 +779,15 @@ def record_reuse(  # noqa: PLR0913 - the job, what was served and under which po
     provenance.write(_run_dir(doc.ref.plan_hash, run_root))
 
 
+def collect_store(store: PortableStore) -> list[str]:
+    """Collect `store` (`PortableStore.collect`) and the blobs no entry names or request directories left behind.
+
+    Returns the blob names and request directories removed (`blobs.collect`).
+    """
+    store.collect()
+    return blobs.collect(store, blobs.referenced_by(Path(store.path)))
+
+
 def open_store(
     root: Path, work: Path, lease: LeaseSettings | None = None, run_root: Path | None = None
 ) -> PortableStore:
@@ -800,9 +849,7 @@ def stored_port(store: PortableStore, entry: EntryAddress, port: str) -> object:
         OSError, ValueError: the entry cannot be read.
     """
     name = f"{PORT}{port}"
-    return blobs.resolved(store.path, {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]})[
-        port
-    ]
+    return blobs.resolved(store, {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]})[port]
 
 
 def read_context(store: PortableStore, entry: EntryAddress) -> dict[str, Any]:
@@ -823,7 +870,7 @@ def read_entry(
     """
     try:
         found = store.read(entry_ref(store, entry), None)
-        held = blobs.resolved(store.path, held_outputs(found))
+        held = blobs.resolved(store, held_outputs(found))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as err:

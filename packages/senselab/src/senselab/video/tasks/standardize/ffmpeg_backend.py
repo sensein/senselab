@@ -39,6 +39,9 @@ class Libx264:
     """x264 on the CPU, the reference: byte-reproducible for one ffmpeg build and thread count."""
 
 
+NVENC_MIN_SIDE_PX = 160  # invariant: above the 145x49 minimum frame of the oldest NVENC H.264 encoders
+
+
 @backend(
     task="video.standardize",
     name="nvenc",
@@ -46,8 +49,8 @@ class Libx264:
     stack="ffmpeg",
     env=Env.isolated("ffmpeg"),
     devices=("cuda",),
-    batch_invariant=False,
-    output_affecting=("batch_formation",),
+    batch_invariant=True,
+    min_frame_px=NVENC_MIN_SIDE_PX,
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu", "encoder": "h264_nvenc"},
     worker_sources=_WORKER_SOURCES,

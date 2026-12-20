@@ -286,10 +286,10 @@ def test_attested_lists_entries_re_recorded_at_an_unchanged_version(plant: Calla
     assert code_versions.attested(base, base) == []
 
 
-def test_the_record_holds_each_digest_once_and_a_legacy_record_is_still_read(
+def test_the_record_holds_each_digest_once_and_a_record_of_another_format_is_refused(
     plant: Callable[..., Registry], tmp_path: Path
 ) -> None:
-    """Entries name their sources; each source's digest is in a table of its own; a `code-versions@1` file is read."""
+    """Entries name their sources; each digest is in a table of its own; a `code-versions@1` file is refused."""
     current = code_versions.declared(plant())
     path = tmp_path / "code_versions.json"
     code_versions.write_record(path, current)
@@ -298,11 +298,12 @@ def test_the_record_holds_each_digest_once_and_a_legacy_record_is_still_read(
     assert set(document["modules"]) == {s for e in current.values() for s in e.sources}
     assert all(isinstance(e["sources"], list) for e in document["declarations"].values())
     legacy = {
-        "format": code_versions.LEGACY_FORMAT,
+        "format": "code-versions@1",
         "declarations": {n: {"version": e.version, "sources": e.sources} for n, e in current.items()},
     }
     path.write_text(json.dumps(legacy))
-    assert code_versions.read_record(path) == current
+    with pytest.raises(ValueError, match="code-versions@2"):
+        code_versions.read_record(path)
 
 
 def test_an_entry_that_differs_in_a_digest_holds_its_own(tmp_path: Path) -> None:

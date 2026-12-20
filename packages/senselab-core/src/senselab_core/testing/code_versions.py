@@ -26,8 +26,6 @@ from senselab_worker.digest import file_digest, identity_digest
 from senselab_core.kernel.declare import Registry
 
 FORMAT = "code-versions@2"
-LEGACY_FORMAT = "code-versions@1"
-"""The format that held every entry's digests itself; it is still read."""
 SOURCE_TAG = "source@2"
 DATA_TAG = "file@1"
 VENDORED = "senselab_core.vendor"
@@ -361,12 +359,12 @@ def read_record(path: Path) -> dict[str, Entry]:
 
     Raises:
         FileNotFoundError: the file does not exist.
-        ValueError: if the file is not `code-versions@2` or `code-versions@1`.
+        ValueError: if the file is not `code-versions@2`.
     """
     if not path.is_file():
         raise FileNotFoundError(f"{path.name}: the code-version record is missing; restore it from version control")
     data = json.loads(path.read_text("utf-8"))
-    if data.get("format") not in (FORMAT, LEGACY_FORMAT):
+    if data.get("format") != FORMAT:
         raise ValueError(f"{path.name} is not {FORMAT}")
     digests = data.get("modules", {})
     return {

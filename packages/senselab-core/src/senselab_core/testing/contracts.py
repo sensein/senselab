@@ -64,7 +64,7 @@ from senselab_core.runtime.licenses import LockRecords, backend_license, check_l
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.synth_video import contract_outputs, contract_video
+from senselab_core.testing.synth_video import VIDEO_ALIGN, contract_outputs, contract_video
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
@@ -388,7 +388,9 @@ def started_by(workers: Callable[[str, str], Any]) -> Start:
     return start
 
 
-def _batch_items(task: TaskSpec, count: int, speech: numpy.ndarray | None) -> list[dict[str, Any]]:
+def _batch_items(
+    task: TaskSpec, count: int, speech: numpy.ndarray | None, min_frame_px: int | None = None
+) -> list[dict[str, Any]]:
     missing = sorted(set(task.inputs.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
 
@@ -397,6 +399,8 @@ def _batch_items(task: TaskSpec, count: int, speech: numpy.ndarray | None) -> li
             return _audio_of(speech[: speech.size * (1 + i % LENGTH_CYCLE) // LENGTH_CYCLE])
         if kind == "Audio":
             return _audio(f"i{i}", port, AUDIO_FRAMES * (1 + i % LENGTH_CYCLE))
+        if kind == "Video" and min_frame_px is not None:
+            return contract_video(f"i{i}", port, _digits(f"i{i}", port), -(-min_frame_px // VIDEO_ALIGN) * VIDEO_ALIGN)
         return WIRE_INPUTS[kind](f"i{i}", port)
 
     return [
@@ -415,7 +419,7 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
 ) -> None:
     if not backend.batch_invariant:
         raise unittest.SkipTest(f"{backend.name!r} declares no batch invariance, so it is never batched")
-    items = _batch_items(task, max(sizes), speech)
+    items = _batch_items(task, max(sizes), speech, backend.min_frame_px)
     params = {**probe_request(task), "backend_params": backend.params().model_dump(mode="json")}
     bounds = thresholds if thresholds is not None else RunConfigFile.load().thresholds
     with start(task, backend) as worker:
