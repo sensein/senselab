@@ -91,12 +91,12 @@ class Served:
         self,
         session: PoolSession,
         hardware: Callable[[], HardwareClass] = read_hardware,
-        memory: Memory | None = None,
+        memory: Memory = host_memory,
     ) -> None:
         """Serve `session`'s pool; its workers read their hardware with `hardware` and host bytes with `memory`.
 
-        `memory` None reads this process's bytes gained since each worker started (`since_start` of `host_memory`): the
-        workers share the process with the caller, whose own bytes are no worker's.
+        Each worker reads the bytes `memory` gained since it started (`since_start`): the workers share the process
+        with the caller, whose own bytes are no worker's.
         """
         self.session = session
         self.hardware, self.memory = hardware, memory
@@ -128,7 +128,7 @@ class Served:
             classify=classify,
             settings=self.session.pool.settings,
             hardware=self.hardware,
-            memory=self.memory if self.memory is not None else since_start(host_memory),
+            memory=since_start(self.memory),
             device_memory=lambda: None,
         )
         thread = threading.Thread(target=lambda: self.codes.append(worker.run()), name=f"pool-worker-{cls.name}")
@@ -184,7 +184,7 @@ def served(  # noqa: PLR0913 - the root, profile, workers and store, then keywor
     *,
     here: bool = True,
     hardware: Callable[[], HardwareClass] = read_hardware,
-    memory: Memory | None = None,
+    memory: Memory = host_memory,
     run_root: Path | None = None,
 ) -> Iterator[tuple[PoolSession, Served]]:
     """Open a session over `tmp_path` whose pool workers run here, `workers` of the first class, closed after.
@@ -192,7 +192,7 @@ def served(  # noqa: PLR0913 - the root, profile, workers and store, then keywor
     Its results are in the store at `store` (`<tmp_path>/store` when None), its runs' directories under `run_root`
     (`session_root(tmp_path)` when None). `here` false makes the session one whose
     workers its coordinator treats as on other hosts, as a Slurm pool's are. Workers read their hardware and host
-    bytes with `hardware` and `memory`, None for the bytes gained since each started (`Served`). The process's resident
+    bytes with `hardware` and `memory`, each the bytes gained since it started (`Served`). The process's resident
     set is closed before and after, so a test's loads are its own.
     """
     resident.close_process_set()
