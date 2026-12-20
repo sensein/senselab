@@ -16,6 +16,8 @@ from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.signal_samples import Refused
+from senselab_worker.faults import ContentFault
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 
@@ -244,6 +246,14 @@ def test_a_non_integer_input_rate_is_a_content_fault() -> None:
     group = RegularGroup(channels=audio_channels(1), sampling_rate=16000.5, data=numpy.zeros((1, 16), numpy.float32))
     [result] = rs.handle(None, [{"id": "a", "inputs": {"series": group}}], {"target_rate": 8000})
     assert "error" in result
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("pair", [(16000, 8000), (8000, 16000), (16000, 16000)], ids=lambda p: f"{p[0]}-{p[1]}")
+def test_a_series_without_samples_is_a_content_fault(pair: tuple[int, int], refused: Refused) -> None:
+    """A zero-frame series is refused as content, whether or not the rate changes."""
+    empty = RegularGroup(channels=audio_channels(1), sampling_rate=float(pair[0]), data=numpy.zeros((1, 0), "f4"))
+    assert isinstance(refused(rs, {"target_rate": pair[1]}, series=empty), ContentFault)
 
 
 @pytest.mark.contract

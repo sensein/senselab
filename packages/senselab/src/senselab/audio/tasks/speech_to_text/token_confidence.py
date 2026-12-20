@@ -186,25 +186,32 @@ def logprob_block(
     }
 
 
+class Blocks(list[dict[str, Any]]):
+    """The blocks captured over one `capture_token_confidence`, in call order; `missed` counts the calls with none."""
+
+    missed: int = 0
+
+
 @contextlib.contextmanager
 def capture_token_confidence(
     pipe: Any,  # noqa: ANN401 - a transformers pipeline
     *,
     special_token_ids: Optional[set[int]] = None,
-) -> Iterator[list[dict[str, Any]]]:
+) -> Iterator[Blocks]:
     """Wrap `pipe.model.generate` for the duration of the block to harvest per-token confidence.
 
-    Yields a list that accumulates one block per generated sequence (one per transcript for a long-form call), in
-    call order. The wrapper is `generate_with_logits`. A backend that ignores its flags contributes nothing.
+    Yields a `Blocks` list that accumulates one block per generated sequence (one per transcript for a long-form
+    call), in call order, and counts in `missed` the generate calls that added none. The wrapper is
+    `generate_with_logits`. A backend that ignores its flags contributes nothing.
 
     Args:
         pipe: A transformers ASR pipeline exposing `.model.generate`.
         special_token_ids: Passed to `token_confidence_from_logits`.
 
     Yields:
-        The accumulating list of blocks.
+        The accumulating blocks.
     """
-    captured: list[dict[str, Any]] = []
+    captured = Blocks()
 
     def _score(step_logits: Any, sequences: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - tensors
         return token_confidence_from_logits(
@@ -214,9 +221,14 @@ def capture_token_confidence(
         )
 
     def _record(args: tuple[Any, ...], kwargs: dict[str, Any], result: Any) -> None:  # noqa: ANN401 - a ModelOutput
-        captured.extend(_harvest(result, _score))
+        blocks = _harvest(result, _score)
+        captured.missed += not blocks
+        captured.extend(blocks)
 
-    with generate_with_logits(getattr(pipe, "model", None), _record):
+    def _missed() -> None:
+        captured.missed += 1
+
+    with generate_with_logits(getattr(pipe, "model", None), _record, _missed):
         yield captured
 
 
@@ -224,13 +236,15 @@ def capture_token_confidence(
 def generate_with_logits(
     model: Any,  # noqa: ANN401 - a transformers model
     record: Callable[[tuple[Any, ...], dict[str, Any], Any], None],
+    missed: Callable[[], None] = lambda: None,
 ) -> Iterator[None]:
     """Wrap `model.generate` for the block so every call also returns its raw logits, handed to `record`.
 
     The wrapper adds `output_logits` and `return_dict_in_generate`, calls `record(args, kwargs, result)` with the
     caller's arguments, and returns what the caller would have received without the flags. A model that refuses
     the flags is called as asked and records nothing; a `record` that fails on an unexpected output records
-    nothing. The wrapper is removed on exit; a model without `generate` is left alone.
+    nothing; each such call is reported to `missed()`. The wrapper is removed on exit; a model without `generate`
+    is left alone.
     """
     if model is None or not callable(getattr(model, "generate", None)):
         yield
@@ -248,9 +262,12 @@ def generate_with_logits(
         try:
             result = original(*args, **{**kwargs, "output_logits": True, "return_dict_in_generate": True})
         except TypeError:
+            missed()
             return original(*args, **kwargs)
-        with contextlib.suppress(RuntimeError, ValueError, IndexError, TypeError, AttributeError, KeyError):
+        try:
             record(args, kwargs, result)
+        except (RuntimeError, ValueError, IndexError, TypeError, AttributeError, KeyError):
+            missed()
         return result if caller_wants_dict else _sequences_of(result)
 
     model.generate = _wrapped

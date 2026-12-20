@@ -111,7 +111,12 @@ def resample_array(x: numpy.ndarray, rate: int, target: int) -> numpy.ndarray:
     """Return `x` `(channels, samples)` resampled from `rate` to `target` Hz, in float64, zero outside the signal.
 
     The output has `ceil(samples * target / rate)` samples, sample `m` at `m / target` seconds.
+
+    Raises:
+        ContentFault: if `x` has no samples.
     """
+    if x.shape[1] == 0:
+        raise ContentFault("a series without samples cannot be resampled")
     ratio = Fraction(target, rate)
     up, down = ratio.numerator, ratio.denominator
     channels, n = x.shape
