@@ -16,6 +16,8 @@ __all__ = [
     "Embeddings",
     "Enhance",
     "SceneQuality",
+    "SpeakerEnrollment",
+    "SpeakerSimilarity",
     "SpeechToText",
     "VoiceFeatures",
     "align",
@@ -24,6 +26,8 @@ __all__ = [
     "embeddings",
     "enhance",
     "scene_quality",
+    "speaker_enrollment",
+    "speaker_similarity",
     "speech_to_text",
     "voice_features",
 ]
@@ -37,6 +41,8 @@ if TYPE_CHECKING:
     Embeddings = _namespace.Embeddings
     Enhance = _namespace.Enhance
     SceneQuality = _namespace.SceneQuality
+    SpeakerEnrollment = _namespace.SpeakerEnrollment
+    SpeakerSimilarity = _namespace.SpeakerSimilarity
     SpeechToText = _namespace.SpeechToText
     VoiceFeatures = _namespace.VoiceFeatures
     align = _namespace.align
@@ -45,6 +51,8 @@ if TYPE_CHECKING:
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
     scene_quality = _namespace.scene_quality
+    speaker_enrollment = _namespace.speaker_enrollment
+    speaker_similarity = _namespace.speaker_similarity
     speech_to_text = _namespace.speech_to_text
     voice_features = _namespace.voice_features
 

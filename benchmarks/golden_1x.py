@@ -94,6 +94,36 @@ def first_per_speaker(archive: Path, count: int) -> list[tuple[str, numpy.ndarra
     return list(found.values())
 
 
+def utterances_by_speaker(archive: Path, speakers: int, per_speaker: int) -> dict[str, list[tuple[str, numpy.ndarray]]]:
+    """Return the first `per_speaker` utterances of each of the first `speakers` distinct speakers of the `archive`.
+
+    A name is `speaker-chapter-utterance`; the archive lists a speaker's utterances together.
+
+    Raises:
+        ValueError: the archive holds fewer speakers, or a speaker fewer utterances, than asked.
+    """
+    import soundfile  # noqa: PLC0415 - read only here
+
+    found: dict[str, list[tuple[str, numpy.ndarray]]] = {}
+    with tarfile.open(archive, "r|gz") as tar:
+        for member in tar:
+            name = Path(member.name).stem
+            speaker = name.split("-")[0]
+            handle = tar.extractfile(member) if member.name.endswith(".flac") else None
+            if handle is None or (speaker not in found and len(found) == speakers):
+                continue
+            if len(found.get(speaker, [])) == per_speaker:
+                continue
+            samples, rate = soundfile.read(io.BytesIO(handle.read()), dtype="float32")
+            assert rate == RATE, f"{member.name} is at {rate} Hz"
+            found.setdefault(speaker, []).append((name, samples))
+            if len(found) == speakers and all(len(v) == per_speaker for v in found.values()):
+                break
+    if len(found) < speakers or any(len(v) < per_speaker for v in found.values()):
+        raise ValueError(f"{archive} does not hold {per_speaker} utterances of each of {speakers} speakers")
+    return found
+
+
 def private_hf_home(root: Path, hub: Path, pins: Mapping[str, str]) -> Path:
     """Return a Hugging Face home under `root` whose `main` of each repository in `pins` is its pinned commit.
 

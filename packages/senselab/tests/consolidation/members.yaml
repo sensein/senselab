@@ -6,7 +6,7 @@ marks:
   provisional:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
-ceiling: 33
+ceiling: 32
 groups:
 - id: C-1
   replacement: audio.embeddings
@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: db7f6f5ed95c1662a87f35e19edbd04bc13cf6c5e4d445d78ad119da0a87c710
+    sha256: 77568e6e20300d22403cbfa1b8356a8bb642737f7a67f599ea2b97f2825d99c7
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: db7f6f5ed95c1662a87f35e19edbd04bc13cf6c5e4d445d78ad119da0a87c710
+    sha256: 77568e6e20300d22403cbfa1b8356a8bb642737f7a67f599ea2b97f2825d99c7
     owner: 1b
     status: open
     former_defaults: {}
@@ -1458,14 +1458,14 @@ groups:
 - id: C-10
   replacement: audio.speaker_enrollment
   version: '1'
-  owner: 20c
+  owner: deferred (triage)
   status: open
   members:
   - name: estimate_speaker_embedding
     task: audio.speaker_enrollment
     params:
-      aggregate: mean
-    backend:
+      aggregate: spherical_mean
+    backend: numpy
     model:
     replaces: src/senselab/audio/tasks/speaker_embeddings/api.py:estimate_speaker_embedding_from_audios
     line: 142
@@ -1473,7 +1473,7 @@ groups:
     source: src/senselab/audio/tasks/speaker_embeddings/api.py
     sha256: acf21509beda121f67ec4c06b06e180cc9d4a4c45e91a5d660af9b71fbe7dcb3
     owner: 20c
-    status: open
+    status: ported
     former_defaults:
       model: None
       window_s: PROFILE_WINDOW_S
@@ -1974,13 +1974,13 @@ groups:
   replacement: audio.speaker_similarity
   version: '1'
   owner: 20c
-  status: open
+  status: closed
   members:
   - name: verify_speaker
     task: audio.speaker_similarity
     params:
       measure: cosine
-    backend:
+    backend: numpy
     model:
     replaces: src/senselab/audio/tasks/speaker_verification/speaker_verification.py:verify_speaker
     line: 19
@@ -1988,7 +1988,7 @@ groups:
     source: src/senselab/audio/tasks/speaker_verification/speaker_verification.py
     sha256: 83a3471db7921a06e1f161dbde960a1a8f796caecd1a1e81c09af808e6598b48
     owner: 20c
-    status: open
+    status: ported
     former_defaults:
       model: None
       threshold: '0.25'
@@ -1996,7 +1996,7 @@ groups:
     task: audio.speaker_similarity
     params:
       measure: centred_cosine
-    backend:
+    backend: numpy
     model:
     replaces: src/senselab/audio/tasks/health_acoustics/api.py:centred_cosine_similarity
     line: 310
@@ -2004,7 +2004,7 @@ groups:
     source: src/senselab/audio/tasks/health_acoustics/api.py
     sha256: 819d58060c3a87814450e74e1dc5514f6a5f0f47f33f4dfbe5821eb7f17e301e
     owner: 20c
-    status: open
+    status: ported
     former_defaults:
       reference: None
       mean: None
@@ -2111,7 +2111,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: db7f6f5ed95c1662a87f35e19edbd04bc13cf6c5e4d445d78ad119da0a87c710
+    sha256: 77568e6e20300d22403cbfa1b8356a8bb642737f7a67f599ea2b97f2825d99c7
     owner: 1b
     status: open
     former_defaults: {}

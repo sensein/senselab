@@ -47,6 +47,8 @@ import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.labels.tasks.membership
+import senselab.audio.tasks.speaker_enrollment.centroid
+import senselab.audio.tasks.speaker_similarity.similarity
 import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.vllm_backend
 
@@ -59,7 +61,7 @@ from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
-from senselab_core.kernel.results import Intervals, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.run import ResultSet
@@ -526,6 +528,189 @@ class audio:
             hop_length_s=hop_length_s,
             backend_params=backend_params,
         )(audio)
+
+    class SpeakerEnrollment(ConfiguredTask):
+        """The configured, immutable task audio.speaker_enrollment v1 (transform): embeddings -> embedding."""
+
+        name = "audio.speaker_enrollment"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            aggregate: Literal["spherical_mean", "trimmed_mean", "medoid"] = "spherical_mean",
+            trim_fraction: float = 0.1,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "aggregate": aggregate,
+                    "trim_fraction": trim_fraction,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            aggregate: Literal["spherical_mean", "trimmed_mean", "medoid"] = UNSET,
+            trim_fraction: float = UNSET,
+        ) -> "audio.SpeakerEnrollment":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "aggregate": aggregate,
+                    "trim_fraction": trim_fraction,
+                },
+            )
+
+        def call(
+            self,
+            embeddings: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def __call__(
+            self,
+            embeddings: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def speaker_enrollment(
+        embeddings: object,
+        *,
+        model: ModelRef | str | None = None,
+        aggregate: Literal["spherical_mean", "trimmed_mean", "medoid"] = "spherical_mean",
+        trim_fraction: float = 0.1,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.SpeakerEnrollment` on the inputs: exactly `audio.SpeakerEnrollment(model, **params)(...)`."""
+        return _audio_SpeakerEnrollment(
+            model,
+            aggregate=aggregate,
+            trim_fraction=trim_fraction,
+            backend_params=backend_params,
+        )(embeddings)
+
+    class SpeakerSimilarity(ConfiguredTask):
+        """The configured, immutable task audio.speaker_similarity v1 (transform): left, right -> similarity."""
+
+        name = "audio.speaker_similarity"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["cosine", "centred_cosine"] = "cosine",
+            centre: tuple[float, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "centre": centre,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["cosine", "centred_cosine"] = UNSET,
+            centre: tuple[float, ...] | None = UNSET,
+        ) -> "audio.SpeakerSimilarity":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "centre": centre,
+                },
+            )
+
+        def call(
+            self,
+            left: Embedding | str | PathLike[str],
+            right: Embedding | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "left": left,
+                    "right": right,
+                },
+            )
+
+        def __call__(
+            self,
+            left: Embedding | str | PathLike[str],
+            right: Embedding | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "left": left,
+                    "right": right,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def speaker_similarity(
+        left: Embedding | str | PathLike[str],
+        right: Embedding | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["cosine", "centred_cosine"] = "cosine",
+        centre: tuple[float, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.SpeakerSimilarity` on the inputs: exactly `audio.SpeakerSimilarity(model, **params)(...)`."""
+        return _audio_SpeakerSimilarity(
+            model,
+            measure=measure,
+            centre=centre,
+            backend_params=backend_params,
+        )(left, right)
 
     class Enhance(ConfiguredTask):
         """The configured, immutable task audio.enhance v1 (transform): audio -> enhanced."""
@@ -2998,6 +3183,8 @@ _audio_Diarize = audio.Diarize
 _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
 _audio_SceneQuality = audio.SceneQuality
+_audio_SpeakerEnrollment = audio.SpeakerEnrollment
+_audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
