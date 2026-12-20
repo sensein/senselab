@@ -12,7 +12,8 @@ from collections.abc import Hashable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import BinaryIO, NamedTuple, Protocol, TypeVar
 
-from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, ContentId, chunk_digest, content_identity, content_root
+from senselab_worker.chunked import ChunkChecked
+from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, ContentId, content_identity, content_root
 
 from senselab_core.kernel.signals import ChannelInfo, SourceStamp, StaleSource
 
@@ -192,73 +193,11 @@ def check(recorded: SourceStamp, path: str | os.PathLike[str], codec: Codec[T]) 
     remember(path, recorded, ctime_ns)
 
 
-class _ChunkChecked:
-    """A read-only binary file over `fd` that serves bytes only from chunks whose digest the stamp records.
-
-    Each chunk a read touches is read whole by `os.pread`, hashed and compared before any of its bytes is served.
-    Two chunks are kept: the one read last, and the one the last seek landed in, which a decoder searching for a
-    frame returns to; so `readinto` and `read(size)` hold two chunks at most. `read()` returns the rest of the file
-    as one `bytes`, for a codec that parses a whole file. A chunk that differs ends the read short and is held in
-    `stale`, since the decoder's callback cannot raise through it.
-    """
+class _ChunkChecked(ChunkChecked):
+    """A `ChunkChecked` over the chunks a stamp records, whose differing chunk is a `StaleSource`."""
 
     def __init__(self, fd: int, stamp: SourceStamp, path: object) -> None:
-        self._fd, self._stamp, self._path = fd, stamp, path
-        self._pos = 0
-        self._chunks: dict[int, bytes] = {}
-        self._anchor = 0
-        self.stale: StaleSource | None = None
-
-    def seek(self, offset: int, whence: int = os.SEEK_SET) -> int:
-        base = {os.SEEK_SET: 0, os.SEEK_CUR: self._pos, os.SEEK_END: self._stamp.size}[whence]
-        target = max(base + offset, 0)
-        if target != self._pos:
-            self._anchor = target // self._stamp.chunk_size
-        self._pos = target
-        return self._pos
-
-    @property
-    def held(self) -> int:
-        """How many verified chunks are kept."""
-        return len(self._chunks)
-
-    def tell(self) -> int:
-        return self._pos
-
-    def read(self, size: int = -1) -> bytes:
-        """Return up to `size` bytes, the rest of the file when negative, held whole; short only when stale."""
-        want = self._stamp.size - self._pos if size < 0 else size
-        buffer = bytearray(max(want, 0))
-        return bytes(buffer[: self.readinto(memoryview(buffer))])
-
-    def readinto(self, buffer: memoryview) -> int:
-        view = memoryview(buffer).cast("B")
-        done = 0
-        while done < len(view) and self._pos < self._stamp.size and self.stale is None:
-            index, offset = divmod(self._pos, self._stamp.chunk_size)
-            try:
-                chunk = self._verified(index)
-            except StaleSource as exc:
-                self.stale = exc
-                break
-            take = min(len(view) - done, len(chunk) - offset)
-            view[done : done + take] = chunk[offset : offset + take]
-            done += take
-            self._pos += take
-        return done
-
-    def _verified(self, index: int) -> bytes:
-        if index not in self._chunks:
-            size = self._stamp.chunk_size
-            parts: list[bytes] = []
-            while (got := sum(map(len, parts))) < size and (part := os.pread(self._fd, size - got, index * size + got)):
-                parts.append(part)
-            chunk = b"".join(parts)
-            if chunk_digest(chunk) != self._stamp.chunks[index]:
-                raise StaleSource(f"{self._path} changed since it was opened: chunk {index} differs")
-            self._chunks = {i: c for i, c in self._chunks.items() if i == self._anchor}
-            self._chunks[index] = chunk
-        return self._chunks[index]
+        super().__init__(fd, stamp.size, stamp.chunk_size, stamp.chunks, path, StaleSource)
 
 
 @contextmanager
