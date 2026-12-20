@@ -1027,9 +1027,11 @@ node's job at the record's row, but an `over` node's jobs are at the group's ind
   blocked gives `NotRun("blocked")` naming its fault. A failed once job is in `failures` as `OnceJob(node, element)`,
   after the records and the groups, whether or not a graph output reads it. *Fix round 1 (review I-1):* before it, a
   failed gather blocked every record and group with no cause, and `failures` was empty.
-- **Per element.** A root graph output of a node run per element has no value per record or group, so validation
-  refuses it (`output_per_element`, ADR-001) before any job runs. Gather it to read it. *Fix round 1 (review I-2):* the
-  first version refused it only when read, after the whole run.
+- **Per element.** A root graph output of a node run per element has no value per record or group, so planning
+  refuses it as the issue `output_per_element` (`planner.output_issues`, raised in `InvalidGraph` with `validate`'s
+  issues, ADR-001) before any job runs. Gather it to read it. It is not a `validate` issue, because the `Pipeline`
+  builder validates each node it adds with that node's ports as probe outputs, so a mapped node would be refused at
+  `add`. *Fix round 1 (review I-2):* the first version refused it only when read, after the whole run.
 - **`NotRun("pending")` is a job with no terminal event**, never a job read at a position its node does not run at.
 - **Other readers.** `plan.explain()`, the CLI's event lines and provenance (`senselab:element`) name a job by its node
   and element as run and map no element to a record, so they do not share the defect. No dataset write-back of outputs

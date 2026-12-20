@@ -207,8 +207,8 @@ the 2026-11-05 amendment on nested fan-outs and on the Phase 3 limit on a map ov
   - `gather_into_split`: a gather into a node still split over what it gathers;
   - `over_fed_per_element`: an `over` node fed below the records.
   - `over_without_records`: an `over` node that no per-record or per-group read reaches (amended 2026-12-19).
-  - `output_per_element`: a root graph output of a node split per element, which has no value per record or group
-    (amended 2026-12-20; execution.md amendment 2026-12-20).
+  - `output_per_element`: a root graph output of a node split per element, which has no value per record or group;
+    reported when a plan is made, not by `validate` (amended 2026-12-20; execution.md amendment 2026-12-20).
 
   Element identity is the content rule of owner decision 9; the format names no index.
 - **`collect`.** Several `collect` edges into one `list[T]` port, with distinct positions dense from 0, give the port
