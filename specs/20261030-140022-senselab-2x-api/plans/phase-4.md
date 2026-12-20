@@ -2264,8 +2264,9 @@ key); Params derived from the kept member `estimate_speaker_embedding` only (own
   `estimate_speaker_embedding_from_audios`, `speaker_verification`, `centred_cosine_similarity`);
   `test_enrollment_vector_from_n_recordings`; `test_defaults_declared_per_member`; contract tests; review, commit, CI
   green; C-19 closed, C-10 stays open for its deferred triage members. `audio.speaker_enrollment` takes the embeddings
-  alone: the `Intervals` of the brief name a window grid that is `signal.windows`' to give, and `min_speech_s` and the
-  cluster rejection belong to deferred members (R-380).
+  alone: the `Intervals` of the brief name a window grid that is `signal.windows`' to give, and `min_speech_s`
+  belongs to deferred members. The cluster rejection is an option of enrolment, and centring is `audio.embedding_mean` and
+  `audio.embedding_centre` upstream of the cosine (owner, 2026-12-19; R-380).
 
 ### Task 29a: Merge C-12: `audio.redact`
 
