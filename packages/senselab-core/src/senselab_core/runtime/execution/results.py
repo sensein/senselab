@@ -246,6 +246,8 @@ class _Reader:
         for edge in graph.edges:
             if (source := split(edge.source)[0]) != INPUT:
                 self.parents.setdefault(split(edge.target)[0], set()).add(source)
+        for gated in graph.nodes:
+            self.parents.setdefault(gated.id, set()).update(split(gate)[0] for gate in gated.gates)
         self.position = {node: i for i, node in enumerate(order(graph))}
         self.held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
 
@@ -284,16 +286,22 @@ class _Reader:
     def _because(self, node: str, scope: _Scope) -> FaultRecord | None:
         """Return the failure of the nearest failed job upstream of `node`'s job in `scope`, if one failed.
 
-        Ancestors are walked level by level in the leaf graph; within a level, by graph order and then by element.
+        Ancestors, by edges and route gates, are walked level by level in the leaf graph; within a level, by graph order
+        and then by element. Past a job run once, every job of an ancestor is upstream.
         """
         seen: set[str] = set()
-        level = {round_of(self.graph, node)[0]}
+        level = {round_of(self.graph, node)[0]: False}
         while level:
-            seen |= level
-            level = {parent for n in level for parent in self.parents.get(n, ())} - seen
+            seen |= set(level)
+            beyond: dict[str, bool] = {}
+            for n, once in level.items():
+                for parent in self.parents.get(n, set()) - seen:
+                    beyond[parent] = beyond.get(parent, False) or once or self.kind(n) == _Scope()
+            level = beyond
             for ancestor in sorted(level, key=lambda n: (self.position.get(n, len(self.position)), n)):
+                within = _Scope() if level[ancestor] else scope
                 for held, element, failure in self.failed_at.get(ancestor, []):
-                    if self._within(scope, held, element):
+                    if self._within(within, held, element):
                         return failure
         return None
 

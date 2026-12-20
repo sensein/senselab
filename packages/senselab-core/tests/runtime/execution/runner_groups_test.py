@@ -619,3 +619,56 @@ def test_results_name_only_an_upstream_failure_as_the_cause(tmp_path: Path) -> N
     joined = results.outputs("joined")
     assert joined["p1"] == "t:x" and isinstance(joined["p2"], NotRun) and joined["p2"].kind == "blocked"
     assert joined["p2"].because is not None and joined["p2"].because.type == "Untitled"
+
+
+def test_results_name_a_failure_reached_through_a_route_gate(tmp_path: Path) -> None:
+    """A record blocked only through its route's gate names the failure upstream of the gate."""
+    branch = {
+        "inputs": {"title": "json"},
+        "nodes": [_task("b", TITLE)],
+        "edges": [_edge("input.title", "b.title")],
+        "outputs": {"value": "b.value"},
+    }
+    document = {
+        "inputs": {"name": "list[json]", "title": "list[json]"},
+        "nodes": [
+            _task("t", TITLE),
+            _task("a", JOIN),
+            _task("g", GATE),
+            {"id": "r", "kind": "route", "cases": [{"id": "yes", "when": "g.ok", "graph": branch}], "otherwise": None},
+            _task("k", TITLE),
+        ],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("t.value", "a.values", "gather"),
+            _edge("a.value", "g.answer"),
+            _edge("input.title", "r.title", "map"),
+            _edge("r.value", "k.title"),
+        ],
+        "outputs": {"routed": "k.value"},
+    }
+    results = run_results(_plan(document, [{"name": "x", "title": "y"}, {"name": "veto", "title": "z"}]), tmp_path)
+    [(_, fault)] = results.failures
+    assert fault.type == "Vetoed"
+    assert results.outputs("routed") == {"r0": NotRun("blocked", fault), "r1": NotRun("blocked", fault)}
+
+
+def test_results_name_a_failure_of_another_record_reached_through_a_once_job(tmp_path: Path) -> None:
+    """A record blocked by a gather of every record names the failed record the gather read."""
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("u", TITLE), _task("g", JOIN), _task("k", BOTH)],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("input.name", "u.title", "map"),
+            _edge("t.value", "g.values", "gather"),
+            _edge("u.value", "k.left"),
+            _edge("g.value", "k.right"),
+        ],
+        "outputs": {"labelled": "k.value"},
+    }
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "fail", "c")]), tmp_path)
+    labelled = results.outputs("labelled")
+    failed = labelled["r1"]
+    assert isinstance(failed, FaultRecord) and failed.type == "Untitled"
+    assert labelled == {"r0": NotRun("blocked", failed), "r1": failed, "r2": NotRun("blocked", failed)}
