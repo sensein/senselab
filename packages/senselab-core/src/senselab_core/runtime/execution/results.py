@@ -197,6 +197,9 @@ class ResultSet:
         return pandas.DataFrame(columns, index=index)
 
 
+_Pattern = tuple[int | None, ...]
+"""A job's element, None for an index any job matches."""
+
 Reader = Callable[[EntryAddress, str], "Mapping[str, object] | None"]
 """Reads stored outputs by entry and output identity."""
 
@@ -207,6 +210,18 @@ class _Scope:
 
     row: int | None = None
     key: str | None = None
+
+
+def _parents(graph: LeafGraph) -> dict[str, set[str]]:
+    """Return the nodes each node of `graph` reads: by edge, by route gate, and by a loop's round before."""
+    parents: dict[str, set[str]] = {}
+    carried = (edge for edges in graph.loops.values() for edge in edges)
+    for edge in (*graph.edges, *carried):
+        if (source := split(edge.source)[0]) != INPUT:
+            parents.setdefault(split(edge.target)[0], set()).add(source)
+    for gated in graph.nodes:
+        parents.setdefault(gated.id, set()).update(split(gate)[0] for gate in gated.gates)
+    return parents
 
 
 class _Reader:
@@ -239,15 +254,15 @@ class _Reader:
             for (node, element), e in sorted(self.latest.items())
             if e.kind == "failed" and e.failure is not None
         ]
-        self.failed_at: dict[str, list[tuple[str, tuple[int, ...], FaultRecord]]] = {}
+        self.failed_at: dict[tuple[str, _Pattern], list[tuple[tuple[int, ...], FaultRecord]]] = {}
         for node, element, failure in self.failed:
-            self.failed_at.setdefault(round_of(graph, node)[0], []).append((node, element, failure))
-        self.parents: dict[str, set[str]] = {}
-        for edge in graph.edges:
-            if (source := split(edge.source)[0]) != INPUT:
-                self.parents.setdefault(split(edge.target)[0], set()).add(source)
-        for gated in graph.nodes:
-            self.parents.setdefault(gated.id, set()).update(split(gate)[0] for gate in gated.gates)
+            leaf = round_of(graph, node)[0]
+            for at in {(leaf, element[:1]), (leaf, ())}:
+                self.failed_at.setdefault(at, []).append((element, failure))
+        for held in self.failed_at.values():
+            held.sort(key=lambda found: found[0])
+        self.parents = _parents(graph)
+        self.group_of = {key: {row: g for g, rows in enumerate(found) for row in rows} for key, found in groups.items()}
         self.position = {node: i for i, node in enumerate(order(graph))}
         self.held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
 
@@ -264,16 +279,6 @@ class _Reader:
         """Whether `node` runs per element of a list."""
         return any(map(element_axis, self._splits(node)))
 
-    def _within(self, scope: _Scope, node: str, element: tuple[int, ...]) -> bool:
-        """Whether job `(node, element)` is one of `scope`'s, of one of a group's records, or a job run once."""
-        if scope.row is None or self.kind(node) == _Scope():
-            return True
-        axes = self._splits(node)
-        if axes[:1] == (INPUT,):
-            rows = (scope.row,) if scope.key is None else self.groups[scope.key][scope.row]
-            return element[:1] != () and element[0] in rows
-        return scope.key is not None and group_key(axes) == scope.key and element == (scope.row,)
-
     def _ended(self, node: str, scope: _Scope) -> Sequence[Event | None]:
         """Return the terminal event of `node`'s job in `scope`, or of each element or round; None for none."""
         element = () if scope.row is None else (scope.row,)
@@ -283,36 +288,61 @@ class _Reader:
             return [self.latest.get((node, element))]
         return self.rounds.get((node, element)) or [None]
 
-    def _because(self, node: str, scope: _Scope) -> FaultRecord | None:
-        """Return the failure of the nearest failed job upstream of `node`'s job in `scope`, if one failed.
+    def _reads(self, node: str, element: _Pattern) -> Iterator[tuple[str, _Pattern]]:
+        """Return the jobs that job `element` of `node` reads, by edge, route gate or loop round, as patterns.
 
-        Ancestors, by edges and route gates, are walked level by level in the leaf graph; within a level, by graph order
-        and then by element. Past a job run once, every job of an ancestor is upstream.
+        A pattern holds a job's element with None for each index not fixed: a job run once reads every job of a node.
         """
-        seen: set[str] = set()
-        level = {round_of(self.graph, node)[0]: False}
-        while level:
-            seen |= set(level)
-            beyond: dict[str, bool] = {}
-            for n, once in level.items():
-                for parent in self.parents.get(n, set()) - seen:
-                    beyond[parent] = beyond.get(parent, False) or once or self.kind(n) == _Scope()
-            level = beyond
-            for ancestor in sorted(level, key=lambda n: (self.position.get(n, len(self.position)), n)):
-                within = _Scope() if level[ancestor] else scope
-                for held, element, failure in self.failed_at.get(ancestor, []):
-                    if self._within(within, held, element):
-                        return failure
+        axes = self._splits(node)
+        key = group_key(axes)
+        head = element[0] if element and (axes[:1] == (INPUT,) or key is not None) else None
+        rows = None if head is None else (head,) if key is None else self.groups[key][head]
+        fixed = {axis: at for axis, at in zip(axes, element, strict=False) if element_axis(axis) and at is not None}
+        for parent in self.parents.get(round_of(self.graph, node)[0], ()):
+            splits = self._splits(parent)
+            tail = tuple(fixed.get(axis) for axis in splits if element_axis(axis))
+            over = group_key(splits)
+            if splits[:1] != (INPUT,) and over is None:
+                yield parent, tail
+            elif rows is None:
+                yield parent, (None, *tail)
+            else:
+                heads = rows if over is None else sorted({self.group_of[over][r] for r in rows})
+                yield from ((parent, (h, *tail)) for h in heads)
+
+    def _failure(self, node: str, pattern: _Pattern) -> tuple[tuple[int, ...], FaultRecord] | None:
+        """Return the first failed job of `node`, by element, that `pattern` matches."""
+        head = pattern[:1] if pattern[:1] != (None,) else ()
+        for element, failure in self.failed_at.get((node, head), []):
+            if all(want is None or want == at for want, at in zip(pattern, element, strict=False)):
+                return element, failure
         return None
 
-    def _stopped(self, event: Event | None, scope: _Scope) -> Given | None:
+    def _because(self, node: str, element: tuple[int, ...]) -> FaultRecord | None:
+        """Return the failure of the nearest failed job upstream of job `element` of `node`, if one failed.
+
+        Upstream jobs are searched breadth first; among the failed ones at one distance, the first in graph order and
+        then by element is named.
+        """
+        level: list[tuple[str, _Pattern]] = [(round_of(self.graph, node)[0], element)]
+        seen = set(level)
+        while level:
+            reached = (read for job in level for read in self._reads(*job))
+            level = [read for read in dict.fromkeys(reached) if read not in seen]
+            seen.update(level)
+            failed = [(self.position[n], *found) for n, pattern in level if (found := self._failure(n, pattern))]
+            if failed:
+                return min(failed, key=lambda found: found[:2])[2]
+        return None
+
+    def _stopped(self, event: Event | None) -> Given | None:
         """Return why the job whose terminal event is `event` gave nothing, or None if it gave something."""
         if event is None:
             return NotRun("pending")
         if event.kind == "failed":
             return event.failure
         if event.kind == "blocked":
-            return NotRun("blocked", None if event.job is None else self._because(event.job.node, scope))
+            return NotRun("blocked", None if event.job is None else self._because(event.job.node, event.job.element))
         return NotRun("cancelled") if event.kind == "cancelled" else None
 
     def gave(self, name: str, scope: _Scope) -> tuple[EntryAddress | None, str | None, object] | Given:
@@ -322,7 +352,7 @@ class _Reader:
         """
         node, port = split(self.graph.outputs[name])
         event = self.latest.get((node, () if scope.row is None else (scope.row,)))
-        stopped = self._stopped(event, scope)
+        stopped = self._stopped(event)
         if stopped is not None:
             return stopped
         if event is not None and event.kind == "absent" and event.absent is not None:
@@ -346,7 +376,7 @@ class _Reader:
         for node in order(self.graph):
             if self.kind(node) == kind:
                 for event in self._ended(node, scope):
-                    stopped = self._stopped(event, scope)
+                    stopped = self._stopped(event)
                     if stopped is not None:
                         return stopped
         values: dict[str, object] = {}

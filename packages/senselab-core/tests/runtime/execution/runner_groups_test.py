@@ -672,3 +672,37 @@ def test_results_name_a_failure_of_another_record_reached_through_a_once_job(tmp
     failed = labelled["r1"]
     assert isinstance(failed, FaultRecord) and failed.type == "Untitled"
     assert labelled == {"r0": NotRun("blocked", failed), "r1": failed, "r2": NotRun("blocked", failed)}
+
+
+def _reads_records_and_a_gather(reader: dict[str, Any], *edges: dict[str, Any], output: str) -> dict[str, Any]:
+    """A graph: `t` titles each record, `g` gathers `t` once, and `reader` reads `t` and `g` by `edges`."""
+    return {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("g", JOIN), reader],
+        "edges": [_edge("input.name", "t.title", "map"), _edge("t.value", "g.values", "gather"), *edges],
+        "outputs": {"read": output},
+    }
+
+
+def test_results_name_a_failure_of_another_record_read_directly_and_through_a_once_job(tmp_path: Path) -> None:
+    """A record reading its own `t` and a gather of every `t` names another record's failed `t`, read via the gather."""
+    document = _reads_records_and_a_gather(
+        _task("k", BOTH), _edge("t.value", "k.left"), _edge("g.value", "k.right"), output="k.value"
+    )
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "fail", "c")]), tmp_path)
+    read = results.outputs("read")
+    failed = read["r1"]
+    assert isinstance(failed, FaultRecord) and failed.type == "Untitled"
+    assert read == {"r0": NotRun("blocked", failed), "r1": failed, "r2": NotRun("blocked", failed)}
+
+
+def test_results_name_a_failure_of_another_group_read_directly_and_through_a_once_job(tmp_path: Path) -> None:
+    """A group reading its records' `t` and a gather of every `t` names another group's failed `t`, via the gather."""
+    reader = _task("j", LISTED, over="participant")
+    document = _reads_records_and_a_gather(
+        reader, _edge("t.value", "j.values"), _edge("g.value", "j.label"), output="j.value"
+    )
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "fail", "c")], ["p1", "p2", "p1"]), tmp_path)
+    [(_, failed)] = results.failures
+    assert failed.type == "Untitled"
+    assert results.outputs("read") == {"p1": NotRun("blocked", failed), "p2": NotRun("blocked", failed)}
