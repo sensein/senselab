@@ -1098,4 +1098,4 @@ while its class bodies did not move (Task 11a review). The baseline is the commi
 - New wire format `video@1.0` (ADR-005 amendment of this date), read as `video@1`. Its comparison is exact on every field,
   and no identity policy lists it, so it is hashed by its own identity under all of them.
 - New identity tags `video-file@1` (a video file's content root, which is a `Video`'s identity) and `video-info@1` (the
-  digest of a container's streams, which a stamp's `header` holds).
+  digest of an empty description, which a container stamp's `header` holds: the host describes no stream).
