@@ -1032,18 +1032,26 @@ node's job at the record's row, but an `over` node's jobs are at the group's ind
   issues, ADR-001) before any job runs. Gather it to read it. It is not a `validate` issue, because the `Pipeline`
   builder validates each node it adds with that node's ports as probe outputs, so a mapped node would be refused at
   `add`. *Fix round 1 (review I-2):* the first version refused it only when read, after the whole run.
-- **A block names its nearest cause.** A blocked job's `because` is the fault of the nearest failed job upstream of it
-  in the leaf graph, within the blocked record's or group's jobs or a job run once, ancestors walked level by level and
-  ordered by graph order and then element. *Fix round 2 (review I-3):* a cause taken from any failed job of the scope
-  could name a once job the blocked job does not read.
-  Ancestors are reached by edges and by route gates, and past a job run once every job of an ancestor is upstream.
-  *Fix round 3 (review I-4, I-5):* without the gates a record blocked through its route named no cause, and with the
-  blocked scope kept past a gather a failed record it read was not named for the others.
+- **A block names its nearest cause.** A blocked job's `because` is the fault of the nearest failed job upstream of
+  it. Upstream is over jobs, not nodes: each results read builds, once, the nodes each node reads (edges, route gates
+  and a loop's carried edges) and indexes the failures by node and first index; from the blocked job, the jobs it reads
+  are searched breadth first at `(node, element)`, and at one distance the first failed job in graph order and then by
+  element is named. A record's job reads its record's jobs, the job of its record's group and every job of a node run
+  once; a group's job reads its records' jobs and its own group's; a job run once reads every job of what it reads; an
+  element index is kept where both jobs carry its split. Scope is no separate rule: it is these reads.
+  *Fix rounds 2-3 (review I-3, I-4, I-5):* a node walk filtered by the blocked scope named an unrelated once job,
+  skipped route gates, and kept the scope past a gather. *Fix round 4 (review I-6):* that walk's visited set held nodes
+  alone, so a failed `t` met first as a record's direct read was never reached again through a gather of `t`, and
+  `k = both(t, gather(t))` read `blocked(None)` for every record but the failed one. Ruling: stop patching the node
+  walk and search jobs. A property test on random graphs of per-record, per-group and once nodes, with simulated job
+  ends, checks that every blocked record or group names exactly the nearest upstream failure.
 - **In-thread pool workers measure their own bytes.** `testing.pools.served` workers share the test process, so by
   default they read the host bytes gained since each started (`since_start` of `host_memory`). Reading the whole
   process charged a long session's memory to them, and the fit refused a job against `POOL_PROFILE`'s 1 GiB grant
-  (CI, core 3.14, `Unplaceable`). Real subprocess workers and an explicit reader are unchanged. A larger test grant was
-  rejected: it would still compare against the session's memory, only later.
+  (CI, core 3.14, `Unplaceable`). Real subprocess workers are unchanged. A larger test grant was rejected: it would
+  still compare against the session's memory, only later. *Fix round 4 (review I-7):* every reader, `host_memory` by
+  default or one passed in, is read from each worker's start, so the test passes a fake host reader and checks each
+  worker's gain; it had read the real host, whose resident bytes are None on macOS without psutil.
 - **`NotRun("pending")` is a job with no terminal event**, never a job read at a position its node does not run at.
 - **Other readers.** `plan.explain()`, the CLI's event lines and provenance (`senselab:element`) name a job by its node
   and element as run and map no element to a record, so they do not share the defect. No dataset write-back of outputs
