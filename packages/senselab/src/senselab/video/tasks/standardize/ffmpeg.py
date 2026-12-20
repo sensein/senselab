@@ -408,7 +408,7 @@ def plan_encode(  # noqa: PLR0913 - the probe, frames, params, settings and the 
         and all(key == (i % keyint == 0) for i, (_, _, key) in enumerate(frames))
     )  # fmt: skip
     profile = settings["profiles"][params["profile"]]
-    if encoder == "h264_nvenc" and "nvenc_preset" not in profile:
+    if encoder == "h264_nvenc" and profile.get("nvenc_preset") is None:
         raise ContentFault(f"profile {params['profile']!r} has no nvenc preset")
     return {
         "mode": ("remux" if audio_copy or not audio else "audio-only") if conforming else "encode",

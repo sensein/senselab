@@ -156,6 +156,20 @@ def test_the_wire_form_of_a_file_is_the_same_for_the_same_bytes(tmp_path: Path) 
 
 
 @logic
+def test_a_profile_without_an_nvenc_preset_is_a_content_fault_for_nvenc_only() -> None:
+    """The NVENC encoder refuses `archival`, whose preset is absent from the settings, before any command is built."""
+    info = {"width": 16, "height": 16, "rotation": 0, "codec": "mpeg4", "pix_fmt": "yuv420p", "audio": None}
+    frames = [(0.0, "I", True), (0.04, "P", False)]
+    settings = packaged_settings().model_dump()
+    request = {**StandardizeParams(profile="archival").model_dump(mode="json")}
+    with pytest.raises(ContentFault, match="nvenc preset"):
+        worker.plan_encode(info, frames, request, settings, "h264_nvenc")
+    assert worker.plan_encode(info, frames, request, settings, "libx264")["preset"] == "slow"
+    request["profile"] = "transient"
+    assert worker.plan_encode(info, frames, request, settings, "h264_nvenc")["nvenc_preset"] == "p4"
+
+
+@logic
 def test_the_encoder_is_the_devices() -> None:
     """The CUDA device runs `h264_nvenc` and the CPU `libx264`; no other device has an encoder."""
     assert worker.load({"stub": True, "device": "cuda"})._encoder == "h264_nvenc"  # noqa: SLF001
