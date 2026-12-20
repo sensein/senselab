@@ -17,7 +17,7 @@ from typing import Any
 
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
-from senselab_worker.files import OUTPUT_DIR_KEY, output_dir, verify_file, video_wire
+from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY, keep_fresh, output_dir, verify_file, video_wire
 
 from senselab.item_faults import per_item
 
@@ -506,7 +506,7 @@ class StubEngine:
         self, video: Mapping[str, Any], item_id: str, params: Mapping[str, Any]
     ) -> tuple[dict[str, Any], str | None]:
         """Write a file of `stub`, the encoder, the params and the input's content root, in mode `encode`."""
-        shaping = {k: v for k, v in params.items() if k != OUTPUT_DIR_KEY and not k.startswith("_")}
+        shaping = {k: v for k, v in params.items() if k not in (OUTPUT_DIR_KEY, TOUCH_KEY) and not k.startswith("_")}
         body = json.dumps([self._encoder, shaping, video["stamp"]["content"]], sort_keys=True).encode()
         out = output_dir(params) / (hashlib.sha256(item_id.encode()).hexdigest()[:16] + ".mp4")
         out.write_bytes(b"stub" + body)
@@ -548,7 +548,8 @@ def handle(
     modes: dict[str, str] = {}
 
     def standardized(item: dict[str, Any]) -> dict[str, Any]:
-        wire, mode = state.standardize(item["inputs"]["video"], str(item["id"]), params)
+        with keep_fresh(params):
+            wire, mode = state.standardize(item["inputs"]["video"], str(item["id"]), params)
         if mode is not None:
             modes[str(item["id"])] = mode
         return {"video": wire}

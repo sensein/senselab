@@ -1,7 +1,10 @@
 """Files a worker writes for the host to keep: the request's output directory, and a written video's wire form."""
 
+import contextlib
 import os
-from collections.abc import Mapping
+import threading
+import time
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +15,10 @@ from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, content_identity
 __all__ = [
     "CONTAINER_TAG",
     "OUTPUT_DIR_KEY",
+    "TOUCH_KEY",
     "VIDEO_FILE_TAG",
     "container_header",
+    "keep_fresh",
     "output_dir",
     "verify_file",
     "video_identity",
@@ -22,6 +27,9 @@ __all__ = [
 
 OUTPUT_DIR_KEY = "_output_dir"
 """The request param naming the directory a backend writes its output files into; reserved, never a task param."""
+TOUCH_KEY = "_output_touch_s"
+"""The request param giving the seconds between touches of the output directory while the worker runs; reserved. Absent
+when the host collects nothing."""
 CONTAINER_TAG = "video-info@1"
 """The identity tag of a container stamp's header, which describes no stream: the digest of an empty description."""
 VIDEO_FILE_TAG = "video-file@1"
@@ -49,6 +57,33 @@ def output_dir(params: Mapping[str, Any]) -> Path:
     if not isinstance(named, str) or not os.path.isabs(named) or not os.path.isdir(named):
         raise ValueError(f"the request names no output directory in {OUTPUT_DIR_KEY!r}: {named!r}")
     return Path(named)
+
+
+@contextlib.contextmanager
+def keep_fresh(params: Mapping[str, Any]) -> Iterator[None]:
+    """Touch the request's output directory every `TOUCH_KEY` seconds while the body runs, so its age is its idleness.
+
+    Does nothing when the request has no `TOUCH_KEY`.
+    """
+    every = params.get(TOUCH_KEY)
+    if not isinstance(every, int | float) or isinstance(every, bool) or every <= 0:
+        yield
+        return
+    path, stop = output_dir(params), threading.Event()
+
+    def touch() -> None:
+        while not stop.wait(float(every)):
+            now = time.time()
+            with contextlib.suppress(OSError):
+                os.utime(path, (now, now))
+
+    thread = threading.Thread(target=touch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
 
 
 def verify_file(path: str, stamp: Mapping[str, Any]) -> None:

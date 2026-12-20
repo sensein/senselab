@@ -167,6 +167,16 @@ def test_batch_invariant_libx264(
     dict(cases)["test_batch_invariant_libx264"]()
 
 
+@pytest.mark.gpu
+def test_batch_invariant_nvenc(
+    workers: Callable[[str], RealWorkers], site_profile: Callable[..., ExecutionProfile]
+) -> None:
+    """The generated batch-invariance case on the real env, on the GPU, over videos of the encoder's minimum size."""
+    real = workers("cuda")
+    cases = batch_invariance_cases(REGISTRY, sizes=probed_sizes(site_profile()), start=started_by(real))
+    dict(cases)["test_batch_invariant_nvenc"]()
+
+
 def _load_1x() -> Any:  # noqa: ANN401 - the 1.x package at the mark, loaded under a name of its own
     if not MARK_1X:
         pytest.skip("SENSELAB_1X_STANDARDIZE names no 1.x checkout at the mark")

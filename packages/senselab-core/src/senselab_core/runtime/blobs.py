@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol, TypeGuard
 
 from senselab_worker.faults import ContentFault
-from senselab_worker.files import OUTPUT_DIR_KEY
+from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY
 
 from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.formats import readable
@@ -35,8 +35,13 @@ from senselab_core.runtime import stamping, video_io
 
 SIDECAR = "blobs"
 """The name of the store sidecar that holds the files its results keep."""
+CLAIM = "gc-"
+"""The prefix of the name a collector gives a directory it is about to remove."""
 INCOMING = "incoming"
 """The directory of the sidecar that holds the requests' output directories until `keep` has installed their files."""
+TOUCH_FRACTION = (
+    4  # invariant: a live writer touches its directory at least four times in the staging age, as the store's own
+)
 SUFFIX = ".mp4"
 _NAME = re.compile(r"[0-9a-f]{64}\.mp4")
 _REQUEST = re.compile(r"[0-9a-f]{32}")
@@ -95,7 +100,7 @@ def request_params(spec: TaskSpec, params: Mapping[str, Any], store: Store) -> t
     if not video_ports(spec):
         return dict(params), None
     incoming = incoming_dir(store)
-    return {**params, OUTPUT_DIR_KEY: str(incoming)}, incoming
+    return {**params, OUTPUT_DIR_KEY: str(incoming), TOUCH_KEY: store.policy.ages.staging / TOUCH_FRACTION}, incoming
 
 
 def _tag(kind: type[Video] | type[VideoBlob]) -> str:
@@ -133,11 +138,26 @@ def _kept(store: Store, incoming: Path, form: Mapping[str, Any]) -> dict[str, An
 
 
 def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
-    """Link `incoming/name` into the sidecar under its content if nothing is there, and return the blob's path.
+    """Move `incoming/name` into the sidecar under its content if nothing is there, and return the blob's path.
 
     The file gets the policy's mode and is synced first, the directory after, and a name already there is never
     replaced by a file of the same content, so the inode a reader resolved stays. One of other bytes is replaced.
+    The content's directory is touched, and checked to still be the one named, before the file moves into it, so a
+    collector that claimed it meanwhile either sees it young and puts it back or leaves the writer to open a new one.
+    A retry opens a directory it has just touched, which a collector does not claim while it is young, so the loop ends.
     """
+    while True:
+        try:
+            return _installed(store, incoming, name, taken)
+        except _Claimed:
+            continue
+
+
+class _Claimed(Exception):  # noqa: N818 - a signal inside this module, never raised out of it
+    """The directory of a content was claimed by a collector between its being opened and its being used."""
+
+
+def _installed(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
     final, staged = f"{taken.content}{SUFFIX}", f"{uuid.uuid4().hex}.part"
     with (
         store.sidecar(SIDECAR) as blobs,
@@ -145,6 +165,14 @@ def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
         parent.child(incoming.name) as source,
         blobs.child(taken.content, create=True, mode=store.policy.side_mode) as holder,
     ):
+        now = time.time()
+        holder.set_times((now, now))
+        try:
+            named = blobs.lstat(taken.content).st_ino
+        except FileNotFoundError as exc:
+            raise _Claimed from exc
+        if named != holder.fstat().st_ino:
+            raise _Claimed
         source.rename(name, holder, staged)
         holder.set_mode(store.policy.file_mode, staged)
         fd = os.open(Path(holder.path) / staged, os.O_RDONLY)
@@ -250,10 +278,39 @@ def missing(store: Store, blobs: Sequence[Mapping[str, Any]]) -> bool:
     return False
 
 
-def collect(store: Store, referenced: set[str]) -> list[str]:
-    """Remove the blobs `referenced` does not name and the request directories, both older than the staging age.
+def _claimed(parent: Any, name: str) -> str | None:  # noqa: ANN401 - an open StorageDir
+    """Rename `name` in `parent` to a name of its own so no writer reaches it by `name`; None if it is already gone."""
+    claim = f"{CLAIM}{uuid.uuid4().hex}"
+    try:
+        parent.rename(name, parent, claim)
+    except FileNotFoundError:
+        return None
+    return claim
 
-    A blob younger than that may belong to an entry not yet committed, so it stays.
+
+def _released(parent: Any, name: str, claim: str, *, removable: bool) -> bool:  # noqa: ANN401 - an open StorageDir
+    """Remove the claimed `claim` if `removable`, else put it back as `name`; return whether it was removed.
+
+    A name taken in the meantime by a writer's new directory is not replaced: the claimed one is removed, since the
+    writer's holds the same content.
+    """
+    if not removable:
+        try:
+            parent.rename(claim, parent, name)
+            return False
+        except OSError:
+            pass
+    parent.remove_tree(claim)
+    return True
+
+
+def collect(store: Store, referenced: Callable[[], set[str]]) -> list[str]:
+    """Remove the blobs `referenced()` does not name and the request directories, both older than the staging age.
+
+    A blob younger than that may belong to an entry not yet committed, and a request directory is touched by its
+    worker while it runs, so each stays while young. A candidate is claimed by a rename to a `gc-` name, then its
+    age and the references are read again: a writer that reached it in between has touched it, or an entry names it
+    now, and it is put back. A claim left by a collector that died is removed once old.
 
     Returns the names removed.
     """
@@ -262,14 +319,26 @@ def collect(store: Store, referenced: set[str]) -> list[str]:
     with store.sidecar(SIDECAR) as blobs:
         with blobs.child(INCOMING, create=True, mode=store.policy.side_mode) as incoming:
             for name in sorted(incoming.names()):
-                if _REQUEST.fullmatch(name) and incoming.lstat(name).st_mtime < cutoff:
-                    incoming.remove_tree(name)
-                    removed.append(f"{INCOMING}/{name}")
-        for content in sorted(blobs.names()):
-            if _CONTENT.fullmatch(content) and content not in referenced and blobs.lstat(content).st_mtime < cutoff:
-                blobs.remove_tree(content)
-                removed.append(content)
+                if _REQUEST.fullmatch(name) and _old(incoming, name, cutoff) and (claim := _claimed(incoming, name)):
+                    if _released(incoming, name, claim, removable=_old(incoming, claim, cutoff)):
+                        removed.append(f"{INCOMING}/{name}")
+        for name in sorted(blobs.names()):
+            if name.startswith(CLAIM):
+                if _old(blobs, name, cutoff):
+                    blobs.remove_tree(name)
+            elif _CONTENT.fullmatch(name) and name not in referenced() and _old(blobs, name, cutoff):
+                if claim := _claimed(blobs, name):
+                    if _released(blobs, name, claim, removable=name not in referenced() and _old(blobs, claim, cutoff)):
+                        removed.append(name)
     return removed
+
+
+def _old(parent: Any, name: str, cutoff: float) -> bool:  # noqa: ANN401 - an open StorageDir
+    """Whether `name` in `parent` was last changed before `cutoff`; a name that is gone is not."""
+    try:
+        return bool(parent.lstat(name).st_mtime < cutoff)
+    except FileNotFoundError:
+        return False
 
 
 def referenced_by(store_path: Path) -> set[str]:

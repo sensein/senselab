@@ -785,7 +785,7 @@ def collect_store(store: PortableStore) -> list[str]:
     Returns the blob names and request directories removed (`blobs.collect`).
     """
     store.collect()
-    return blobs.collect(store, blobs.referenced_by(Path(store.path)))
+    return blobs.collect(store, lambda: blobs.referenced_by(Path(store.path)))
 
 
 def open_store(

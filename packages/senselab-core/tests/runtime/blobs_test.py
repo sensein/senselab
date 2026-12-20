@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from senselab_core.runtime.execution.portable import SenselabReuse, collect_stor
 from senselab_core.runtime.store import output_identity
 from senselab_core.testing.synth_video import synth_video
 from senselab_worker.faults import ContentFault
-from senselab_worker.files import OUTPUT_DIR_KEY, video_wire
+from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY, keep_fresh, video_wire
 
 pytestmark = pytest.mark.logic
 
@@ -204,10 +205,10 @@ def test_collect_removes_the_blobs_no_entry_names_and_stale_request_directories(
     stale, fresh = blobs.incoming_dir(store), blobs.incoming_dir(store)
     os.utime(stale, (0.0, 0.0))
     young = _kept(store, b"young", anchor, "c.mp4")
-    assert blobs.collect(store, {kept["stamp"]["content"]}) == [f"incoming/{stale.name}"]
+    assert blobs.collect(store, lambda: {kept["stamp"]["content"]}) == [f"incoming/{stale.name}"]
     for form in (kept, dropped):
         os.utime(Path(form["source"]).parent, (0.0, 0.0))
-    removed = blobs.collect(store, {kept["stamp"]["content"]})
+    removed = blobs.collect(store, lambda: {kept["stamp"]["content"]})
     assert removed == [dropped["stamp"]["content"]]
     assert Path(kept["source"]).exists() and Path(young["source"]).exists() and not Path(dropped["source"]).exists()
     assert fresh.exists() and not stale.exists()
@@ -238,7 +239,11 @@ def test_a_task_with_a_video_port_is_sent_its_output_directory_and_no_other_task
         outputs = {"audio": "Audio"}
 
     params, incoming = blobs.request_params(Videos(), {"profile": "archival"}, store)  # type: ignore[arg-type]
-    assert incoming is not None and params == {"profile": "archival", OUTPUT_DIR_KEY: str(incoming)}
+    assert incoming is not None and params == {
+        "profile": "archival",
+        OUTPUT_DIR_KEY: str(incoming),
+        TOUCH_KEY: store.policy.ages.staging / blobs.TOUCH_FRACTION,
+    }
     assert blobs.request_params(Audios(), {"x": 1}, store) == ({"x": 1}, None)  # type: ignore[arg-type]
     blobs.discard(store, incoming)
     assert not incoming.exists()
@@ -304,3 +309,109 @@ def test_collecting_a_store_keeps_the_blobs_the_contexts_of_its_entries_name(
     (entry / "context.json").write_text(json.dumps({"context": {"senselab": {"blobs": listed}}}))
     assert collect_store(store) == [stray["stamp"]["content"]]
     assert Path(named["source"]).exists()
+
+
+def _aged(store: Store, form: dict[str, Any]) -> None:
+    os.utime(Path(form["source"]).parent, (0.0, 0.0))
+
+
+def _claimed(store: Store) -> list[str]:
+    return sorted(p.name for p in _blobs(store).glob(f"{blobs.CLAIM}*"))
+
+
+def test_a_writer_that_reaches_a_content_the_collector_has_claimed_leaves_its_blob_in_place(
+    store: Store, anchor: dict[str, Any]
+) -> None:
+    """A writer arriving between the claim and the re-check installs its own copy; the old directory is dropped."""
+    old = _kept(store, b"raced", anchor)
+    _aged(store, old)
+    reads: list[int] = []
+
+    def referenced() -> set[str]:
+        reads.append(1)
+        if len(reads) == 2:  # the claim has been made: a writer arrives, and an entry now names the content
+            _kept(store, b"raced", anchor, "b.mp4")
+            return {old["stamp"]["content"]}
+        return set()
+
+    blobs.collect(store, referenced)
+    assert Path(old["source"]).read_bytes() == b"raced" and not _claimed(store)
+
+
+def test_a_collector_puts_back_a_claimed_content_that_was_touched_or_is_named_again(
+    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between claim and removal the content's age and references are read again; a young or named one is restored."""
+    old = _kept(store, b"touched", anchor)
+    _aged(store, old)
+    claim = blobs._claimed  # noqa: SLF001
+
+    def claimed_then_touched(parent: Any, name: str) -> str | None:  # noqa: ANN401
+        made = claim(parent, name)
+        if made is not None:
+            os.utime(Path(parent.path) / made)
+        return made
+
+    with monkeypatch.context() as patch:
+        patch.setattr(blobs, "_claimed", claimed_then_touched)
+        assert blobs.collect(store, set) == []
+    assert Path(old["source"]).read_bytes() == b"touched" and not _claimed(store)
+    _aged(store, old)
+    named = [set(), {old["stamp"]["content"]}]
+    assert blobs.collect(store, lambda: named.pop(0) if named else set()) == []
+    assert Path(old["source"]).exists() and not _claimed(store)
+
+
+def test_a_writer_whose_content_directory_is_claimed_after_it_opened_it_starts_again(
+    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A claim landing between the writer opening the directory and checking it is seen; the install starts again."""
+    old = _kept(store, b"again", anchor)
+    holder = Path(old["source"]).parent
+    claimed = holder.with_name(blobs.CLAIM + "x")
+    clock = time.time
+    fired: list[int] = []
+
+    def claiming() -> float:
+        if not fired:
+            fired.append(1)
+            holder.rename(claimed)
+            holder.mkdir()  # another writer has made the content's directory anew
+        return float(clock())
+
+    monkeypatch.setattr(time, "time", claiming)
+    kept = _kept(store, b"again", anchor, "c.mp4")
+    assert fired and Path(kept["source"]).parent == holder and Path(kept["source"]).read_bytes() == b"again"
+    assert claimed.exists()
+
+
+def test_a_request_directory_touched_after_its_claim_is_put_back(store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A worker's touch landing between the claim and the re-check keeps its request directory."""
+    live = blobs.incoming_dir(store)
+    os.utime(live, (0.0, 0.0))
+    claim = blobs._claimed  # noqa: SLF001
+
+    def claimed_then_touched(parent: Any, name: str) -> str | None:  # noqa: ANN401
+        made = claim(parent, name)
+        if made is not None:
+            os.utime(Path(parent.path) / made)
+        return made
+
+    monkeypatch.setattr(blobs, "_claimed", claimed_then_touched)
+    assert blobs.collect(store, set) == []
+    assert live.exists()
+
+
+def test_the_output_directory_is_touched_while_the_body_runs_and_not_when_the_request_gives_no_interval(
+    tmp_path: Path,
+) -> None:
+    """`keep_fresh` refreshes the directory's mtime from a thread each interval; without `TOUCH_KEY` it does nothing."""
+    os.utime(tmp_path, (0.0, 0.0))
+    with keep_fresh({OUTPUT_DIR_KEY: str(tmp_path)}):
+        pass
+    assert tmp_path.stat().st_mtime == 0.0
+    with keep_fresh({OUTPUT_DIR_KEY: str(tmp_path), TOUCH_KEY: 0.01}):
+        deadline = time.monotonic() + 60  # a hang cap
+        while tmp_path.stat().st_mtime == 0.0 and time.monotonic() < deadline:
+            threading.Event().wait(0.01)
+    assert tmp_path.stat().st_mtime > 0.0
