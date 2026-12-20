@@ -21,6 +21,7 @@ def _install(args: list[str]) -> int:
     (prefix / "bin").mkdir(parents=True)
     (prefix / "bin" / "python").write_text("")
     (prefix / "lib" / "python3.12" / "site-packages").mkdir(parents=True)
+    (prefix / "lib" / "python3").symlink_to("python3.12")
     (prefix / "conda-meta").mkdir()
     for url in re.findall(r"- conda: (\S+)", (manifest.parent / "pixi.lock").read_text()):
         (prefix / "conda-meta" / (Path(url).name.removesuffix(".conda") + ".json")).write_text("{}")

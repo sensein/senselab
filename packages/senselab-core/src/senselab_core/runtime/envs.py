@@ -664,7 +664,7 @@ def _site(directory: Path) -> Path:
     found = (
         [directory / "Lib" / "site-packages"]
         if sys.platform == "win32"
-        else list(directory.glob("lib/python*/site-packages"))
+        else sorted({p.resolve(): p for p in directory.glob("lib/python*/site-packages")}.values())
     )
     if len(found) != 1:
         raise RuntimeError(f"env {directory.name} has {len(found)} site-packages directories, not one")
