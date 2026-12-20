@@ -13,7 +13,6 @@ RECORDED = {
     "audio.classify/transformers",
     "yamnet",
     "sepformer",
-    "brouhaha",
 }
 """The backends whose batch-invariance case passed on an H100 in the Task 14b, 16 and 17 ORCD runs."""
 

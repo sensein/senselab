@@ -2,7 +2,8 @@
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one
 `intervals@3.0` wire form per item, a row per model frame and the columns `vad`, `snr` and `c50`, or one typed fault.
-A row is the model's frame step from the frame's start, the last ending with the audio. Imports are stdlib, numpy and
+A row is the model's frame step, centred on the middle of the frame's receptive field and clamped to the audio.
+Imports are stdlib, numpy and
 `senselab_worker`; `torch`, `pyannote.audio` and `brouhaha` load when the model is built. The model is gated: the
 token is `HF_TOKEN`.
 """
@@ -117,14 +118,15 @@ def load(init: dict[str, Any]) -> State:
 
 
 def intervals(values: numpy.ndarray, step_samples: int, samples: int, clock_id: str) -> dict[str, Any]:
-    """Return the `intervals@3.0` wire form of `values` `(frames, 3)`: a step cell per frame, the last ending with it.
+    """Return the `intervals@3.0` wire form of `values` `(frames, 3)`: one step-wide cell per frame, centred on it.
 
-    The audio has `ceil(samples / step_samples)` step cells. The model may return one frame more, which reads only
-    padding, and it is dropped.
+    Frame `k` reads `[k * step, k * step + RECEPTIVE_FIELD_SAMPLES)`; its row is the `step_samples` cell centred on
+    the middle of that window, clamped to `[0, samples)`. The audio has `ceil(samples / step_samples)` frames. The
+    model may return one more, which reads only padding, and it is dropped.
 
     Raises:
-        ValueError: when `values` is not `(frames, 3)` with a frame, has fewer frames than step cells or more than one
-            extra, or holds a kept value that is not finite.
+        ValueError: when `values` is not `(frames, 3)` with a frame, has fewer frames than the audio has or more than
+            one extra, or holds a kept value that is not finite.
     """
     if values.ndim != 2 or values.shape[0] < 1 or values.shape[1] != len(COLUMNS):  # noqa: PLR2004 - 2-D (frames, columns)
         raise ValueError(f"the model returned frames of shape {values.shape}, not (frames, {len(COLUMNS)})")
@@ -134,10 +136,11 @@ def intervals(values: numpy.ndarray, step_samples: int, samples: int, clock_id: 
     values = values[:cells]
     if not numpy.isfinite(values).all():
         raise ValueError("the model returned a frame value that is not finite")
-    step_ns, duration_ns = step_samples * SAMPLE_NS, samples * SAMPLE_NS
-    starts = numpy.arange(cells, dtype=numpy.int64) * step_ns
-    ends = numpy.minimum(starts + step_ns, duration_ns)
-    return scores_wire(starts.tolist(), ends.tolist(), values, COLUMNS, clock_id, step_ns, UNITS)
+    centres = 2 * numpy.arange(cells, dtype=numpy.int64) * step_samples + RECEPTIVE_FIELD_SAMPLES
+    duration_ns = samples * SAMPLE_NS
+    starts = numpy.clip((centres - step_samples) * (SAMPLE_NS // 2), 0, duration_ns)
+    ends = numpy.clip((centres + step_samples) * (SAMPLE_NS // 2), 0, duration_ns)
+    return scores_wire(starts.tolist(), ends.tolist(), values, COLUMNS, clock_id, step_samples * SAMPLE_NS, UNITS)
 
 
 def _frames_of(state: State, item: dict[str, Any], faults: FakeFaults) -> dict[str, Any]:
