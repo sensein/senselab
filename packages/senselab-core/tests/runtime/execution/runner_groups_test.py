@@ -599,3 +599,23 @@ def test_results_give_loop_ends_to_records_alone(tmp_path: Path) -> None:
     assert all(isinstance(o, Output) for o in [*records, *groups])
     assert [o.loops["l"].rounds for o in records if isinstance(o, Output)] == [2, 1]
     assert [o.loops for o in groups if isinstance(o, Output)] == [{}, {}]
+
+
+def test_results_name_only_an_upstream_failure_as_the_cause(tmp_path: Path) -> None:
+    """A blocked group names the failure of a job it reads, never that of a failed once job it does not read."""
+    document = {
+        "inputs": {"name": "list[json]", "other": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("u", TITLE), _task("a", JOIN), _task("j", JOIN, over="participant")],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("input.other", "u.title", "map"),
+            _edge("u.value", "a.values", "gather"),
+            _edge("t.value", "j.values"),
+        ],
+        "outputs": GROUPED,
+    }
+    rows = [{"name": "x", "other": "veto"}, {"name": "fail", "other": "y"}]
+    results = run_results(_plan(document, rows, ["p1", "p2"]), tmp_path)
+    joined = results.outputs("joined")
+    assert joined["p1"] == "t:x" and isinstance(joined["p2"], NotRun) and joined["p2"].kind == "blocked"
+    assert joined["p2"].because is not None and joined["p2"].because.type == "Untitled"

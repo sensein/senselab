@@ -239,6 +239,14 @@ class _Reader:
             for (node, element), e in sorted(self.latest.items())
             if e.kind == "failed" and e.failure is not None
         ]
+        self.failed_at: dict[str, list[tuple[str, tuple[int, ...], FaultRecord]]] = {}
+        for node, element, failure in self.failed:
+            self.failed_at.setdefault(round_of(graph, node)[0], []).append((node, element, failure))
+        self.parents: dict[str, set[str]] = {}
+        for edge in graph.edges:
+            if (source := split(edge.source)[0]) != INPUT:
+                self.parents.setdefault(split(edge.target)[0], set()).add(source)
+        self.position = {node: i for i, node in enumerate(order(graph))}
         self.held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
 
     def _splits(self, node: str) -> tuple[str, ...]:
@@ -273,9 +281,21 @@ class _Reader:
             return [self.latest.get((node, element))]
         return self.rounds.get((node, element)) or [None]
 
-    def _because(self, scope: _Scope) -> FaultRecord | None:
-        """Return the failure of a job of `scope` (or of its records) that failed, if one did."""
-        return next((failure for node, element, failure in self.failed if self._within(scope, node, element)), None)
+    def _because(self, node: str, scope: _Scope) -> FaultRecord | None:
+        """Return the failure of the nearest failed job upstream of `node`'s job in `scope`, if one failed.
+
+        Ancestors are walked level by level in the leaf graph; within a level, by graph order and then by element.
+        """
+        seen: set[str] = set()
+        level = {round_of(self.graph, node)[0]}
+        while level:
+            seen |= level
+            level = {parent for n in level for parent in self.parents.get(n, ())} - seen
+            for ancestor in sorted(level, key=lambda n: (self.position.get(n, len(self.position)), n)):
+                for held, element, failure in self.failed_at.get(ancestor, []):
+                    if self._within(scope, held, element):
+                        return failure
+        return None
 
     def _stopped(self, event: Event | None, scope: _Scope) -> Given | None:
         """Return why the job whose terminal event is `event` gave nothing, or None if it gave something."""
@@ -284,7 +304,7 @@ class _Reader:
         if event.kind == "failed":
             return event.failure
         if event.kind == "blocked":
-            return NotRun("blocked", self._because(scope))
+            return NotRun("blocked", None if event.job is None else self._because(event.job.node, scope))
         return NotRun("cancelled") if event.kind == "cancelled" else None
 
     def gave(self, name: str, scope: _Scope) -> tuple[EntryAddress | None, str | None, object] | Given:
