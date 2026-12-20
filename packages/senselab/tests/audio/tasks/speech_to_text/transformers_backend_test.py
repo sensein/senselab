@@ -10,7 +10,6 @@ import numpy
 import pytest
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.speech_to_text import huggingface as hf
-from senselab.audio.tasks.speech_to_text import token_confidence
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
@@ -136,16 +135,9 @@ def test_capture_leaves_a_generate_that_refuses_the_flags_untouched() -> None:
 
 
 @pytest.fixture
-def scored_without_torch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Score `_Windowed`'s rows as one block each, so the capture runs without torch; unreadable logits raise."""
-
-    def score(*, logits: list[Any], sequences: list[int], special_token_ids: object = None) -> list[dict[str, Any]]:
-        if logits == ["unreadable"]:
-            raise ValueError("unreadable logits")
-        return [{"tokens": [r], "token_logprob": [-0.5], "avg_logprob": -0.5} for r in sequences]
-
-    monkeypatch.setattr(token_confidence, "token_confidence_from_logits", score)
-    monkeypatch.setattr(token_confidence, "_sequences_of", lambda result: result.sequences)
+def torch_installed() -> None:
+    """Skip a test that scores real logits where torch is not installed."""
+    pytest.importorskip("torch")
 
 
 class _Windowed:
@@ -164,8 +156,15 @@ class _Windowed:
         self.calls: list[list[int]] = []
 
     def _generate(self, rows: list[int], bad: bool, **flags: bool) -> Any:  # noqa: ANN401
+        import torch  # noqa: PLC0415
+
         self.calls.append(rows)
-        return SimpleNamespace(logits=["unreadable"] if bad else [rows], sequences=rows)
+        if bad:
+            return SimpleNamespace(logits=["unreadable"], sequences=torch.zeros((len(rows), 1), dtype=torch.long))
+        logits = torch.full((len(rows), 8), -1e4)
+        for k, r in enumerate(rows):
+            logits[k, r] = 0.0
+        return SimpleNamespace(logits=[logits], sequences=torch.tensor(rows).unsqueeze(1))
 
     def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401
         windows = [(n, 2 if len(i["array"]) >= self.LONG else 1) for n, i in enumerate(inputs)]
@@ -177,7 +176,7 @@ class _Windowed:
 
 
 @pytest.mark.logic
-def test_a_batch_with_an_unrecorded_call_fails_loudly(scored_without_torch: None) -> None:
+def test_a_batch_with_an_unrecorded_call_fails_loudly(torch_installed: None) -> None:
     """Blocks that cannot be attributed to their items raise; `handle` then runs each item alone."""
     pipe = _Windowed()
     state = hf.State(pipe, 16000, WHISPER_FRAME_NS)
@@ -200,7 +199,7 @@ def test_a_lone_items_partial_blocks_are_not_merged_into_a_confidence() -> None:
 
 @pytest.mark.logic
 def test_a_confidence_block_is_never_paired_with_an_item_by_position_when_a_call_recorded_none(
-    scored_without_torch: None,
+    torch_installed: None,
 ) -> None:
     """Two items, three windows, one of the two generate calls unreadable: the lone window's item gets no confidence."""
     pipe = _Windowed()
