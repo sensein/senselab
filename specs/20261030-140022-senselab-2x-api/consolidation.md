@@ -100,7 +100,7 @@ counts as neither open nor closed.
 | C-9 | `audio.noise_floor`@1 | per-band (third-octave) bias-corrected floor and stationary tonal sources; backend `numpy` | Phase 5 | 6 | open | owner decision 33: the general members become `audio.noise_floor` in Phase 5; `scope="residual"`, hum and impulses were triage's and are deferred with it; a floor computed over `signal.envelope(dbfs)` must exclude floor-valued samples (`FLOOR_DBFS`, unmeasured) and takes triage's smoothed dB envelope from the gap recorded at C-2 |
 | C-10 | `audio.speaker_enrollment`@1 | `aggregate`, `min_speech_s`; runs `over=` the participant key; backend `numpy` | 20c | 3 | open | similarity split to C-19 |
 | C-11 | `pipelines/voice_activity.py` | a composition, no task and no parameter: `audio.diarize` then `signal.spans` with `op="union"`, `label="voice"` (`signal.spans`@2); the run config's `pipelines.voice_activity.model` names the diarization model | 19b | 4 | open | Task 19b (PR 718 on the code line): `detect_voice_activity` ported, parity against 1.x at alpha `c4bb902b` run locally on cpu (segments 3, 7, 7 from 1.x, intervals 3, 6, 6 from the pipeline, the union merging on the two overlapped recordings, boundaries 0 ns apart), owed on cuda (`step-voice-activity.sh`); `loudness_confidence_track` and `adaptive_speech_posteriors` are not migrated (owner decision 33); `qc_voice_activity_detection` stays open, owner Phase 5; R-376 |
-| C-12 | `audio.redact`@1 | `fill`, `padding_s`; backend `numpy`; `speech_pii` is a pipeline (29c) | 29a | 1 | open |  |
+| C-12 | `audio.redact`@1 | `pad_s`, `fill`, `bleep_hz`; backend `numpy`; `speech_pii` is a pipeline (29c) | 29a | 1 | closed | `plan_redactions` (listed under C-16: `signal.spans` has no padding operation) and `apply_redactions` ported (Task 29a, PR 727 on the code line): `Audio` + `TextSpans` + `Transcript` in, masked `Audio` and the masked `Intervals` out; the words a span touches are masked, grown by the transcript's `time_step_ns` and by `pad_s`; a span that cannot be placed fails its item (R-379); parity against 1.x at alpha `c4bb902b` on LibriSpeech, cpu (`test_member_plan_redactions_parity`, `test_member_apply_redactions_parity`) |
 | C-13 | `signal.channels`@1 | `op`, `channels`; output `channels`, `like=series`; backend `numpy` | 11a | 2 | closed | `signal.resample` split to C-20; both members ported (Task 11a), parity against 1.x at the pool mark on synthetic input (`tests/signal/data/preprocessing_1x.json`); the open ceiling is 36 |
 | C-14 | `signal.windows`@1 | `length_s`, `hop_s`, `tail` (`pin`, `fold`, `drop`), `min_tail_s`; backend `numpy` | 11c | 5 | open | split from C-3; `window_starts` and `squim_plan_windows` ported (Task 11c), parity against 1.x on synthetic input; the group stays open for `align="events"` (`hear_centred_windows`, needs an optional `Events` port), `hear_scan_windows` (Phase 5) and the triage `task_squim_windows` |
 | C-15 | `signal.activity`@1 | `on_level`, `off_level`, `relative`, `min_duration_s`, `min_gap_s`; backend `numpy` | 12a | 2 | closed | split from C-4; `propose_spans` ported (Task 12a), parity against 1.x on a synthetic track; the audio_analysis `propose_regions` is not migrated; the open ceiling is 33 |
@@ -293,6 +293,7 @@ counts as neither open nor closed.
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
+| `plan_redactions` | `audio/tasks/redaction/api.py:29` | M | 29a | none | none |
 | `apply_redactions` | `audio/tasks/redaction/api.py:71` | M | 29a | `bleep_hz=None` | none |
 
 ### C-13: `signal.channels`
@@ -324,7 +325,6 @@ counts as neither open nor closed.
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `group_extents_into_runs` | `audio/tasks/spans/api.py:223` | M | 12a | none | none |
-| `plan_redactions` | `audio/tasks/redaction/api.py:29` | M | 29a | none | none |
 | `speaker_share_merge` | `audio/workflows/triage/speaker_share.py:16` | T | deferred (triage) | none | none |
 | `speaker_share_subtract` | `audio/workflows/triage/speaker_share.py:34` | T | deferred (triage) | none | none |
 
