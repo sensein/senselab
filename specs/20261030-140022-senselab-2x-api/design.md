@@ -312,6 +312,15 @@ list, and declared `audio` twice without a type. The builder as built (`kernel/p
   results. Wiring a list into an item port without `map` is a type error
   ([ADR-001](adr/ADR-001-graph-format.md)). `over=` names only a dataset grouping key (`session`,
   `participant`, `corpus`) taken from the dataset's entities (section 4.6).
+- **Gather into `over`.** *Amended 2026-12-19 (owner decision "Extend gather").* A `gather` into an `over` node from a
+  node split over (record, element) delivers one flat `list[T]` per group: every element of every record of the
+  group, ordered by record and then by element. A record of no element adds nothing, and a group of such records reads
+  `[]`. A gather from a per-record node stays every record (ADR-001); a per-record node gives an `over` node its
+  group's records by a plain edge. An `over` node that no per-record or per-group read reaches is refused at
+  validation (`over_without_records`), so `p.gather(...)` of a per-record node alone into one fails at `add`, not at
+  `sl.plan`. A node split deeper than (record, element) stays `over_fed_per_element`. Speaker enrolment needs
+  this: 1.x pools every 2 s window of every recording of a participant (`map(audio)` -> `signal.windows` ->
+  `signal.crop` -> `map(clips)` -> `audio.embeddings`, then `p.gather(...)` into `over="participant"`).
 - **Routing and loops.** `p.route(gate, then, otherwise)` and `p.cases(...)` take the `bool` output of any declared
   task as a gate; `p.loop(body, until=..., carry=..., max_rounds=n)` stops on a `bool` output of the body.
   A route walks its gates in case order, and the first that is not false decides. True runs that case. An `Absent`

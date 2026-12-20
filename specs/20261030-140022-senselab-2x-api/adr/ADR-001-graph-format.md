@@ -195,12 +195,18 @@ the 2026-11-05 amendment on nested fan-outs and on the Phase 3 limit on a map ov
   means all records. The key is checked against the dataset's entities when a plan is made (`unknown_grouping_key`).
   A group's output may feed a per-record node, and each record reads its group's value. Feeding it into another
   group's node is `group_mismatch` for now.
+  *Amended 2026-12-19 (owner decision "Extend gather").* A `gather` drops its source's last split, and the `over`
+  node then groups what is still split over the records. A gather from a per-record node is therefore every record,
+  as above; a gather from a node split over (record, element) is one flat list per group, every element of the
+  group's records by record and then by element. An `over` node that no per-record or per-group read reaches is
+  `over_without_records` at validation.
 - **Element fan-out.** A `map` over a node's `list[T]` output is a split over that output, nested in the node's own
   splits, including over a per-record node's list output. A node's splits are the longest of its inputs' splits, and
   every other must be a prefix of it. The issues are distinct:
   - `nested_fan_out`: two splits that would cross;
   - `gather_into_split`: a gather into a node still split over what it gathers;
   - `over_fed_per_element`: an `over` node fed below the records.
+  - `over_without_records`: an `over` node that no per-record or per-group read reaches (amended 2026-12-19).
 
   Element identity is the content rule of owner decision 9; the format names no index.
 - **`collect`.** Several `collect` edges into one `list[T]` port, with distinct positions dense from 0, give the port
