@@ -547,6 +547,7 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
     root = Path(__file__).parents[4] / "packages/senselab/src/senselab/data/env_locks/inputs.yaml"
     inputs = read_lock_inputs(root)
     assert set(inputs) == {
+        "av",
         "crisperwhisper",
         "vllm-server",
         "pii-spans",

@@ -5,7 +5,7 @@ A key holds the batch formation of the request a job is sent in (`request_compon
 """
 
 import sysconfig
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -16,9 +16,10 @@ from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.declare import InconsistentInputs
 from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy, ResolvedModel
 from senselab_core.kernel.license import License
-from senselab_core.kernel.signals import Recording, StaleSource, UndecodableSource
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.signals import FileStamp, Recording, StaleSource, UndecodableSource
 from senselab_core.kernel.wire import WireFormatRetired
-from senselab_core.runtime import audio_io
+from senselab_core.runtime import audio_io, video_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
@@ -97,17 +98,24 @@ def code_license(run: RunConfig, placement: Placement, call: Call) -> License | 
 def stale(job: Job) -> FaultRecord | None:
     """Return the content fault of a job one of whose file-backed inputs no longer matches its stamp, else None."""
     for value in job.values.values():
-        for group in value.groups.values() if isinstance(value, Recording) else ():
-            source, stamp = getattr(group, "source", None), getattr(group, "source_stamp", None)
-            if source is None or stamp is None:
-                continue
+        for source, stamp, check in _stamped(value):
             try:
-                audio_io.check(stamp, source)
+                check(stamp, source)
             except (StaleSource, UndecodableSource) as exc:
                 return FaultRecord.from_exception(exc)
             except OSError as exc:
                 return FaultRecord.from_exception(StaleSource(f"{source} cannot be read: {exc.strerror or exc}"))
     return None
+
+
+def _stamped(value: object) -> Iterator[tuple[str, FileStamp, Callable[[Any, str], None]]]:
+    """Yield `(path, stamp, check)` of each file a value is read from: a recording's stamped groups, a video."""
+    if isinstance(value, Video):
+        yield value.source, value.stamp, video_io.check
+    for group in value.groups.values() if isinstance(value, Recording) else ():
+        source, stamp = getattr(group, "source", None), getattr(group, "source_stamp", None)
+        if source is not None and stamp is not None:
+            yield source, stamp, audio_io.check
 
 
 def read_held_input(held: InputReader, locator: Path, identity: str) -> object:

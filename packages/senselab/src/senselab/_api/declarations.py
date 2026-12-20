@@ -52,6 +52,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.enhancement.speechbrain_backend",
     "senselab.audio.tasks.scene_quality.brouhaha_backend",
     "senselab.audio.tasks.redact.mask",
+    "senselab.multimodal.tasks.demux.declaration",
+    "senselab.multimodal.tasks.demux.pyav_backend",
     "senselab.labels.tasks.membership",
     "senselab.text.tasks.pii_spans.transformers_backend",
     "senselab.text.tasks.pii_spans.vllm_backend",

@@ -25,8 +25,16 @@ RECORDS = yaml.safe_load(lic.ENV_LICENSES.read_text())
 def test_every_locked_package_has_a_record_at_its_pinned_version(env: str) -> None:
     """A lock and its records cover the same packages at the same versions, so a bump without a re-read fails."""
     pins = lic.lock_pins((LOCKS / f"{env}.txt").read_text())
-    have = {name: entry["version"] for name, entry in RECORDS["envs"][env].items()}
+    have = {name: entry["version"] for name, entry in RECORDS["envs"][env].items() if " bundles " not in name}
     assert have == pins
+
+
+@pytest.mark.contract
+def test_the_av_env_records_each_library_its_wheel_bundles() -> None:
+    """The run-time records of the `av` env hold every library its wheel bundles, so a run sees their licenses."""
+    declared = lic.load_policy().bundled["av"]
+    recorded = {n.partition(" bundles ")[2]: e for n, e in RECORDS["envs"]["av"].items() if n.startswith("av bundles ")}
+    assert {lib: r.expression for lib, r in declared.items()} == {lib: e["expression"] for lib, e in recorded.items()}
 
 
 @pytest.mark.contract

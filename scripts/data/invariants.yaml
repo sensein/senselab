@@ -60,4 +60,10 @@ invariants:
 - path: packages/senselab/src/senselab/audio/tasks/classify/transformers.py
   name: FRAME_MS
   reason: The kaldi fbank frame length the AST feature extractor applies in its own code; the model's, not a site's.
+- path: packages/senselab-core/src/senselab_core/testing/synth_video.py
+  name: PCM_BYTES
+  reason: Bytes of one 16-bit PCM sample, the sample format the test AVI writes.
+- path: packages/senselab-core/src/senselab_core/testing/synth_video.py
+  name: BITMAP_INFO_HEADER_BYTES
+  reason: The size of the BITMAPINFOHEADER of the AVI format, a field of the file.
 pending: []
