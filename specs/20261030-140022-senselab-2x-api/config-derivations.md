@@ -1107,3 +1107,32 @@ Text and words are compared as letters and digits only, casefolded after NFKC, s
 ## packages/senselab-core/src/senselab_core/testing/contracts.py (Task 29a)
 
 `TRANSCRIPT_PORT` `transcript` names the port whose contract transcript has the text the contract `TextSpans` are over, so that a task reading both gets coherent items; a transcript on another port adds a last word set by the port, as before. Its words fill the contract audio (100 ms) and are timed on the nanosecond grid `CONTRACT_STEP_NS`. Every input of an item with one anchored recording is on that recording's clock, as the inputs of one recording are.
+## packages/senselab/src/senselab/_api/declarations.py (Task 20c)
+
+### SpeakerEnrollmentParams.aggregate, trim_fraction
+
+`aggregate` `spherical_mean`: the default of 1.x `estimate_speaker_embedding_from_audios`. The embeddings are unit-normalised on entry and the result is the unit mean direction, the von Mises-Fisher maximum-likelihood direction; a plain mean of unnormalised vectors would count each recording by its norm, which follows loudness and how much speech fills a window. `trimmed_mean` and `medoid` are the other two aggregators 1.x offers; `medoid` is the embedding with the least summed angular distance `arccos(clip(cos))` to the others. `trim_fraction` 0.1: 1.x's `_TRIM_FRACTION`, the share of embeddings `trimmed_mean` drops from the low end of each one's cosine to the mean direction of the others; nothing is accepted or rejected on it, and it is below 0.5 so that most of the embeddings remain. It applies to `trimmed_mean` only, and another value with another aggregate is refused at validation so that it never enters a key it does not change.
+
+The member `estimate_speaker_embedding` had seven defaults. `model` is the model of the upstream `audio.embeddings` call: the enrolment is in the `space` of its inputs, and a mix of spaces is a content fault. `window_s` 2.0 and `hop_s` 1.0 (`PROFILE_WINDOW_S`, `PROFILE_HOP_S`) are the window grid of the upstream embeddings, the `length_s` and `hop_s` of a `signal.windows` call that precedes the enrolment: 1.x measured that grid at cross-file centroid stability 0.890 and cross-subject separation 0.168, against 0.331 for a 0.5 s window on a 0.25 s hop carrying four times the windows. This task windows nothing, so it holds neither; the parity test builds the grid with `signal.windows` at those values and checks it equals 1.x's window starts. `created_at` and `file_ids` are provenance, which the run records for its jobs. `reject_contamination` (default False) selected the dominant cluster of the pooled windows by a fitted gap-significance profile; it is a decision, off by default in 1.x, and is not ported.
+
+### SpeakerSimilarityParams.measure, centre
+
+`measure` `cosine`: the score of 1.x `verify_speaker`, a cosine of two embeddings; its `threshold` 0.25 turned the score into a verdict and is the caller's, not a param, so no value is fitted here. `centred_cosine` is 1.x `centred_cosine_similarity`, the cosine after subtracting a mean, which 1.x measured as necessary for HeAR embeddings (within-class 0.977 against between-class 0.918 raw, +0.653 against -0.256 centred). `centre` is that mean, given by the caller: 1.x defaulted it to the mean of the rows supplied, which for one pair of embeddings is their own mean, so that the two centre to opposite vectors and every score is -1. The default is therefore no value, and `centred_cosine` without one is refused at validation.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_enrollment/centroid.py (Task 20c)
+
+`MIN_RECORDINGS` 2: 1.x refused fewer than two non-zero vectors in `describe_embedding_distribution`, and its trimmed mean fell back to the plain mean when trimming would leave fewer than two. One recording is not a sample of a speaker's distribution. A recording with no direction (a zero vector) is set aside and not counted, as in 1.x.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_similarity/similarity.py (Task 20c)
+
+`UNTIMED` `untimed`: the clock of the result's `Span`, which is empty at 0. An `Annotation` has a `span` and a similarity of two embeddings is about no time, so the span names no interval and no clock the runtime moves.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (Task 20c)
+
+### annotation@1
+
+`holds: producer`. An `Annotation` always has a label or a value, and no single field pattern names both, so the rule is its `producer`, which every annotation has and which is non-empty by its type: an annotation is never empty.
+
+## packages/senselab/tests/audio/tasks/speaker_parity/speaker_parity_test.py (Task 20c)
+
+`SPEAKERS` 3 and `PER_SPEAKER` 3: the first three speakers of LibriSpeech test-clean and their first three utterances, so that an enrolment pools nine or more windows from several recordings and the nearest-centroid check has others to be nearer than. The verification pairs are every pair of the nine utterances cropped to `CROP_S` 4 s, so that 1.x encodes each pair as one batch with no padding; the scores are compared within the run config's `score` threshold (1e-6 relative and absolute). The enrolment on 1.x's own window vectors is compared within the same threshold, since the vectors are the same and only the pooling differs. The end-to-end enrolment (2.x windows, embeddings and pooling) is compared within the `embedding` threshold, the standard one for embeddings, and each speaker's centroid must be nearer its 1.x centroid than any other speaker's: 1.x floors a window's start to a sample from a float of seconds (`3.8499999999999996 * 16000` is 61599), so its pinned tail window is one sample longer than 2.x's, which differs by 1e-5 in cosine, above the `score` threshold. The golden's `CENTRED_VECTORS` 6 vectors of `HEAR_DIM` 512 (the size 1.x's `centred_cosine_similarity` accepts) share a component `CENTRED_SHARED` 5.0 times a unit normal, so that centring changes the cosines as it does for HeAR.
