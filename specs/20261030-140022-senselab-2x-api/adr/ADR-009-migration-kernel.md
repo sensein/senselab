@@ -301,6 +301,29 @@ out-of-memory crash.
 - **Use in senselab.** senselab already names every stateful upstream of a node, its gates included, in one scalar
   zip (Task 6b), so G-31's reading of an unnamed upstream is not relied on; the guard test pins that.
 
+## Amendment 2026-12-20: pixi envs, and the GPL ffmpeg build in an env of its own (Phase 4 Task 29d)
+
+- An env whose lock is `<name>.pixi.lock` is a pixi env (design §4.4). Its manifest `<name>.pixi.toml` sits beside it. The
+  build copies both into its directory (`<name>-<overlay>-<uuid>/pixi.toml`, `pixi.lock`) and runs `pixi install --locked
+  --manifest-path`, so a lock that is not the manifest's resolution fails the build. The prefix is `.pixi/envs/default/`:
+  its interpreter runs the worker, and the worker runtime and the backend's worker modules are overlaid into its
+  site-packages as in a venv. The env record, the lease and the overlay naming are the venv's; the context records the
+  lock's file digest (`env_lock`) and `identity_digest("conda-set@1", ...)` over the prefix's `conda-meta` package names
+  (`wheel_set`), and no torch index. `pixi` is found on `PATH` or in the `bin` of the `.pixi` directory of the home directory.
+- The `ffmpeg` env is a pixi env: Python 3.12, numpy and conda-forge's `ffmpeg` of the `gpl_*` build (libx264, libx265 and
+  the GPL libraries enabled; `ffprobe` beside it), locked for linux-64 only. It is the one env GPL-licensed ffmpeg is
+  installed in (owner decision, 2026-12-14); the main env and every other env stay free of it. Its run-time license
+  records are the lock's: each conda package's declared `license`, read by `scripts/check_licenses.py --pixi ffmpeg` into
+  `env_licenses.yaml`, so the backend's license is the AND of them and `GPL-2.0-or-later` (the build) is strong copyleft:
+  a run whose policy refuses it is refused `video.standardize` at plan time, whichever backend.
+- The code-version record is `code-versions@2`: each source's digest is written once in a table and each entry lists the
+  sources it names; an entry whose digest of a source is another holds all its digests itself. The record had reached the
+  per-file fixture budget (256000 bytes); `code-versions@1` is still read, so a base record of that format can be attested
+  against.
+- `senselab_worker.files` holds what a worker that writes a file shares with the host: the request's output directory key,
+  the container tags `video-info@1` and `video-file@1` (moved from `kernel.media`, which imports them), `verify_file` and
+  `video_wire`. The kernel still imports no decoder, container library or OS module.
+
 ## Amendment log
 
 - 2026-10-30: the worker runtime is the base of the dependency direction, not a kernel dependent.
@@ -318,3 +341,4 @@ out-of-memory crash.
 - 2026-12-08: the vendored pydra is at r13, r11 plus partial finds, the dry verdict, served records, JSON job carriage, element paths, batched-callable records, required class memory and keyed element pairing (Task 4d-1g).
 - 2026-12-09: the vendored pydra is at r16, r13 plus lazy fields in containers (G-28) and grouping combiners (G-29); senselab compiles `collect` and `over=` on them (Task 5 part 2).
 - 2026-12-09: the vendored pydra is at r18, r16 plus the record-based hash-change check (G-34) run before the commit (G-35); senselab compiles `absent: accept` on it (Task 6a).
+- 2026-12-20: a pixi env is built from `<name>.pixi.lock` and its manifest; the GPL `ffmpeg` build is the env of its own (Task 29d).

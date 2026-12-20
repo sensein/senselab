@@ -265,6 +265,9 @@ class CrisperWhisperCt2: ...
   - `Env.host()`: in-process, in the locked senselab venv. It is allowed only when that lock
     covers the backend.
   - `Env.isolated(name)`: a locked uv venv, or a pixi env for R, Java and native stacks.
+    - Amended 2026-12-20 (Task 29d): a pixi env is built from `<name>.pixi.lock` and the manifest beside it, and the
+      first is `ffmpeg` (conda-forge's GPL ffmpeg with libx264 and `ffprobe`); the `ADR-009` amendment of that date
+      has the build and the license.
   - `Env.server(name)`: the env of a long-lived engine process such as vLLM. A service is a
     resident resource in a pool worker of class `svc` (`execution.md`).
 - **Env identity** follows I-2 (section 4.8).

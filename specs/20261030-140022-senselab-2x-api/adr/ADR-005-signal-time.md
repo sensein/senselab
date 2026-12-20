@@ -142,3 +142,37 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   codec libraries into it; a probe through the env starts a worker to read what the decoding worker reads anyway.
 - **A one-sample timestamp tolerance.** It refuses ordinary Matroska and WebM audio, whose timestamps are whole
   milliseconds.
+
+## Amendment 2026-12-20: a video is an output, kept as a blob (Phase 4 Task 29d)
+
+- A task may output a `Video`. Its backend's worker writes the encoded file into a directory the request names
+  (`_output_dir`, a reserved request key beside `_fault`, set only for a task with a `Video` output port), and returns the
+  `video@1.0` wire form of that file. The wire form's stat fields (`mtime_ns`, `inode`, `device`) are zero: the worker
+  states what it wrote, and the host stamps the file it keeps, so the form is the same for the same bytes.
+- The host keeps the file in the store under its content: `<store>/sidecars/blobs/<content>/<content>.mp4`, `<content>` the root
+  of the file's content identity. It reads the bytes itself and refuses (a content fault) a file outside the request's
+  directory and a file whose size or content differs from the worker's stamp; a blob of that name whose bytes differ is
+  replaced, and two outputs of one content are one file. The output `Video` is stamped over the kept file.
+- A store entry holds the output as `video-blob@1.0`: the blob's path under `sidecars/blobs` and the stamp without the stat
+  fields, with the anchor. It names no absolute path and no inode, so the output identity (`output@3` over the entry's
+  form) is the same wherever the store is and whoever wrote it; reading the entry resolves the form back to the
+  `video@1.0` form over the blob, its stat fields read from the file (`blobs.resolved`). An entry whose blob is gone is not
+  read: the job runs again.
+- An output `Video` is on its input's clock (`like=` the input): the worker returns the input's anchor, so a re-encode of a
+  recording is the same recording on the same clock and a `multimodal.demux` of either is on that clock. The clock is not
+  renamed after the new file's identity.
+- A file that has no video stream, no decodable frame or that cannot be read is an `Absent` output of cause `no-video`,
+  `no-frames` or `unreadable` (content class: the file cannot have the value, so the absence is a result and is reused).
+  A file that is empty, whose encode fails or times out, or whose output fails the check is a content fault.
+- The worker verifies the input against its stamp by reading it whole before it hands the path to `ffmpeg`, which cannot
+  read through the chunk-checked reader of a seekable container, and again after the encode: an input that changed during
+  the encode is a content fault, and no output is returned.
+
+### Alternatives rejected
+- **A pydra file output (`pathlib.Path` in the job's work directory).** The store would copy the file into the entry, but
+  the work directory of a pool job is pydra's and not known where a backend's result is read; the request's own directory
+  under the store needs no knowledge of it and moves the file by one rename.
+- **The `video@1.0` wire form in the entry.** It holds an absolute path and the stat fields of the writing host, which
+  are not in the I-JSON range of the canonical form and would make the output identity depend on them.
+- **Naming the output's clock after its own identity.** The re-encode would be a new recording as far as every clock
+  consumer is concerned, and its audio would not align with the original's.

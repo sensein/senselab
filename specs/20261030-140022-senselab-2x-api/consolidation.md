@@ -137,6 +137,7 @@ counts as neither open nor closed.
 | C-46 | `signal.segment`@1 | `method` (`rank_cut`, `pause_aware`), `max_segment_s`; backend `numpy` | Phase 5 | 2 | open | new (adjudication) |
 | C-47 | `audio.uncertainty.evidence_pool`@1 | the independent presence voters of a run; host | — | 2 | not migrated | new (adjudication); owner decision 33: audio_analysis glue, not migrated |
 | C-48 | `audio.session_floor`@1 | per-recording C-9 outputs `over=` the session key; backend `numpy` | deferred (triage) | 3 | open | new (adjudication): the session scope the plan gave C-9; owner decision 33: the session floor is triage's; `cross_recording_baseline` is not migrated (a `signal.summarize` composition) |
+| C-49 | `video.standardize`@1 | `profile`, targets; backends `libx264`, `nvenc` | 29d | 1 | closed | 1.x `standardize_video_encoding` (#625) at the provisional mark `4e2a823766190d43a848b0b79f74aea76cc9efc4` (branch `feat/video-standardize-encoding`; Task 1 reconciles on merge); `profile` has no default, so `nvenc` can refuse `archival` through `supports`; 1.x `cache_dir` and `max_seconds` are the store's and `signal.crop`'s |
 
 ## Members
 
@@ -589,6 +590,12 @@ counts as neither open nor closed.
 | `session_floor_db` | `audio/workflows/triage/background_model.py:668` | T | deferred (triage) | `p=None` | none |
 | `session_background` | `audio/workflows/triage/session_background.py:197` | T | deferred (triage) | `p=None` | `NO_FOREGROUND='not applicable: no foreground'`, `NO_SPEECH_TASK='no qualifying speech task'`, `SPEECH_RESIDUAL_SOURCE='speech_residual'`, `FRAME_SETS=('whole', 'speech', 'non_speech')` |
 | `cross_recording_baseline` | `audio/workflows/audio_analysis/noise_floor.py:598` | M | not migrated | none | none |
+
+### C-49: `video.standardize`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `standardize_video_encoding` | `video/tasks/standardize_encoding/api.py:504` | `4e2a8237` | 29d | `profile='archival'`, `resolution_mode='fit'`, `resolution_multiple=2`, `fps=None`, `audio_rate=None`, `audio_channels=None`, `crf=23`, `threads=4`, `backend='libx264'`, `allow_copy=True`, `verify=True`, `model=None`, `cache_dir=None`, `max_seconds=None` | `PROFILES` (`slow`, `veryfast` and NVENC `p7`, `p4`), `DEFAULT_CRF=23`, `DEFAULT_THREADS=4`, `DEFAULT_AUDIO_KBPS=192`, `MAX_KEYINT=300`, `PTS_TOLERANCE_MS=1.0`, `AUDIO_TOLERANCE_S=0.05`, `_TIMEOUT_S=43200` |
 
 ## Candidates found distinct or not a task
 

@@ -119,7 +119,8 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | #660 | `audio/tasks/preprocessing/`, `utils/` | already carried by `signal.resample` |
 | #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head `e785d91580676a880976f6461ceaa4505d4952d2` (Phase 4 Task 14, PR 711; every hidden layer in Task 14b); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
-| #646, #636, #625 | `video/tasks/` | deferred with video (owner, 2026-12-12): not ported in Phase 4 |
+| #625 | `video/tasks/standardize_encoding/` | ported into `video.standardize` (Phase 4 Task 29d; C-49) from the PR head `4e2a823766190d43a848b0b79f74aea76cc9efc4`, the provisional mark; Task 1 reconciles on merge |
+| #646, #636 | `video/tasks/` | deferred with video (owner, 2026-12-12; back in scope 2026-12-14): Tasks 29e-29h |
 | #645 | `utils/evaluation/`, `utils/data_structures/events*` | left on 1.x; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
