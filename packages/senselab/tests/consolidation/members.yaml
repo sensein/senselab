@@ -25,7 +25,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 22fdd19bb65e76e8904c5a485557d71a881971e166a49824f7ecf993ac990f49
+    sha256: 4ccc4da53124b0d7638d002945d65f0e808e6f6cae777f9aa3bfb5147261cda6
     owner: 1b
     status: ported
     former_defaults: {}
@@ -75,8 +75,8 @@ groups:
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/ssl_embeddings/api.py
     sha256: 870b7e83f137740ec64959ced2494c34e6883f63ccbc2b3ee029d80498163bac
-    owner: Phase 5
-    status: open
+    owner: 14b
+    status: ported
     former_defaults:
       cache_dir: None
   - name: extract_ssl_embeddings_s3prl
@@ -1158,7 +1158,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 22fdd19bb65e76e8904c5a485557d71a881971e166a49824f7ecf993ac990f49
+    sha256: 4ccc4da53124b0d7638d002945d65f0e808e6f6cae777f9aa3bfb5147261cda6
     owner: 1b
     status: open
     former_defaults: {}
@@ -2110,7 +2110,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 22fdd19bb65e76e8904c5a485557d71a881971e166a49824f7ecf993ac990f49
+    sha256: 4ccc4da53124b0d7638d002945d65f0e808e6f6cae777f9aa3bfb5147261cda6
     owner: 1b
     status: open
     former_defaults: {}

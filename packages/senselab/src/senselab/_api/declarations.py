@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import ParamsOrdered, TaskParams, task
-from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript
+from senselab_core.kernel.results import Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
 
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE, PiiProfile, packaged_profile
@@ -122,18 +122,32 @@ class Diarize:
 
 
 class EmbeddingsParams(TaskParams):
-    """Params of `audio.embeddings`: the model's `output` layer, `mean`-pooled into one vector."""
+    """Params of `audio.embeddings`: the model's `output` layer or `all` its hidden layers, `mean`-pooled or not."""
 
-    layers: Literal["output"] = "output"
-    pool: Literal["mean"] = "mean"
+    layers: Literal["output", "all"] = Field(
+        default="output",
+        description="`output`: the model's output layer; `all`: every hidden layer, the embedding layer first.",
+        examples=["all"],
+    )
+    pool: Literal["mean", "none"] = Field(
+        default="mean",
+        description="`mean`: one frame, the mean over the item's frames; `none`: a vector per frame of the model.",
+        examples=["none"],
+    )
 
 
-@task(name="audio.embeddings", version="1", kind="transform", replaces=("speaker_embeddings",), data_sources=_PROFILE)
+@task(name="audio.embeddings", version="2", kind="transform", replaces=("speaker_embeddings",), data_sources=_PROFILE)
 class Embeddings:
-    """Embed mono speech as one `Embedding`, in the space of the model that produced it."""
+    """Embed mono speech in the space of the model that produced it.
+
+    The output layer mean-pooled is one `Embedding`, and `layer_embeddings` is `Absent` (`not-measured`). Any other
+    choice of `layers` and `pool` is one `LayerEmbeddings`, a stack of layers by frames, and `embedding` is `Absent`.
+    A backend that does not give a choice refuses it at plan time. `layers="all"` runs the model with every hidden
+    layer held, so its items are limited in length (a content fault names the limit).
+    """
 
     inputs = {"audio": Audio}
-    outputs = {"embedding": Embedding}
+    outputs = {"embedding": Embedding, "layer_embeddings": LayerEmbeddings}
     Params = EmbeddingsParams
 
 

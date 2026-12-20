@@ -288,7 +288,7 @@ def test_a_parity_decision_records_the_thresholds_of_its_run_config(tmp_path: Pa
     assert not packaged.agree and packaged.thresholds == RunConfigFile.load().thresholds.canonical_digest()
     assert mine.agree and mine.thresholds == RunConfigFile.load(config).thresholds.canonical_digest()
     assert mine.format == "parity-comparison@1.1" and mine.against == "reference"
-    framed = ("events@2", "intervals@3", "transcript@3")
+    framed = ("events@2", "intervals@3", "layer-embeddings@1", "transcript@3")
     assert mine.frames == dict.fromkeys(framed, 1) and par.decide(outputs, reference, EXACT).frames == dict.fromkeys(
         framed, 0
     )

@@ -1,0 +1,81 @@
+format: embedding-memory@1
+default_pass_bytes: 4294967296
+models:
+  facebook/wav2vec2-base:
+    cpu:
+      all:
+        fixed_bytes: 242370318
+        bytes_per_second: 15503982.499
+        measured:
+        - - 30.0
+          - 707489792
+        - - 60.0
+          - 1005416448
+        - - 120.0
+          - 2004099072
+        - - 180.0
+          - 2984022016
+      output:
+        fixed_bytes: 90424060
+        bytes_per_second: 16175351.611
+        measured:
+        - - 30.0
+          - 575684608
+        - - 60.0
+          - 1005731840
+        - - 120.0
+          - 1998573568
+        - - 180.0
+          - 2985861120
+    cuda:
+      all:
+        fixed_bytes: 175199493
+        bytes_per_second: 12396774.255
+        measured:
+        - - 30.0
+          - 547102720
+        - - 60.0
+          - 790892544
+        - - 120.0
+          - 1580552192
+        - - 180.0
+          - 2370820096
+      output:
+        fixed_bytes: 37077930
+        bytes_per_second: 13006134.093
+        measured:
+        - - 30.0
+          - 427261952
+        - - 60.0
+          - 790892544
+        - - 120.0
+          - 1580552192
+        - - 180.0
+          - 2370820096
+  openai/whisper-large-v3:
+    cpu:
+      all:
+        fixed_bytes: 751683480
+        bytes_per_second: 18754612.068
+        measured:
+        - - 30.0
+          - 1007849472
+        - - 60.0
+          - 1657028608
+        - - 120.0
+          - 3002236928
+        - - 180.0
+          - 3776794624
+    cuda:
+      all:
+        fixed_bytes: 411616204
+        bytes_per_second: 16990055.268
+        measured:
+        - - 30.0
+          - 906772480
+        - - 60.0
+          - 1431019520
+        - - 120.0
+          - 2446053376
+        - - 180.0
+          - 3459117056

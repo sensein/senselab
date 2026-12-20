@@ -66,9 +66,10 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"embedding": <embedding@1.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"embedding": ..., "layer_embeddings": <Absent>}}` per item, or its typed fault.
 
     Raises:
-        ValueError: on a backend param; this backend takes none.
+        ValueError: on a backend param, which this backend takes none, or a `layers` or `pool` but the output layer
+            mean-pooled.
     """
-    return handle_items(state, items, params, "speechbrain", EXPECTED_RATE, MIN_INPUT_NS)
+    return handle_items(state, items, params, "speechbrain", EXPECTED_RATE, MIN_INPUT_NS, layered=False)

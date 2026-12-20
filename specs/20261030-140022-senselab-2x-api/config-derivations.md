@@ -412,7 +412,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms. `layer-embeddings@1` is quantised at the `embedding` grid like `embedding@1`; its layers × frames × hidden components each risk a bucket edge, so, as for `embedding@1`, a recomputation on other hardware is expected to miss and never to hit wrongly. Its reuse is not measured.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -464,6 +464,14 @@ The step a backend writes is read from its model, never written as a literal:
   `pyannote/speaker-diarization-community-1` ships its segmentation as a checkpoint with no config file; its SincNet
   front end strides 10, 3, 3 and 3 samples, so the step is 270 samples at 16 kHz, 16.875 ms. The stub declares
   that (`SEGMENTATION_STEP_SAMPLES`), and an env test checks it against the loaded model.
+
+- **Transformers audio encoders** (`audio.embeddings`, `layer-embeddings@1`): the samples between frames,
+  `math.prod(config.conv_stride)` for a wav2vec2-style model (5 · 2 · 2 · 2 · 2 · 2 · 2 = 320) and the extractor's
+  `n_samples` over the config's `max_source_positions` for a model with a decoder (480 000 / 1500 = 320); the worker
+  refuses a model whose step is not a whole number of samples. At 16 kHz that is 20 000 000 ns, exact. A frame is the
+  cell `[j * step, (j + 1) * step)` of the item's clock, the last ending with the audio; a pooled result is one cell
+  spanning the item. The `states` of `layer-embeddings@1` compare under the `embedding` threshold, as `embedding@1`
+  does: a stack is that many embeddings of one model, and its layer indices and `space` compare exact.
 
 No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
 
@@ -921,6 +929,47 @@ The two models the `transformers` backend of `audio.embeddings` serves, pinned b
 ## packages/senselab/src/senselab/audio/tasks/embeddings/transformers.py (Task 14)
 
 CONV_KERNELS (10, 3, 3, 3, 3, 2, 2) and CONV_STRIDES (5, 2, 2, 2, 2, 2, 2): the `conv_kernel` and `conv_stride` of `Wav2Vec2Config`, the feature encoder shared by wav2vec2, HuBERT and WavLM. The samples one output frame depends on are 1 + Σ (kernel − 1) × (product of the strides before it) = 400, so MIN_INPUT_NS is 400 samples at 16 kHz, 25 ms; an input shorter yields no frame. Whisper's encoder pads to its 30 s window and needs no minimum, so the one declared minimum is the stricter. EXPECTED_RATE 16000: the `sampling_rate` of both models' feature extractors; the worker refuses an extractor of another rate at load. The vector is the mean over frames of the output layer (`last_hidden_state`) in float32, the one-vector configuration of `audio.embeddings` (`layers="output"`, `pool="mean"`); a model with a decoder runs its encoder over consecutive windows of the extractor's `n_samples`, a window's frames cut to the samples it holds (`ceil(samples × frames / window)`), as alpha PR 649 does. The weights load as float32 by explicit `dtype`, where 1.x (`from_pretrained` with no dtype) used the checkpoint's own: float16 for whisper-large-v3. The 1.x reference of the parity run (`ssl_embeddings_golden_1x.py`) is therefore forced to float32 and records its dtype, so the comparison is float32 against float32; its bound stays the packaged `embedding` threshold, since no float32-against-float32 difference has been measured to derive a tighter one. A model with a decoder keeps its encoder only, so the memory budget counts the encoder's parameters.
+
+## packages/senselab/src/senselab/audio/tasks/embeddings/transformers.py (Task 14b)
+
+`layers` is `output` (the model's last hidden state, one layer) or `all` (every hidden state, the embedding layer's output first: `num_hidden_layers + 1` layers, indices `0..N`). The last of `all` is the output layer, byte for byte: both encoders' final state is the one `last_hidden_state` reads (the Whisper encoder's after its final layer norm). `pool` is `mean` (one frame, the mean over the item's frames in float64, kept as float32) or `none` (a frame per cell of the model's grid). The default, `output` with `mean`, is the one `Embedding` of Task 14; any other choice is a `LayerEmbeddings`, because an `Embedding` is one 1-D vector. The type is new rather than a group of one channel per layer, a list of `Embedding`s or an `Intervals` with value columns: a group's channels are scalars per sample, so the hidden axis would become 768 or 1280 channels per layer, each with its own metadata; an `Embedding` is 1-D and carries no time; `Intervals.values` is one row per span with a named column per value, so 13 × 768 named columns. The stack is `(layers, frames, hidden)` with a span per frame on the item's clock in exact ns. It is float32 as the model computes it; 1.x's `extract_ssl_embeddings` returns the same tensor in the weights' dtype, and the parity run forces both to float32.
+
+The memory limit of `audio.embeddings` (`transformers`) is derived, not packaged: `data/embedding_memory.yaml` holds the measured cost of a pass above the loaded weights, per model, device kind and `layers`, as a line `fixed_bytes + bytes_per_second * seconds`, and `memory.limit_samples` gives the longest item whose cost is within `default_pass_bytes` (4 GiB) and not past the longest length the cost was measured at. There is no code literal of the budget and no backend param: a param would enter the call identity and split the cache key and the batch evidence, and under the cap (180 s) it changes no output. The execution profile's `resource_classes.<name>.mem_bytes` is not read: a host backend's loaded state is shared by every task and profile (its provided spec carries only its identity), so a profile value cannot reach it without splitting that state. The default one-vector call of wav2vec2-base is therefore length-bound, at 180 s, where it was unbounded.
+
+The ladder is ORCD job 33739622 (an H100 node, Linux, real weights at the pinned commits, one process per length, the worker given unlimited memory so that no length is refused). A pass peaks at the larger of the process's peak resident set (`VmHWM` after a reset past the load, less the resident set after it) and, on `cuda`, the allocator's peak above the weights; the stack of an unpooled pass is held on the host. The fit is the least squares line raised to the point furthest above it (`benchmarks/fit_embedding_memory.py`):
+
+| Model | Device | `layers` | Peak MiB at 30 / 60 / 120 / 180 s | Fixed MiB | MiB per second | Line's limit at the default, s |
+|---|---|---|---|---|---|---|
+| facebook/wav2vec2-base | cpu | all | 675 / 959 / 1911 / 2846 | 231 | 14.79 | 261, held at 180 |
+| facebook/wav2vec2-base | cpu | output | 549 / 959 / 1906 / 2848 | 86 | 15.43 | 260, held at 180 |
+| facebook/wav2vec2-base | cuda | all | 522 / 754 / 1507 / 2261 | 167 | 11.82 | 332, held at 180 |
+| facebook/wav2vec2-base | cuda | output | 407 / 754 / 1507 / 2261 | 35 | 12.40 | 327, held at 180 |
+| openai/whisper-large-v3 | cpu | all | 961 / 1580 / 2863 / 3602 | 717 | 17.89 | 189, held at 180 |
+| openai/whisper-large-v3 | cuda | all | 865 / 1365 / 2333 / 3299 | 393 | 16.20 | 229, held at 180 |
+
+The line is trusted over the lengths it was measured at, so a limit stops at the longest of them, 180 s. ORCD job 33741512 ran a pass at each line's own limit and found the extrapolation wrong for wav2vec2-base: 4407 MiB on the CPU at 261 s, 4176 on cuda at 332 s (attention grows faster than the line past the ladder); Whisper's were inside (3817 MiB at 189 s on the CPU, 4078 on cuda at 229 s).
+
+The one-vector path (`layers="output"`) of wav2vec2-base costs as much as `all` (attention over the whole item, not the stack, dominates: 13 layers x 768 x 4 bytes x 50 frames is 2 MiB per second of the 13 to 16 MiB per second), so one limit covers both. Whisper's windows are run one at a time, so its one-vector path is flat in the length (228 to 474 MiB over 30 to 180 s, the audio and its features) and has no entry: it is not length-bound. Whisper's `all` grows with the stack, 33 layers x 1280 x 4 bytes x 50 frames is 8 MiB per second, twice that while the windows are joined. The figures are Linux's; this Mac read 3663 MiB for wav2vec2-base at 90 s under psutil sampling, where this fit gives about 1.6 GiB at that length, so a host with another allocator should measure its own ladder (the test prints the lines and the script fits them).
+
+`all_layers_limit_test` runs the pass at the limit the default pass bytes give, per model, device and `layers`, alone in a process, and asserts at most `default_pass_bytes` above the weights. It runs on Linux only, standard library only (the core import contract refuses psutil).
+
+The forward runs with TF32 off (`senselab.float32.exact_float32`: convolution and matmul TF32 off, matmul precision `highest`, restored after). Under PyTorch's defaults the convolutions run in TF32 on a GPU, and any import can switch it on for the process (speechbrain does): 1.x's cuda states were 0.24 from fp32 and 2.x's 0.095 on three utterances, a 5% margin under the 0.1 `embedding` bound, so a cuda result cached under a key that ignores the device could cross the bound. With TF32 off 2.x is 1.6e-3 from fp32 (measured by a reviewer on the ORCD node). The golden of the parity run disables the speechbrain quirk before any import, clears the flags after them, records them and the test asserts them; against it 2.x on cuda differs by at most 3.7e-4 (wav2vec2-base, layer 10 of 13) and 1.6e-4 (whisper-large-v3, layer 31 of 33) over every layer, and the last layer's mean by 7.4e-7 and 1.4e-6. The cost of running without TF32, the median of five 30 s items on an H100 (job 33738089), TF32 off against the process's flags: wav2vec2-base 22.9 against 17.5 ms (`output`) and 49.2 against 42.6 ms (`all`); whisper-large-v3 65.5 against 65.4 ms and 177.5 against 171.7 ms.
+
+`pool="mean"` with `layers="all"` holds every layer in memory before pooling, so its limit is the same. `STUB_OUTPUT_LAYER` 2 and `STUB_STEP_SAMPLES` 320: the stub is a model of two blocks (three hidden states) with wav2vec2's frame step, so that the fake stack exercises every choice.
+
+## packages/senselab/tests/audio/tasks/embeddings/ssl_embeddings_parity_test.py (Task 14b)
+
+`UTTERANCES` 3 as in Task 14. The all-layers parity compares each layer of each frame of the first three LibriSpeech test-clean utterances with 1.x's `(layers, frames, hidden)` tensor, both float32 (the golden forces and records `torch.float32`, and records the commit `main` resolved to in 1.x's own resolver, which the test checks against the catalogue's), within the run config's `embedding` threshold (atol 0.1), the packaged bound; the maximum absolute difference and the layer it is at are recorded. The Whisper reference is alpha PR 649's head, which returns every hidden state of the encoder over windows; wav2vec2's is alpha, which returns `torch.cat(hidden_states)`. The golden saves the tensor as a float32 `.npy` beside its record, since three utterances of Whisper's 33 layers are hundreds of MB.
+
+## packages/senselab/src/senselab/data/embedding_memory.yaml
+
+### default_pass_bytes
+
+The bytes one pass over one item may use above the loaded weights (`default_pass_bytes`): 4 GiB, the per-worker budget set for the span limits of `audio.align`, so that one worker stays inside about 8 GiB with the largest weights here and a 16 GB host runs two.
+
+### models
+
+The measured cost of a pass above the weights, per model, device kind and `layers`: `fixed_bytes + bytes_per_second * seconds`, the least squares line through the measured peaks raised to the point furthest above it (`benchmarks/fit_embedding_memory.py`), so that no measured peak is above it. A `layers` with no entry for a model is not length-bound. The peaks are the lines `embedding-memory` that the ladder test (`all_layers_limit_test.py`) prints on ORCD at 30, 60, 120 and 180 s, the CPU peak read from `VmHWM` after a reset past the load and the CUDA peak from the allocator. A longer item than `(default_pass_bytes - fixed_bytes) / bytes_per_second` seconds, or than the longest measured length, is a content fault; the fault says which.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (Task 16)
 

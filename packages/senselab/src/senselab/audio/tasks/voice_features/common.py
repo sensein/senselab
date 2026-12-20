@@ -14,13 +14,6 @@ from senselab_worker.faults import UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
 INIT_KEYS = frozenset({"stub", "device", "array_dir", "model"})
-NOT_MEASURED: dict[str, Any] = {
-    "format": "absent@1.0",
-    "cause_class": "content",
-    "cause": "not-measured",
-    "source": None,
-}
-"""The wire form of an output the call did not ask for: the other of `summary` and `track`."""
 PITCH_PERIODS = 3
 SEARCH_FLOOR_HZ = 50.0
 MIN_INPUT_NS = round(PITCH_PERIODS * NS_PER_S / SEARCH_FLOOR_HZ)

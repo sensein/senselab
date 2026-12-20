@@ -20,7 +20,6 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.voice_features.common import (
     MIN_INPUT_NS,
-    NOT_MEASURED,
     State,
     check_init,
     chosen,
@@ -28,7 +27,7 @@ from senselab.audio.tasks.voice_features.common import (
     intervals_wire,
     recording_wire,
 )
-from senselab.item_faults import mono_samples
+from senselab.item_faults import NOT_MEASURED, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.praat"
 EXPECTED_RATE = 16_000

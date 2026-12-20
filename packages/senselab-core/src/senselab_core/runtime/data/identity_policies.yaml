@@ -17,6 +17,8 @@ policies:
       canonical: quantised
     intervals@3:
       canonical: quantised
+    layer-embeddings@1:
+      canonical: quantised
     metric@2:
       canonical: quantised
     recording@3:
