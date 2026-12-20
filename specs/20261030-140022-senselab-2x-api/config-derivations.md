@@ -1146,3 +1146,33 @@ The aggregators break ties by input order (the stable sort, the first minimum of
 ## packages/senselab/tests/audio/tasks/speaker_parity/speaker_parity_test.py (Task 20c)
 
 `SPEAKERS` 3 and `PER_SPEAKER` 3: the first three speakers of LibriSpeech test-clean and their first three utterances, so that an enrolment pools nine or more windows from several recordings and the nearest-centroid check has others to be nearer than. The verification pairs are every pair of the nine utterances cropped to the shortest utterance's whole seconds, so that 1.x encodes each pair as one batch with no padding. 1.x's own pair embeddings, recorded by the golden, are scored within the run config's `score` threshold (1e-6 relative and absolute); 2.x's embeddings of each clip alone are scored within the `embedding` threshold, since cuDNN differs by batch shape (7.8e-6 on a pair, on an H100). The enrolment on 1.x's own window vectors is compared within the same threshold, since the vectors are the same and only the pooling differs. The end-to-end enrolment (2.x windows, embeddings and pooling) is compared within the `embedding` threshold, the standard one for embeddings, and each speaker's centroid must be nearer its 1.x centroid than any other speaker's: 1.x floors a window's start to a sample from a float of seconds (`3.8499999999999996 * 16000` is 61599), so its pinned tail window is one sample longer than 2.x's, which differs by 1e-5 in cosine, above the `score` threshold. The golden's `CENTRED_VECTORS` 6 vectors of `HEAR_DIM` 512 (the size 1.x's `centred_cosine_similarity` accepts) share a component `CENTRED_SHARED` 5.0 times a unit normal, so that centring changes the cosines as it does for HeAR.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 29b)
+
+### envs.av
+
+The env is named after the package whose wheel it installs, `av`, because the license gate scopes a lock's allowance by that name (`env-lock/av`); the backend is `pyav`. `av>=19.0.2,<20`: PyAV 19.0.0 and 19.0.1 are yanked on PyPI for a double free when decoding audio with custom channel layouts ("use 19.0.2 or later"), which is the decode this backend does, and 19.0.2 was uploaded after the `2026-10-02` cutoff the other envs share, so this env takes the cutoff `2026-12-15`, after the 19.1.0 release of 2026-12-12 that the lock resolves to. Python 3.12 is the oldest the wheels support and the version of the other envs. There is no torch.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (Task 29b)
+
+`video@1` compares every field `exact`. A video is an input and a path with its stamp, not samples: nothing in it is a measurement with a tolerance, and a path or stamp that differs is another file or another reading of it.
+
+## scripts/data/license_policy.yaml (Task 29b)
+
+### env-lock/av
+
+The wheel of `av` 19.1.0 is BSD-3-Clause (its `License-Expression`) and bundles FFmpeg's libraries (libavcodec 63) and the codec libraries they use as shared libraries (35 in the manylinux_2_28 x86_64 wheel, listed from its `RECORD`), none with a license file of its own. The FFmpeg libraries are recorded as `LGPL-3.0-or-later`, which is what `python -m av --version` prints for the macOS arm64 wheel (`library license: LGPL version 3 or later`, 2026-12-20); the Linux wheel's own reading is taken on the cluster, not here. The wheel also bundles `libx264` (GPL-2.0-or-later) and `libx265` (GPL-2.0-only), and the macOS wheel's FFmpeg configuration lists `--enable-libx264` and `--enable-libx265`; the env's bundled libraries therefore include GPL code even though this backend decodes audio and encodes nothing. The other libraries are recorded from their upstream licenses (the table's source column). The `env-lock/av` entry therefore allows the copyleft set for bundled libraries and no more: a run whose license policy refuses a GPL bundled library is refused this backend at plan time, as with the GPL of `env-lock/praat`. The packages themselves stay under the allowances of `env-lock`.
+
+## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 29b)
+
+### BSD-3-Clause-Clear, BSD-2-Clause-Patent, FTL
+
+Added to the permissive notice-keeping group: the first two are the BSD terms with a patent clause (none, or a grant) and the third the FreeType License, a BSD-style license that asks for credit; none has a copyleft condition and each allows commercial use. They are the licenses of `SvtAv1Enc`, `vmaf` and `freetype` in the `av` wheel.
+
+## packages/senselab/src/senselab/multimodal/tasks/demux/declaration.py (Task 29b)
+
+`stream` is `None`: the first audio stream, the one a player takes. No other value has a default; a container with several audio streams names the one wanted by its index.
+
+## packages/senselab-core/src/senselab_core/testing/synth_video.py (Task 29b)
+
+The test AVI is 16 by 16 pixels (a multiple of four, so a 24-bit row needs no padding), 25 frames per second and 8000 Hz mono audio (a multiple of the frame rate, so each frame has whole samples): the smallest uncompressed file with both streams that PyAV reads, written without a codec so that no test needs an encoder. A contract video has two to five frames; items of one batch differ in length and in pattern, as the audio of a batch-invariance case differs in length.

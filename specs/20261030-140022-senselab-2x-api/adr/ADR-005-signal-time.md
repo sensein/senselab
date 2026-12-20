@@ -105,3 +105,42 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   window checks the stamp by `os.stat` alone. Measured on a 65.5 MB, three-column, 2-million-row CSV (a loaded
   laptop, so an upper bound): opening 0.54 s, the first 1 s window 0.49 s (hash and parse of the whole file), each
   later window 0.08 ms; before, every window cost the first. The file is still read whole, once.
+
+## Amendment 2026-12-20: Video, and audio on the video's clock (Phase 4 Task 29b)
+
+- `Video` is a stamped container file: its path, a `FileStamp` (the stat fields, the chunked content digests and their
+  root, and `header`, the digest of the streams), the metadata of its streams and a `TimeAnchor`. No frame is decoded and
+  the kernel holds none. It is not a `Recording`: a recording is channel groups of samples, and a video's frames are read
+  by a task through the container's reader, as this ADR's protocols already say. Its wire format is `video@1.0` and it is
+  a port type.
+- A stream is a `VideoStream` (width, height, frame rate and count when the container states them) or an
+  `AudioStream` (sampling rate, channel count), each with its container index, codec, start and duration in integer
+  nanoseconds. A stream whose container states no start starts at zero, as FFmpeg's container does. The container's
+  start, `Video.start_ns`, is the earliest start of its streams, and the video's clock has its zero there.
+- The identity of a video is `"content:" + identity_digest("video-file@1", {"content": <the root of the file's content
+  identity>})`, derived by validation, so one file at two paths is one identity and its clock is named by it. The
+  streams and the path are not in it. A rewritten file is detected as an audio file's is: `os.stat` and the ctime for a
+  stamp this process took, a full comparison of the chunk digests for one it did not (`video_io.check`), and, in a
+  worker, every chunk it reads against the stamp (`senselab_worker.chunked.ChunkChecked`, the one reader the sound files
+  also use; a chunk that differs is a content fault, never decoded).
+- A video's wire form carries its path and stamp, where an audio's carries its samples: a worker reads the file, and
+  decoding a video into its wire form is not possible. The identity policies hash a video by its own identity, so the
+  path never reaches a key.
+- Streams are read by `senselab_worker.container.probe` (PyAV, stdlib and numpy otherwise). `open_video` calls it in the
+  calling process, which therefore needs `av` (the `av` env has it); without it the call raises `ModuleNotFoundError`
+  naming the package. The `pyav` backend of `multimodal.demux` reads its own probe in its env and never trusts the
+  wire form's streams, so a probe by another version of `av` cannot move an output.
+- `multimodal.demux` gives a video's audio stream, in its rate and channels as float32 full scale, on the video's clock:
+  the output's anchor is the video's. An audio stream has a start offset from the container's start,
+  `audio.start_ns - Video.start_ns`, never negative. The offset is added as silence in front of the samples, rounded
+  half to even to whole samples, so sample `k` is `k / sampling_rate` seconds after the container's start and the audio's
+  time origin is the container's. The silence is samples that were not recorded; a task that must know where recorded
+  audio begins reads it from the video's streams. A timestamp jump of more than one sample inside the stream is a content
+  fault, not a gap closed up.
+
+### Alternatives rejected
+- **A second output carrying the offset, the audio starting at its first sample.** An `Audio` has one clock origin; every
+  task downstream would read audio whose sample 0 is not the clock's zero and take the offset from a port it need not
+  read.
+- **Trusting the host's probe in the worker.** Two versions of `av` can read a start time differently, and the file is
+  already verified against the stamp; the worker reads what it decodes.
