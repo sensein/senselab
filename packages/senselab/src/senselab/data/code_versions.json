@@ -1244,7 +1244,7 @@
             "version": "1",
             "sources": {
                 "senselab.item_faults": "a0c4ee7fc5707f4c5428325d9ae22865fc8a71c376927fdcae56c19a137fe6c0",
-                "senselab.multimodal.tasks.demux.pyav": "79b76bf41cb9af2947646fa056ba3be36f2c272d508d7f2c58bb5b48fdde1aa7",
+                "senselab.multimodal.tasks.demux.pyav": "7099b07dcad8817ead3ac1012ca7b9ca13b18402b9627a7eee28981a8c34c61b",
                 "senselab.multimodal.tasks.demux.pyav_backend": "cbc0ba37fbe2b631be78c21e06831a70a1dfd0a8c720e8200995febb2657e7cf",
                 "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
                 "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",

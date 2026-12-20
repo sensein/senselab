@@ -3,6 +3,7 @@
 import io
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import BinaryIO
 
@@ -10,8 +11,8 @@ import pytest
 from senselab_core.kernel.media import AudioStream, Video, VideoStream
 from senselab_core.kernel.signals import StaleSource, UndecodableSource
 from senselab_core.runtime import stamping, video_io
+from senselab_core.testing.fake_av import fake_av
 from senselab_core.testing.synth_video import avi_streams, synth_video, write_avi
-from senselab_worker import container
 
 pytestmark = pytest.mark.logic
 
@@ -99,35 +100,26 @@ def test_a_file_the_prober_refuses_is_undecodable(tmp_path: Path) -> None:
 
 
 def test_the_default_prober_maps_a_container_fault(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PyAV's `NotAContainer` becomes `UndecodableSource`; a missing `av` stays a `ModuleNotFoundError`."""
-
-    def not_a_container(file: BinaryIO) -> list[dict[str, object]]:
-        raise container.NotAContainer("no")
-
-    monkeypatch.setattr(container, "probe", not_a_container)
+    """PyAV's refusal becomes `UndecodableSource`; a missing `av` stays a `ModuleNotFoundError`."""
+    monkeypatch.setitem(sys.modules, "av", fake_av(None))
     with pytest.raises(UndecodableSource):
         video_io.probe_streams(io.BytesIO(b""))
-
-    def no_av(file: BinaryIO) -> list[dict[str, object]]:
-        raise ModuleNotFoundError("av")
-
-    monkeypatch.setattr(container, "probe", no_av)
+    monkeypatch.setitem(sys.modules, "av", None)
     with pytest.raises(ModuleNotFoundError):
         video_io.probe_streams(io.BytesIO(b""))
 
 
 def test_the_default_prober_builds_the_stream_types(monkeypatch: pytest.MonkeyPatch) -> None:
     """The probe's plain streams become `VideoStream` and `AudioStream` by their kind."""
-    plain = [s.model_dump() for s in avi_streams(6)]
-    monkeypatch.setattr(container, "probe", lambda file: plain)
+    monkeypatch.setitem(sys.modules, "av", fake_av([s.model_dump() for s in avi_streams(6)]))
     assert video_io.probe_streams(io.BytesIO(b"")) == avi_streams(6)
 
 
 def test_the_decoder_names_pyav_and_its_version(monkeypatch: pytest.MonkeyPatch) -> None:
     """The decoder is `pyav` and the installed version, or `pyav` alone when `av` is not installed."""
-    monkeypatch.setattr(container, "library_version", lambda: "19.1.0")
+    monkeypatch.setitem(sys.modules, "av", fake_av([], version="19.1.0"))
     assert video_io.decoder() == "pyav 19.1.0"
-    monkeypatch.setattr(container, "library_version", lambda: None)
+    monkeypatch.setitem(sys.modules, "av", None)
     assert video_io.decoder() == "pyav"
 
 

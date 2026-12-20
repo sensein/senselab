@@ -178,10 +178,8 @@ def _plain(video_start: int = 0, audio_start: int = 0, audio_index: int = 1) -> 
     return [video | {"start_ns": video_start}, audio | {"start_ns": audio_start, "index": audio_index}]
 
 
-def _real(monkeypatch: pytest.MonkeyPatch, fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
-    monkeypatch.setattr(container, "probe", fake.probe)
-    monkeypatch.setattr(container, "decode_audio", fake.decode_audio)
-    return worker.load({})
+def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
+    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio))
 
 
 def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - the loaded state
@@ -189,9 +187,7 @@ def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  #
 
 
 @pytest.mark.logic
-def test_the_real_engine_decodes_the_first_audio_stream_through_the_checked_file(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_real_engine_decodes_the_first_audio_stream_through_the_checked_file() -> None:
     """The decoder is handed a file that serves the stamped bytes.
 
     The first audio stream's samples are the audio, padded for its offset from the container's start.
@@ -199,7 +195,7 @@ def test_the_real_engine_decodes_the_first_audio_stream_through_the_checked_file
     video = _video()
     samples = numpy.arange(40, dtype=numpy.float32).reshape(1, 40)
     fake = _Fake(_plain(audio_start=NS // 4), samples)
-    [result] = _handle(_real(monkeypatch, fake), video)
+    [result] = _handle(_real(fake), video)
     audio = _audio(result)
     pad = round(RATE / 4)
     assert fake.decoded == [1] and fake.read_bytes == [Path(video.source).read_bytes()]
@@ -207,12 +203,12 @@ def test_the_real_engine_decodes_the_first_audio_stream_through_the_checked_file
 
 
 @pytest.mark.logic
-def test_the_stream_param_chooses_the_audio_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_stream_param_chooses_the_audio_stream() -> None:
     """`stream` names an audio stream by its index in the container; one that is not audio is a content fault."""
     video = _video()
     streams = [*_plain(), {**_plain()[1], "index": 2}]
     fake = _Fake(streams, numpy.zeros((1, 8), dtype=numpy.float32))
-    state = _real(monkeypatch, fake)
+    state = _real(fake)
     assert "outputs" in _handle(state, video, stream=2)[0] and fake.decoded == [2]
     for wrong in (0, 7):
         error = _handle(state, video, stream=wrong)[0]["error"]
@@ -220,21 +216,21 @@ def test_the_stream_param_chooses_the_audio_stream(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.logic
-def test_a_video_with_no_audio_is_a_content_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_video_with_no_audio_is_a_content_fault() -> None:
     """A container with no audio stream has no audio to put on the video's clock."""
     fake = _Fake(_plain()[:1], numpy.zeros((1, 8), dtype=numpy.float32))
-    error = _handle(_real(monkeypatch, fake), _video())[0]["error"]
+    error = _handle(_real(fake), _video())[0]["error"]
     assert isinstance(error, ContentFault) and "no audio stream" in str(error)
 
 
 @pytest.mark.logic
-def test_a_rewritten_file_is_a_content_fault_and_none_of_it_is_served(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_rewritten_file_is_a_content_fault_and_none_of_it_is_served() -> None:
     """A file that differs from its stamp is a content fault.
 
     A rewritten chunk is never served to the decoder, and a file of another size is never opened by it.
     """
     fake = _Fake(_plain(), numpy.zeros((1, 8), dtype=numpy.float32))
-    state = _real(monkeypatch, fake)
+    state = _real(fake)
     video = _video("w", frames=4)
     path = Path(video.source)
     data = bytearray(path.read_bytes())
@@ -251,12 +247,12 @@ def test_a_rewritten_file_is_a_content_fault_and_none_of_it_is_served(monkeypatc
 
 
 @pytest.mark.logic
-def test_a_missing_file_is_a_content_fault(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_missing_file_is_a_content_fault() -> None:
     """A path that is gone is the item's content fault, as a stale file is."""
     fake = _Fake(_plain(), numpy.zeros((1, 8), dtype=numpy.float32))
     video = _video("m", frames=3)
     Path(video.source).unlink()
-    error = _handle(_real(monkeypatch, fake), video)[0]["error"]
+    error = _handle(_real(fake), video)[0]["error"]
     assert isinstance(error, ContentFault) and "cannot be read" in str(error)
 
 

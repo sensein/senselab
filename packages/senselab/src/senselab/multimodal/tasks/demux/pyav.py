@@ -140,15 +140,23 @@ def _through_checked(video: Mapping[str, Any], read: Callable[[BinaryIO], T]) ->
 class PyAvEngine:
     """PyAV over the container's own probe: stream choice and offsets are read from the file, not from the wire form."""
 
+    def __init__(
+        self,
+        probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.probe,
+        decode: Callable[[BinaryIO, int], container.Decoded] = container.decode_audio,
+    ) -> None:
+        """Read streams with `probe` and samples with `decode`, PyAV's by default."""
+        self._probe, self._decode = probe, decode
+
     def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:
         """Return the audio stream of the checked file `video` names.
 
         Raises:
             ContentFault: if the file differs from its stamp, has no such audio stream, or does not decode.
         """
-        streams = _through_checked(video, container.probe)
+        streams = _through_checked(video, self._probe)
         chosen = choose_audio(streams, stream)
-        decoded = _through_checked(video, lambda file: container.decode_audio(file, chosen["index"]))
+        decoded = _through_checked(video, lambda file: self._decode(file, chosen["index"]))
         return Placed(decoded.samples, decoded.sampling_rate, _offset_ns(streams, chosen))
 
 

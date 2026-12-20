@@ -1,8 +1,8 @@
 """A `Video` as a task input: bound from a path, identified by content, checked for staleness, re-bound."""
 
 import io
+import sys
 from pathlib import Path
-from typing import BinaryIO
 
 import numpy
 import pytest
@@ -18,8 +18,8 @@ from senselab_core.runtime import stamping, video_io
 from senselab_core.runtime.execution import job as jobs
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire
+from senselab_core.testing.fake_av import fake_av
 from senselab_core.testing.synth_video import avi_streams, synth_video, write_avi
-from senselab_worker import container
 
 pytestmark = pytest.mark.logic
 
@@ -38,8 +38,7 @@ def test_video_is_a_port_type() -> None:
 
 def test_a_path_is_bound_as_the_video_it_opens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`bind_input` opens a path for a `Video` port; the input's identity is the video's, whatever the path."""
-    plain = [s.model_dump() for s in avi_streams(FRAMES)]
-    monkeypatch.setattr(container, "probe", lambda file: plain)
+    monkeypatch.setitem(sys.modules, "av", fake_av([s.model_dump() for s in avi_streams(FRAMES)]))
     path = write_avi(tmp_path / "a.avi", frames=FRAMES)
     other = tmp_path / "copy.avi"
     other.write_bytes(path.read_bytes())
@@ -51,11 +50,7 @@ def test_a_path_is_bound_as_the_video_it_opens(tmp_path: Path, monkeypatch: pyte
 
 def test_an_unreadable_path_is_an_unreadable_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A file the prober refuses is `InputUnreadable`, as an undecodable sound file is."""
-
-    def refuse(file: BinaryIO) -> list[dict[str, object]]:
-        raise container.NotAContainer("no")
-
-    monkeypatch.setattr(container, "probe", refuse)
+    monkeypatch.setitem(sys.modules, "av", fake_av(None))
     path = tmp_path / "a.txt"
     path.write_text("x")
     with pytest.raises(runtime_call.InputUnreadable):
