@@ -4,11 +4,10 @@ import gc
 import importlib
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import numpy
 import pytest
-from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
@@ -18,12 +17,11 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
 )
 from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
-from senselab_worker.fake import FAULT_KEY, injected
+from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault, error_record
 from senselab_worker.serve import call_handle
 
@@ -134,59 +132,44 @@ def test_capture_leaves_a_generate_that_refuses_the_flags_untouched() -> None:
     assert blocks == [] and blocks.missed == 1 and "generate" not in vars(pipe.model)
 
 
-@pytest.fixture
-def torch_installed() -> None:
-    """Skip a test that scores real logits where torch is not installed."""
-    pytest.importorskip("torch")
+def _scored(*, logits: list[Any], sequences: Any, special_token_ids: object = None) -> list[dict[str, Any]]:  # noqa: ANN401
+    """One block per row, its token the row's id; `logits` of `["unreadable"]` cannot be scored."""
+    if logits == ["unreadable"]:
+        raise ValueError("unreadable logits")
+    return [{"tokens": [int(row[0])], "token_logprob": [-0.5], "avg_logprob": -0.5} for row in sequences]
 
 
-class _Windowed:
-    """A pipeline whose model generates over the windows of all items two rows at a time.
-
-    An item of `LONG` samples or more has two windows, a shorter one has one. Row `r` of a call
-    has one token, `r`. A call that holds a row of a short item returns logits its scorer cannot read, so that call
-    records no block.
-    """
-
-    LONG = 2000
-    feature_extractor = hf.StubPipeline.feature_extractor
+class _Generating:
+    """A pipeline whose model generates for the rows it is given; a call marked `bad` returns unreadable logits."""
 
     def __init__(self) -> None:
         self.model = SimpleNamespace(generate=self._generate)
-        self.calls: list[list[int]] = []
 
-    def _generate(self, rows: list[int], bad: bool, **flags: bool) -> Any:  # noqa: ANN401
-        torch = importlib.import_module("torch")
-
-        self.calls.append(rows)
-        if bad:
-            return SimpleNamespace(logits=["unreadable"], sequences=torch.zeros((len(rows), 1), dtype=torch.long))
-        logits = torch.full((len(rows), 8), -1e4)
-        for k, r in enumerate(rows):
-            logits[k, r] = 0.0
-        return SimpleNamespace(logits=[logits], sequences=torch.tensor(rows).unsqueeze(1))
-
-    def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401
-        windows = [(n, 2 if len(i["array"]) >= self.LONG else 1) for n, i in enumerate(inputs)]
-        flat = [(n, w) for n, count in windows for w in range(count)]
-        for start in range(0, len(flat), 2):
-            chunk = flat[start : start + 2]
-            self.model.generate(list(range(start, start + len(chunk))), any(windows[n][1] == 1 for n, _ in chunk))
-        return [{"text": f" w{n}", "chunks": []} for n in range(len(inputs))]
+    @staticmethod
+    def _generate(rows: list[int], bad: bool, **flags: bool) -> Any:  # noqa: ANN401
+        return SimpleNamespace(logits=["unreadable"] if bad else [rows], sequences=numpy.array(rows).reshape(-1, 1))
 
 
 @pytest.mark.logic
-def test_a_batch_with_an_unrecorded_call_fails_loudly(torch_installed: None) -> None:
-    """Blocks that cannot be attributed to their items raise; `handle` then runs each item alone."""
-    pipe = _Windowed()
-    state = hf.State(pipe, 16000, WHISPER_FRAME_NS)
-    prepared = [
-        hf._prepare(state, {"id": i, "inputs": {"audio": _audio(n)}}, injected({}))
-        for i, n in (("a", 2400), ("b", 1600))
-    ]
-    task = SpeechToTextParams(language=None, timestamps="none")
+def test_a_confidence_block_is_never_paired_with_an_item_by_position_when_a_call_recorded_none() -> None:
+    """Two items over three windows, the call holding the second item's window unreadable: the blocks are not paired."""
+    pipe = _Generating()
+    with capture_token_confidence(pipe, score=_scored) as blocks:
+        pipe.model.generate([0, 1], False)
+        pipe.model.generate([2], True)
+    assert len(blocks) == 2 and blocks.missed == 1
     with pytest.raises(InfrastructureFault, match="cannot be paired"):
-        hf._transcribe(state, prepared, task, hf.TransformersParams())
+        hf._block(blocks, 2, 1)
+
+
+@pytest.mark.logic
+def test_blocks_of_calls_that_all_recorded_pair_with_their_items() -> None:
+    """Two items with a window each, every call recorded: item `i` takes block `i`."""
+    pipe = _Generating()
+    with capture_token_confidence(pipe, score=_scored) as blocks:
+        pipe.model.generate([0], False)
+        pipe.model.generate([1], False)
+    assert blocks.missed == 0 and [hf._block(blocks, 2, i) for i in (0, 1)] == list(blocks)
 
 
 @pytest.mark.logic
@@ -195,21 +178,6 @@ def test_a_lone_items_partial_blocks_are_not_merged_into_a_confidence() -> None:
     blocks = Blocks([{"tokens": [1], "token_logprob": [-1.0], "avg_logprob": -1.0}])
     blocks.missed = 1
     assert hf._block(blocks, 1, 0) is None
-
-
-@pytest.mark.logic
-def test_a_confidence_block_is_never_paired_with_an_item_by_position_when_a_call_recorded_none(
-    torch_installed: None,
-) -> None:
-    """Two items, three windows, one of the two generate calls unreadable: the lone window's item gets no confidence."""
-    pipe = _Windowed()
-    items = [{"id": i, "inputs": {"audio": _audio(n)}} for i, n in (("long", 2400), ("short", 1600))]
-    params = {**PARAMS, "timestamps": "none"}
-    long, short = hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), items, params)
-    confidence = [
-        cast(Transcript, from_wire_form(r["outputs"]["transcript"])).segments[0].confidence for r in (long, short)
-    ]
-    assert confidence[0] is not None and confidence[1] is None
 
 
 @pytest.mark.logic

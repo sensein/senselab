@@ -197,6 +197,7 @@ def capture_token_confidence(
     pipe: Any,  # noqa: ANN401 - a transformers pipeline
     *,
     special_token_ids: Optional[set[int]] = None,
+    score: Callable[..., list[dict[str, Any]]] = token_confidence_from_logits,
 ) -> Iterator[Blocks]:
     """Wrap `pipe.model.generate` for the duration of the block to harvest per-token confidence.
 
@@ -206,7 +207,8 @@ def capture_token_confidence(
 
     Args:
         pipe: A transformers ASR pipeline exposing `.model.generate`.
-        special_token_ids: Passed to `token_confidence_from_logits`.
+        special_token_ids: Passed to `score`.
+        score: Turns a call's `logits`, `sequences` and `special_token_ids` keywords into one block per row.
 
     Yields:
         The accumulating blocks.
@@ -214,7 +216,7 @@ def capture_token_confidence(
     captured = Blocks()
 
     def _score(step_logits: Any, sequences: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - tensors
-        return token_confidence_from_logits(
+        return score(
             logits=list(step_logits),
             sequences=sequences,
             special_token_ids=special_token_ids,
@@ -300,10 +302,8 @@ def _harvest(result: Any, score: Callable[[Any, Any], list[dict[str, Any]]]) -> 
 
 def _sequences_of(result: Any) -> Any:  # noqa: ANN401 - a ModelOutput
     """Return the bare token tensor the caller would have seen without the added flags, else `result`."""
-    import torch  # noqa: PLC0415 - torch loads only where logits are scored
-
     sequences = _get(result, "sequences")
-    return sequences if isinstance(sequences, torch.Tensor) else result
+    return sequences if hasattr(sequences, "shape") else result
 
 
 def _get(obj: Any, key: str) -> Any:  # noqa: ANN401 - ModelOutput is dict-like and attr-like

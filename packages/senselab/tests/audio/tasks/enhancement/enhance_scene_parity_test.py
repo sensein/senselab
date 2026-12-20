@@ -1,9 +1,10 @@
 """`audio.enhance` and `audio.scene_quality` against 1.x `enhance_audios` and Brouhaha frames on LibriSpeech."""
 
+import importlib
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy
 import pytest
@@ -39,7 +40,10 @@ REFERENCE_1X = "c4bb902b71725dd758dfad92b9f6fc182c71fef6"
 
 
 def _device_params() -> list[str]:
-    torch = pytest.importorskip("torch")
+    try:
+        torch = importlib.import_module("torch")
+    except ImportError:
+        return ["cpu"]
     return ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
 
 
@@ -70,7 +74,7 @@ def compare_frames(item: Mapping[str, Any], got: Intervals, bound: Threshold) ->
     assert got.values is not None and got.values.shape == expected.shape, (item["id"], expected.shape)
     assert got.value_names == ("vad", "snr", "c50")
     step_ns = round(item["frame_hop_s"] * 1_000_000_000)
-    samples = int(got.end_ns[-1]) // bh.SAMPLE_NS
+    samples = len(_floats(item["samples"]))
     grid = bh.intervals(expected, step_ns // bh.SAMPLE_NS, samples, "parity")
     assert got.time_step_ns == step_ns, item["id"]
     assert list(got.start_ns) == grid["start_ns"].tolist() and list(got.end_ns) == grid["end_ns"].tolist(), item["id"]
@@ -187,13 +191,18 @@ def _enhanced_item(samples: numpy.ndarray, shift: float = 0.0) -> dict[str, Any]
     return {"id": "u", "enhanced": (samples.astype("<f8") + shift).tobytes().hex()}
 
 
-def _frames_item(values: numpy.ndarray, hop: float) -> dict[str, Any]:
+def _frames_item(values: numpy.ndarray, hop: float, samples: int) -> dict[str, Any]:
     columns = {k: values[:, i].astype("<f8").tobytes().hex() for i, k in enumerate(("vad", "snr_db", "c50_db"))}
-    return {"id": "u", "frame_hop_s": hop, **columns}
+    return {"id": "u", "frame_hop_s": hop, "samples": numpy.zeros(samples, "<f8").tobytes().hex(), **columns}
 
 
-def _frames(values: numpy.ndarray, hop_samples: int = 270) -> Intervals:
-    step = hop_samples * 62_500
+def _frames(values: numpy.ndarray, samples: int, hop_samples: int = 270) -> Intervals:
+    return cast(Intervals, from_wire_form(bh.intervals(values, hop_samples, samples, "c")))
+
+
+def _start_aligned(values: numpy.ndarray, hop_samples: int = 270) -> Intervals:
+    """The 1.x grid: row `i` is `[i * step, (i + 1) * step)`."""
+    step = hop_samples * bh.SAMPLE_NS
     start = numpy.arange(len(values), dtype=numpy.int64) * step
     return Intervals(
         start_ns=start,
@@ -236,15 +245,17 @@ def test_enhanced_samples_are_compared_in_length_rate_and_value() -> None:
 def test_frames_are_compared_in_count_grid_and_value() -> None:
     """Equal frames pass; another count, another frame step, or a value off by more than the bound fails."""
     values = numpy.random.default_rng(0).uniform(0, 1, (7, 3))
-    hop = 270 / RATE
-    assert compare_frames(_frames_item(values, hop), _frames(values), BOUND) == 0.0
+    hop, samples = 270 / RATE, 6 * 270 + 100
+    assert compare_frames(_frames_item(values, hop, samples), _frames(values, samples), BOUND) == 0.0
     with pytest.raises(AssertionError):
-        compare_frames(_frames_item(values[:-1], hop), _frames(values), BOUND)
+        compare_frames(_frames_item(values[:-1], hop, samples), _frames(values, samples), BOUND)
     with pytest.raises(AssertionError):
-        compare_frames(_frames_item(values, hop), _frames(values, 271), BOUND)
+        compare_frames(_frames_item(values, hop, samples), _frames(values, samples, 271), BOUND)
     with pytest.raises(AssertionError):
-        compare_frames(_frames_item(values + 5e-3, hop), _frames(values), BOUND)
+        compare_frames(_frames_item(values + 5e-3, hop, samples), _frames(values, samples), BOUND)
     with pytest.raises(AssertionError):
         wrong = values.copy()
         wrong[3, 2] += 1.0
-        compare_frames(_frames_item(wrong, hop), _frames(values), BOUND)
+        compare_frames(_frames_item(wrong, hop, samples), _frames(values, samples), BOUND)
+    with pytest.raises(AssertionError):
+        compare_frames(_frames_item(values, hop, samples), _start_aligned(values), BOUND)
