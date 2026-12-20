@@ -9,6 +9,7 @@ from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.runtime.execution.run import start
 from senselab_core.testing import pools
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.vendor.pydra.workers.pool.samples import host_memory
 
 pytestmark = pytest.mark.contract
 
@@ -62,12 +63,22 @@ GIB = 2**30
 """Host byte counts a fake reader gives: one GiB, a size no test process reaches by its own loads."""
 
 
-def test_a_served_worker_reads_the_host_bytes_gained_since_it_started(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A worker on a thread of this process measures what the process gained since it started, not the session's."""
-    held = {"now": (5 * GIB, 6 * GIB)}
-    monkeypatch.setattr(pools, "host_memory", lambda: held["now"])
+def test_since_start_reads_the_bytes_gained_over_the_resident_bytes_at_its_start() -> None:
+    """`since_start` subtracts the resident bytes its reader gave when made, keeps None, and gives no negative bytes."""
+    held: dict[str, tuple[int, int | None]] = {"now": (5 * GIB, 6 * GIB)}
+    gained = pools.since_start(lambda: held["now"])
+    held["now"] = (7 * GIB, 8 * GIB)
+    assert gained() == (2 * GIB, 3 * GIB)
+    held["now"] = (4 * GIB, None)
+    assert gained() == (0, None)
+
+
+def test_a_served_worker_reads_the_host_bytes_gained_since_it_started(tmp_path: Path) -> None:
+    """A worker on a thread of this process measures what the process gained since it started, not the session's.
+
+    The process held its interpreter and imports before the worker started, so the worker's bytes are fewer.
+    """
+    before, _ = host_memory()
     with served(tmp_path / "pool", store=tmp_path / "store") as (_, pool):
-        held["now"] = (7 * GIB, 8 * GIB)
-        assert pool.workers[0].memory() == (2 * GIB, 3 * GIB)
+        gained, _ = pool.workers[0].memory()
+    assert gained is not None and before is not None and gained < before
