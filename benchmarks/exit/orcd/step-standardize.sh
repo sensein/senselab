@@ -2,8 +2,8 @@
 # Step standardize (Task 29d): `video.standardize` in its locked pixi `ffmpeg` env. TIER=cpu runs the logic, contract and
 # env tests of packages/senselab/tests/video, the batch-invariance case of `libx264` and the 1.x parity of `libx264`;
 # TIER=gpu runs the NVENC tests (gpu-marked) on a node with an NVIDIA GPU of a type that has NVENC (not H100 or A100).
-# The env is built from its committed pixi lock on first use. `pixi` is installed under $WORK_ROOT from a pinned
-# release (PIXI_VERSION, PIXI_SHA256) when it is not there. The 1.x package at the mark (MARK_1X, the commit of
+# The env is built from its committed pixi lock on first use. `pixi` is downloaded into the job's directory from a pinned
+# release (PIXI_VERSION, PIXI_SHA256) The 1.x package at the mark (MARK_1X, the commit of
 # members.yaml's `provisional` entry for C-49) is extracted from GitHub's branch it is on. Each run writes the sha256
 # of every clip's output to $OUT/digests.json with the CPU model; `benchmarks/exit/standardize_compare.py` compares the
 # files of two CPU jobs. At most 900 s per test. Never `-n`.
@@ -23,15 +23,12 @@ MARK_1X="${MARK_1X:-4e2a823766190d43a848b0b79f74aea76cc9efc4}"
 export SYNC_ARGS="${SYNC_ARGS:---locked --group dev --group benchmarks --group test}"
 orcd_setup standardize "" local
 export SENSELAB_CACHE="$WORK/cache"
-PIXI_DIR="$WORK_ROOT/pixi-$PIXI_VERSION"
-if [ ! -x "$PIXI_DIR/pixi" ]; then
-  mkdir -p "$PIXI_DIR.tmp"
-  curl -fsSL "https://github.com/prefix-dev/pixi/releases/download/v$PIXI_VERSION/pixi-x86_64-unknown-linux-musl.tar.gz" -o "$PIXI_DIR.tmp/pixi.tgz"
-  echo "$PIXI_SHA256  $PIXI_DIR.tmp/pixi.tgz" | sha256sum -c -
-  tar -xzf "$PIXI_DIR.tmp/pixi.tgz" -C "$PIXI_DIR.tmp"
-  rm -rf "$PIXI_DIR"
-  mv "$PIXI_DIR.tmp" "$PIXI_DIR"
-fi
+PIXI_DIR="$WORK/pixi"
+mkdir -p "$PIXI_DIR"
+uv run --no-sync python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+  "https://github.com/prefix-dev/pixi/releases/download/v$PIXI_VERSION/pixi-x86_64-unknown-linux-musl.tar.gz" "$PIXI_DIR/pixi.tgz"
+echo "$PIXI_SHA256  $PIXI_DIR/pixi.tgz" | sha256sum -c -
+tar -xzf "$PIXI_DIR/pixi.tgz" -C "$PIXI_DIR"
 export PATH="$PIXI_DIR:$PATH" PIXI_CACHE_DIR="$WORK_ROOT/pixi-cache"
 pixi --version | tee "$OUT/pixi.txt"
 git fetch -q origin feat/video-standardize-encoding
