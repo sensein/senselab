@@ -9,7 +9,6 @@ its store is. `resolved` turns it back into the `video@1.0` form over the blob, 
 """
 
 import functools
-import os
 import shutil
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -24,7 +23,7 @@ from senselab_core.kernel.formats import readable
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.signals import BlobStamp, FileStamp
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import stamping, video_io
+from senselab_core.runtime import stamping, storage, video_io
 
 BLOBS = "sidecars/blobs"
 """The directory under a store's root that holds the files its results keep: a sidecar of the store."""
@@ -110,7 +109,7 @@ def _kept(store: Path, incoming: Path, form: Mapping[str, Any]) -> dict[str, Any
     if target.exists() and video_io.stamp(target).content == taken.content:
         source.unlink()
     else:
-        os.replace(source, target)
+        storage.move_into(source, target)
         stamping.remember(target, taken, target.stat().st_ctime_ns)
     return wire_form(Video(source=str(target), stamp=_over(target, taken), anchor=claimed.anchor))
 

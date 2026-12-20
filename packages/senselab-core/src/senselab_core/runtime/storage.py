@@ -881,6 +881,15 @@ def publish(
         return directory.publish(target.name, data, grammar=_CALLER_FILE, mode=mode, on_exists=on_exists)
 
 
+def move_into(source: Path, target: Path) -> None:
+    """Move the file `source` to `target`, replacing one there, in one rename: both are on one filesystem.
+
+    Raises:
+        OSError: the rename fails, as it does across filesystems.
+    """
+    os.replace(source, target)
+
+
 @runtime_checkable
 class AddressedFormat(Protocol):
     """A persisted artifact whose location is derived from its content.
