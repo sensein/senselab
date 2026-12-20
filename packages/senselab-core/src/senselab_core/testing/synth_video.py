@@ -9,9 +9,8 @@ from pathlib import Path
 from typing import Any, Final
 
 import numpy
-from senselab_worker.units import NS_PER_S
 
-from senselab_core.kernel.media import AudioStream, Video, VideoStream
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime import video_io
 
@@ -153,36 +152,11 @@ def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
     return path
 
 
-def avi_streams(frames: int) -> tuple[VideoStream | AudioStream, ...]:
-    """Return the streams `write_avi` writes for `frames` frames, as a container probe reads them."""
-    return (
-        VideoStream(
-            index=0,
-            codec="rawvideo",
-            start_ns=0,
-            duration_ns=frames * NS_PER_S // AVI_FPS,
-            width=AVI_WIDTH,
-            height=AVI_HEIGHT,
-            frame_rate=float(AVI_FPS),
-            frames=frames,
-        ),
-        AudioStream(
-            index=1,
-            codec="pcm_s16le",
-            start_ns=0,
-            duration_ns=None,
-            sampling_rate=float(AVI_AUDIO_RATE),
-            channels=1,
-        ),
-    )
-
-
 def synth_video(path: Path, *, frames: int, seed: int = 0, write: bool = True) -> Video:
     """Return the `Video` of an AVI of `frames` frames at `path`, written first unless `write` is False."""
     if write:
         write_avi(path, frames=frames, seed=seed)
-    taken, streams = video_io.stamp(path, lambda _file: avi_streams(frames))
-    return Video.from_stamp(str(path), taken, streams)
+    return video_io.open_video(path)
 
 
 @functools.cache

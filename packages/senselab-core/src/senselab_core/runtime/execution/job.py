@@ -240,8 +240,6 @@ def job_decoder(job: Job) -> str | None:
 def held_decoder(values: Iterable[object]) -> str | None:
     """Return the decoder the file-backed recordings among `values` are read by, or None when none is."""
     for value in values:
-        if isinstance(value, Video):
-            return video_io.decoder()
         if isinstance(value, Recording) and any(getattr(g, "source", None) is not None for g in value.groups.values()):
             return audio_io.DECODER
     return None

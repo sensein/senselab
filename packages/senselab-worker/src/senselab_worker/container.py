@@ -14,7 +14,7 @@ import numpy
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
-__all__ = ["Decoded", "NotAContainer", "decode_audio", "library_version", "probe"]
+__all__ = ["Decoded", "NotAContainer", "decode_audio", "jitter_ns", "library_version", "probe"]
 
 
 class NotAContainer(ContentFault):
@@ -27,6 +27,8 @@ class Decoded(NamedTuple):
     samples: numpy.ndarray
     """Float32 full-scale samples, `(channels, frames)`."""
     sampling_rate: float
+    first_ns: int | None
+    """The timestamp of the first frame on the container's timeline, None when frames carry none."""
 
 
 def _av() -> Any:  # noqa: ANN401 - the av module
@@ -36,6 +38,14 @@ def _av() -> Any:  # noqa: ANN401 - the av module
         raise ModuleNotFoundError(
             "reading a video container needs the `av` package; install it or run in the pyav env"
         ) from exc
+
+
+def jitter_ns(sampling_rate: float, time_base: Fraction) -> Fraction:
+    """Return how far a frame's timestamp may be from where its samples lie: a sample period plus a tick of `time_base`.
+
+    A timestamp is the true time rounded to a tick, so it is off by up to a tick; the samples are placed to a sample.
+    """
+    return Fraction(NS_PER_S) / Fraction(sampling_rate) + Fraction(time_base) * NS_PER_S
 
 
 def library_version() -> str | None:
@@ -109,14 +119,17 @@ def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av c
     yield from opened.decode(opened.streams[index])
 
 
-def decode_audio(source: BinaryIO, index: int) -> Decoded:
+def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> Decoded:
     """Return the samples of the audio stream `index` of the container open on `source`, in its rate and channels.
 
-    Integer samples are divided by their full scale, as a sound file's are.
+    Integer samples are divided by their full scale, as a sound file's are. A frame's timestamp may differ from the
+    samples before it by `jitter_ns`: a sample period plus one tick of the frame's time base. `first_ns` is the first
+    frame's timestamp.
 
     Raises:
         NotAContainer: if PyAV cannot open it.
-        ContentFault: if the stream's timestamps jump or overlap by more than a sample, or it holds no samples.
+        ContentFault: if a timestamp jumps or overlaps by more than `jitter_ns`, the first frame starts further than
+            that from `start_ns` (when given), or the stream holds no samples.
         ModuleNotFoundError: if `av` is not installed.
     """
     av = _av()
@@ -130,9 +143,12 @@ def decode_audio(source: BinaryIO, index: int) -> Decoded:
         for frame in _frames(opened, index):
             at = _ns(frame.pts, frame.time_base)
             if at is not None:
+                jitter = jitter_ns(rate, frame.time_base)
+                if first_ns is None and start_ns is not None and abs(at - start_ns) > jitter:
+                    raise ContentFault(f"audio stream {index} decodes from {at} ns but starts at {start_ns} ns")
                 first_ns = at if first_ns is None else first_ns
-                drift = abs(at - first_ns - round(Fraction(held) * NS_PER_S / Fraction(rate)))
-                if drift * Fraction(rate) > NS_PER_S:
+                drift = abs(at - first_ns - Fraction(held) * NS_PER_S / Fraction(rate))
+                if drift > jitter:
                     raise ContentFault(f"audio stream {index} has a timestamp jump of {drift} ns after {held} samples")
             resampler = resampler or av.AudioResampler(format="fltp", layout=frame.layout, rate=frame.rate)
             for out in resampler.resample(frame):
@@ -140,4 +156,4 @@ def decode_audio(source: BinaryIO, index: int) -> Decoded:
                 held += out.samples
         if not parts:
             raise ContentFault(f"audio stream {index} holds no samples")
-        return Decoded(numpy.concatenate(parts, axis=1).astype(numpy.float32), rate)
+        return Decoded(numpy.concatenate(parts, axis=1).astype(numpy.float32), rate, first_ns)

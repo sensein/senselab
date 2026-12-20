@@ -3,7 +3,8 @@
 # CPU node: the logic, contract and env tests of packages/senselab/tests/multimodal/ (the env is built from its lock on
 # first use; PyAV on a synthetic AVI and on a container whose audio starts a quarter second after its video; the
 # generated batch-invariance case of the backend on its env; the license the env's FFmpeg libraries report). No model,
-# no GPU, no dataset. At most 900 s per test. Never `-n`.
+# no GPU, no dataset. The root env is synced without the torch extra (SYNC_ARGS, default `--locked --group dev --group
+# benchmarks --group test`): nothing here imports torch. At most 900 s per test. Never `-n`.
 # Submit (placeholders, P-28):
 #   sbatch --partition="$CPU_PARTITION" --cpus-per-task=8 --mem=32G --time=02:00:00 --job-name=orcd-demux \
 #          --output="$WORK_ROOT/orcd-demux-%j.out" \
@@ -14,6 +15,7 @@
 # 4000 samples after 2000 zeros, and the junit property `av_version` stating the FFmpeg library license of the Linux wheel.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
+export SYNC_ARGS="${SYNC_ARGS:---locked --group dev --group benchmarks --group test}"
 orcd_setup demux "" local
 export SENSELAB_CACHE="$WORK/cache"
 set +e

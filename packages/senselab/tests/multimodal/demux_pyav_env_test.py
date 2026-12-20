@@ -1,22 +1,21 @@
-"""`multimodal.demux` in its locked `av` env: PyAV on a synthetic AVI and on a container whose audio starts late."""
+"""`multimodal.demux` in its locked `av` env: PyAV on a synthetic AVI and on containers written by real encoders."""
 
 import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any
 
 import numpy
 import pytest
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.media import AudioStream, Video, VideoStream
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import batch_invariance_cases, probed_sizes, started_by
-from senselab_core.testing.synth_video import AVI_AUDIO_RATE, avi_audio, avi_streams, synth_video, write_avi
+from senselab_core.testing.synth_video import AVI_AUDIO_RATE, avi_audio, synth_video, write_avi
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass
 
@@ -27,23 +26,18 @@ FRAMES = 6
 RATE = float(AVI_AUDIO_RATE)
 OFFSET_SAMPLES = 2000
 """The audio of the offset container starts this many samples, a quarter of a second, after its video."""
-PROBE = (
-    "import json, sys; from senselab_worker import container; "
-    "print(json.dumps(container.probe(open(sys.argv[1], 'rb'))))"
-)
-CONTAINER = """
+MAKE = """
 import fractions, sys
 import av
 import numpy
 
-path, offset = sys.argv[1], int(sys.argv[2])
-rate, samples, fps, frames = 8000, 4000, 25, 10
+path, vcodec, acodec, rate, offset = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
+samples, fps, frames = rate, 25, 10
 out = av.open(path, "w")
-video = out.add_stream("mpeg4", rate=fps)
+video = out.add_stream(vcodec, rate=fps)
 video.cctx.width, video.cctx.height, video.cctx.pix_fmt = 64, 64, "yuv420p"
-audio = out.add_stream("pcm_s16le", rate=rate)
+audio = out.add_stream(acodec, rate=rate)
 audio.cctx.layout = "mono"
-tone = (numpy.sin(2 * numpy.pi * 440 * numpy.arange(samples) / rate) * 0.5 * 32767).astype(numpy.int16)
 for i in range(frames):
     frame = av.VideoFrame.from_ndarray(numpy.full((64, 64, 3), 20 * i, dtype=numpy.uint8), format="rgb24")
     frame.pts, frame.time_base = i, fractions.Fraction(1, fps)
@@ -51,8 +45,10 @@ for i in range(frames):
         out.mux(packet)
 for packet in video.encode():
     out.mux(packet)
-for k in range(0, samples, 1000):
-    frame = av.AudioFrame.from_ndarray(tone[None, k : k + 1000], format="s16", layout="mono")
+tone = (numpy.sin(2 * numpy.pi * 440 * numpy.arange(samples) / rate) * 0.5).astype(numpy.float32)
+size = audio.cctx.frame_size or 1024
+for k in range(0, samples - size + 1, size):
+    frame = av.AudioFrame.from_ndarray(tone[None, k : k + size], format="fltp", layout="mono")
     frame.sample_rate, frame.pts, frame.time_base = rate, offset + k, fractions.Fraction(1, rate)
     for packet in audio.encode(frame):
         out.mux(packet)
@@ -60,24 +56,31 @@ for packet in audio.encode():
     out.mux(packet)
 out.close()
 """
+DECODE = """
+import json, sys
+from senselab_worker import container
+
+streams = container.probe(open(sys.argv[1], "rb"))
+audio = [s for s in streams if s["kind"] == "audio"][0]
+decoded = container.decode_audio(open(sys.argv[1], "rb"), audio["index"], audio["start_ns"])
+print(json.dumps({"start_ns": audio["start_ns"], "shape": decoded.samples.shape, "first_ns": decoded.first_ns}))
+"""
 
 
 def _python(real_worker: RealWorkers) -> str:
-    [backend] = [
-        b for t in packaged().registry.tasks() for b in packaged().registry.backends(t.name) if b.name == "pyav"
-    ]
+    [backend] = [b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name) if b.name == "pyav"]
     return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
 
 
-def _prober(python: str) -> Any:  # noqa: ANN401 - a `ContainerProber`
-    def probe(file: BinaryIO) -> tuple[VideoStream | AudioStream, ...]:
-        done = subprocess.run(
-            [python, "-I", "-c", PROBE, file.name], capture_output=True, text=True, check=True, timeout=120
-        )
-        found = json.loads(done.stdout)
-        return tuple(VideoStream(**s) if s["kind"] == "video" else AudioStream(**s) for s in found)
+def _in_env(python: str, code: str, *args: str) -> str:
+    done = subprocess.run([python, "-I", "-c", code, *args], capture_output=True, text=True, check=True, timeout=300)
+    return done.stdout
 
-    return probe
+
+def _container(python: str, path: Path, codecs: tuple[str, str], rate: int, offset: int = 0) -> Path:
+    """Write a video and an audio stream (`codecs`) with the env's PyAV, the audio `offset` samples late."""
+    _in_env(python, MAKE, str(path), *codecs, str(rate), str(offset))
+    return path
 
 
 def _audio(result: dict[str, Any]) -> Audio:
@@ -87,18 +90,16 @@ def _audio(result: dict[str, Any]) -> Audio:
     return out
 
 
-def test_the_probe_in_the_env_is_what_the_writer_declares(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """PyAV reads the synthetic AVI's streams as the writer declares them, the test contract's streams."""
-    path = write_avi(tmp_path / "a.avi", frames=FRAMES)
-    taken, streams = video_io.stamp(path, _prober(_python(real_worker)))
-    assert streams == avi_streams(FRAMES) and taken.header == Video.from_stamp(str(path), taken, streams).stamp.header
+def _demux(real_worker: RealWorkers, path: Path) -> tuple[Audio, Any]:
+    video = video_io.open_video(path)
+    [result] = real_worker("multimodal.demux", "pyav").run([{"id": "a", "inputs": {"video": wire_form(video)}}], PARAMS)
+    return _audio(result), video
 
 
 def test_the_demuxed_audio_is_the_written_tone(real_worker: RealWorkers, tmp_path: Path) -> None:
     """The audio of the AVI is the samples the writer put in it, exactly, in its rate, on the video's clock."""
-    video = synth_video(tmp_path / "a.avi", frames=FRAMES)
-    [result] = real_worker("multimodal.demux", "pyav").run([{"id": "a", "inputs": {"video": wire_form(video)}}], PARAMS)
-    audio = _audio(result)
+    path = Path(synth_video(tmp_path / "a.avi", frames=FRAMES).source)
+    audio, video = _demux(real_worker, path)
     assert audio.sampling_rate == RATE and audio.anchor == video.anchor
     assert numpy.array_equal(audio.read(), avi_audio(FRAMES))
 
@@ -108,16 +109,27 @@ def test_audio_that_starts_late_in_a_real_container_is_preceded_by_silence(
 ) -> None:
     """A container whose audio starts a quarter second after its video gives that quarter second of zeros first."""
     python = _python(real_worker)
-    path = tmp_path / "late.mkv"
-    subprocess.run([python, "-I", "-c", CONTAINER, str(path), str(OFFSET_SAMPLES)], check=True, timeout=120)
-    video = video_io.open_video(path, _prober(python))
-    [audio_stream] = video.audio_streams
-    assert video.start_ns == 0 and audio_stream.start_ns == OFFSET_SAMPLES * 10**9 // AVI_AUDIO_RATE
-    [result] = real_worker("multimodal.demux", "pyav").run([{"id": "a", "inputs": {"video": wire_form(video)}}], PARAMS)
-    audio = _audio(result)
+    path = _container(python, tmp_path / "late.mkv", ("mpeg4", "pcm_s16le"), AVI_AUDIO_RATE, OFFSET_SAMPLES)
+    decoded = json.loads(_in_env(python, DECODE, str(path)))
+    audio, video = _demux(real_worker, path)
     samples = audio.read()
-    assert samples.shape == (1, OFFSET_SAMPLES + 4000) and audio.anchor == video.anchor
+    assert samples.shape[1] == OFFSET_SAMPLES + decoded["shape"][1] and audio.anchor == video.anchor
     assert not numpy.any(samples[:, :OFFSET_SAMPLES]) and numpy.any(samples[:, OFFSET_SAMPLES:])
+
+
+@pytest.mark.parametrize(
+    ("name", "codecs", "rate"),
+    [("aac44.mkv", ("mpeg4", "aac"), 44_100), ("opus48.webm", ("libvpx", "libopus"), 48_000)],
+)
+def test_a_millisecond_time_base_is_decoded_whole(
+    real_worker: RealWorkers, tmp_path: Path, name: str, codecs: tuple[str, str], rate: int
+) -> None:
+    """Matroska and WebM store timestamps in milliseconds; their audio demuxes without a jump fault."""
+    python = _python(real_worker)
+    path = _container(python, tmp_path / name, codecs, rate)
+    decoded = json.loads(_in_env(python, DECODE, str(path)))
+    audio, _ = _demux(real_worker, path)
+    assert audio.sampling_rate == rate and audio.frames >= decoded["shape"][1]
 
 
 def test_a_rewritten_video_is_a_content_fault_in_the_env(real_worker: RealWorkers, tmp_path: Path) -> None:

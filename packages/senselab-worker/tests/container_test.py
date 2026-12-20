@@ -43,8 +43,15 @@ class _Stream:
 
 
 class _Frame:
-    def __init__(self, pts: int | None, samples: int = BLOCK, value: float = 0.25) -> None:
-        self.pts, self.time_base, self.samples, self.rate, self.layout = pts, Fraction(1, RATE), samples, RATE, "stereo"
+    def __init__(
+        self,
+        pts: int | None,
+        samples: int = BLOCK,
+        value: float = 0.25,
+        time_base: Fraction = Fraction(1, RATE),
+        rate: int = RATE,
+    ) -> None:
+        self.pts, self.time_base, self.samples, self.rate, self.layout = pts, time_base, samples, rate, "stereo"
         self.value = value
 
     def to_ndarray(self) -> numpy.ndarray:
@@ -188,3 +195,45 @@ def test_a_missing_av_names_the_fix(monkeypatch: pytest.MonkeyPatch) -> None:
     assert container.library_version() is None
     with pytest.raises(ModuleNotFoundError, match="av"):
         container.probe(io.BytesIO())
+
+
+MS = Fraction(1, 1000)
+"""A Matroska time base: a millisecond."""
+
+
+def _millisecond_frames(rate: int, block: int, count: int) -> list[_Frame]:
+    """Frames of `block` samples timestamped as Matroska stores them: the true time rounded to a millisecond."""
+    return [_Frame(round(Fraction(n * block, rate) / MS), samples=block, time_base=MS, rate=rate) for n in range(count)]
+
+
+@pytest.mark.parametrize(("rate", "block"), [(44_100, 1024), (48_000, 960), (48_000, 648)])
+def test_timestamps_rounded_to_a_tick_are_not_a_jump(monkeypatch: pytest.MonkeyPatch, rate: int, block: int) -> None:
+    """A millisecond time base puts each frame up to half a millisecond from its samples: 22 samples at 44.1 kHz."""
+    frames = _millisecond_frames(rate, block, 40)
+    _install(monkeypatch, _Container([_Stream(0, "audio", sample_rate=rate)], frames))
+    assert container.decode_audio(io.BytesIO(), 0).samples.shape == (2, 40 * block)
+
+
+def test_a_jump_is_measured_against_the_streams_own_tick(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a millisecond time base a 5 ms gap is a jump, though it is under a tick of a coarser base."""
+    frames = _millisecond_frames(44_100, 1024, 4)
+    late = _Frame(int(frames[3].pts or 0) + 5, samples=1024, time_base=MS, rate=44_100)
+    _install(monkeypatch, _Container([_Stream(0, "audio", sample_rate=44_100)], [*frames[:3], late]))
+    with pytest.raises(ContentFault, match="timestamp jump"):
+        container.decode_audio(io.BytesIO(), 0)
+
+
+def test_the_jitter_is_a_sample_plus_a_tick() -> None:
+    """The tolerance is one sample period and one tick of the time base, in nanoseconds."""
+    assert container.jitter_ns(8000.0, Fraction(1, 1000)) == 125_000 + 1_000_000
+    assert container.jitter_ns(48_000.0, Fraction(1, 90_000)) == Fraction(10**9, 48_000) + Fraction(10**9, 90_000)
+
+
+def test_the_first_timestamp_is_returned_and_must_match_the_streams_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first frame's time is reported; a stream that decodes from later than it starts is a content fault."""
+    frames = [_Frame(8000, value=1.0)]
+    _install(monkeypatch, _Container([_Stream(0, "audio", sample_rate=RATE)], frames))
+    assert container.decode_audio(io.BytesIO(), 0, start_ns=10**9).first_ns == 10**9
+    assert container.decode_audio(io.BytesIO(), 0, start_ns=10**9 - 100_000).first_ns == 10**9
+    with pytest.raises(ContentFault, match="starts at"):
+        container.decode_audio(io.BytesIO(), 0, start_ns=0)

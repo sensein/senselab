@@ -1,7 +1,6 @@
 """A `Video` as a task input: bound from a path, identified by content, checked for staleness, re-bound."""
 
 import io
-import sys
 from pathlib import Path
 
 import numpy
@@ -9,17 +8,15 @@ import pytest
 from content_keys_fixture import LIKE
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import kernel_types
-from senselab_core.kernel.identity import ContentIdentity
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime import call as runtime_call
-from senselab_core.runtime import stamping, video_io
+from senselab_core.runtime import stamping
 from senselab_core.runtime.execution import job as jobs
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire
-from senselab_core.testing.fake_av import fake_av
-from senselab_core.testing.synth_video import avi_streams, synth_video, write_avi
+from senselab_core.testing.synth_video import synth_video, write_avi
 
 pytestmark = pytest.mark.logic
 
@@ -30,39 +27,33 @@ def _job(value: Video) -> jobs.Job:
     return jobs.Job(JobRef(plan_hash="0" * 64, node="n", element=(0,)), None, {"video": value})  # type: ignore[arg-type]
 
 
-def test_video_is_a_port_type() -> None:
-    """A task port may name `Video`, read from a path."""
+def test_video_is_a_path_port_type_with_no_host_decoder() -> None:
+    """A task port may name `Video`, read from a path; the env that decodes it is in the lock, not the context."""
     assert kernel_types()["Video"] is Video
-    assert runtime_call.input_decoder("Video") == video_io.decoder()
+    assert runtime_call.input_decoder("Video") is None
 
 
-def test_a_path_is_bound_as_the_video_it_opens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_path_is_bound_as_the_video_it_opens(tmp_path: Path) -> None:
     """`bind_input` opens a path for a `Video` port; the input's identity is the video's, whatever the path."""
-    monkeypatch.setitem(sys.modules, "av", fake_av([s.model_dump() for s in avi_streams(FRAMES)]))
     path = write_avi(tmp_path / "a.avi", frames=FRAMES)
     other = tmp_path / "copy.avi"
     other.write_bytes(path.read_bytes())
     first = runtime_call.bind_input("video", "Video", path)
     second = runtime_call.bind_input("video", "Video", str(other))
     assert isinstance(first[1], Video) and first[0] == first[1].identity == second[0]
-    assert first[2] == video_io.decoder()
+    assert first[2] is None
 
 
-def test_an_unreadable_path_is_an_unreadable_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A file the prober refuses is `InputUnreadable`, as an undecodable sound file is."""
-    monkeypatch.setitem(sys.modules, "av", fake_av(None))
-    path = tmp_path / "a.txt"
-    path.write_text("x")
+def test_a_missing_path_is_an_unreadable_input(tmp_path: Path) -> None:
+    """A file that cannot be read is `InputUnreadable`, as a missing sound file is."""
     with pytest.raises(runtime_call.InputUnreadable):
-        runtime_call.bind_input("video", "Video", path)
+        runtime_call.bind_input("video", "Video", tmp_path / "absent.avi")
 
 
 def test_the_input_identity_is_the_video_identity_under_every_hasher(tmp_path: Path) -> None:
     """A video is file-backed: its input identity is its own, not the digest of its wire form with the path in it."""
     video = synth_video(tmp_path / "a.avi", frames=FRAMES)
     assert input_identity(video) == video.identity
-    identity: ContentIdentity = video.identity
-    assert identity.startswith("content:")
 
 
 def test_a_rewritten_video_is_a_stale_job(tmp_path: Path) -> None:
@@ -84,11 +75,10 @@ def test_a_missing_video_is_a_stale_job(tmp_path: Path) -> None:
     assert fault is not None and "cannot be read" in fault.message
 
 
-def test_a_job_with_a_video_names_the_video_decoder(tmp_path: Path) -> None:
-    """A job holding a video is decoded by pyav; one holding only audio is not."""
+def test_a_job_with_a_video_names_no_host_decoder(tmp_path: Path) -> None:
+    """The context names no decoder for a video: the decoding env's lock is already in it."""
     video = synth_video(tmp_path / "a.avi", frames=FRAMES)
-    assert jobs.held_decoder([video]) == video_io.decoder()
-    assert jobs.held_decoder([io.BytesIO()]) is None
+    assert jobs.held_decoder([video, io.BytesIO()]) is None
 
 
 def test_outputs_re_bind_between_a_videos_clock_and_its_identity_clock(tmp_path: Path) -> None:

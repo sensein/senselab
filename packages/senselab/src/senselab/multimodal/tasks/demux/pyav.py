@@ -26,8 +26,10 @@ WORKER_MODULE = "senselab.multimodal.tasks.demux.pyav"
 INIT_KEYS = frozenset({"stub", "device", "array_dir", "model"})
 STUB_AMPLITUDE = 0.1
 """The standard deviation of the stub's noise, in full scale."""
-STUB_SECONDS = 1
-"""The seconds of audio the stub gives a video whose streams state no duration."""
+STUB_RATE = 8000.0
+"""The sampling rate of the stub's audio, in Hz."""
+STUB_SPAN = 8000
+"""The stub's audio is one to this many samples, by the file's size, so items of a batch differ in length."""
 T = TypeVar("T")
 
 
@@ -78,26 +80,17 @@ def choose_audio(streams: Sequence[Mapping[str, Any]], stream: int | None) -> Ma
     return found[0]
 
 
-def _offset_ns(streams: Sequence[Mapping[str, Any]], chosen: Mapping[str, Any]) -> int:
-    return int(chosen["start_ns"]) - min(int(s["start_ns"]) for s in streams)
-
-
 class StubEngine:
-    """The fake stack's engine: noise set by the file's content root and the stream, as long as the video."""
+    """The fake stack's engine: mono noise set by the file's content root, as long as its size says."""
 
-    def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:
-        """Return the audio the stub gives `video`, from the streams its wire form states."""
-        streams = video["streams"]
-        chosen = choose_audio(streams, stream)
-        rate = float(chosen["sampling_rate"])
-        lengths = [s["duration_ns"] for s in streams if s["kind"] == "video" and s["duration_ns"] is not None]
-        seconds = Fraction(max(lengths), NS_PER_S) if lengths else STUB_SECONDS
-        key = f"{video['stamp']['content']}:{chosen['index']}".encode()
-        seed = int.from_bytes(hashlib.sha256(key).digest()[:8], "big")
-        shape = (int(chosen["channels"]), round(seconds * Fraction(rate)))
+    def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:  # noqa: ARG002 - the stub has one stream
+        """Return the audio the stub gives `video`, from its stamp alone."""
+        stamp = video["stamp"]
+        seed = int.from_bytes(hashlib.sha256(str(stamp["content"]).encode()).digest()[:8], "big")
+        shape = (1, 1 + int(stamp["size"]) % STUB_SPAN)
         noise = numpy.random.default_rng(seed).standard_normal(shape)
         samples = numpy.clip(noise * STUB_AMPLITUDE, -1.0, 1.0).astype(numpy.float32)
-        return Placed(samples, rate, _offset_ns(streams, chosen))
+        return Placed(samples, STUB_RATE, 0)
 
 
 @contextmanager
@@ -138,12 +131,12 @@ def _through_checked(video: Mapping[str, Any], read: Callable[[BinaryIO], T]) ->
 
 
 class PyAvEngine:
-    """PyAV over the container's own probe: stream choice and offsets are read from the file, not from the wire form."""
+    """PyAV over the container's own probe: the streams and the first decoded timestamp come from the file."""
 
     def __init__(
         self,
         probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.probe,
-        decode: Callable[[BinaryIO, int], container.Decoded] = container.decode_audio,
+        decode: Callable[[BinaryIO, int, int | None], container.Decoded] = container.decode_audio,
     ) -> None:
         """Read streams with `probe` and samples with `decode`, PyAV's by default."""
         self._probe, self._decode = probe, decode
@@ -156,8 +149,11 @@ class PyAvEngine:
         """
         streams = _through_checked(video, self._probe)
         chosen = choose_audio(streams, stream)
-        decoded = _through_checked(video, lambda file: self._decode(file, chosen["index"]))
-        return Placed(decoded.samples, decoded.sampling_rate, _offset_ns(streams, chosen))
+        start = int(chosen["start_ns"])
+        decoded = _through_checked(video, lambda file: self._decode(file, chosen["index"], start))
+        first = start if decoded.first_ns is None else decoded.first_ns
+        offset = max(0, first - min(int(s["start_ns"]) for s in streams))
+        return Placed(decoded.samples, decoded.sampling_rate, offset)
 
 
 def load(init: Mapping[str, Any]) -> State:

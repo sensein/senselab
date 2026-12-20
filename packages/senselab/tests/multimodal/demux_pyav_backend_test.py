@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import numpy
 import pytest
@@ -10,13 +10,14 @@ from senselab.multimodal.tasks.demux import pyav as worker
 from senselab.multimodal.tasks.demux import pyav_backend  # noqa: F401 - declares the backend
 from senselab.multimodal.tasks.demux.declaration import DemuxParams
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.media import AudioStream, Video, VideoStream, streams_header
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.synth_video import AVI_AUDIO_RATE, avi_streams, scratch_directory, synth_video
+from senselab_core.testing.synth_video import AVI_AUDIO_RATE, scratch_directory, synth_video
 from senselab_worker import container
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault
@@ -28,16 +29,9 @@ FRAMES = 5
 PARAMS: dict[str, Any] = {"stream": None, "backend_params": {}}
 
 
-def _video(
-    name: str = "a", frames: int = FRAMES, *, video_start: int = 0, audio_start: int = 0, seed: int = 0
-) -> Video:
-    """Return a video of `frames` frames whose video and audio streams start at the given times (ns)."""
-    base = synth_video(scratch_directory() / f"{name}-{frames}-{seed}.avi", frames=frames, seed=seed)
-    video, audio = avi_streams(frames)
-    assert isinstance(video, VideoStream) and isinstance(audio, AudioStream)
-    streams = (video.model_copy(update={"start_ns": video_start}), audio.model_copy(update={"start_ns": audio_start}))
-    stamp = base.stamp.model_copy(update={"header": streams_header(streams)})
-    return Video.from_stamp(base.source, stamp, streams)
+def _video(name: str = "a", frames: int = FRAMES, *, seed: int = 0) -> Video:
+    """Return a video of `frames` frames, its file kept for the process."""
+    return synth_video(scratch_directory() / f"{name}-{frames}-{seed}.avi", frames=frames, seed=seed)
 
 
 def _item(name: str, video: Video) -> dict[str, Any]:
@@ -67,44 +61,11 @@ def test_demux_audio_shares_video_clock() -> None:
 
 
 @pytest.mark.logic
-def test_the_audio_is_the_audio_stream_in_its_rate_and_channels() -> None:
-    """The audio is float32 full scale in the stream's rate and channels.
-
-    It carries no leading silence when the audio starts with the container.
-    """
+def test_the_stub_audio_is_float32_full_scale() -> None:
+    """The audio is float32 full scale in its channels, and the stub gives mono."""
     audio = _audio(_run([_item("a", _video())])[0])
-    assert audio.sampling_rate == RATE and audio.group.data is not None
-    assert audio.group.data.dtype == numpy.float32 and audio.group.data.shape[0] == 1
+    assert audio.group.data is not None and audio.group.data.dtype == numpy.float32 and audio.group.data.shape[0] == 1
     assert [c.type for c in audio.channels] == ["audio"] and audio.channels[0].units == "FS"
-
-
-@pytest.mark.logic
-def test_audio_that_starts_after_the_container_is_preceded_by_silence() -> None:
-    """Audio starting 250 ms after the container's start has 250 ms of zeros first.
-
-    So its sample 0 is the container's start and every later sample is at its place on the video's clock.
-    """
-    aligned = _audio(_run([_item("a", _video())])[0])
-    late = _audio(_run([_item("b", _video(audio_start=NS // 4))])[0])
-    pad = round(RATE / 4)
-    assert late.frames == aligned.frames + pad
-    assert not numpy.any(late.read()[:, :pad]) and numpy.array_equal(late.read()[:, pad:], aligned.read())
-
-
-@pytest.mark.logic
-def test_the_container_starts_at_its_earliest_stream() -> None:
-    """The offset is the audio's start less the earliest stream's start, on a container that does not start at zero."""
-    shifted = _video(video_start=NS, audio_start=NS + NS // 5)
-    audio = _audio(_run([_item("a", shifted)])[0])
-    aligned = _audio(_run([_item("b", _video())])[0])
-    assert audio.frames == aligned.frames + round(RATE / 5)
-
-
-@pytest.mark.logic
-def test_audio_that_starts_before_the_video_is_not_padded() -> None:
-    """When the video starts later than the audio the container starts at the audio: nothing is added."""
-    audio = _audio(_run([_item("a", _video(video_start=NS // 2, audio_start=0))])[0])
-    assert audio.frames == _audio(_run([_item("b", _video())])[0]).frames
 
 
 @pytest.mark.logic
@@ -116,10 +77,10 @@ def test_the_offset_in_samples_rounds_half_to_even(offset_ns: int, samples: int)
 
 @pytest.mark.logic
 def test_batch_invariant_pyav() -> None:
-    """Each item's audio is the same alone as in a batch of videos of mixed lengths and offsets."""
-    videos = [_video("b", frames=2 + n, audio_start=n * NS // 8) for n in range(4)]
-    items = [_item(f"i{n}", v) for n, v in enumerate(videos)]
+    """Each item's audio is the same alone as in a batch of videos of mixed lengths."""
+    items = [_item(f"i{n}", _video("b", frames=2 + n, seed=n)) for n in range(4)]
     batched = _run(items)
+    assert len({_audio(r).frames for r in batched}) > 1
     for item, many in zip(items, batched, strict=True):
         assert _audio(_run([item])[0]) == _audio(many)
 
@@ -157,25 +118,34 @@ def test_the_stub_audio_depends_on_the_file_not_the_path(tmp_path: Path) -> None
 
 
 class _Fake:
-    """Stands in for `senselab_worker.container`: what a container holds, and the file object it was handed."""
+    """Stands in for the container reader: what the file holds, and what the decoder was handed."""
 
-    def __init__(self, streams: list[dict[str, Any]], samples: numpy.ndarray, rate: float = RATE) -> None:
-        self.streams, self.samples, self.rate = streams, samples, rate
-        self.decoded: list[int] = []
+    def __init__(
+        self, streams: list[dict[str, Any]], samples: numpy.ndarray, first_ns: int | None = None, rate: float = RATE
+    ) -> None:
+        self.streams, self.samples, self.first_ns, self.rate = streams, samples, first_ns, rate
+        self.decoded: list[tuple[int, int | None]] = []
         self.read_bytes: list[bytes] = []
 
-    def probe(self, source: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - a file
+    def probe(self, source: BinaryIO) -> list[dict[str, Any]]:
         return self.streams
 
-    def decode_audio(self, source: Any, index: int) -> container.Decoded:  # noqa: ANN401 - a file
-        self.decoded.append(index)
+    def decode_audio(self, source: BinaryIO, index: int, start_ns: int | None = None) -> container.Decoded:
+        self.decoded.append((index, start_ns))
         self.read_bytes.append(source.read())
-        return container.Decoded(self.samples, self.rate)
+        return container.Decoded(self.samples, self.rate, self.first_ns)
 
 
 def _plain(video_start: int = 0, audio_start: int = 0, audio_index: int = 1) -> list[dict[str, Any]]:
-    video, audio = (s.model_dump() for s in avi_streams(FRAMES))
-    return [video | {"start_ns": video_start}, audio | {"start_ns": audio_start, "index": audio_index}]
+    video = {
+        "kind": "video", "index": 0, "codec": "c", "start_ns": video_start, "duration_ns": None,
+        "width": 16, "height": 16, "frame_rate": 25.0, "frames": None,
+    }  # fmt: skip
+    audio = {
+        "kind": "audio", "index": audio_index, "codec": "c", "start_ns": audio_start, "duration_ns": None,
+        "sampling_rate": RATE, "channels": 1,
+    }  # fmt: skip
+    return [video, audio]
 
 
 def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
@@ -186,20 +156,51 @@ def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  #
     return worker.handle(state, [_item("a", video)], {**PARAMS, **params})
 
 
+def _samples(n: int = 40) -> numpy.ndarray:
+    return numpy.arange(1, n + 1, dtype=numpy.float32).reshape(1, n)
+
+
 @pytest.mark.logic
 def test_the_real_engine_decodes_the_first_audio_stream_through_the_checked_file() -> None:
-    """The decoder is handed a file that serves the stamped bytes.
+    """The decoder is handed a file that serves the stamped bytes and the stream's start.
 
     The first audio stream's samples are the audio, padded for its offset from the container's start.
     """
     video = _video()
-    samples = numpy.arange(40, dtype=numpy.float32).reshape(1, 40)
-    fake = _Fake(_plain(audio_start=NS // 4), samples)
-    [result] = _handle(_real(fake), video)
-    audio = _audio(result)
+    fake = _Fake(_plain(audio_start=NS // 4), _samples())
+    audio = _audio(_handle(_real(fake), video)[0])
     pad = round(RATE / 4)
-    assert fake.decoded == [1] and fake.read_bytes == [Path(video.source).read_bytes()]
-    assert audio.frames == pad + 40 and numpy.array_equal(audio.read()[:, pad:], samples)
+    assert fake.decoded == [(1, NS // 4)] and fake.read_bytes == [Path(video.source).read_bytes()]
+    assert audio.frames == pad + 40 and not numpy.any(audio.read()[:, :pad])
+    assert numpy.array_equal(audio.read()[:, pad:], _samples())
+
+
+@pytest.mark.logic
+def test_the_container_starts_at_its_earliest_stream() -> None:
+    """The offset is the audio's start less the earliest stream's start, on a container that does not start at zero."""
+    fake = _Fake(_plain(video_start=NS, audio_start=NS + NS // 5), _samples())
+    assert _audio(_handle(_real(fake), _video())[0]).frames == 40 + round(RATE / 5)
+
+
+@pytest.mark.logic
+def test_audio_that_starts_before_the_video_is_not_padded() -> None:
+    """When the video starts later than the audio the container starts at the audio: nothing is added."""
+    fake = _Fake(_plain(video_start=NS // 2, audio_start=0), _samples())
+    assert _audio(_handle(_real(fake), _video())[0]).frames == 40
+
+
+@pytest.mark.logic
+def test_the_pad_is_anchored_on_the_first_decoded_timestamp() -> None:
+    """A stream whose first decoded frame is later than its start is padded to where the samples are."""
+    fake = _Fake(_plain(), _samples(), first_ns=NS // 8)
+    assert _audio(_handle(_real(fake), _video())[0]).frames == 40 + round(RATE / 8)
+
+
+@pytest.mark.logic
+def test_a_first_timestamp_a_tick_before_the_container_is_not_negative_padding() -> None:
+    """A first frame a hair earlier than the container's start adds no silence and is no error."""
+    fake = _Fake(_plain(), _samples(), first_ns=-1_000_000)
+    assert _audio(_handle(_real(fake), _video())[0]).frames == 40
 
 
 @pytest.mark.logic
@@ -209,7 +210,7 @@ def test_the_stream_param_chooses_the_audio_stream() -> None:
     streams = [*_plain(), {**_plain()[1], "index": 2}]
     fake = _Fake(streams, numpy.zeros((1, 8), dtype=numpy.float32))
     state = _real(fake)
-    assert "outputs" in _handle(state, video, stream=2)[0] and fake.decoded == [2]
+    assert "outputs" in _handle(state, video, stream=2)[0] and fake.decoded == [(2, 0)]
     for wrong in (0, 7):
         error = _handle(state, video, stream=wrong)[0]["error"]
         assert isinstance(error, ContentFault) and "audio stream" in str(error)
@@ -266,6 +267,41 @@ def test_the_declaration() -> None:
     assert (backend.name, backend.env.kind, backend.env.name) == ("pyav", "isolated", "av")
     assert backend.batch_invariant and backend.devices == ("cpu",) and backend.models == ()
     assert backend.worker == worker.WORKER_MODULE
+
+
+@pytest.mark.logic
+def test_the_run_time_license_carries_the_bundled_gpl() -> None:
+    """The backend's env license is the lock's packages and the libraries its wheel bundles, so it is copyleft."""
+    [backend] = REGISTRY.backends("multimodal.demux")
+    from senselab_core.runtime.licenses import backend_license  # noqa: PLC0415 - one use
+
+    record = backend_license(backend, LOCK_RECORDS(backend))
+    assert (
+        record.copyleft == "strong" and "GPL-2.0-only" in record.expression and "GPL-2.0-or-later" in record.expression
+    )
+
+
+@pytest.mark.logic
+def test_a_policy_without_the_gpl_refuses_the_backend_at_plan_time(tmp_path: Path) -> None:
+    """A run that refuses the GPL ids is refused `multimodal.demux/pyav` before anything runs."""
+    import senselab as sl  # noqa: PLC0415 - one use
+
+    video = _video("p", frames=3)
+    refusing = RunConfig(licenses=LicensePolicy(refuse=frozenset({"GPL-2.0-only", "GPL-2.0-or-later"})))
+    assert (
+        sl.plan(
+            sl.multimodal.Demux(),
+            sl.Dataset.from_records([{"id": "v", "inputs": {"video": Path(video.source)}}]),
+            config=RunConfig(),
+        )
+        is not None
+    )
+    with pytest.raises(LicenseRefused, match="GPL-2.0"):
+        sl.plan(
+            sl.multimodal.Demux(),
+            sl.Dataset.from_records([{"id": "v", "inputs": {"video": Path(video.source)}}]),
+            config=refusing,
+        )
 
 
 @pytest.mark.contract

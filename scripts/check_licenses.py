@@ -321,16 +321,29 @@ def pinned_dists(
     return out
 
 
-def env_records(findings: list[Finding], today: str, pins: dict[str, str]) -> dict[str, dict[str, Any]]:
-    """The ``env-licenses`` entries of the package findings that hold a record, in name order.
+def env_records(
+    findings: list[Finding], today: str, pins: dict[str, str], policy: Policy | None = None
+) -> dict[str, dict[str, Any]]:
+    """The ``env-licenses`` entries of the package and bundled-library findings that hold a record, in name order.
 
     A package not installed here (a platform-only one, or one locked by a git commit) is at its pin in `pins`.
     """
     out = {}
     for f in findings:
-        if " bundles " in f.subject or not f.expression:
+        if not f.expression:
             continue
         how, _, when = f.how.partition(" ")
+        if " bundles " in f.subject:
+            package, _, library = f.subject.partition(" bundles ")
+            name = library.split(" (")[0]
+            declared = policy.bundled.get(_norm(package), {}).get(name) if policy else None
+            out[f"{package} bundles {name}"] = {
+                "version": pins[_norm(package)],
+                "expression": f.expression,
+                "source": declared.source if declared else f"{f.subject} {how}",
+                "verified": {"date": when or today, "how": how},
+            }
+            continue
         pep639 = how == "pep639"
         version = pins[_norm(f.subject)] if f.version == NOT_INSTALLED else f.version
         out[_norm(f.subject)] = {
@@ -377,7 +390,9 @@ def check_vendored(policy: Policy) -> list[Finding]:
 
 def write_env_records(path: Path, env: str, records: dict[str, dict[str, Any]]) -> None:
     """Replace env `env`'s entries in the ``env-licenses`` file at `path`, keeping the other envs."""
-    raw: dict[str, Any] = yaml.safe_load(path.read_text()) if path.exists() else {"format": ENV_LICENSES_FORMAT, "envs": {}}
+    raw: dict[str, Any] = (
+        yaml.safe_load(path.read_text()) if path.exists() else {"format": ENV_LICENSES_FORMAT, "envs": {}}
+    )
     raw["envs"][env] = records
     path.write_text(yaml.safe_dump(raw, sort_keys=True, width=120))
 
@@ -405,7 +420,7 @@ def main(argv: list[str]) -> int:
         installer = installer_of(args.lock, policy) if args.lock else INSTALLER
         findings = check({n: {installer} for n in pins}, policy, dists)
         if args.write and not failures(findings, policy):
-            records = env_records(findings, date.today().isoformat(), pins)
+            records = env_records(findings, date.today().isoformat(), pins, policy)
             if args.host:
                 records |= vendored_records(policy, date.today().isoformat())
             write_env_records(ENV_LICENSES, args.lock or "host", records)

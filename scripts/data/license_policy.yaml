@@ -243,31 +243,31 @@ bundled_libraries:
       verified: {date: '2026-12-20', how: manual}
     avcodec:
       expression: LGPL-3.0-or-later
-      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later'; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
       verified: {date: '2026-12-20', how: manual}
     avdevice:
       expression: LGPL-3.0-or-later
-      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later'; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
       verified: {date: '2026-12-20', how: manual}
     avfilter:
       expression: LGPL-3.0-or-later
-      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later'; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
       verified: {date: '2026-12-20', how: manual}
     avformat:
       expression: LGPL-3.0-or-later
-      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later'; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
       verified: {date: '2026-12-20', how: manual}
     avutil:
       expression: LGPL-3.0-or-later
-      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later'; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
       verified: {date: '2026-12-20', how: manual}
     swresample:
       expression: LGPL-3.0-or-later
-      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later'; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
       verified: {date: '2026-12-20', how: manual}
     swscale:
       expression: LGPL-3.0-or-later
-      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later'; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
       verified: {date: '2026-12-20', how: manual}
     dav1d:
       expression: BSD-2-Clause

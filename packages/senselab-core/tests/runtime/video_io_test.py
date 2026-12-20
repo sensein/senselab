@@ -1,18 +1,15 @@
-"""Opening a video file: its stamp, the check of it, and the prober that reads its streams."""
+"""Opening a video file: its stamp, the check of it, and that the host needs no container library."""
 
-import io
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import BinaryIO
 
 import pytest
-from senselab_core.kernel.media import AudioStream, Video, VideoStream
-from senselab_core.kernel.signals import StaleSource, UndecodableSource
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.signals import StaleSource
 from senselab_core.runtime import stamping, video_io
-from senselab_core.testing.fake_av import fake_av
-from senselab_core.testing.synth_video import avi_streams, synth_video, write_avi
+from senselab_core.testing.synth_video import synth_video, write_avi
 
 pytestmark = pytest.mark.logic
 
@@ -21,9 +18,8 @@ CHUNK = 256
 
 
 def _stamped(path: Path) -> Video:
-    """Return `path`'s video as `open_video` builds it, its streams those the writer wrote."""
-    taken, streams = video_io.stamp(path, lambda _file: avi_streams(6), chunk_size=CHUNK)
-    return Video.from_stamp(str(path), taken, streams)
+    """Return `path`'s video with a stamp on a small chunk size."""
+    return Video.from_stamp(str(path), video_io.stamp(path, chunk_size=CHUNK))
 
 
 def _rewrite_in_place(path: Path, at: int) -> None:
@@ -74,53 +70,34 @@ def test_a_file_of_other_size_is_stale(tmp_path: Path) -> None:
         video_io.check(video.stamp, path)
 
 
-def test_the_prober_reads_the_file_from_its_start(tmp_path: Path) -> None:
-    """The prober is given the open file at position zero, and the stamp's header is the digest of what it returned."""
-    path = write_avi(tmp_path / "a.avi", frames=6)
-    seen: list[bytes] = []
-
-    def prober(file: BinaryIO) -> tuple[VideoStream | AudioStream, ...]:
-        seen.append(file.read(4))
-        return avi_streams(6)
-
-    video = video_io.open_video(path, prober)
-    assert seen == [b"RIFF"] and video.streams == avi_streams(6) and video.source == str(path)
+def test_open_video_makes_the_path_absolute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A relative path is kept as an absolute one, since a worker starts in another directory."""
+    write_avi(tmp_path / "a.avi", frames=3)
+    monkeypatch.chdir(tmp_path)
+    video = video_io.open_video("a.avi")
+    assert video.source == str(tmp_path / "a.avi") and Path(video.source).is_absolute()
 
 
-def test_a_file_the_prober_refuses_is_undecodable(tmp_path: Path) -> None:
-    """The prober's refusal is the caller's `UndecodableSource`."""
-    path = tmp_path / "a.txt"
-    path.write_text("not a container")
+def test_the_host_needs_no_av(tmp_path: Path) -> None:
+    """With `av` unimportable, a path binds as a video, becomes a task call and has a wire form.
 
-    def refuse(file: BinaryIO) -> tuple[VideoStream | AudioStream, ...]:
-        raise UndecodableSource("no")
-
-    with pytest.raises(UndecodableSource):
-        video_io.open_video(path, refuse)
-
-
-def test_the_default_prober_maps_a_container_fault(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PyAV's refusal becomes `UndecodableSource`; a missing `av` stays a `ModuleNotFoundError`."""
-    monkeypatch.setitem(sys.modules, "av", fake_av(None))
-    with pytest.raises(UndecodableSource):
-        video_io.probe_streams(io.BytesIO(b""))
-    monkeypatch.setitem(sys.modules, "av", None)
-    with pytest.raises(ModuleNotFoundError):
-        video_io.probe_streams(io.BytesIO(b""))
-
-
-def test_the_default_prober_builds_the_stream_types(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The probe's plain streams become `VideoStream` and `AudioStream` by their kind."""
-    monkeypatch.setitem(sys.modules, "av", fake_av([s.model_dump() for s in avi_streams(6)]))
-    assert video_io.probe_streams(io.BytesIO(b"")) == avi_streams(6)
-
-
-def test_the_decoder_names_pyav_and_its_version(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The decoder is `pyav` and the installed version, or `pyav` alone when `av` is not installed."""
-    monkeypatch.setitem(sys.modules, "av", fake_av([], version="19.1.0"))
-    assert video_io.decoder() == "pyav 19.1.0"
-    monkeypatch.setitem(sys.modules, "av", None)
-    assert video_io.decoder() == "pyav"
+    The streams are read by the worker in its env; an import of `av` on the host would fail this call.
+    """
+    path = write_avi(tmp_path / "a.avi", frames=3)
+    code = "\n".join(
+        [
+            "import sys",
+            "sys.modules['av'] = None",
+            "import senselab as sl",
+            "from senselab_core.kernel.wire import wire_form",
+            "from senselab_core.runtime.call import bind_input",
+            f"identity, video, decoder = bind_input('video', 'Video', {str(path)!r})",
+            "assert decoder is None and wire_form(video)['format'] == 'video@1.0'",
+            f"sl.multimodal.Demux().call(video={str(path)!r})",
+        ]
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False, timeout=120)
+    assert done.returncode == 0, done.stderr[-800:]
 
 
 def test_synth_video_is_deterministic(tmp_path: Path) -> None:
