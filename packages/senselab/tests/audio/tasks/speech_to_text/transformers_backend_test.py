@@ -163,6 +163,15 @@ def test_a_confidence_block_is_never_paired_with_an_item_by_position_when_a_call
 
 
 @pytest.mark.logic
+def test_a_call_whose_output_has_no_logits_or_segments_is_a_missed_call() -> None:
+    """A generate output with nothing to score adds no block and counts as missed."""
+    model = SimpleNamespace(generate=lambda rows, **flags: SimpleNamespace(sequences=numpy.array(rows).reshape(-1, 1)))
+    with capture_token_confidence(SimpleNamespace(model=model), score=_scored) as blocks:
+        model.generate([0])
+    assert list(blocks) == [] and blocks.missed == 1
+
+
+@pytest.mark.logic
 def test_blocks_of_calls_that_all_recorded_pair_with_their_items() -> None:
     """Two items with a window each, every call recorded: item `i` takes block `i`."""
     pipe = _Generating()
