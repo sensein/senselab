@@ -14,7 +14,8 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution.run import Output, load_plan, prepare, start
+from senselab_core.runtime.execution.results import Output
+from senselab_core.runtime.execution.run import load_plan, prepare, start
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 

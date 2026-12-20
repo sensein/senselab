@@ -6,17 +6,20 @@ from typing import Any
 
 import pytest
 from elements_fixture import BOTH, FLAGS, FRAGILE, GATE, HEAR, JOIN, LISTED, NESTED, SPLIT, TITLE, packaged_here
+from loops_fixture import looped
+from runs_fixture import run_results
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events
-from senselab_core.runtime.execution.executor import ResultRef
+from senselab_core.runtime.execution.executor import FaultRecord, ResultRef
 from senselab_core.runtime.execution.portable import read_outputs
+from senselab_core.runtime.execution.results import Group, NotRun, OnceJob, Output
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import InvalidGraph, NotRunYet, Plan, plan
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import POOL_PROFILE, entry_contexts, served
 
 pytestmark = pytest.mark.contract
 
@@ -125,10 +128,16 @@ def test_unknown_grouping_key_refused_at_plan() -> None:
         _plan(document, [{"name": "x"}], entities=["p1"])
 
 
-def _over(rows: Sequence[str], entities: Sequence[str | Mapping[str, str]], *extra: dict[str, Any]) -> Plan:
+def _over(
+    rows: Sequence[str],
+    entities: Sequence[str | Mapping[str, str]],
+    *extra: dict[str, Any],
+    outputs: Mapping[str, str] | None = None,
+) -> Plan:
     """Plan `t` titling each record and `j` joining `t` over participant, with the `extra` nodes and edges."""
     document = {
         "inputs": {"name": "list[json]"},
+        "outputs": dict(outputs or {}),
         "nodes": [_task("t", TITLE), _task("j", JOIN, over="participant"), *(n for n in extra if "id" in n)],
         "edges": [
             _edge("input.name", "t.title", "map"),
@@ -462,3 +471,238 @@ def test_collect_holds_an_absent_member_in_its_record_alone(tmp_path: Path) -> N
     }
     outcome, values = _run(_plan(document, [{"answer": a} for a in ("yes", "maybe")]), tmp_path)
     assert outcome.done and values["j"] == {(0,): "True+True", (1,): "absent:unfitted+absent:unfitted"}
+
+
+GROUPED = {"joined": "j.value"}
+"""The graph output of `_over`'s node over participant."""
+
+
+@pytest.mark.parametrize(
+    ("entities", "joined"),
+    [
+        pytest.param(["p1", "p1", "p2"], {"p1": "t:a+t:b", "p2": "t:c"}, id="more_records_than_groups"),
+        pytest.param(["p1", "p2", "p1"], {"p1": "t:a+t:c", "p2": "t:b"}, id="groups_out_of_record_order"),
+        pytest.param(["p3", "p1", "p2"], {"p1": "t:b", "p2": "t:c", "p3": "t:a"}, id="one_record_each"),
+    ],
+)
+def test_results_give_an_over_output_per_group_by_key_value(
+    tmp_path: Path, entities: list[str], joined: dict[str, str]
+) -> None:
+    """`ResultSet.outputs` of an over node's output is one value per group, keyed by the group's participant."""
+    results = run_results(_over("abc", entities, outputs=GROUPED), tmp_path)
+    assert results.outputs("joined") == joined and results.failures == []
+    ids = {p: tuple(f"r{i}" for i, e in enumerate(entities) if e == p) for p in joined}
+    assert [(g.value, g.records) for g, _ in results.groups["participant"]] == sorted(ids.items())
+    assert len(entry_contexts(results.run)) == len(joined)
+
+
+def test_results_give_a_failed_group_its_failure(tmp_path: Path) -> None:
+    """A group whose over job failed gives that failure, in `failures` as the group; the other group its value."""
+    results = run_results(_over(["a", "veto", "c"], ["p1", "p2", "p1"], outputs=GROUPED), tmp_path)
+    joined = results.outputs("joined")
+    assert joined["p1"] == "t:a+t:c" and isinstance(joined["p2"], FaultRecord) and joined["p2"].type == "Vetoed"
+    assert results.failures == [(Group("participant", "p2", ("r1",)), joined["p2"])]
+
+
+def test_results_read_per_record_and_per_group_outputs_of_one_graph(tmp_path: Path) -> None:
+    """A per-record output is keyed by record and a per-group one by group; a failed record blocks its group."""
+    outputs = {**GROUPED, "titled": "t.value"}
+    results = run_results(_over(["a", "b", "fail"], ["p1", "p1", "p2"], outputs=outputs), tmp_path)
+    titled, joined = results.outputs("titled"), results.outputs("joined")
+    failed = titled["r2"]
+    assert isinstance(failed, FaultRecord) and failed.type == "Untitled"
+    assert titled == {"r0": "t:a", "r1": "t:b", "r2": failed}
+    assert joined == {"p1": "t:a+t:b", "p2": NotRun("blocked", failed)}
+    assert [r for r, _ in results.failures] == [Record(id="r2", entities={"participant": "p2"})]
+
+
+def test_results_key_two_groupings_by_their_own_values(tmp_path: Path) -> None:
+    """Outputs of nodes over participant and over session are keyed by participant and by session."""
+    entities = [{"participant": p, "session": s} for p, s in [("p1", "s2"), ("p2", "s1"), ("p1", "s1")]]
+    extra = (_task("k", JOIN, over="session"), _edge("t.value", "k.values"))
+    results = run_results(_over("abc", entities, *extra, outputs={**GROUPED, "sessions": "k.value"}), tmp_path)
+    assert results.outputs("joined") == {"p1": "t:a+t:c", "p2": "t:b"}
+    assert results.outputs("sessions") == {"s1": "t:b+t:c", "s2": "t:a"}
+
+
+def test_results_read_records_beside_per_element_jobs(tmp_path: Path) -> None:
+    """A record gives its gather of per-element reads, or a failed element's failure."""
+    document = {
+        "inputs": {"spans": "list[json]"},
+        "nodes": [_task("split", SPLIT), _task("read", FRAGILE), _task("j", JOIN)],
+        "edges": [
+            _edge("input.spans", "split.spans", "map"),
+            _edge("split.segments", "read.fragile", "map"),
+            _edge("read.value", "j.values", "gather"),
+        ],
+        "outputs": {"joined": "j.value"},
+    }
+    results = run_results(_plan(document, [{"spans": s} for s in ("b,c", "a", "d")]), tmp_path)
+    joined = results.outputs("joined")
+    assert isinstance(joined["r1"], FaultRecord) and joined["r1"].type == "Unhearable"
+    assert isinstance(joined["r0"], str) and joined["r0"].count("+") == 1 and isinstance(joined["r2"], str)
+
+
+def test_a_per_element_graph_output_is_refused_at_plan() -> None:
+    """A graph output of a node run per element has no value per record or group, so planning refuses it."""
+    document = {**_segments(HEAR), "outputs": {"heard": "read.value"}}
+    with pytest.raises(InvalidGraph, match="output 'heard' runs per element"):
+        _plan(document, [{"spans": s} for s in SEGMENTS])
+
+
+def test_results_name_a_failed_once_job_as_the_cause_and_failure(tmp_path: Path) -> None:
+    """A failed job run once blocks the records and groups reading it, naming its fault, and is in `failures`."""
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [
+            _task("t", TITLE),
+            _task("g", JOIN),
+            _task("j", LISTED, over="participant"),
+            _task("u", BOTH),
+        ],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("t.value", "g.values", "gather"),
+            _edge("t.value", "j.values"),
+            _edge("g.value", "j.label"),
+            _edge("t.value", "u.left"),
+            _edge("g.value", "u.right"),
+        ],
+        "outputs": {"joined": "j.value", "both": "u.value"},
+    }
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "veto", "c")], ["p1", "p2", "p1"]), tmp_path)
+    [(job, fault)] = results.failures
+    assert job == OnceJob("g", ()) and fault.type == "Vetoed"
+    assert results.outputs("joined") == {"p1": NotRun("blocked", fault), "p2": NotRun("blocked", fault)}
+    assert results.outputs("both") == {f"r{i}": NotRun("blocked", fault) for i in range(3)}
+
+
+def test_results_give_an_over_gather_of_elements_per_group(tmp_path: Path) -> None:
+    """An over node gathering per-element reads gives one value per group, keyed by participant."""
+    document = {**_windows(), "outputs": GROUPED}
+    results = run_results(_plan(document, [{"spans": s} for s in SEGMENTS], ["p1", "p2", "p1"]), tmp_path)
+    joined = results.outputs("joined")
+    first, second = joined["p1"], joined["p2"]
+    assert sorted(joined) == ["p1", "p2"] and isinstance(first, str) and isinstance(second, str)
+    assert first.count("+") == 4 and "+" not in second
+
+
+def test_results_give_loop_ends_to_records_alone(tmp_path: Path) -> None:
+    """Each record's output holds how its loop ended; a group's holds no loop end of the record at its index."""
+    document = looped()
+    document["nodes"] = [*document["nodes"], _task("j", JOIN, over="participant")]
+    document["edges"] = [*document["edges"], _edge("k.value", "j.values")]
+    document["outputs"] = {**document["outputs"], **GROUPED}
+    results = run_results(_plan(document, [{"start": "0|u2"}, {"start": "0|u1"}], ["p1", "p2"]), tmp_path)
+    records = [o for _, o in results]
+    groups = [o for _, o in results.groups["participant"]]
+    assert all(isinstance(o, Output) for o in [*records, *groups])
+    assert [o.loops["l"].rounds for o in records if isinstance(o, Output)] == [2, 1]
+    assert [o.loops for o in groups if isinstance(o, Output)] == [{}, {}]
+
+
+def test_results_name_only_an_upstream_failure_as_the_cause(tmp_path: Path) -> None:
+    """A blocked group names the failure of a job it reads, never that of a failed once job it does not read."""
+    document = {
+        "inputs": {"name": "list[json]", "other": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("u", TITLE), _task("a", JOIN), _task("j", JOIN, over="participant")],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("input.other", "u.title", "map"),
+            _edge("u.value", "a.values", "gather"),
+            _edge("t.value", "j.values"),
+        ],
+        "outputs": GROUPED,
+    }
+    rows = [{"name": "x", "other": "veto"}, {"name": "fail", "other": "y"}]
+    results = run_results(_plan(document, rows, ["p1", "p2"]), tmp_path)
+    joined = results.outputs("joined")
+    assert joined["p1"] == "t:x" and isinstance(joined["p2"], NotRun) and joined["p2"].kind == "blocked"
+    assert joined["p2"].because is not None and joined["p2"].because.type == "Untitled"
+
+
+def test_results_name_a_failure_reached_through_a_route_gate(tmp_path: Path) -> None:
+    """A record blocked only through its route's gate names the failure upstream of the gate."""
+    branch = {
+        "inputs": {"title": "json"},
+        "nodes": [_task("b", TITLE)],
+        "edges": [_edge("input.title", "b.title")],
+        "outputs": {"value": "b.value"},
+    }
+    document = {
+        "inputs": {"name": "list[json]", "title": "list[json]"},
+        "nodes": [
+            _task("t", TITLE),
+            _task("a", JOIN),
+            _task("g", GATE),
+            {"id": "r", "kind": "route", "cases": [{"id": "yes", "when": "g.ok", "graph": branch}], "otherwise": None},
+            _task("k", TITLE),
+        ],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("t.value", "a.values", "gather"),
+            _edge("a.value", "g.answer"),
+            _edge("input.title", "r.title", "map"),
+            _edge("r.value", "k.title"),
+        ],
+        "outputs": {"routed": "k.value"},
+    }
+    results = run_results(_plan(document, [{"name": "x", "title": "y"}, {"name": "veto", "title": "z"}]), tmp_path)
+    [(_, fault)] = results.failures
+    assert fault.type == "Vetoed"
+    assert results.outputs("routed") == {"r0": NotRun("blocked", fault), "r1": NotRun("blocked", fault)}
+
+
+def test_results_name_a_failure_of_another_record_reached_through_a_once_job(tmp_path: Path) -> None:
+    """A record blocked by a gather of every record names the failed record the gather read."""
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("u", TITLE), _task("g", JOIN), _task("k", BOTH)],
+        "edges": [
+            _edge("input.name", "t.title", "map"),
+            _edge("input.name", "u.title", "map"),
+            _edge("t.value", "g.values", "gather"),
+            _edge("u.value", "k.left"),
+            _edge("g.value", "k.right"),
+        ],
+        "outputs": {"labelled": "k.value"},
+    }
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "fail", "c")]), tmp_path)
+    labelled = results.outputs("labelled")
+    failed = labelled["r1"]
+    assert isinstance(failed, FaultRecord) and failed.type == "Untitled"
+    assert labelled == {"r0": NotRun("blocked", failed), "r1": failed, "r2": NotRun("blocked", failed)}
+
+
+def _reads_records_and_a_gather(reader: dict[str, Any], *edges: dict[str, Any], output: str) -> dict[str, Any]:
+    """A graph: `t` titles each record, `g` gathers `t` once, and `reader` reads `t` and `g` by `edges`."""
+    return {
+        "inputs": {"name": "list[json]"},
+        "nodes": [_task("t", TITLE), _task("g", JOIN), reader],
+        "edges": [_edge("input.name", "t.title", "map"), _edge("t.value", "g.values", "gather"), *edges],
+        "outputs": {"read": output},
+    }
+
+
+def test_results_name_a_failure_of_another_record_read_directly_and_through_a_once_job(tmp_path: Path) -> None:
+    """A record reading its own `t` and a gather of every `t` names another record's failed `t`, read via the gather."""
+    document = _reads_records_and_a_gather(
+        _task("k", BOTH), _edge("t.value", "k.left"), _edge("g.value", "k.right"), output="k.value"
+    )
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "fail", "c")]), tmp_path)
+    read = results.outputs("read")
+    failed = read["r1"]
+    assert isinstance(failed, FaultRecord) and failed.type == "Untitled"
+    assert read == {"r0": NotRun("blocked", failed), "r1": failed, "r2": NotRun("blocked", failed)}
+
+
+def test_results_name_a_failure_of_another_group_read_directly_and_through_a_once_job(tmp_path: Path) -> None:
+    """A group reading its records' `t` and a gather of every `t` names another group's failed `t`, via the gather."""
+    reader = _task("j", LISTED, over="participant")
+    document = _reads_records_and_a_gather(
+        reader, _edge("t.value", "j.values"), _edge("g.value", "j.label"), output="j.value"
+    )
+    results = run_results(_plan(document, [{"name": n} for n in ("a", "fail", "c")], ["p1", "p2", "p1"]), tmp_path)
+    [(_, failed)] = results.failures
+    assert failed.type == "Untitled"
+    assert results.outputs("read") == {"p1": NotRun("blocked", failed), "p2": NotRun("blocked", failed)}

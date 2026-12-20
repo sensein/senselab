@@ -260,6 +260,22 @@ def _check_group_reads(flat: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> 
             raise NotRunYet(target, f"a per-record read of {leaf.source}, which runs per {key} group")
 
 
+def output_issues(graph: Graph) -> list[GraphIssue]:
+    """Return an `output_per_element` issue for each output of the root graph `graph` whose node splits per element."""
+    axes = node_splits(graph)
+    return [
+        GraphIssue(
+            code="output_per_element",
+            node=node,
+            port=port,
+            message=f"output {name!r} runs per element; gather it to read it",
+        )
+        for name, ref in graph.outputs.items()
+        for node, port in [split(ref)]
+        if any(map(element_axis, axes.get(node, ())))
+    ]
+
+
 def record_groups(graph: Graph, manifest: InputManifest) -> dict[str, tuple[tuple[int, ...], ...]]:
     """Return, per key an `over` node of `graph` groups by, the rows of `manifest` in each group, by sorted key value.
 
@@ -569,8 +585,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
 
     Raises:
         IgnoredInputs: `dataset.ignored` holds a `DATA_LOSS` reason and `allow_ignored` is False.
-        InvalidGraph: the graph has issues against the packaged registry, or groups by a key that is not one of the
-            dataset's entities.
+        InvalidGraph: the graph has issues against the packaged registry, has an output run per element
+            (`output_issues`), or groups by a key that is not one of the dataset's entities.
         NotRunYet: the graph uses a construct the runner does not run yet (`check_runnable`), or a record holds no
             value of a key an `over` node groups by (`record_groups`).
         RecordBinding: over a dataset, no input is a record list fed only by `map` edges, a list is fed by both
@@ -587,7 +603,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     call = target if isinstance(target, TaskCall) else None
     spec = None if call is None else registry.spec(call.task)
     graph = one_node_graph(target, registry) if isinstance(target, TaskCall) else target
-    issues = validate(graph, registry) + ([] if dataset is None else grouping_issues(graph, dataset.entities()))
+    issues = validate(graph, registry) + output_issues(graph)
+    issues += [] if dataset is None else grouping_issues(graph, dataset.entities())
     if issues:
         raise InvalidGraph(issues)
     check_runnable(graph)

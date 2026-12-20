@@ -17,7 +17,8 @@ from senselab_core.kernel.declare import REGISTRY, Registry, TaskParams, TaskSpe
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.run import InputsUnavailable, NotRun, Output, ResultSet, Run
+from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
+from senselab_core.runtime.execution.run import InputsUnavailable, Run
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
 

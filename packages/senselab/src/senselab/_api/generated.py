@@ -66,7 +66,7 @@ from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Text
 from senselab_core.runtime.call import Result, TaskCall
-from senselab_core.runtime.execution.run import ResultSet
+from senselab_core.runtime.execution.results import ResultSet
 from typing import Any, Literal
 
 __all__ = [

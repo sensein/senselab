@@ -1,7 +1,6 @@
 """`benchmarks/scale/one_load.py`: the pool facts of a run are read from the entries its results name."""
 
 import importlib.util
-from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -9,7 +8,7 @@ from typing import Any
 import pytest
 from senselab_core.kernel.dataset import Record
 from senselab_core.runtime.execution.executor import EntryAddress
-from senselab_core.runtime.execution.run import NotRun, Output
+from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 
 pytestmark = pytest.mark.logic
 
@@ -45,8 +44,8 @@ class _Run:
     def __init__(self, given: list[object]) -> None:
         self.given, self.held = given, _Store()
 
-    def results(self) -> Iterator[tuple[Record, object]]:
-        return ((Record(id=f"r{i}", entities={}), g) for i, g in enumerate(self.given))
+    def results(self) -> ResultSet:
+        return ResultSet([(Record(id=f"r{i}", entities={}), g) for i, g in enumerate(self.given)])  # type: ignore[misc]
 
     def store(self) -> _Store:
         return self.held

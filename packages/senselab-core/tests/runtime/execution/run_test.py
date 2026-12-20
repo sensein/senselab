@@ -28,10 +28,10 @@ from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import locks
 from senselab_core.runtime.execution.events import placements, read_events
 from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.execution.run import (
     InputChanged,
     InputsUnavailable,
-    Output,
     PlacementFormatRetired,
     Run,
     RunFileUnreadable,
@@ -286,7 +286,7 @@ def test_inputs_are_bound_from_the_run_directory_and_a_changed_one_is_refused(
 
 _FRESH = """
 import json, sys
-from senselab_core.runtime.execution.run import Output, Run, bind_inputs, load_plan
+from senselab_core.runtime.execution.run import Run, bind_inputs, load_plan
 run = Run(sys.argv[1])
 items = list(run.results())
 print(json.dumps({

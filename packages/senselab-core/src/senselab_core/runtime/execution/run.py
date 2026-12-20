@@ -17,22 +17,19 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps
 
-from senselab_core.kernel.dataset import IgnoredReason, InputManifest, Record
+from senselab_core.kernel.dataset import IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import keyed_value
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
-from senselab_core.kernel.graph import PATH_SEPARATOR, LeafGraph, mapped_nodes, order, split
 from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, slice_identity
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.rounds import round_of
 from senselab_core.kernel.signals import StaleSource
 from senselab_core.runtime import locks
 from senselab_core.runtime.call import InputUnreadable, bind_input
@@ -40,16 +37,15 @@ from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
-    LoopEnd,
     RunStatus,
     read_events,
     run_dir_of,
     scan_events,
     status_from,
-    terminal_events,
 )
-from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, RunCancelled
+from senselab_core.runtime.execution.executor import EntryAddress, RunCancelled
 from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
+from senselab_core.runtime.execution.results import ResultSet, read_results
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
@@ -78,15 +74,6 @@ _LIST = re.compile(r"^list\[(.+)\]$")
 
 logger = logging.getLogger("senselab")
 T = TypeVar("T")
-
-
-class MissingExtra(ImportError, Refused):
-    """An optional package a call needs is not installed; `extra` names it."""
-
-    def __init__(self, extra: str) -> None:
-        """Name the missing package."""
-        super().__init__(f"this needs {extra!r}, which is not installed; install it to use this")
-        self.extra = extra
 
 
 class RunPrivate(PermissionError):
@@ -177,124 +164,6 @@ class SourcesUnrecorded(ValueError, Refused):
     def __init__(self) -> None:
         """State that no input sources are recorded."""
         super().__init__("the plan records no input sources")
-
-
-@dataclass(frozen=True)
-class Output:
-    """What one record gave: each graph output's value by name, with the entry and output identity it came from.
-
-    A graph output whose job completed absent is its kernel `Absent`, from no entry. `loops` holds how each loop node
-    ended for the record (or the run's, for a loop not per record).
-    """
-
-    outputs: Mapping[str, object]
-    entries: Mapping[str, EntryAddress] = field(default_factory=dict)
-    identities: Mapping[str, str] = field(default_factory=dict)
-    loops: Mapping[str, LoopEnd] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class NotRun:
-    """A record some job of which did not run: `blocked` (by `because`), `cancelled` or still `pending`."""
-
-    kind: Literal["blocked", "cancelled", "pending"]
-    because: FaultRecord | None = None
-
-
-Given = Output | FaultRecord | NotRun
-"""What one record gave."""
-Item = tuple[Record, Given]
-"""One record and what it gave."""
-Entry = tuple[Record, "Given | Callable[[], Given]"]
-
-
-class ResultSet:
-    """The results of a run over records: `(record, output, fault or not-run)` in record order, read when asked.
-
-    An entry may be given as a callable, which is called once, on first access; a `Run`'s results read each record's
-    outputs from the result store that way. `shared` holds the graph outputs of nodes that run once for every record
-    (a gather and what follows it); `run` is the `Run` they belong to, if any.
-    """
-
-    def __init__(
-        self,
-        entries: Sequence[Entry],
-        shared: Mapping[str, "Given | Callable[[], Given]"] | None = None,
-        *,
-        run: "Run | None" = None,
-    ) -> None:
-        """Hold `entries` in the order given."""
-        self._entries = list(entries)
-        self._shared = dict(shared or {})
-        self.run = run
-
-    def _given(self, index: int) -> Item:
-        record, held = self._entries[index]
-        if callable(held):
-            held = held()
-            self._entries[index] = (record, held)
-        return record, held
-
-    @property
-    def shared(self) -> Mapping[str, Given]:
-        """The graph outputs of the nodes that run once, by name."""
-        for name, held in self._shared.items():
-            if callable(held):
-                self._shared[name] = held()
-        return dict(self._shared)  # type: ignore[arg-type]
-
-    def __iter__(self) -> Iterator[Item]:
-        """Iterate `(record, what it gave)` in record order."""
-        return (self._given(i) for i in range(len(self._entries)))
-
-    def __len__(self) -> int:
-        """Return the number of records."""
-        return len(self._entries)
-
-    def __getitem__(self, index: int) -> Item:
-        """Return the `index`-th record and what it gave."""
-        return self._given(index)
-
-    @property
-    def failures(self) -> list[tuple[Record, FaultRecord]]:
-        """The records that failed, with their faults."""
-        return [(r, o) for r, o in self if isinstance(o, FaultRecord)]
-
-    def outputs(self, port: str) -> dict[str, object]:
-        """Return output `port` of each record by its id, a record's fault or `NotRun` standing in for it.
-
-        Raises:
-            KeyError: a record that gave outputs has no output `port`.
-        """
-        return {r.id: o.outputs[port] if isinstance(o, Output) else o for r, o in self}
-
-    def to_frame(self) -> Any:  # noqa: ANN401 - a pandas DataFrame
-        """Return a data frame of the records: an `id` column, a column per output, `fault` and `not_run` columns.
-
-        The index is the records' entities, one level per entity name; records with no entities are indexed by id.
-
-        Raises:
-            MissingExtra: pandas is not installed.
-        """
-        try:
-            import pandas  # noqa: PLC0415 - optional
-        except ImportError as err:
-            raise MissingExtra("pandas") from err
-        items = list(self)
-        ports = sorted({p for _, o in items if isinstance(o, Output) for p in o.outputs})
-        names = sorted({n for r, _ in items for n in r.entities})
-        if names:
-            index = pandas.MultiIndex.from_tuples(
-                [tuple(r.entities.get(n) for n in names) for r, _ in items], names=names
-            )
-        else:
-            index = pandas.Index([r.id for r, _ in items], name="id")
-        columns: dict[str, list[object]] = {"id": [r.id for r, _ in items]}
-        for port in ports:
-            columns[port] = [o.outputs.get(port) if isinstance(o, Output) else None for _, o in items]
-        columns["fault"] = [o.fault if isinstance(o, FaultRecord) else None for _, o in items]
-        columns["not_run"] = [o.kind if isinstance(o, NotRun) else None for _, o in items]
-        return pandas.DataFrame(columns, index=index)
 
 
 def _write(path: Path, document: object) -> None:
@@ -524,100 +393,6 @@ def bind_inputs(run_dir: Path) -> dict[InputIdentity, object]:
     return bind_sources(load_plan(run_dir))
 
 
-class _Reader:
-    """Reads the graph outputs of one record, or of the run, from the terminal event of each job."""
-
-    def __init__(self, graph: LeafGraph, events: Sequence[Event], read: "Reader") -> None:
-        self.graph = graph
-        self.mapped = mapped_nodes(graph)
-        self.read = read
-        self.latest = terminal_events(events)
-        self.rounds: dict[tuple[str, tuple[int, ...]], list[Event]] = {}
-        for (node, element), event in sorted(self.latest.items()):
-            leaf, k = round_of(graph, node)
-            if k is not None:
-                self.rounds.setdefault((leaf, element), []).append(event)
-        self.loops: dict[tuple[int, ...], dict[str, LoopEnd]] = {}
-        ended = (e for e in events if e.kind == "loop" and e.job is not None and e.loop is not None)
-        for event in sorted(ended, key=lambda e: (e.epoch, e.ordinal, e.writer, e.seq)):
-            assert event.job is not None and event.loop is not None
-            self.loops.setdefault(event.job.element, {})[event.job.node] = event.loop
-        self.held: dict[tuple[EntryAddress, str], Mapping[str, object] | None] = {}
-
-    def _ended(self, node: str, element: tuple[int, ...]) -> Sequence[Event | None]:
-        """Return the terminal event of `node`'s job at `element`; of a loop body node, each round's; None for none."""
-        if node.split(PATH_SEPARATOR, 1)[0] not in self.graph.loops:
-            return [self.latest.get((node, element))]
-        return self.rounds.get((node, element)) or [None]
-
-    def _because(self, index: int | None) -> FaultRecord | None:
-        """Return the failure of a job of record `index` (any, for None) that failed, if one did."""
-        for _, event in sorted(self.latest.items()):
-            if event.kind == "failed" and event.failure is not None and event.job is not None:
-                if index is None or event.job.element == (index,):
-                    return event.failure
-        return None
-
-    def _stopped(self, event: Event | None, index: int | None) -> Given | None:
-        """Return why the job whose terminal event is `event` gave nothing, or None if it gave something."""
-        if event is None:
-            return NotRun("pending")
-        if event.kind == "failed":
-            return event.failure
-        if event.kind == "blocked":
-            return NotRun("blocked", self._because(index))
-        return NotRun("cancelled") if event.kind == "cancelled" else None
-
-    def gave(self, name: str, index: int | None) -> tuple[EntryAddress | None, str | None, object] | Given:
-        """Return graph output `name` of record `index` as (entry, output identity, value), or why it is not.
-
-        A job that completed absent gives its kernel `Absent`, from no entry.
-        """
-        node, port = split(self.graph.outputs[name])
-        event = self.latest.get((node, (index,) if index is not None and node in self.mapped else ()))
-        stopped = self._stopped(event, index)
-        if stopped is not None:
-            return stopped
-        if event is not None and event.kind == "absent" and event.absent is not None:
-            return None, None, event.absent
-        assert event is not None and event.entry is not None and event.output is not None
-        wanted = (event.entry, event.output)
-        if wanted not in self.held:
-            self.held[wanted] = self.read(*wanted)
-        found = self.held[wanted]
-        if found is None or port not in found:
-            return FaultRecord.gap_of("MissingOutput", f"output {port!r} of {node!r} is not in the result store")
-        return event.entry, event.output, found[port]
-
-    def collect(self, names: Sequence[str], index: int | None) -> Given:
-        """Return the graph outputs `names` of record `index` (the run's, for None), or why the record gave none.
-
-        A record any of whose jobs failed, was blocked or cancelled gives that even when outputs are held.
-        """
-        for node in order(self.graph):
-            if (index is None) != (node in self.mapped):
-                for event in self._ended(node, () if index is None else (index,)):
-                    stopped = self._stopped(event, index)
-                    if stopped is not None:
-                        return stopped
-        values: dict[str, object] = {}
-        entries: dict[str, EntryAddress] = {}
-        identities: dict[str, str] = {}
-        for name in names:
-            found = self.gave(name, index)
-            if isinstance(found, Output | FaultRecord | NotRun):
-                return found
-            entry, identity, values[name] = found
-            if entry is not None and identity is not None:
-                entries[name], identities[name] = entry, identity
-        return Output(values, entries, identities, self.loops.get(() if index is None else (index,), {}))
-
-
-def _later(reader: _Reader, names: Sequence[str], index: int | None) -> Callable[[], Given]:
-    """Return a read of graph outputs `names` of record `index`, to be made when the result is asked for."""
-    return lambda: reader.collect(names, index)
-
-
 class Run:
     """A run of a plan over the directory `run_dir`: its status, its wait, its results and its cancel.
 
@@ -762,26 +537,16 @@ class Run:
         self._cancel.set()
 
     def results(self) -> ResultSet:
-        """Return what each record gave, read from the result store as each is asked for.
+        """Return what each record and each group gave, read from the result store as each is asked for.
 
-        The events are read now (`status`); a record whose job failed, was blocked or cancelled gives that, and an
-        earlier attempt's result is served only under the key the attempt gives its job.
+        A graph output is read per record, per group of its node's key or once, as its node runs. The events are read
+        now (`status`); a record or group whose job failed, was blocked or cancelled gives that, and an earlier
+        attempt's result is served only under the key the attempt gives its job.
 
         Raises:
             FileNotFoundError: the run has no `plan.json`.
         """
-        placed = self.plan
-        graph = placed.graph
-        reader = _Reader(graph, self.events(), self._read)
-        per_record = [n for n in order(graph) if n in reader.mapped]
-        outputs = sorted(graph.outputs)
-        mine = [name for name in outputs if split(graph.outputs[name])[0] in per_record]
-        entries: list[Entry] = [
-            (Record(id=row.id, entities=row.entities), _later(reader, mine, i))
-            for i, row in enumerate(placed.manifest.rows)
-        ]
-        shared = {name: _later(reader, [name], None) for name in outputs if name not in mine}
-        return ResultSet(entries, shared, run=self)
+        return read_results(self.plan, self.events(), self._read, self)
 
     def store(self) -> Any:  # noqa: ANN401 - a PortableStore; pydra is imported only here
         """Return the result store the run's results are read from, opened once."""
@@ -808,10 +573,6 @@ class Run:
         found = [e for e in self.events() if e.key == key and e.kind in {"finished", "cache_hit"}]
         latest = max(found, key=lambda e: (e.ordinal, e.seq), default=None)
         return None if latest is None or latest.reuse is None else ReusePolicy(latest.reuse)
-
-
-Reader = Callable[[EntryAddress, str], "Mapping[str, object] | None"]
-"""Reads stored outputs by entry and output identity."""
 
 
 def results_root(named: object = None) -> Path:
