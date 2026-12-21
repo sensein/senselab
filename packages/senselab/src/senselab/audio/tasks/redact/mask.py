@@ -70,16 +70,15 @@ class Redact:
     segment's span for a word with no time); otherwise (a segment with no words, or words that spell something
     else) a letter is spoken within its segment's span. So a segment span must cover all of the segment's speech;
     for word-precise masks, align the transcript first. A span's mask runs from the earliest start to the latest
-    end of the places it touches,
-    grown by the transcript's `time_step_ns` (when coarser than a sample; that is the grid of the times, and a
-    model's timing error is what `pad_s` covers) and by `pad_s`, and clamped to the recording. Masks that overlap or
-    touch merge, their labels joined by `+`. A mask starts at the sample holding its start and ends after the sample
-    holding its end, in every channel.
+    end of the places it touches, grown by the transcript's `time_step_ns` (when coarser than a sample; that is the
+    grid of the times, and a model's timing error is what `pad_s` covers) and by `pad_s`, and clamped to the
+    recording. Masks that overlap or touch merge, their labels joined by `+`. A mask starts at the sample holding its
+    start and ends after the sample holding its end, in every channel.
 
     A span that cannot be placed fails its item with no audio: one that touches no letter, a touched place with no
     time, no duration, another clock than the audio's or outside it, words whose times do not follow the text, and
-    spans over another text. The error
-    names offsets, never text. `masked` has one interval per merged mask, on the audio's clock.
+    spans over another text. The error names offsets, never text. `masked` has one interval per merged mask, on the
+    audio's clock.
     """
 
     inputs = {"audio": Audio, "spans": TextSpans, "transcript": Transcript}
