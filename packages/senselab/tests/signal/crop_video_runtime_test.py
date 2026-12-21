@@ -7,6 +7,7 @@ from senselab._api.call import ApiError
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
+from senselab_core.runtime import clips
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 
@@ -62,17 +63,20 @@ def test_audio_on_the_pyav_backend_is_an_unsupported_input(task: str) -> None:
 
 @pytest.mark.contract
 @pytest.mark.usefixtures("fake_stack")
-def test_a_clip_the_runtime_returned_chains_and_a_forged_one_is_refused_before_a_key_is_formed() -> None:
-    """A returned clip is the next call's input; its root on other bytes, or another root, is an input fault."""
+def test_a_clip_whose_root_is_not_recorded_for_its_span_is_refused_before_a_key_is_formed() -> None:
+    """A recorded clip's root on other bytes, or another root on its span, is an input fault through the runtime."""
     video, other = _video(), synth_video(scratch_directory() / "runtime-other.avi", frames=12)
+    span = (0, 3 * STEP)
+    clips.record(video.stamp.content, span, "ab" * 32)
+    clip = Video.model_validate(
+        video.model_dump()
+        | {"span": {"start_ns": span[0], "end_ns": span[1]}, "frames_root": "ab" * 32, "identity": None}
+    )
+    forged = (
+        clip.model_copy(update={"source": other.source, "stamp": other.stamp}),
+        Video.model_validate(clip.model_dump() | {"frames_root": "cd" * 32, "identity": None}),
+    )
     with sl.use(execution=_profile("pyav")):
-        clips = sl.signal.crop(video, _spans(video.anchor.clock_id)).outputs["clips"]
-        assert isinstance(clips, list) and isinstance(clips[0], Video)
-        assert isinstance(sl.signal.windows(clips[0], length_s=0.05).outputs["windows"], Intervals)
-        forged = (
-            clips[0].model_copy(update={"source": other.source, "stamp": other.stamp}),
-            Video.model_validate(clips[0].model_dump() | {"frames_root": "ab" * 32, "identity": None}),
-        )
         for lying in forged:
             with pytest.raises(ApiError) as refused:
                 sl.signal.windows(lying, length_s=0.05)

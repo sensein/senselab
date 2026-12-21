@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy
 import pytest
+from senselab._api.call import ApiError
 from senselab_core.kernel.declare import REGISTRY, backend_label
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
@@ -543,6 +544,9 @@ def test_crop_over_a_video_runs_through_the_runtime_and_a_clip_is_read_again(
         again_clips = other.outputs["clips"]
         assert isinstance(again_clips, list) and [c.identity for c in again_clips] == [c.identity for c in clips]
         assert isinstance(sl.signal.windows(clips[0], length_s=0.2).outputs["windows"], Intervals)
+        forged = Video.model_validate(clips[0].model_dump() | {"span": clips[1].model_dump()["span"]})
+        with pytest.raises(ApiError, match="not recorded"):
+            sl.signal.windows(forged, length_s=0.2)
         nested = sl.signal.crop(clips[1], _intervals(clips[1], (0, 5))).outputs["clips"]
         assert isinstance(nested, list) and nested[0].source == mp4.source
         assert isinstance(sl.multimodal.demux(clips[0]).outputs["audio"], Audio)
