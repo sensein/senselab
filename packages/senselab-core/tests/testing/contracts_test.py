@@ -680,3 +680,19 @@ def test_input_types_name_an_input_port_and_a_concrete_kernel_type(types: dict[s
     """An entry for a port the task lacks, an unknown type, or a protocol is refused when the backend is declared."""
     with pytest.raises(ValueError, match=message):
         _protocol_task(input_types=types)
+
+
+@pytest.mark.logic
+def test_batch_items_of_one_recording_share_its_clock() -> None:
+    """The inputs of a batch item that are not anchored are on the clock of its video, as a contract item's are."""
+    registry = _registry(
+        {
+            "inputs": {"series": "Sequenced", "spans": "Intervals"},
+            "outputs": {"clips": "list[Sequenced]"},
+            "like": {"clips": "series"},
+        },
+        {"input_types": {"series": "Video"}},
+    )
+    task, backend = registry.tasks()[0], registry.backends("t.bad")[0]
+    for item in contracts._batch_items(task, 3, None, backend=backend):  # noqa: SLF001
+        assert item["inputs"]["spans"]["clock_id"] == item["inputs"]["series"]["anchor"]["clock_id"]

@@ -413,7 +413,8 @@ def _batch_items(
         return WIRE_INPUTS[kind](f"i{i}", port)
 
     return [
-        {"id": f"i{i}", "inputs": {port: value(i, port, kind) for port, kind in types.items()}} for i in range(count)
+        {"id": f"i{i}", "inputs": _on_one_clock({port: value(i, port, kind) for port, kind in types.items()})}
+        for i in range(count)
     ]
 
 
@@ -749,6 +750,14 @@ def _on_clock(value: object, clock: str) -> object:
     return value
 
 
+def _on_one_clock(inputs: dict[str, Any]) -> dict[str, Any]:
+    """Return `inputs` with each unanchored one on the clock of the one anchored recording among them, if any."""
+    anchored = [v["anchor"]["clock_id"] for v in inputs.values() if isinstance(v, dict) and "anchor" in v]
+    if len(anchored) != 1:
+        return inputs
+    return {p: v if isinstance(v, dict) and "anchor" in v else _on_clock(v, anchored[0]) for p, v in inputs.items()}
+
+
 def contract_items(
     task: TaskSpec, ids: Sequence[str] = ("a", "b", "c"), backend: BackendSpec | None = None
 ) -> list[dict[str, Any]]:
@@ -763,12 +772,7 @@ def contract_items(
     items = []
     for i in ids:
         inputs = {port: WIRE_INPUTS[t](i, port) for port, t in types.items()}
-        anchored = [v["anchor"]["clock_id"] for v in inputs.values() if isinstance(v, dict) and "anchor" in v]
-        if len(anchored) == 1:
-            inputs = {
-                p: v if isinstance(v, dict) and "anchor" in v else _on_clock(v, anchored[0]) for p, v in inputs.items()
-            }
-        items.append({"id": i, "inputs": inputs})
+        items.append({"id": i, "inputs": _on_one_clock(inputs)})
     return items
 
 

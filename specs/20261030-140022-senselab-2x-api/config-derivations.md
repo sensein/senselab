@@ -1244,6 +1244,15 @@ PyAV build and this count. `ticks_per_second` 90000 is the MPEG system clock: a 
 (3600, 3000, 1800, 1500 and 3003 ticks) and those of 59.94 and 23.976 (1501.5 and 3753.75 ticks) to within half a tick; the
 digest of a clip is over the times its file decodes to, so a rounded time is part of what the clip is.
 
+## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
+
+The root of a clip's frames is computed in the worker from the frames its file decodes to (native pixel layout, each frame's time
+in ns from the first, then the count), in 64 MiB chunks of the stream, the chunk size of a file's content identity. Cost, measured
+on an Intel Xeon Platinum 8462Y+ in a CPU job of 8 CPUs (job 33893491, at the pushed head of the PR, the node not known to be
+idle, so an upper bound): one minute of 720p30 H.264 (1800 frames, x264 `veryfast` at crf 23) takes 5.79 s to decode and digest
+and 2.07 s to decode alone, so the digest is 3.72 s per minute of video, about 6 % of real time on one core. A clip's encode is
+not in this figure. The digest is a cost per clip that grows with the clip's length, never with the source video's.
+
 ## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 29d)
 
 ### conda-forge licenses of the `ffmpeg` env
