@@ -380,6 +380,7 @@ class _Clip:
     ) -> None:
         if frame.width % 2 or frame.height % 2:
             raise ContentFault(f"a clip needs an even width and height, the frame is {frame.width}x{frame.height}")
+        self._av = av
         self._ticks = int(settings["ticks_per_second"])
         self._origin = origin_ns
         self._out = av.open(str(path), "w", format="mp4")
@@ -395,7 +396,7 @@ class _Clip:
 
     def write(self, frame: Any, at_ns: int) -> None:  # noqa: ANN401 - a decoded av frame
         """Encode `frame`, which is at `at_ns` on the container's clock."""
-        out = frame.reformat(format="yuv420p")
+        out = self._av.VideoFrame.from_ndarray(frame.reformat(format="yuv420p").to_ndarray(), format="yuv420p")
         on_grid = _on_grid(at_ns) - _on_grid(self._origin)
         out.pts = round(Fraction(on_grid) * self._ticks / NS_PER_S)
         out.time_base = Fraction(1, self._ticks)
