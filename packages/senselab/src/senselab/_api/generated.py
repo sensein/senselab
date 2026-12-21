@@ -1124,7 +1124,7 @@ class audio:
         )(audio)
 
     class Redact(ConfiguredTask):
-        """The configured, immutable task audio.redact v1 (transform): audio, spans, transcript -> audio, masked."""
+        """The configured, immutable task audio.redact v2 (transform): audio, spans, transcript -> audio, masked."""
 
         name = "audio.redact"
 

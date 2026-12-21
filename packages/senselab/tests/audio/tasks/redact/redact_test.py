@@ -144,17 +144,18 @@ def test_the_mask_widens_by_the_time_step_the_transcript_declares() -> None:
 
 
 @pytest.mark.logic
-def test_a_segment_without_words_is_masked_over_its_own_span() -> None:
-    """A segment timed as a whole, with no words, is masked whole when a span touches any of it."""
+@pytest.mark.parametrize(("pad_s", "first", "stop"), [(0.0, 600, 900), (0.05, 550, 950)])
+def test_a_segment_without_words_is_masked_over_its_own_span_and_padding(pad_s: float, first: int, stop: int) -> None:
+    """A segment timed as a whole, with no words, is masked over its span, grown by `pad_s`, and nothing more."""
     audio = fx.audio()
     out, masked = fx.redact(
         audio,
         fx.segments(("first part", 100, 600), ("second part", 600, 900)),
         [fx.over("first part second part", "second", "X")],
-        pad_s=0.0,
+        pad_s=pad_s,
     )
-    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
-    assert _rows(masked) == [(0, 2000 * MS, "X")]
+    assert _zeroed(fx.samples(out)).tolist() == list(range(first, stop))
+    assert _rows(masked) == [(first * MS, stop * MS, "X")]
 
 
 @pytest.mark.logic
@@ -307,13 +308,11 @@ def test_a_bleep_at_or_above_half_the_sampling_rate_is_refused() -> None:
 @pytest.mark.parametrize(
     ("case", "reason"),
     [
-        ("untimed word", "a word with no time"),
-        ("unmatched token", "no word of the transcript matches"),
         ("other text", "another text"),
         ("other clock", "a clock the audio is not on"),
         ("beyond the audio", "a word outside the audio"),
         ("no duration", "a word with no duration"),
-        ("untimed segment", "a word with no time"),
+        ("untimed segment", "no time"),
     ],
 )
 def test_a_span_that_cannot_be_placed_fails_its_item_and_never_returns_unmasked_audio(case: str, reason: str) -> None:
@@ -374,7 +373,7 @@ def test_an_item_that_fails_leaves_the_others_of_its_batch_as_they_would_be() ->
     """Items are redacted alone: one with an unplaceable span fails, the item beside it is masked."""
     audio = fx.audio()
     good = fx.item("good", audio, fx.words(WORDS), [fx.over(WORDS, "Alice", "N")])
-    transcript, spans, text = fx.unplaceable("untimed word")
+    transcript, spans, text = fx.unplaceable("untimed segment")
     bad = fx.item("bad", audio, transcript, spans, text)
     first, second = mask.handle(None, [bad, good], {"pad_s": 0.0, "fill": "silence", "backend_params": {}})
     assert isinstance(first["error"], ContentFault) and "outputs" not in first
@@ -409,21 +408,14 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
     case()
 
 
-def _covers(transcript: Transcript, text: str, part: str, wanted: range) -> None:
-    """Check the span over the last `part` of `text` masks the samples `wanted` at least, or is refused."""
-    at = text.rindex(part)
-    out = fx.attempt(fx.audio(), transcript, [fx.chars(text, at, at + len(part), "N")], pad_s=0.0)
-    assert out is None or set(wanted) <= set(_zeroed(fx.samples(out)).tolist())
-
-
 @pytest.mark.logic
 def test_a_word_that_misses_its_token_never_takes_a_later_token_of_the_same_text() -> None:
-    """Text "Smith's dog met Smith" with words "Smith dog met Smith": the last name is masked at 300-400 ms."""
+    """Text "Smith's dog met Smith" with words "Smith dog met Smith": either name masks the segment, 0-400 ms."""
     text = "Smith's dog met Smith"
     transcript = fx.words(text, words=["Smith", "dog", "met", "Smith"])
-    _covers(transcript, text, "Smith", range(300, 400))
-    out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
-    assert set(range(0, 100)) <= set(_zeroed(fx.samples(out)).tolist())
+    for first, last in ((0, 7), (text.rindex("Smith"), len(text))):
+        out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, first, last, "N")], pad_s=0.0)
+        assert _zeroed(fx.samples(out)).tolist() == list(range(0, 400))
 
 
 @pytest.mark.logic
@@ -438,13 +430,13 @@ def test_a_word_in_another_case_is_placed_in_order() -> None:
 
 @pytest.mark.logic
 def test_a_possessive_is_placed_by_its_segment() -> None:
-    """The text has "Smith's" where the words have "Smith": the extra letter is masked with the segment."""
+    """The text has "Smith's" where the words have "Smith": the segment, 0-200 ms, is masked."""
     text = "Smith's car"
     transcript = fx.words(text, words=["Smith", "car"])
     out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
     assert set(range(0, 100)) <= set(_zeroed(fx.samples(out)).tolist())
     out, _ = fx.redact(fx.audio(), transcript, [fx.chars(text, 6, 7, "N")], pad_s=0.0)
-    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 200))
 
 
 @pytest.mark.logic
@@ -484,58 +476,29 @@ def test_words_whose_times_go_backwards_refuse_the_item() -> None:
 
 
 @pytest.mark.logic
-def test_a_replaced_word_is_refused_not_placed_by_the_segment() -> None:
-    """Text "3" against the word "three" is a different content, not a spelling: refused."""
+def test_a_replaced_word_is_masked_over_its_segment() -> None:
+    """Text "3" against the word "three": the words do not spell the text, so the segment, 0-300 ms, is masked."""
     text = "call 3 times"
-    error = fx.refused(
+    out, masked = fx.redact(
         fx.audio(), fx.words(text, words=["call", "three", "times"]), [fx.over(text, "3", "N")], pad_s=0.0
     )
-    assert isinstance(error, ContentFault) and "no word of the transcript matches" in str(error)
-
-
-_STEMS = ["bob", "smith", "amy", "x", "ab"]
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 300))
+    assert _rows(masked) == [(0, 300 * MS, "N")]
 
 
 @pytest.mark.logic
-@given(
-    stems=st.lists(st.sampled_from(_STEMS), min_size=2, max_size=7),
-    ops=st.lists(st.sampled_from(["keep", "upper", "drop", "split", "swap", "comma"]), min_size=7, max_size=7),
-    hull=st.booleans(),
-)
-@settings(max_examples=120, deadline=None)
-def test_whatever_the_words_do_every_span_is_masked_at_its_true_time_or_refused(
-    stems: list[str], ops: list[str], hull: bool
-) -> None:
-    """Words that change case, split, drop, swap or gain punctuation never move a mask off its word."""
-    text = " ".join(stems)
-    emitted: list[tuple[str, int, int]] = []
-    for i, (stem, op) in enumerate(zip(stems, ops, strict=False)):
-        a, b = i * 100, (i + 1) * 100
-        if op == "drop":
-            continue
-        if op == "split" and len(stem) > 1:
-            emitted += [(stem[:1], a, b), (stem[1:], a, b)]
-        elif op == "swap" and emitted:
-            emitted.insert(len(emitted) - 1, (stem, a, b))
-        else:
-            emitted.append((stem.upper() if op == "upper" else stem + ("," if op == "comma" else ""), a, b))
-    if not emitted:
-        return
-    whole = (min(a for _, a, _ in emitted), max(b for _, _, b in emitted)) if hull else (0, len(stems) * 100)
-    transcript = fx.timed_segment(text, emitted, whole_ms=whole)
-    audio = fx.audio(frames=len(stems) * 100 + 100)
-    at = 0
-    for i, stem in enumerate(stems):
-        spans = [fx.chars(text, at, at + len(stem), "N")]
-        out = fx.attempt(audio, transcript, spans, pad_s=0.0)
-        if out is not None:
-            assert set(range(i * 100, (i + 1) * 100)) <= set(_zeroed(fx.samples(out)).tolist()), (text, emitted, i)
-        at += len(stem) + 1
+def test_an_untimed_word_in_a_timed_segment_is_masked_over_the_segment() -> None:
+    """The name has no time of its own; its segment spans 0-500 ms, and that is what a span over it masks."""
+    text = f"my name is {fx.SECRET} today"
+    transcript = fx.words(text, times={fx.SECRET: None})
+    out, masked = fx.redact(fx.audio(), transcript, [fx.over(text, fx.SECRET, "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 500))
+    assert _rows(masked) == [(0, 500 * MS, "N")]
 
 
 @pytest.mark.logic
 def test_a_spelling_difference_in_an_untimed_segment_is_refused() -> None:
-    """With no span for the segment there is nowhere to place "Smith's" coarsely: the item is refused."""
+    """With no span for the segment there is nowhere to place "Smith's": the item is refused."""
     text = "Smith's car"
     transcript = fx.words(text, words=["Smith", "car"], segment_timed=False)
     error = fx.refused(fx.audio(), transcript, [fx.chars(text, 0, 7, "N")], pad_s=0.0)
@@ -543,17 +506,47 @@ def test_a_spelling_difference_in_an_untimed_segment_is_refused() -> None:
 
 
 @pytest.mark.logic
-def test_a_word_the_producer_left_out_of_a_segment_span_is_still_masked() -> None:
-    """Text "call me Smith", words call and me, the segment span the hull of those: "Smith" at 700+ ms is masked."""
+def test_a_segment_masked_whole_covers_the_times_of_its_words_beyond_its_span() -> None:
+    """Segment spanned 100-700 ms whose words do not spell its text, one word timed 800-900 ms: 100-900 ms is masked."""
     text = "call me Smith"
-    transcript = fx.timed_segment(text, [("call", 100, 400), ("me", 500, 700)], whole_ms=(100, 700))
+    transcript = fx.segmented([(text, (100, 700), [("call", 100, 400), ("me", 800, 900)])])
+    out, masked = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 900))
+    assert _rows(masked) == [(100 * MS, 900 * MS, "N")]
+
+
+@pytest.mark.logic
+def test_an_untimed_word_is_masked_over_its_segment_joined_with_its_words() -> None:
+    """Words spell the text; "Smith" has no time, "call" lies 0-100 ms before the segment's span 200-500 ms."""
+    text = "call me Smith"
+    transcript = fx.segmented([(text, (200, 500), [("call", 0, 100), ("me", 200, 300), ("Smith", None, None)])])
     out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
-    assert set(range(700, 1100)) <= set(_zeroed(fx.samples(out)).tolist())
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 500))
+
+
+@pytest.mark.logic
+def test_mismatched_words_mask_their_segment_and_not_the_recording() -> None:
+    """Text "call me Smith", words call and me, spanned 100-700 ms: the span over Smith masks 100-700 ms only.
+
+    The other segment, whose words match, is still masked word by word.
+    """
+    transcript = fx.segmented(
+        [
+            ("call me Smith", (100, 700), [("call", 100, 400), ("me", 500, 700)]),
+            ("hello there", (1000, 1400), [("hello", 1000, 1200), ("there", 1200, 1400)]),
+        ]
+    )
+    text = "call me Smith hello there"
+    out, masked = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 700))
+    assert _rows(masked) == [(100 * MS, 700 * MS, "N")]
+    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "there", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(1200, 1400))
 
 
 @pytest.mark.logic
 def test_a_qwen_asr_segment_with_a_collapsed_word_masks_the_word_and_keeps_the_note() -> None:
-    """The real producer at segment level: "Smith", collapsed by the aligner, is masked and reported."""
+    """The real producer at segment level spans the decode: "Smith", collapsed by the aligner, is masked."""
     decoded = qwen_asr.Decoded("call me Smith", [("call", 0.1, 0.4), ("me", 1.2, 1.2), ("Smith", 1.2, 1.2)])
     wire, left = qwen_asr.transcript(decoded, "segment", fx.CLOCK, 32_000, 80_000_000)
     transcript = from_wire_form(wire)
@@ -564,173 +557,80 @@ def test_a_qwen_asr_segment_with_a_collapsed_word_masks_the_word_and_keeps_the_n
 
 
 @pytest.mark.logic
-def test_a_segment_without_words_is_masked_over_the_whole_recording_when_there_are_several() -> None:
-    """Segments at 100-300 and 600-800 ms with no words: a span in either masks 0 to the end of the audio."""
+def test_segments_without_words_are_each_masked_over_their_own_span() -> None:
+    """Segments at 100-300 and 600-800 ms with no words: a span in either masks that segment alone."""
     text = "one two three four"
     transcript = fx.segments(("one two", 100, 300), ("three four", 600, 800))
-    for part in ("one", "three"):
+    for part, want in (("one", range(100, 300)), ("three", range(600, 800))):
         out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, part, "N")], pad_s=0.0)
-        assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
+        assert _zeroed(fx.samples(out)).tolist() == list(want)
+
+
+_STEMS = ["bob", "smith", "amy", "x", "ab"]
+_KINDS = ["words", "wordless", "mismatched", "untimed word"]
+_FRAMES = 4000
+
+
+def _segment_of(
+    stems: list[str], kind: str, start: int, span: tuple[int, int]
+) -> tuple[tuple[str, tuple[int, int], list[tuple[str, int | None, int | None]]], list[tuple[int, int]]]:
+    """Return a segment of `stems`, words 100 ms each from `start`, spanned `span`, and where each stem is masked.
+
+    A stem the words do not time is masked over the segment's span joined with the times of all its words.
+    """
+    times = [(start + 100 * j, start + 100 * (j + 1)) for j in range(len(stems))]
+    entries: list[tuple[str, int | None, int | None]] = [(s, a, b) for s, (a, b) in zip(stems, times, strict=True)]
+    want = list(times)
+    if kind == "wordless":
+        entries = []
+    elif kind == "mismatched":
+        entries = [("qq", *times[0]), *entries[1:]]
+    elif kind == "untimed word":
+        entries[0] = (stems[0], None, None)
+    timed = [(a, b) for _, a, b in entries if a is not None and b is not None]
+    whole = (min(a for a, _ in [span, *timed]), max(b for _, b in [span, *timed]))
+    if kind in ("wordless", "mismatched"):
+        want = [whole] * len(stems)
+    elif kind == "untimed word":
+        want[0] = whole
+    return (" ".join(stems), span, entries), want
 
 
 @pytest.mark.logic
-def test_a_word_dropped_from_a_segment_that_overlaps_the_one_before_is_still_masked() -> None:
-    """Dropped "Smith", spoken at 1200-1400 ms under the segment before, lies outside its hull span 1500-1800 ms."""
-    transcript = fx.segmented(
-        [
-            ("well I think so", (0, 2000), []),
-            ("Smith said yes", (1500, 1800), [("said", 1500, 1650), ("yes", 1650, 1800)]),
-        ]
-    )
-    text = "well I think so Smith said yes"
-    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
-    assert set(range(1200, 1400)) <= set(_zeroed(fx.samples(out)).tolist())
-
-
-@pytest.mark.logic
-def test_a_hull_extent_does_not_bound_a_dropped_word() -> None:
-    """The segment span and the extent both are the hull of "call me": "Smith" at 750-1100 ms is still masked."""
-    text = "call me Smith"
-    transcript = fx.segmented([(text, (100, 700), [("call", 100, 400), ("me", 500, 700)])], extent_ms=(100, 700))
-    out, _ = fx.redact(fx.audio(frames=2000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
-    assert set(range(750, 1100)) <= set(_zeroed(fx.samples(out)).tolist())
-
-
-_LAYOUT = st.lists(
-    st.tuples(
-        st.lists(st.sampled_from(_STEMS), min_size=2, max_size=4),
-        st.lists(st.sampled_from(["keep", "upper", "drop", "comma"]), min_size=4, max_size=4),
-        st.integers(0, 600),
-        st.booleans(),
-        st.booleans(),
+@given(
+    layout=st.lists(
+        st.tuples(
+            st.lists(st.sampled_from(_STEMS), min_size=1, max_size=4),
+            st.sampled_from(_KINDS),
+            st.integers(0, 300),
+            st.integers(0, 200),
+            st.integers(1, 600),
+        ),
+        min_size=1,
+        max_size=3,
     ),
-    min_size=1,
-    max_size=3,
+    pad_ms=st.integers(0, 50),
 )
-
-
-@pytest.mark.logic
-@given(layout=_LAYOUT)
 @settings(max_examples=150, deadline=None)
-def test_overlapping_segments_never_move_a_mask_off_its_word(
-    layout: list[tuple[list[str], list[str], int, bool, bool]],
+def test_each_mask_is_its_word_where_the_words_spell_the_text_and_its_segment_span_otherwise(
+    layout: list[tuple[list[str], str, int, int, int]], pad_ms: int
 ) -> None:
-    """Segments overlapping or nested, with dropped, recased or no words and hull spans, leak nothing."""
-    parts, words_at, start, texts = [], [], 0, []
-    for stems, ops, back, wants_hull, wordless in layout:
-        hull = wants_hull
-        start = max(0, start - back)
-        entries, truth = [], []
-        for j, (stem, op) in enumerate(zip(stems, ops, strict=False)):
-            a = start + j * 100
-            truth.append((a, a + 100))
-            if op != "drop" and not wordless:
-                entries.append((stem.upper() if op == "upper" else stem + ("," if op == "comma" else ""), a, a + 100))
-        if not entries and not wordless:
-            return
-        if hull:
-            first, last = (
-                (min(a for _, a, _ in entries), max(b for _, _, b in entries))
-                if entries
-                else (start + 100, start + 200)
-            )
-        else:
-            first, last = start, start + len(stems) * 100
-        parts.append((" ".join(stems), (first, last), entries))
-        words_at.append((stems, truth))
-        texts.append(" ".join(stems))
-        start += len(stems) * 100
+    """Whatever span a segment is given, a span over a word masks that word, or that segment's span, plus padding."""
+    parts, wanted, start = [], [], 0
+    for stems, kind, gap, back, length in layout:
+        start += gap
+        first = max(0, start - back)
+        part, want = _segment_of(stems, kind, start, (first, first + length))
+        parts.append(part)
+        wanted += list(zip(stems, want, strict=True))
+        start += 100 * len(stems)
     transcript = fx.segmented(parts)
-    audio = fx.audio(frames=3000)
-    text = " ".join(texts)
+    text = " ".join(p[0] for p in parts)
+    audio = fx.audio(frames=_FRAMES)
     at = 0
-    for stems, truth in words_at:
-        for stem, (a, b) in zip(stems, truth, strict=True):
-            out = fx.attempt(audio, transcript, [fx.chars(text, at, at + len(stem), "N")], pad_s=0.0)
-            if out is not None:
-                assert set(range(a, b)) <= set(_zeroed(fx.samples(out)).tolist()), (layout, a)
-            at += len(stem) + 1
-
-
-@pytest.mark.logic
-def test_a_word_dropped_from_a_third_segment_under_a_long_first_one_is_still_masked() -> None:
-    """A spans 0-2000 ms, B and C hull-span 1500-1800 and 1900-2200 ms; C's dropped first word is at 1300-1400 ms."""
-    transcript = fx.segmented(
-        [
-            ("well I think so", (0, 2000), []),
-            ("one said yes", (1500, 1800), [("said", 1500, 1650), ("yes", 1650, 1800)]),
-            ("Smith said no", (1900, 2200), [("said", 1900, 2050), ("no", 2050, 2200)]),
-        ]
-    )
-    text = "well I think so one said yes Smith said no"
-    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
-    assert set(range(1300, 1400)) <= set(_zeroed(fx.samples(out)).tolist())
-
-
-@pytest.mark.logic
-def test_a_dropped_first_word_spoken_over_the_end_of_the_segment_before_is_still_masked() -> None:
-    """B's hull starts at 600 ms but its dropped "Smith" is spoken at 400-500 ms, under the end of A (0-500 ms)."""
-    transcript = fx.segmented(
-        [
-            ("one two", (0, 500), [("one", 0, 250), ("two", 250, 500)]),
-            ("Smith said yes", (600, 900), [("said", 600, 750), ("yes", 750, 900)]),
-        ]
-    )
-    text = "one two Smith said yes"
-    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
-    assert set(range(400, 500)) <= set(_zeroed(fx.samples(out)).tolist())
-
-
-@pytest.mark.logic
-def test_a_word_dropped_under_a_neighbour_whose_hull_hides_the_overlap_is_still_masked() -> None:
-    """A's dropped "x" is spoken at 200-300 ms, under B, whose hull 199-299 ms is apart from A's 0-100 ms."""
-    transcript = fx.segmented(
-        [
-            ("amy bob x", (0, 100), [("amy,", 0, 100)]),
-            ("amy bob x", (199, 299), [("amy,", 199, 299)]),
-        ]
-    )
-    text = "amy bob x amy bob x"
-    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.chars(text, 8, 9, "N")], pad_s=0.0)
-    assert set(range(200, 300)) <= set(_zeroed(fx.samples(out)).tolist())
-
-
-@pytest.mark.logic
-def test_wordless_segments_that_overlap_mask_the_whole_recording() -> None:
-    """Segments at 100-500 and 400-800 ms overlap, a third is at 1200-1400: a span in the first masks all."""
-    text = "one two three four five"
-    transcript = fx.segments(("one two", 100, 500), ("three four", 400, 800), ("five", 1200, 1400))
-    for part in ("one", "three"):
-        out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, part, "N")], pad_s=0.0)
-        assert _zeroed(fx.samples(out)).tolist() == list(range(0, 2000))
-
-
-@pytest.mark.logic
-def test_a_word_spoken_in_a_wordless_segment_whose_hull_hides_a_nested_neighbour_is_still_masked() -> None:
-    """B has no words, hull 1000-1500 ms; its "Smith" at 2600-2900 ms is past C (2000-2500 ms) nested in its turn."""
-    transcript = fx.segmented(
-        [
-            ("hello", (0, 400), [("hello", 0, 400)]),
-            ("so I told Smith", (1000, 1500), []),
-            ("yeah", (2000, 2500), [("yeah", 2000, 2500)]),
-        ]
-    )
-    text = "hello so I told Smith yeah"
-    out, _ = fx.redact(fx.audio(frames=3000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
-    assert set(range(2600, 2900)) <= set(_zeroed(fx.samples(out)).tolist())
-
-
-@pytest.mark.logic
-def test_a_word_spoken_in_a_wordless_segment_past_two_nested_neighbours_is_still_masked() -> None:
-    """The same with a fourth segment D (2600-2700 ms) also nested: "Smith" at 3100-3300 ms is masked."""
-    transcript = fx.segmented(
-        [
-            ("hello", (0, 400), [("hello", 0, 400)]),
-            ("so I told Smith", (1000, 1500), []),
-            ("yeah", (2000, 2500), [("yeah", 2000, 2500)]),
-            ("okay", (2600, 2700), [("okay", 2600, 2700)]),
-        ]
-    )
-    text = "hello so I told Smith yeah okay"
-    out, _ = fx.redact(fx.audio(frames=4000), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
-    assert set(range(3100, 3300)) <= set(_zeroed(fx.samples(out)).tolist())
+    for stem, (a, b) in wanted:
+        out, masked = fx.redact(audio, transcript, [fx.chars(text, at, at + len(stem), "N")], pad_s=pad_ms / 1000)
+        low, high = max(0, a - pad_ms), min(_FRAMES, b + pad_ms)
+        assert _zeroed(fx.samples(out)).tolist() == list(range(low, high)), (layout, stem)
+        assert _rows(masked) == [(low * MS, high * MS, "N")]
+        at += len(stem) + 1
