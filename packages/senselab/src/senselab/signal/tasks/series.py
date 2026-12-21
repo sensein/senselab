@@ -12,14 +12,17 @@ from typing import Any
 import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import Env, TaskParams, backend
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, Recording, RegularGroup, RegularRecording, SourceReader
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_worker.fake import injected, without_fault
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.units import NS_PER_S
+
+from senselab.signal.tasks.windowing import seconds_ns
 
 __all__ = [
     "READER",
@@ -32,6 +35,7 @@ __all__ = [
     "intervals_of",
     "like_series",
     "recording_of",
+    "regular_of",
     "merge_runs",
     "ns_at",
     "run_items",
@@ -57,6 +61,7 @@ def host_backend(  # noqa: PLR0913 - keyword-only, one argument per declared fie
     name: str = "numpy",
     version: str = "1",
     data_sources: tuple[str, ...] = (),
+    supports: Mapping[str, tuple[Any, ...]] | None = None,
 ) -> Callable[[type], type]:
     """Return the decorator that declares a DSP backend of `task` on the host, its worker the module `worker`."""
     return backend(
@@ -71,12 +76,27 @@ def host_backend(  # noqa: PLR0913 - keyword-only, one argument per declared fie
         env=Env.host(),
         requirements=requirements,
         data_sources=data_sources,
+        supports=supports or {},
     )
 
 
 def series_of(value: object) -> Any:  # noqa: ANN401 - a `RegularSeries`: a group or a regular recording
     """Return the series `value` is: a kernel value, or the one its wire form holds."""
     return from_wire_form(value) if isinstance(value, Mapping) else value
+
+
+def regular_of(value: object) -> Any:  # noqa: ANN401 - a `RegularSeries`
+    """Return the regular series `value` is, as `series_of`.
+
+    Raises:
+        UnsupportedInput: if it is a video, which the `pyav` backend of the task cuts.
+    """
+    found = series_of(value)
+    if isinstance(found, Video):
+        raise UnsupportedInput(
+            "a video is cut by the `pyav` backend: list the stack `pyav` for this task in `stack_preferences`"
+        )
+    return found
 
 
 def samples_of(
@@ -139,11 +159,6 @@ def step_ns(rate: float) -> int:
 def ns_at(frame: int, rate: float) -> int:
     """Return the time of sample `frame` at `rate` Hz in integer ns, floored; `signal.crop` reads it back as `frame`."""
     return math.floor(Fraction(frame) * NS_PER_S / Fraction(rate))
-
-
-def seconds_ns(seconds: float) -> int:
-    """Return `seconds` as integer ns, to the nearest: a user's `0.001` is 1 000 000 ns, not 1 000 000.0000000000208."""
-    return round(Fraction(seconds) * NS_PER_S)
 
 
 def samples_in(seconds: float, rate: float) -> Fraction:

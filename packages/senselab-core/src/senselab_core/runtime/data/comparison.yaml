@@ -155,16 +155,15 @@ types:
     fields:
       format: exact
       identity: exact
+      frames_root: exact
       anchor.*: exact
       source: ignored
-      stamp.mtime_ns: ignored
-      stamp.inode: ignored
-      stamp.device: ignored
-      stamp*: exact
+      stamp*: ignored
   video-blob@1:
     holds: stamp.content
     fields:
       format: exact
       blob: exact
+      frames_root: exact
       anchor.*: exact
       stamp*: exact

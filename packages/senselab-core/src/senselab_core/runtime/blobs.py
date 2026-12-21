@@ -6,8 +6,8 @@ A request that returns a video names a directory in the store's `blobs` sidecar 
 other bytes is replaced) and returns the wire form of the `Video` stamped over it. A file outside the request's
 directory is never moved.
 
-A store entry holds a video as `video-blob@1.0`: its blob's path and the stamp without the stat fields, so an entry is
-the same wherever its store is. `resolved` turns it back into the `video@1.0` form over the blob, and refuses a blob
+A store entry holds a video as `video-blob@1.1`: its blob's path and the stamp without the stat fields, so an entry is
+the same wherever its store is. `resolved` turns it back into the `video@1.1` form over the blob, and refuses a blob
 that is missing or of another size than its stamp's. `listed` names an entry's blobs and `missing` checks them, so
 reuse recomputes a job whose blob is gone. `collect` removes what no entry names and stale request directories.
 """
@@ -88,9 +88,15 @@ class Store(Protocol):
         ...
 
 
-def video_ports(spec: TaskSpec) -> tuple[str, ...]:
-    """Return the output ports of `spec` declared as a `Video` or a list of them, sorted."""
-    return tuple(sorted(p for p, t in spec.outputs.items() if t == "Video" or list_item(t) == "Video"))
+def video_ports(spec: TaskSpec, input_types: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """Return the output ports of `spec` that hold a `Video` or a list of them, sorted.
+
+    A port declared as a video is one; so is an output `like` an input port whose value is a `Video`, which
+    `input_types` (the type name of each input port's value) says.
+    """
+    wired = input_types or {}
+    like = {out for out, port in spec.like.items() if wired.get(port, spec.inputs[port]) == "Video"}
+    return tuple(sorted(p for p, t in spec.outputs.items() if t == "Video" or list_item(t) == "Video" or p in like))
 
 
 def incoming_dir(store: Store) -> Path:
@@ -107,26 +113,34 @@ def discard(store: Store, incoming: Path) -> None:
         parent.remove_tree(incoming.name)
 
 
-def keep_ports(spec: TaskSpec, store: Store, incoming: Path, outputs: Mapping[str, object]) -> dict[str, Any]:
+def keep_ports(
+    spec: TaskSpec,
+    store: Store,
+    incoming: Path,
+    outputs: Mapping[str, object],
+    input_types: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """Return `outputs` with the files of its video ports kept in `store` (`keep`); a list port is kept item by item.
 
     Raises:
         ContentFault: as `keep`.
         BlobUnsettled: as `keep`.
     """
-    ports = video_ports(spec)
+    ports = video_ports(spec, input_types)
     return {
         p: (keep(store, incoming, f) if isinstance(f, list) else keep(store, incoming, [f])[0]) if p in ports else f
         for p, f in outputs.items()
     }
 
 
-def request_params(spec: TaskSpec, params: Mapping[str, Any], store: Store) -> tuple[dict[str, Any], Path | None]:
+def request_params(
+    spec: TaskSpec, params: Mapping[str, Any], store: Store, input_types: Mapping[str, str] | None = None
+) -> tuple[dict[str, Any], Path | None]:
     """Return a request's params with the output directory a task with video ports needs, and that directory.
 
     A task with no video port gets `params` as they are and None.
     """
-    if not video_ports(spec):
+    if not video_ports(spec, input_types):
         return dict(params), None
     incoming = incoming_dir(store)
     return {**params, OUTPUT_DIR_KEY: str(incoming), TOUCH_KEY: store.policy.ages.staging / TOUCH_FRACTION}, incoming
@@ -141,7 +155,7 @@ def _is_video(form: object) -> TypeGuard[Mapping[str, Any]]:
 
 
 def keep(store: Store, incoming: Path, forms: Sequence[object], *, stamp: Stamp = video_io.stamp) -> list[Any]:
-    """Return `forms` with each `video@1.0` one's file kept in `store` and the form re-stamped over the kept file.
+    """Return `forms` with each `video@1.1` one's file kept in `store` and the form re-stamped over the kept file.
 
     `stamp` reads the worker's file and a blob of its content already kept.
 
@@ -167,7 +181,11 @@ def _kept(store: Store, incoming: Path, form: Mapping[str, Any], stamp: Stamp) -
     target = _install(store, incoming, source.name, taken, stamp)
     try:
         stamping.remember(target, taken, target.stat().st_ctime_ns)
-        return wire_form(Video(source=str(target), stamp=_over(target, taken), anchor=claimed.anchor))
+        return wire_form(
+            Video(
+                source=str(target), stamp=_over(target, taken), anchor=claimed.anchor, frames_root=claimed.frames_root
+            )
+        )
     except FileNotFoundError as exc:
         raise ContentFault(f"the kept file {target} is gone: {exc.strerror or exc}") from exc
 
@@ -291,6 +309,7 @@ def _blob_form(form: Mapping[str, Any]) -> dict[str, Any]:
         blob=f"{stamp.content}/{stamp.content}{SUFFIX}",
         stamp=BlobStamp.model_validate(stamp.model_dump(exclude=set(_STAT_FIELDS))),
         anchor=video.anchor,
+        frames_root=video.frames_root,
     )
     return wire_form(blob)
 
@@ -309,7 +328,7 @@ def _resolved(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
         raise FileNotFoundError(f"{path} holds {st.st_size} bytes, its stamp {held.stamp.size}")
     stat = {"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev}
     stamp = FileStamp.model_validate({**held.stamp.model_dump(), **stat})
-    return wire_form(Video(source=str(path), stamp=stamp, anchor=held.anchor))
+    return wire_form(Video(source=str(path), stamp=stamp, anchor=held.anchor, frames_root=held.frames_root))
 
 
 def _each(form: object, convert: Callable[[Mapping[str, Any]], dict[str, Any]], tag: str) -> object:
@@ -321,12 +340,12 @@ def _each(form: object, convert: Callable[[Mapping[str, Any]], dict[str, Any]], 
 
 
 def as_entry(outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video@1.0` form, and each one in a list, as the `video-blob@1.0` an entry holds."""
+    """Return `outputs` with each `video@1.1` form, and each one in a list, as the `video-blob@1.1` an entry holds."""
     return {p: _each(f, _blob_form, _tag(Video)) for p, f in outputs.items()}
 
 
 def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video-blob@1.0` form, and each one a list holds, as a `video@1.0` form over its blob.
+    """Return `outputs` with each `video-blob@1.1` form, and each one a list holds, as a `video@1.1` form over its blob.
 
     Raises:
         OSError: a blob is not in `store`, or its size is not its stamp's.
@@ -335,7 +354,7 @@ def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
 
 
 def listed(outputs: Mapping[str, object]) -> list[dict[str, Any]]:
-    """Return `{blob, size}` of each `video-blob@1.0` form in entry `outputs`, lists included."""
+    """Return `{blob, size}` of each `video-blob@1.1` form in entry `outputs`, lists included."""
     found: list[dict[str, Any]] = []
 
     def note(form: Mapping[str, Any]) -> dict[str, Any]:

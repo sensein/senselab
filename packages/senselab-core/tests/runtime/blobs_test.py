@@ -229,18 +229,37 @@ def test_video_ports_are_the_outputs_declared_as_a_video_or_a_list_of_them() -> 
     """A task's video ports are found from its declaration."""
 
     class Spec:
+        inputs: dict[str, str] = {}
+        like: dict[str, str] = {}
         outputs = {"a": "Video", "b": "list[Video]", "c": "Audio", "d": "list[Audio]"}
 
     assert blobs.video_ports(Spec()) == ("a", "b")  # type: ignore[arg-type]
+
+
+def test_an_output_like_a_video_input_is_a_video_port_only_for_a_video() -> None:
+    """A `like` output of a protocol-typed port is a video port when the value wired into that port is a video."""
+
+    class Cut:
+        inputs = {"series": "Sequenced", "spans": "Intervals"}
+        like = {"clips": "series"}
+        outputs = {"clips": "list[Sequenced]", "extents": "Intervals"}
+
+    assert blobs.video_ports(Cut(), {"series": "Video"}) == ("clips",)  # type: ignore[arg-type]
+    assert blobs.video_ports(Cut(), {"series": "Audio"}) == ()  # type: ignore[arg-type]
+    assert blobs.video_ports(Cut()) == ()  # type: ignore[arg-type]
 
 
 def test_a_task_with_a_video_port_is_sent_its_output_directory_and_no_other_task_is(store: Store) -> None:
     """Only a request of a task with a video output carries the directory; the params are otherwise as given."""
 
     class Videos:
+        inputs: dict[str, str] = {}
+        like: dict[str, str] = {}
         outputs = {"video": "Video"}
 
     class Audios:
+        inputs: dict[str, str] = {}
+        like: dict[str, str] = {}
         outputs = {"audio": "Audio"}
 
     params, incoming = blobs.request_params(Videos(), {"profile": "archival"}, store)  # type: ignore[arg-type]
@@ -254,12 +273,31 @@ def test_a_task_with_a_video_port_is_sent_its_output_directory_and_no_other_task
     assert not incoming.exists()
 
 
+def test_a_request_of_a_task_like_its_video_input_is_sent_its_output_directory(store: Store) -> None:
+    """A cut of a video writes files, so its request carries the directory; a cut of audio does not."""
+
+    class Cut:
+        inputs = {"series": "Sequenced"}
+        like = {"clips": "series"}
+        outputs = {"clips": "list[Sequenced]"}
+
+    params, incoming = blobs.request_params(Cut(), {"pad_s": 0.0}, store, {"series": "Video"})  # type: ignore[arg-type]
+    assert incoming is not None and params[OUTPUT_DIR_KEY] == str(incoming)
+    assert blobs.request_params(Cut(), {"pad_s": 0.0}, store, {"series": "Audio"}) == (  # type: ignore[arg-type]
+        {"pad_s": 0.0},
+        None,
+    )
+    blobs.discard(store, incoming)
+
+
 def test_the_video_ports_of_a_result_are_kept_and_the_other_ports_are_not_touched(
     store: Store, anchor: dict[str, Any]
 ) -> None:
     """A single port and a list port are kept item by item; an audio port is returned as it is."""
 
     class Spec:
+        inputs: dict[str, str] = {}
+        like: dict[str, str] = {}
         outputs = {"one": "Video", "many": "list[Video]", "other": "Audio"}
 
     incoming = blobs.incoming_dir(store)
@@ -717,3 +755,37 @@ def test_a_blob_that_changes_under_every_read_is_an_infrastructure_fault_at_the_
     with pytest.raises(InfrastructureFault, match=re.escape(str(first))) as raised:
         _second_writer(store, b"busy", anchor, stamp)
     assert isinstance(raised.value, blobs.BlobUnsettled) and len(calls) == 1 + bound
+
+
+def test_the_frames_root_of_a_kept_video_survives_keeping_the_entry_and_resolving_it(
+    store: Store, tmp_path: Path, anchor: dict[str, Any]
+) -> None:
+    """A video named by its frames keeps that name: identity and root are the worker's, over the kept blob."""
+    incoming = blobs.incoming_dir(store)
+    path = incoming / "c.mp4"
+    path.write_bytes(b"clip bytes")
+    root = "ab" * 32
+    [form] = blobs.keep(store, incoming, [video_wire(path, anchor, root)])
+    video = from_wire_form(form)
+    assert isinstance(video, Video) and video.frames_root == root and video.identity == Video.identity_of("", root)
+    held = blobs.as_entry({"video": form})
+    assert held["video"]["frames_root"] == root
+    back = from_wire_form(blobs.resolved(store, held)["video"])
+    assert isinstance(back, Video) and back.frames_root == root and back.identity == video.identity
+
+
+def test_videos_of_equal_frames_in_other_bytes_compare_equal_and_other_frames_do_not(
+    tmp_path: Path, anchor: dict[str, Any]
+) -> None:
+    """Verify sampling compares a video by its identity: the frames' when named, whatever bytes hold them."""
+    bounds = RunConfigFile.load().thresholds
+
+    def held(name: str, body: bytes, root: str) -> dict[str, Any]:
+        store = _open(tmp_path / name)
+        incoming = blobs.incoming_dir(store)
+        (incoming / "c.mp4").write_bytes(body)
+        return {"video": blobs.keep(store, incoming, [video_wire(incoming / "c.mp4", anchor, root)])[0]}
+
+    one = held("one", b"first container", "aa" * 32)
+    assert compare(one, held("two", b"other container", "aa" * 32), bounds).agree
+    assert not compare(one, held("three", b"first container", "bb" * 32), bounds).agree

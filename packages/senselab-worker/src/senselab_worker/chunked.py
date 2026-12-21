@@ -1,12 +1,16 @@
 """A read-only file served only from chunks whose digest is recorded."""
 
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from typing import Any, BinaryIO, TypeVar
 
 from senselab_worker.faults import ContentFault
-from senselab_worker.hashing import chunk_digest
+from senselab_worker.hashing import chunk_digest, content_root
 
-__all__ = ["ChunkChecked", "ChunkMismatch"]
+__all__ = ["ChunkChecked", "ChunkMismatch", "through_checked", "verified_file"]
+
+T = TypeVar("T")
 
 
 class ChunkMismatch(ContentFault):
@@ -93,3 +97,40 @@ class ChunkChecked:
             self._chunks = {i: c for i, c in self._chunks.items() if i == self._anchor}
             self._chunks[index] = chunk
         return self._chunks[index]
+
+
+@contextmanager
+def verified_file(video: Mapping[str, Any]) -> Iterator[ChunkChecked]:
+    """Yield the file of a `video@1.1` wire form as a read that serves only chunks matching its stamp.
+
+    Raises:
+        ContentFault: if the file cannot be read, or differs from the stamp in size, mtime, inode or chunk list.
+    """
+    path, stamp = video["source"], video["stamp"]
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError as exc:
+        raise ContentFault(f"{path} cannot be read: {exc.strerror or exc}") from exc
+    try:
+        st = os.fstat(fd)
+        recorded = (stamp["size"], stamp["mtime_ns"], stamp["inode"])
+        rooted = content_root(stamp["chunk_size"], stamp["chunks"]) == stamp["content"]
+        if (st.st_size, st.st_mtime_ns, st.st_ino) != recorded or not rooted:
+            raise ContentFault(f"{path} changed since it was opened")
+        yield ChunkChecked(fd, stamp["size"], stamp["chunk_size"], stamp["chunks"], path)
+    finally:
+        os.close(fd)
+
+
+def through_checked(video: Mapping[str, Any], read: Callable[[BinaryIO], T]) -> T:
+    """Return `read(file)` over the video's checked file; a chunk that differs is the fault, not the decoder's error."""
+    with verified_file(video) as checked:
+        try:
+            found = read(checked)  # type: ignore[arg-type]
+        except Exception:
+            if checked.stale is None:
+                raise
+            raise checked.stale from None
+        if checked.stale is not None:
+            raise checked.stale
+    return found

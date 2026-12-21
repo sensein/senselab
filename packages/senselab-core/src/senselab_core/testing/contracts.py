@@ -274,6 +274,7 @@ def _timed(item: str, port: str) -> list[object]:
 WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "json": lambda item, port: f"{item}:{port}",
     "RegularSeries": _regular_series,
+    "Sequenced": _regular_series,
     "Recording": _recording,
     "Audio": _audio,
     "Video": _video,
@@ -286,6 +287,9 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "TextSpans": _text_spans,
 }
 """Per input port type, the wire value `content_fault_isolated` sends for an item id and port."""
+
+SERIES_TYPES = ("RegularSeries", "Sequenced")
+"""The port types a series of samples may be wired into: the audio and accelerometry cases of `_like_keeps_class`."""
 
 FAULTED_ITEM = "b"
 """The item `content_fault_isolated` makes the stub model fail, through the request's `_fault` param."""
@@ -389,9 +393,14 @@ def started_by(workers: Callable[[str, str], Any]) -> Start:
 
 
 def _batch_items(
-    task: TaskSpec, count: int, speech: numpy.ndarray | None, min_frame_px: int | None = None
+    task: TaskSpec,
+    count: int,
+    speech: numpy.ndarray | None,
+    min_frame_px: int | None = None,
+    backend: BackendSpec | None = None,
 ) -> list[dict[str, Any]]:
-    missing = sorted(set(task.inputs.values()) - set(WIRE_INPUTS))
+    types = task.inputs if backend is None else backend.inputs_for(task)
+    missing = sorted(set(types.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
 
     def value(i: int, port: str, kind: str) -> object:
@@ -404,8 +413,7 @@ def _batch_items(
         return WIRE_INPUTS[kind](f"i{i}", port)
 
     return [
-        {"id": f"i{i}", "inputs": {port: value(i, port, kind) for port, kind in task.inputs.items()}}
-        for i in range(count)
+        {"id": f"i{i}", "inputs": {port: value(i, port, kind) for port, kind in types.items()}} for i in range(count)
     ]
 
 
@@ -419,8 +427,8 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
 ) -> None:
     if not backend.batch_invariant:
         raise unittest.SkipTest(f"{backend.name!r} declares no batch invariance, so it is never batched")
-    items = _batch_items(task, max(sizes), speech, backend.min_frame_px)
-    params = {**probe_request(task), "backend_params": backend.params().model_dump(mode="json")}
+    items = _batch_items(task, max(sizes), speech, backend.min_frame_px, backend)
+    params = probe_request(task, backend)
     bounds = thresholds if thresholds is not None else RunConfigFile.load().thresholds
     with start(task, backend) as worker:
         alone = [worker.run([item], params)[0] for item in items]
@@ -460,17 +468,20 @@ def probe_params(task: TaskSpec) -> TaskParams:
     return task.params.model_validate(probes)
 
 
-def probe_request(task: TaskSpec) -> dict[str, Any]:
+def probe_request(task: TaskSpec, backend: BackendSpec | None = None) -> dict[str, Any]:
     """Return the params of a contract request: `probe_params`, and `slices` with each declared slice's sample.
 
-    A declared slice with no entry in `SLICE_PROBES` is sent no value. A task with a video output is sent the
-    directory its worker writes into (`OUTPUT_DIR_KEY`).
+    A declared slice with no entry in `SLICE_PROBES` is sent no value. A task with a video output, as `backend`
+    reads its inputs, is sent the directory its worker writes into (`OUTPUT_DIR_KEY`). With a `backend`, the request
+    carries its default params as a pool call sends them (`backend_params`).
     """
     params = probe_params(task).model_dump(mode="json")
     names = zip(task.profile_slices, task.resolved_slices(params), strict=True)
     slices = {name: SLICE_PROBES[declared] for declared, name in names if declared in SLICE_PROBES}
-    outputs = {OUTPUT_DIR_KEY: str(contract_outputs())} if video_ports(task) else {}
-    return {**params, **({"slices": slices} if slices else {}), **outputs}
+    read = None if backend is None else backend.inputs_for(task)
+    outputs = {OUTPUT_DIR_KEY: str(contract_outputs())} if video_ports(task, read) else {}
+    backend_params = {} if backend is None else {"backend_params": backend.params().model_dump(mode="json")}
+    return {**params, **({"slices": slices} if slices else {}), **outputs, **backend_params}
 
 
 def _task_cases(task: TaskSpec) -> list[tuple[str, Callable[[TaskSpec], None]]]:
@@ -738,16 +749,20 @@ def _on_clock(value: object, clock: str) -> object:
     return value
 
 
-def contract_items(task: TaskSpec, ids: Sequence[str] = ("a", "b", "c")) -> list[dict[str, Any]]:
+def contract_items(
+    task: TaskSpec, ids: Sequence[str] = ("a", "b", "c"), backend: BackendSpec | None = None
+) -> list[dict[str, Any]]:
     """Return one contract item per id of `ids`, holding a wire value for each input port of `task`.
 
-    An item with one anchored recording has every other input on the recording's clock, as inputs of one recording are.
+    A port is of the type `backend` reads it as (`BackendSpec.inputs_for`). An item with one anchored recording has
+    every other input on the recording's clock, as inputs of one recording are.
     """
-    missing = sorted(set(task.inputs.values()) - set(WIRE_INPUTS))
+    types = task.inputs if backend is None else backend.inputs_for(task)
+    missing = sorted(set(types.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
     items = []
     for i in ids:
-        inputs = {port: WIRE_INPUTS[t](i, port) for port, t in task.inputs.items()}
+        inputs = {port: WIRE_INPUTS[t](i, port) for port, t in types.items()}
         anchored = [v["anchor"]["clock_id"] for v in inputs.values() if isinstance(v, dict) and "anchor" in v]
         if len(anchored) == 1:
             inputs = {
@@ -759,8 +774,8 @@ def contract_items(task: TaskSpec, ids: Sequence[str] = ("a", "b", "c")) -> list
 
 def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
     """Run the backend's worker on its load stub; a content fault on one item leaves its batch-mates unchanged."""
-    items = contract_items(task)
-    params = probe_request(task)
+    items = contract_items(task, backend=backend)
+    params = probe_request(task, backend)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch:
         with _stub_worker(backend, Path(scratch)) as w:
             clean = w.run(items, params)
@@ -786,18 +801,19 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
     """
     from senselab_core.testing.synth import accelerometry  # noqa: PLC0415 - synth imports the runtime
 
-    ports = {out: port for out, port in task.like.items() if task.inputs[port] == "RegularSeries"}
+    types = backend.inputs_for(task)
+    ports = {out: port for out, port in task.like.items() if types[port] in SERIES_TYPES}
     if not ports:
         raise unittest.SkipTest(f"{task.name!r} has no output like a RegularSeries")
     sources = {"audio": _audio("a", "series", AUDIO_RATE), "accelerometry": wire_form(accelerometry(1.0, 1000.0))}
-    params = probe_request(task)
+    params = probe_request(task, backend)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
         for out_port, in_port in ports.items():
             kept = []
             for name, source in sources.items():
                 kind = type(from_wire_form(source))
                 clock = from_wire_form(source).anchor.clock_id  # type: ignore[attr-defined]
-                inputs = {p: _retargeted(WIRE_INPUTS[t]("a", p), clock) for p, t in task.inputs.items()}
+                inputs = {p: _retargeted(WIRE_INPUTS[t]("a", p), clock) for p, t in types.items()}
                 [result] = w.run([{"id": "a", "inputs": {**inputs, in_port: source}}], params)
                 if "outputs" not in result:
                     assert result["error"]["type"] == UnsupportedInput.__name__, f"{name}: {result}"
@@ -815,16 +831,17 @@ def _input_below_minimum(task: TaskSpec, backend: BackendSpec) -> None:
     Audio of exactly `min_input_ns` is accepted.
     """
     assert backend.min_input_ns is not None
-    ports = [p for p, t in task.inputs.items() if t == "Audio"]
+    types = backend.inputs_for(task)
+    ports = [p for p, t in types.items() if t == "Audio"]
     assert ports, f"{backend.name!r} declares min_input_ns but {task.name!r} takes no Audio input"
     minimum = -(-backend.min_input_ns * AUDIO_RATE // NS_PER_S)
     assert minimum > 1, f"min_input_ns {backend.min_input_ns} is under two samples at {AUDIO_RATE} Hz"
 
     def item(frames: int) -> dict[str, Any]:
-        inputs = {p: WIRE_INPUTS[t]("a", p) for p, t in task.inputs.items()}
+        inputs = {p: WIRE_INPUTS[t]("a", p) for p, t in types.items()}
         return {"id": "a", "inputs": inputs | {p: _audio("a", p, frames) for p in ports}}
 
-    params = probe_request(task)
+    params = probe_request(task, backend)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
         [short] = w.run([item(minimum - 1)], params)
         [enough] = w.run([item(minimum)], params)

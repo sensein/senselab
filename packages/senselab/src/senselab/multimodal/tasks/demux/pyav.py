@@ -1,36 +1,32 @@
-"""Worker of backend `pyav` of `multimodal.demux`: one `audio@3.0` wire form per `video@1.0` item, or its typed fault.
+"""Worker of backend `pyav` of `multimodal.demux`: one `audio@3.0` wire form per `video@1.1` item, or its typed fault.
 
 `load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. Imports are stdlib, numpy, `senselab_worker` and
 `senselab.item_faults`; `av` loads when a container is first read.
 """
 
 import hashlib
-import os
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any, BinaryIO, TypeVar
+from typing import Any, BinaryIO
 
 import numpy
 from senselab_worker import container
-from senselab_worker.chunked import ChunkChecked
+from senselab_worker.chunked import through_checked
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
-from senselab_worker.hashing import content_root
 from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import per_item
+from senselab.multimodal.frames import check_init
 
 WORKER_MODULE = "senselab.multimodal.tasks.demux.pyav"
-INIT_KEYS = frozenset({"stub", "device", "array_dir", "model"})
 STUB_AMPLITUDE = 0.1
 """The standard deviation of the stub's noise, in full scale."""
 STUB_RATE = 8000.0
 """The sampling rate of the stub's audio, in Hz."""
 STUB_SPAN = 8000
 """The stub's audio is one to this many samples, by the file's size, so items of a batch differ in length."""
-T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -93,43 +89,6 @@ class StubEngine:
         return Placed(samples, STUB_RATE, 0)
 
 
-@contextmanager
-def _verified_file(video: Mapping[str, Any]) -> Iterator[ChunkChecked]:
-    """Yield the video's file as a read that serves only chunks matching its stamp.
-
-    Raises:
-        ContentFault: if the file cannot be read, or differs from the stamp in size, mtime, inode or chunk list.
-    """
-    path, stamp = video["source"], video["stamp"]
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError as exc:
-        raise ContentFault(f"{path} cannot be read: {exc.strerror or exc}") from exc
-    try:
-        st = os.fstat(fd)
-        recorded = (stamp["size"], stamp["mtime_ns"], stamp["inode"])
-        rooted = content_root(stamp["chunk_size"], stamp["chunks"]) == stamp["content"]
-        if (st.st_size, st.st_mtime_ns, st.st_ino) != recorded or not rooted:
-            raise ContentFault(f"{path} changed since it was opened")
-        yield ChunkChecked(fd, stamp["size"], stamp["chunk_size"], stamp["chunks"], path)
-    finally:
-        os.close(fd)
-
-
-def _through_checked(video: Mapping[str, Any], read: Callable[[BinaryIO], T]) -> T:
-    """Return `read(file)` over the video's checked file; a chunk that differs is the fault, not the decoder's error."""
-    with _verified_file(video) as checked:
-        try:
-            found = read(checked)  # type: ignore[arg-type]
-        except Exception:
-            if checked.stale is None:
-                raise
-            raise checked.stale from None
-        if checked.stale is not None:
-            raise checked.stale
-    return found
-
-
 class PyAvEngine:
     """PyAV over the container's own probe: the streams and the first decoded timestamp come from the file."""
 
@@ -147,10 +106,10 @@ class PyAvEngine:
         Raises:
             ContentFault: if the file differs from its stamp, has no such audio stream, or does not decode.
         """
-        streams = _through_checked(video, self._probe)
+        streams = through_checked(video, self._probe)
         chosen = choose_audio(streams, stream)
         start = int(chosen["start_ns"])
-        decoded = _through_checked(video, lambda file: self._decode(file, chosen["index"], start))
+        decoded = through_checked(video, lambda file: self._decode(file, chosen["index"], start))
         first = start if decoded.first_ns is None else decoded.first_ns
         offset = max(0, first - min(int(s["start_ns"]) for s in streams))
         return Placed(decoded.samples, decoded.sampling_rate, offset)
@@ -162,12 +121,7 @@ def load(init: Mapping[str, Any]) -> State:
     Raises:
         ValueError: on an unknown key or a `model`.
     """
-    unknown = sorted(init.keys() - INIT_KEYS)
-    if unknown:
-        raise ValueError(f"pyav init takes only {sorted(INIT_KEYS)}, got {unknown}")
-    if init.get("model") is not None:
-        raise ValueError(f"pyav loads no model, got {init['model']!r}")
-    return State(StubEngine() if init.get("stub") else PyAvEngine())
+    return State(StubEngine() if check_init(init) else PyAvEngine())
 
 
 def audio_wire(samples: numpy.ndarray, sampling_rate: float, anchor: Mapping[str, Any]) -> dict[str, Any]:

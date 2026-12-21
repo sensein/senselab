@@ -56,5 +56,43 @@ def test_the_wire_form_round_trips(tmp_path: Path) -> None:
     """A video is read back from its wire form as itself, and the format is registered."""
     video = synth_video(tmp_path / "a.avi", frames=6)
     form = wire_form(video)
-    assert form["format"] == "video@1.0" and WIRE_FORMATS["video@1.0"] is Video
+    assert form["format"] == "video@1.1" and WIRE_FORMATS["video@1.1"] is Video
     assert from_wire_form(form) == video
+
+
+def _with_frames(video: Video, root: str, clock: str | None = None) -> Video:
+    return Video(
+        source=video.source,
+        stamp=video.stamp,
+        anchor=TimeAnchor(clock_id=clock or "c", absolute_start_ns=None),
+        frames_root=root,
+    )
+
+
+def test_a_video_with_a_frames_root_is_identified_by_its_frames(tmp_path: Path) -> None:
+    """Two files of other bytes whose decoded frames have one root are one identity, which is not a file's."""
+    one, two = synth_video(tmp_path / "a.avi", frames=6), synth_video(tmp_path / "b.avi", frames=7)
+    root = "f" * 64
+    a, b = _with_frames(one, root), _with_frames(two, root)
+    assert a.identity == b.identity and a.stamp != b.stamp
+    assert a.identity == "content:" + identity_digest("video-frames@1", {"frames": root})
+    assert a.identity not in (one.identity, two.identity)
+    assert _with_frames(one, "e" * 64).identity != a.identity
+
+
+def test_the_identity_of_a_video_with_frames_is_derived_from_them(tmp_path: Path) -> None:
+    """An identity that is the file's, or another's, is refused for a video whose frames are named."""
+    one = synth_video(tmp_path / "a.avi", frames=6)
+    form = wire_form(_with_frames(one, "f" * 64))
+    for wrong in (one.identity, "content:" + "0" * 64):
+        with pytest.raises(ValidationError, match="content identity"):
+            Video.model_validate(form | {"identity": wrong})
+    assert from_wire_form(form).frames_root == "f" * 64  # type: ignore[attr-defined]
+
+
+def test_frames_root_is_a_hex_root_or_absent(tmp_path: Path) -> None:
+    """A frames root is a 64-hex digest; a file's video has none."""
+    one = synth_video(tmp_path / "a.avi", frames=6)
+    assert one.frames_root is None
+    with pytest.raises(ValidationError):
+        _with_frames(one, "not-a-root")

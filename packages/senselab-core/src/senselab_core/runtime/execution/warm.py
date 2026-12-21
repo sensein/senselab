@@ -32,6 +32,7 @@ from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, clas
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
+from senselab_core.kernel.media import Video
 from senselab_core.runtime import blobs, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
@@ -185,7 +186,10 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         ]
         first = members[0][1]
         send, incoming = blobs.request_params(
-            members[0][2].call.task, json.loads(request), worker_store(first.store, first.work)
+            members[0][2].call.task,
+            json.loads(request),
+            worker_store(first.store, first.work),
+            _video_inputs(j for _, _, j in members),
         )
         try:
             results = model_of(worker).run(items, send)
@@ -198,6 +202,11 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
             if incoming is not None:
                 blobs.discard(worker_store(first.store, first.work), incoming)
     return found
+
+
+def _video_inputs(jobs: Iterable[Job]) -> dict[str, str]:
+    """Return, for each input port that holds a video in any of `jobs`, the type name `Video`."""
+    return {port: "Video" for job in jobs for port, value in job.values.items() if isinstance(value, Video)}
 
 
 def request_params(call: Call, backend_params: Mapping[str, typing.Any]) -> dict[str, typing.Any]:
@@ -236,7 +245,7 @@ def _settled(
     try:
         wired = as_wire(result["outputs"])
         if incoming is not None:
-            wired = blobs.keep_ports(job.call.task, store, incoming, wired)
+            wired = blobs.keep_ports(job.call.task, store, incoming, wired, _video_inputs([job]))
         read, outputs = as_stored(job.call.task, wired, job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
     except (OutputTypeMismatch, ContentFault) as exc:

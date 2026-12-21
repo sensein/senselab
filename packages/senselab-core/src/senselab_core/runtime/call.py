@@ -61,6 +61,7 @@ ITEM_ID = "call"
 _READERS: Mapping[str, tuple[Callable[[str | PathLike[str]], Recording | Video], Callable[[], str | None]]] = {
     "Audio": (open_audio, lambda: DECODER),
     "RegularSeries": (open_audio, lambda: DECODER),
+    "Sequenced": (open_audio, lambda: DECODER),
     "Video": (video_io.open_video, lambda: None),
 }
 
