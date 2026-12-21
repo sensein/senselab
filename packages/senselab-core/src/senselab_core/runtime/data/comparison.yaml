@@ -151,7 +151,7 @@ types:
       second: {close: embedding}
       same: exact
       space: exact
-  video@2:
+  video@3:
     holds: stamp.content
     fields:
       format: exact
@@ -160,7 +160,9 @@ types:
       anchor.*: exact
       source: ignored
       stamp*: ignored
-  video-blob@2:
+      span: ignored
+      span.*: ignored
+  video-blob@3:
     holds: stamp.content
     fields:
       format: exact
@@ -168,3 +170,5 @@ types:
       frames_root: exact
       anchor.*: exact
       stamp*: exact
+      span: optional
+      span.*: exact

@@ -91,7 +91,7 @@ def test_the_host_needs_no_av(tmp_path: Path) -> None:
             "from senselab_core.kernel.wire import wire_form",
             "from senselab_core.runtime.call import bind_input",
             f"identity, video, decoder = bind_input('video', 'Video', {str(path)!r})",
-            "assert decoder is None and wire_form(video)['format'] == 'video@2.0'",
+            "assert decoder is None and wire_form(video)['format'] == 'video@3.0'",
         ]
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False, timeout=120)

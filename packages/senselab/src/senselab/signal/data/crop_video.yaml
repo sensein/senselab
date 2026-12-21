@@ -1,8 +1,0 @@
-format: crop-video-settings@1.0
-# x264 settings of a clip cut from a video; derivations are in config-derivations.md.
-encode:
-  crf: 0  # constant rate factor; 0 is lossless
-  preset: veryfast  # x264 speed preset
-  threads: 1  # x264 threads, which fix the bytes of an encode
-  frame_rate: 30  # the nominal rate x264 is told, whatever the source's
-  ticks_per_second: 90000  # the clip's time base is 1 / this, in seconds

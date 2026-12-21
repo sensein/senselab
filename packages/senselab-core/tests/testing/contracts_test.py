@@ -659,12 +659,12 @@ def test_a_backend_is_sent_the_input_type_it_declares_for_a_protocol_port() -> N
 
 
 @pytest.mark.logic
-def test_a_task_like_its_video_input_is_sent_an_output_directory_by_a_backend_that_reads_a_video() -> None:
-    """The contract request of a backend whose cut files are video names the directory it writes them into."""
+def test_a_task_like_its_video_input_is_sent_no_output_directory_by_any_backend() -> None:
+    """A cut of a video writes no file, so no contract request names a directory, whatever the backend reads."""
     task, plain = _protocol_task()
     _, video = _protocol_task(input_types={"series": "Video"})
     assert OUTPUT_DIR_KEY not in contracts.probe_request(task, plain)
-    assert OUTPUT_DIR_KEY in contracts.probe_request(task, video)
+    assert OUTPUT_DIR_KEY not in contracts.probe_request(task, video)
 
 
 @pytest.mark.logic

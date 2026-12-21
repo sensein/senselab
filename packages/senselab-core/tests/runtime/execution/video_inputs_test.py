@@ -8,11 +8,11 @@ import pytest
 from content_keys_fixture import LIKE
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import kernel_types
-from senselab_core.kernel.media import Video
+from senselab_core.kernel.media import ClipSpan, Video
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime import call as runtime_call
-from senselab_core.runtime import stamping
+from senselab_core.runtime import clips, stamping
 from senselab_core.runtime.execution import job as jobs
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire
@@ -117,7 +117,7 @@ def test_a_path_for_a_sequenced_port_binds_by_what_the_file_is(tmp_path: Path) -
 
 
 def test_a_wire_mapping_for_a_sequenced_port_binds_by_its_format_tag(tmp_path: Path) -> None:
-    """A `video@2.0` mapping is a video and an `audio` one an audio; another format is a typed refusal."""
+    """A `video@3.0` mapping is a video and an `audio` one an audio; another format is a typed refusal."""
     from senselab_core.kernel.wire import wire_form  # noqa: PLC0415
 
     video = synth_video(tmp_path / "a.avi", frames=FRAMES)
@@ -129,34 +129,47 @@ def test_a_wire_mapping_for_a_sequenced_port_binds_by_its_format_tag(tmp_path: P
         runtime_call.bind_input("series", "Sequenced", {"format": "intervals@3.0"})
 
 
-def test_a_frames_root_in_a_wire_mapping_is_refused_as_an_input(tmp_path: Path) -> None:
-    """A frames root is a worker's result: an input that states one is refused, never keyed by it."""
+def _clip(video: Video, root: str, span: tuple[int, int]) -> Video:
+    return Video(
+        source=video.source,
+        stamp=video.stamp,
+        anchor=video.anchor,
+        span=ClipSpan(start_ns=span[0], end_ns=span[1]),
+        frames_root=root,
+    )
+
+
+def test_a_clip_binds_only_with_the_root_recorded_for_its_sources_bytes_and_span(tmp_path: Path) -> None:
+    """A recorded clip binds as an object or a mapping; a forged root, span or source is refused before any key."""
     from senselab_core.kernel.wire import wire_form  # noqa: PLC0415
 
-    video = synth_video(tmp_path / "a.avi", frames=FRAMES)
-    claimed = Video(source=video.source, stamp=video.stamp, anchor=video.anchor, frames_root="ab" * 32)
-    for port_type in ("Video", "Sequenced"):
-        with pytest.raises(runtime_call.InputUnreadable, match="frames root"):
-            runtime_call.bind_input("series", port_type, wire_form(claimed))
-
-
-def test_a_video_object_states_a_frames_root_only_if_the_host_recorded_it_for_its_bytes(tmp_path: Path) -> None:
-    """A clip the host kept binds with its root; another's root, or a root on any other file, is refused as an input."""
-    from senselab_core.kernel.wire import from_wire_form  # noqa: PLC0415
-    from senselab_core.runtime import blobs  # noqa: PLC0415
-    from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415
-    from senselab_worker.files import video_wire  # noqa: PLC0415
-
-    store = open_store(tmp_path / "store", tmp_path / "work")
-    incoming = blobs.incoming_dir(store)
-    (incoming / "c.mp4").write_bytes(b"clip bytes")
     source = synth_video(tmp_path / "a.avi", frames=FRAMES)
-    [form] = blobs.keep(store, incoming, [video_wire(incoming / "c.mp4", source.anchor.model_dump(), "ab" * 32)])
-    clip = from_wire_form(form)
-    assert isinstance(clip, Video)
-    assert runtime_call.bind_input("series", "Sequenced", clip)[1] == clip
-    other = Video(source=clip.source, stamp=clip.stamp, anchor=clip.anchor, frames_root="cd" * 32)
-    on_file = Video(source=source.source, stamp=source.stamp, anchor=source.anchor, frames_root="ab" * 32)
-    for lying in (other, on_file):
-        with pytest.raises(runtime_call.InputUnreadable, match="frames root"):
-            runtime_call.bind_input("series", "Sequenced", lying)
+    other_file = synth_video(tmp_path / "b.avi", frames=FRAMES + 1)
+    span = (40_000_000, 120_000_000)
+    clips.record(source.stamp.content, span, "ab" * 32)
+    clip = _clip(source, "ab" * 32, span)
+    for port_type in ("Video", "Sequenced"):
+        for given in (clip, wire_form(clip)):
+            assert runtime_call.bind_input("series", port_type, given)[1] == clip
+    forged = (
+        _clip(source, "cd" * 32, span),
+        _clip(source, "ab" * 32, (40_000_000, 160_000_000)),
+        _clip(other_file, "ab" * 32, span),
+    )
+    for lying in forged:
+        for given in (lying, wire_form(lying)):
+            with pytest.raises(runtime_call.InputUnreadable, match="not recorded"):
+                runtime_call.bind_input("series", "Sequenced", given)
+
+
+def test_a_recorded_span_keeps_its_root(tmp_path: Path) -> None:
+    """The record of a span is written once: the same root again is a no-op, another root a content fault."""
+    from senselab_worker.faults import ContentFault  # noqa: PLC0415
+
+    source = synth_video(tmp_path / "a.avi", frames=FRAMES)
+    clips.record(source.stamp.content, (0, 80_000_000), "ab" * 32)
+    clips.record(source.stamp.content, (0, 80_000_000), "ab" * 32)
+    assert clips.recorded(source.stamp.content, (0, 80_000_000)) == "ab" * 32
+    assert clips.recorded(source.stamp.content, (0, 40_000_000)) is None
+    with pytest.raises(ContentFault, match="another frames root"):
+        clips.record(source.stamp.content, (0, 80_000_000), "cd" * 32)

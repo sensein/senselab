@@ -62,10 +62,18 @@ def test_audio_on_the_pyav_backend_is_an_unsupported_input(task: str) -> None:
 
 @pytest.mark.contract
 @pytest.mark.usefixtures("fake_stack")
-def test_a_video_that_states_another_clips_frames_root_is_refused_before_a_key_is_formed() -> None:
-    """A file paired with a root the host never recorded for its bytes is an input fault, not that root's results."""
-    video = _video()
-    claimed = Video(source=video.source, stamp=video.stamp, anchor=video.anchor, frames_root="ab" * 32)
-    with sl.use(execution=_profile("pyav")), pytest.raises(ApiError) as refused:
-        sl.signal.windows(claimed, length_s=0.05)
-    assert "frames root" in str(refused.value)
+def test_a_clip_the_runtime_returned_chains_and_a_forged_one_is_refused_before_a_key_is_formed() -> None:
+    """A returned clip is the next call's input; its root on other bytes, or another root, is an input fault."""
+    video, other = _video(), synth_video(scratch_directory() / "runtime-other.avi", frames=12)
+    with sl.use(execution=_profile("pyav")):
+        clips = sl.signal.crop(video, _spans(video.anchor.clock_id)).outputs["clips"]
+        assert isinstance(clips, list) and isinstance(clips[0], Video)
+        assert isinstance(sl.signal.windows(clips[0], length_s=0.05).outputs["windows"], Intervals)
+        forged = (
+            clips[0].model_copy(update={"source": other.source, "stamp": other.stamp}),
+            Video.model_validate(clips[0].model_dump() | {"frames_root": "ab" * 32, "identity": None}),
+        )
+        for lying in forged:
+            with pytest.raises(ApiError) as refused:
+                sl.signal.windows(lying, length_s=0.05)
+            assert "not recorded" in str(refused.value)

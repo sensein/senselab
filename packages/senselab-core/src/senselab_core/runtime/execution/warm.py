@@ -186,10 +186,7 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         ]
         first = members[0][1]
         send, incoming = blobs.request_params(
-            members[0][2].call.task,
-            json.loads(request),
-            worker_store(first.store, first.work),
-            first.placement.backend.inputs_for(members[0][2].call.task),
+            members[0][2].call.task, json.loads(request), worker_store(first.store, first.work)
         )
         try:
             results = model_of(worker).run(items, send)
@@ -240,14 +237,12 @@ def _settled(
     try:
         wired = as_wire(result["outputs"])
         if incoming is not None:
-            wired = blobs.keep_ports(
-                job.call.task, store, incoming, wired, carry.placement.backend.inputs_for(job.call.task)
-            )
+            wired = blobs.keep_ports(job.call.task, store, incoming, wired)
         read, outputs = as_stored(job.call.task, wired, job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
     except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
-    outputs = blobs.as_entry(outputs)
+    outputs = blobs.as_entry(store, outputs)
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},

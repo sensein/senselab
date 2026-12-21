@@ -1,4 +1,4 @@
-"""Worker of backend `pyav` of `signal.windows`: one `intervals@3.0` wire form per `video@2.0` item, or its typed fault.
+"""Worker of backend `pyav` of `signal.windows`: one `intervals@3.0` wire form per `video@3.0` item, or its typed fault.
 
 `load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. Imports are stdlib, numpy, `senselab_worker`, and
 `senselab.item_faults`, `senselab.multimodal.frames` and `senselab.signal.tasks.windowing`; `av` loads when a container

@@ -6,10 +6,12 @@ A request that returns a video names a directory in the store's `blobs` sidecar 
 other bytes is replaced) and returns the wire form of the `Video` stamped over it. A file outside the request's
 directory is never moved.
 
-A store entry holds a video as `video-blob@2.0`: its blob's path and the stamp without the stat fields, so an entry is
-the same wherever its store is. `resolved` turns it back into the `video@2.0` form over the blob, and refuses a blob
-that is missing or of another size than its stamp's. `listed` names an entry's blobs and `missing` checks them, so
-reuse recomputes a job whose blob is gone. `collect` removes what no entry names and stale request directories.
+A store entry holds a video of a kept file, or a clip of one, as `video-blob@3.0`: its blob's path and the stamp
+without the stat fields, so an entry is the same wherever its store is; a clip of any other file is held as its
+`video@3.0` form. `resolved` turns a blob back into the `video@3.0` form over it and gives another file's form that
+file's stat fields now, refusing a file that is missing or of another size than its stamp's, and records each clip it
+returns (`clips.record_clips`). `listed` names the files an entry holds and `missing` checks them, so reuse recomputes
+a job whose file is gone. `collect` removes the blobs no entry names and stale request directories.
 """
 
 import contextlib
@@ -33,7 +35,7 @@ from senselab_core.kernel.formats import readable
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.signals import BlobStamp, FileStamp, StaleSource
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import stamping, storage, video_io
+from senselab_core.runtime import clips, stamping, storage, video_io
 
 SIDECAR = "blobs"
 """The name of the store sidecar that holds the files its results keep."""
@@ -45,8 +47,6 @@ TOUCH_FRACTION = (
     4  # invariant: a live writer touches its directory at least four times in the staging age, as the store's own
 )
 SUFFIX = ".mp4"
-ROOT_SUFFIX = ".root"
-"""The suffix of the file beside a blob that records the frames root the host kept it under."""
 _NAME = re.compile(r"[0-9a-f]{64}\.mp4")
 _REQUEST = re.compile(r"[0-9a-f]{32}")
 _CONTENT = re.compile(r"[0-9a-f]{64}")
@@ -90,15 +90,9 @@ class Store(Protocol):
         ...
 
 
-def video_ports(spec: TaskSpec, input_types: Mapping[str, str] | None = None) -> tuple[str, ...]:
-    """Return the output ports of `spec` that hold a `Video` or a list of them, sorted.
-
-    A port declared as a video is one; so is an output `like` an input port whose value is a `Video`, which
-    `input_types` (the type name of each input port's value) says.
-    """
-    wired = input_types or {}
-    like = {out for out, port in spec.like.items() if wired.get(port, spec.inputs[port]) == "Video"}
-    return tuple(sorted(p for p, t in spec.outputs.items() if t == "Video" or list_item(t) == "Video" or p in like))
+def video_ports(spec: TaskSpec) -> tuple[str, ...]:
+    """Return the output ports of `spec` declared as a `Video` or a list of them, sorted."""
+    return tuple(sorted(p for p, t in spec.outputs.items() if t == "Video" or list_item(t) == "Video"))
 
 
 def incoming_dir(store: Store) -> Path:
@@ -115,34 +109,26 @@ def discard(store: Store, incoming: Path) -> None:
         parent.remove_tree(incoming.name)
 
 
-def keep_ports(
-    spec: TaskSpec,
-    store: Store,
-    incoming: Path,
-    outputs: Mapping[str, object],
-    input_types: Mapping[str, str] | None = None,
-) -> dict[str, Any]:
+def keep_ports(spec: TaskSpec, store: Store, incoming: Path, outputs: Mapping[str, object]) -> dict[str, Any]:
     """Return `outputs` with the files of its video ports kept in `store` (`keep`); a list port is kept item by item.
 
     Raises:
         ContentFault: as `keep`.
         BlobUnsettled: as `keep`.
     """
-    ports = video_ports(spec, input_types)
+    ports = video_ports(spec)
     return {
         p: (keep(store, incoming, f) if isinstance(f, list) else keep(store, incoming, [f])[0]) if p in ports else f
         for p, f in outputs.items()
     }
 
 
-def request_params(
-    spec: TaskSpec, params: Mapping[str, Any], store: Store, input_types: Mapping[str, str] | None = None
-) -> tuple[dict[str, Any], Path | None]:
+def request_params(spec: TaskSpec, params: Mapping[str, Any], store: Store) -> tuple[dict[str, Any], Path | None]:
     """Return a request's params with the output directory a task with video ports needs, and that directory.
 
     A task with no video port gets `params` as they are and None.
     """
-    if not video_ports(spec, input_types):
+    if not video_ports(spec):
         return dict(params), None
     incoming = incoming_dir(store)
     return {**params, OUTPUT_DIR_KEY: str(incoming), TOUCH_KEY: store.policy.ages.staging / TOUCH_FRACTION}, incoming
@@ -157,7 +143,7 @@ def _is_video(form: object) -> TypeGuard[Mapping[str, Any]]:
 
 
 def keep(store: Store, incoming: Path, forms: Sequence[object], *, stamp: Stamp = video_io.stamp) -> list[Any]:
-    """Return `forms` with each `video@2.0` one's file kept in `store` and the form re-stamped over the kept file.
+    """Return `forms` with each `video@3.0` one's file kept in `store` and the form re-stamped over the kept file.
 
     `stamp` reads the worker's file and a blob of its content already kept.
 
@@ -181,15 +167,9 @@ def _kept(store: Store, incoming: Path, form: Mapping[str, Any], stamp: Stamp) -
     if (taken.size, taken.content) != (claimed.stamp.size, claimed.stamp.content):
         raise ContentFault(f"the stamp of the output file {source} does not describe its bytes")
     target = _install(store, incoming, source.name, taken, stamp)
-    if claimed.frames_root is not None:
-        _record_root(store, taken.content, claimed.frames_root)
     try:
         stamping.remember(target, taken, target.stat().st_ctime_ns)
-        return wire_form(
-            Video(
-                source=str(target), stamp=_over(target, taken), anchor=claimed.anchor, frames_root=claimed.frames_root
-            )
-        )
+        return wire_form(Video(source=str(target), stamp=_over(target, taken), anchor=claimed.anchor))
     except FileNotFoundError as exc:
         raise ContentFault(f"the kept file {target} is gone: {exc.strerror or exc}") from exc
 
@@ -233,42 +213,6 @@ def _install(store: Store, incoming: Path, name: str, taken: FileStamp, stamp: S
         finally:
             if origin is not request:
                 origin.close()
-
-
-def _record_root(store: Store, content: str, root: str) -> None:
-    """Record, beside the blob of `content`, that it decodes to the frames of `root`.
-
-    Raises:
-        ContentFault: the blob is already recorded under another root.
-    """
-    final, staged = f"{content}{ROOT_SUFFIX}", f"{uuid.uuid4().hex}.part"
-    with store.sidecar(SIDECAR) as blobs, blobs.child(content) as holder:
-        with holder.open_new(staged, store.policy.file_mode) as file:
-            file.write(root.encode())
-            file.flush()
-            os.fsync(file.fileno())
-        try:
-            holder.link(staged, final)
-        except FileExistsError:
-            with holder.open_read(final) as file:
-                found = file.read().decode()
-            if found != root:
-                raise ContentFault(f"the bytes {content[:12]} are recorded under another frames root") from None
-        finally:
-            with contextlib.suppress(FileNotFoundError):
-                holder.unlink(staged)
-        holder.sync()
-
-
-def recorded_root(source: Path, content: str) -> str | None:
-    """Return the frames root the host recorded for the blob at `source`, a kept file of content `content`, or None."""
-    blob = source.parent
-    if source.name != f"{content}{SUFFIX}" or blob.name != content:
-        return None
-    try:
-        return (blob / f"{content}{ROOT_SUFFIX}").read_text("ascii")
-    except (OSError, ValueError):
-        return None
 
 
 def _present(parent: Any, name: str) -> bool:  # noqa: ANN401 - an open StorageDir
@@ -341,14 +285,22 @@ def _over(target: Path, taken: FileStamp) -> FileStamp:
     return taken.model_copy(update={"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev})
 
 
-def _blob_form(form: Mapping[str, Any]) -> dict[str, Any]:
+def _blob_name(content: str) -> str:
+    return f"{content}/{content}{SUFFIX}"
+
+
+def _blob_form(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the entry form of a video: a `VideoBlob` if its file is the store's blob of its content, else itself."""
     video = from_wire_form(form)
     assert isinstance(video, Video)
     stamp = video.stamp
+    if Path(video.source) != _blob_path(store, _blob_name(stamp.content)):
+        return dict(form)
     blob = VideoBlob(
-        blob=f"{stamp.content}/{stamp.content}{SUFFIX}",
+        blob=_blob_name(stamp.content),
         stamp=BlobStamp.model_validate(stamp.model_dump(exclude=set(_STAT_FIELDS))),
         anchor=video.anchor,
+        span=video.span,
         frames_root=video.frames_root,
     )
     return wire_form(blob)
@@ -359,60 +311,82 @@ def _blob_path(store: Store, blob: str) -> Path:
         return Path(blobs.path) / blob
 
 
+def _restamped(path: Path, held: BlobStamp | FileStamp) -> FileStamp:
+    """Return `held` with the stat fields of the file at `path` now.
+
+    Raises:
+        OSError: the file is gone, or is another size than `held`.
+    """
+    st = path.stat()
+    if st.st_size != held.size:
+        raise FileNotFoundError(f"{path} holds {st.st_size} bytes, its stamp {held.size}")
+    stat = {"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev}
+    return FileStamp.model_validate({**held.model_dump(), **stat})
+
+
 def _resolved(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
     held = from_wire_form(form)
+    if isinstance(held, Video):
+        return wire_form(held.model_copy(update={"stamp": _restamped(Path(held.source), held.stamp)}))
     assert isinstance(held, VideoBlob)
     path = _blob_path(store, held.blob)
-    st = path.stat()
-    if st.st_size != held.stamp.size:
-        raise FileNotFoundError(f"{path} holds {st.st_size} bytes, its stamp {held.stamp.size}")
-    stat = {"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev}
-    stamp = FileStamp.model_validate({**held.stamp.model_dump(), **stat})
-    return wire_form(Video(source=str(path), stamp=stamp, anchor=held.anchor, frames_root=held.frames_root))
+    stamp = _restamped(path, held.stamp)
+    return wire_form(
+        Video(source=str(path), stamp=stamp, anchor=held.anchor, span=held.span, frames_root=held.frames_root)
+    )
 
 
-def _each(form: object, convert: Callable[[Mapping[str, Any]], dict[str, Any]], tag: str) -> object:
+def _each(form: object, convert: Callable[[Mapping[str, Any]], dict[str, Any]], tags: Sequence[str]) -> object:
     if isinstance(form, list):
-        return [_each(f, convert, tag) for f in form]
-    if isinstance(form, Mapping) and form.get("format") == tag:
+        return [_each(f, convert, tags) for f in form]
+    if isinstance(form, Mapping) and form.get("format") in tags:
         return convert(form)
     return form
 
 
-def as_entry(outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video@2.0` form, and each one in a list, as the `video-blob@2.0` an entry holds."""
-    return {p: _each(f, _blob_form, _tag(Video)) for p, f in outputs.items()}
+def as_entry(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
+    """Return `outputs` with each `video@3.0` form of a blob of `store`, in a list or not, as a `video-blob@3.0`."""
+    return {p: _each(f, functools.partial(_blob_form, store), [_tag(Video)]) for p, f in outputs.items()}
 
 
 def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video-blob@2.0` form, and each one a list holds, as a `video@2.0` form over its blob.
+    """Return entry `outputs` with each video, in a list or not, as a `video@3.0` form with its file's stat fields now.
+
+    A `video-blob@3.0` is resolved over its blob in `store`. Each clip returned is recorded (`clips.record_clips`).
 
     Raises:
-        OSError: a blob is not in `store`, or its size is not its stamp's.
+        OSError: a file is gone, or its size is not its stamp's.
+        ContentFault: a clip's span is recorded under another root.
     """
-    return {p: _each(f, functools.partial(_resolved, store), _tag(VideoBlob)) for p, f in outputs.items()}
+    tags = [_tag(Video), _tag(VideoBlob)]
+    found = {p: _each(f, functools.partial(_resolved, store), tags) for p, f in outputs.items()}
+    clips.record_clips(found)
+    return found
 
 
 def listed(outputs: Mapping[str, object]) -> list[dict[str, Any]]:
-    """Return `{blob, size}` of each `video-blob@2.0` form in entry `outputs`, lists included."""
+    """Return the file of each video in entry `outputs`, lists included: `{blob, size}` or else `{source, size}`."""
     found: list[dict[str, Any]] = []
 
     def note(form: Mapping[str, Any]) -> dict[str, Any]:
         held = from_wire_form(form)
-        assert isinstance(held, VideoBlob)
-        found.append({"blob": held.blob, "size": held.stamp.size})
+        if isinstance(held, VideoBlob):
+            found.append({"blob": held.blob, "size": held.stamp.size})
+        elif isinstance(held, Video):
+            found.append({"source": held.source, "size": held.stamp.size})
         return dict(form)
 
     for form in outputs.values():
-        _each(form, note, _tag(VideoBlob))
+        _each(form, note, [_tag(Video), _tag(VideoBlob)])
     return found
 
 
-def missing(store: Store, blobs: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether any of `blobs` (`listed`) is absent from `store`'s sidecar, or of another size."""
-    for held in blobs:
+def missing(store: Store, files: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether any of `files` (`listed`) is absent, from `store`'s sidecar for a blob, or of another size."""
+    for held in files:
+        path = _blob_path(store, held["blob"]) if "blob" in held else Path(held["source"])
         try:
-            if _blob_path(store, held["blob"]).stat().st_size != held["size"]:
+            if path.stat().st_size != held["size"]:
                 return True
         except OSError:
             return True
@@ -531,5 +505,5 @@ def referenced_by(store_path: Path) -> set[str]:
             section = json.loads(path.read_text())["context"].get("senselab", {})
         except (OSError, ValueError, KeyError, AttributeError):
             continue
-        found |= {b["blob"].partition("/")[0] for b in section.get("blobs", ())}
+        found |= {b["blob"].partition("/")[0] for b in section.get("blobs", ()) if "blob" in b}
     return found

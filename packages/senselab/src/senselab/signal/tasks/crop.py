@@ -44,9 +44,9 @@ class Crop:
     before the input or ends after it is refused, and so is a span on another clock than the input's. A span that holds
     no sample is refused; one that holds no frame of a video has an `Absent` clip (`no-frames`) and its own extent.
 
-    A video is cut by the `pyav` backend, which re-encodes each clip as H.264 in an MP4 (the video stream only, an even
-    width and height); its `settings` are part of the call's identity. A clip's identity is the root of the frames its
-    file decodes to, so clips of equal frames cut from two containers are one value.
+    A video is cut by the `pyav` backend, and nothing is written: a clip is its source file with a span on the
+    source's clock, and a clip of a clip is a span of the same source. A clip's identity is the root of its source's
+    frames and audio packets in the span, so clips of equal frames cut from two containers are one value.
     """
 
     inputs = {"series": Sequenced, "spans": Intervals}

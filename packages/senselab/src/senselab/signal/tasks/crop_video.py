@@ -1,20 +1,18 @@
-"""Worker of backend `pyav` of `signal.crop`: the clips of a `video@2.0` item and their extents, or its typed fault.
+"""Worker of backend `pyav` of `signal.crop`: the clips of a `video@3.0` item and their extents, or its typed fault.
 
-`load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. A clip is the frames of a span re-encoded as H.264
-in an MP4 with the backend's `settings`, named by the root of the frames it decodes to. Imports are stdlib, numpy,
-`senselab_worker`, and `senselab.item_faults`, `senselab.multimodal.frames` and `senselab.signal.tasks.windowing`;
-`av` loads when a container is first read.
+`load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. A clip is a span of the item's source, named by
+the root of its frames and audio packets; nothing is written. Imports are stdlib, numpy, `senselab_worker`, and
+`senselab.item_faults`, `senselab.multimodal.frames` and `senselab.signal.tasks.windowing`; `av` loads when a container
+is first read.
 """
 
-import hashlib
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
-from senselab_worker.files import keep_fresh, output_dir, video_frames_identity, video_wire
+from senselab_worker.files import clip_wire
 
 from senselab.item_faults import per_item
 from senselab.multimodal.frames import PyAvFrames, Range, StubFrames, Timeline, load, require_grid, require_video
@@ -22,7 +20,6 @@ from senselab.signal.tasks.windowing import intervals_wire, seconds_ns
 
 __all__ = ["WORKER_MODULE", "handle", "load", "plan_cut"]
 WORKER_MODULE = "senselab.signal.tasks.crop_video"
-ENCODER = "libx264"
 ABSENT = {"format": "absent@1.0", "cause_class": "content", "cause": "no-frames", "source": None}
 """The clip of a span that holds no frame."""
 
@@ -60,30 +57,24 @@ def plan_cut(
     return ranges, extent_starts, extent_ends
 
 
-def _clip(path: Path, root: str, start: int, absolute: int | None) -> dict[str, Any]:
-    """Return the `video@2.0` wire form of the clip at `path` of frames `root`, on its own clock from `start`."""
-    anchor = {
-        "clock_id": video_frames_identity(root),
-        "absolute_start_ns": None if absolute is None else absolute + start,
-    }
-    return video_wire(path, anchor, root)
+def on_source(line: Timeline, found: Range) -> tuple[int, int]:
+    """Return the span on the source container's clock of the frames `found` of `line`."""
+    times, (_, end) = line.on_source()
+    first, stop = found
+    return int(times[first]), int(times[stop]) if stop < times.size else end
 
 
 def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"clips": [<video@2.0>, ...], "extents": <intervals@3.0>}, "notes": [...]}` per item.
+    """Return one `{"outputs": {"clips": [<video@3.0>, ...], "extents": <intervals@3.0>}}` per item.
 
-    `params` holds the task's `pad_s`, `backend_params["settings"]` the encode settings and `_output_dir` the directory
-    the clips are written into; the result's note names the encoder. An item that fails is its typed fault.
+    `params` holds the task's `pad_s`; the backend takes no param. An item that fails is its typed fault.
 
     Raises:
-        ValueError: on a backend param other than `settings`.
+        ValueError: on a backend param.
     """
-    given = params.get("backend_params", {})
-    if set(given) - {"settings"}:
-        raise ValueError(f"pyav takes only `settings` as a backend param, got {sorted(given)}")
-    settings = dict(given["settings"]["encode"])
+    if params.get("backend_params"):
+        raise ValueError(f"pyav takes no backend params, got {sorted(params['backend_params'])}")
     pad_ns = seconds_ns(params["pad_s"])
-    cut: set[str] = set()
 
     def crop(item: dict[str, Any]) -> dict[str, Any]:
         video, spans = item["inputs"]["series"], item["inputs"]["spans"]
@@ -98,21 +89,17 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
         found = [r for r in ranges if r is not None]
         if not found:
             return {"clips": [ABSENT for _ in ranges], "extents": extents}
-        name = hashlib.sha256(str(item["id"]).encode()).hexdigest()[:16]
-        paths = [output_dir(params) / f"{name}-{i}.mp4" for i in range(len(found))]
-        with keep_fresh(params):
-            roots = state.cut(video, found, paths, settings, line)
+        cut = [on_source(line, r) for r in found]
+        times, (zero, _) = line.on_source()
+        made = state.roots(video, cut)
+        for (first, stop), (held, _) in zip(found, made, strict=True):
+            if held != times[first:stop].tolist():
+                raise ContentFault(f"frames {first} to {stop} decode at other times than the video's timeline lists")
         absolute = video["anchor"]["absolute_start_ns"]
-        made = iter(zip(paths, roots, strict=True))
-        clips = [
-            ABSENT if r is None else _clip(*next(made), start, absolute)
-            for r, start in zip(ranges, starts, strict=True)
-        ]
-        cut.add(str(item["id"]))
-        return {"clips": clips, "extents": extents}
+        clips = iter(
+            clip_wire(video, span, str(root), None if absolute is None else absolute + span[0] - zero)
+            for span, (_, root) in zip(cut, made, strict=True)
+        )
+        return {"clips": [ABSENT if r is None else next(clips) for r in ranges], "extents": extents}
 
-    results = per_item(items, injected(params), crop)
-    for item, result in zip(items, results, strict=True):
-        if "outputs" in result and str(item["id"]) in cut:
-            result["notes"] = [{"mode": "encode", "encoder": ENCODER}]
-    return results
+    return per_item(items, injected(params), crop)

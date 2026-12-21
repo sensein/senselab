@@ -5,7 +5,7 @@ start, so a caller can hand over a file whose reads it checks.
 """
 
 import importlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from fractions import Fraction
 from typing import Any, BinaryIO, NamedTuple
 
@@ -23,6 +23,7 @@ __all__ = [
     "load_av",
     "open_container",
     "probe",
+    "streams_of",
     "ticks_ns",
 ]
 
@@ -132,19 +133,34 @@ def probe(source: BinaryIO) -> list[dict[str, Any]]:
     """
     av = load_av()
     with open_container(av, source) as opened:
-        return [found for s in opened.streams if (found := _stream(s)) is not None]
+        return streams_of(opened)
 
 
-def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av container and its decoded frames
-    yield from opened.decode(opened.streams[index])
+def streams_of(opened: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - an av container
+    """Return the video and audio streams of the open container `opened`, as `probe` does."""
+    return [found for s in opened.streams if (found := _stream(s)) is not None]
 
 
-def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> Decoded:
+Packets = Callable[[Any, Any], Iterable[Any]]
+"""What picks the packets to decode: given the open container and the stream, the packets in order."""
+
+
+def _frames(opened: Any, index: int, packets: Packets | None) -> Iterator[Any]:  # noqa: ANN401 - av objects
+    stream = opened.streams[index]
+    if packets is None:
+        yield from opened.decode(stream)
+        return
+    for packet in packets(opened, stream):
+        yield from stream.decode(packet)
+    yield from stream.decode(None)
+
+
+def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None, packets: Packets | None = None) -> Decoded:
     """Return the samples of the audio stream `index` of the container open on `source`, in its rate and channels.
 
     Integer samples are divided by their full scale, as a sound file's are. A frame's timestamp may differ from the
     samples before it by `jitter_ns`: a sample period plus one tick of the frame's time base. `first_ns` is the first
-    frame's timestamp.
+    frame's timestamp. With `packets`, only the packets it picks are decoded, by a decoder that saw no other.
 
     Raises:
         NotAContainer: if PyAV cannot open it.
@@ -160,7 +176,7 @@ def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> D
         parts: list[numpy.ndarray] = []
         first_ns: int | None = None
         held = 0
-        for frame in _frames(opened, index):
+        for frame in _frames(opened, index, packets):
             at = ticks_ns(frame.pts, frame.time_base)
             if at is not None:
                 jitter = jitter_ns(rate, frame.time_base)

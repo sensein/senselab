@@ -485,15 +485,14 @@ def probe_params(task: TaskSpec) -> TaskParams:
 def probe_request(task: TaskSpec, backend: BackendSpec | None = None) -> dict[str, Any]:
     """Return the params of a contract request: `probe_params`, and `slices` with each declared slice's sample.
 
-    A declared slice with no entry in `SLICE_PROBES` is sent no value. A task with a video output, as `backend`
-    reads its inputs, is sent the directory its worker writes into (`OUTPUT_DIR_KEY`). With a `backend`, the request
-    carries its default params as a pool call sends them (`backend_params`).
+    A declared slice with no entry in `SLICE_PROBES` is sent no value. A task with a video output is sent the
+    directory its worker writes into (`OUTPUT_DIR_KEY`). With a `backend`, the request carries its default params as a
+    pool call sends them (`backend_params`).
     """
     params = probe_params(task).model_dump(mode="json")
     names = zip(task.profile_slices, task.resolved_slices(params), strict=True)
     slices = {name: SLICE_PROBES[declared] for declared, name in names if declared in SLICE_PROBES}
-    read = None if backend is None else backend.inputs_for(task)
-    outputs = {OUTPUT_DIR_KEY: str(contract_outputs())} if video_ports(task, read) else {}
+    outputs = {OUTPUT_DIR_KEY: str(contract_outputs())} if video_ports(task) else {}
     backend_params = {} if backend is None else {"backend_params": backend.params().model_dump(mode="json")}
     return {**params, **({"slices": slices} if slices else {}), **outputs, **backend_params}
 

@@ -43,7 +43,7 @@ from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
 from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime import blobs, series_io, video_io
+from senselab_core.runtime import clips, series_io, video_io
 from senselab_core.runtime.audio_io import DECODER, open_audio
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
@@ -478,27 +478,20 @@ def input_model(port_type: str) -> type[BaseModel] | None:
 
 
 def _checked_mapping(port: str, port_type: str, value: Mapping[str, Any]) -> object:
-    found: object
     """Return the value a wire mapping holds for a port, bound by its format tag for a `Sequenced` port.
 
     Raises:
-        InputUnreadable: the mapping is no series or video, or a video states a frames root (only a worker's result
-            has one).
+        InputUnreadable: the mapping is no series or video.
     """
-    if port_type == "Sequenced":
-        try:
-            found = from_wire_form(value)
-        except ValueError as err:
-            raise InputUnreadable(f"input {port!r} is not a series or a video: {err}") from err
-        if not isinstance(found, kernel_types()["Sequenced"]):
-            raise InputUnreadable(f"input {port!r} is a {type(found).__name__}, not a series or a video")
-    else:
+    if port_type != "Sequenced":
         model = input_model(port_type)
-        if model is None:
-            return value
-        found = model.model_validate(_with_identities(model, value))
-    if isinstance(found, Video) and found.frames_root is not None:
-        raise InputUnreadable(f"input {port!r} states a frames root, which only a worker's result has; pass the file")
+        return value if model is None else model.model_validate(_with_identities(model, value))
+    try:
+        found = from_wire_form(value)
+    except ValueError as err:
+        raise InputUnreadable(f"input {port!r} is not a series or a video: {err}") from err
+    if not isinstance(found, kernel_types()["Sequenced"]):
+        raise InputUnreadable(f"input {port!r} is a {type(found).__name__}, not a series or a video")
     return found
 
 
@@ -509,8 +502,8 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
     the video it is.
 
     Raises:
-        InputUnreadable: a path's file cannot be read or decoded by its port type's reader, for any cause, or a wire
-            mapping is not what its port takes.
+        InputUnreadable: a path's file cannot be read or decoded by its port type's reader, for any cause, a wire
+            mapping is not what its port takes, or a clip's root is not the one recorded for its span (`clips`).
     """
     decoder = None
     if isinstance(value, Mapping) and port_type in kernel_types():
@@ -526,10 +519,12 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
         except (OSError, StaleSource, UndecodableSource) as err:
             raise InputUnreadable(f"input {port!r} cannot be read: {err}") from err
         decoder = None if isinstance(value, Video) else named()
-    if isinstance(value, Video) and value.frames_root is not None:
-        if blobs.recorded_root(Path(value.source), value.stamp.content) != value.frames_root:
+    if isinstance(value, Video) and value.span is not None:
+        span = (value.span.start_ns, value.span.end_ns)
+        if clips.recorded(value.stamp.content, span) != value.frames_root:
             raise InputUnreadable(
-                f"input {port!r} states a frames root that the host did not record for its bytes; pass the file"
+                f"input {port!r} is a clip whose frames root is not recorded for its source's bytes and span; crop the "
+                "source again"
             )
     series_io.refuse_table_backed(port, value)
     return input_identity(value), value, decoder

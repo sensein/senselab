@@ -16,13 +16,13 @@ import pytest
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import FileStamp, StaleSource
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import blobs, storage, video_io
+from senselab_core.runtime import blobs, clips, storage, video_io
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 from senselab_core.runtime.execution.portable import SenselabReuse, collect_store, open_store, recorded_blobs
 from senselab_core.runtime.store import output_identity
 from senselab_core.testing.synth_video import synth_video
 from senselab_worker.faults import ContentFault, InfrastructureFault
-from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY, keep_fresh, video_wire
+from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY, clip_wire, keep_fresh, video_wire
 
 pytestmark = pytest.mark.logic
 
@@ -149,7 +149,7 @@ def test_an_entry_holds_a_video_without_a_path_or_stat_fields_and_resolves_it_ov
     from senselab_worker.canonical import jcs_dumps  # noqa: PLC0415 - the canonical form an entry is written in
 
     full = _kept(store, b"bytes", anchor)
-    held = blobs.as_entry({"video": full, "list": [full]})
+    held = blobs.as_entry(store, {"video": full, "list": [full]})
     text = jcs_dumps(held).decode()
     assert not [name for name in ("source", "mtime_ns", "inode", "device") if f'"{name}"' in text]
     Path(store.path).rename(tmp_path / "moved")
@@ -166,7 +166,7 @@ def test_a_missing_or_truncated_blob_is_not_resolved_and_is_reported_missing(
 ) -> None:
     """An entry whose file is gone, or is another size than its stamp's, does not read as a video."""
     full = _kept(store, b"twelve bytes", anchor)
-    held = blobs.as_entry({"video": full})
+    held = blobs.as_entry(store, {"video": full})
     listed = blobs.listed(held)
     path = Path(full["source"])
     assert listed == [{"blob": held["video"]["blob"], "size": 12}] and not blobs.missing(store, listed)
@@ -189,7 +189,7 @@ class _Candidate:
 
 def test_reuse_runs_the_job_again_when_a_blob_of_its_entry_is_lost(store: Store, anchor: dict[str, Any]) -> None:
     """The reuse rule treats an entry whose blob is gone as a miss, and one of another store's as one too."""
-    held = blobs.as_entry({"video": _kept(store, b"reused", anchor)})
+    held = blobs.as_entry(store, {"video": _kept(store, b"reused", anchor)})
     context = {"senselab": {"blobs": blobs.listed(held)}}
     reuse = SenselabReuse()
     reuse.bind(store)
@@ -236,19 +236,6 @@ def test_video_ports_are_the_outputs_declared_as_a_video_or_a_list_of_them() -> 
     assert blobs.video_ports(Spec()) == ("a", "b")  # type: ignore[arg-type]
 
 
-def test_an_output_like_a_video_input_is_a_video_port_only_for_a_video() -> None:
-    """A `like` output of a protocol-typed port is a video port when the value wired into that port is a video."""
-
-    class Cut:
-        inputs = {"series": "Sequenced", "spans": "Intervals"}
-        like = {"clips": "series"}
-        outputs = {"clips": "list[Sequenced]", "extents": "Intervals"}
-
-    assert blobs.video_ports(Cut(), {"series": "Video"}) == ("clips",)  # type: ignore[arg-type]
-    assert blobs.video_ports(Cut(), {"series": "Audio"}) == ()  # type: ignore[arg-type]
-    assert blobs.video_ports(Cut()) == ()  # type: ignore[arg-type]
-
-
 def test_a_task_with_a_video_port_is_sent_its_output_directory_and_no_other_task_is(store: Store) -> None:
     """Only a request of a task with a video output carries the directory; the params are otherwise as given."""
 
@@ -273,21 +260,16 @@ def test_a_task_with_a_video_port_is_sent_its_output_directory_and_no_other_task
     assert not incoming.exists()
 
 
-def test_a_request_of_a_task_like_its_video_input_is_sent_its_output_directory(store: Store) -> None:
-    """A cut of a video writes files, so its request carries the directory; a cut of audio does not."""
+def test_a_cut_of_a_video_is_sent_no_output_directory(store: Store) -> None:
+    """A clip is a span of its source, so a task whose outputs are only `like` a video input writes no file."""
 
     class Cut:
         inputs = {"series": "Sequenced"}
         like = {"clips": "series"}
         outputs = {"clips": "list[Sequenced]"}
 
-    params, incoming = blobs.request_params(Cut(), {"pad_s": 0.0}, store, {"series": "Video"})  # type: ignore[arg-type]
-    assert incoming is not None and params[OUTPUT_DIR_KEY] == str(incoming)
-    assert blobs.request_params(Cut(), {"pad_s": 0.0}, store, {"series": "Audio"}) == (  # type: ignore[arg-type]
-        {"pad_s": 0.0},
-        None,
-    )
-    blobs.discard(store, incoming)
+    assert blobs.video_ports(Cut()) == ()  # type: ignore[arg-type]
+    assert blobs.request_params(Cut(), {"pad_s": 0.0}, store) == ({"pad_s": 0.0}, None)  # type: ignore[arg-type]
 
 
 def test_the_video_ports_of_a_result_are_kept_and_the_other_ports_are_not_touched(
@@ -316,7 +298,8 @@ def test_the_output_identity_of_a_video_is_its_content_and_clock_not_its_path(
     """The same bytes kept under two stores are one output identity; other bytes, or another clock, are another."""
 
     def held(name: str, body: bytes, on: dict[str, Any]) -> dict[str, Any]:
-        return blobs.as_entry({"video": _kept(_open(tmp_path / name), body, on)})
+        store = _open(tmp_path / name)
+        return blobs.as_entry(store, {"video": _kept(store, body, on)})
 
     one = held("one", b"bytes", anchor)
     assert output_identity(one) == output_identity(held("two", b"bytes", anchor))
@@ -328,9 +311,10 @@ def test_stored_and_resolved_videos_compare_by_content(store: Store, tmp_path: P
     """Verify sampling compares two runs' videos by content, whatever the path or stat fields; empty ones hold none."""
     bounds = RunConfigFile.load().thresholds
     other_store = _open(tmp_path / "other")
-    one = blobs.as_entry({"video": _kept(store, b"bytes", anchor)})
-    same = blobs.as_entry({"video": _kept(other_store, b"bytes", anchor)})
-    other = blobs.as_entry({"video": _kept(_open(tmp_path / "third"), b"BYTES", anchor)})
+    one = blobs.as_entry(store, {"video": _kept(store, b"bytes", anchor)})
+    same = blobs.as_entry(other_store, {"video": _kept(other_store, b"bytes", anchor)})
+    third = _open(tmp_path / "third")
+    other = blobs.as_entry(third, {"video": _kept(third, b"BYTES", anchor)})
     assert compare(one, same, bounds).agree and not compare(one, other, bounds).agree
     full, again = blobs.resolved(store, one), blobs.resolved(other_store, same)
     assert full["video"]["source"] != again["video"]["source"]
@@ -348,7 +332,7 @@ def test_collecting_a_store_keeps_the_blobs_the_contexts_of_its_entries_name(
         os.utime(Path(form["source"]).parent, (0.0, 0.0))
     entry = Path(store.path) / "entries" / "00" / "x"
     entry.mkdir(parents=True)
-    listed = blobs.listed(blobs.as_entry({"video": named}))
+    listed = blobs.listed(blobs.as_entry(store, {"video": named}))
     (entry / "context.json").write_text(json.dumps({"context": {"senselab": {"blobs": listed}}}))
     assert collect_store(store) == [stray["stamp"]["content"]]
     assert Path(named["source"]).exists()
@@ -757,43 +741,68 @@ def test_a_blob_that_changes_under_every_read_is_an_infrastructure_fault_at_the_
     assert isinstance(raised.value, blobs.BlobUnsettled) and len(calls) == 1 + bound
 
 
-def test_the_frames_root_of_a_kept_video_survives_keeping_the_entry_and_resolving_it(
-    store: Store, tmp_path: Path, anchor: dict[str, Any]
-) -> None:
-    """A video named by its frames keeps that name: identity and root are the worker's, over the kept blob."""
-    incoming = blobs.incoming_dir(store)
-    path = incoming / "c.mp4"
-    path.write_bytes(b"clip bytes")
-    root = "ab" * 32
-    [form] = blobs.keep(store, incoming, [video_wire(path, anchor, root)])
-    video = from_wire_form(form)
-    assert isinstance(video, Video) and video.frames_root == root and video.identity == Video.identity_of("", root)
-    held = blobs.as_entry({"video": form})
-    assert held["video"]["frames_root"] == root
-    back = from_wire_form(blobs.resolved(store, held)["video"])
-    assert isinstance(back, Video) and back.frames_root == root and back.identity == video.identity
+SPAN = (40_000_000, 120_000_000)
+ROOT = "ab" * 32
 
 
-def test_videos_of_equal_frames_in_other_bytes_compare_equal_and_other_frames_do_not(
-    tmp_path: Path, anchor: dict[str, Any]
+def test_an_entry_holds_a_clip_of_a_kept_blob_as_that_blob_and_its_span(store: Store, anchor: dict[str, Any]) -> None:
+    """A clip of a kept file is stored over the blob with its span and root, and resolving it records the clip."""
+    kept = _kept(store, b"a kept source", anchor)
+    clip = clip_wire(kept, SPAN, ROOT, None)
+    held = blobs.as_entry(store, {"clips": [clip]})
+    [form] = held["clips"]
+    assert form["format"] == "video-blob@3.0" and form["span"] == {"start_ns": SPAN[0], "end_ns": SPAN[1]}
+    assert blobs.listed(held) == [{"blob": form["blob"], "size": kept["stamp"]["size"]}]
+    [back] = blobs.resolved(store, held)["clips"]
+    assert from_wire_form(back) == from_wire_form({**clip, "stamp": kept["stamp"]})
+    assert clips.recorded(kept["stamp"]["content"], SPAN) == ROOT
+
+
+def test_an_entry_holds_a_clip_of_another_file_at_its_path_and_resolves_it_as_the_file_is_now(
+    store: Store, tmp_path: Path
 ) -> None:
-    """Verify sampling compares a video by its identity: the frames' when named, whatever bytes hold them."""
+    """A clip of another file names it; resolved, it has the file's stat now; once the file is gone it is lost."""
+    source = synth_video(tmp_path / "src.avi", frames=4)
+    clip = clip_wire(wire_form(source), SPAN, ROOT, None)
+    held = blobs.as_entry(store, {"clips": [clip]})
+    assert held["clips"] == [clip]
+    listed = blobs.listed(held)
+    assert listed == [{"source": source.source, "size": source.stamp.size}] and not blobs.missing(store, listed)
+    os.utime(source.source, (1.0, 1.0))
+    [back] = blobs.resolved(store, held)["clips"]
+    assert back["stamp"]["mtime_ns"] == 1_000_000_000 and back["stamp"]["content"] == source.stamp.content
+    video_io.check(FileStamp.model_validate(back["stamp"]), source.source)
+    assert clips.recorded(source.stamp.content, SPAN) == ROOT
+    entry = Path(store.path) / "entries" / "00" / "y"
+    entry.mkdir(parents=True)
+    (entry / "context.json").write_text(json.dumps({"context": {"senselab": {"blobs": listed}}}))
+    assert blobs.referenced_by(Path(store.path)) == set()
+    Path(source.source).unlink()
+    assert blobs.missing(store, listed)
+    with pytest.raises(OSError, match="No such file"):
+        blobs.resolved(store, held)
+
+
+def test_clips_of_equal_frames_in_other_files_compare_equal_and_other_frames_do_not(
+    store: Store, tmp_path: Path
+) -> None:
+    """Verify sampling compares a clip by its identity: the frames', whatever file and span hold them."""
     bounds = RunConfigFile.load().thresholds
+    one, two = synth_video(tmp_path / "a.avi", frames=4), synth_video(tmp_path / "b.avi", frames=5)
 
-    def held(name: str, body: bytes, root: str) -> dict[str, Any]:
-        store = _open(tmp_path / name)
-        incoming = blobs.incoming_dir(store)
-        (incoming / "c.mp4").write_bytes(body)
-        return {"video": blobs.keep(store, incoming, [video_wire(incoming / "c.mp4", anchor, root)])[0]}
+    def held(video: Video, span: tuple[int, int], root: str) -> dict[str, Any]:
+        return blobs.as_entry(store, {"clips": [clip_wire(wire_form(video), span, root, None)]})
 
-    one = held("one", b"first container", "aa" * 32)
-    assert compare(one, held("two", b"other container", "aa" * 32), bounds).agree
-    assert not compare(one, held("three", b"first container", "bb" * 32), bounds).agree
+    first = held(one, SPAN, ROOT)
+    assert compare(first, held(two, (0, 80_000_000), ROOT), bounds).agree
+    assert not compare(first, held(one, SPAN, "cd" * 32), bounds).agree
 
 
-@pytest.mark.parametrize("tag", ["video@1.0", "video-blob@1.0", "video@1.1", "video-blob@1.1"])
+@pytest.mark.parametrize(
+    "tag", ["video@1.0", "video-blob@1.0", "video@1.1", "video-blob@1.1", "video@2.0", "video-blob@2.0"]
+)
 def test_an_entry_in_a_retired_video_format_is_not_read_and_its_job_runs_again(tag: str) -> None:
-    """A stored video or blob of a format before the frames root is refused as retired, which re-runs the job."""
+    """A stored video or blob of a format before clips were spans of their source is refused as retired."""
     from senselab_core.kernel.wire import WireFormatRetired  # noqa: PLC0415
     from senselab_core.runtime.execution.outputs import read_port  # noqa: PLC0415
 
@@ -801,31 +810,6 @@ def test_an_entry_in_a_retired_video_format_is_not_read_and_its_job_runs_again(t
         from_wire_form({"format": tag})
     with pytest.raises(WireFormatRetired):
         read_port("t", "video", "Video", {"format": tag})
-
-
-def test_keeping_a_clip_records_its_frames_root_beside_its_blob(store: Store, anchor: dict[str, Any]) -> None:
-    """The record of which frames a kept file decodes to is beside it; the same bytes under another root fail."""
-    incoming = blobs.incoming_dir(store)
-    path = incoming / "c.mp4"
-    path.write_bytes(b"recorded clip")
-    root = "ab" * 32
-    [form] = blobs.keep(store, incoming, [video_wire(path, anchor, root)])
-    video = from_wire_form(form)
-    assert isinstance(video, Video)
-    assert blobs.recorded_root(Path(video.source), video.stamp.content) == root
-    assert blobs.recorded_root(Path(video.source), "0" * 64) is None
-    path.write_bytes(b"recorded clip")
-    with pytest.raises(ContentFault, match="another frames root"):
-        blobs.keep(store, incoming, [video_wire(path, anchor, "cd" * 32)])
-    plain = tmp_plain(store)
-    assert blobs.recorded_root(plain, "ef" * 32) is None
-
-
-def tmp_plain(store: Store) -> Path:
-    """A file that is no blob of the store."""
-    path = Path(store.path).parent / "plain.mp4"
-    path.write_bytes(b"plain")
-    return path
 
 
 def test_an_entry_that_recorded_a_retired_wire_format_is_run_again(store: Store, anchor: dict[str, Any]) -> None:
@@ -837,8 +821,8 @@ def test_an_entry_that_recorded_a_retired_wire_format_is_run_again(store: Store,
     here = str(store.path)
     old = _Candidate(here, {"senselab": {"formats": ["video-blob@1.0"]}})
     older = _Candidate(here, {"senselab": {"formats": ["absent@1.0", "intervals@1.0"]}})
-    current = _Candidate(here, {"senselab": {"formats": ["absent@1.0", "video-blob@2.0"]}})
+    current = _Candidate(here, {"senselab": {"formats": ["absent@1.0", "video-blob@3.0"]}})
     assert reuse._retired(old) and reuse._retired(older)  # noqa: SLF001
     assert not reuse._retired(current) and not reuse._retired(_Candidate(here, {}))  # noqa: SLF001
-    held = blobs.as_entry({"video": _kept(store, b"formats", anchor), "other": [{"format": "absent@1.0"}, 3]})
-    assert wire_formats_in(held) == ["absent@1.0", "video-blob@2.0"]
+    held = blobs.as_entry(store, {"video": _kept(store, b"formats", anchor), "other": [{"format": "absent@1.0"}, 3]})
+    assert wire_formats_in(held) == ["absent@1.0", "video-blob@3.0"]

@@ -125,13 +125,21 @@ class _Fake:
     ) -> None:
         self.streams, self.samples, self.first_ns, self.rate = streams, samples, first_ns, rate
         self.decoded: list[tuple[int, int | None]] = []
+        self.selected: list[Any] = []
         self.read_bytes: list[bytes] = []
 
     def probe(self, source: BinaryIO) -> list[dict[str, Any]]:
         return self.streams
 
-    def decode_audio(self, source: BinaryIO, index: int, start_ns: int | None = None) -> container.Decoded:
+    def decode_audio(
+        self,
+        source: BinaryIO,
+        index: int,
+        start_ns: int | None = None,
+        packets: Any = None,  # noqa: ANN401
+    ) -> container.Decoded:
         self.decoded.append((index, start_ns))
+        self.selected.append(packets)
         self.read_bytes.append(source.read())
         return container.Decoded(self.samples, self.rate, self.first_ns)
 
@@ -302,6 +310,37 @@ def test_a_policy_without_the_gpl_refuses_the_backend_at_plan_time(tmp_path: Pat
             sl.Dataset.from_records([{"id": "v", "inputs": {"video": Path(video.source)}}]),
             config=refusing,
         )
+
+
+def _clip(video: Video, root: str, span: tuple[int, int]) -> Video:
+    return Video.model_validate(
+        video.model_dump() | {"span": {"start_ns": span[0], "end_ns": span[1]}, "frames_root": root, "identity": None}
+    )
+
+
+@pytest.mark.logic
+def test_the_real_engine_decodes_only_the_packets_of_a_clips_span_onto_the_clips_clock() -> None:
+    """A clip's audio is the packets of its span, decoded alone and padded from the span's start to the first sample."""
+    clip = _clip(_video(), "ab" * 32, (NS, 2 * NS))
+    fake = _Fake(_plain(), _samples(), first_ns=NS + NS // 10)
+    [result] = _handle(_real(fake), clip)
+    audio = _audio(result)
+    assert fake.decoded == [(1, None)] and fake.selected[0] is not None
+    assert audio.frames == 40 + round(RATE / 10) and audio.anchor == clip.anchor
+    whole = _Fake(_plain(), _samples())
+    _handle(_real(whole), _video())
+    assert whole.selected == [None]
+
+
+@pytest.mark.logic
+def test_the_stub_audio_of_a_clip_depends_on_its_frames_not_its_source() -> None:
+    """Clips of one root from two files give one audio; another root or the whole file gives other audio."""
+    one, other = _video("q", frames=6), _video("r", frames=7, seed=2)
+    a = _audio(_run([_item("i", _clip(one, "ab" * 32, (0, NS // 5)))])[0]).read()
+    b = _audio(_run([_item("i", _clip(other, "ab" * 32, (NS // 25, 6 * NS // 25)))])[0]).read()
+    c = _audio(_run([_item("i", _clip(one, "cd" * 32, (0, NS // 5)))])[0]).read()
+    whole = _audio(_run([_item("i", one)])[0]).read()
+    assert numpy.array_equal(a, b) and not numpy.array_equal(a, c) and not numpy.array_equal(a, whole)
 
 
 @pytest.mark.contract
