@@ -3,7 +3,7 @@
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import packaged
 
-from senselab import audio, labels, metrics, multimodal, signal, text
+from senselab import audio, labels, metrics, multimodal, signal, text, video
 from senselab._api.describe import describe, models, packaged_pipelines, tasks, validate
 from senselab._api.facade import (
     Dataset,
@@ -35,6 +35,7 @@ __all__ = [
     "unregister_identity_policy",
     "use",
     "validate",
+    "video",
 ]
 
 packaged()

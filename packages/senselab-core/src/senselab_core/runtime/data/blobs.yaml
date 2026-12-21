@@ -1,0 +1,6 @@
+format: blobs@1.0
+# How `keep` reads a blob already kept under its content; KeepPolicy.load_default() reads it.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# Most reads of a kept blob that changed while each was read; after them keeping it is an infrastructure fault.
+stale_reads_max: 8

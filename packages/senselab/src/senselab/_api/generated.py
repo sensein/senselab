@@ -49,6 +49,8 @@ import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.redact.mask
 import senselab.multimodal.tasks.demux.declaration
 import senselab.multimodal.tasks.demux.pyav_backend
+import senselab.video.tasks.standardize.api
+import senselab.video.tasks.standardize.ffmpeg_backend
 import senselab.labels.tasks.membership
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
@@ -80,6 +82,7 @@ __all__ = [
     "multimodal",
     "signal",
     "text",
+    "video",
 ]
 
 
@@ -3520,6 +3523,129 @@ class text:
         )(text)
 
 
+class video:
+    """The `video.*` tasks."""
+
+    class Standardize(ConfiguredTask):
+        """The configured, immutable task video.standardize v1 (transform): video -> video."""
+
+        name = "video.standardize"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            profile: Literal["archival", "transient"],
+            resolution: int | tuple[int, int] | None = None,
+            resolution_mode: Literal["fit", "pad", "crop", "stretch"] = "fit",
+            resolution_multiple: int | None = None,
+            fps: float | None = None,
+            audio_rate: int | None = None,
+            audio_channels: int | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "profile": profile,
+                    "resolution": resolution,
+                    "resolution_mode": resolution_mode,
+                    "resolution_multiple": resolution_multiple,
+                    "fps": fps,
+                    "audio_rate": audio_rate,
+                    "audio_channels": audio_channels,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            profile: Literal["archival", "transient"] = UNSET,
+            resolution: int | tuple[int, int] | None = UNSET,
+            resolution_mode: Literal["fit", "pad", "crop", "stretch"] = UNSET,
+            resolution_multiple: int | None = UNSET,
+            fps: float | None = UNSET,
+            audio_rate: int | None = UNSET,
+            audio_channels: int | None = UNSET,
+        ) -> "video.Standardize":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "profile": profile,
+                    "resolution": resolution,
+                    "resolution_mode": resolution_mode,
+                    "resolution_multiple": resolution_multiple,
+                    "fps": fps,
+                    "audio_rate": audio_rate,
+                    "audio_channels": audio_channels,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def standardize(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        profile: Literal["archival", "transient"],
+        resolution: int | tuple[int, int] | None = None,
+        resolution_mode: Literal["fit", "pad", "crop", "stretch"] = "fit",
+        resolution_multiple: int | None = None,
+        fps: float | None = None,
+        audio_rate: int | None = None,
+        audio_channels: int | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.Standardize` on the inputs: exactly `video.Standardize(model, **params)(...)`."""
+        return _video_Standardize(
+            model,
+            profile=profile,
+            resolution=resolution,
+            resolution_mode=resolution_mode,
+            resolution_multiple=resolution_multiple,
+            fps=fps,
+            audio_rate=audio_rate,
+            audio_channels=audio_channels,
+            backend_params=backend_params,
+        )(video)
+
+
 _audio_Align = audio.Align
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
@@ -3558,3 +3684,4 @@ _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
 _signal_Windows = signal.Windows
 _text_PiiSpans = text.PiiSpans
+_video_Standardize = video.Standardize

@@ -1,6 +1,7 @@
 """The code-version record: a declaration whose implementation changed needs a version bump or a recorded refactor."""
 
 import importlib
+import json
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -283,6 +284,42 @@ def test_attested_lists_entries_re_recorded_at_an_unchanged_version(plant: Calla
     head = {"p.t": _moved(base["p.t"], KERNEL), "p.t/b": Entry("2", base["p.t/b"].sources | {KERNEL: "0" * 64})}
     assert code_versions.attested(base, head) == [f"p.t: {KERNEL.replace('.', '/')}.py"]
     assert code_versions.attested(base, base) == []
+
+
+def test_the_record_holds_each_digest_once_and_a_record_of_another_format_is_refused(
+    plant: Callable[..., Registry], tmp_path: Path
+) -> None:
+    """Entries name their sources; each digest is in a table of its own; a `code-versions@1` file is refused."""
+    current = code_versions.declared(plant())
+    path = tmp_path / "code_versions.json"
+    code_versions.write_record(path, current)
+    document = json.loads(path.read_text())
+    assert document["format"] == code_versions.FORMAT
+    assert set(document["modules"]) == {s for e in current.values() for s in e.sources}
+    assert all(isinstance(e["sources"], list) for e in document["declarations"].values())
+    legacy = {
+        "format": "code-versions@1",
+        "declarations": {n: {"version": e.version, "sources": e.sources} for n, e in current.items()},
+    }
+    path.write_text(json.dumps(legacy))
+    with pytest.raises(ValueError, match="code-versions@2"):
+        code_versions.read_record(path)
+
+
+def test_an_entry_that_differs_in_a_digest_holds_its_own(tmp_path: Path) -> None:
+    """The table holds the commonest digest of a source; an entry with another keeps its digests, and all round-trip."""
+    same, other = "0" * 64, "1" * 64
+    record = {
+        "a": Entry("1", {KERNEL: same, "x": same}),
+        "b": Entry("1", {KERNEL: same}),
+        "c": Entry("1", {KERNEL: other}),
+    }
+    path = tmp_path / "record.json"
+    code_versions.write_record(path, record)
+    declarations = json.loads(path.read_text())["declarations"]
+    assert declarations["a"]["sources"] == sorted(record["a"].sources)
+    assert declarations["c"]["sources"] == {KERNEL: other}
+    assert code_versions.read_record(path) == record
 
 
 def test_the_record_round_trips_through_its_file(plant: Callable[..., Registry], tmp_path: Path) -> None:

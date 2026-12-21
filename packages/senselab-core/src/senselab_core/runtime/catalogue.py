@@ -42,6 +42,8 @@ def backend_params_digest(params: BaseModel) -> str:
 
 BATCH_INVARIANCE_FORMAT = "catalogue@2.1"
 """The catalogue format that added `batch_invariance`."""
+INPUT_FORMAT = "catalogue@2.2"
+"""The catalogue format that added an entry's `input`."""
 
 
 class UnknownModel(KeyError):
@@ -92,6 +94,64 @@ class MaxInput(Frozen):
         return self.samples * NS_PER_S // self.sampling_rate
 
 
+class InputSource(Frozen):
+    """Where a target was read: `key` of the processor config `file` at the entry's pinned revision."""
+
+    file: NonEmptyStr
+    key: NonEmptyStr
+
+
+class InputTarget(Frozen):
+    """One input target of a model: its `value` and the `source` it was read from."""
+
+    value: int | float | tuple[int, int] | str
+    source: InputSource
+
+
+INPUT_TARGETS: Mapping[str, tuple[type, ...]] = FrozenMapping(
+    {
+        "resolution": (int, tuple),
+        "resolution_mode": (str,),
+        "resolution_multiple": (int,),
+        "fps": (int, float),
+        "audio_rate": (int,),
+        "audio_channels": (int,),
+    }
+)
+"""The targets a model's `input` may hold, each with the types its value takes; the names are `video.standardize`'s."""
+
+
+class ModelInput(Frozen):
+    """What a model's processor takes as input, by target (`INPUT_TARGETS`); a target its config lacks is left out.
+
+    Each target is read from the processor config of the entry's revision (`InputSource`), never recalled or assumed.
+    """
+
+    resolution: InputTarget | None = None
+    resolution_mode: InputTarget | None = None
+    resolution_multiple: InputTarget | None = None
+    fps: InputTarget | None = None
+    audio_rate: InputTarget | None = None
+    audio_channels: InputTarget | None = None
+
+    @model_validator(mode="after")
+    def _typed(self) -> "ModelInput":
+        stated = self.targets()
+        if not stated:
+            raise ValueError("an input names no target")
+        for name, value in stated.items():
+            if isinstance(value, bool) or not isinstance(value, INPUT_TARGETS[name]):
+                raise ValueError(
+                    f"input {name} is {value!r}, not a {' or '.join(t.__name__ for t in INPUT_TARGETS[name])}"
+                )
+        return self
+
+    def targets(self) -> dict[str, Any]:
+        """Return the value of each target the entry states, by name."""
+        found = {name: getattr(self, name) for name in INPUT_TARGETS}
+        return {name: t.value for name, t in found.items() if t is not None}
+
+
 class CatalogueEntry(Frozen):
     """One model: its hub id, pinned identity, the tasks, backends and stacks that serve it, and its license."""
 
@@ -103,6 +163,7 @@ class CatalogueEntry(Frozen):
     license: License
     default_for: tuple[NonEmptyStr, ...] = ()
     max_input: MaxInput | None = None
+    input: ModelInput | None = None
     files: Annotated[Mapping[NonEmptyStr, str], AfterValidator(_digests)] = FrozenMapping({})
 
     @model_validator(mode="before")
@@ -153,7 +214,7 @@ class BatchEvidence(Frozen):
 
 
 class Catalogue(Formatted):
-    """The entries, in file order, and the passing batch-invariance runs (`catalogue@2.1`)."""
+    """The entries in file order, and the passing batch-invariance runs (`catalogue@2.1`)."""
 
     format: FormatTag = CATALOGUE_FORMAT
     entries: tuple[CatalogueEntry, ...]
@@ -171,6 +232,8 @@ class Catalogue(Formatted):
             )
         if self.batch_invariance and later_minor(self.format, BATCH_INVARIANCE_FORMAT):
             raise ValueError(f"batch_invariance is a {BATCH_INVARIANCE_FORMAT} field; declare that format")
+        if any(e.input for e in self.entries) and later_minor(self.format, INPUT_FORMAT):
+            raise ValueError(f"an entry's input is a {INPUT_FORMAT} field; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured
@@ -202,6 +265,15 @@ class Catalogue(Formatted):
             if e.id == model_id:
                 return e
         raise UnknownModel(f"{model_id} is not in the catalogue")
+
+    def input_targets(self, model_id: str) -> dict[str, Any]:
+        """Return the input targets of model `model_id` by name, none when its entry states none.
+
+        Raises:
+            UnknownModel: `model_id` is not in the catalogue.
+        """
+        entry = self.entry(model_id)
+        return {} if entry.input is None else entry.input.targets()
 
     def default(self, task: str) -> CatalogueEntry:
         """Return the entry that is the default model of `task`, or raise `UnknownModel`."""

@@ -16,6 +16,7 @@ from pydantic import (
     SerializerFunctionWrapHandler,
     StrictBool,
     StringConstraints,
+    TypeAdapter,
     field_validator,
     model_serializer,
     model_validator,
@@ -107,6 +108,17 @@ class Unplaced(Frozen):
     @classmethod
     def _render_message(cls, v: str) -> str:
         return stored_message(v)
+
+
+class EncodeMode(Frozen):
+    """How a video encoder produced its output: its `mode` (`remux`, `audio-only`, `encode`) and the `encoder`."""
+
+    mode: Literal["remux", "audio-only", "encode"]
+    encoder: NonEmptyStr
+
+
+NOTE: TypeAdapter[Unplaced | EncodeMode] = TypeAdapter(Unplaced | EncodeMode)
+"""A note an item's result may carry: a segment left unplaced, or the mode a video encoder ran in."""
 
 
 class FaultRecord(Frozen):

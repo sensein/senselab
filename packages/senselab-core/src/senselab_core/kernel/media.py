@@ -5,22 +5,15 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, ClassVar, Self
 
 from pydantic import ModelWrapValidatorHandler, field_validator, model_validator
-from senselab_worker.digest import identity_digest
+from senselab_worker.files import container_header, video_identity
 
+from senselab_core.kernel._base import NonEmptyStr
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.identity import ContentIdentity
-from senselab_core.kernel.signals import FileStamp, SourcePath
+from senselab_core.kernel.signals import BlobStamp, FileStamp, SourcePath
 from senselab_core.kernel.time import TimeAnchor
 
-CONTAINER_TAG = "video-info@1"
-"""The identity tag of a container stamp's header, which describes no stream: the digest of an empty description."""
-VIDEO_FILE_TAG = "video-file@1"
-"""The identity tag of a video file: its content root."""
-
-
-def container_header() -> str:
-    """Return the `header` of a container stamp: a stamp of a container's bytes describes no stream."""
-    return identity_digest(CONTAINER_TAG, {})
+__all__ = ["BlobStamp", "Video", "VideoBlob", "container_header"]
 
 
 class Video(Formatted):
@@ -86,7 +79,7 @@ class Video(Formatted):
     @classmethod
     def identity_of(cls, content: str) -> str:
         """Return the identity of a video whose file's content identity root is `content`."""
-        return "content:" + identity_digest(VIDEO_FILE_TAG, {"content": content})
+        return video_identity(content)
 
     @classmethod
     def from_stamp(cls, source: str, stamp: FileStamp, absolute_start_ns: int | None = None) -> Self:
@@ -94,3 +87,17 @@ class Video(Formatted):
         identity = cls.identity_of(stamp.content)
         anchor = TimeAnchor(clock_id=identity, absolute_start_ns=absolute_start_ns)
         return cls(source=source, stamp=stamp, anchor=anchor, identity=identity)
+
+
+class VideoBlob(Formatted):
+    """A video as a store entry holds it: the path of its file under the store's blobs, its stamp and its clock.
+
+    It names no absolute path and no stat field, so an entry is the same wherever its store is.
+    """
+
+    format: FormatTag = "video-blob@1.0"
+    port_value: ClassVar[bool] = False
+
+    blob: NonEmptyStr
+    stamp: BlobStamp
+    anchor: TimeAnchor

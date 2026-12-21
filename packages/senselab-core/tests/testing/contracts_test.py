@@ -622,3 +622,19 @@ def test_contract_items_of_one_recording_share_its_clock_and_the_text_of_its_spa
         words = [m for n in transcript.segments for m in n.children]
         assert [w.text for w in words] == text.split()
         assert all(w.span is not None and w.span.end_ns > w.span.start_ns for w in words)
+
+
+@pytest.mark.logic
+def test_a_backend_minimum_frame_size_sets_the_side_of_the_generated_batch_videos() -> None:
+    """A video input of the batch case is as large as the backend's minimum, rounded up to a whole AVI row."""
+    from senselab_core.kernel.media import Video  # noqa: PLC0415
+    from senselab_core.kernel.wire import from_wire_form  # noqa: PLC0415
+
+    class Spec:
+        name, inputs = "video.x", {"video": "Video"}
+
+    [item] = contracts._batch_items(Spec(), 1, None, 18)  # type: ignore[arg-type]  # noqa: SLF001
+    video = from_wire_form(item["inputs"]["video"])
+    assert isinstance(video, Video) and video.stamp.size > 20 * 20 * 3
+    [small] = contracts._batch_items(Spec(), 1, None)  # type: ignore[arg-type]  # noqa: SLF001
+    assert from_wire_form(small["inputs"]["video"]).stamp.size < video.stamp.size  # type: ignore[attr-defined]

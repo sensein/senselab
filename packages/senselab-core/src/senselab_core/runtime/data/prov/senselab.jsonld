@@ -192,6 +192,17 @@
             "rdfs:comment": "Each segment of the activity's item that its backend left without spans: the segment's index, the backend, the fault class that kept it from placing the segment, and the message."
         },
         {
+            "@id": "senselab:encoding",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "How the activity's video encoder produced its output: the mode (remux, audio-only or encode) and the encoder."
+        },
+        {
             "@id": "senselab:nodeId",
             "@type": "rdf:Property",
             "rdfs:domain": {

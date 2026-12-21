@@ -13,7 +13,7 @@ from typing import Any
 from senselab_core.kernel._base import Frozen, FrozenMapping
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
-from senselab_core.kernel.media import Video
+from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.results import (
     Annotation,
@@ -48,6 +48,7 @@ _FORMATTED: tuple[type[Formatted], ...] = (
     Trials,
     Metric,
     Video,
+    VideoBlob,
 )
 _SIGNALS: dict[str, type[Frozen]] = {
     "recording@3.0": Recording,

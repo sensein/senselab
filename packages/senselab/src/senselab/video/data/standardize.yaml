@@ -1,0 +1,27 @@
+format: standardize-settings@1.0
+profiles:
+  archival:
+    preset: slow
+    crf: 23
+  transient:
+    preset: veryfast
+    crf: 23
+    nvenc_preset: p4
+gop:
+  max_keyint: 300
+  unknown_rate_keyint: 30
+audio:
+  stereo_kbps: 192
+  kbps_per_channel: 96
+threads: 4
+geometry:
+  min_multiple: 2
+check:
+  pts_tolerance_ms: 1.0
+  audio_tolerance_s: 0.05
+  resampled_count_tolerance: 2
+  vfr_relative_gap: 0.01
+  vfr_min_gap_s: 0.001
+timeouts:
+  encode_s: 43200
+  probe_s: 3600

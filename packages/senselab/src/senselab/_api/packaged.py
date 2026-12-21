@@ -8,6 +8,7 @@ from senselab_core.kernel.declare import BackendSpec, Env, Registry, declare_mod
 from senselab_core.runtime.call import EnvUnreadable, Packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import (
+    PIXI_LOCK_SUFFIX,
     CudaCompatibilityError,
     EnvGrouping,
     EnvHandle,
@@ -111,6 +112,8 @@ def _built_from(
     """
     group = grouping.resolve(backend.env)
     env_lock = Path(str(_DATA.joinpath("env_locks", f"{group.name}.txt")))
+    pixi_lock = env_lock.with_name(f"{group.name}{PIXI_LOCK_SUFFIX}")
+    env_lock = pixi_lock if pixi_lock.exists() else env_lock
     declared = PACKAGED.registry if registry is None else registry
     members = [backend] + [
         b

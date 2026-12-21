@@ -72,11 +72,12 @@ jobs:
         RECORD: packages/senselab/src/senselab/data/code_versions.json
       run: |
         git fetch --depth=1 origin "$BASE"
-        if git show "FETCH_HEAD:$RECORD" > "$RUNNER_TEMP/base_code_versions.json" 2>/dev/null; then
+        if git show "FETCH_HEAD:$RECORD" > "$RUNNER_TEMP/base_code_versions.json" 2>/dev/null \
+            && grep -q '"format": "code-versions@2"' "$RUNNER_TEMP/base_code_versions.json"; then
           uv run --no-sync python scripts/record_code_versions.py \
             --attested-against "$RUNNER_TEMP/base_code_versions.json" --github "$GITHUB_STEP_SUMMARY"
         else
-          echo "$BASE has no $RECORD" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$BASE has no $RECORD of the current format" | tee -a "$GITHUB_STEP_SUMMARY"
         fi
     - name: Check the vendored pydra against its integration commit on the pydra fork
       run: uv run --no-sync python scripts/check_vendored_pydra.py --upstream

@@ -5,7 +5,5 @@ format: fixture-budget@2.0
 file_max_bytes: 256000
 # Bytes in total over the data files (every file that is not .py, .pyi or .ipynb).
 data_total_max_bytes: 2000000
-# Files under these prefixes count against neither limit.
-exempt_prefixes:
-- packages/senselab/src/senselab/data/env_locks/
-- packages/senselab/src/senselab/data/code_versions.json
+# Files under this prefix count against neither limit.
+exempt_prefix: packages/senselab/src/senselab/data/env_locks/
