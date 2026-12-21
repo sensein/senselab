@@ -458,7 +458,8 @@ def test_crop_over_a_video_runs_through_the_runtime_and_a_clip_is_read_again(
         again = sl.signal.crop(mp4, spans)
         assert again.reused is not None and again.output_identity == first.output_identity
         other = sl.signal.crop(mkv, _intervals(mkv, (5, 15), (15, 30)))
-        assert [c.identity for c in other.outputs["clips"]] == [c.identity for c in clips]  # type: ignore[attr-defined]
+        again_clips = other.outputs["clips"]
+        assert isinstance(again_clips, list) and [c.identity for c in again_clips] == [c.identity for c in clips]
         windows = sl.signal.windows(clips[0], length_s=0.2)
         assert isinstance(windows.outputs["windows"], Intervals)
 
@@ -489,3 +490,13 @@ def test_a_2000_fps_video_is_refused_with_a_typed_error_naming_the_grid(
     mp4, _ = _clips(_python(real_worker), tmp_path / "src", frames=40, rate=2000)
     result = _crop(real_worker, mp4, _spans(mp4, (0, 10), step=NS // 2000), tmp_path / "out")
     assert result["error"]["type"] == "UnsupportedInput" and "grid" in result["error"]["message"]
+
+
+def test_one_clip_has_one_root_every_time_it_is_cut(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """The same span of the same video, cut many times in one worker, is the same clip every time."""
+    mp4, _ = _clips(_python(real_worker), tmp_path / "src")
+    spans = _spans(mp4, (5, 15))
+    roots = {
+        _crop(real_worker, mp4, spans, tmp_path / f"out{n}")["outputs"]["clips"][0]["frames_root"] for n in range(30)
+    }
+    assert len(roots) == 1
