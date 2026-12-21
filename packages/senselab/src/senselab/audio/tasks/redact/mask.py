@@ -60,23 +60,25 @@ class RedactParams(TaskParams):
         return self
 
 
-@task(name="audio.redact", version="1", kind="transform")
+@task(name="audio.redact", version="2", kind="transform")
 class Redact:
     """Mask the audio where the words that `spans` touch are spoken, and return where.
 
-    `spans` are character spans over the transcript's text, its segments' texts joined by one space. Letters and
-    digits are compared casefolded under NFKC, punctuation and spaces ignored. Where a segment's words spell the
-    same as its text, each letter is spoken where its word is. Otherwise (a segment with no words, or words whose
-    letters are a subsequence of the text's) a letter is spoken anywhere in the recording, so a span in such a
-    segment masks all of it. A span's mask runs from the earliest start to the latest end of the places it touches,
+    `spans` are character spans over the transcript's text, its segments' texts joined by one space. Masking is at
+    the resolution of the transcript: letters and digits are compared casefolded under NFKC, punctuation and spaces
+    ignored, and where a segment's words spell the same as its text each letter is spoken where its word is (its
+    segment's span for a word with no time); otherwise (a segment with no words, or words that spell something
+    else) a letter is spoken within its segment's span. So a segment span must cover all of the segment's speech;
+    for word-precise masks, align the transcript first. A span's mask runs from the earliest start to the latest
+    end of the places it touches,
     grown by the transcript's `time_step_ns` (when coarser than a sample; that is the grid of the times, and a
     model's timing error is what `pad_s` covers) and by `pad_s`, and clamped to the recording. Masks that overlap or
     touch merge, their labels joined by `+`. A mask starts at the sample holding its start and ends after the sample
     holding its end, in every channel.
 
     A span that cannot be placed fails its item with no audio: one that touches no letter, a touched place with no
-    time, no duration, another clock than the audio's or outside it, letters that no word matches (other content, not
-    another spelling), words whose times do not follow the text, and spans over another text. The error
+    time, no duration, another clock than the audio's or outside it, words whose times do not follow the text, and
+    spans over another text. The error
     names offsets, never text. `masked` has one interval per merged mask, on the audio's clock.
     """
 
@@ -85,16 +87,16 @@ class Redact:
     Params = RedactParams
 
 
-@series.host_backend("audio.redact", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("audio.redact", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The mask in numpy."""
 
 
 @dataclass(frozen=True)
 class Place:
-    """Where some characters are spoken: the spans of the words that cover them, none when no word does."""
+    """Where some characters are spoken: the span of their word or segment, None when that has no time."""
 
-    words: tuple[Span | None, ...]
+    span: Span | None
 
 
 def load(init: dict[str, Any]) -> None:
@@ -111,49 +113,31 @@ def _letters(text: str) -> list[tuple[str, int]]:
     return [(c, i) for i, ch in enumerate(text) for c in unicodedata.normalize("NFKC", ch).casefold() if c.isalnum()]
 
 
-def _is_subsequence(part: str, whole: str) -> bool:
-    rest = iter(whole)
-    return all(c in rest for c in part)
-
-
-def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Place | None], audio: Span | None) -> None:
+def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Place | None]) -> None:
     """Set `at[offset + i]` to where character `i` of the canonical `text` of `segment` is spoken.
 
-    Without words, or when the words' letters are a subsequence of the text's, every letter has `audio`, all of the
-    recording, which is where a letter that no word times may be spoken; when the letters of the text and of the
-    words, in order, are the same, each letter has its word's span; otherwise no word matches. A segment with no
-    span has no place.
+    When the letters of the text and of the words, in order, are the same, each letter has its word's span, or the
+    segment's for a word with no time; otherwise every letter has the segment's span.
 
     Raises:
         ContentFault: the words' times decrease in the order of the text.
     """
     letters = _letters(text)
-    stream = "".join(c for c, _ in letters)
-    if not segment.children:
-        whole = Place((audio,))
+    whole = Place(segment.span)
+    heard = [(c, k) for k, word in enumerate(segment.children) for c, _ in _letters(canonical_text(word.text))]
+    if not heard or "".join(c for c, _ in heard) != "".join(c for c, _ in letters):
         for _, i in letters:
             at[offset + i] = whole
         return
-    heard = [(c, k) for k, word in enumerate(segment.children) for c, _ in _letters(canonical_text(word.text))]
-    spoken = "".join(c for c, _ in heard)
-    if spoken == stream:
-        starts = [w.span.start_ns for k in dict.fromkeys(k for _, k in heard) if (w := segment.children[k]).span]
-        if any(b < a for a, b in zip(starts, starts[1:], strict=False)):
-            raise ContentFault("the times of the words do not follow the order of the text: not in time order")
-        places = [Place((word.span,)) for word in segment.children]
-        for (_, i), (_, k) in zip(letters, heard, strict=True):
-            at[offset + i] = places[k]
-        return
-    if _is_subsequence(spoken, stream):
-        timed = tuple(w.span for w in segment.children if w.span is not None)
-        found = Place((audio, *timed)) if segment.span is not None else Place((None,))
-    else:
-        found = Place(())
-    for _, i in letters:
-        at[offset + i] = found
+    starts = [w.span.start_ns for k in dict.fromkeys(k for _, k in heard) if (w := segment.children[k]).span]
+    if any(b < a for a, b in zip(starts, starts[1:], strict=False)):
+        raise ContentFault("the times of the words do not follow the order of the text: not in time order")
+    places = [whole if word.span is None else Place(word.span) for word in segment.children]
+    for (_, i), (_, k) in zip(letters, heard, strict=True):
+        at[offset + i] = places[k]
 
 
-def _text_places(transcript: Transcript, duration_ns: Fraction) -> tuple[str, list[Place | None]]:
+def _text_places(transcript: Transcript) -> tuple[str, list[Place | None]]:
     """Return the text the spans are over and, for each of its characters, where it is spoken (None: not a letter)."""
     texts = [canonical_text(s.text) for s in transcript.segments]
     text = " ".join(texts)
@@ -162,14 +146,7 @@ def _text_places(transcript: Transcript, duration_ns: Fraction) -> tuple[str, li
     at: list[Place | None] = [None] * len(text)
     offset = 0
     for segment, canonical in zip(transcript.segments, texts, strict=True):
-        every = (
-            None
-            if segment.span is None
-            else Span(
-                start_ns=0, end_ns=max(math.floor(duration_ns), segment.span.end_ns), clock_id=segment.span.clock_id
-            )
-        )
-        _place_segment(segment, canonical, offset, at, every)
+        _place_segment(segment, canonical, offset, at)
         offset += len(canonical) + 1
     return text, at
 
@@ -178,21 +155,18 @@ def _reach(place: Place, where: str, clocks: frozenset[str], duration_ns: Fracti
     """Return the first and last ns of `place`, which the span `where` touches.
 
     Raises:
-        ContentFault: a word has no time, no duration, a clock the audio does not have, or lies outside the audio.
+        ContentFault: the place has no time, no duration, a clock the audio does not have, or lies outside the audio.
     """
-    if not place.words:
-        raise ContentFault(f"{where}: letters or digits that no word of the transcript matches")
-    if any(w is None for w in place.words):
-        raise ContentFault(f"{where}: a word with no time")
-    spans = [w for w in place.words if w is not None]
-    if any(w.clock_id not in clocks for w in spans):
+    span = place.span
+    if span is None:
+        raise ContentFault(f"{where}: a word or segment with no time")
+    if span.clock_id not in clocks:
         raise ContentFault(f"{where}: a time on a clock the audio is not on, {sorted(clocks)}")
-    low, high = min(w.start_ns for w in spans), max(w.end_ns for w in spans)
-    if high <= low:
+    if span.end_ns <= span.start_ns:
         raise ContentFault(f"{where}: a word with no duration")
-    if low < 0 or high > duration_ns:
+    if span.start_ns < 0 or span.end_ns > duration_ns:
         raise ContentFault(f"{where}: a word outside the audio, which lasts {duration_ns} ns")
-    return low, high
+    return span.start_ns, span.end_ns
 
 
 def _floor_samples(ns: int, rate: float) -> int:
@@ -277,7 +251,7 @@ def _work(inputs: Mapping[str, Any], params: RedactParams) -> dict[str, Any]:
             f"a bleep at {params.bleep_hz} Hz aliases at a sampling rate of {rate} Hz: it must be under half"
         )
     duration_ns = Fraction(frames) * NS_PER_S / Fraction(rate)
-    text, at = _text_places(transcript, duration_ns)
+    text, at = _text_places(transcript)
     if spans.text != PlainText(content=text).identity or spans.length != len(text):
         raise ContentFault("the spans are over another text than the transcript's segments joined by one space")
     step = transcript.time_step_ns or 0
