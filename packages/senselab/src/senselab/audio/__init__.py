@@ -13,19 +13,27 @@ __all__ = [
     "Align",
     "Classify",
     "Diarize",
+    "EmbeddingCentre",
+    "EmbeddingMean",
     "Embeddings",
     "Enhance",
     "Redact",
     "SceneQuality",
+    "SpeakerEnrollment",
+    "SpeakerSimilarity",
     "SpeechToText",
     "VoiceFeatures",
     "align",
     "classify",
     "diarize",
+    "embedding_centre",
+    "embedding_mean",
     "embeddings",
     "enhance",
     "redact",
     "scene_quality",
+    "speaker_enrollment",
+    "speaker_similarity",
     "speech_to_text",
     "voice_features",
 ]
@@ -36,19 +44,27 @@ if TYPE_CHECKING:
     Align = _namespace.Align
     Classify = _namespace.Classify
     Diarize = _namespace.Diarize
+    EmbeddingCentre = _namespace.EmbeddingCentre
+    EmbeddingMean = _namespace.EmbeddingMean
     Embeddings = _namespace.Embeddings
     Enhance = _namespace.Enhance
     Redact = _namespace.Redact
     SceneQuality = _namespace.SceneQuality
+    SpeakerEnrollment = _namespace.SpeakerEnrollment
+    SpeakerSimilarity = _namespace.SpeakerSimilarity
     SpeechToText = _namespace.SpeechToText
     VoiceFeatures = _namespace.VoiceFeatures
     align = _namespace.align
     classify = _namespace.classify
     diarize = _namespace.diarize
+    embedding_centre = _namespace.embedding_centre
+    embedding_mean = _namespace.embedding_mean
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
     redact = _namespace.redact
     scene_quality = _namespace.scene_quality
+    speaker_enrollment = _namespace.speaker_enrollment
+    speaker_similarity = _namespace.speaker_similarity
     speech_to_text = _namespace.speech_to_text
     voice_features = _namespace.voice_features
 

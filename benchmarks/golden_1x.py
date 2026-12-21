@@ -70,28 +70,43 @@ def utterances(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
 def first_per_speaker(archive: Path, count: int) -> list[tuple[str, numpy.ndarray]]:
     """Return the first utterance of each of the first `count` distinct speakers of the LibriSpeech `archive`.
 
-    A name is `speaker-chapter-utterance`.
-
     Raises:
         ValueError: the archive holds fewer than `count` speakers.
     """
+    return [utterances[0] for utterances in utterances_by_speaker(archive, count, 1).values()]
+
+
+def utterances_by_speaker(archive: Path, speakers: int, per_speaker: int) -> dict[str, list[tuple[str, numpy.ndarray]]]:
+    """Return the first `per_speaker` utterances of each of the first `speakers` distinct speakers of the `archive`.
+
+    A name is `speaker-chapter-utterance`; the archive lists a speaker's utterances together, which the manifest's
+    checksum of the archive pins.
+
+    Raises:
+        ValueError: the archive holds fewer speakers, or a speaker fewer utterances, than asked.
+    """
     import soundfile  # noqa: PLC0415 - read only here
 
-    found: dict[str, tuple[str, numpy.ndarray]] = {}
+    found: dict[str, list[tuple[str, numpy.ndarray]]] = {}
     with tarfile.open(archive, "r|gz") as tar:
         for member in tar:
             name = Path(member.name).stem
+            speaker = name.split("-")[0]
             handle = tar.extractfile(member) if member.name.endswith(".flac") else None
-            if handle is None or name.split("-")[0] in found:
+            if handle is None or (speaker not in found and len(found) == speakers):
+                continue
+            if len(found.get(speaker, [])) == per_speaker:
                 continue
             samples, rate = soundfile.read(io.BytesIO(handle.read()), dtype="float32")
             assert rate == RATE, f"{member.name} is at {rate} Hz"
-            found[name.split("-")[0]] = (name, samples)
-            if len(found) == count:
+            found.setdefault(speaker, []).append((name, samples))
+            if len(found) == speakers and all(len(v) == per_speaker for v in found.values()):
                 break
-    if len(found) < count:
-        raise ValueError(f"{archive} holds {len(found)} speakers, not {count}")
-    return list(found.values())
+    if len(found) < speakers:
+        raise ValueError(f"{archive} holds {len(found)} speakers, not {speakers}")
+    if any(len(v) < per_speaker for v in found.values()):
+        raise ValueError(f"{archive} holds fewer than {per_speaker} utterances of a speaker")
+    return found
 
 
 def private_hf_home(root: Path, hub: Path, pins: Mapping[str, str]) -> Path:
