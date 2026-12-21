@@ -1,9 +1,10 @@
-"""Samples of the video types, for the value contracts."""
+"""Samples of the video types and the blob store's policy, for the value contracts."""
 
 from collections.abc import Callable
 
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.signals import BlobStamp, FileStamp
+from senselab_core.runtime.blobs import KeepPolicy
 from senselab_core.testing.synth_video import scratch_directory, synth_video
 
 Register = Callable[..., None]
@@ -21,7 +22,7 @@ def _blob_stamps() -> list[BlobStamp]:
 
 
 def register_media_samples(register: Register) -> None:
-    """Register samples of `Video`, its stamps and `VideoBlob` with `register` (`values.register_samples`)."""
+    """Register samples of `Video`, its stamps, `VideoBlob` and `KeepPolicy` (`values.register_samples`)."""
     register(
         Video,
         _videos,
@@ -40,4 +41,9 @@ def register_media_samples(register: Register) -> None:
             for s, v in zip(_blob_stamps(), _videos(), strict=True)
         ],
         invalid_updates=[{"blob": ""}, {"anchor": {"clock_id": ""}}],
+    )
+    register(
+        KeepPolicy,
+        lambda: [KeepPolicy.load_default(), KeepPolicy(stale_reads_max=1)],
+        invalid_updates=[{"stale_reads_max": 0}, {"stale_reads_max": "8"}],
     )
