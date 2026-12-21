@@ -233,12 +233,13 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 - A video whose frames fall in one cell of the grid (over 1000 fps) cannot be cropped: it is refused with `UnsupportedInput`
   naming the grid and the frame rate, since a clip would merge frames. A finer grid is another tag (R-385).
 - A clip is the frames of a span, at or after its start and before its end, widened by `pad_s` and stopped at the video's
-  start and end; it is the video stream only. It is re-encoded (H.264 in an MP4, `yuv420p`, x264 `crf`, `preset`, `threads`,
+  start and end; it is the video stream only. It is re-encoded losslessly (H.264 in an MP4, `yuv420p`, x264 `crf` 0, `preset`, `threads`,
   a fixed nominal `frame_rate`, frame times on the millisecond grid and a time base of `1/ticks_per_second`, backend param
   `settings`): stream copy cuts at keyframes, so a clip would hold frames outside its span. The settings are in the call's
   identity, and the encode is a note of the result (mode `encode`, encoder `libx264`). The clip's root is of the frames its
-  file decodes to, digested in the worker after the encode, so it names what was kept; equal frames from two containers share
-  a clip's identity when the encode is reproducible (it is for one PyAV build and thread count, measured on one CPU model).
+  file decodes to, digested in the worker after the encode, so it names what was kept; because the encode is lossless those
+  are the source's own frames in the span, and equal frames from two containers share a clip's identity whatever the encoder
+  did (a lossy encode was not reproducible from one run to the next on a CPU node).
   A frame of an odd width or height is a content fault (yuv420p needs even sides; `video.standardize` crops to even).
 - A clip is on a clock of its own, its identity; its absolute start is the video's plus its first frame's instant, and
   `extents` (the first frame's instant to the next frame's or the video's end, on the spans' clock) are what `signal.place`
@@ -259,8 +260,10 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 
 ### Alternatives rejected
 - **Stream copy at keyframes.** It cannot cut at a frame, so a clip would not be the frames of its span.
-- **Lossless encode so that a clip's frames are the source's.** Files several times larger, and an H.264 profile (High 4:4:4
-  Predictive) that other decoders refuse, for an identity that the decoded digest already makes honest.
+- **A lossy encode (x264 `crf` 18).** It was the first choice, for file size, and its output was not the same from one run of a
+  worker to the next on a CPU node (about 1 clip in 2000 of the generated batch-invariance case, with one thread and with four),
+  so equal frames did not reliably share an identity. Lossless costs file size, and an H.264 profile (High 4:4:4 Predictive) that
+  other decoders refuse; a clip is read by PyAV.
 - **A second pair of tasks for video.** One behaviour in two tasks (P-37).
 - **Choosing the backend per item from its input's type.** Placement does not read values; it is R-384.
 - **Digesting the container's frame times as they are.** One stream in two containers would be two identities, since their
