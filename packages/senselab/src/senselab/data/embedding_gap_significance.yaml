@@ -1,0 +1,5 @@
+format: embedding-gap-significance@1
+# How many times larger the top merge-height gap of an angular average-linkage clustering of embeddings must be than the
+# runner-up gap before it is a split. Derivation: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this
+# file's path.
+margin: 5.0

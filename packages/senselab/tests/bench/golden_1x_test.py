@@ -96,6 +96,19 @@ def test_first_per_speaker_takes_each_speakers_first_utterance_in_archive_order(
 
 
 @pytest.mark.logic
+def test_utterances_by_speaker_takes_the_first_of_each_speaker_and_refuses_a_short_archive(tmp_path: Path) -> None:
+    """Each of the first speakers gives its first utterances in archive order; too few speakers or utterances refuse."""
+    names = ["d/1-2-0.flac", "d/1-2-1.flac", "d/1-2-2.flac", "d/3-4-0.flac", "d/3-4-1.flac", "d/5-6-0.flac"]
+    archive = _tar_of(tmp_path / "a.tar.gz", names)
+    found = _helper().utterances_by_speaker(archive, 2, 2)
+    assert {k: [n for n, _ in v] for k, v in found.items()} == {"1": ["1-2-0", "1-2-1"], "3": ["3-4-0", "3-4-1"]}
+    with pytest.raises(ValueError, match="speakers"):
+        _helper().utterances_by_speaker(archive, 4, 1)
+    with pytest.raises(ValueError, match="utterances"):
+        _helper().utterances_by_speaker(archive, 3, 2)
+
+
+@pytest.mark.logic
 def test_a_private_hf_home_resolves_main_to_the_pin_and_shows_no_other_snapshot(tmp_path: Path) -> None:
     """`main` of each pinned repository is the pin in the private cache, which holds that snapshot alone."""
     pin, other = "a" * 40, "b" * 40
