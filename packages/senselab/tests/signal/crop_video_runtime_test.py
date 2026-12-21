@@ -58,3 +58,14 @@ def test_audio_on_the_pyav_backend_is_an_unsupported_input(task: str) -> None:
         else:
             sl.signal.windows(audio, length_s=0.05)
     assert "UnsupportedInput" in str(refused.value) and "KeyError" not in str(refused.value)
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_video_that_states_another_clips_frames_root_is_refused_before_a_key_is_formed() -> None:
+    """A file paired with a root the host never recorded for its bytes is an input fault, not that root's results."""
+    video = _video()
+    claimed = Video(source=video.source, stamp=video.stamp, anchor=video.anchor, frames_root="ab" * 32)
+    with sl.use(execution=_profile("pyav")), pytest.raises(ApiError) as refused:
+        sl.signal.windows(claimed, length_s=0.05)
+    assert "frames root" in str(refused.value)

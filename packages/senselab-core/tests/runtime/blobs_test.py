@@ -801,3 +801,44 @@ def test_an_entry_in_a_retired_video_format_is_not_read_and_its_job_runs_again(t
         from_wire_form({"format": tag})
     with pytest.raises(WireFormatRetired):
         read_port("t", "video", "Video", {"format": tag})
+
+
+def test_keeping_a_clip_records_its_frames_root_beside_its_blob(store: Store, anchor: dict[str, Any]) -> None:
+    """The record of which frames a kept file decodes to is beside it; the same bytes under another root fail."""
+    incoming = blobs.incoming_dir(store)
+    path = incoming / "c.mp4"
+    path.write_bytes(b"recorded clip")
+    root = "ab" * 32
+    [form] = blobs.keep(store, incoming, [video_wire(path, anchor, root)])
+    video = from_wire_form(form)
+    assert isinstance(video, Video)
+    assert blobs.recorded_root(Path(video.source), video.stamp.content) == root
+    assert blobs.recorded_root(Path(video.source), "0" * 64) is None
+    path.write_bytes(b"recorded clip")
+    with pytest.raises(ContentFault, match="another frames root"):
+        blobs.keep(store, incoming, [video_wire(path, anchor, "cd" * 32)])
+    plain = tmp_plain(store)
+    assert blobs.recorded_root(plain, "ef" * 32) is None
+
+
+def tmp_plain(store: Store) -> Path:
+    """A file that is no blob of the store."""
+    path = Path(store.path).parent / "plain.mp4"
+    path.write_bytes(b"plain")
+    return path
+
+
+def test_an_entry_that_recorded_a_retired_wire_format_is_run_again(store: Store, anchor: dict[str, Any]) -> None:
+    """Reuse replaces an entry that recorded an output in a retired format, of any type, and serves the rest."""
+    from senselab_core.runtime.execution.outputs import wire_formats_in  # noqa: PLC0415
+
+    reuse = SenselabReuse()
+    reuse.bind(store)
+    here = str(store.path)
+    old = _Candidate(here, {"senselab": {"formats": ["video-blob@1.0"]}})
+    older = _Candidate(here, {"senselab": {"formats": ["absent@1.0", "intervals@1.0"]}})
+    current = _Candidate(here, {"senselab": {"formats": ["absent@1.0", "video-blob@2.0"]}})
+    assert reuse._retired(old) and reuse._retired(older)  # noqa: SLF001
+    assert not reuse._retired(current) and not reuse._retired(_Candidate(here, {}))  # noqa: SLF001
+    held = blobs.as_entry({"video": _kept(store, b"formats", anchor), "other": [{"format": "absent@1.0"}, 3]})
+    assert wire_formats_in(held) == ["absent@1.0", "video-blob@2.0"]

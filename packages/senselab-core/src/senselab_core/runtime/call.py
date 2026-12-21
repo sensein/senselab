@@ -43,7 +43,7 @@ from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
 from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime import series_io, video_io
+from senselab_core.runtime import blobs, series_io, video_io
 from senselab_core.runtime.audio_io import DECODER, open_audio
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
@@ -526,6 +526,11 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
         except (OSError, StaleSource, UndecodableSource) as err:
             raise InputUnreadable(f"input {port!r} cannot be read: {err}") from err
         decoder = None if isinstance(value, Video) else named()
+    if isinstance(value, Video) and value.frames_root is not None:
+        if blobs.recorded_root(Path(value.source), value.stamp.content) != value.frames_root:
+            raise InputUnreadable(
+                f"input {port!r} states a frames root that the host did not record for its bytes; pass the file"
+            )
     series_io.refuse_table_backed(port, value)
     return input_identity(value), value, decoder
 

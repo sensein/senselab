@@ -27,6 +27,8 @@ __all__ = [
     "Timeline",
     "check_init",
     "load",
+    "require_grid",
+    "require_video",
     "sample",
     "timeline_of",
 ]
@@ -34,9 +36,7 @@ __all__ = [
 INT64 = "<q"
 """The struct format of a frame's time in the digested stream."""
 STUB_MAGIC = b"SLVC\n"
-TIME_GRID_NS = (
-    1_000_000  # invariant: Matroska's 1 ms tick, the coarsest container time base in use; part of `video-frames@1`
-)
+TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@2`, a millisecond
 
 
 class Timeline(NamedTuple):
@@ -214,6 +214,20 @@ def _check_root(video: Mapping[str, Any], found: str) -> None:
     """Raise a content fault if `found`, the root of the frames of `video`'s file, is not the one it states."""
     if video["frames_root"] != found:
         raise ContentFault("the frames of the video are not the frames root it carries")
+
+
+def require_grid(line: Timeline) -> None:
+    """Refuse a video whose frames a clip would time on one grid cell.
+
+    Raises:
+        UnsupportedInput: naming the grid and the frame rate, if two frames round to one time on `TIME_GRID_NS`.
+    """
+    if numpy.any(numpy.diff((line.times_ns + TIME_GRID_NS // 2) // TIME_GRID_NS) == 0):
+        rate = round(NS_PER_S / line.step_ns)
+        raise UnsupportedInput(
+            f"frames about {line.step_ns} ns apart ({rate} fps) fall in one cell of the {TIME_GRID_NS} ns grid "
+            "clips are timed on, so a clip would merge them"
+        )
 
 
 def require_video(value: object) -> None:

@@ -17,7 +17,7 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.files import keep_fresh, output_dir, video_frames_identity, video_wire
 
 from senselab.item_faults import per_item
-from senselab.multimodal.frames import PyAvFrames, Range, StubFrames, Timeline, load, require_video
+from senselab.multimodal.frames import PyAvFrames, Range, StubFrames, Timeline, load, require_grid, require_video
 from senselab.signal.tasks.windowing import intervals_wire, seconds_ns
 
 __all__ = ["WORKER_MODULE", "handle", "load", "plan_cut"]
@@ -92,6 +92,7 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
         if spans["clock_id"] not in clocks:
             raise ContentFault(f"spans are on clock {spans['clock_id']!r}, the video on {sorted(clocks)}")
         line = state.timeline(video)
+        require_grid(line)
         ranges, starts, ends = plan_cut(line, numpy.asarray(spans["start_ns"]), numpy.asarray(spans["end_ns"]), pad_ns)
         extents = intervals_wire(starts, ends, spans["label"], spans["clock_id"], line.step_ns)
         found = [r for r in ranges if r is not None]

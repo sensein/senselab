@@ -382,3 +382,19 @@ def test_the_settings_are_a_validated_document() -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The backend satisfies the generated contract."""
     case()
+
+
+@pytest.mark.logic
+def test_a_video_whose_frames_fall_in_one_grid_cell_is_refused_with_the_grid_and_the_rate(tmp_path: Path) -> None:
+    """Frames under a millisecond apart (2000 fps) cannot be timed on the grid clips use: a typed refusal names both."""
+
+    class _Fast:
+        line = timeline_of([i * 500_000 for i in range(40)], None)
+
+        def timeline(self, video: Any) -> Timeline:  # noqa: ANN401, ARG002 - the engine's interface
+            return self.line
+
+    video = _video()
+    [result] = _cut(video, _spans((0, 1), video=video), tmp_path, engine=_Fast())
+    error = result["error"]
+    assert isinstance(error, UnsupportedInput) and "1000000 ns" in str(error) and "2000 fps" in str(error)

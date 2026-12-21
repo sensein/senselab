@@ -45,6 +45,8 @@ TOUCH_FRACTION = (
     4  # invariant: a live writer touches its directory at least four times in the staging age, as the store's own
 )
 SUFFIX = ".mp4"
+ROOT_SUFFIX = ".root"
+"""The suffix of the file beside a blob that records the frames root the host kept it under."""
 _NAME = re.compile(r"[0-9a-f]{64}\.mp4")
 _REQUEST = re.compile(r"[0-9a-f]{32}")
 _CONTENT = re.compile(r"[0-9a-f]{64}")
@@ -179,6 +181,8 @@ def _kept(store: Store, incoming: Path, form: Mapping[str, Any], stamp: Stamp) -
     if (taken.size, taken.content) != (claimed.stamp.size, claimed.stamp.content):
         raise ContentFault(f"the stamp of the output file {source} does not describe its bytes")
     target = _install(store, incoming, source.name, taken, stamp)
+    if claimed.frames_root is not None:
+        _record_root(store, taken.content, claimed.frames_root)
     try:
         stamping.remember(target, taken, target.stat().st_ctime_ns)
         return wire_form(
@@ -229,6 +233,42 @@ def _install(store: Store, incoming: Path, name: str, taken: FileStamp, stamp: S
         finally:
             if origin is not request:
                 origin.close()
+
+
+def _record_root(store: Store, content: str, root: str) -> None:
+    """Record, beside the blob of `content`, that it decodes to the frames of `root`.
+
+    Raises:
+        ContentFault: the blob is already recorded under another root.
+    """
+    final, staged = f"{content}{ROOT_SUFFIX}", f"{uuid.uuid4().hex}.part"
+    with store.sidecar(SIDECAR) as blobs, blobs.child(content) as holder:
+        with holder.open_new(staged, store.policy.file_mode) as file:
+            file.write(root.encode())
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            holder.link(staged, final)
+        except FileExistsError:
+            with holder.open_read(final) as file:
+                found = file.read().decode()
+            if found != root:
+                raise ContentFault(f"the bytes {content[:12]} are recorded under another frames root") from None
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                holder.unlink(staged)
+        holder.sync()
+
+
+def recorded_root(source: Path, content: str) -> str | None:
+    """Return the frames root the host recorded for the blob at `source`, a kept file of content `content`, or None."""
+    blob = source.parent
+    if source.name != f"{content}{SUFFIX}" or blob.name != content:
+        return None
+    try:
+        return (blob / f"{content}{ROOT_SUFFIX}").read_text("ascii")
+    except (OSError, ValueError):
+        return None
 
 
 def _present(parent: Any, name: str) -> bool:  # noqa: ANN401 - an open StorageDir

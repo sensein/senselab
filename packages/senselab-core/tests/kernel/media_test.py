@@ -75,7 +75,7 @@ def test_a_video_with_a_frames_root_is_identified_by_its_frames(tmp_path: Path) 
     root = "f" * 64
     a, b = _with_frames(one, root), _with_frames(two, root)
     assert a.identity == b.identity and a.stamp != b.stamp
-    assert a.identity == "content:" + identity_digest("video-frames@1", {"frames": root})
+    assert a.identity == "content:" + identity_digest("video-frames@2", {"frames": root})
     assert a.identity not in (one.identity, two.identity)
     assert _with_frames(one, "e" * 64).identity != a.identity
 

@@ -2,6 +2,7 @@
 
 import functools
 import importlib
+import re
 import typing
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -13,7 +14,7 @@ from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import Keyed, content_identity
 from senselab_core.kernel.declare import TaskSpec, kernel_types, list_item
-from senselab_core.kernel.formats import readable
+from senselab_core.kernel.formats import FORMAT_PATTERN, readable
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Recording
@@ -88,6 +89,22 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
     except ValueError as exc:
         raise OutputTypeMismatch(f"an output of {spec.name!r} holds an invalid absence: {exc}") from exc
     return out
+
+
+def wire_formats_in(outputs: object) -> list[str]:
+    """Return the sorted wire format tags of the forms held anywhere in `outputs`, once each."""
+    found: set[str] = set()
+    pending = [outputs]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, Mapping):
+            tag = node.get("format")
+            if isinstance(tag, str) and re.fullmatch(FORMAT_PATTERN, tag):
+                found.add(tag)
+            pending.extend(node.values())
+        elif isinstance(node, list | tuple):
+            pending.extend(node)
+    return sorted(found)
 
 
 def port_identities(read: Mapping[str, object], policy: IdentityPolicy) -> dict[str, Keyed]:

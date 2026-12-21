@@ -3535,7 +3535,7 @@ class video:
     """The `video.*` tasks."""
 
     class Standardize(ConfiguredTask):
-        """The configured, immutable task video.standardize v1 (transform): video -> video."""
+        """The configured, immutable task video.standardize v2 (transform): video -> video."""
 
         name = "video.standardize"
 

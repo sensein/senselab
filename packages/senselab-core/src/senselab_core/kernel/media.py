@@ -22,7 +22,7 @@ class Video(Formatted):
     `identity` is `"content:" + identity_digest("video-file@1", {"content": <the root of the file's content
     identity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. A video
     with a `frames_root`, the content root of its decoded frames, is identified by them instead
-    (`video-frames@1`), so equal frames in two files are one identity. The path and the stamp's stat fields are not in
+    (`video-frames@2`), so equal frames in two files are one identity. The path and the stamp's stat fields are not in
     it, so one file at two paths is one identity. `anchor` ties the clock, whose zero is the container's start, to
     absolute time. The host reads only the bytes; the streams are read by the task that decodes the file.
     """

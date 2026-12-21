@@ -138,3 +138,25 @@ def test_a_frames_root_in_a_wire_mapping_is_refused_as_an_input(tmp_path: Path) 
     for port_type in ("Video", "Sequenced"):
         with pytest.raises(runtime_call.InputUnreadable, match="frames root"):
             runtime_call.bind_input("series", port_type, wire_form(claimed))
+
+
+def test_a_video_object_states_a_frames_root_only_if_the_host_recorded_it_for_its_bytes(tmp_path: Path) -> None:
+    """A clip the host kept binds with its root; another's root, or a root on any other file, is refused as an input."""
+    from senselab_core.kernel.wire import from_wire_form  # noqa: PLC0415
+    from senselab_core.runtime import blobs  # noqa: PLC0415
+    from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415
+    from senselab_worker.files import video_wire  # noqa: PLC0415
+
+    store = open_store(tmp_path / "store", tmp_path / "work")
+    incoming = blobs.incoming_dir(store)
+    (incoming / "c.mp4").write_bytes(b"clip bytes")
+    source = synth_video(tmp_path / "a.avi", frames=FRAMES)
+    [form] = blobs.keep(store, incoming, [video_wire(incoming / "c.mp4", source.anchor.model_dump(), "ab" * 32)])
+    clip = from_wire_form(form)
+    assert isinstance(clip, Video)
+    assert runtime_call.bind_input("series", "Sequenced", clip)[1] == clip
+    other = Video(source=clip.source, stamp=clip.stamp, anchor=clip.anchor, frames_root="cd" * 32)
+    on_file = Video(source=source.source, stamp=source.stamp, anchor=source.anchor, frames_root="ab" * 32)
+    for lying in (other, on_file):
+        with pytest.raises(runtime_call.InputUnreadable, match="frames root"):
+            runtime_call.bind_input("series", "Sequenced", lying)

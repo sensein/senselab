@@ -58,7 +58,7 @@ def test_the_task_is_a_video_to_video_transform_on_the_inputs_clock() -> None:
     """`video.standardize` takes a `Video` and gives one `like` its input, the fields the brief names."""
     spec = REGISTRY.spec(TASK)
     assert (spec.version, spec.kind, dict(spec.inputs), dict(spec.outputs), dict(spec.like)) == (
-        "1",
+        "2",
         "transform",
         {"video": "Video"},
         {"video": "Video"},

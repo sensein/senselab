@@ -480,3 +480,12 @@ def test_per_item_time_and_peak_memory_of_a_crop_at_1_and_100_items(
     record_property("crop_scale", json.dumps(measured))
     if SCALE in os.environ:
         Path(os.environ[SCALE]).write_text(json.dumps(measured))
+
+
+def test_a_2000_fps_video_is_refused_with_a_typed_error_naming_the_grid(
+    real_worker: RealWorkers, tmp_path: Path
+) -> None:
+    """Frames half a millisecond apart cannot be timed on the clip grid: `UnsupportedInput`, not a muxer error."""
+    mp4, _ = _clips(_python(real_worker), tmp_path / "src", frames=40, rate=2000)
+    result = _crop(real_worker, mp4, _spans(mp4, (0, 10), step=NS // 2000), tmp_path / "out")
+    assert result["error"]["type"] == "UnsupportedInput" and "grid" in result["error"]["message"]

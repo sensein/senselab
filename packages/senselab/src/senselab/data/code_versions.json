@@ -70,7 +70,7 @@
         "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
         "senselab.metrics.tasks.wer": "297c184a4310c88ff614983c025ac8eb19d4bcb192673c9bfaf934e448516350",
         "senselab.multimodal.backend": "203f16a040ae2fe3c8437c22ff4e6358c5e296f8365926060cd4f874c1d7ef56",
-        "senselab.multimodal.frames": "46f644b47730b3c57b8125b8044880073238576049c1e7a20df51f6a13f449c4",
+        "senselab.multimodal.frames": "48eb083b2a2e2b0a46a21e303169c7a76a031fb94e2bdea3235f6662ee8bf9b0",
         "senselab.multimodal.tasks.demux.declaration": "340235a6f0e16074ed5bd4430bdcbd7c939b9a9134687a1878cae0d3fd558554",
         "senselab.multimodal.tasks.demux.pyav": "06358363af183a5849f2ec975c88e00369556ea13cec3f16b97d2ada693af729",
         "senselab.multimodal.tasks.demux.pyav_backend": "6b8ca13d0828a4c7e556be2faa33883b5fb8d019ffd21a16ef30aa865e4580b3",
@@ -78,7 +78,7 @@
         "senselab.signal.tasks.channels": "bd4bd2ee05d09eab32ad647b2ac6cde8963ec68634cead73beaa2494fbb95244",
         "senselab.signal.tasks.crop": "05276eb1a609e0b094e75209cdff888d8c8abd5ce1a1b6e2889009a54f3ae3f9",
         "senselab.signal.tasks.crop_pyav_backend": "870f2e24ba6b4a4b420e17437192e01d7fd981be0134f765fb7ba1640524508d",
-        "senselab.signal.tasks.crop_video": "bfe89f436cb066bfa9e5b17c0bd8db8c6a5a1a07122432c823345ccb0c3ebf88",
+        "senselab.signal.tasks.crop_video": "fca460dadab1f60b0ac605f2ccc16d497a6d2fa18bcd04106443ab63025e59e7",
         "senselab.signal.tasks.envelope": "c50205602787bcdd6925f9bff6b8ee74ee451094097e8dca7c29fb394f3ff78d",
         "senselab.signal.tasks.filter": "3b6d8f3cb8508e200bee05099a760e97561f25e69bbfb1c44dfd71d88ea2ad4e",
         "senselab.signal.tasks.floor": "472c36456c2a22626c6dbd423e5072b741eace1177491639b7438dd19a1ea1af",
@@ -171,10 +171,10 @@
         "senselab_worker.chunked": "1b7baaaa9f2bb8fb2acdbd706e069f1e23a309c1556174d27a9dcea05b2c8862",
         "senselab_worker.codec": "0c6cc6a8d60fffa3cf8aa1f6aeb0a6be108ba2ecbb5716409360caef5efcba94",
         "senselab_worker.container": "d0f0006369010ee4071acf9d544f67515de15249cd741274ae5429d5c502ab11",
-        "senselab_worker.digest": "857ed094f3fb0587c4bad10f891cb8627b49bf4fa33ab7d745e252c1816b20e3",
+        "senselab_worker.digest": "881633ac63c3dcfdb28552067ba769e122f3d34ecc444dd014e48c1d7e4c7fa1",
         "senselab_worker.fake": "5cc20dd4cfe7ceef071111b28a648885cdcbce10f8723f07f173f3a58ce17c01",
         "senselab_worker.faults": "867ad786507a8d88726ec65d4e5b7dd8d97e70c70a3e413c04eb0330cedc3e47",
-        "senselab_worker.files": "2d1dd14ed1f6dc0ecc7370bdcb2c7593c5a8ec4dcf53ddbeb88a76c8443f8969",
+        "senselab_worker.files": "0b60264cc645c98cd5ba318727825fe0f27e5e8fda5d2cc9f47c86c5af4c0fd5",
         "senselab_worker.hashing": "83f5edc350553a82204bc6bc6e2b0a23c0bd644c7c886ca5d247eafb423311fe",
         "senselab_worker.notes": "2aa7c4693a8b3f335cc9a19ecac5f066bc1dca65fddf163ea5e82e83b08d072c",
         "senselab_worker.ownership": "56ff8374bb5b9034c156ed2961a10f0c963ef8db82d32e0e1b14730ac37203c5",
@@ -3180,7 +3180,7 @@
             ]
         },
         "video.standardize": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.video.tasks.standardize.api",
                 "senselab.video.tasks.standardize.settings",
@@ -3209,7 +3209,7 @@
             ]
         },
         "video.standardize/libx264": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.video.tasks.standardize.ffmpeg",
@@ -3242,7 +3242,7 @@
             ]
         },
         "video.standardize/nvenc": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.video.tasks.standardize.ffmpeg",

@@ -48,6 +48,7 @@ from senselab_core.runtime.execution.outputs import (
     as_wire,
     held_value,
     result_identities,
+    wire_formats_in,
 )
 from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
@@ -268,6 +269,7 @@ def _settled(
         notes,
         encodings=encodings,
         blobs=blobs.listed(outputs),
+        formats=wire_formats_in(outputs),
     )
     outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of

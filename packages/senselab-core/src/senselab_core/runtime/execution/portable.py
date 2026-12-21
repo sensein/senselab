@@ -38,6 +38,7 @@ from senselab_core.kernel.identity import (
     policy_slice,
 )
 from senselab_core.kernel.license import License
+from senselab_core.kernel.wire import RETIRED_WIRE_FORMATS
 from senselab_core.runtime import blobs
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.compare import compare
@@ -102,6 +103,8 @@ NOTES = "notes"
 """The key of `JOB`'s section listing the segments the job's item left unplaced, as `Unplaced` records."""
 ENCODING = "encoding"
 """The key of `JOB`'s section listing how a video encoder produced the job's output, as `EncodeMode` records."""
+FORMATS = "formats"
+"""The key of `JOB`'s section listing the wire format tags the job's outputs hold (`outputs.wire_formats_in`)."""
 BLOBS = "blobs"
 """The key of `JOB`'s section listing the blobs the job's entry names, each `{blob, size}` (`blobs.listed`)."""
 ENCODING_ATTRIBUTE = "senselab:encoding"
@@ -310,13 +313,15 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     *,
     encodings: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
+    formats: Sequence[str] = (),
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
     `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS` and `ELEMENT_LENGTHS`; `absent` the
     absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
     `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
-    `EncodeMode` records; `blobs` the files its entry names, which reuse checks are still there.
+    `EncodeMode` records; `blobs` the files its entry names, which reuse checks are still there; `formats` the wire
+    formats its outputs hold, which reuse refuses once one is retired.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -330,6 +335,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             NOTES: [dict(n) for n in notes],
             ENCODING: [dict(n) for n in encodings],
             BLOBS: [dict(b) for b in blobs],
+            FORMATS: list(formats),
         }
         _VERIFIED.pop(checksum, None)
 
@@ -504,6 +510,13 @@ def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:
     return found if isinstance(found, list) else []
 
 
+def recorded_formats(context: Mapping[str, Any]) -> list[str]:
+    """Return the wire formats an entry's recorded `context` names (`ran`): none for an entry that recorded none."""
+    section = context.get(JOB)
+    found = section.get(FORMATS) if isinstance(section, Mapping) else None
+    return [f for f in found if isinstance(f, str)] if isinstance(found, list) else []
+
+
 def recorded_blobs(context: Mapping[str, Any]) -> list[Any]:
     """Return the blobs an entry's recorded `context` names (`ran`): none for an entry that recorded none."""
     section = context.get(JOB)
@@ -590,6 +603,11 @@ class SenselabReuse:
             return True
         return blobs.missing(self._store, listed)
 
+    @staticmethod
+    def _retired(candidate: Candidate) -> bool:
+        """Whether the entry recorded an output in a wire format that is retired: the job runs again."""
+        return any(tag.split(".", 1)[0] in RETIRED_WIRE_FORMATS for tag in recorded_formats(candidate.context))
+
     def decide(self, candidate: Candidate, run: RunConfig, key: str, here: ExecutionContext) -> Verdict:
         """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
@@ -599,7 +617,7 @@ class SenselabReuse:
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
-        if self._lost_blobs(candidate):
+        if self._lost_blobs(candidate) or self._retired(candidate):
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         if other_slice(candidate.context, run.identity_policy):
