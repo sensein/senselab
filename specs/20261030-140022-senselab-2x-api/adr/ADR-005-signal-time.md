@@ -201,32 +201,48 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 - `Sequenced` is a port protocol (a `time_axis`: `samples` for a regular series, `frames` for a `Video`), and `RegularSeries`
   extends it. `signal.windows` and `signal.crop` take a `Sequenced` series, so a video is cut by the tasks that cut a
   series (P-26, P-37); `RegularSeries` ports are unchanged. `crop`'s `clips` are `like` the series.
-- A backend declares the concrete type it reads through a protocol port (`BackendSpec.input_types`, `{"series": "Video"}`).
-  The `numpy` backends read series and refuse a video (`UnsupportedInput`, naming `pyav`); the `pyav` backends read a video.
-  A backend is chosen by the profile's `stack_preferences`, not by the input's type, so a video is cut under a profile that
-  lists the stack `pyav` for the task. The generated contract cases give a backend the inputs it declares.
+- A backend declares the concrete type it reads through a protocol port (`BackendSpec.input_types`, `{"series": "Video"}`);
+  it may retype only a port the task declares as a protocol, to a type that port accepts. The runtime decides a request's
+  video ports (its output directory, the blobs kept) from the placed backend's input types, the rule the generated contract
+  cases use. The `numpy` backends read series and refuse a video, and the `pyav` backends read a video and refuse anything
+  else, each with `UnsupportedInput` naming the other.
+- **One stack per task per run.** A backend is chosen by the profile's `stack_preferences` and placement is per task, so
+  one run cuts either the series or the videos of its inputs, not both: a pipeline that crops the audio and the video of one
+  recording is two runs, or a placement that reads input types (R-384).
 - A `Video` may carry `frames_root`, the content root (`content_root` over chunks of the stream on the `content_identity`
-  chunk grid) of its decoded frames: the stream is a header (pixel layout, size), then each frame's time in ns from the first
-  frame (little-endian int64) and its pixel bytes as decoded (native layout), then the frame count. A video with a root is
-  identified by it (`"content:" + identity_digest("video-frames@1", {"frames": root})`, derived by validation) instead of by
-  its file's bytes, so equal frames in two files are one value and one key (P4-14). `video@1.1` and `video-blob@1.1` carry it.
-  `video@1` compares by `identity`, `frames_root` and `anchor` (stamp and path `ignored`).
+  chunk grid) of its decoded frames: the stream is a header (time grid, pixel layout, size), then each frame's time in ns
+  from the first frame (little-endian int64) and its pixel bytes as decoded (native layout), then the frame count. A frame's
+  time is its container time rounded to a millisecond (Matroska's tick, the coarsest container time base in use), rounded
+  on the container's own clock and then taken from the first frame's, so one stream in an MP4 and in a Matroska file is one
+  stream. A video with a root is identified by it (`"content:" + identity_digest("video-frames@1", {"frames": root})`,
+  derived by validation) instead of by its file's bytes, so equal frames in two files are one value and one key (P4-14).
+- A root is a worker's result, not an input's. A wire mapping that states one is refused when it is bound as an input
+  (`InputUnreadable`); the root of a clip the runtime kept is read from its entry, and a worker that reads a video that
+  states a root decodes it and checks the root against its frames, a mismatch being a content fault. The kernel validates the
+  form only; it never decodes.
+- `video@2.0` and `video-blob@2.0` carry the root; `video@1` and `video-blob@1` are retired, so a stored entry in either is
+  not read and its job runs again. `video@2` compares by `identity`, `frames_root` and `anchor` (stamp and path `ignored`).
 - A clip is the frames of a span, at or after its start and before its end, widened by `pad_s` and stopped at the video's
-  start and end; it is the video stream only. It is re-encoded (H.264 in an MP4, `yuv420p`, x264 `crf`, `preset`, `threads`
-  and a time base of `1/ticks_per_second`, backend param `settings`): stream copy cuts at keyframes, so a clip would hold
-  frames outside its span. The settings are in the call's identity, and the encode is a note of the result (mode `encode`,
-  encoder `libx264`) recorded as for `video.standardize`. The clip's root is of the frames its file decodes to, digested in
-  the worker after the encode, so it names what was kept and does not depend on an encoder being reproducible; equal frames
-  from two containers share a clip's identity when the encode is reproducible (it is for one PyAV build and thread count).
+  start and end; it is the video stream only. It is re-encoded (H.264 in an MP4, `yuv420p`, x264 `crf`, `preset`, `threads`,
+  a fixed nominal `frame_rate`, frame times on the millisecond grid and a time base of `1/ticks_per_second`, backend param
+  `settings`): stream copy cuts at keyframes, so a clip would hold frames outside its span. The settings are in the call's
+  identity, and the encode is a note of the result (mode `encode`, encoder `libx264`). The clip's root is of the frames its
+  file decodes to, digested in the worker after the encode, so it names what was kept; equal frames from two containers share
+  a clip's identity when the encode is reproducible (it is for one PyAV build and thread count, measured on one CPU model).
   A frame of an odd width or height is a content fault (yuv420p needs even sides; `video.standardize` crops to even).
 - A clip is on a clock of its own, its identity; its absolute start is the video's plus its first frame's instant, and
   `extents` (the first frame's instant to the next frame's or the video's end, on the spans' clock) are what `signal.place`
-  reads, as for a series. A span that starts before the video, ends after it, leaves no frame or is on another clock is a
-  content fault.
-- Frame times are the container's, in ns from its start (the earliest stream start), read from the first video stream's packet
-  timestamps; the step is their median spacing and the video ends one step after its last frame. `signal.windows` plans over
-  `[0, end)` as for a series; `align="frames"` moves each edge to the first frame time at or after it and a window left with
-  no frame is a content fault. Only the video backend takes `frames`.
+  reads, as for a series. A span that starts before the video, ends after it or is on another clock is a content fault. A
+  span that holds no frame (over a gap of a variable-rate video, between two frames or of no length) has an `Absent`
+  clip, cause `no-frames`, and its own extent; the item goes on.
+- Frame times are those of the frames the first video stream decodes to, in ns from the container's start (the earliest
+  stream start): a file with an edit list (a lossless trim) lists packets that never decode, so packet times are not used.
+  The step is their median spacing and the video ends one step after its last frame. `signal.windows` plans over `[0, end)`
+  as for a series; `align="frames"` moves each edge to the first frame time at or after it, and a window left with no frame
+  (over a gap) has zero length and keeps its label, so `windows` then `crop` is `Absent` for it. Only the video backend takes
+  `frames`.
+- A path for a `Sequenced` port opens as audio if it is a sound file and as a video otherwise; a wire mapping is bound by
+  its format tag. Anything else is `InputUnreadable`.
 - `frames.sample(times, fps, end)` is the one frame-sampling rule: instants from the first frame every `1/fps` s while a whole
   period fits before the end, each taking the latest frame at or before it; 1.x's `_resample_indices` at #646 is its parity
   reference.
@@ -236,5 +252,6 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 - **Lossless encode so that a clip's frames are the source's.** Files several times larger, and an H.264 profile (High 4:4:4
   Predictive) that other decoders refuse, for an identity that the decoded digest already makes honest.
 - **A second pair of tasks for video.** One behaviour in two tasks (P-37).
-- **Choosing the backend from the input's type.** Placement does not read values; a profile preference is the existing
-  mechanism, and a placement that does is a separate change.
+- **Choosing the backend per item from its input's type.** Placement does not read values; it is R-384.
+- **Digesting the container's frame times as they are.** One stream in two containers would be two identities, since their
+  time bases round the same times differently (33 ms and 33.333 ms at 30 fps).
