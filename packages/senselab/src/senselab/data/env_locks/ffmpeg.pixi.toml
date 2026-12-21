@@ -1,0 +1,9 @@
+[workspace]
+name = "senselab-ffmpeg"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.12.*"
+numpy = "*"
+ffmpeg = { version = "*", build = "gpl_*" }

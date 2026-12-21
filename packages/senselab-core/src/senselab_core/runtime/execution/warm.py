@@ -28,17 +28,17 @@ import attrs
 from pydantic import BaseModel
 from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
-from senselab_worker.faults import FaultClass, ProtocolError, classification
+from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, classification
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
-from senselab_core.runtime import locks
+from senselab_core.runtime import blobs, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import FaultRecord, Unplaced
+from senselab_core.runtime.execution.executor import NOTE, EncodeMode, FaultRecord, Unplaced
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -183,12 +183,20 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
             {"id": str(i), "inputs": dict(j.values) if c.placement.backend.env.kind == "host" else as_wire(j.values)}
             for i, c, j in members
         ]
-        results = model_of(worker).run(items, json.loads(request))
-        failures = [FaultRecord.of(r["error"]) for r in results if "error" in r]
-        if (oom := next((f for f in failures if f.fault_class is FaultClass.RESOURCE), None)) is not None:
-            raise ItemFailed(oom)
-        for (index, carry, job), result in zip(members, results, strict=True):
-            found[index] = _settled(carry, job, result, started)
+        first = members[0][1]
+        send, incoming = blobs.request_params(
+            members[0][2].call.task, json.loads(request), worker_store(first.store, first.work)
+        )
+        try:
+            results = model_of(worker).run(items, send)
+            failures = [FaultRecord.of(r["error"]) for r in results if "error" in r]
+            if (oom := next((f for f in failures if f.fault_class is FaultClass.RESOURCE), None)) is not None:
+                raise ItemFailed(oom)
+            for (index, carry, job), result in zip(members, results, strict=True):
+                found[index] = _settled(carry, job, result, started, incoming)
+        finally:
+            if incoming is not None:
+                blobs.discard(worker_store(first.store, first.work), incoming)
     return found
 
 
@@ -207,20 +215,33 @@ def _failed(exc: ItemFailed) -> ItemFailed:
     return exc
 
 
-def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], started: datetime) -> object:
-    """Return one job's outputs from its item's `result`, noting its run facts (`ran`), or the `ItemFailed` it is."""
+def _settled(
+    carry: JobCarry, job: Job, result: Mapping[str, typing.Any], started: datetime, incoming: Path | None = None
+) -> object:
+    """Return one job's outputs from its item's `result`, noting its run facts (`ran`), or the `ItemFailed` it is.
+
+    The files of its video ports, written under `incoming`, are kept in the store (`blobs.keep_ports`), and its entry
+    holds them as blobs (`blobs.as_entry`).
+    """
     if "error" in result:
         return _failed(ItemFailed(FaultRecord.of(result["error"])))
     policy = carry.run.identity_policy
     try:
-        notes = [Unplaced.model_validate(n).model_dump(mode="json") for n in result.get("notes", ())]
+        given = [NOTE.validate_python(n) for n in result.get("notes", ())]
     except ValueError as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
+    notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
+    encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
+    store = worker_store(carry.store, carry.work)
     try:
-        read, outputs = as_stored(job.call.task, as_wire(result["outputs"]), job.anchors)
+        wired = as_wire(result["outputs"])
+        if incoming is not None:
+            wired = blobs.keep_ports(job.call.task, store, incoming, wired)
+        read, outputs = as_stored(job.call.task, wired, job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
-    except OutputTypeMismatch as exc:
+    except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
+    outputs = blobs.as_entry(outputs)
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
@@ -240,6 +261,8 @@ def _settled(carry: JobCarry, job: Job, result: Mapping[str, typing.Any], starte
         classes_in(outputs),
         absent,
         notes,
+        encodings=encodings,
+        blobs=blobs.listed(outputs),
     )
     outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of

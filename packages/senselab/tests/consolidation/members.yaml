@@ -6,6 +6,7 @@ marks:
   provisional:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
+    4e2a823766190d43a848b0b79f74aea76cc9efc4: feat/video-standardize-encoding
 ceiling: 33
 groups:
 - id: C-1
@@ -25,7 +26,7 @@ groups:
     line: 77
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d2d02a3906f47504c61070f127def102ed3ffb18e161adabe7339e9f8f909218
+    sha256: b5d5b80ce65e8f737992b69602ab0c0848551a7c43cbf84f15f378b7b0139d5a
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,7 +1159,7 @@ groups:
     line: 38
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d2d02a3906f47504c61070f127def102ed3ffb18e161adabe7339e9f8f909218
+    sha256: b5d5b80ce65e8f737992b69602ab0c0848551a7c43cbf84f15f378b7b0139d5a
     owner: 1b
     status: open
     former_defaults: {}
@@ -2110,7 +2111,7 @@ groups:
     line: 61
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d2d02a3906f47504c61070f127def102ed3ffb18e161adabe7339e9f8f909218
+    sha256: b5d5b80ce65e8f737992b69602ab0c0848551a7c43cbf84f15f378b7b0139d5a
     owner: 1b
     status: open
     former_defaults: {}
@@ -3550,3 +3551,38 @@ groups:
     owner: not migrated
     status: not migrated
     former_defaults: {}
+- id: C-49
+  replacement: video.standardize
+  version: '1'
+  owner: 29d
+  status: closed
+  members:
+  - name: standardize_video_encoding
+    task: video.standardize
+    params:
+      profile: archival
+    backend: libx264
+    model:
+    replaces: src/senselab/video/tasks/standardize_encoding/api.py:standardize_video_encoding
+    line: 504
+    mark: 4e2a823766190d43a848b0b79f74aea76cc9efc4
+    source: src/senselab/video/tasks/standardize_encoding/api.py
+    sha256: c14238c0bc830ce6d35261d83330a75089e82ffade047210702a69a6563e780e
+    pool_sha256:
+    owner: 29d
+    status: ported
+    former_defaults:
+      profile: "'archival'"
+      resolution_mode: "'fit'"
+      resolution_multiple: '2'
+      fps: None
+      audio_rate: None
+      audio_channels: None
+      crf: '23'
+      threads: '4'
+      backend: "'libx264'"
+      allow_copy: 'True'
+      verify: 'True'
+      model: None
+      cache_dir: None
+      max_seconds: None

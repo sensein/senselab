@@ -9,6 +9,9 @@ content:
 - no-speech
 - out-of-protocol
 - not-measured
+- no-video
+- no-frames
+- unreadable
 # The run could not produce the value now: the absence is never served from the store.
 environment:
 - awaiting-review

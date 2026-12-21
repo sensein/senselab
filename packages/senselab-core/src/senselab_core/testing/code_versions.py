@@ -1,4 +1,4 @@
-"""The code-version record (`code-versions@1`): each declaration's version and the digests of its implementation.
+"""The code-version record (`code-versions@2`): each declaration's version and the digests of its implementation.
 
 A task's implementation is the module that declared it and its declared `data_sources`; a backend's adds its worker
 modules. The modules are closed over their imports from their own top-level package and the kernel packages
@@ -14,6 +14,7 @@ lists what one record re-recorded at an unchanged version against another.
 import ast
 import importlib.util
 import json
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from importlib import resources
 from pathlib import Path
@@ -24,7 +25,7 @@ from senselab_worker.digest import file_digest, identity_digest
 
 from senselab_core.kernel.declare import Registry
 
-FORMAT = "code-versions@1"
+FORMAT = "code-versions@2"
 SOURCE_TAG = "source@2"
 DATA_TAG = "file@1"
 VENDORED = "senselab_core.vendor"
@@ -358,19 +359,38 @@ def read_record(path: Path) -> dict[str, Entry]:
 
     Raises:
         FileNotFoundError: the file does not exist.
-        ValueError: if the file is not `code-versions@1`.
+        ValueError: if the file is not `code-versions@2`.
     """
     if not path.is_file():
         raise FileNotFoundError(f"{path.name}: the code-version record is missing; restore it from version control")
     data = json.loads(path.read_text("utf-8"))
     if data.get("format") != FORMAT:
         raise ValueError(f"{path.name} is not {FORMAT}")
-    return {name: Entry(e["version"], dict(e["sources"])) for name, e in data["declarations"].items()}
+    digests = data.get("modules", {})
+    return {
+        name: Entry(
+            e["version"],
+            dict(e["sources"]) if isinstance(e["sources"], dict) else {s: digests[s] for s in e["sources"]},
+        )
+        for name, e in data["declarations"].items()
+    }
 
 
 def write_record(path: Path, record: Mapping[str, Entry]) -> None:
-    """Write `record` to `path` as `code-versions@1`, sorted."""
-    declarations = {
-        n: {"version": e.version, "sources": dict(sorted(e.sources.items()))} for n, e in sorted(record.items())
-    }
-    path.write_text(json.dumps({"format": FORMAT, "declarations": declarations}, indent=4) + "\n", "utf-8")
+    """Write `record` to `path` as `code-versions@2`, sorted.
+
+    Each source's digest is written once, the commonest of the entries that name it, and an entry lists the sources it
+    names; an entry whose digest of a source is another holds all its digests itself.
+    """
+    counted: dict[str, Counter[str]] = {}
+    for entry in record.values():
+        for source, digest in entry.sources.items():
+            counted.setdefault(source, Counter())[digest] += 1
+    digests = {source: counts.most_common(1)[0][0] for source, counts in sorted(counted.items())}
+    declarations: dict[str, dict[str, object]] = {}
+    for name, entry in sorted(record.items()):
+        agrees = all(digests[s] == d for s, d in entry.sources.items())
+        sources = sorted(entry.sources) if agrees else dict(sorted(entry.sources.items()))
+        declarations[name] = {"version": entry.version, "sources": sources}
+    document = {"format": FORMAT, "modules": digests, "declarations": declarations}
+    path.write_text(json.dumps(document, indent=4) + "\n", "utf-8")

@@ -24,6 +24,7 @@
 """
 
 import contextlib
+import ctypes
 import errno
 import logging
 import os
@@ -168,6 +169,66 @@ def set_mode(fd: int, mode: int) -> None:
         except PermissionError:
             if attempt == mode & ~stat.S_ISGID:
                 raise
+
+
+_AT_FDCWD = -100  # invariant: the value of AT_FDCWD in <fcntl.h> on Linux
+_RENAME_NOREPLACE = 1  # invariant: renameat2's flag on Linux
+_RENAME_EXCL = 4  # invariant: renamex_np's flag on macOS
+
+
+def rename_no_replace(parent: Path, source: str, target: str) -> None:
+    """Rename `source` to `target` in the directory at `parent`, which must not hold `target`.
+
+    The kernel refuses to replace it where the file system has such a rename (`renameat2` or `renamex_np`); where it
+    has none, which it says with `EINVAL`, `ENOSYS` or `ENOTSUP`, or libc lacks both, the name is checked first, which
+    leaves a window: a non-empty directory made in it is refused, an empty one is replaced.
+
+    Raises:
+        FileExistsError: `target` exists.
+        FileNotFoundError: `source` does not.
+    """
+    old, new = os.fspath(parent / source).encode(), os.fspath(parent / target).encode()
+    libc = ctypes.CDLL(None, use_errno=True)
+    done: int | None = None
+    if hasattr(libc, "renameat2"):
+        done = libc.renameat2(_AT_FDCWD, old, _AT_FDCWD, new, _RENAME_NOREPLACE)
+    elif hasattr(libc, "renamex_np"):
+        done = libc.renamex_np(old, new, _RENAME_EXCL)
+    if done == 0:
+        return
+    if done is not None:
+        code = ctypes.get_errno()
+        if code == errno.EEXIST:
+            raise FileExistsError(code, os.strerror(code), str(parent / target))
+        if code in (errno.ENOENT, errno.EACCES, errno.EPERM, errno.EXDEV, errno.EBUSY):
+            raise OSError(code, os.strerror(code), str(parent / source))
+    if os.path.lexists(parent / target):
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(parent / target))
+    try:
+        os.rename(parent / source, parent / target)
+    except OSError as exc:
+        if exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
+            raise FileExistsError(exc.errno, os.strerror(exc.errno), str(parent / target)) from exc
+        raise
+
+
+def touch_directory(path: Path, expected: os.stat_result) -> bool:
+    """Set the times of the directory at `path` to now, if it is still the one `expected` describes; say if it was.
+
+    The times are not given, which needs only write permission on the directory, as a second user of a shared store has.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    try:
+        found = os.fstat(fd)
+        if (found.st_ino, found.st_dev) != (expected.st_ino, expected.st_dev):
+            return False
+        os.utime(fd, None)
+        return True
+    finally:
+        os.close(fd)
 
 
 _UMASK_LOCK = threading.Lock()

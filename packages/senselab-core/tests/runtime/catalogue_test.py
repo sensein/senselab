@@ -211,7 +211,7 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 @pytest.mark.logic
 def test_catalogue1_refused_as_retired() -> None:
     """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.1"):
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.2"):
         Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
 
 
@@ -238,10 +238,57 @@ def test_batch_evidence_is_a_passing_run_at_a_commit() -> None:
             BatchEvidence.model_validate({**RUN, **bad})
 
 
+INPUT = "{audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}}"
+
+
+def _with_input(body: str, fmt: str = "catalogue@2.2") -> str:
+    return _text(_entry(extra=f"input: {body}")).replace("catalogue@2.0", fmt)
+
+
+@pytest.mark.logic
+def test_an_entry_states_the_targets_its_processor_config_gives() -> None:
+    """A target holds its value and the processor config file and key it was read from; the catalogue serves them."""
+    catalogue = Catalogue.load(_with_input(INPUT))
+    entry = catalogue.entry("org/m")
+    assert entry.input is not None and entry.input.audio_rate is not None
+    assert entry.input.audio_rate.source.model_dump() == {"file": "preprocessor_config.json", "key": "sampling_rate"}
+    assert catalogue.input_targets("org/m") == {"audio_rate": 16000}
+    assert Catalogue.load(_text(_entry())).input_targets("org/m") == {}
+    with pytest.raises(UnknownModel):
+        catalogue.input_targets("org/other")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("body", "match"),
+    [
+        ("{}", "no target"),
+        ("{audio_rate: {value: 16000}}", "source"),
+        ("{audio_rate: {value: 16000.5, source: {file: p.json, key: k}}}", "audio_rate"),
+        ("{fps: {value: fast, source: {file: p.json, key: k}}}", "fps"),
+        ("{resolution: {value: [256], source: {file: p.json, key: k}}}", "resolution"),
+        ("{sampling_rate: {value: 1, source: {file: p.json, key: k}}}", "sampling_rate"),
+        ("{audio_rate: {value: 16000, source: {file: '', key: k}}}", "file"),
+    ],
+)
+def test_an_input_that_states_nothing_or_a_wrong_type_is_refused(body: str, match: str) -> None:
+    """An input names at least one target, each typed as the task's param and sourced."""
+    with pytest.raises(ValueError, match=match):
+        Catalogue.load(_with_input(body))
+
+
+@pytest.mark.logic
+def test_an_input_is_a_catalogue_2_2_field() -> None:
+    """A document that declares an older format and carries an `input` is refused."""
+    assert Catalogue.load(_with_input(INPUT))
+    with pytest.raises(ValueError, match="catalogue@2.2"):
+        Catalogue.load(_with_input(INPUT, "catalogue@2.1"))
+
+
 @pytest.mark.logic
 def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
-    """A catalogue is written as `catalogue@2.1`; a `catalogue@2.0` document carrying evidence is refused."""
-    assert Catalogue(entries=()).format == "catalogue@2.1"
+    """A catalogue is written as `catalogue@2.2`; a `catalogue@2.0` document carrying evidence is refused."""
+    assert Catalogue(entries=()).format == "catalogue@2.2"
     assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
     with pytest.raises(ValueError, match="catalogue@2.1"):
         Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")

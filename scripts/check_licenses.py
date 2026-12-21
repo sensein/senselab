@@ -355,6 +355,33 @@ def env_records(
     return out
 
 
+_CONDA_FILE = re.compile(r".*/(?P<name>[^/]+?)-(?P<version>[^-/]+)-[^-/]+\.conda$")
+
+
+def conda_pins(lock: Path) -> dict[str, tuple[str, str]]:
+    """The ``name -> (version, license)`` of each package of the pixi lock `lock`, the license as conda-forge declares it."""
+    out = {}
+    for pkg in yaml.safe_load(lock.read_text())["packages"]:
+        found = _CONDA_FILE.match(pkg["conda"])
+        if found is None or not pkg.get("license"):
+            raise ValueError(f"{lock.name}: {pkg['conda']} names no package or declares no license")
+        out[found["name"]] = (found["version"], pkg["license"])
+    return out
+
+
+def conda_records(lock: Path, today: str) -> dict[str, dict[str, Any]]:
+    """The ``env-licenses`` entries of a pixi lock: each package's declared license at its locked version, in name order."""
+    return {
+        name: {
+            "version": version,
+            "expression": expression,
+            "source": f"the license field of {name} {version} in {lock.name}, from conda-forge package metadata",
+            "verified": {"date": today, "how": "manual"},
+        }
+        for name, (version, expression) in sorted(conda_pins(lock).items())
+    }
+
+
 def vendored_records(policy: Policy, today: str) -> dict[str, dict[str, Any]]:
     """The ``env-licenses`` entries of the vendored code, from each source record."""
     out = {}
@@ -404,9 +431,15 @@ def main(argv: list[str]) -> int:
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--lock", metavar="NAME", help="check the pins of data/env_locks/NAME.txt")
     which.add_argument("--host", action="store_true", help="check the pins of the root lock's senselab closure")
+    which.add_argument("--pixi", metavar="NAME", help="write the records of data/env_locks/NAME.pixi.lock")
     parser.add_argument("--site", type=Path, help="read metadata from this site-packages instead of PyPI")
     parser.add_argument("--write", action="store_true", help="merge the records into data/env_licenses.yaml")
     args = parser.parse_args(argv)
+    if args.pixi:
+        records = conda_records(ENV_LOCKS / f"{args.pixi}.pixi.lock", date.today().isoformat())
+        write_env_records(ENV_LICENSES, args.pixi, records)
+        print(f"{len(records)} records of {args.pixi}")
+        return 0
     policy = load_policy()
     if args.lock or args.host:
         pins = lock_pins((ENV_LOCKS / f"{args.lock}.txt").read_text()) if args.lock else host_pins()

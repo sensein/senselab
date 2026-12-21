@@ -24,6 +24,12 @@ IMPORT_NAMES = {"pyannote_audio": "pyannote", "praat_parselmouth": "parselmouth"
 
 def _lock_libraries(env: str) -> set[str]:
     """Return the import names of the distributions in env `env`'s lock, torch and URL pins included (`-` is `_`)."""
+    if (LOCKS / f"{env}.pixi.lock").exists():
+        text = (LOCKS / f"{env}.pixi.lock").read_text("utf-8")
+        return {
+            n.lower().replace("-", "_")
+            for n in re.findall(r"^- conda: .*/([^/]+?)-[^-/]+-[^-/]+\.conda$", text, re.MULTILINE)
+        }
     text = (LOCKS / f"{env}.txt").read_text("utf-8")
     pins = re.search(r"^# torch: (.*)$", text, re.MULTILINE)
     names = re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:==| @ )", text, re.MULTILINE)

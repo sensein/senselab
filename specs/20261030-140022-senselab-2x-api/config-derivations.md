@@ -804,7 +804,7 @@ Three synthetic sentences carrying a name, a phone number, an address and a card
 
 ### content
 
-The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). A new content cause is a new entry here, not a string a task invents.
+The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). `no-video` (the file has no video stream), `no-frames` (its video stream decodes no frame) and `unreadable` (`ffprobe` cannot read the container), of `video.standardize`: the item cannot have the value, so the absence is a result and is reused. They are the 1.x error codes of those names; `empty-file`, `no-pts`, `encode-failed` and `timeout` are content faults, a failure of the call and not a property of the item, and `ffmpeg-missing` is the env's (an infrastructure fault). A new content cause is a new entry here, not a string a task invents.
 
 ### environment
 
@@ -1182,3 +1182,86 @@ Text and words are compared as letters and digits only, casefolded after NFKC, s
 ## packages/senselab-core/src/senselab_core/testing/contracts.py (Task 29a)
 
 `TRANSCRIPT_PORT` `transcript` names the port whose contract transcript has the text the contract `TextSpans` are over, so that a task reading both gets coherent items; a transcript on another port adds a last word set by the port, as before. Its words fill the contract audio (100 ms) and are timed on the nanosecond grid `CONTRACT_STEP_NS`. Every input of an item with one anchored recording is on that recording's clock, as the inputs of one recording are.
+
+## packages/senselab/src/senselab/video/data/standardize.yaml
+
+None of these values is fitted by this task: each is the value 1.x had at the head of #625, which ported the BBQS encoding
+helper's standard encode (MIT licence) and set the rest itself. They are data so that a profile is a named, recorded
+choice and a different one is another run, not a code change; a value fitted on a dataset would be that dataset's profile.
+
+### profiles
+
+`archival` is x264 `-preset slow` at CRF 23 and `transient` is `-preset veryfast` at CRF 23 with NVENC preset `p4`. The NVENC
+`-cq` is a different scale from x264's CRF, so `archival`, whose meaning is the x264 `slow` reference, has no NVENC preset and
+`nvenc` refuses it; 1.x's `archival` NVENC preset `p7` is dropped with that use.
+
+### gop
+
+A keyframe every `round(fps)` frames, one second of the rate, so a cut at a keyframe starts decodable (the 1.x rule); at most
+300 frames, and 30 when the rate is unknown (no `avg_frame_rate` and fewer than two timestamps).
+
+### audio
+
+AAC at 192 kbit/s up to two channels and 96 kbit/s a channel above that (1.x).
+
+### threads
+
+4 x264 threads (1.x). x264's output depends on its thread count, so it is fixed and does not follow the host's CPU count;
+the output is byte-reproducible for one ffmpeg build and this count.
+
+### geometry
+
+Every side is floored to a multiple of 2 when the call names no multiple: `yuv420p` subsamples chroma by two, so an odd side
+is not representable. A call's `resolution_multiple` must be a multiple of it.
+
+### check
+
+Output timestamps within 1 ms of the source's, each relative to its first frame (the container may shift the start); audio
+duration within 0.05 s (an AAC encode adds priming; a copy adds none); a resampled output's frame count within 2 of the span
+times the rate; frame spacings differ for a variable rate when they are more than 1 % of the median spacing and more than 1 ms
+from it. All are 1.x's.
+
+### timeouts
+
+An encode may take 12 hours (43200 s) and a probe one hour: 1.x's bounds, which only stop a hung `ffmpeg`.
+
+## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 29d)
+
+### conda-forge licenses of the `ffmpeg` env
+
+Added from the licenses its packages declare: `X11`, `HPND`, `HPND-sell-variant`, `MIT-open-group`, `bzip2-1.0.6`, `zlib-acknowledgement`, `IJG`, `TCL`, `AFL-2.1` and the libglvnd license (`LicenseRef-libglvnd`) are permission notices of the BSD and MIT kind and join the permissive group; `blessing` (SQLite) is a public-domain dedication; `GPL-3.0-only WITH GCC-exception-3.1` is the GCC runtime exception of the `-or-later` entry; `MPL-1.1`, `LGPL-2.0-only`, `LGPL-2.0-or-later`, `OFL-1.1` and `Ubuntu-font-1.0` are weak copyleft (file or library level, and the font licenses, whose copyleft stops at the font).
+
+## packages/senselab/src/senselab/data/env_locks/ffmpeg.pixi.toml (Task 29d)
+
+The env is the conda-forge `ffmpeg` of the `gpl_*` build, which enables libx264 (the encoder the 1.x standard needs) and the other GPL libraries, with `ffprobe`, and the `h264_nvenc` encoder that loads the driver's NVENC library at run time (the build constrains `__cuda >=12.8`). `python 3.12.*` is the version of the other envs and `numpy` is what the worker runtime imports. Only `linux-64` is locked: the cluster is the only place the env is built (owner, 2026-12-14), and a lock of another platform would be an unverified one. The lock (`ffmpeg.pixi.lock`) is the resolution `pixi lock` made on 2026-12-20 (pixi 0.49.0), every package pinned by build and sha256; it is not re-resolved by a build.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (Task 29d)
+
+`video@1` holds its content at `stamp.content`, and a video with none is empty. Its `source` and the stat fields of its stamp
+(`mtime_ns`, `inode`, `device`) are `ignored`: a path and a host's reading of a file are where and when it was read, not what it
+is, and two runs that kept one file in two stores are the same video. Every other field, the stamp's chunk digests and root
+among them, stays `exact`. `video-blob@1` is the form a store entry holds a video in: it compares `exact` on its blob path,
+stamp and anchor and holds its content at `stamp.content`; the blob's path is named by the content, so two stores' entries of
+one video are equal.
+
+## packages/senselab-core/src/senselab_core/runtime/blobs.py (Task 29d)
+
+A blob and a request directory are removed only when older than `ages.staging` (`staging_stale_s`, derived under the store
+policy above): the blob of an entry is kept before the entry is committed, and a request that is still running holds its
+directory, so a younger one may belong to a live writer. The same age bounds a crashed host's leftovers. `min_frame_px`
+of the `nvenc` backend, 160, is above the 145x49 smallest frame of the oldest NVENC H.264 encoders, so the batch case
+generates videos that encoder accepts.
+
+## packages/senselab-core/src/senselab_core/runtime/data/blobs.yaml
+
+### stale_reads_max
+
+Eight. A writer that finds a blob already under its content's name reads it whole; the read is stale when the inode's
+ctime changed during it, and each stale read needs at least one change. Only three changes to a kept blob's inode come
+from senselab: the installing writer's link of `final` and unlink of its staged name, and a collector's put-back
+moving it into a writer's new directory. A writer whose link failed unlinks its own staged file, another inode, and a
+replacement installs a new inode, which an open read does not see. So a reader meets at most three stale reads from the
+writers and collectors, and eight leaves more than twice that for changes no senselab process makes (a backup tool, an
+administrator's `chmod`). More than eight means something keeps changing the file. That is a fault of the host or the
+store, not of the item, whose own bytes were read unchanged and checked against the worker's stamp before the install
+began, so `keep` raises `BlobUnsettled`, an `InfrastructureFault`: the item is retried, not charged as a content fault.

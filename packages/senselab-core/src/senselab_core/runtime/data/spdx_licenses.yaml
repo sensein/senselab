@@ -10,17 +10,21 @@ groups:
     (Supervisor's LICENSES.txt) adds a modified-files notice and a no-endorsement clause, and no copyleft.
     BSD-3-Clause-Clear and BSD-2-Clause-Patent are the BSD terms with a patent clause (none, or a grant) and
     FTL is the FreeType License, a BSD-style license that asks for credit; none has a copyleft condition.
+    X11, HPND, HPND-sell-variant, MIT-open-group, bzip2-1.0.6, zlib-acknowledgement, IJG, TCL and AFL-2.1 are
+    permission notices of the same kind: use, copy, modify and sell are permitted with the notice kept, and
+    zlib-acknowledgement and IJG ask for a credit in documentation. LicenseRef-libglvnd is the libglvnd LICENSE,
+    a collection of MIT-style notices.
   commercial_use: true
   copyleft: none
   attribution: true
-  ids: [MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, PSF-2.0, Python-2.0, CC-BY-4.0, MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, BSD-3-Clause-Clear, BSD-2-Clause-Patent, FTL]
+  ids: [MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, PSF-2.0, Python-2.0, CC-BY-4.0, MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, BSD-3-Clause-Clear, BSD-2-Clause-Patent, FTL, X11, HPND, HPND-sell-variant, MIT-open-group, bzip2-1.0.6, zlib-acknowledgement, IJG, TCL, AFL-2.1, LicenseRef-libglvnd]
 - derivation: >-
     Public-domain dedications and licenses with no notice condition on redistribution in binary form: commercial
-    use is allowed and nothing has to be reproduced.
+    use is allowed and nothing has to be reproduced. The SQLite `blessing` is such a dedication.
   commercial_use: true
   copyleft: none
   attribution: false
-  ids: [MIT-0, 0BSD, Unlicense, CC0-1.0, Zlib, LicenseRef-public-domain]
+  ids: [MIT-0, 0BSD, Unlicense, CC0-1.0, Zlib, LicenseRef-public-domain, blessing]
 - derivation: >-
     The original Artistic License 1.0 as text-unidecode ships it (its LICENSE.txt, offered with the GPL): use and
     redistribution are allowed, and a modified Package must be marked and made available under the Standard Version
@@ -32,17 +36,20 @@ groups:
 - derivation: >-
     GPL-3.0-or-later with the GCC Runtime Library Exception: the exception removes the copyleft condition for
     the program that uses the runtime libraries, so the combination behaves as a permissive license with notice.
+    The `-only` form of the GPL with the same exception is the same.
   commercial_use: true
   copyleft: none
   attribution: true
-  ids: [GPL-3.0-or-later WITH GCC-exception-3.1]
+  ids: [GPL-3.0-or-later WITH GCC-exception-3.1, GPL-3.0-only WITH GCC-exception-3.1]
 - derivation: >-
     File-level (MPL) and library-level (LGPL) copyleft: changes to the licensed files or library are shared under
-    the same license; linking from other code is permitted. Commercial use is allowed.
+    the same license; linking from other code is permitted. Commercial use is allowed. MPL-1.1 and the earlier
+    LGPL-2.0 are of the same kind. OFL-1.1 and Ubuntu-font-1.0 are the font licenses: a modified font carries the
+    same license and a font may not be sold alone, while a document or program that embeds it is free of it.
   commercial_use: true
   copyleft: weak
   attribution: true
-  ids: [MPL-2.0, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later]
+  ids: [MPL-2.0, MPL-1.1, LGPL-2.0-only, LGPL-2.0-or-later, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later, OFL-1.1, Ubuntu-font-1.0]
 - derivation: >-
     Strong copyleft: a work that incorporates or is derived from the licensed work is distributed under the same
     license. CC-BY-SA-4.0 carries the same share-alike condition. Commercial use is allowed.

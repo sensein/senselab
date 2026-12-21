@@ -30,6 +30,20 @@ def test_every_locked_package_has_a_record_at_its_pinned_version(env: str) -> No
 
 
 @pytest.mark.contract
+@pytest.mark.parametrize("env", sorted(p.name.removesuffix(".pixi.lock") for p in LOCKS.glob("*.pixi.lock")))
+def test_every_conda_package_of_a_pixi_lock_has_a_record_at_its_locked_version(env: str) -> None:
+    """A pixi lock and its records cover the same packages at the same versions and the licenses the lock declares."""
+    pins = lic.conda_pins(LOCKS / f"{env}.pixi.lock")
+    assert {n: (e["version"], e["expression"]) for n, e in RECORDS["envs"][env].items()} == pins
+
+
+@pytest.mark.contract
+def test_every_pixi_lock_has_its_manifest_beside_it() -> None:
+    """A pixi env is installed against its manifest, so each lock has one."""
+    assert all(p.with_name(p.name.removesuffix(".lock") + ".toml").is_file() for p in LOCKS.glob("*.pixi.lock"))
+
+
+@pytest.mark.contract
 def test_the_av_env_records_each_library_its_wheel_bundles() -> None:
     """The run-time records of the `av` env hold every library its wheel bundles, so a run sees their licenses."""
     declared = lic.load_policy().bundled["av"]

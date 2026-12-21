@@ -1213,6 +1213,1106 @@ envs:
         date: '2026-11-01'
         how: pep639
       version: 4.16.0
+  ffmpeg:
+    _openmp_mutex:
+      expression: BSD-3-Clause
+      source: the license field of _openmp_mutex 4.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '4.5'
+    alsa-lib:
+      expression: LGPL-2.1-or-later
+      source: the license field of alsa-lib 1.2.16.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.16.1
+    aom:
+      expression: BSD-2-Clause
+      source: the license field of aom 3.15.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.15.3
+    bzip2:
+      expression: bzip2-1.0.6
+      source: the license field of bzip2 1.0.8 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.0.8
+    ca-certificates:
+      expression: ISC
+      source: the license field of ca-certificates 2026.11.20 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.11.20
+    cairo:
+      expression: LGPL-2.1-only OR MPL-1.1
+      source: the license field of cairo 1.18.6 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.18.6
+    dbus:
+      expression: AFL-2.1 OR GPL-2.0-or-later
+      source: the license field of dbus 1.16.2 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.16.2
+    ffmpeg:
+      expression: GPL-2.0-or-later
+      source: the license field of ffmpeg 9.1.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 9.1.0
+    font-ttf-dejavu-sans-mono:
+      expression: BSD-3-Clause
+      source: the license field of font-ttf-dejavu-sans-mono 2.37 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2.37'
+    font-ttf-inconsolata:
+      expression: OFL-1.1
+      source: the license field of font-ttf-inconsolata 3.000 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '3.000'
+    font-ttf-source-code-pro:
+      expression: OFL-1.1
+      source: the license field of font-ttf-source-code-pro 2.038 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2.038'
+    font-ttf-ubuntu:
+      expression: Ubuntu-font-1.0
+      source: the license field of font-ttf-ubuntu 0.83 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '0.83'
+    fontconfig:
+      expression: MIT
+      source: the license field of fontconfig 2.18.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.18.4
+    fonts-conda-ecosystem:
+      expression: BSD-3-Clause
+      source: the license field of fonts-conda-ecosystem 1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '1'
+    fonts-conda-forge:
+      expression: BSD-3-Clause
+      source: the license field of fonts-conda-forge 1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '1'
+    freetype:
+      expression: GPL-2.0-only OR FTL
+      source: the license field of freetype 2.15.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.15.0
+    fribidi:
+      expression: LGPL-2.1-or-later
+      source: the license field of fribidi 1.0.18 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.0.18
+    gdk-pixbuf:
+      expression: LGPL-2.1-or-later
+      source: the license field of gdk-pixbuf 2.44.8 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.44.8
+    glslang:
+      expression: BSD-3-Clause
+      source: the license field of glslang 16.7.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 16.7.0
+    gmp:
+      expression: GPL-2.0-or-later OR LGPL-3.0-or-later
+      source: the license field of gmp 6.3.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 6.3.0
+    graphite2:
+      expression: LGPL-2.0-or-later
+      source: the license field of graphite2 1.3.15 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.3.15
+    icu:
+      expression: MIT
+      source: the license field of icu 79.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '79.1'
+    intel-gmmlib:
+      expression: MIT
+      source: the license field of intel-gmmlib 22.11.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 22.11.0
+    intel-media-driver:
+      expression: MIT
+      source: the license field of intel-media-driver 26.1.6 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 26.1.6
+    lame:
+      expression: LGPL-2.0-only
+      source: the license field of lame 4.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '4.0'
+    lcms2:
+      expression: MIT
+      source: the license field of lcms2 2.20 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2.20'
+    ld_impl_linux-64:
+      expression: GPL-3.0-only
+      source: the license field of ld_impl_linux-64 2.46.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.46.1
+    lerc:
+      expression: Apache-2.0
+      source: the license field of lerc 4.3.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 4.3.0
+    level-zero:
+      expression: MIT
+      source: the license field of level-zero 1.37.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.37.0
+    libabseil:
+      expression: Apache-2.0
+      source: the license field of libabseil 20260817.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '20260817.0'
+    libass:
+      expression: ISC
+      source: the license field of libass 0.17.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 0.17.5
+    libblas:
+      expression: BSD-3-Clause
+      source: the license field of libblas 3.11.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.11.0
+    libbrotlicommon:
+      expression: MIT
+      source: the license field of libbrotlicommon 1.2.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.1
+    libbrotlidec:
+      expression: MIT
+      source: the license field of libbrotlidec 1.2.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.1
+    libbrotlienc:
+      expression: MIT
+      source: the license field of libbrotlienc 1.2.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.1
+    libcap:
+      expression: BSD-3-Clause
+      source: the license field of libcap 2.78 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2.78'
+    libcblas:
+      expression: BSD-3-Clause
+      source: the license field of libcblas 3.11.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.11.0
+    libdav1d7:
+      expression: BSD-2-Clause
+      source: the license field of libdav1d7 1.5.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.5.5
+    libdeflate:
+      expression: MIT
+      source: the license field of libdeflate 1.26 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '1.26'
+    libdovi:
+      expression: MIT
+      source: the license field of libdovi 3.4.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.4.0
+    libdrm:
+      expression: MIT
+      source: the license field of libdrm 2.4.134 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.4.134
+    libegl:
+      expression: LicenseRef-libglvnd
+      source: the license field of libegl 1.7.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.7.1
+    libexpat:
+      expression: MIT
+      source: the license field of libexpat 2.11.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.11.0
+    libffi:
+      expression: MIT
+      source: the license field of libffi 3.7.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.7.0
+    libflac:
+      expression: BSD-3-Clause
+      source: the license field of libflac 1.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.5.0
+    libfreetype:
+      expression: GPL-2.0-only OR FTL
+      source: the license field of libfreetype 2.15.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.15.0
+    libfreetype6:
+      expression: GPL-2.0-only OR FTL
+      source: the license field of libfreetype6 2.15.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.15.0
+    libgcc:
+      expression: GPL-3.0-only WITH GCC-exception-3.1
+      source: the license field of libgcc 16.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 16.2.0
+    libgfortran:
+      expression: GPL-3.0-only WITH GCC-exception-3.1
+      source: the license field of libgfortran 16.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 16.2.0
+    libgfortran5:
+      expression: GPL-3.0-only WITH GCC-exception-3.1
+      source: the license field of libgfortran5 16.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 16.2.0
+    libgl:
+      expression: LicenseRef-libglvnd
+      source: the license field of libgl 1.7.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.7.1
+    libglib:
+      expression: LGPL-2.1-or-later
+      source: the license field of libglib 2.90.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.90.3
+    libglvnd:
+      expression: LicenseRef-libglvnd
+      source: the license field of libglvnd 1.7.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.7.1
+    libglx:
+      expression: LicenseRef-libglvnd
+      source: the license field of libglx 1.7.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.7.1
+    libgomp:
+      expression: GPL-3.0-only WITH GCC-exception-3.1
+      source: the license field of libgomp 16.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 16.2.0
+    libharfbuzz:
+      expression: MIT
+      source: the license field of libharfbuzz 15.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 15.2.0
+    libharfbuzz-devel:
+      expression: MIT
+      source: the license field of libharfbuzz-devel 15.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 15.2.0
+    libhwloc:
+      expression: BSD-3-Clause
+      source: the license field of libhwloc 2.15.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.15.0
+    libhwy:
+      expression: Apache-2.0 OR BSD-3-Clause
+      source: the license field of libhwy 1.4.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.4.0
+    libiconv:
+      expression: LGPL-2.1-only
+      source: the license field of libiconv 1.18 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '1.18'
+    libjpeg-turbo:
+      expression: IJG AND BSD-3-Clause AND Zlib
+      source: the license field of libjpeg-turbo 3.2.2 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.2.2
+    libjxl:
+      expression: BSD-3-Clause
+      source: the license field of libjxl 0.13.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 0.13.0
+    liblapack:
+      expression: BSD-3-Clause
+      source: the license field of liblapack 3.11.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.11.0
+    liblzma:
+      expression: 0BSD
+      source: the license field of liblzma 5.8.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 5.8.5
+    libnsl:
+      expression: LGPL-2.1-only
+      source: the license field of libnsl 2.0.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.0.1
+    libogg:
+      expression: BSD-3-Clause
+      source: the license field of libogg 1.3.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.3.5
+    libopenblas:
+      expression: BSD-3-Clause
+      source: the license field of libopenblas 0.3.34 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 0.3.34
+    libopenvino:
+      expression: Apache-2.0
+      source: the license field of libopenvino 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-auto-batch-plugin:
+      expression: Apache-2.0
+      source: the license field of libopenvino-auto-batch-plugin 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-auto-plugin:
+      expression: Apache-2.0
+      source: the license field of libopenvino-auto-plugin 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-gguf-frontend:
+      expression: Apache-2.0
+      source: the license field of libopenvino-gguf-frontend 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-hetero-plugin:
+      expression: Apache-2.0
+      source: the license field of libopenvino-hetero-plugin 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-intel-cpu-plugin:
+      expression: Apache-2.0
+      source: the license field of libopenvino-intel-cpu-plugin 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-intel-gpu-plugin:
+      expression: Apache-2.0
+      source: the license field of libopenvino-intel-gpu-plugin 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-intel-npu-plugin:
+      expression: Apache-2.0
+      source: the license field of libopenvino-intel-npu-plugin 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-ir-frontend:
+      expression: Apache-2.0
+      source: the license field of libopenvino-ir-frontend 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-onnx-frontend:
+      expression: Apache-2.0
+      source: the license field of libopenvino-onnx-frontend 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-paddle-frontend:
+      expression: Apache-2.0
+      source: the license field of libopenvino-paddle-frontend 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-pytorch-frontend:
+      expression: Apache-2.0
+      source: the license field of libopenvino-pytorch-frontend 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-tensorflow-frontend:
+      expression: Apache-2.0
+      source: the license field of libopenvino-tensorflow-frontend 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopenvino-tensorflow-lite-frontend:
+      expression: Apache-2.0
+      source: the license field of libopenvino-tensorflow-lite-frontend 2026.5.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026.5.0
+    libopus:
+      expression: BSD-3-Clause
+      source: the license field of libopus 1.6.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.6.1
+    libpango:
+      expression: LGPL-2.1-or-later
+      source: the license field of libpango 1.58.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.58.3
+    libpango-devel:
+      expression: LGPL-2.1-or-later
+      source: the license field of libpango-devel 1.58.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.58.3
+    libpciaccess:
+      expression: MIT
+      source: the license field of libpciaccess 0.19 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '0.19'
+    libplacebo:
+      expression: LGPL-2.1-or-later
+      source: the license field of libplacebo 7.387.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 7.387.0
+    libpng:
+      expression: zlib-acknowledgement
+      source: the license field of libpng 1.6.59 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.6.59
+    libprotobuf:
+      expression: BSD-3-Clause
+      source: the license field of libprotobuf 7.35.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 7.35.1
+    libpython:
+      expression: Python-2.0
+      source: the license field of libpython 3.12.16 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.12.16
+    librsvg:
+      expression: LGPL-2.1-or-later
+      source: the license field of librsvg 2.62.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.62.4
+    libsndfile:
+      expression: LGPL-2.1-or-later
+      source: the license field of libsndfile 1.2.2 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.2
+    libsqlite:
+      expression: blessing
+      source: the license field of libsqlite 3.55.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.55.0
+    libstdcxx:
+      expression: GPL-3.0-only WITH GCC-exception-3.1
+      source: the license field of libstdcxx 16.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 16.2.0
+    libsystemd0:
+      expression: LGPL-2.1-or-later
+      source: the license field of libsystemd0 263 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '263'
+    libtiff:
+      expression: HPND
+      source: the license field of libtiff 4.7.2 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 4.7.2
+    libudev1:
+      expression: LGPL-2.1-or-later
+      source: the license field of libudev1 263 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '263'
+    libunwind:
+      expression: MIT
+      source: the license field of libunwind 1.8.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.8.3
+    liburing:
+      expression: MIT
+      source: the license field of liburing 2.15 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2.15'
+    libusb:
+      expression: LGPL-2.1-or-later
+      source: the license field of libusb 1.0.30 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.0.30
+    libuuid:
+      expression: BSD-3-Clause
+      source: the license field of libuuid 2.42.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.42.4
+    libva:
+      expression: MIT
+      source: the license field of libva 2.24.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.24.1
+    libvorbis:
+      expression: BSD-3-Clause
+      source: the license field of libvorbis 1.3.7 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.3.7
+    libvpl:
+      expression: MIT
+      source: the license field of libvpl 2.16.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.16.0
+    libvpx:
+      expression: BSD-3-Clause
+      source: the license field of libvpx 1.17.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.17.0
+    libvulkan-loader:
+      expression: Apache-2.0
+      source: the license field of libvulkan-loader 1.4.370.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.4.370.0
+    libwebp-base:
+      expression: BSD-3-Clause
+      source: the license field of libwebp-base 1.6.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.6.0
+    libxcb:
+      expression: MIT
+      source: the license field of libxcb 1.17.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.17.0
+    libxcrypt:
+      expression: LGPL-2.1-or-later
+      source: the license field of libxcrypt 4.4.38 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 4.4.38
+    libxkbcommon:
+      expression: MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC
+      source: the license field of libxkbcommon 1.13.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.13.3
+    libxml2:
+      expression: MIT
+      source: the license field of libxml2 2.15.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.15.4
+    libxml2-16:
+      expression: MIT
+      source: the license field of libxml2-16 2.15.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.15.4
+    libzlib:
+      expression: Zlib
+      source: the license field of libzlib 1.3.2 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.3.2
+    mpg123:
+      expression: LGPL-2.1-only
+      source: the license field of mpg123 1.34.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.34.1
+    ncurses:
+      expression: X11 AND BSD-3-Clause
+      source: the license field of ncurses 6.6 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '6.6'
+    numpy:
+      expression: BSD-3-Clause
+      source: the license field of numpy 2.5.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.5.5
+    ocl-icd:
+      expression: BSD-2-Clause
+      source: the license field of ocl-icd 2.3.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.3.4
+    opencl-headers:
+      expression: Apache-2.0
+      source: the license field of opencl-headers 2025.06.13 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2025.06.13
+    openh264:
+      expression: BSD-2-Clause
+      source: the license field of openh264 2.7.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.7.0
+    openssl:
+      expression: Apache-2.0
+      source: the license field of openssl 3.6.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.6.5
+    pango:
+      expression: LGPL-2.1-or-later
+      source: the license field of pango 1.58.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.58.3
+    pcre2:
+      expression: BSD-3-Clause
+      source: the license field of pcre2 10.49 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '10.49'
+    pixman:
+      expression: MIT
+      source: the license field of pixman 0.46.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 0.46.4
+    pthread-stubs:
+      expression: MIT
+      source: the license field of pthread-stubs 0.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '0.4'
+    pugixml:
+      expression: MIT
+      source: the license field of pugixml 1.15 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '1.15'
+    pulseaudio-client:
+      expression: LGPL-2.1-or-later
+      source: the license field of pulseaudio-client 17.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '17.0'
+    python:
+      expression: Python-2.0
+      source: the license field of python 3.12.16 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.12.16
+    python_abi:
+      expression: BSD-3-Clause
+      source: the license field of python_abi 3.12 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '3.12'
+    readline:
+      expression: GPL-3.0-only
+      source: the license field of readline 8.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '8.3'
+    sdl2:
+      expression: Zlib
+      source: the license field of sdl2 2.32.56 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2.32.56
+    sdl3:
+      expression: Zlib
+      source: the license field of sdl3 3.4.22 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 3.4.22
+    shaderc:
+      expression: Apache-2.0
+      source: the license field of shaderc 2026.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2026.5'
+    snappy:
+      expression: BSD-3-Clause
+      source: the license field of snappy 1.3.1 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.3.1
+    spirv-tools:
+      expression: Apache-2.0
+      source: the license field of spirv-tools 2026.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2026.5'
+    svt-av1:
+      expression: BSD-2-Clause
+      source: the license field of svt-av1 4.3.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 4.3.0
+    tbb:
+      expression: Apache-2.0
+      source: the license field of tbb 2023.2.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2023.2.0
+    tcm:
+      expression: Apache-2.0 WITH LLVM-exception
+      source: the license field of tcm 1.6.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.6.0
+    tk:
+      expression: TCL
+      source: the license field of tk 8.6.13 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 8.6.13
+    tzdata:
+      expression: LicenseRef-Public-Domain
+      source: the license field of tzdata 2026e in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 2026e
+    wayland:
+      expression: MIT
+      source: the license field of wayland 1.26.0 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.26.0
+    wayland-protocols:
+      expression: MIT
+      source: the license field of wayland-protocols 1.50 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '1.50'
+    x264:
+      expression: GPL-2.0-or-later
+      source: the license field of x264 1!164.3095 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1!164.3095
+    x265:
+      expression: GPL-2.0-or-later
+      source: the license field of x265 3.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '3.5'
+    xkeyboard-config:
+      expression: MIT
+      source: the license field of xkeyboard-config 2.48 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: '2.48'
+    xorg-libice:
+      expression: MIT
+      source: the license field of xorg-libice 1.1.2 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.1.2
+    xorg-libsm:
+      expression: MIT
+      source: the license field of xorg-libsm 1.2.6 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.6
+    xorg-libx11:
+      expression: MIT
+      source: the license field of xorg-libx11 1.8.14 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.8.14
+    xorg-libxau:
+      expression: MIT
+      source: the license field of xorg-libxau 1.0.12 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.0.12
+    xorg-libxcursor:
+      expression: MIT
+      source: the license field of xorg-libxcursor 1.2.3 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.3
+    xorg-libxdmcp:
+      expression: MIT
+      source: the license field of xorg-libxdmcp 1.1.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.1.5
+    xorg-libxext:
+      expression: MIT
+      source: the license field of xorg-libxext 1.3.7 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.3.7
+    xorg-libxfixes:
+      expression: MIT
+      source: the license field of xorg-libxfixes 6.0.2 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 6.0.2
+    xorg-libxi:
+      expression: MIT
+      source: the license field of xorg-libxi 1.8.4 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.8.4
+    xorg-libxrandr:
+      expression: MIT
+      source: the license field of xorg-libxrandr 1.5.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.5.5
+    xorg-libxrender:
+      expression: MIT
+      source: the license field of xorg-libxrender 0.9.13 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 0.9.13
+    xorg-libxscrnsaver:
+      expression: MIT
+      source: the license field of xorg-libxscrnsaver 1.2.5 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.5
+    xorg-libxtst:
+      expression: MIT
+      source: the license field of xorg-libxtst 1.2.6 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.2.6
+    zstd:
+      expression: BSD-3-Clause
+      source: the license field of zstd 1.5.7 in ffmpeg.pixi.lock, from conda-forge package metadata
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 1.5.7
   host:
     annotated-types:
       expression: MIT

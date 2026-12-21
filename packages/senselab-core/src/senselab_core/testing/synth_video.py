@@ -23,6 +23,8 @@ AVI_AUDIO_RATE = 8000
 """Sampling rate of a written file's audio in Hz; a multiple of `AVI_FPS`, so each frame has whole samples."""
 AVI_TONE_HZ = 440.0
 AVI_BYTES_PER_PIXEL = 3
+VIDEO_ALIGN = 4
+"""The multiple a written file's side is rounded up to: a 24-bit AVI row is a whole number of 32-bit words."""
 CONTRACT_FRAME_SPREAD = 4
 """How many frame counts the contract videos of a batch cycle through."""
 PCM_BYTES: Final = 2  # invariant: bytes of one 16-bit PCM sample
@@ -42,8 +44,8 @@ def _list(kind: bytes, body: bytes) -> bytes:
     return _chunk(b"LIST", kind + body)
 
 
-def _frame(index: int, seed: int) -> bytes:
-    rows = (numpy.arange(AVI_HEIGHT * AVI_WIDTH * AVI_BYTES_PER_PIXEL, dtype=numpy.uint32) + 7 * index + seed) % 256
+def _frame(index: int, seed: int, side: int) -> bytes:
+    rows = (numpy.arange(side * side * AVI_BYTES_PER_PIXEL, dtype=numpy.uint32) + 7 * index + seed) % 256
     return rows.astype(numpy.uint8).tobytes()
 
 
@@ -59,12 +61,12 @@ def avi_audio(frames: int) -> numpy.ndarray:
     return (pcm.astype(numpy.float32) / numpy.float32(PCM_FULL_SCALE + 1))[None, :]
 
 
-def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
+def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH) -> Path:
     """Write an AVI of `frames` 24-bit RGB frames and mono 16-bit audio of a tone, and return `path`.
 
-    The video is `AVI_WIDTH` by `AVI_HEIGHT` at `AVI_FPS`; the audio is `AVI_AUDIO_RATE` Hz, each frame followed by
-    its `AVI_AUDIO_RATE // AVI_FPS` samples. The bytes depend only on `frames` and `seed` (the frames' gradient
-    phase).
+    The video is `side` pixels square (`AVI_WIDTH` by default, a multiple of 4) at `AVI_FPS`; the audio is
+    `AVI_AUDIO_RATE` Hz, each frame followed by its `AVI_AUDIO_RATE // AVI_FPS` samples. The bytes depend only on
+    `frames`, `seed` (the frames' gradient phase) and `side`.
 
     Raises:
         ValueError: if `frames` is below 1.
@@ -72,7 +74,7 @@ def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
     if frames < 1:
         raise ValueError(f"an AVI has at least one frame, got {frames}")
     per_frame = AVI_AUDIO_RATE // AVI_FPS
-    image = AVI_HEIGHT * AVI_WIDTH * AVI_BYTES_PER_PIXEL
+    image = side * side * AVI_BYTES_PER_PIXEL
     main = struct.pack(
         "<14I",
         1_000_000 // AVI_FPS,
@@ -83,8 +85,8 @@ def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
         0,
         2,
         image,
-        AVI_WIDTH,
-        AVI_HEIGHT,
+        side,
+        side,
         0,
         0,
         0,
@@ -107,12 +109,10 @@ def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
         0,
         0,
         0,
-        AVI_WIDTH,
-        AVI_HEIGHT,
+        side,
+        side,
     )
-    video_format = struct.pack(
-        "<IiiHHIIiiII", BITMAP_INFO_HEADER_BYTES, AVI_WIDTH, AVI_HEIGHT, 1, 24, 0, image, 0, 0, 0, 0
-    )
+    video_format = struct.pack("<IiiHHIIiiII", BITMAP_INFO_HEADER_BYTES, side, side, 1, 24, 0, image, 0, 0, 0, 0)
     block = PCM_BYTES
     audio_header = struct.pack(
         "<4s4sIHHIIIIIIII4h",
@@ -144,7 +144,7 @@ def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
     movi = bytearray()
     index = bytearray()
     for n in range(frames):
-        for tag, body in ((b"00db", _frame(n, seed)), (b"01wb", _tone(n * per_frame, per_frame))):
+        for tag, body in ((b"00db", _frame(n, seed, side)), (b"01wb", _tone(n * per_frame, per_frame))):
             index += tag + struct.pack("<III", AVIIF_KEYFRAME, 4 + len(movi), len(body))
             movi += _chunk(tag, body)
     body = b"AVI " + header + _list(b"movi", bytes(movi)) + _chunk(b"idx1", bytes(index))
@@ -152,10 +152,10 @@ def write_avi(path: Path, *, frames: int, seed: int = 0) -> Path:
     return path
 
 
-def synth_video(path: Path, *, frames: int, seed: int = 0, write: bool = True) -> Video:
+def synth_video(path: Path, *, frames: int, seed: int = 0, write: bool = True, side: int = AVI_WIDTH) -> Video:
     """Return the `Video` of an AVI of `frames` frames at `path`, written first unless `write` is False."""
     if write:
-        write_avi(path, frames=frames, seed=seed)
+        write_avi(path, frames=frames, seed=seed, side=side)
     return video_io.open_video(path)
 
 
@@ -167,11 +167,19 @@ def scratch_directory() -> Path:
     return path
 
 
-def contract_video(item: str, port: str, digits: int) -> dict[str, Any]:
+def contract_outputs() -> Path:
+    """Return the directory a contract request names for a worker's output files, in `scratch_directory`."""
+    path = scratch_directory() / "outputs"
+    path.mkdir(exist_ok=True)
+    return path
+
+
+def contract_video(item: str, port: str, digits: int, side: int = AVI_WIDTH) -> dict[str, Any]:
     """Return the wire form of a synthetic video for `item` and `port`, its file in `scratch_directory`.
 
     `digits` picks its length, from 2 to `CONTRACT_FRAME_SPREAD + 1` frames, and its pattern: items of one batch differ.
+    `side` is its width and height in pixels.
     """
     frames = 2 + digits % CONTRACT_FRAME_SPREAD
-    path = scratch_directory() / f"{item}-{port}-{digits}.avi"
-    return wire_form(synth_video(path, frames=frames, seed=digits))
+    path = scratch_directory() / f"{item}-{port}-{digits}-{side}.avi"
+    return wire_form(synth_video(path, frames=frames, seed=digits, side=side))

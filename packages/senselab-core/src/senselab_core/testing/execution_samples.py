@@ -13,6 +13,7 @@ from senselab_core.runtime.execution.executor import (
     AbsentRead,
     Carried,
     ElementRef,
+    EncodeMode,
     EntryAddress,
     FaultRecord,
     GraphScope,
@@ -425,6 +426,11 @@ def register_ending_samples(register: Register) -> None:
         Unplaced,
         lambda: [_UNPLACED, Unplaced(segment=0, backend="qwen-aligner", fault="resource", message="")],
         invalid_updates=[{"segment": -1}, {"backend": ""}, {"fault": "other"}],
+    )
+    register(
+        EncodeMode,
+        lambda: [EncodeMode(mode="encode", encoder="libx264"), EncodeMode(mode="remux", encoder="h264_nvenc")],
+        invalid_updates=[{"mode": "copy"}, {"encoder": ""}],
     )
 
 
