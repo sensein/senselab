@@ -179,8 +179,8 @@ _RENAME_EXCL = 4  # invariant: renamex_np's flag on macOS
 def rename_no_replace(parent: Path, source: str, target: str) -> None:
     """Rename `source` to `target` in the directory at `parent`, which must not hold `target`.
 
-    The kernel refuses to replace it where the platform has such a rename (`renameat2` or `renamex_np`); elsewhere
-    the name is checked first, which leaves a window.
+    The kernel refuses to replace it where the file system has such a rename (`renameat2` or `renamex_np`); where it
+    has none, which it says with `EINVAL`, `ENOSYS` or `ENOTSUP`, the name is checked first, which leaves a window.
 
     Raises:
         FileExistsError: `target` exists.
@@ -188,18 +188,21 @@ def rename_no_replace(parent: Path, source: str, target: str) -> None:
     """
     old, new = os.fspath(parent / source).encode(), os.fspath(parent / target).encode()
     libc = ctypes.CDLL(None, use_errno=True)
+    done = -1
     if hasattr(libc, "renameat2"):
         done = libc.renameat2(_AT_FDCWD, old, _AT_FDCWD, new, _RENAME_NOREPLACE)
     elif hasattr(libc, "renamex_np"):
         done = libc.renamex_np(old, new, _RENAME_EXCL)
-    else:
-        if os.path.lexists(parent / target):
-            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(parent / target))
-        os.rename(parent / source, parent / target)
+    code = ctypes.get_errno() if done != 0 else 0
+    if done == 0:
         return
-    if done != 0:
-        code = ctypes.get_errno()
-        raise (FileExistsError if code == errno.EEXIST else OSError)(code, os.strerror(code), str(parent / target))
+    if code == errno.EEXIST:
+        raise FileExistsError(code, os.strerror(code), str(parent / target))
+    if code in (errno.ENOENT, errno.EACCES, errno.EPERM, errno.EXDEV, errno.EBUSY):
+        raise OSError(code, os.strerror(code), str(parent / source))
+    if os.path.lexists(parent / target):
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(parent / target))
+    os.rename(parent / source, parent / target)
 
 
 def touch_directory(path: Path, expected: os.stat_result) -> bool:

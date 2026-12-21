@@ -29,7 +29,7 @@ from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY
 from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.formats import readable
 from senselab_core.kernel.media import Video, VideoBlob
-from senselab_core.kernel.signals import BlobStamp, FileStamp
+from senselab_core.kernel.signals import BlobStamp, FileStamp, StaleSource
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import stamping, storage, video_io
 
@@ -212,10 +212,14 @@ def _move_in(origin: Any, where: str, holder: Any, final: str, taken: FileStamp,
     try:
         holder.link(staged, final)
     except FileExistsError:
-        try:
-            same = video_io.stamp(Path(holder.path) / final).content == taken.content
-        except FileNotFoundError:
-            return staged
+        while True:
+            try:
+                same = video_io.stamp(Path(holder.path) / final).content == taken.content
+            except StaleSource:
+                continue  # a writer's link and unlink of its own name changed the inode's ctime mid-read; read it again
+            except FileNotFoundError:
+                return staged
+            break
         if not same:
             holder.replace(staged, final)
         else:
