@@ -15,6 +15,7 @@ types:
       cause: exact
       source: ignored
   annotation@1:
+    holds: producer
     fields:
       format: exact
       span.start_ns: {close: time_ns}
