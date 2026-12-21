@@ -5,15 +5,16 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.multimodal.frames import FrameDigest, StubFrames
+from senselab.multimodal.frames import FrameDigest, StubFrames, Timeline, timeline_of
 from senselab.signal.tasks import crop as cr
-from senselab.signal.tasks import crop_pyav_backend, crop_video, place
+from senselab.signal.tasks import crop_pyav_backend, crop_video, place, windows_video
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime import video_io
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video, write_avi
@@ -190,27 +191,70 @@ def test_no_span_gives_no_clip_and_no_file(tmp_path: Path) -> None:
 @pytest.mark.logic
 @pytest.mark.parametrize(
     ("pair", "message"),
-    [((-1, 3), "before the video"), ((5, 11), "after the video"), ((3, 3), "holds no frame")],
+    [((-1, 3), "before the video"), ((5, 11), "after the video")],
 )
-def test_a_span_the_video_cannot_give_is_a_content_fault(tmp_path: Path, pair: tuple[int, int], message: str) -> None:
-    """A span that starts before the video, ends after it or leaves no frame is refused, as for a series."""
+def test_a_span_outside_the_video_is_a_content_fault(tmp_path: Path, pair: tuple[int, int], message: str) -> None:
+    """A span that starts before the video or ends after it is refused, as for a series."""
     video = _video()
     [result] = _cut(video, _spans(pair, video=video), tmp_path)
     assert isinstance(result["error"], ContentFault) and message in str(result["error"])
 
 
+ABSENT = {"format": "absent@1.0", "cause_class": "content", "cause": "no-frames", "source": None}
+
+
+class _Gap:
+    """An injected engine whose frames have a two-second gap; it writes empty files and names each clip by its range."""
+
+    line = timeline_of([i * STEP for i in range(10)] + [60 * STEP + i * STEP for i in range(10)], None)
+
+    def timeline(self, video: Any) -> Timeline:  # noqa: ANN401, ARG002 - the engine's interface
+        return self.line
+
+    def cut(self, video: Any, ranges: Any, paths: Any, settings: Any, line: Any) -> list[str]:  # noqa: ANN401, ARG002
+        for path in paths:
+            path.write_bytes(b"clip")
+        return [f"{first:064x}" for first, _ in ranges]
+
+
 @pytest.mark.logic
-def test_a_span_between_two_frames_holds_none(tmp_path: Path) -> None:
-    """A span that starts and ends between two frame times has no frame."""
+def test_a_span_with_no_frame_is_an_absent_clip_and_the_item_goes_on(tmp_path: Path) -> None:
+    """Spans in a gap, between frames or empty give an `Absent("no-frames")` clip; the others are cut."""
+    video = _video(frames=20)
+    spans = _spans((12, 40), (2, 5), (3, 3), (60, 63), video=video)
+    [result] = _cut(video, spans, tmp_path, engine=_Gap())
+    assert "outputs" in result, result.get("error")
+    clips = result["outputs"]["clips"]
+    assert clips[0] == ABSENT and clips[2] == ABSENT
+    assert clips[1]["format"] == clips[3]["format"] == "video@2.0"
+    extents = from_wire_form(result["outputs"]["extents"])
+    assert isinstance(extents, Intervals) and len(extents.start_ns) == 4
+
+
+@pytest.mark.logic
+def test_a_clip_whose_root_is_not_its_frames_is_a_content_fault_where_it_is_read(tmp_path: Path) -> None:
+    """A video that states a root other than its frames' is refused by the worker that reads it, a true one is read."""
     video = _video()
-    between = wire_form(
-        Intervals(
-            start_ns=[STEP + 1], end_ns=[2 * STEP - 1], label=numpy.array([0]), clock_id=video.anchor.clock_id,
-            time_step_ns=STEP,
-        )
-    )  # fmt: skip
-    [result] = _cut(video, between, tmp_path)
-    assert isinstance(result["error"], ContentFault) and "no frame" in str(result["error"])
+    [made], _ = _done(video, [(2, 6)], tmp_path / "cut")
+    stamp = video_io.stamp(made.source)
+    clip = Video(source=made.source, stamp=stamp, anchor=made.anchor, frames_root=made.frames_root)
+    state = windows_video.load({"stub": True})
+    windows: dict[str, Any] = {
+        "length_s": 0.1,
+        "hop_s": None,
+        "tail": "pin",
+        "min_tail_s": 0.0,
+        "align": "time",
+        "backend_params": {},
+    }
+
+    def read(clip: Video) -> dict[str, Any]:
+        [result] = windows_video.handle(state, [{"id": "a", "inputs": {"series": wire_form(clip)}}], windows)
+        return result
+
+    assert "outputs" in read(clip)
+    lying = Video(source=clip.source, stamp=stamp, anchor=clip.anchor, frames_root="cd" * 32)
+    assert isinstance(read(lying)["error"], ContentFault) and "frames" in str(read(lying)["error"])
 
 
 @pytest.mark.logic

@@ -15,7 +15,7 @@ import numpy
 from senselab_worker import container
 from senselab_worker.canonical import jcs_dumps
 from senselab_worker.chunked import through_checked
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_root
 from senselab_worker.units import NS_PER_S
 
@@ -34,6 +34,9 @@ __all__ = [
 INT64 = "<q"
 """The struct format of a frame's time in the digested stream."""
 STUB_MAGIC = b"SLVC\n"
+TIME_GRID_NS = (
+    1_000_000  # invariant: Matroska's 1 ms tick, the coarsest container time base in use; part of `video-frames@1`
+)
 
 
 class Timeline(NamedTuple):
@@ -92,12 +95,18 @@ def sample(times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | No
     return numpy.maximum(numpy.searchsorted(times, instants, side="right") - 1, 0).astype(numpy.int64)
 
 
+def _on_grid(t_ns: int) -> int:
+    """Return `t_ns` rounded to `TIME_GRID_NS`."""
+    return (t_ns + TIME_GRID_NS // 2) // TIME_GRID_NS * TIME_GRID_NS
+
+
 class FrameDigest:
     """The content root of a clip's decoded frames, on the chunk grid of a file's content identity.
 
     The digested stream is a header (the pixel layout and frame size), then each frame's time in ns from the first
     frame as little-endian int64 and its pixel bytes, then the frame count. It is cut into `chunk_size`-byte chunks,
-    each digested as a file's chunk is, and `finish` returns `content_root` over them.
+    each digested as a file's chunk is, and `finish` returns `content_root` over them. A time is rounded to
+    `TIME_GRID_NS`, so a stream that two containers time to their own ticks has one root.
     """
 
     def __init__(self, layout: str, size: tuple[int, int], chunk_size: int = DEFAULT_CHUNK_SIZE) -> None:
@@ -110,11 +119,11 @@ class FrameDigest:
     @staticmethod
     def stream_header(layout: str, size: tuple[int, int]) -> bytes:
         """Return the bytes the stream starts with."""
-        return jcs_dumps({"layout": layout, "size": list(size)})
+        return jcs_dumps({"grid_ns": TIME_GRID_NS, "layout": layout, "size": list(size)})
 
     def update(self, t_ns: int, pixels: numpy.ndarray) -> None:
         """Add the frame at `t_ns` from the first frame, whose pixels are `pixels`."""
-        self._buffer += struct.pack(INT64, t_ns)
+        self._buffer += struct.pack(INT64, _on_grid(t_ns))
         self._buffer += numpy.ascontiguousarray(pixels).tobytes()
         self._count += 1
         self._flush(False)
@@ -140,7 +149,14 @@ class StubFrames:
 
     @staticmethod
     def read(data: bytes) -> tuple[Timeline, list[numpy.ndarray]]:
-        """Return the timeline and the `(height, width, 3)` frames of the AVI in `data`."""
+        """Return the timeline and the `(height, width, 3)` frames of the AVI or stub clip in `data`."""
+        if data.startswith(STUB_MAGIC):
+            head, _, body = data[len(STUB_MAGIC) :].partition(b"\n")
+            fields = json.loads(head)
+            width, height = fields["size"]
+            pixels = numpy.frombuffer(body, numpy.uint8).reshape(-1, height, width, 3)
+            times = fields["times_ns"]
+            return timeline_of(times, NS_PER_S / fields["step_ns"]), list(pixels)
         main = data.index(b"avih") + 8
         (micros,) = struct.unpack_from("<I", data, main)
         width, height = struct.unpack_from("<II", data, main + 32)
@@ -155,8 +171,23 @@ class StubFrames:
         return timeline_of([i * step for i in range(len(found))], NS_PER_S / step), found
 
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
-        """Return the timeline of the checked AVI `video` names."""
-        return self.read(through_checked(video, lambda file: file.read()))[0]
+        """Return the timeline of the checked file `video` names, whose frames are its `frames_root` if it states one.
+
+        Raises:
+            ContentFault: if the file differs from its stamp, or its frames are not the root it states.
+        """
+        line, found = self.read(through_checked(video, lambda file: file.read()))
+        if video.get("frames_root") is not None:
+            _check_root(video, self._root(line, found, 0, len(found)))
+        return line
+
+    @staticmethod
+    def _root(line: Timeline, found: Sequence[numpy.ndarray], first: int, stop: int) -> str:
+        height, width, _ = found[first].shape
+        digest = FrameDigest("bgr24", (width, height))
+        for i in range(first, stop):
+            digest.update(int(line.times_ns[i]) - int(line.times_ns[first]), found[i])
+        return digest.finish()
 
     def cut(
         self,
@@ -166,20 +197,34 @@ class StubFrames:
         settings: Mapping[str, Any],
         line: Timeline,
     ) -> list[str]:
-        """Write each range of the AVI's frames to its path and return the frames' root, one per range."""
+        """Write each range of the frames to its path and return the frames' root, one per range."""
         found = self.read(through_checked(video, lambda file: file.read()))[1]
         roots = []
         for (first, stop), path in zip(ranges, paths, strict=True):
-            origin = int(line.times_ns[first])
+            times = [int(line.times_ns[i]) - int(line.times_ns[first]) for i in range(first, stop)]
             height, width, _ = found[first].shape
-            digest = FrameDigest("bgr24", (width, height))
-            times = [int(line.times_ns[i]) - origin for i in range(first, stop)]
-            for t, pixels in zip(times, found[first:stop], strict=True):
-                digest.update(t, pixels)
-            head = json.dumps({"settings": dict(settings), "times_ns": times}, sort_keys=True).encode()
-            path.write_bytes(STUB_MAGIC + head + b"\n" + b"".join(p.tobytes() for p in found[first:stop]))
-            roots.append(digest.finish())
+            head = {"settings": dict(settings), "size": [width, height], "step_ns": line.step_ns, "times_ns": times}
+            body = b"".join(p.tobytes() for p in found[first:stop])
+            path.write_bytes(STUB_MAGIC + json.dumps(head, sort_keys=True).encode() + b"\n" + body)
+            roots.append(self._root(line, found, first, stop))
         return roots
+
+
+def _check_root(video: Mapping[str, Any], found: str) -> None:
+    """Raise a content fault if `found`, the root of the frames of `video`'s file, is not the one it states."""
+    if video["frames_root"] != found:
+        raise ContentFault("the frames of the video are not the frames root it carries")
+
+
+def require_video(value: object) -> None:
+    """Refuse an input that is not a `video@` wire form.
+
+    Raises:
+        UnsupportedInput: naming the format it is.
+    """
+    found = value.get("format") if isinstance(value, Mapping) else None
+    if not (isinstance(found, str) and found.startswith("video@")):
+        raise UnsupportedInput(f"the pyav backend cuts a video, this input is {found!r}; a series is cut by `numpy`")
 
 
 INIT_KEYS = frozenset({"stub", "device", "array_dir", "model"})
@@ -222,8 +267,11 @@ class PyAvFrames:
         if found is None:
             raise ContentFault("the video has no video stream")
         origin = min(int(s["start_ns"]) for s in streams)
-        times = through_checked(video, lambda file: _packet_times(file, found["index"]))
-        return timeline_of([t - origin for t in times], found["frame_rate"], origin, found["index"])
+        wanted = video.get("frames_root") is not None
+        times, root = through_checked(video, lambda file: _scan(file, found["index"], origin, wanted))
+        if wanted:
+            _check_root(video, str(root))
+        return timeline_of(times, found["frame_rate"], origin, found["index"])
 
     def cut(
         self,
@@ -245,11 +293,30 @@ class PyAvFrames:
         return [_decoded_root(path) for path in paths]
 
 
-def _packet_times(source: BinaryIO, index: int) -> list[int]:
+def _scan(source: BinaryIO, stream: int, origin_ns: int, want_root: bool) -> tuple[list[int], str | None]:
+    """Return the times of the frames the stream decodes to, from `origin_ns`, and their root if `want_root`.
+
+    Raises:
+        ContentFault: if a frame carries no time.
+    """
     av = container.load_av()
     with container.open_container(av, source) as opened:
-        stream = opened.streams[index]
-        return [int(container.ticks_ns(p.pts, p.time_base) or 0) for p in opened.demux(stream) if p.pts is not None]
+        return _decoded(opened, stream, origin_ns, want_root)
+
+
+def _decoded(opened: Any, stream: int, origin_ns: int, want_root: bool) -> tuple[list[int], str | None]:  # noqa: ANN401 - an av container
+    times: list[int] = []
+    digest: FrameDigest | None = None
+    for frame in opened.decode(opened.streams[stream]):
+        ticks = container.ticks_ns(frame.pts, frame.time_base)
+        if ticks is None:
+            raise ContentFault(f"frame {len(times)} of the stream carries no time")
+        times.append(ticks - origin_ns)
+        if want_root:
+            if digest is None:
+                digest = FrameDigest(frame.format.name, (frame.width, frame.height))
+            digest.update(times[-1] - times[0], frame.to_ndarray())
+    return times, None if digest is None else digest.finish()
 
 
 def _cut(
@@ -302,7 +369,7 @@ class _Clip:
         self._ticks = int(settings["ticks_per_second"])
         self._origin = origin_ns
         self._out = av.open(str(path), "w", format="mp4")
-        self._stream = self._out.add_stream("libx264", rate=Fraction(NS_PER_S, line.step_ns))
+        self._stream = self._out.add_stream("libx264", rate=int(settings["frame_rate"]))
         cctx = self._stream.cctx
         cctx.width, cctx.height, cctx.pix_fmt = frame.width, frame.height, "yuv420p"
         cctx.time_base = Fraction(1, self._ticks)
@@ -315,7 +382,8 @@ class _Clip:
     def write(self, frame: Any, at_ns: int) -> None:  # noqa: ANN401 - a decoded av frame
         """Encode `frame`, which is at `at_ns` on the container's clock."""
         out = frame.reformat(format="yuv420p")
-        out.pts = round(Fraction(at_ns - self._origin) * self._ticks / NS_PER_S)
+        on_grid = _on_grid(at_ns) - _on_grid(self._origin)
+        out.pts = round(Fraction(on_grid) * self._ticks / NS_PER_S)
         out.time_base = Fraction(1, self._ticks)
         for packet in self._stream.encode(out):
             self._out.mux(packet)
@@ -331,14 +399,7 @@ def _decoded_root(path: Path) -> str:
     """Return the `FrameDigest` root of the frames the file at `path` decodes to."""
     av = container.load_av()
     with av.open(str(path)) as opened:
-        stream = opened.streams.video[0]
-        digest: FrameDigest | None = None
-        first = 0
-        for frame in opened.decode(stream):
-            at = int(container.ticks_ns(frame.pts, frame.time_base) or 0)
-            if digest is None:
-                digest, first = FrameDigest(frame.format.name, (frame.width, frame.height)), at
-            digest.update(at - first, frame.to_ndarray())
-    if digest is None:
+        root = _decoded(opened, opened.streams.video[0].index, 0, True)[1]
+    if root is None:
         raise ContentFault(f"the clip {path.name} decodes to no frame")
-    return digest.finish()
+    return root

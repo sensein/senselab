@@ -1,4 +1,4 @@
-"""Worker of backend `pyav` of `signal.windows`: one `intervals@3.0` wire form per `video@1.1` item, or its typed fault.
+"""Worker of backend `pyav` of `signal.windows`: one `intervals@3.0` wire form per `video@2.0` item, or its typed fault.
 
 `load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. Imports are stdlib, numpy, `senselab_worker`, and
 `senselab.item_faults`, `senselab.multimodal.frames` and `senselab.signal.tasks.windowing`; `av` loads when a container
@@ -11,7 +11,7 @@ import numpy
 from senselab_worker.fake import injected
 
 from senselab.item_faults import per_item
-from senselab.multimodal.frames import PyAvFrames, StubFrames, load
+from senselab.multimodal.frames import PyAvFrames, StubFrames, load, require_video
 from senselab.signal.tasks.windowing import intervals_wire, plan, seconds_ns, snap_to_frames
 
 __all__ = ["WORKER_MODULE", "handle", "load"]
@@ -31,6 +31,7 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
 
     def windows(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["series"]
+        require_video(video)
         line = state.timeline(video)
         hop = params["hop_s"]
         starts, ends = plan(

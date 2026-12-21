@@ -789,3 +789,15 @@ def test_videos_of_equal_frames_in_other_bytes_compare_equal_and_other_frames_do
     one = held("one", b"first container", "aa" * 32)
     assert compare(one, held("two", b"other container", "aa" * 32), bounds).agree
     assert not compare(one, held("three", b"first container", "bb" * 32), bounds).agree
+
+
+@pytest.mark.parametrize("tag", ["video@1.0", "video-blob@1.0", "video@1.1", "video-blob@1.1"])
+def test_an_entry_in_a_retired_video_format_is_not_read_and_its_job_runs_again(tag: str) -> None:
+    """A stored video or blob of a format before the frames root is refused as retired, which re-runs the job."""
+    from senselab_core.kernel.wire import WireFormatRetired  # noqa: PLC0415
+    from senselab_core.runtime.execution.outputs import read_port  # noqa: PLC0415
+
+    with pytest.raises(WireFormatRetired, match="retired format"):
+        from_wire_form({"format": tag})
+    with pytest.raises(WireFormatRetired):
+        read_port("t", "video", "Video", {"format": tag})

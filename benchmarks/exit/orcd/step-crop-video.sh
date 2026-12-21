@@ -23,7 +23,7 @@ export SENSELAB_CACHE="$WORK/cache"
 git fetch -q "${REF_1X_SRC:-https://github.com/sensein/senselab}" feat/video-ssl-embeddings
 git cat-file -e "$MARK_1X^{commit}"
 git show "$MARK_1X:src/senselab/video/tasks/ssl_embeddings/api.py" > "$WORK/ssl_embeddings_api_1x.py"
-export SENSELAB_FRAME_DIGEST_COST="$OUT/frame_digest_cost.json"
+export SENSELAB_FRAME_DIGEST_COST="$OUT/frame_digest_cost.json" SENSELAB_CROP_SCALE="$OUT/crop_scale.json"
 (lscpu | grep -i "model name") | tee "$OUT/cpu.txt"
 set +e
 uv run --no-sync python benchmarks/exit/frame_sampling_1x.py --source "$WORK/ssl_embeddings_api_1x.py" | tee "$OUT/frame_sampling.json"
@@ -31,9 +31,11 @@ SAMPLING=${PIPESTATUS[0]}
 MARKS="logic or contract or env or model"
 uv run --no-sync pytest packages/senselab/tests/signal/video_pyav_env_test.py packages/senselab/tests/signal/crop_video_test.py \
   packages/senselab/tests/signal/windows_video_test.py packages/senselab/tests/signal/crop_test.py \
-  packages/senselab/tests/signal/windows_test.py packages/senselab/tests/multimodal \
+  packages/senselab/tests/signal/windows_test.py packages/senselab/tests/signal/crop_video_runtime_test.py \
+  packages/senselab/tests/multimodal \
   packages/senselab-core/tests/runtime/blobs_test.py packages/senselab-core/tests/kernel/media_test.py \
-  packages/senselab-core/tests/kernel/sequenced_test.py \
+  packages/senselab-core/tests/kernel/sequenced_test.py packages/senselab-core/tests/runtime/execution/video_inputs_test.py \
+  packages/senselab-core/tests/testing/contracts_test.py \
   -m "$MARKS" -p no:cacheprovider -q -rfEsx --durations=25 \
   --timeout=900 --basetemp="$WORK/pytest-crop-video" -o log_cli=true --log-cli-level=WARNING -o junit_family=xunit1 \
   --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
@@ -45,8 +47,10 @@ fi
 if [ "$SAMPLING" != 0 ]; then
   STATUS=1
 fi
-if [ ! -s "$OUT/frame_digest_cost.json" ]; then
-  echo "the frame digest cost was not measured" >&2
-  STATUS=1
-fi
+for measured in frame_digest_cost crop_scale; do
+  if [ ! -s "$OUT/$measured.json" ]; then
+    echo "$measured was not measured" >&2
+    STATUS=1
+  fi
+done
 orcd_driver suite --out "$WORK/verdict.json" --tier cpu --junit "$OUT/junit.xml" --status "$STATUS"

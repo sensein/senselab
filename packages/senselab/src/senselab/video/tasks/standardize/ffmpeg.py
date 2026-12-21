@@ -1,4 +1,4 @@
-"""Worker of the backends `libx264` and `nvenc` of `video.standardize`: a `video@1.1` wire form per item, or its fault.
+"""Worker of the backends `libx264` and `nvenc` of `video.standardize`: a `video@2.0` wire form per item, or its fault.
 
 `load` takes `{"stub": True, "device": ...}` for the stub engine or `{"device": "cpu" | "cuda"}` for `ffmpeg` and
 `ffprobe` beside the interpreter. Imports are stdlib, numpy, `senselab_worker` and `senselab.item_faults`.
@@ -543,7 +543,7 @@ def handle(
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"video": ...}, "notes": [<EncodeMode>]}` per item, or its typed fault.
 
-    The video is a `video@1.1` wire form, or an absent one; a result with a mode carries it as a note.
+    The video is a `video@2.0` wire form, or an absent one; a result with a mode carries it as a note.
     """
     modes: dict[str, str] = {}
 

@@ -674,6 +674,7 @@ def test_a_task_like_its_video_input_is_sent_an_output_directory_by_a_backend_th
         ({"nope": "Video"}, "input port"),
         ({"series": "NoSuchType"}, "kernel type"),
         ({"series": "Sequenced"}, "concrete"),
+        ({"series": "Transcript"}, "not a Sequenced"),
     ],
 )
 def test_input_types_name_an_input_port_and_a_concrete_kernel_type(types: dict[str, str], message: str) -> None:
@@ -696,3 +697,18 @@ def test_batch_items_of_one_recording_share_its_clock() -> None:
     task, backend = registry.tasks()[0], registry.backends("t.bad")[0]
     for item in contracts._batch_items(task, 3, None, backend=backend):  # noqa: SLF001
         assert item["inputs"]["spans"]["clock_id"] == item["inputs"]["series"]["anchor"]["clock_id"]
+
+
+@pytest.mark.logic
+def test_input_types_retype_only_a_protocol_port() -> None:
+    """A port the task declares as a concrete type is not retyped by a backend."""
+    registry = _registry({"inputs": {"spans": "Intervals"}, "outputs": {"value": "sha256"}})
+    fields = {
+        **FAKE.model_dump(),
+        "task": "t.bad",
+        "name": "other",
+        "params": _Knobs,
+        "input_types": {"spans": "Video"},
+    }
+    with pytest.raises(ValueError, match="not a protocol"):
+        registry.add_backend(BackendSpec(**fields))

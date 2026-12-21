@@ -31,7 +31,7 @@ class Video(Formatted):
     time_axis: ClassVar[str] = "frames"
     identity_ignore: ClassVar[tuple[str, ...]] = ("identity", "anchor.*")
 
-    format: FormatTag = "video@1.1"
+    format: FormatTag = "video@2.0"
     source: SourcePath
     stamp: FileStamp
     identity: ContentIdentity
@@ -99,7 +99,7 @@ class VideoBlob(Formatted):
     It names no absolute path and no stat field, so an entry is the same wherever its store is.
     """
 
-    format: FormatTag = "video-blob@1.1"
+    format: FormatTag = "video-blob@2.0"
     port_value: ClassVar[bool] = False
 
     blob: NonEmptyStr

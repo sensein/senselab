@@ -79,7 +79,7 @@ class Windows:
     window is one window over all of it. `tail` says what happens past the last whole window; a series refuses a bare
     group, which has no clock. The intervals' time step is the series' sample step, or a video's frame step (its median
     spacing, for a variable frame rate). With `align="frames"` of a video each edge is a frame time; a window that then
-    holds no frame is a content fault.
+    holds no frame (over a gap) has zero length and keeps its label.
     """
 
     inputs = {"series": Sequenced}

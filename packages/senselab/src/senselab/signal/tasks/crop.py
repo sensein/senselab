@@ -41,8 +41,8 @@ class Crop:
     clock, whose zero is its first sample or frame; its absolute start, if the input's is known, is the input's plus
     that instant. `extents` are the intervals cut, from the first sample's or frame's instant to the one after the
     last; `signal.place` takes them to put results of the elements back on the input's clock. A span that starts
-    before the input, ends after it or holds no sample or frame is refused; so are spans on another clock than the
-    input's.
+    before the input or ends after it is refused, and so is a span on another clock than the input's. A span that holds
+    no sample is refused; one that holds no frame of a video has an `Absent` clip (`no-frames`) and its own extent.
 
     A video is cut by the `pyav` backend, which re-encodes each clip as H.264 in an MP4 (the video stream only, an even
     width and height); its `settings` are part of the call's identity. A clip's identity is the root of the frames its

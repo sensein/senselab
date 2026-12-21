@@ -56,7 +56,7 @@ def test_the_wire_form_round_trips(tmp_path: Path) -> None:
     """A video is read back from its wire form as itself, and the format is registered."""
     video = synth_video(tmp_path / "a.avi", frames=6)
     form = wire_form(video)
-    assert form["format"] == "video@1.1" and WIRE_FORMATS["video@1.1"] is Video
+    assert form["format"] == "video@2.0" and WIRE_FORMATS["video@2.0"] is Video
     assert from_wire_form(form) == video
 
 

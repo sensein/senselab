@@ -73,6 +73,8 @@ RETIRED_WIRE_FORMATS = frozenset(
         "intervals@1",
         "intervals@2",
         "events@1",
+        "video@1",
+        "video-blob@1",
     }
 )
 """Wire formats 2.x no longer reads, as `<name>@<major>`."""

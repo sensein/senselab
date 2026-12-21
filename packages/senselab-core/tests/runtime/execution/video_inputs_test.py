@@ -101,3 +101,40 @@ def test_a_stored_audio_of_a_video_is_on_the_identity_clock(tmp_path: Path) -> N
     )
     _, stored = as_stored(LIKE, as_wire({"audio": audio}), anchors_of([moved]))
     assert stored["audio"]["anchor"] == {"clock_id": video.identity, "absolute_start_ns": None}  # type: ignore[index]
+
+
+def test_a_path_for_a_sequenced_port_binds_by_what_the_file_is(tmp_path: Path) -> None:
+    """A sound file is an audio and any other file a video, as the port's type is a protocol."""
+    video = write_avi(tmp_path / "a.avi", frames=FRAMES)
+    sound = tmp_path / "a.wav"
+    import soundfile  # noqa: PLC0415 - only this test writes a sound file
+
+    soundfile.write(sound, numpy.zeros(800, dtype=numpy.float32), 8000)
+    opened_video = runtime_call.bind_input("series", "Sequenced", video)
+    opened_sound = runtime_call.bind_input("series", "Sequenced", sound)
+    assert isinstance(opened_video[1], Video) and opened_video[2] is None
+    assert isinstance(opened_sound[1], Audio) and opened_sound[2] is not None
+
+
+def test_a_wire_mapping_for_a_sequenced_port_binds_by_its_format_tag(tmp_path: Path) -> None:
+    """A `video@2.0` mapping is a video and an `audio` one an audio; another format is a typed refusal."""
+    from senselab_core.kernel.wire import wire_form  # noqa: PLC0415
+
+    video = synth_video(tmp_path / "a.avi", frames=FRAMES)
+    bound = runtime_call.bind_input("series", "Sequenced", wire_form(video))[1]
+    assert isinstance(bound, Video) and bound == video
+    audio = Audio.from_array(numpy.zeros((1, 8), dtype=numpy.float32), 8000.0)
+    assert isinstance(runtime_call.bind_input("series", "Sequenced", wire_form(audio))[1], Audio)
+    with pytest.raises(runtime_call.InputUnreadable, match="series or a video"):
+        runtime_call.bind_input("series", "Sequenced", {"format": "intervals@3.0"})
+
+
+def test_a_frames_root_in_a_wire_mapping_is_refused_as_an_input(tmp_path: Path) -> None:
+    """A frames root is a worker's result: an input that states one is refused, never keyed by it."""
+    from senselab_core.kernel.wire import wire_form  # noqa: PLC0415
+
+    video = synth_video(tmp_path / "a.avi", frames=FRAMES)
+    claimed = Video(source=video.source, stamp=video.stamp, anchor=video.anchor, frames_root="ab" * 32)
+    for port_type in ("Video", "Sequenced"):
+        with pytest.raises(runtime_call.InputUnreadable, match="frames root"):
+            runtime_call.bind_input("series", port_type, wire_form(claimed))

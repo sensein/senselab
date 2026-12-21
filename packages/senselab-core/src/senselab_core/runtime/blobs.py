@@ -6,8 +6,8 @@ A request that returns a video names a directory in the store's `blobs` sidecar 
 other bytes is replaced) and returns the wire form of the `Video` stamped over it. A file outside the request's
 directory is never moved.
 
-A store entry holds a video as `video-blob@1.1`: its blob's path and the stamp without the stat fields, so an entry is
-the same wherever its store is. `resolved` turns it back into the `video@1.1` form over the blob, and refuses a blob
+A store entry holds a video as `video-blob@2.0`: its blob's path and the stamp without the stat fields, so an entry is
+the same wherever its store is. `resolved` turns it back into the `video@2.0` form over the blob, and refuses a blob
 that is missing or of another size than its stamp's. `listed` names an entry's blobs and `missing` checks them, so
 reuse recomputes a job whose blob is gone. `collect` removes what no entry names and stale request directories.
 """
@@ -155,7 +155,7 @@ def _is_video(form: object) -> TypeGuard[Mapping[str, Any]]:
 
 
 def keep(store: Store, incoming: Path, forms: Sequence[object], *, stamp: Stamp = video_io.stamp) -> list[Any]:
-    """Return `forms` with each `video@1.1` one's file kept in `store` and the form re-stamped over the kept file.
+    """Return `forms` with each `video@2.0` one's file kept in `store` and the form re-stamped over the kept file.
 
     `stamp` reads the worker's file and a blob of its content already kept.
 
@@ -340,12 +340,12 @@ def _each(form: object, convert: Callable[[Mapping[str, Any]], dict[str, Any]], 
 
 
 def as_entry(outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video@1.1` form, and each one in a list, as the `video-blob@1.1` an entry holds."""
+    """Return `outputs` with each `video@2.0` form, and each one in a list, as the `video-blob@2.0` an entry holds."""
     return {p: _each(f, _blob_form, _tag(Video)) for p, f in outputs.items()}
 
 
 def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video-blob@1.1` form, and each one a list holds, as a `video@1.1` form over its blob.
+    """Return `outputs` with each `video-blob@2.0` form, and each one a list holds, as a `video@2.0` form over its blob.
 
     Raises:
         OSError: a blob is not in `store`, or its size is not its stamp's.
@@ -354,7 +354,7 @@ def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
 
 
 def listed(outputs: Mapping[str, object]) -> list[dict[str, Any]]:
-    """Return `{blob, size}` of each `video-blob@1.1` form in entry `outputs`, lists included."""
+    """Return `{blob, size}` of each `video-blob@2.0` form in entry `outputs`, lists included."""
     found: list[dict[str, Any]] = []
 
     def note(form: Mapping[str, Any]) -> dict[str, Any]:

@@ -99,12 +99,20 @@ def test_the_labels_count_the_windows() -> None:
 
 
 @pytest.mark.logic
-def test_a_window_shorter_than_a_frame_holds_none_and_is_a_content_fault() -> None:
-    """Edges on frame times make a window shorter than the step empty; that is refused, not dropped."""
-    state = worker.load({"stub": True})
-    item = {"id": "a", "inputs": {"series": wire_form(_video())}}
-    [result] = worker.handle(state, [item], {**BASE, "length_s": 0.01, "align": "frames"})
-    assert isinstance(result["error"], ContentFault) and "frame" in str(result["error"])
+def test_a_window_shorter_than_a_frame_is_empty_and_keeps_its_label() -> None:
+    """Edges on frame times leave a window shorter than the step with no frame: zero length, the label unchanged."""
+    out = _run(_video(), length_s=0.01, align="frames")
+    assert numpy.all(out.end_ns >= out.start_ns) and (out.end_ns == out.start_ns).any()
+    assert out.label.tolist() == list(range(len(out.label)))
+
+
+@pytest.mark.logic
+def test_windows_over_a_gap_in_the_frames_do_not_fail_the_item() -> None:
+    """A variable-rate video with a two-second gap: edges on frames give empty windows in the gap, not a fault."""
+    times = [i * 40_000_000 for i in range(10)] + [2_400_000_000 + i * 40_000_000 for i in range(10)]
+    out = _run(_video(), _Engine(times), length_s=0.5, tail="drop", align="frames")
+    empty = out.end_ns == out.start_ns
+    assert empty.any() and not empty.all() and out.label.tolist() == list(range(len(out.label)))
 
 
 @pytest.mark.logic

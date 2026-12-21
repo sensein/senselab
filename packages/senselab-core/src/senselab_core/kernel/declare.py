@@ -745,15 +745,22 @@ def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
 
 
 def _check_input_types(backend: BackendSpec, task: TaskSpec) -> None:
-    """Refuse an `input_types` entry for a port the task lacks, or naming anything but a concrete kernel type."""
+    """Refuse an `input_types` entry for a port the task lacks or declares concrete, or whose type the port refuses."""
+    from senselab_core.kernel.graph import _accepts  # noqa: PLC0415 - graph imports this module
+
     known = kernel_types()
     for port, kind in backend.input_types.items():
-        if port not in task.inputs:
+        declared = task.inputs.get(port)
+        if declared is None:
             raise ValueError(f"backend {backend.name!r} reads input port {port!r}, which {task.name!r} lacks")
+        if known.get(declared) not in PORT_PROTOCOLS:
+            raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, but {declared!r} is not a protocol")
         if kind not in known:
             raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, which is no kernel type")
         if known[kind] in PORT_PROTOCOLS:
             raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, a protocol: name a concrete type")
+        if not _accepts(kind, declared):
+            raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, which is not a {declared}")
 
 
 def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:

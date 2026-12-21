@@ -101,7 +101,7 @@ class ChunkChecked:
 
 @contextmanager
 def verified_file(video: Mapping[str, Any]) -> Iterator[ChunkChecked]:
-    """Yield the file of a `video@1.1` wire form as a read that serves only chunks matching its stamp.
+    """Yield the file of a `video@2.0` wire form as a read that serves only chunks matching its stamp.
 
     Raises:
         ContentFault: if the file cannot be read, or differs from the stamp in size, mtime, inode or chunk list.

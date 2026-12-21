@@ -15,6 +15,7 @@ from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_ro
 pytestmark = pytest.mark.logic
 
 NS = 1_000_000_000
+MS = 1_000_000
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "frame_sampling_1x.json").read_text())
 
 
@@ -92,16 +93,25 @@ def _frame(seed: int) -> numpy.ndarray:
 
 def test_the_frame_digest_names_the_pixels_their_times_and_their_layout() -> None:
     """Equal frames at equal times are one root; a pixel, a time, a count or a layout that differs is another."""
-    base = [(0, _frame(1)), (40, _frame(2))]
+    base = [(0, _frame(1)), (40 * MS, _frame(2))]
     root = _digest(base)
-    assert _digest([(0, _frame(1)), (40, _frame(2))]) == root
-    assert len({root, _digest([(0, _frame(1)), (40, _frame(3))]), _digest([(0, _frame(1)), (41, _frame(2))])}) == 3
-    assert len({root, _digest(base[:1]), _digest(base + [(80, _frame(2))]), _digest(base, layout="bgr24")}) == 4
+    assert _digest([(0, _frame(1)), (40 * MS, _frame(2))]) == root
+    other = _digest([(0, _frame(1)), (41 * MS, _frame(2))])
+    assert len({root, _digest([(0, _frame(1)), (40 * MS, _frame(3))]), other}) == 3
+    assert len({root, _digest(base[:1]), _digest(base + [(80 * MS, _frame(2))]), _digest(base, layout="bgr24")}) == 4
+
+
+def test_frame_times_are_digested_on_the_millisecond_grid() -> None:
+    """Times a container rounds to its tick (33.333 ms or 33 ms) are one time: one stream, one root."""
+    one = [(0, _frame(1)), (33_333_333, _frame(2)), (66_666_667, _frame(3))]
+    other = [(0, _frame(1)), (33 * MS, _frame(2)), (67 * MS, _frame(3))]
+    assert _digest(one) == _digest(other)
+    assert _digest(one) != _digest([(0, _frame(1)), (34 * MS, _frame(2)), (67 * MS, _frame(3))])
 
 
 def test_the_frame_digest_is_the_content_root_of_chunks_of_the_stream() -> None:
     """Chunks of the stream are digested as a file's are and the root is `content_root` over them, so the grid shows."""
-    base = [(i * 40, _frame(i)) for i in range(5)]
+    base = [(i * 40 * MS, _frame(i)) for i in range(5)]
     stream = frames.FrameDigest.stream_header("yuv420p", (16, 16))
     for t, array in base:
         stream += numpy.int64(t).astype("<i8").tobytes() + array.tobytes()

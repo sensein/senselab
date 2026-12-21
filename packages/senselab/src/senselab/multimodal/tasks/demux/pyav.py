@@ -1,4 +1,4 @@
-"""Worker of backend `pyav` of `multimodal.demux`: one `audio@3.0` wire form per `video@1.1` item, or its typed fault.
+"""Worker of backend `pyav` of `multimodal.demux`: one `audio@3.0` wire form per `video@2.0` item, or its typed fault.
 
 `load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. Imports are stdlib, numpy, `senselab_worker` and
 `senselab.item_faults`; `av` loads when a container is first read.

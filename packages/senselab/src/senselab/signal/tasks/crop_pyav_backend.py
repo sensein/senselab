@@ -21,6 +21,7 @@ class Encode(DeclaredParams):
     crf: int = Field(ge=0, le=51)
     preset: str = Field(min_length=1)
     threads: int = Field(ge=1)
+    frame_rate: int = Field(ge=1)
     ticks_per_second: int = Field(ge=1)
 
 

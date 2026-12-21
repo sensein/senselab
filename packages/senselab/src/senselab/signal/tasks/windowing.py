@@ -8,7 +8,6 @@ from fractions import Fraction
 from typing import Any
 
 import numpy
-from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
 __all__ = ["intervals_wire", "plan", "seconds_ns", "snap_to_frames"]
@@ -56,16 +55,8 @@ def snap_to_frames(edges_ns: Sequence[int], times_ns: numpy.ndarray, end_ns: int
 def intervals_wire(
     starts_ns: Sequence[int], ends_ns: Sequence[int], labels: Sequence[Any] | numpy.ndarray, clock_id: str, step_ns: int
 ) -> dict[str, Any]:
-    """Return the `intervals@3.0` wire form of `[starts_ns[i], ends_ns[i])` labelled `labels[i]` on `clock_id`.
-
-    Raises:
-        ContentFault: if an interval is empty or ends before it starts.
-    """
+    """Return the `intervals@3.0` wire form of `[starts_ns[i], ends_ns[i])` labelled `labels[i]` on `clock_id`."""
     start, end = numpy.array(starts_ns, dtype=numpy.int64), numpy.array(ends_ns, dtype=numpy.int64)
-    if numpy.any(end <= start):
-        raise ContentFault(
-            "a window holds no frame: its length is under the frame step, or its edges fall on one frame"
-        )
     return {
         "format": "intervals@3.0",
         "start_ns": start,

@@ -1,0 +1,60 @@
+"""`signal.crop` and `signal.windows` through the runtime: the placed backend decides what an input may be."""
+
+import numpy
+import pytest
+from api_test import fake_stack  # noqa: F401 - the fixture of the fake stack
+from senselab._api.call import ApiError
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+
+import senselab as sl
+
+NS = 1_000_000_000
+STEP = NS // AVI_FPS
+
+
+def _profile(*stacks: str) -> ExecutionProfile:
+    preferences = {"signal.crop": list(stacks), "signal.windows": list(stacks)} if stacks else {}
+    return ExecutionProfile.load("laptop", {"devices": ["cpu"], "stack_preferences": preferences})
+
+
+def _spans(clock: str) -> Intervals:
+    return Intervals(
+        start_ns=numpy.array([0], dtype=numpy.int64),
+        end_ns=numpy.array([3 * STEP], dtype=numpy.int64),
+        label=numpy.arange(1),
+        clock_id=clock,
+        time_step_ns=STEP,
+    )
+
+
+def _video() -> Video:
+    return synth_video(scratch_directory() / "runtime.avi", frames=10)
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_video_on_the_numpy_backend_is_an_unsupported_input_naming_pyav() -> None:
+    """The series backend refuses a video with the typed refusal that names the backend to list, not a param error."""
+    video = _video()
+    with sl.use(execution=_profile()), pytest.raises(ApiError) as refused:
+        sl.signal.crop(video, _spans(video.anchor.clock_id))
+    assert "UnsupportedInput" in str(refused.value) and "pyav" in str(refused.value)
+    assert "unknown param" not in str(refused.value)
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+@pytest.mark.parametrize("task", ["crop", "windows"])
+def test_audio_on_the_pyav_backend_is_an_unsupported_input(task: str) -> None:
+    """The video backend refuses audio with `UnsupportedInput` before reading anything, not a raw `KeyError`."""
+    audio = Audio.from_array(numpy.zeros((1, 800), dtype=numpy.float32), 8000.0)
+    with sl.use(execution=_profile("pyav")), pytest.raises(ApiError) as refused:
+        if task == "crop":
+            sl.signal.crop(audio, _spans(audio.anchor.clock_id))
+        else:
+            sl.signal.windows(audio, length_s=0.05)
+    assert "UnsupportedInput" in str(refused.value) and "KeyError" not in str(refused.value)

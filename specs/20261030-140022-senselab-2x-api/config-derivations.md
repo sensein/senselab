@@ -1237,12 +1237,11 @@ bytes shape it too: another setting is another clip.
 `crf` 18 is x264's conventional lower bound of the sane range (18 to 28), where the encode is taken as visually lossless; a
 clip is an input to the models of Tasks 29f and 29h, whose preprocessors resize and normalise it, so more bits would only
 make files larger. `preset` `veryfast` is the speed tier that keeps a clip's encode a small part of its use (the
-standardizing encode, `video.standardize`, is the one that favours size). `threads` 4 is `video.standardize`'s: x264's output
+standardizing encode, `video.standardize`, is the one that favours size). `frame_rate` 30 is the nominal rate x264 is told: its rate control reads it, so it is fixed and does not follow the source's, which would make one set of frames encode to other bytes in a 30 fps MP4 and a Matroska file of 33 ms frames. A clip's frame times are also put on the millisecond grid (`TIME_GRID_NS`, Matroska's tick, the coarsest container time base in use) before they are encoded and digested, as absolute container times and then relative to the first frame, so the same stream in two containers gives one clip. `threads` 4 is `video.standardize`'s: x264's output
 depends on its thread count, so it is fixed and does not follow the host's CPU count, and a clip is byte-reproducible for one
 PyAV build and this count. `ticks_per_second` 90000 is the MPEG system clock: a clip's frame times are whole ticks of 1/90000 s
-(11.1 microseconds) from its first frame, which holds the frame periods of 25, 30, 50, 60 and 29.97 frames per second exactly
-(3600, 3000, 1800, 1500 and 3003 ticks) and those of 59.94 and 23.976 (1501.5 and 3753.75 ticks) to within half a tick; the
-digest of a clip is over the times its file decodes to, so a rounded time is part of what the clip is.
+(11.1 microseconds) from its first frame and a whole number of milliseconds (90 ticks each); the digest of a clip is over the
+times its file decodes to, rounded to the same grid.
 
 ## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
 
@@ -1265,11 +1264,11 @@ The env is the conda-forge `ffmpeg` of the `gpl_*` build, which enables libx264 
 
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (Task 29d)
 
-`video@1` holds its content at `stamp.content`, and a video with none is empty. It compares by `identity`, `frames_root` and
+`video@2` holds its content at `stamp.content`, and a video with none is empty. It compares by `identity`, `frames_root` and
 `anchor`: the identity is derived from the file's content root, or from the decoded frames' root when `frames_root` is set, so
 it holds everything about the bytes that the video is, and the `source`, the stamp's chunk digests and root and its stat fields
 are `ignored`. A path and a host's reading of a file are where and when it was read, not what it is; and a clip whose frames
-equal another's from other bytes is the same video, as it is one identity. `video-blob@1` is the form a store entry holds a video in: it compares `exact` on its blob path,
+equal another's from other bytes is the same video, as it is one identity. `video-blob@2` is the form a store entry holds a video in: it compares `exact` on its blob path,
 frames root, stamp and anchor and holds its content at `stamp.content`; the blob's path is named by the content, so two stores' entries of
 one video are equal.
 

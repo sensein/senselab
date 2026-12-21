@@ -37,7 +37,7 @@ VIDEO_FILE_TAG = "video-file@1"
 """The identity tag of a video file: its content root."""
 VIDEO_FRAMES_TAG = "video-frames@1"
 """The identity tag of a video named by its decoded frames: their content root."""
-VIDEO_FORMAT = "video@1.1"
+VIDEO_FORMAT = "video@2.0"
 
 
 def container_header() -> str:
@@ -112,7 +112,7 @@ def verify_file(path: str, stamp: Mapping[str, Any]) -> None:
 
 
 def video_wire(path: Path, anchor: Mapping[str, Any], frames_root: str | None = None) -> dict[str, Any]:
-    """Return the `video@1.1` wire form of the file at `path`, read whole, on the clock `anchor`.
+    """Return the `video@2.0` wire form of the file at `path`, read whole, on the clock `anchor`.
 
     The stat fields are zero: the host stamps the file it keeps, and the form is then the same for the same bytes.
     With `frames_root`, the content root of the file's decoded frames, the video is identified by them.
