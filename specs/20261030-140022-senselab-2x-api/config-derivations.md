@@ -1223,6 +1223,34 @@ from it. All are 1.x's.
 
 An encode may take 12 hours (43200 s) and a probe one hour: 1.x's bounds, which only stop a hung `ffmpeg`.
 
+## packages/senselab/src/senselab/signal/data/crop_video.yaml
+
+A clip cut from a video is re-encoded (stream copy cuts at keyframes, so a clip would start before its span and hold frames
+outside it), so how it is encoded is part of its bytes and of the call's identity: these values are the `pyav` backend's
+`settings` backend param, which enters the key. The clip's identity is the root of the frames its file decodes to, so the
+bytes shape it too: another setting is another clip.
+
+### encode
+
+`crf` 18 is x264's conventional lower bound of the sane range (18 to 28), where the encode is taken as visually lossless; a
+clip is an input to the models of Tasks 29f and 29h, whose preprocessors resize and normalise it, so more bits would only
+make files larger. `preset` `veryfast` is the speed tier that keeps a clip's encode a small part of its use (the
+standardizing encode, `video.standardize`, is the one that favours size). `threads` 4 is `video.standardize`'s: x264's output
+depends on its thread count, so it is fixed and does not follow the host's CPU count, and a clip is byte-reproducible for one
+PyAV build and this count. `ticks_per_second` 90000 is the MPEG system clock: a clip's frame times are whole ticks of 1/90000 s
+(11.1 microseconds) from its first frame, which holds the frame periods of 25, 30, 50, 60 and 29.97 frames per second exactly
+(3600, 3000, 1800, 1500 and 3003 ticks) and those of 59.94 and 23.976 (1501.5 and 3753.75 ticks) to within half a tick; the
+digest of a clip is over the times its file decodes to, so a rounded time is part of what the clip is.
+
+## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
+
+The root of a clip's frames is computed in the worker from the frames its file decodes to (native pixel layout, each frame's time
+in ns from the first, then the count), in 64 MiB chunks of the stream, the chunk size of a file's content identity. Cost, measured
+on an Intel Xeon Platinum 8462Y+ in a CPU job of 8 CPUs (job 33893491, at the pushed head of the PR, the node not known to be
+idle, so an upper bound): one minute of 720p30 H.264 (1800 frames, x264 `veryfast` at crf 23) takes 5.79 s to decode and digest
+and 2.07 s to decode alone, so the digest is 3.72 s per minute of video, about 6 % of real time on one core. A clip's encode is
+not in this figure. The digest is a cost per clip that grows with the clip's length, never with the source video's.
+
 ## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 29d)
 
 ### conda-forge licenses of the `ffmpeg` env
@@ -1235,11 +1263,12 @@ The env is the conda-forge `ffmpeg` of the `gpl_*` build, which enables libx264 
 
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (Task 29d)
 
-`video@1` holds its content at `stamp.content`, and a video with none is empty. Its `source` and the stat fields of its stamp
-(`mtime_ns`, `inode`, `device`) are `ignored`: a path and a host's reading of a file are where and when it was read, not what it
-is, and two runs that kept one file in two stores are the same video. Every other field, the stamp's chunk digests and root
-among them, stays `exact`. `video-blob@1` is the form a store entry holds a video in: it compares `exact` on its blob path,
-stamp and anchor and holds its content at `stamp.content`; the blob's path is named by the content, so two stores' entries of
+`video@1` holds its content at `stamp.content`, and a video with none is empty. It compares by `identity`, `frames_root` and
+`anchor`: the identity is derived from the file's content root, or from the decoded frames' root when `frames_root` is set, so
+it holds everything about the bytes that the video is, and the `source`, the stamp's chunk digests and root and its stat fields
+are `ignored`. A path and a host's reading of a file are where and when it was read, not what it is; and a clip whose frames
+equal another's from other bytes is the same video, as it is one identity. `video-blob@1` is the form a store entry holds a video in: it compares `exact` on its blob path,
+frames root, stamp and anchor and holds its content at `stamp.content`; the blob's path is named by the content, so two stores' entries of
 one video are equal.
 
 ## packages/senselab-core/src/senselab_core/runtime/blobs.py (Task 29d)

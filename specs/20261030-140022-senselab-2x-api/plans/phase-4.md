@@ -2667,7 +2667,7 @@ its derivation in `config-derivations.md`); the `ffmpeg` env lock and license re
 
 #### Task 29e: `signal.windows` and `signal.crop` over a `Video`
 
-Deferred (owner, 2026-12-12): revisit later.
+Back in scope (owner, 2026-12-14); design in the ADR-005 amendment of 2026-12-20 (Task 29e).
 
 **Model:** sonnet implements; opus reviews (ADR-002, ADR-005). **Tier:** logic, contract, env. **Implements:** C-14
 and C-21 extended to `FrameSequence`, so a video is cut into clips by the same two tasks as a series (P-26, P-37).

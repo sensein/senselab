@@ -195,3 +195,46 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   are not in the I-JSON range of the canonical form and would make the output identity depend on them.
 - **Naming the output's clock after its own identity.** The re-encode would be a new recording as far as every clock
   consumer is concerned, and its audio would not align with the original's.
+
+## Amendment 2026-12-20: one task cuts a series or a video (Phase 4 Task 29e)
+
+- `Sequenced` is a port protocol (a `time_axis`: `samples` for a regular series, `frames` for a `Video`), and `RegularSeries`
+  extends it. `signal.windows` and `signal.crop` take a `Sequenced` series, so a video is cut by the tasks that cut a
+  series (P-26, P-37); `RegularSeries` ports are unchanged. `crop`'s `clips` are `like` the series.
+- A backend declares the concrete type it reads through a protocol port (`BackendSpec.input_types`, `{"series": "Video"}`).
+  The `numpy` backends read series and refuse a video (`UnsupportedInput`, naming `pyav`); the `pyav` backends read a video.
+  A backend is chosen by the profile's `stack_preferences`, not by the input's type, so a video is cut under a profile that
+  lists the stack `pyav` for the task. The generated contract cases give a backend the inputs it declares.
+- A `Video` may carry `frames_root`, the content root (`content_root` over chunks of the stream on the `content_identity`
+  chunk grid) of its decoded frames: the stream is a header (pixel layout, size), then each frame's time in ns from the first
+  frame (little-endian int64) and its pixel bytes as decoded (native layout), then the frame count. A video with a root is
+  identified by it (`"content:" + identity_digest("video-frames@1", {"frames": root})`, derived by validation) instead of by
+  its file's bytes, so equal frames in two files are one value and one key (P4-14). `video@1.1` and `video-blob@1.1` carry it.
+  `video@1` compares by `identity`, `frames_root` and `anchor` (stamp and path `ignored`).
+- A clip is the frames of a span, at or after its start and before its end, widened by `pad_s` and stopped at the video's
+  start and end; it is the video stream only. It is re-encoded (H.264 in an MP4, `yuv420p`, x264 `crf`, `preset`, `threads`
+  and a time base of `1/ticks_per_second`, backend param `settings`): stream copy cuts at keyframes, so a clip would hold
+  frames outside its span. The settings are in the call's identity, and the encode is a note of the result (mode `encode`,
+  encoder `libx264`) recorded as for `video.standardize`. The clip's root is of the frames its file decodes to, digested in
+  the worker after the encode, so it names what was kept and does not depend on an encoder being reproducible; equal frames
+  from two containers share a clip's identity when the encode is reproducible (it is for one PyAV build and thread count).
+  A frame of an odd width or height is a content fault (yuv420p needs even sides; `video.standardize` crops to even).
+- A clip is on a clock of its own, its identity; its absolute start is the video's plus its first frame's instant, and
+  `extents` (the first frame's instant to the next frame's or the video's end, on the spans' clock) are what `signal.place`
+  reads, as for a series. A span that starts before the video, ends after it, leaves no frame or is on another clock is a
+  content fault.
+- Frame times are the container's, in ns from its start (the earliest stream start), read from the first video stream's packet
+  timestamps; the step is their median spacing and the video ends one step after its last frame. `signal.windows` plans over
+  `[0, end)` as for a series; `align="frames"` moves each edge to the first frame time at or after it and a window left with
+  no frame is a content fault. Only the video backend takes `frames`.
+- `frames.sample(times, fps, end)` is the one frame-sampling rule: instants from the first frame every `1/fps` s while a whole
+  period fits before the end, each taking the latest frame at or before it; 1.x's `_resample_indices` at #646 is its parity
+  reference.
+
+### Alternatives rejected
+- **Stream copy at keyframes.** It cannot cut at a frame, so a clip would not be the frames of its span.
+- **Lossless encode so that a clip's frames are the source's.** Files several times larger, and an H.264 profile (High 4:4:4
+  Predictive) that other decoders refuse, for an identity that the decoded digest already makes honest.
+- **A second pair of tasks for video.** One behaviour in two tasks (P-37).
+- **Choosing the backend from the input's type.** Placement does not read values; a profile preference is the existing
+  mechanism, and a placement that does is a separate change.
