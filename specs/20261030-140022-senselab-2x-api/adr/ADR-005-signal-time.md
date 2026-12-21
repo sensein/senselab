@@ -210,18 +210,28 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   one run cuts either the series or the videos of its inputs, not both: a pipeline that crops the audio and the video of one
   recording is two runs, or a placement that reads input types (R-384).
 - A `Video` may carry `frames_root`, the content root (`content_root` over chunks of the stream on the `content_identity`
-  chunk grid) of its decoded frames: the stream is a header (time grid, pixel layout, size), then each frame's time in ns
+  chunk grid) of its decoded frames, tagged `video-frames@2`: the stream is a header (time grid, pixel layout, size), then each frame's time in ns
   from the first frame (little-endian int64) and its pixel bytes as decoded (native layout), then the frame count. A frame's
   time is its container time rounded to a millisecond (Matroska's tick, the coarsest container time base in use), rounded
   on the container's own clock and then taken from the first frame's, so one stream in an MP4 and in a Matroska file is one
-  stream. A video with a root is identified by it (`"content:" + identity_digest("video-frames@1", {"frames": root})`,
+  stream. A video with a root is identified by it (`"content:" + identity_digest("video-frames@2", {"frames": root})`,
   derived by validation) instead of by its file's bytes, so equal frames in two files are one value and one key (P4-14).
 - A root is a worker's result, not an input's. A wire mapping that states one is refused when it is bound as an input
-  (`InputUnreadable`); the root of a clip the runtime kept is read from its entry, and a worker that reads a video that
-  states a root decodes it and checks the root against its frames, a mismatch being a content fault. The kernel validates the
-  form only; it never decodes.
-- `video@2.0` and `video-blob@2.0` carry the root; `video@1` and `video-blob@1` are retired, so a stored entry in either is
-  not read and its job runs again. `video@2` compares by `identity`, `frames_root` and `anchor` (stamp and path `ignored`).
+  (`InputUnreadable`), and so is a `Video` object whose root the host did not record for its bytes: `blobs.keep` records
+  the root beside each clip's blob (`<content>.root`), and `bind_input` accepts a rooted video only over such a blob whose
+  record equals its root, so a clip the runtime returned chains into the next call and no other pairing of bytes and root
+  is keyed. A worker that reads a video that states a root also decodes it and checks the root against its frames, a
+  mismatch being a content fault. The kernel validates the form only; it never decodes.
+- `video@2.0` and `video-blob@2.0` carry the root; `video@1` and `video-blob@1` are retired. An entry records the wire
+  formats of its outputs, and reuse replaces an entry that recorded a retired one (any type), so its job runs again;
+  entries from before the record are of `video.standardize`, whose task and backend versions are bumped so they miss. `video@2` compares by `identity`, `frames_root` and `anchor` (stamp and path `ignored`).
+- Equal frames share a root when their container timestamps round to the same cell of the 1 ms grid at the same phase:
+  times are rounded on the container's clock and then taken from the first frame's, so a stream copy of one timeline agrees
+  in any container, and the same frames at another absolute offset (a re-stamped trim) agree only if the offset leaves each
+  frame's rounded time at the same distance from the first's (at 30 fps the rounded steps cycle 33, 34, 33 ms). It is
+  deterministic and never shares wrongly; whether P4-14's "equal frames" should be position-free is the owner's (R-385).
+- A video whose frames fall in one cell of the grid (over 1000 fps) cannot be cropped: it is refused with `UnsupportedInput`
+  naming the grid and the frame rate, since a clip would merge frames. A finer grid is another tag (R-385).
 - A clip is the frames of a span, at or after its start and before its end, widened by `pad_s` and stopped at the video's
   start and end; it is the video stream only. It is re-encoded (H.264 in an MP4, `yuv420p`, x264 `crf`, `preset`, `threads`,
   a fixed nominal `frame_rate`, frame times on the millisecond grid and a time base of `1/ticks_per_second`, backend param

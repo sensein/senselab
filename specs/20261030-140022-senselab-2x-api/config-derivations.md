@@ -1250,6 +1250,11 @@ idle, so an upper bound): one minute of 720p30 H.264 (1800 frames, x264 `veryfas
 and 2.07 s to decode alone, so the digest is 3.72 s per minute of video, about 6 % of real time on one core. A clip's encode is
 not in this figure. The digest is a cost per clip that grows with the clip's length, never with the source video's.
 
+`TIME_GRID_NS` is 1 ms: Matroska's tick, the coarsest container time base in common use, so a stream that two containers time to
+their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@2`, so it is not a
+setting: another grid is another tag. Frames that round to one cell (a video over 1000 fps) cannot be timed on it, and a clip of
+them is refused with `UnsupportedInput` naming the grid and the rate (R-385).
+
 ## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 29d)
 
 ### conda-forge licenses of the `ffmpeg` env
