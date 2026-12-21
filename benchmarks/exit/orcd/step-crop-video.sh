@@ -20,7 +20,7 @@ MARK_1X="${MARK_1X:-5807154f8cb21f676d2a61e23038b3128a61e492}"
 export SYNC_ARGS="${SYNC_ARGS:---locked --group dev --group benchmarks --group test}"
 orcd_setup crop-video "" local
 export SENSELAB_CACHE="$WORK/cache"
-git fetch -q origin feat/video-ssl-embeddings
+git fetch -q "${REF_1X_SRC:-https://github.com/sensein/senselab}" feat/video-ssl-embeddings
 git cat-file -e "$MARK_1X^{commit}"
 git show "$MARK_1X:src/senselab/video/tasks/ssl_embeddings/api.py" > "$WORK/ssl_embeddings_api_1x.py"
 export SENSELAB_FRAME_DIGEST_COST="$OUT/frame_digest_cost.json"
