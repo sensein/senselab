@@ -92,6 +92,8 @@ from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_ro
 
 opened = av.open(sys.argv[1])
 frames = [f for f in opened.decode(opened.streams.video[0])]
+if len(sys.argv) > 3:
+    frames = frames[int(sys.argv[2]) : int(sys.argv[3])]
 first = frames[0].pts * frames[0].time_base
 stream = jcs_dumps({"grid_ns": 1_000_000, "layout": frames[0].format.name, "size": [frames[0].width, frames[0].height]})
 for f in frames:
@@ -500,3 +502,11 @@ def test_one_clip_has_one_root_every_time_it_is_cut(real_worker: RealWorkers, tm
         _crop(real_worker, mp4, spans, tmp_path / f"out{n}")["outputs"]["clips"][0]["frames_root"] for n in range(30)
     }
     assert len(roots) == 1
+
+
+def test_a_clip_is_the_frames_of_its_span_exactly(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """The encode is lossless: the root of the clip is the root of the source's own frames in the span."""
+    python = _python(real_worker)
+    mp4, _ = _clips(python, tmp_path / "src")
+    made = _crop(real_worker, mp4, _spans(mp4, (5, 15)), tmp_path / "out")
+    assert made["outputs"]["clips"][0]["frames_root"] == _in_env(python, ROOT, mp4.source, "5", "15").strip()

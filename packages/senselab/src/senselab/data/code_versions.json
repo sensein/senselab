@@ -114,7 +114,7 @@
         "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
         "senselab/data/server_settings/pii_spans_vllm.yaml": "72e309668726467aa03f02765f04f011916a41d0082b3a13c2d747922317abd1",
         "senselab/metrics/data/open_asr_english.json": "6b42696b7c9bda7a4735e2d0e3440eac2b4d0b7f2c80d846ccf12573221d2262",
-        "senselab/signal/data/crop_video.yaml": "1d017e74cc25e6eb5bf82294cdfc6871d901300a2239d64f0f7c677835a1afa5",
+        "senselab/signal/data/crop_video.yaml": "ff3f7e453808fbda2f8e5d0689d40f8247e7b82f673281c6a7ef489446152cea",
         "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
         "senselab/signal/data/peak_profiles/accel_step.yaml": "8ce0762d1c90e8d7f49c1cf64fb835067d4a623c4ffb6853dbcd1e0192a6d769",
         "senselab/signal/data/peak_profiles/ecg_rpeak.yaml": "9301804511ac55b2b349e460df7e710ac00e3fd3dd628f2a2bcaf6cc685a3315",
