@@ -202,50 +202,55 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   extends it. `signal.windows` and `signal.crop` take a `Sequenced` series, so a video is cut by the tasks that cut a
   series (P-26, P-37); `RegularSeries` ports are unchanged. `crop`'s `clips` are `like` the series.
 - A backend declares the concrete type it reads through a protocol port (`BackendSpec.input_types`, `{"series": "Video"}`);
-  it may retype only a port the task declares as a protocol, to a type that port accepts. The runtime decides a request's
-  video ports (its output directory, the blobs kept) from the placed backend's input types, the rule the generated contract
-  cases use. The `numpy` backends read series and refuse a video, and the `pyav` backends read a video and refuse anything
+  it may retype only a port the task declares as a protocol, to a type that port accepts; the generated contract cases feed
+  each backend the types it reads. A task's video ports (its output directory, the blobs kept) are the outputs it declares as
+  a `Video`: a clip is no file. The `numpy` backends read series and refuse a video, and the `pyav` backends read a video and refuse anything
   else, each with `UnsupportedInput` naming the other.
 - **One stack per task per run.** A backend is chosen by the profile's `stack_preferences` and placement is per task, so
   one run cuts either the series or the videos of its inputs, not both: a pipeline that crops the audio and the video of one
   recording is two runs, or a placement that reads input types (R-384).
-- A `Video` may carry `frames_root`, the content root (`content_root` over chunks of the stream on the `content_identity`
-  chunk grid) of its decoded frames, tagged `video-frames@2`: the stream is a header (time grid, pixel layout, size), then each frame's time in ns
-  from the first frame (little-endian int64) and its pixel bytes as decoded (native layout), then the frame count. A frame's
-  time is its container time rounded to a millisecond (Matroska's tick, the coarsest container time base in use), rounded
-  on the container's own clock and then taken from the first frame's, so one stream in an MP4 and in a Matroska file is one
-  stream. A video with a root is identified by it (`"content:" + identity_digest("video-frames@2", {"frames": root})`,
-  derived by validation) instead of by its file's bytes, so equal frames in two files are one value and one key (P4-14).
-- A root is a worker's result, not an input's. A wire mapping that states one is refused when it is bound as an input
-  (`InputUnreadable`), and so is a `Video` object whose root the host did not record for its bytes: `blobs.keep` records
-  the root beside each clip's blob (`<content>.root`), and `bind_input` accepts a rooted video only over such a blob whose
-  record equals its root, so a clip the runtime returned chains into the next call and no other pairing of bytes and root
-  is keyed. A worker that reads a video that states a root also decodes it and checks the root against its frames, a
-  mismatch being a content fault. The kernel validates the form only; it never decodes.
-- `video@2.0` and `video-blob@2.0` carry the root; `video@1` and `video-blob@1` are retired. An entry records the wire
-  formats of its outputs, and reuse replaces an entry that recorded a retired one (any type), so its job runs again;
-  entries from before the record are of `video.standardize`, whose task and backend versions are bumped so they miss. `video@2` compares by `identity`, `frames_root` and `anchor` (stamp and path `ignored`).
-- Equal frames share a root when their container timestamps round to the same cell of the 1 ms grid at the same phase:
-  times are rounded on the container's clock and then taken from the first frame's, so a stream copy of one timeline agrees
-  in any container, and the same frames at another absolute offset (a re-stamped trim) agree only if the offset leaves each
-  frame's rounded time at the same distance from the first's (at 30 fps the rounded steps cycle 33, 34, 33 ms). It is
-  deterministic and never shares wrongly; whether P4-14's "equal frames" should be position-free is the owner's (R-385).
-- A video whose frames fall in one cell of the grid (over 1000 fps) cannot be cropped: it is refused with `UnsupportedInput`
-  naming the grid and the frame rate, since a clip would merge frames. A finer grid is another tag (R-385).
-- A clip is the frames of a span, at or after its start and before its end, widened by `pad_s` and stopped at the video's
-  start and end; it is the video stream only. It is re-encoded losslessly (H.264 in an MP4, `yuv420p`, x264 `crf` 0, `preset`, `threads`,
-  a fixed nominal `frame_rate`, frame times on the millisecond grid and a time base of `1/ticks_per_second`, backend param
-  `settings`): stream copy cuts at keyframes, so a clip would hold frames outside its span. The settings are in the call's
-  identity, and the encode is a note of the result (mode `encode`, encoder `libx264`). The clip's root is of the frames its
-  file decodes to, digested in the worker after the encode, so it names what was kept; because the encode is lossless those
-  are the source's own frames in the span, and equal frames from two containers share a clip's identity whatever the encoder
-  did (a lossy encode was not reproducible from one run to the next on a CPU node).
-  A frame of an odd width or height is a content fault (yuv420p needs even sides; `video.standardize` crops to even).
-- A clip is on a clock of its own, its identity; its absolute start is the video's plus its first frame's instant, and
-  `extents` (the first frame's instant to the next frame's or the video's end, on the spans' clock) are what `signal.place`
-  reads, as for a series. A span that starts before the video, ends after it or is on another clock is a content fault. A
-  span that holds no frame (over a gap of a variable-rate video, between two frames or of no length) has an `Absent`
-  clip, cause `no-frames`, and its own extent; the item goes on.
+- **A clip is a span of its source, and nothing is written (owner decision 2026-12-21).** `signal.crop` of a video returns
+  the source `Video` with a `span` (`ClipSpan`: `start_ns`, `end_ns`, on the source container's clock) and a `frames_root`;
+  the two come together, and a whole video has neither. The wire form is `video@3.0` (`source`, `stamp`, `identity`,
+  `anchor`, `span`, `frames_root`); a store entry holds a clip of a kept blob as `video-blob@3.0` (blob, span, root) and a
+  clip of any other file as its `video@3.0` form, whose stat fields are read again from the file when the entry is read
+  (`blobs.resolved`); a file that is gone or of another size makes the entry lost, so the job runs again. `video@1`,
+  `video@2`, `video-blob@1` and `video-blob@2` are retired.
+- A clip holds the source's frames at or after the span's start and before its end, and each audio stream's packets whose
+  time, on the grid, falls in the span. Readers decode only that: the video stream from a seek to the last keyframe at or
+  before the start (none at the container's start), each audio stream's packets from a seek of their own. `signal.windows`
+  of a clip, a crop of a clip and `multimodal.demux` of a clip read the span alone.
+- **Identity.** A clip is identified by its root (`"content:" + identity_digest("video-frames@3", {"frames": root})`), so
+  equal frames cut from two containers share one job and no encoder is involved. The root is `content_root` over chunks of
+  the stream on the `content_identity` chunk grid: a header (time grid, pixel layout, size), each frame's time and its pixel
+  bytes as decoded (native layout), then per audio stream its description (index, codec, rate, channels, setup bytes) and
+  each packet's time, byte length and bytes, then the clip's length and the counts. A time is taken on the 1 ms grid and then
+  from the grid time of the span's start, which is the clip's zero; the clip's length is its end on the grid less the zero.
+  Audio is in the identity as packets, not decoded samples, so `demux` of two clips of one root is one result and the root
+  does not depend on a float decoder. The phase condition of R-385 stands: a stream copy of one timeline gives one root in
+  any container; the same frames at another sub-millisecond phase do not.
+- A clip's timeline is a function of what its root names: its frames' grid times from its zero, its length, and their median
+  spacing as its step (its length for one frame). Its clock is its identity, and its absolute start is the input's plus the
+  source time of its first frame less the input's own zero.
+- **A crop of a clip composes spans onto the original source**, so there is no chain of views: spans on the clip's clock pick
+  frames of the clip's timeline, and the new span is their times on the source's clock. It equals the direct crop of the
+  matching source spans.
+- **Binding a stated root (R1-B1).** A clip is bound as an input, from an object or a wire mapping, only when the record of
+  (source content, span) holds its root; anything else is `InputUnreadable` before a key is formed. Records are files under
+  senselab's cache root (`2x/clips/<content>/<start>-<end>`, `runtime/clips.py`), written once, by the host, wherever it
+  hands a clip out of an entry (`blobs.resolved`, the read of every call result and node input). They are there and not in
+  the result store because `bind_input` runs before a run's store is chosen, and a clip served from a group's store is
+  recorded where it is read. A worker that reads a clip digests its span again; a root that differs is a content fault, so a
+  record can be wrong only if the worker was.
+- `multimodal.demux` of a clip decodes the span's audio packets alone, by a decoder that saw no other, and places them on the
+  clip's clock from the grid time of the first decoded sample.
+- A video whose frames fall in one cell of the grid (over 1000 fps) cannot be cropped: `UnsupportedInput` names the grid and
+  the rate (R-385).
+- A clip is the frames of a span at or after its start and before its end, widened by `pad_s` and stopped at the input's start
+  and end. A span that starts before the input, ends after it or is on another clock is a content fault. A span that holds no
+  frame (over a gap of a variable-rate video, between two frames or of no length) has an `Absent` clip, cause `no-frames`, and
+  its own extent; the item goes on. `extents` (the first frame's instant to the next frame's or the input's end, on the spans'
+  clock) are what `signal.place` reads, as for a series. Odd frame sizes and any pixel layout are cut as they decode.
 - Frame times are those of the frames the first video stream decodes to, in ns from the container's start (the earliest
   stream start): a file with an edit list (a lossless trim) lists packets that never decode, so packet times are not used.
   The step is their median spacing and the video ends one step after its last frame. `signal.windows` plans over `[0, end)`
@@ -259,11 +264,14 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   reference.
 
 ### Alternatives rejected
-- **Stream copy at keyframes.** It cannot cut at a frame, so a clip would not be the frames of its span.
-- **A lossy encode (x264 `crf` 18).** It was the first choice, for file size, and its output was not the same from one run of a
-  worker to the next on a CPU node (about 1 clip in 2000 of the generated batch-invariance case, with one thread and with four),
-  so equal frames did not reliably share an identity. Lossless costs file size, and an H.264 profile (High 4:4:4 Predictive) that
-  other decoders refuse; a clip is read by PyAV.
+- **A clip as a new file (rounds 1 and 2).** A stream copy cuts at keyframes, so a clip would hold frames outside its span; a
+  re-encode costs a decode and an encode per clip and the store's space, and a lossy in-process x264 encode was not the same
+  from one run to the next (R-386), while a lossless one is three to four times the size of crf 18 and a profile GPU decoders
+  refuse. A span names the same frames with no file.
+- **Clip records in the result store.** `bind_input` has no store: a run's store is chosen when it starts, after its inputs are
+  bound.
+- **A clip identified by its video frames alone.** Two recordings with equal frames and other audio (a camera off, a still
+  screen) would share a `demux` result.
 - **A second pair of tasks for video.** One behaviour in two tasks (P-37).
 - **Choosing the backend per item from its input's type.** Placement does not read values; it is R-384.
 - **Digesting the container's frame times as they are.** One stream in two containers would be two identities, since their
