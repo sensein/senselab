@@ -506,6 +506,25 @@ def test_a_spelling_difference_in_an_untimed_segment_is_refused() -> None:
 
 
 @pytest.mark.logic
+def test_a_segment_masked_whole_covers_the_times_of_its_words_beyond_its_span() -> None:
+    """Segment spanned 100-700 ms whose words do not spell its text, one word timed 800-900 ms: 100-900 ms is masked."""
+    text = "call me Smith"
+    transcript = fx.segmented([(text, (100, 700), [("call", 100, 400), ("me", 800, 900)])])
+    out, masked = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(100, 900))
+    assert _rows(masked) == [(100 * MS, 900 * MS, "N")]
+
+
+@pytest.mark.logic
+def test_an_untimed_word_is_masked_over_its_segment_joined_with_its_words() -> None:
+    """Words spell the text; "Smith" has no time, "call" lies 0-100 ms before the segment's span 200-500 ms."""
+    text = "call me Smith"
+    transcript = fx.segmented([(text, (200, 500), [("call", 0, 100), ("me", 200, 300), ("Smith", None, None)])])
+    out, _ = fx.redact(fx.audio(), transcript, [fx.over(text, "Smith", "N")], pad_s=0.0)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(0, 500))
+
+
+@pytest.mark.logic
 def test_mismatched_words_mask_their_segment_and_not_the_recording() -> None:
     """Text "call me Smith", words call and me, spanned 100-700 ms: the span over Smith masks 100-700 ms only.
 
@@ -555,16 +574,25 @@ _FRAMES = 4000
 def _segment_of(
     stems: list[str], kind: str, start: int, span: tuple[int, int]
 ) -> tuple[tuple[str, tuple[int, int], list[tuple[str, int | None, int | None]]], list[tuple[int, int]]]:
-    """Return a segment of `stems`, words 100 ms each from `start`, spanned `span`, and where each stem is masked."""
+    """Return a segment of `stems`, words 100 ms each from `start`, spanned `span`, and where each stem is masked.
+
+    A stem the words do not time is masked over the segment's span joined with the times of all its words.
+    """
     times = [(start + 100 * j, start + 100 * (j + 1)) for j in range(len(stems))]
     entries: list[tuple[str, int | None, int | None]] = [(s, a, b) for s, (a, b) in zip(stems, times, strict=True)]
     want = list(times)
     if kind == "wordless":
-        entries, want = [], [span] * len(stems)
+        entries = []
     elif kind == "mismatched":
-        entries, want = [("qq", *times[0]), *entries[1:]], [span] * len(stems)
+        entries = [("qq", *times[0]), *entries[1:]]
     elif kind == "untimed word":
-        entries[0], want[0] = (stems[0], None, None), span
+        entries[0] = (stems[0], None, None)
+    timed = [(a, b) for _, a, b in entries if a is not None and b is not None]
+    whole = (min(a for a, _ in [span, *timed]), max(b for _, b in [span, *timed]))
+    if kind in ("wordless", "mismatched"):
+        want = [whole] * len(stems)
+    elif kind == "untimed word":
+        want[0] = whole
     return (" ".join(stems), span, entries), want
 
 
