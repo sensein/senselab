@@ -1,7 +1,10 @@
 """Output files a worker wrote are kept in the store under their content, and the output video is stamped over them."""
 
+import ctypes
+import errno
 import json
 import os
+import re
 import shutil
 import stat
 import threading
@@ -11,13 +14,14 @@ from typing import Any
 
 import pytest
 from senselab_core.kernel.media import Video
+from senselab_core.kernel.signals import FileStamp, StaleSource
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import blobs, storage, video_io
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 from senselab_core.runtime.execution.portable import SenselabReuse, collect_store, open_store, recorded_blobs
 from senselab_core.runtime.store import output_identity
 from senselab_core.testing.synth_video import synth_video
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY, keep_fresh, video_wire
 
 pytestmark = pytest.mark.logic
@@ -527,7 +531,7 @@ def test_a_writer_whose_source_is_gone_is_a_content_fault(store: Store, anchor: 
     taken = video_io.stamp(video.source)
     (incoming / "f.mp4").unlink()
     with pytest.raises(ContentFault, match="gone"):
-        blobs._install(store, incoming, "f.mp4", taken)  # noqa: SLF001
+        blobs._install(store, incoming, "f.mp4", taken, video_io.stamp)  # noqa: SLF001
 
 
 def test_the_content_directory_is_touched_without_explicit_times(
@@ -588,3 +592,128 @@ def test_a_rename_with_no_replace_refuses_an_existing_name_even_an_empty_directo
     assert sorted(p.name for p in tmp_path.iterdir()) == ["b", "c"]
     with pytest.raises(FileNotFoundError):
         storage.rename_no_replace(tmp_path, "a", "d")
+
+
+class _NoNoReplaceRename:
+    """A libc with neither `renameat2` nor `renamex_np`, as a file system without the syscalls is reached."""
+
+
+def _fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_, **__: _NoNoReplaceRename())
+
+
+def test_with_neither_syscall_the_rename_reads_no_errno_and_takes_the_checked_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An errno left by an earlier call does not decide a rename that made no syscall."""
+    _fallback(monkeypatch)
+    (tmp_path / "a").mkdir()
+    ctypes.set_errno(errno.EEXIST)
+    storage.rename_no_replace(tmp_path, "a", "b")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["b"]
+
+
+def test_on_the_checked_path_a_put_back_merges_into_a_directory_a_writer_filled_after_the_check(
+    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writer's directory, made and filled between the name check and the rename, is kept and merged into."""
+    _fallback(monkeypatch)
+    old = _kept(store, b"filled", anchor)
+    name = old["stamp"]["content"]
+    holder = Path(old["source"]).parent
+    _aged(store, old)
+    lexists = os.path.lexists
+    made: list[int] = []
+
+    def filling(path: Any) -> bool:  # noqa: ANN401 - os.path.lexists's own signature
+        found = lexists(path)
+        if Path(path) == holder and not made:
+            holder.mkdir()
+            (holder / "w.part").write_bytes(b"writer")
+            made.append(holder.stat().st_ino)
+        return found
+
+    monkeypatch.setattr(os.path, "lexists", filling)
+    named = [set(), {name}]
+    assert blobs.collect(store, lambda: named.pop(0) if named else {name}) == []
+    assert made and holder.stat().st_ino == made[0] and not _claimed(store)
+    assert Path(old["source"]).read_bytes() == b"filled" and (holder / "w.part").read_bytes() == b"writer"
+
+
+def test_a_release_that_fails_does_not_leave_the_other_claims_hidden(
+    store: Store, anchor: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each claim is put back whatever happened to the one before; the failure is raised after."""
+    _fallback(monkeypatch)
+    forms = [_kept(store, body, anchor, f"{n}.mp4") for n, body in enumerate((b"one", b"two"))]
+    for form in forms:
+        _aged(store, form)
+    names = {f["stamp"]["content"] for f in forms}
+    rename = os.rename
+    failed: list[str] = []
+
+    def failing_once(src: Any, dst: Any, **kwargs: Any) -> None:  # noqa: ANN401 - os.rename's own signature
+        if not Path(dst).name.startswith(blobs.CLAIM) and not failed:
+            failed.append(Path(dst).name)
+            raise OSError(errno.EIO, os.strerror(errno.EIO), str(dst))
+        rename(src, dst, **kwargs)
+
+    monkeypatch.setattr(os, "rename", failing_once)
+    named = [set(), names]
+    with pytest.raises(OSError, match=os.strerror(errno.EIO)):
+        blobs.collect(store, lambda: named.pop(0) if named else names)
+    assert len(failed) == 1 and len(_claimed(store)) == 1
+    [other] = [f for f in forms if f["stamp"]["content"] != failed[0]]
+    assert Path(other["source"]).exists()
+
+
+def _rereading(stale: int, delegate: Any = video_io.stamp) -> tuple[Any, list[Path]]:  # noqa: ANN401 - a stamp function
+    """A stamp function that reads a source once, then raises `StaleSource` for the next `stale` reads."""
+    calls: list[Path] = []
+
+    def stamp(path: Any) -> FileStamp:  # noqa: ANN401 - a path
+        calls.append(Path(path))
+        if 1 < len(calls) <= 1 + stale:
+            raise StaleSource(f"{path} changed while it was read")
+        found: FileStamp = delegate(path)
+        return found
+
+    return stamp, calls
+
+
+def _second_writer(store: Store, body: bytes, anchor: dict[str, Any], stamp: Any) -> dict[str, Any]:  # noqa: ANN401
+    incoming = blobs.incoming_dir(store)
+    kept: dict[str, Any] = blobs.keep(store, incoming, [_written(incoming, "b.mp4", body, anchor)], stamp=stamp)[0]
+    return kept
+
+
+def test_a_kept_blob_that_changed_while_read_is_read_again_and_kept(store: Store, anchor: dict[str, Any]) -> None:
+    """A blob whose ctime changed under one read is read once more, and the writer returns it."""
+    first = Path(_kept(store, b"same", anchor)["source"])
+    inode = first.stat().st_ino
+    stamp, calls = _rereading(1)
+    second = _second_writer(store, b"same", anchor, stamp)
+    assert Path(second["source"]) == first and first.stat().st_ino == inode
+    assert calls[1:] == [first, first]
+
+
+def test_a_reread_that_finds_other_bytes_installs_the_writers(store: Store, anchor: dict[str, Any]) -> None:
+    """The read after the stale one sees bytes not of the name's content; the writer's file replaces them."""
+    first = Path(_kept(store, b"good", anchor)["source"])
+    first.chmod(0o644)
+    first.write_bytes(b"rot!")
+    stamp, calls = _rereading(1)
+    second = _second_writer(store, b"good", anchor, stamp)
+    assert Path(second["source"]).read_bytes() == b"good" and calls[1:] == [first, first]
+
+
+def test_a_blob_that_changes_under_every_read_is_an_infrastructure_fault_at_the_bound(
+    store: Store, anchor: dict[str, Any]
+) -> None:
+    """Reads stop at the configured count and the writer raises a typed fault naming the file."""
+    first = Path(_kept(store, b"busy", anchor)["source"])
+    bound = blobs.KeepPolicy.load_default().stale_reads_max
+    stamp, calls = _rereading(bound + 1)
+    with pytest.raises(InfrastructureFault, match=re.escape(str(first))) as raised:
+        _second_writer(store, b"busy", anchor, stamp)
+    assert isinstance(raised.value, blobs.BlobUnsettled) and len(calls) == 1 + bound

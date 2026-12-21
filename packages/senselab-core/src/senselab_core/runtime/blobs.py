@@ -21,11 +21,13 @@ import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol, TypeGuard
+from typing import Annotated, Any, Protocol, TypeGuard
 
-from senselab_worker.faults import ContentFault
+from pydantic import Field
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY
 
+from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.formats import readable
 from senselab_core.kernel.media import Video, VideoBlob
@@ -48,6 +50,31 @@ _REQUEST = re.compile(r"[0-9a-f]{32}")
 _CONTENT = re.compile(r"[0-9a-f]{64}")
 _CLAIM = re.compile(r"gc-(\d+)-[0-9a-f]{32}")
 _STAT_FIELDS = ("mtime_ns", "inode", "device")
+KEEP_FORMAT = "blobs@1.0"
+"""The format tag of `data/blobs.yaml`."""
+
+Stamp = Callable[[Path], FileStamp]
+"""Reads every byte of a file and returns its stamp; raises `StaleSource` if the file changed while it was read."""
+
+
+class KeepPolicy(Frozen):
+    """How `keep` reads a blob already kept under its content."""
+
+    stale_reads_max: Annotated[int, Field(strict=True, gt=0)]
+
+    @classmethod
+    @functools.cache
+    def load_default(cls) -> "KeepPolicy":
+        """Return the policy in `data/blobs.yaml`.
+
+        Raises:
+            ValueError: the file lacks the format or does not validate.
+        """
+        return cls.model_validate(storage.load_policy_values("senselab_core.runtime", "blobs.yaml", KEEP_FORMAT))
+
+
+class BlobUnsettled(InfrastructureFault):
+    """A kept blob changed under each of `stale_reads_max` reads: something other than the writers is changing it."""
 
 
 class Store(Protocol):
@@ -85,6 +112,7 @@ def keep_ports(spec: TaskSpec, store: Store, incoming: Path, outputs: Mapping[st
 
     Raises:
         ContentFault: as `keep`.
+        BlobUnsettled: as `keep`.
     """
     ports = video_ports(spec)
     return {
@@ -112,28 +140,31 @@ def _is_video(form: object) -> TypeGuard[Mapping[str, Any]]:
     return isinstance(form, Mapping) and readable(_tag(Video), form.get("format"))
 
 
-def keep(store: Store, incoming: Path, forms: Sequence[object]) -> list[Any]:
+def keep(store: Store, incoming: Path, forms: Sequence[object], *, stamp: Stamp = video_io.stamp) -> list[Any]:
     """Return `forms` with each `video@1.0` one's file kept in `store` and the form re-stamped over the kept file.
+
+    `stamp` reads the worker's file and a blob of its content already kept.
 
     Raises:
         ContentFault: a file is outside `incoming`, cannot be read, or is not what its form's stamp says.
+        BlobUnsettled: a blob of its content already kept changed under `KeepPolicy.stale_reads_max` reads.
     """
-    return [_kept(store, Path(incoming), f) if _is_video(f) else f for f in forms]
+    return [_kept(store, Path(incoming), f, stamp) if _is_video(f) else f for f in forms]
 
 
-def _kept(store: Store, incoming: Path, form: Mapping[str, Any]) -> dict[str, Any]:
+def _kept(store: Store, incoming: Path, form: Mapping[str, Any], stamp: Stamp) -> dict[str, Any]:
     claimed = from_wire_form(form)
     assert isinstance(claimed, Video)
     source = Path(claimed.source)
     if source.resolve().parent != incoming.resolve():
         raise ContentFault(f"the output file {source} is outside the request's directory {incoming}")
     try:
-        taken = video_io.stamp(source)
+        taken = stamp(source)
     except OSError as exc:
         raise ContentFault(f"the output file {source} cannot be read: {exc.strerror or exc}") from exc
     if (taken.size, taken.content) != (claimed.stamp.size, claimed.stamp.content):
         raise ContentFault(f"the stamp of the output file {source} does not describe its bytes")
-    target = _install(store, incoming, source.name, taken)
+    target = _install(store, incoming, source.name, taken, stamp)
     try:
         stamping.remember(target, taken, target.stat().st_ctime_ns)
         return wire_form(Video(source=str(target), stamp=_over(target, taken), anchor=claimed.anchor))
@@ -141,7 +172,7 @@ def _kept(store: Store, incoming: Path, form: Mapping[str, Any]) -> dict[str, An
         raise ContentFault(f"the kept file {target} is gone: {exc.strerror or exc}") from exc
 
 
-def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
+def _install(store: Store, incoming: Path, name: str, taken: FileStamp, stamp: Stamp) -> Path:
     """Move `incoming/name` into the sidecar under its content if nothing is there, and return the blob's path.
 
     The file gets the policy's mode and is synced first, the directory after, and a name already there is never
@@ -153,6 +184,7 @@ def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
 
     Raises:
         ContentFault: the file is gone from where the request wrote it.
+        BlobUnsettled: as `_move_in`.
     """
     final = f"{taken.content}{SUFFIX}"
     with (
@@ -167,7 +199,7 @@ def _install(store: Store, incoming: Path, name: str, taken: FileStamp) -> Path:
                     with blobs.child(taken.content, create=True, mode=store.policy.side_mode) as holder:
                         if not storage.touch_directory(Path(holder.path), holder.fstat()):
                             continue
-                        kept = _move_in(origin, where, holder, final, taken, store.policy.file_mode)
+                        kept = _move_in(origin, where, holder, final, taken, store.policy.file_mode, stamp)
                         if _names(blobs, taken.content, holder):
                             return Path(holder.path) / final
                         if origin is not request:
@@ -198,11 +230,14 @@ def _names(blobs: Any, content: str, holder: Any) -> bool:  # noqa: ANN401 - ope
         return False
 
 
-def _move_in(origin: Any, where: str, holder: Any, final: str, taken: FileStamp, mode: int) -> str:  # noqa: ANN401, PLR0913
+def _move_in(origin: Any, where: str, holder: Any, final: str, taken: FileStamp, mode: int, stamp: Stamp) -> str:  # noqa: ANN401, PLR0913
     """Move `origin/where` into `holder`, link it as `final` if nothing is there, else keep that or replace it.
 
     Returns the name the file has in `holder` afterwards: `final`, or its staged name when `holder` is no longer
     reachable by path to compare what is there.
+
+    Raises:
+        BlobUnsettled: `final` changed under each of `KeepPolicy.stale_reads_max` reads.
     """
     staged = f"{uuid.uuid4().hex}.part"
     origin.rename(where, holder, staged)
@@ -212,14 +247,9 @@ def _move_in(origin: Any, where: str, holder: Any, final: str, taken: FileStamp,
     try:
         holder.link(staged, final)
     except FileExistsError:
-        while True:
-            try:
-                same = video_io.stamp(Path(holder.path) / final).content == taken.content
-            except StaleSource:
-                continue  # a writer's link and unlink of its own name changed the inode's ctime mid-read; read it again
-            except FileNotFoundError:
-                return staged
-            break
+        same = _same(Path(holder.path) / final, taken, stamp)
+        if same is None:
+            return staged
         if not same:
             holder.replace(staged, final)
         else:
@@ -229,6 +259,22 @@ def _move_in(origin: Any, where: str, holder: Any, final: str, taken: FileStamp,
         holder.unlink(staged)
     holder.sync()
     return final
+
+
+def _same(path: Path, taken: FileStamp, stamp: Stamp) -> bool | None:
+    """Whether the file at `path` holds `taken`'s content, read until a read sees it unchanged; None if it is gone.
+
+    Raises:
+        BlobUnsettled: it changed under each of `KeepPolicy.stale_reads_max` reads.
+    """
+    for _ in range(KeepPolicy.load_default().stale_reads_max):
+        try:
+            return stamp(path).content == taken.content
+        except StaleSource:
+            continue
+        except FileNotFoundError:
+            return None
+    raise BlobUnsettled(f"the kept file {path} changed under each read: a process other than a writer is changing it")
 
 
 def _over(target: Path, taken: FileStamp) -> FileStamp:
@@ -380,6 +426,9 @@ def collect(store: Store, referenced: Callable[[], set[str]]) -> list[str]:
     its name, which a collector that died left, is removed.
 
     Returns the names removed.
+
+    Raises:
+        OSError: the first claim that could not be released, after every other claim was.
     """
     removed: list[str] = []
     cutoff = time.time() - store.policy.ages.staging
@@ -397,16 +446,21 @@ def collect(store: Store, referenced: Callable[[], set[str]]) -> list[str]:
             if (claim := _claimed(blobs, name))
         ]
         named = referenced() if requests or contents else named
-        for name, claim in requests:
-            if _released(incoming, name, claim, remove=_old(incoming, claim, cutoff)):
-                removed.append(f"{INCOMING}/{name}")
-        for name, claim in contents:
-            if _released(blobs, name, claim, remove=name not in named and _old(blobs, claim, cutoff)):
-                removed.append(name)
+        claims = [(incoming, n, c, True, f"{INCOMING}/{n}") for n, c in requests]
+        claims += [(blobs, n, c, n not in named, n) for n, c in contents]
+        failed: list[OSError] = []
+        for parent, name, claim, unnamed, label in claims:
+            try:
+                if _released(parent, name, claim, remove=unnamed and _old(parent, claim, cutoff)):
+                    removed.append(label)
+            except OSError as exc:
+                failed.append(exc)
         for name in blobs.names():
             if (made := _claim_time(name)) is not None and made < cutoff:
                 with contextlib.suppress(FileNotFoundError):
                     blobs.remove_tree(name)
+        if failed:
+            raise failed[0]
     return removed
 
 

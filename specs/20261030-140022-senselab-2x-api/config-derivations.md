@@ -1251,3 +1251,17 @@ policy above): the blob of an entry is kept before the entry is committed, and a
 directory, so a younger one may belong to a live writer. The same age bounds a crashed host's leftovers. `min_frame_px`
 of the `nvenc` backend, 160, is above the 145x49 smallest frame of the oldest NVENC H.264 encoders, so the batch case
 generates videos that encoder accepts.
+
+## packages/senselab-core/src/senselab_core/runtime/data/blobs.yaml
+
+### stale_reads_max
+
+Eight. A writer that finds a blob already under its content's name reads it whole; the read is stale when the inode's
+ctime changed during it, and each stale read needs at least one change. Only three changes to a kept blob's inode come
+from senselab: the installing writer's link of `final` and unlink of its staged name, and a collector's put-back
+moving it into a writer's new directory. A writer whose link failed unlinks its own staged file, another inode, and a
+replacement installs a new inode, which an open read does not see. So a reader meets at most three stale reads from the
+writers and collectors, and eight leaves more than twice that for changes no senselab process makes (a backup tool, an
+administrator's `chmod`). More than eight means something keeps changing the file. That is a fault of the host or the
+store, not of the item, whose own bytes were read unchanged and checked against the worker's stamp before the install
+began, so `keep` raises `BlobUnsettled`, an `InfrastructureFault`: the item is retried, not charged as a content fault.
