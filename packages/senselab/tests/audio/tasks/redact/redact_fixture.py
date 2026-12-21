@@ -11,7 +11,6 @@ from senselab_core.kernel.signals import Audio, PlainText, RegularGroup, audio_c
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
-from senselab_worker.faults import ContentFault
 
 MS = 1_000_000
 CLOCK = "clock-a"
@@ -193,8 +192,6 @@ def unplaceable(case: str) -> tuple[Transcript, Spans, str | None]:
     text = f"my name is {SECRET} today"
     spans = [over(text, SECRET, "NAME")]
     cases: dict[str, tuple[Transcript, str | None]] = {
-        "untimed word": (words(text, times={SECRET: None}), None),
-        "unmatched token": (words(text, words=["my", "name", "is", "something", "else", "today"]), None),
         "other text": (words(text), text + " and more"),
         "other clock": (words(text, clock="elsewhere"), None),
         "beyond the audio": (
@@ -223,48 +220,30 @@ def same(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     )
 
 
-def timed_segment(
-    text: str, entries: Sequence[tuple[str, int, int]], step_ns: int = 1, whole_ms: tuple[int, int] | None = None
-) -> Transcript:
-    """Return one segment `text` whose words are `entries` `(word, start_ms, end_ms)`, in the order given.
-
-    The segment spans the words, or `whole_ms` when given.
-    """
+def timed_segment(text: str, entries: Sequence[tuple[str, int, int]], step_ns: int = 1) -> Transcript:
+    """Return one segment `text`, spanning its words `entries` `(word, start_ms, end_ms)`, in the order given."""
     children = tuple(TranscriptNode(text=w, span=_span(a * MS, b * MS, CLOCK)) for w, a, b in entries)
-    first, last = whole_ms or (min(a for _, a, _ in entries), max(b for _, _, b in entries))
+    first, last = min(a for _, a, _ in entries), max(b for _, _, b in entries)
     whole = _span(first * MS, last * MS, CLOCK)
     return _transcript(
         [TranscriptNode(text=text, span=whole, children=children)], round(FRAMES / RATE * 1e9), step_ns, CLOCK
     )
 
 
-def attempt(a: Audio, transcript: Transcript, spans: Spans, **params: Any) -> Audio | None:  # noqa: ANN401
-    """Return the redacted audio, or None when the worker refuses the item with a content fault."""
-    [result] = mask.handle(None, [item("a", a, transcript, spans)], _request(params))
-    if "error" in result:
-        assert isinstance(result["error"], ContentFault), result["error"]
-        return None
-    out = from_wire_form(result["outputs"]["audio"])
-    assert isinstance(out, Audio)
-    return out
-
-
 def segmented(
-    parts: Sequence[tuple[str, tuple[int, int], Sequence[tuple[str, int, int]]]],
-    extent_ms: tuple[int, int] | None = None,
+    parts: Sequence[tuple[str, tuple[int, int], Sequence[tuple[str, int | None, int | None]]]],
     step_ns: int = 1,
 ) -> Transcript:
-    """Return segments `(text, (start_ms, end_ms), words)`, a word being `(text, start_ms, end_ms)`."""
+    """Return segments `(text, (start_ms, end_ms), words)`, a word being `(text, start_ms, end_ms)`, untimed on None."""
     nodes = [
         TranscriptNode(
             text=text,
             span=_span(a * MS, b * MS, CLOCK),
-            children=tuple(TranscriptNode(text=w, span=_span(x * MS, y * MS, CLOCK)) for w, x, y in words),
+            children=tuple(
+                TranscriptNode(text=w, span=None if x is None or y is None else _span(x * MS, y * MS, CLOCK))
+                for w, x, y in words
+            ),
         )
         for text, (a, b), words in parts
     ]
-    if extent_ms is None:
-        return _transcript(nodes, round(FRAMES / RATE * 1e9), step_ns, CLOCK)
-    return Transcript(
-        segments=tuple(nodes), extent=_span(extent_ms[0] * MS, extent_ms[1] * MS, CLOCK), time_step_ns=step_ns
-    )
+    return _transcript(nodes, round(FRAMES / RATE * 1e9), step_ns, CLOCK)
