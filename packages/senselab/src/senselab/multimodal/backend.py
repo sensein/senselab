@@ -24,12 +24,11 @@ def pyav_backend(task: str, worker: str, *imported: str, **fields: Any) -> Calla
     """Return the decorator that declares backend `pyav` of `task`: the module `worker`, run in the `av` env on the CPU.
 
     The env is given the source of `worker`, of each module in `imported` and of `senselab.item_faults`. `fields` are
-    the declaration's others (`params`, `input_types`, `data_sources`).
+    the declaration's others (`version`, `params`, `input_types`, `data_sources`); the version is "1" unless given.
     """
     return backend(
         task=task,
         name="pyav",
-        version="1",
         stack="pyav",
         env=Env.isolated("av"),
         devices=("cpu",),
@@ -37,5 +36,5 @@ def pyav_backend(task: str, worker: str, *imported: str, **fields: Any) -> Calla
         worker=worker,
         load_stub={"stub": True, "device": "cpu"},
         worker_sources={m: _file(m) for m in (worker, ITEM_FAULTS, *imported)},
-        **fields,
+        **{"version": "1", **fields},
     )

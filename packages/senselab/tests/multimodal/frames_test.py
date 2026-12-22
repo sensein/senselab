@@ -175,12 +175,22 @@ def test_one_pass_digests_each_span_of_its_frames_and_packets() -> None:
         [alone] = frames.digested([span], found, [audio])
         assert done == alone
     times, root = both[0]
-    expected = _digest(
-        [(t, f) for t, _, _, f in found[1:4]], 40 * MS, 160 * MS,
-        packets=[(t, d) for t, d in packets if 40 * MS <= t < 160 * MS],
-    )  # fmt: skip
+    pre, stop = frames.audio_window([t for t, _ in packets], (40 * MS, 160 * MS))
+    expected = _digest([(t, f) for t, _, _, f in found[1:4]], 40 * MS, 160 * MS, packets=packets[pre:stop])
     assert times == [40 * MS, 80 * MS, 120 * MS] and root == expected
     assert frames.digested([(250 * MS, 260 * MS)], found) == [([], None)]
+
+
+@pytest.mark.parametrize(
+    ("step_ms", "span_ms", "window"),
+    [(21, (1000, 1200), (33, 58)), (128, (3000, 3300), (21, 26)), (500, (3000, 3500), (4, 8)), (21, (10, 100), (0, 5))],
+)
+def test_a_clips_audio_is_its_spans_packets_on_the_grid_after_a_pre_roll(
+    step_ms: int, span_ms: tuple[int, int], window: tuple[int, int]
+) -> None:
+    """The packets through the span's end on the grid, after the pre-roll: 320 ms and two packets at least."""
+    times = [i * step_ms * MS for i in range(80)]
+    assert frames.audio_window(times, (span_ms[0] * MS, span_ms[1] * MS)) == window
 
 
 def test_a_clips_timeline_is_its_frames_on_the_grid_from_its_zero() -> None:

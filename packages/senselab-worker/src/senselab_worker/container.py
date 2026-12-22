@@ -17,7 +17,9 @@ from senselab_worker.units import NS_PER_S
 __all__ = [
     "Decoded",
     "NotAContainer",
+    "Lattice",
     "decode_audio",
+    "frame_lattice",
     "jitter_ns",
     "library_version",
     "load_av",
@@ -153,6 +155,44 @@ def _frames(opened: Any, index: int, packets: Packets | None) -> Iterator[Any]: 
     for packet in packets(opened, stream):
         yield from stream.decode(packet)
     yield from stream.decode(None)
+
+
+class Lattice(NamedTuple):
+    """Where an audio stream's decoded frames fall: its first frame's time and samples, the next's, and its tick."""
+
+    first_ns: int
+    """The first decoded frame's timestamp on the container's timeline."""
+    first_samples: int
+    """The samples of the first decoded frame."""
+    samples: int
+    """The samples of the second, the stream's frame size when it has one."""
+    tick_ns: Fraction
+    """The stream's time base, in ns."""
+    delay: int
+    """The samples a decoder drops from the start of the first packet it decodes (the codec's delay)."""
+
+
+def frame_lattice(source: BinaryIO, index: int) -> Lattice:
+    """Return the `Lattice` of the audio stream `index` of the container open on `source`, from its first two frames.
+
+    Raises:
+        NotAContainer: if PyAV cannot open it.
+        ContentFault: if the stream decodes to fewer than two timed frames.
+        ModuleNotFoundError: if `av` is not installed.
+    """
+    av = load_av()
+    with open_container(av, source) as opened:
+        stream = opened.streams[index]
+        found = []
+        for frame in _frames(opened, index, None):
+            found.append(frame)
+            if len(found) == 2:  # noqa: PLR2004 - the first frame and the one after it
+                break
+        first = None if not found else ticks_ns(found[0].pts, found[0].time_base)
+        if len(found) < 2 or first is None:  # noqa: PLR2004 - as above
+            raise ContentFault(f"audio stream {index} decodes to fewer than two timed frames")
+        tick = Fraction(stream.time_base) * NS_PER_S
+        return Lattice(first, found[0].samples, found[1].samples, tick, int(stream.codec_context.delay or 0))
 
 
 def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None, packets: Packets | None = None) -> Decoded:

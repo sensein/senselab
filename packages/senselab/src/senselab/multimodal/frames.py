@@ -1,12 +1,13 @@
 """Video frames inside a worker: their times, the sampling rule, and the digest that names a clip of a video.
 
 A clip is a span of its source's first video stream: the frames at or after the span's start and before its end, and
-the audio packets whose time on the grid falls there. Imports are stdlib, numpy and `senselab_worker`; `av` loads when
-a container is first read. `StubFrames` reads the uncompressed AVI of `senselab_core.testing.synth_video`, so the fake
-stack needs no container library.
+each audio stream's packets through the span's end on the grid from its pre-roll (`audio_window`). Imports are stdlib,
+numpy and `senselab_worker`; `av` loads when a container is first read. `StubFrames` reads the uncompressed AVI of
+`senselab_core.testing.synth_video`, so the fake stack needs no container library.
 """
 
 import struct
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from fractions import Fraction
 from typing import Any, BinaryIO, NamedTuple
@@ -20,8 +21,10 @@ from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_ro
 from senselab_worker.units import NS_PER_S
 
 __all__ = [
+    "PREROLL_NS",
     "TIME_GRID_NS",
     "FrameDigest",
+    "audio_window",
     "PyAvFrames",
     "Range",
     "StubFrames",
@@ -41,7 +44,10 @@ INT64 = "<q"
 """The struct format of a frame's time in the digested stream."""
 PACKET = "<qI"
 """The struct format of an audio packet's time and byte length in the digested stream."""
-TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@3`, a millisecond
+TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@4`, a millisecond
+PREROLL_NS = 320_000_000  # invariant: the audio pre-roll of `video-frames@4`, a decoder's convergence
+EARLIEST_TICKS = -(1 << 62)  # invariant: a timestamp before any container's first packet, within int64
+PREROLL_PACKETS = 2  # invariant: the packet holding a span's start and the one before it, which primes its decode
 
 Span = tuple[int, int]
 """A clip's `[start, end)` in ns on its source container's clock."""
@@ -212,13 +218,26 @@ class FrameDigest:
             del self._buffer[: self._chunk_size]
 
 
+def audio_window(times_ns: Sequence[int], span: Span) -> tuple[int, int]:
+    """Return the packets `[first, stop)` of a clip's audio stream among packets at `times_ns`, in time order.
+
+    They run through the last packet at or before the span's end on the grid, from the pre-roll: the packets in the
+    `PREROLL_NS` before the span's start on the grid, and at least `PREROLL_PACKETS` before the first packet in it.
+    """
+    grid = [on_grid(int(t)) for t in times_ns]
+    start = on_grid(span[0])
+    first = bisect_left(grid, start)
+    by_time = bisect_left(grid, start - PREROLL_NS)
+    return max(0, min(by_time, first - PREROLL_PACKETS)), bisect_right(grid, on_grid(span[1]))
+
+
 def digested(
-    spans: Sequence[Span], frames: Iterable[Frame], audio: Sequence[tuple[Mapping[str, Any], Iterable[Packet]]] = ()
+    spans: Sequence[Span], frames: Iterable[Frame], audio: Sequence[tuple[Mapping[str, Any], Sequence[Packet]]] = ()
 ) -> list[tuple[list[int], str | None]]:
     """Return each span's frame times and root (None for a span with no frame) from one pass over `frames` and `audio`.
 
     `frames` are in time order and cover the spans; each audio stream's packets are its description and its packets in
-    time order. A packet is in a span when its time on the grid is.
+    time order, from the earliest span's pre-roll (`audio_window`).
     """
     digests = [FrameDigest(start) for start, _ in spans]
     times: list[list[int]] = [[] for _ in spans]
@@ -230,10 +249,11 @@ def digested(
     for description, packets in audio:
         for digest in digests:
             digest.audio(description)
-        for t, data in packets:
-            for i, (start, end) in enumerate(spans):
-                if on_grid(start) <= on_grid(t) < on_grid(end):
-                    digests[i].packet(t, data)
+        times_ns = [t for t, _ in packets]
+        for digest, span in zip(digests, spans, strict=True):
+            first, stop = audio_window(times_ns, span)
+            for t, data in packets[first:stop]:
+                digest.packet(t, data)
     return [
         (found, digest.finish(end) if digest.frames else None)
         for found, digest, (_, end) in zip(times, digests, spans, strict=True)
@@ -418,11 +438,17 @@ def _decoded(opened: Any, stream: Any, origin_ns: int) -> Iterator[tuple[int, An
 def _seek(opened: Any, stream: Any, origin_ns: int, t_ns: int) -> None:  # noqa: ANN401 - av objects
     """Seek `opened` on `stream` to the last point at or before `t_ns` from the container's start `origin_ns`.
 
-    A just-opened container is already at its start, so a time at or before it seeks nothing.
+    A time at or before the container's start seeks before its first packet, priming packets included, or to the
+    stream's start where the container refuses a time before it.
     """
     if t_ns > 0:
         ticks = Fraction(origin_ns + t_ns, NS_PER_S) / stream.time_base
         opened.seek(int(ticks), stream=stream, backward=True, any_frame=False)
+        return
+    try:
+        opened.seek(EARLIEST_TICKS, stream=stream, backward=True, any_frame=False)
+    except container.load_av().error.FFmpegError:
+        opened.seek(stream.start_time or 0, stream=stream, backward=True, any_frame=False)
 
 
 def _spans_of(source: BinaryIO, spans: Sequence[Span]) -> tuple[list[tuple[list[int], str | None]], int, int]:
@@ -448,10 +474,9 @@ def _spans_of(source: BinaryIO, spans: Sequence[Span]) -> tuple[list[tuple[list[
                 if t >= lo:
                     yield t, frame.format.name, (frame.width, frame.height), frame.to_ndarray()
 
-        def packets(stream: Any) -> Iterator[Packet]:  # noqa: ANN401 - an av stream
-            return ((t, bytes(p)) for t, p in clip_packets(opened, stream, (lo, hi), origin))
-
-        described = [(_described(s), packets(s)) for s in audio]
+        described = [
+            (_described(s), [(t, bytes(p)) for t, p in clip_packets(opened, s, (lo, hi), origin)]) for s in audio
+        ]
         return digested(spans, frames(), described), found["index"], origin
 
 
@@ -467,15 +492,24 @@ def _described(stream: Any) -> dict[str, Any]:  # noqa: ANN401 - an av stream
     }
 
 
-def clip_packets(opened: Any, stream: Any, span: Span, origin_ns: int) -> Iterator[tuple[int, Any]]:  # noqa: ANN401 - av objects
-    """Yield the time from `origin_ns` and the packet of each packet of audio `stream` in `span` on the grid."""
-    _seek(opened, stream, origin_ns, span[0] - TIME_GRID_NS)
-    for packet in opened.demux(stream):
-        ticks = container.ticks_ns(packet.pts, packet.time_base)
-        if ticks is None:
-            continue
-        t = ticks - origin_ns
-        if on_grid(t) >= on_grid(span[1]):
-            return
-        if on_grid(t) >= on_grid(span[0]):
-            yield t, packet
+def clip_packets(opened: Any, stream: Any, span: Span, origin_ns: int) -> list[tuple[int, Any]]:  # noqa: ANN401 - av objects
+    """Return the time from `origin_ns` and the packet of each packet of audio `stream` of the clip over `span`.
+
+    They are `audio_window`'s, read from a seek far enough back to hold the whole pre-roll: a seek that lands too late
+    is repeated twice as far back.
+    """
+    back = PREROLL_NS
+    while True:
+        _seek(opened, stream, origin_ns, span[0] - back)
+        found: list[tuple[int, Any]] = []
+        for packet in opened.demux(stream):
+            ticks = container.ticks_ns(packet.pts, packet.time_base)
+            if ticks is None:
+                continue
+            if on_grid(ticks - origin_ns) > on_grid(span[1]):
+                break
+            found.append((ticks - origin_ns, packet))
+        first, stop = audio_window([t for t, _ in found], span)
+        if first > 0 or span[0] - back <= 0:
+            return found[first:stop]
+        back *= 2

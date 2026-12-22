@@ -1,6 +1,7 @@
 """`multimodal.demux` and its `pyav` backend: the audio of a video on the video's clock."""
 
 import os
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -131,6 +132,9 @@ class _Fake:
     def probe(self, source: BinaryIO) -> list[dict[str, Any]]:
         return self.streams
 
+    def lattice(self, source: BinaryIO, index: int) -> container.Lattice:  # noqa: ARG002 - the fake's interface
+        return container.Lattice(0, 800, 800, Fraction(NS, int(RATE)), 0)
+
     def decode_audio(
         self,
         source: BinaryIO,
@@ -157,7 +161,7 @@ def _plain(video_start: int = 0, audio_start: int = 0, audio_index: int = 1) -> 
 
 
 def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
-    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio))
+    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio, fake.lattice))
 
 
 def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - the loaded state
@@ -205,10 +209,11 @@ def test_the_pad_is_anchored_on_the_first_decoded_timestamp() -> None:
 
 
 @pytest.mark.logic
-def test_a_first_timestamp_a_tick_before_the_container_is_not_negative_padding() -> None:
-    """A first frame a hair earlier than the container's start adds no silence and is no error."""
+def test_samples_before_the_containers_start_are_dropped() -> None:
+    """A first frame earlier than the container's start (an encoder's priming) loses the samples before it."""
     fake = _Fake(_plain(), _samples(), first_ns=-1_000_000)
-    assert _audio(_handle(_real(fake), _video())[0]).frames == 40
+    audio = _audio(_handle(_real(fake), _video())[0])
+    assert audio.frames == 32 and numpy.array_equal(audio.read(), _samples()[:, 8:])
 
 
 @pytest.mark.logic
@@ -319,14 +324,24 @@ def _clip(video: Video, root: str, span: tuple[int, int]) -> Video:
 
 
 @pytest.mark.logic
-def test_the_real_engine_decodes_only_the_packets_of_a_clips_span_onto_the_clips_clock() -> None:
-    """A clip's audio is the packets of its span, decoded alone and padded from the span's start to the first sample."""
+def test_the_real_engine_decodes_a_clips_packets_and_keeps_exactly_the_samples_of_its_span() -> None:
+    """The pre-roll is decoded and dropped; the samples kept are those of the whole stream's audio in the span."""
     clip = _clip(_video(), "ab" * 32, (NS, 2 * NS))
-    fake = _Fake(_plain(), _samples(), first_ns=NS + NS // 10)
+    decoded = numpy.arange(9000, dtype=numpy.float32).reshape(1, 9000)
+    fake = _Fake(_plain(), decoded, first_ns=NS - NS // 10)
     [result] = _handle(_real(fake), clip)
     audio = _audio(result)
     assert fake.decoded == [(1, None)] and fake.selected[0] is not None
-    assert audio.frames == 40 + round(RATE / 10) and audio.anchor == clip.anchor
+    assert audio.frames == round(RATE) and audio.anchor == clip.anchor
+    assert numpy.array_equal(audio.read(), decoded[:, 800:8800])
+    coarse = _Fake(_plain(), decoded, first_ns=NS - NS // 10 + 300_000)
+    coarse.lattice = lambda source, index: container.Lattice(0, 800, 800, Fraction(1_000_000), 0)  # type: ignore[method-assign]
+    assert numpy.array_equal(_audio(_handle(_real(coarse), clip)[0]).read(), decoded[:, 800:8800])
+    coarse.lattice = lambda source, index: container.Lattice(0, 800, 800, Fraction(1_000_000), 100)  # type: ignore[method-assign]
+    assert numpy.array_equal(_audio(_handle(_real(coarse), clip)[0]).read(), decoded[:, 700:8700])
+    late = _Fake(_plain(), decoded, first_ns=NS + 1)
+    [refused] = _handle(_real(late), clip)
+    assert isinstance(refused["error"], ContentFault) and "before the span" in str(refused["error"])
     whole = _Fake(_plain(), _samples())
     _handle(_real(whole), _video())
     assert whole.selected == [None]

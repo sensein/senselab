@@ -1,11 +1,12 @@
 """Worker of backend `pyav` of `multimodal.demux`: one `audio@3.0` wire form per `video@3.0` item, or its typed fault.
 
-`load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. A clip's audio is its span's packets alone, on
-the clip's clock. Imports are stdlib, numpy, `senselab_worker`, `senselab.item_faults` and
-`senselab.multimodal.frames`; `av` loads when a container is first read.
+`load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. A clip's audio is decoded from its packets
+(`frames.audio_window`) and is the whole stream's audio in its span, on the clip's clock. Imports are stdlib, numpy,
+`senselab_worker`, `senselab.item_faults` and `senselab.multimodal.frames`; `av` loads when a container is first read.
 """
 
 import hashlib
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -39,7 +40,7 @@ class State:
 
 @dataclass(frozen=True)
 class Placed:
-    """The samples of an audio stream, its rate, and its start after the container's start."""
+    """The samples of an audio stream, its rate, and its start after the container's start (negative: before it)."""
 
     samples: numpy.ndarray
     sampling_rate: float
@@ -52,8 +53,10 @@ def leading_samples(offset_ns: int, sampling_rate: float) -> int:
 
 
 def on_video_clock(placed: Placed) -> numpy.ndarray:
-    """Return the samples with `leading_samples` of silence first, so sample 0 is the container's start."""
+    """Return the samples from the container's start: `leading_samples` of silence first, or as many dropped."""
     pad = leading_samples(placed.offset_ns, placed.sampling_rate)
+    if pad < 0:
+        return placed.samples[:, -pad:]
     channels = placed.samples.shape[0]
     return numpy.concatenate([numpy.zeros((channels, pad), dtype=numpy.float32), placed.samples], axis=1)
 
@@ -105,9 +108,10 @@ class PyAvEngine:
         decode: Callable[[BinaryIO, int, int | None, container.Packets | None], container.Decoded] = (
             container.decode_audio
         ),
+        lattice: Callable[[BinaryIO, int], container.Lattice] = container.frame_lattice,
     ) -> None:
-        """Read streams with `probe` and samples with `decode`, PyAV's by default."""
-        self._probe, self._decode = probe, decode
+        """Read streams with `probe`, samples with `decode` and a stream's frame lattice with `lattice`, PyAV's."""
+        self._probe, self._decode, self._lattice = probe, decode, lattice
 
     def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:
         """Return the audio stream of the checked file `video` names, or the packets of a clip's span of it.
@@ -123,14 +127,42 @@ class PyAvEngine:
             start = int(chosen["start_ns"])
             decoded = through_checked(video, lambda file: self._decode(file, chosen["index"], start, None))
             first = start if decoded.first_ns is None else decoded.first_ns
-            return Placed(decoded.samples, decoded.sampling_rate, max(0, first - origin))
+            return Placed(decoded.samples, decoded.sampling_rate, first - origin)
 
         def picked(opened: Any, audio: Any) -> Any:  # noqa: ANN401 - av objects
             return (packet for _, packet in clip_packets(opened, audio, span, origin))
 
+        lattice = through_checked(video, lambda file: self._lattice(file, chosen["index"]))
         decoded = through_checked(video, lambda file: self._decode(file, chosen["index"], None, picked))
-        first = span[0] + origin if decoded.first_ns is None else decoded.first_ns
-        return Placed(decoded.samples, decoded.sampling_rate, max(0, on_grid(first - origin) - on_grid(span[0])))
+        return Placed(in_span(decoded, lattice, origin, span), decoded.sampling_rate, 0)
+
+
+def in_span(
+    decoded: container.Decoded, lattice: container.Lattice, origin_ns: int, span: tuple[int, int]
+) -> numpy.ndarray:
+    """Return the samples of a clip's decode that the whole stream's audio, on the video's clock, holds in `span`.
+
+    The span is taken on the grid, as the clip's clock and identity take it, so clips of one root give one audio.
+    The stream's samples are numbered from the container's start as `on_video_clock` numbers them from its first
+    frame. The decode's first sample is placed by its frame's time: as it is, where the time base resolves a sample, and
+    else on the frame boundary nearest it (`lattice`: the first frame, then every frame size), which a coarse time base
+    like Matroska's millisecond cannot give; a fresh decoder has dropped the codec's delay from it. The pre-roll before
+    the span is dropped.
+
+    Raises:
+        ContentFault: if the decode carries no time or starts after the span's start.
+    """
+    rate = Fraction(decoded.sampling_rate)
+    if decoded.first_ns is None or decoded.first_ns - origin_ns > on_grid(span[0]):
+        raise ContentFault(f"the clip's audio does not decode from before the span's start, {span[0]} ns")
+    at = Fraction(decoded.first_ns - lattice.first_ns) * rate / NS_PER_S
+    if lattice.tick_ns * rate <= NS_PER_S or at * 2 < lattice.first_samples:
+        index = round(at)
+    else:
+        index = lattice.first_samples + round((at - lattice.first_samples) / lattice.samples) * lattice.samples
+    base = leading_samples(lattice.first_ns - origin_ns, decoded.sampling_rate) + index + lattice.delay
+    first, stop = (math.ceil(Fraction(on_grid(t)) * rate / NS_PER_S) - base for t in span)
+    return decoded.samples[:, first:stop]
 
 
 def load(init: Mapping[str, Any]) -> State:

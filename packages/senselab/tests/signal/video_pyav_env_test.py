@@ -1,9 +1,11 @@
 """`signal.windows`, `signal.crop` and `multimodal.demux` over a `Video` and its clips in the locked `av` env."""
 
 import json
+import math
 import os
 import subprocess
 from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,7 @@ FRAMES = 30
 RATE = 25
 STEP = NS // RATE
 WINDOWS: dict[str, Any] = {"length_s": 0.2, "hop_s": None, "tail": "pin", "min_tail_s": 0.0, "align": "time"}
+DEMUX_ATOL = 1e-4
 COST = "SENSELAB_FRAME_DIGEST_COST"
 """The environment variable naming the file the digest-cost measurement is written to; nothing is asserted about it."""
 SCALE = "SENSELAB_CROP_SCALE"
@@ -132,17 +135,54 @@ for a in [s for s in streams if s.type == "audio"]:
     context = a.codec_context
     stream += jcs_dumps({"audio": {"index": a.index, "codec": context.name, "rate": context.sample_rate,
                                    "channels": context.layout.nb_channels, "setup": (context.extradata or b"").hex()}})
-    for p in av.open(path).demux(a.index):
-        if p.pts is None:
-            continue
-        t = ns(p.pts, p.time_base) - origin
-        if zero <= grid(t) < grid(end):
-            data = bytes(p)
-            stream += struct.pack("<qI", grid(t) - zero, len(data)) + data
-            packets += 1
+    held = [(ns(p.pts, p.time_base) - origin, bytes(p)) for p in av.open(path).demux(a.index) if p.pts is not None]
+    cells = [grid(t) for t, _ in held]
+    inside = sum(1 for c in cells if c < zero)
+    pre = max(0, min(sum(1 for c in cells if c < zero - 320_000_000), inside - 2))
+    for t, data in held[pre : sum(1 for c in cells if c <= grid(end))]:
+        stream += struct.pack("<qI", grid(t) - zero, len(data)) + data
+        packets += 1
 stream += jcs_dumps({"end_ns": grid(end) - zero, "frames": stop - first, "packets": packets})
 chunks = [chunk_digest(stream[i : i + DEFAULT_CHUNK_SIZE]) for i in range(0, len(stream), DEFAULT_CHUNK_SIZE)]
 print(content_root(DEFAULT_CHUNK_SIZE, chunks), packets)
+"""
+AUDIO_CASES = [("mp4", "libx264", "aac"), ("webm", "libvpx", "libopus"), ("mkv", "libx264", "pcm_s16le")]
+"""Container, video codec and audio codec of each file a clip's demux is checked on."""
+MAKE_AUDIO = """
+import sys
+from fractions import Fraction
+
+import av
+import numpy
+
+path, vcodec, acodec = sys.argv[1:4]
+out = av.open(path, "w")
+video = out.add_stream(vcodec, rate=25)
+video.cctx.width, video.cctx.height, video.cctx.pix_fmt = 64, 48, "yuv420p"
+audio = out.add_stream(acodec, rate=48000)
+audio.cctx.layout = "mono"
+for i in range(50):
+    frame = av.VideoFrame.from_ndarray(numpy.full((48, 64, 3), 4 * i, dtype=numpy.uint8), format="rgb24")
+    frame.pts, frame.time_base = i, Fraction(1, 25)
+    for packet in video.encode(frame):
+        out.mux(packet)
+for packet in video.encode():
+    out.mux(packet)
+size = audio.cctx.frame_size or 1024
+k = numpy.arange(2 * 48000)
+chirp = (0.4 * numpy.sin(2 * numpy.pi * (200 + 900 * k / k.size) * k / 48000)).astype(numpy.float32)
+layout = "s16" if acodec.startswith("pcm") else "fltp"
+for start in range(0, chirp.size - size + 1, size):
+    part = chirp[None, start : start + size]
+    if layout == "s16":
+        part = (part * 32767).astype(numpy.int16)
+    frame = av.AudioFrame.from_ndarray(part, format=layout, layout="mono")
+    frame.sample_rate, frame.pts, frame.time_base = 48000, start, Fraction(1, 48000)
+    for packet in audio.encode(frame):
+        out.mux(packet)
+for packet in audio.encode():
+    out.mux(packet)
+out.close()
 """
 COUNTED = """
 import json
@@ -169,6 +209,7 @@ print(json.dumps({"ok": "outputs" in result, "decoded": len(decoded), "error": s
 """
 SCALE_SCRIPT = """
 import json
+import math
 import os
 import resource
 import sys
@@ -425,18 +466,43 @@ def test_windows_on_frame_times_of_a_real_container(real_worker: RealWorkers, tm
     assert found[0] == found[1]
 
 
+@pytest.mark.parametrize(("container", "vcodec", "acodec"), AUDIO_CASES)
+def test_demux_of_a_clip_is_the_slice_of_the_whole_demux_at_its_span(
+    real_worker: RealWorkers, tmp_path: Path, container: str, vcodec: str, acodec: str
+) -> None:
+    """A clip's audio is the whole stream's in its span, its codec's pre-roll decoded and dropped.
+
+    The same sample count, from the same first sample, equal to float tolerance from sample 0.
+    """
+    path = tmp_path / f"a.{container}"
+    _in_env(_python(real_worker), MAKE_AUDIO, str(path), vcodec, acodec)
+    video = video_io.open_video(path)
+    [form] = _crop(real_worker, video, _spans(video, (17, 29)))["outputs"]["clips"]
+    clip = _held(form)
+    assert clip.span is not None
+    whole, part = _demux(real_worker, video), _demux(real_worker, clip)
+    cells = ((t + 500_000) // 1_000_000 * 1_000_000 for t in (clip.span.start_ns, clip.span.end_ns))
+    first, stop = (math.ceil(Fraction(t) * 48000 / NS) for t in cells)
+    assert part.frames == stop - first and part.sampling_rate == whole.sampling_rate == 48000.0
+    assert numpy.allclose(part.read(), whole.read()[:, first:stop], rtol=0.0, atol=DEMUX_ATOL)
+
+
 def test_demux_of_a_clip_is_the_audio_of_its_span_on_its_clock(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """A clip's audio is its span's packets, on its clock; one span of an MP4 and of its Matroska copy is one audio."""
+    """A clip's audio is on its clock; one span of an MP4 and of its Matroska copy is one length of audio.
+
+    The two are placed within a millisecond, Matroska's tick, of each other.
+    """
     mp4, mkv = _clips(_python(real_worker), tmp_path / "src")
     [a] = _crop(real_worker, mp4, _spans(mp4, (5, 15)))["outputs"]["clips"]
     [b] = _crop(real_worker, mkv, _spans(mkv, (5, 15)))["outputs"]["clips"]
     [c] = _crop(real_worker, mp4, _spans(mp4, (15, 25)))["outputs"]["clips"]
     one, two, other = (_demux(real_worker, _held(f)) for f in (a, b, c))
     assert one.anchor == _held(a).anchor and one.sampling_rate == 48000.0
-    assert abs(one.frames - 10 * STEP * 48000 // NS) <= 2 * 1024
-    assert numpy.array_equal(one.read(), two.read()) and not numpy.array_equal(
-        one.read(), other.read()[:, : one.frames]
-    )
+    assert one.frames == 10 * STEP * 48000 // NS
+    assert two.frames == one.frames and not numpy.array_equal(one.read(), other.read()[:, : one.frames])
+    shifts = range(-48, 49)
+    gaps = [float(numpy.abs(one.read()[0, 100 + d : 4000 + d] - two.read()[0, 100:4000]).max()) for d in shifts]
+    assert min(gaps) <= DEMUX_ATOL
     assert _demux(real_worker, mp4).frames > 2 * one.frames
 
 
