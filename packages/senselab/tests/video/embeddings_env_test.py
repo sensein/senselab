@@ -51,6 +51,7 @@ import sys
 
 import av
 import numpy
+from senselab.video.tasks.embeddings import transformers as worker
 
 path, first, count, name, revision, device = sys.argv[1:7]
 first, count = int(first), int(count)
@@ -69,6 +70,7 @@ import json
 import sys
 
 from senselab.multimodal import frames
+from senselab.video.tasks.embeddings import transformers as worker
 
 decoded = []
 original = frames._decoded
