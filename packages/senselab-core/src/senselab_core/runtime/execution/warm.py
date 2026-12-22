@@ -38,7 +38,7 @@ from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import NOTE, EncodeMode, FaultRecord, Unplaced
+from senselab_core.runtime.execution.executor import NOTE, EncodeMode, FaultRecord, Unplaced, Validation
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -238,6 +238,7 @@ def _settled(
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
     encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
+    validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
     store = worker_store(carry.store, carry.work)
     try:
         wired = as_wire(result["outputs"])
@@ -268,6 +269,7 @@ def _settled(
         absent,
         notes,
         encodings=encodings,
+        validations=validations,
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(outputs),
     )

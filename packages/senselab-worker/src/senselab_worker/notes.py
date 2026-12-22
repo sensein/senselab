@@ -1,4 +1,4 @@
-"""The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out, and why."""
+"""The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out or repaired, and why."""
 
 from typing import Any
 
@@ -11,3 +11,8 @@ def unplaced(segment: int, backend: str, exc: BaseException) -> dict[str, Any]:
     It holds the segment's index, the backend's name, the fault class of `exc` and its message as wire text.
     """
     return {"segment": segment, "backend": backend, "fault": classify(exc).value, "message": wire_text(str(exc))}
+
+
+def validation(backend: str, counts: dict[str, int]) -> dict[str, Any]:
+    """Return the note of what `backend` counted while validating an item's model reply, `counts` by name."""
+    return {"backend": backend, "counts": {str(k): int(v) for k, v in counts.items()}}

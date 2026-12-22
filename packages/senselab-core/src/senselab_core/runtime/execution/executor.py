@@ -117,8 +117,17 @@ class EncodeMode(Frozen):
     encoder: NonEmptyStr
 
 
-NOTE: TypeAdapter[Unplaced | EncodeMode] = TypeAdapter(Unplaced | EncodeMode)
-"""A note an item's result may carry: a segment left unplaced, or the mode a video encoder ran in."""
+class Validation(Frozen):
+    """What a backend counted while validating an item's model reply: each count by name (dropped, repaired)."""
+
+    backend: NonEmptyStr
+    counts: Annotated[
+        Mapping[NonEmptyStr, Annotated[int, Field(ge=0)]], AfterValidator(FrozenMapping), PlainSerializer(dict)
+    ]
+
+
+NOTE: TypeAdapter[Unplaced | EncodeMode | Validation] = TypeAdapter(Unplaced | EncodeMode | Validation)
+"""A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, or reply counts."""
 
 
 class FaultRecord(Frozen):

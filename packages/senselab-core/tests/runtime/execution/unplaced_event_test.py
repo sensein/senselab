@@ -145,6 +145,22 @@ def test_the_execution_activity_records_the_unplaced_segments_and_an_item_withou
 
 
 @pytest.mark.contract
+def test_the_execution_activity_records_the_validation_counts_of_its_item(tmp_path: Path) -> None:
+    """An item reporting validation counts carries them as `senselab:validation`; its neighbour carries none."""
+    placed, values = _plan("fine", "counted")
+    outcome, _ = _run(placed, values, tmp_path)
+    assert outcome.done
+    plan_entity = ProvStore()
+    add_plan_entity(plan_entity, placed.hash)
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
+    plan_entity.write(run_dir)
+    [activity] = [a for a in ProvStore.read(run_dir).activities() if "senselab:validation" in a.node()]
+    assert prov.literal_value(activity.node()["senselab:validation"]) == [
+        {"backend": "noting", "counts": {"bad_label": 2, "clamped": 0}}
+    ]
+
+
+@pytest.mark.contract
 def test_a_malformed_note_fails_its_job_and_no_other(tmp_path: Path) -> None:
     """A note that is not an unplaced segment is a fault of its item, and its neighbour still finishes."""
     placed, values = _plan("fine", "badnote")
