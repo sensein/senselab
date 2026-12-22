@@ -11,7 +11,7 @@ Env locks (``--lock NAME``, ``--host``) are checked as ``env-lock``, or as ``env
 entry, which is how one lock is allowed a license no other lock is. They are read the same way over the pinned packages of a lock in
 ``data/env_locks/``, or of the root lock for ``--host``. A package's metadata comes from ``--site`` (the
 site-packages of a built env) or, without it, from the PyPI JSON of its pinned version. ``--write`` merges the records
-into ``data/env_licenses.yaml``.
+into ``data/env_locks/env_licenses.yaml``.
 
 Usage::
 
@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = Path(__file__).resolve().parent / "data" / "license_policy.yaml"
 LOCK = ROOT / "uv.lock"
 ENV_LOCKS = ROOT / "packages/senselab/src/senselab/data/env_locks"
-ENV_LICENSES = ROOT / "packages/senselab/src/senselab/data/env_licenses.yaml"
+ENV_LICENSES = ROOT / "packages/senselab/src/senselab/data/env_locks/env_licenses.yaml"
 ENV_LICENSES_FORMAT = "env-licenses@1.0"
 INSTALLER = "env-lock"
 NOT_INSTALLED = "not installed"
@@ -433,7 +433,7 @@ def main(argv: list[str]) -> int:
     which.add_argument("--host", action="store_true", help="check the pins of the root lock's senselab closure")
     which.add_argument("--pixi", metavar="NAME", help="write the records of data/env_locks/NAME.pixi.lock")
     parser.add_argument("--site", type=Path, help="read metadata from this site-packages instead of PyPI")
-    parser.add_argument("--write", action="store_true", help="merge the records into data/env_licenses.yaml")
+    parser.add_argument("--write", action="store_true", help="merge the records into data/env_locks/env_licenses.yaml")
     args = parser.parse_args(argv)
     if args.pixi:
         records = conda_records(ENV_LOCKS / f"{args.pixi}.pixi.lock", date.today().isoformat())
