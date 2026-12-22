@@ -913,6 +913,13 @@ def test_file_url_is_not_read(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
+def test_the_default_opener_names_itself_in_its_user_agent() -> None:
+    """A fetch names senselab as its client, not the library default some hosts refuse."""
+    agents = [value for name, value in fetch_module._https_opener().addheaders if name.lower() == "user-agent"]
+    assert agents == [fetch_module.USER_AGENT] and fetch_module.USER_AGENT.startswith("senselab")
+
+
+@pytest.mark.logic
 @pytest.mark.parametrize("target", ["http://x/y", "file:///etc/passwd", "ftp://x/y"])
 def test_redirect_to_non_https_refused(target: str) -> None:
     """The default opener follows a redirect only to https, and carries no file, ftp, data or http handler."""

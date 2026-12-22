@@ -78,7 +78,7 @@ LOCK_DIGEST_TAG = "env-lock@1"
 """The `identity_digest` tag of a lock's inputs, recorded in its `# identity-digest:` header line."""
 LOCK_INPUTS_FORMAT = "env-lock-inputs@2.0"
 ENV_GROUPING_FORMAT = "env-grouping@1"
-TORCH_PACKAGES = frozenset({"torch", "torchaudio"})
+TORCH_PACKAGES = frozenset({"torch", "torchaudio", "torchvision"})
 _TORCH_VARIANTS = ("nvidia-", "triton", "pytorch-triton", "cuda-")
 _LOCK_LINE = re.compile(r"^([A-Za-z0-9._-]+)(\[[^\]]*\])?\s*(==|@)\s*([^\s;#\\]+)")
 _VIA = re.compile(r"#\s*via\s+(.*)$")
@@ -1007,7 +1007,7 @@ def lock_pins(text: str) -> dict[str, str]:
 
 
 def _torch_only(packages: dict[str, tuple[str, set[str]]]) -> list[str]:
-    """Names left out of a lock body: torch, torchaudio, what only they pull in, and triton under torch."""
+    """Names left out of a lock body: torch, torchaudio, torchvision, what only they pull in, and triton under torch."""
     family = {n for n in packages if n in TORCH_PACKAGES}
     grew = True
     while grew:
@@ -1050,11 +1050,11 @@ def compile_lock(  # noqa: PLR0913 - the inputs, then keyword-only checks, bound
 ) -> str:
     """Return a lock's full text: `uv pip compile --universal --generate-hashes` under a header.
 
-    Needs network. When the resolution pins `torch`, its and `torchaudio`'s versions must be served by the top CUDA
-    index and the CPU index on Linux x86_64 and by the CPU index on macOS arm64; otherwise `torch` is bounded below
-    the rejected version and the resolution repeated, up to `max_steps` times. `torch`, `torchaudio`, the CUDA
-    packages only they pull in and `inputs.excluded` are left out of the body; the builder installs the header's pins
-    from the PyTorch index. uv runs with `--python-preference only-managed`.
+    Needs network. When the resolution pins `torch`, the versions of it, `torchaudio` and `torchvision` must be served
+    by the top CUDA index and the CPU index on Linux x86_64 and by the CPU index on macOS arm64; otherwise `torch` is
+    bounded below the rejected version and the resolution repeated, up to `max_steps` times. `torch`, `torchaudio`,
+    `torchvision`, the CUDA packages only they pull in and `inputs.excluded` are left out of the body; the builder
+    installs the header's pins from the PyTorch index. uv runs with `--python-preference only-managed`.
 
     Args:
         inputs: What the lock is compiled from.

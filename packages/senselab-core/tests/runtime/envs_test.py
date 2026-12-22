@@ -524,6 +524,15 @@ def test_lock_header_is_tagged_digest(tmp_path: Path, uv_log: Path) -> None:
     assert all(c[c.index("--exclude-newer") + 1] == inputs.exclude_newer for c in compiles)
 
 
+def test_torchvision_is_pinned_from_the_torch_index_and_left_out_of_the_body() -> None:
+    """Torchvision is built for one CUDA like torch, so its pin is in the header and its wheel is not in the body."""
+    text = compile_lock(
+        _inputs(requirements=("numpy>=2", "torch>=2", "torchvision")), uv=FAKE_UV, check_torch_index=False
+    )
+    assert "# torch: torch==1.0.0 torchvision==1.0.0\n" in text
+    assert "numpy==1.0.0" in text and "torchvision==1.0.0 \\" not in text
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -558,6 +567,7 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "yamnet",
         "brouhaha",
         "nemo",
+        "video-transformers",
         "qwen-asr",
     }
     assert inputs["vllm-server"].max_cuda == (13, 0) and inputs["pii-spans"].quarantined

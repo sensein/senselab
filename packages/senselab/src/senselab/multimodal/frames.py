@@ -20,6 +20,7 @@ from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_ro
 from senselab_worker.units import NS_PER_S
 
 __all__ = [
+    "RATE_DENOMINATOR_MAX",
     "TIME_GRID_NS",
     "FrameDigest",
     "PyAvFrames",
@@ -28,11 +29,13 @@ __all__ = [
     "Timeline",
     "check_init",
     "clip_timeline",
+    "declared",
     "digested",
     "load",
     "on_grid",
     "require_grid",
     "require_video",
+    "rgb_of",
     "sample",
     "timeline_of",
 ]
@@ -67,6 +70,8 @@ class Timeline(NamedTuple):
     """A clip's frame times on its source container's clock; None for a whole video, whose `times_ns` they are."""
     span_ns: Span | None = None
     """A clip's span on its source container's clock; None for a whole video."""
+    declared_rate: Fraction | None = None
+    """The video stream's declared frame rate as the exact ratio it states; None when it declares none."""
 
     def on_source(self) -> tuple[numpy.ndarray, Span]:
         """Return the frame times and the span on the source container's clock."""
@@ -75,8 +80,16 @@ class Timeline(NamedTuple):
         return self.source_ns, self.span_ns
 
 
+RATE_DENOMINATOR_MAX = 1001  # invariant: the denominator of the broadcast rates (30000/1001, 24000/1001, 60000/1001)
+
+
+def declared(rate: Fraction | float | None) -> Fraction | None:
+    """Return the ratio a stream declares: `rate` when it is a `Fraction`; a float is no declared ratio."""
+    return rate if isinstance(rate, Fraction) and rate > 0 else None
+
+
 def timeline_of(
-    times_ns: Sequence[int] | numpy.ndarray, rate: float | None, origin_ns: int = 0, stream: int = 0
+    times_ns: Sequence[int] | numpy.ndarray, rate: Fraction | float | None, origin_ns: int = 0, stream: int = 0
 ) -> Timeline:
     """Return the timeline of frames at `times_ns`; a lone frame takes its step from the declared `rate`.
 
@@ -93,7 +106,7 @@ def timeline_of(
     else:
         step = round(Fraction(NS_PER_S) / Fraction(rate))
     step = max(step, 1)
-    return Timeline(times, step, int(times[-1]) + step, origin_ns, stream)
+    return Timeline(times, step, int(times[-1]) + step, origin_ns, stream, None, None, declared(rate))
 
 
 def on_grid(t_ns: int) -> int:
@@ -101,11 +114,14 @@ def on_grid(t_ns: int) -> int:
     return (t_ns + TIME_GRID_NS // 2) // TIME_GRID_NS * TIME_GRID_NS
 
 
-def clip_timeline(source_ns: Sequence[int], span: Span, origin_ns: int = 0, stream: int = 0) -> Timeline:
+def clip_timeline(
+    source_ns: Sequence[int], span: Span, origin_ns: int = 0, stream: int = 0, rate: Fraction | float | None = None
+) -> Timeline:
     """Return the timeline of a clip whose frames are at `source_ns` on its source's clock, over `span`.
 
     The clip's zero is its span's start; times and the end are taken on the grid, then from the zero, as the digest
-    takes them. The step is the median spacing, or the clip's length for one frame.
+    takes them. The step is the median spacing, or the clip's length for one frame. `rate` is the stream's declared
+    frame rate.
 
     Raises:
         ContentFault: if the span holds no frame.
@@ -117,7 +133,7 @@ def clip_timeline(source_ns: Sequence[int], span: Span, origin_ns: int = 0, stre
     times = numpy.array([on_grid(int(t)) - zero for t in raw], dtype=numpy.int64)
     end = on_grid(span[1]) - zero
     step = round(float(numpy.median(numpy.diff(times)))) if times.size > 1 else end
-    return Timeline(times, max(step, 1), end, origin_ns, stream, raw, span)
+    return Timeline(times, max(step, 1), end, origin_ns, stream, raw, span, declared(rate))
 
 
 def sample(times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | None = None) -> numpy.ndarray:
@@ -215,6 +231,41 @@ def digested(spans: Sequence[Span], frames: Iterable[Frame]) -> list[tuple[list[
     ]
 
 
+def rgb_of(decoded: Iterable[tuple[int, Any]], span: Span | None, indices: numpy.ndarray) -> numpy.ndarray:  # noqa: ANN401
+    """Return the `(len(indices), height, width, 3)` uint8 RGB frames at `indices` of the frames `decoded`.
+
+    `decoded` are `(time_ns, frame)` in time order, a frame having `to_ndarray(format="rgb24")`. With a `span`, position
+    0 is the first frame at or after its start and the frames at or after its end are not read; frames before the start
+    (where a seek landed) are dropped. Decoding stops after the last index, and a frame taken more than once is
+    converted once.
+
+    Raises:
+        ContentFault: if the times do not ascend, or an index is past the last frame.
+    """
+    wanted = numpy.asarray(indices, dtype=numpy.int64)
+    last = int(wanted.max()) if wanted.size else -1
+    needed = set(wanted.tolist())
+    held: dict[int, numpy.ndarray] = {}
+    position, previous = 0, None
+    for t, frame in decoded:
+        if previous is not None and t < previous:
+            raise ContentFault("the video's frames are not in time order, so their positions are not defined")
+        previous = t
+        if span is not None:
+            if t >= span[1]:
+                break
+            if t < span[0]:
+                continue
+        if position in needed:
+            held[position] = frame.to_ndarray(format="rgb24")
+        position += 1
+        if position > last:
+            break
+    if position <= last:
+        raise ContentFault(f"the item holds {position} frames, position {last} was asked")
+    return numpy.stack([held[i] for i in wanted.tolist()]) if wanted.size else numpy.zeros((0, 0, 0, 3), numpy.uint8)
+
+
 def _check_root(video: Mapping[str, Any], found: str | None) -> None:
     """Raise a content fault if `found`, the root of the clip's span of its source, is not the one it states."""
     if video["frames_root"] != found:
@@ -224,6 +275,17 @@ def _check_root(video: Mapping[str, Any], found: str | None) -> None:
 def _span(video: Mapping[str, Any]) -> Span | None:
     span = video.get("span")
     return None if span is None else (int(span["start_ns"]), int(span["end_ns"]))
+
+
+class _Rgb:
+    """A decoded stub frame of BGR pixels, read as RGB."""
+
+    def __init__(self, pixels: numpy.ndarray) -> None:
+        self._pixels = pixels
+
+    def to_ndarray(self, format: str) -> numpy.ndarray:  # noqa: A002 - PyAV's keyword
+        assert format == "rgb24"
+        return self._pixels[..., ::-1]
 
 
 class StubFrames:
@@ -245,7 +307,7 @@ class StubFrames:
                 found.append(numpy.frombuffer(data, numpy.uint8, size, at + 8).reshape(height, width, 3))
             at += 8 + size + (size & 1)
         step = micros * 1000
-        return timeline_of([i * step for i in range(len(found))], NS_PER_S / step), found
+        return timeline_of([i * step for i in range(len(found))], Fraction(NS_PER_S, step)), found
 
     def frames(self, data: bytes, start_ns: int, end_ns: int) -> Iterator[Frame]:
         """Yield the frames of the AVI in `data` at or after `start_ns` and before `end_ns`."""
@@ -253,6 +315,18 @@ class StubFrames:
         for t, pixels in zip(line.times_ns.tolist(), found, strict=True):
             if start_ns <= t < end_ns:
                 yield t, self.LAYOUT, (pixels.shape[1], pixels.shape[0]), pixels
+
+    def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray) -> numpy.ndarray:
+        """Return the RGB frames at `indices` of the checked file `video` names, or of its span for a clip.
+
+        Raises:
+            ContentFault: if the file differs from its stamp or an index is past the last frame.
+        """
+        data = through_checked(video, lambda file: file.read())
+        span = _span(video)
+        start, end = (0, 1 << 62) if span is None else span
+        found = [(t, _Rgb(pixels)) for t, _, _, pixels in self.frames(data, start, end)]
+        return rgb_of(found, None, indices)
 
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
         """Return the timeline of the checked file `video` names, or of its span for a clip, whose root is checked.
@@ -266,7 +340,7 @@ class StubFrames:
             return self.read(data)[0]
         [(times, root)] = digested([span], self.frames(data, *span))
         _check_root(video, root)
-        return clip_timeline(times, span)
+        return clip_timeline(times, span, rate=self.read(data)[0].declared_rate)
 
     def roots(self, video: Mapping[str, Any], spans: Sequence[Span]) -> list[tuple[list[int], str | None]]:
         """Return the frame times and root of each span of the source of the checked file `video` names."""
@@ -340,9 +414,9 @@ class PyAvFrames:
         """
         span = _span(video)
         if span is not None:
-            [(times, root)], stream, origin = through_checked(video, lambda file: _spans_of(file, [span]))
+            [(times, root)], found, origin = through_checked(video, lambda file: _spans_of(file, [span]))
             _check_root(video, root)
-            return clip_timeline(times, span, origin, stream)
+            return clip_timeline(times, span, origin, found["index"], found["frame_rate"])
         streams = through_checked(video, container.probe)
         found = _video_stream(streams)
         origin = _origin(streams)
@@ -356,6 +430,18 @@ class PyAvFrames:
             ContentFault: if the file differs from its stamp, or a frame carries no time.
         """
         return through_checked(video, lambda file: _spans_of(file, spans))[0]
+
+    def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray) -> numpy.ndarray:
+        """Return the RGB frames at `indices` of the checked file `video` names, or of its span for a clip.
+
+        A clip is read from a seek to its span's start and decoding stops after the last index; the clip's root is
+        checked by `timeline`, which the caller has read.
+
+        Raises:
+            ContentFault: if the file differs from its stamp, has no video stream, or an index is past the last frame.
+        """
+        span = _span(video)
+        return through_checked(video, lambda file: _rgb_frames(file, span, indices))
 
 
 def _video_stream(streams: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
@@ -406,8 +492,10 @@ def _seek(opened: Any, stream: Any, origin_ns: int, t_ns: int) -> None:  # noqa:
         opened.seek(stream.start_time or 0, stream=stream, backward=True, any_frame=False)
 
 
-def _spans_of(source: BinaryIO, spans: Sequence[Span]) -> tuple[list[tuple[list[int], str | None]], int, int]:
-    """Return each span's frame times and root, the video stream's index and the container's start.
+def _spans_of(
+    source: BinaryIO, spans: Sequence[Span]
+) -> tuple[list[tuple[list[int], str | None]], Mapping[str, Any], int]:
+    """Return each span's frame times and root, the video stream's plain form and the container's start.
 
     The video stream is decoded from a seek to the earliest start up to the latest end.
     """
@@ -427,4 +515,17 @@ def _spans_of(source: BinaryIO, spans: Sequence[Span]) -> tuple[list[tuple[list[
                 if t >= lo:
                     yield t, frame.format.name, (frame.width, frame.height), frame.to_ndarray()
 
-        return digested(spans, frames()), found["index"], origin
+        return digested(spans, frames()), found, origin
+
+
+def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray) -> numpy.ndarray:
+    """Return the RGB frames at `indices` of the video stream of `source`, or of `span` of it."""
+    av = container.load_av()
+    with container.open_container(av, source) as opened:
+        streams = container.streams_of(opened)
+        found = _video_stream(streams)
+        origin = _origin(streams)
+        video = opened.streams[found["index"]]
+        if span is not None:
+            _seek(opened, video, origin, span[0])
+        return rgb_of(_decoded(opened, video, origin), span, indices)

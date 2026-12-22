@@ -345,6 +345,7 @@ ENV_IMPORTS = {
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
     "qwen-asr": ("isolated", ["torch", "qwen_asr"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),
+    "video-transformers": ("isolated", ["torch", "torchvision", "transformers", "av"]),
     "vllm-server": ("server", ["vllm"]),
     "yamnet": ("isolated", ["tensorflow", "huggingface_hub"]),
 }
