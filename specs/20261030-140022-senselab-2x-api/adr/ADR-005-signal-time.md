@@ -294,3 +294,4 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 ## Amendment (Task 29f): `video.embeddings` reads clips
 
 Backend `transformers` of `video.embeddings` declares `reads_clips`: it embeds a clip, a `Video` with a span, from the span alone. Its worker reads the clip's `timeline` (which decodes the span from a seek and checks the clip's root) and then `pixels` (which decodes the span again, stops after the frames the clip needs and converts only those to RGB). The item is one clip; per-clip embeddings of a long video are `signal.windows`, `signal.crop` and `map(video.embeddings)`. An item with fewer frames than a clip (after resampling to `fps`) is `Absent` (`too-short`); one with more than one frame over is refused (`UnsupportedInput`), not truncated.
+A `fps` is taken only when its instants land on the item's frames (a clip holds only its span's frames); otherwise `UnsupportedInput` names the native rate and the divisors that work (R-388).
