@@ -111,7 +111,7 @@
         "senselab.video.tasks.standardize.ffmpeg": "9c830d00520c3af041e14f09737a44911b3fec93541ef4e279c72b1932cef50d",
         "senselab.video.tasks.standardize.ffmpeg_backend": "39e8b1aacf78aaec73aa63f7848ff4edb95636ca7995e76b0ee48d8b46f383a8",
         "senselab.video.tasks.standardize.settings": "15d77cede7211fb6fbc4c377828b5ca7b3a81b02016a851b4c34a40bccb05d6f",
-        "senselab/data/catalogue.yaml": "c4d5ea279bf118d5d59d35309db52b7be24aac4c5a16a2ad001df6fe41f651fd",
+        "senselab/data/catalogue.yaml": "e88e251271a59f3841e32e530f7c773d7d9b08749cb5d6ea0d890b0e178e685e",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
         "senselab/data/embedding_memory.yaml": "1eea75a96113ddb7cefd8ecdbbe37ec98d2fa6baeca9d690cab8140474d6b6bd",
         "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
