@@ -142,7 +142,7 @@ def off_frames(line: Timeline, fps: float, lag: numpy.ndarray) -> bool:
     """
     steps = max(1, round(NS_PER_S / fps / line.step_ns))
     period_off = abs(NS_PER_S / fps - steps * line.step_ns) > steps * TIME_GRID_NS
-    return bool(period_off or (lag.size and lag.max() > TIME_GRID_NS))
+    return bool(period_off or (lag.size and numpy.abs(lag).max() > TIME_GRID_NS))
 
 
 def refusal(line: Timeline, fps: float) -> str:
@@ -175,7 +175,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         line = state.frames.timeline(video)
         taken = numpy.arange(line.times_ns.size)
         if fps is not None:
-            taken, lag = sample_lags(line.times_ns, fps, line.end_ns)
+            taken, lag = sample_lags(line.times_ns, fps, line.end_ns, TIME_GRID_NS // 2)
             if off_frames(line, fps, lag):
                 raise UnsupportedInput(refusal(line, fps))
         if taken.size < count:

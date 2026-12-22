@@ -190,3 +190,13 @@ def test_sampling_lags_are_how_far_each_instant_is_after_its_frame() -> None:
     assert taken.tolist() == frames.sample(times, 5.0, end).tolist() and lag.tolist() == [0] * len(taken)
     _, off = frames.sample_lags(times, 7.5, end)
     assert off.max() > 10 * MS
+
+
+def test_sampling_with_slack_takes_a_frame_the_grid_rounded_up_and_counts_a_length_the_grid_rounded_down() -> None:
+    """A clip's times are on the 1 ms grid: 30 fps frames and length are rounded, and instants still land on them."""
+    times = numpy.array([round(i * NS / 30 / MS) * MS for i in range(16)], dtype=numpy.int64)
+    end = round(16 * NS / 30 / MS) * MS
+    bare, _ = frames.sample_lags(times, 30.0, end)
+    assert bare.tolist() != list(range(16))
+    taken, lag = frames.sample_lags(times, 30.0, end, slack_ns=frames.TIME_GRID_NS // 2)
+    assert taken.tolist() == list(range(16)) and numpy.abs(lag).max() <= frames.TIME_GRID_NS

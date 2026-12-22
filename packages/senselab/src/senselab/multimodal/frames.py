@@ -123,12 +123,13 @@ def clip_timeline(source_ns: Sequence[int], span: Span, origin_ns: int = 0, stre
 
 
 def sample_lags(
-    times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | None = None
+    times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | None = None, slack_ns: int = 0
 ) -> tuple[numpy.ndarray, numpy.ndarray]:
     """Return the index of the frame each instant of a constant `fps` takes, and how long after that frame it falls.
 
     The frame is the nearest earlier one. Instants run from the first frame's time, every `1/fps` s, while a whole
-    period fits before `end_ns` (default: the last frame's time plus the median step). The lag is in ns.
+    period fits before `end_ns` (default: the last frame's time plus the median step). The lag is in ns. `slack_ns`
+    moves each instant and the end later when choosing a frame and counting instants, for times rounded to a grid.
 
     Raises:
         ContentFault: if `fps` is not positive, or `end_ns` is not given for a lone frame.
@@ -139,9 +140,9 @@ def sample_lags(
     end = timeline_of(times, None).end_ns if end_ns is None else end_ns
     rate = Fraction(fps)
     first = int(times[0])
-    count = (Fraction(end - first) * rate / NS_PER_S).__floor__()
+    count = (Fraction(end - first + slack_ns) * rate / NS_PER_S).__floor__()
     instants = numpy.array([first + round(Fraction(k * NS_PER_S) / rate) for k in range(count)], dtype=numpy.int64)
-    taken = numpy.maximum(numpy.searchsorted(times, instants, side="right") - 1, 0).astype(numpy.int64)
+    taken = numpy.maximum(numpy.searchsorted(times, instants + slack_ns, side="right") - 1, 0).astype(numpy.int64)
     return taken, instants - times[taken]
 
 
