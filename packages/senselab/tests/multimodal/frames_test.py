@@ -83,21 +83,12 @@ def test_a_video_with_no_frame_has_no_timeline() -> None:
 Part = tuple[int, numpy.ndarray]
 
 
-def _digest(  # noqa: PLR0913 - the frames, the clip's zero and end, the layout, the packets and the chunk size
-    parts: list[Part],
-    zero: int = 0,
-    end: int = 120 * MS,
-    layout: str = "yuv420p",
-    packets: list[tuple[int, bytes]] | None = None,
-    chunk: int = DEFAULT_CHUNK_SIZE,
+def _digest(
+    parts: list[Part], zero: int = 0, end: int = 120 * MS, layout: str = "yuv420p", chunk: int = DEFAULT_CHUNK_SIZE
 ) -> str:
     digest = frames.FrameDigest(zero, chunk)
     for t, array in parts:
         digest.frame(layout, (16, 16), t, array)
-    if packets is not None:
-        digest.audio({"index": 1, "codec": "aac", "rate": 48000, "channels": 1, "setup": ""})
-        for t, data in packets:
-            digest.packet(t, data)
     return digest.finish(end)
 
 
@@ -105,8 +96,8 @@ def _frame(seed: int) -> numpy.ndarray:
     return (numpy.arange(24 * 16, dtype=numpy.uint32).reshape(24, 16) * 3 + seed).astype(numpy.uint8)
 
 
-def test_the_frame_digest_names_the_pixels_their_times_the_layout_the_length_and_the_audio() -> None:
-    """Equal clips are one root; a pixel, a time, a count, a layout, the length or a packet that differs is another."""
+def test_the_frame_digest_names_the_pixels_their_times_the_layout_and_the_length() -> None:
+    """Equal clips are one root; a pixel, a time, a count, a layout or the length that differs is another."""
     base = [(0, _frame(1)), (40 * MS, _frame(2))]
     root = _digest(base)
     assert _digest([(0, _frame(1)), (40 * MS, _frame(2))]) == root
@@ -117,9 +108,6 @@ def test_the_frame_digest_names_the_pixels_their_times_the_layout_the_length_and
         _digest([*base, (80 * MS, _frame(2))]),
         _digest(base, layout="bgr24"),
         _digest(base, end=80 * MS),
-        _digest(base, packets=[(0, b"a")]),
-        _digest(base, packets=[(0, b"b")]),
-        _digest(base, packets=[(1 * MS, b"a")]),
     ]
     assert len({root, *others}) == 1 + len(others)
 
@@ -140,12 +128,10 @@ def test_the_frame_digest_is_the_content_root_of_chunks_of_the_stream() -> None:
     stream = frames.FrameDigest.stream_header("yuv420p", (16, 16))
     for t, array in base:
         stream += numpy.int64(t).astype("<i8").tobytes() + array.tobytes()
-    stream += jcs_dumps({"audio": {"index": 1, "codec": "aac", "rate": 48000, "channels": 1, "setup": ""}})
-    stream += numpy.int64(20 * MS).astype("<i8").tobytes() + numpy.uint32(3).astype("<u4").tobytes() + b"pkt"
-    stream += jcs_dumps({"end_ns": 200 * MS, "frames": 5, "packets": 1})
+    stream += jcs_dumps({"end_ns": 200 * MS, "frames": 5})
     for size in (len(stream), 100, 7):
         chunks = [chunk_digest(stream[i : i + size]) for i in range(0, len(stream), size)]
-        assert _digest(base, end=200 * MS, packets=[(20 * MS, b"pkt")], chunk=size) == content_root(size, chunks)
+        assert _digest(base, end=200 * MS, chunk=size) == content_root(size, chunks)
 
 
 def test_the_digest_does_not_depend_on_how_the_frames_are_handed_over() -> None:
@@ -164,33 +150,18 @@ def test_a_frame_of_another_size_in_a_clip_is_a_content_fault() -> None:
         digest.frame("yuv420p", (32, 16), 40 * MS, _frame(2))
 
 
-def test_one_pass_digests_each_span_of_its_frames_and_packets() -> None:
-    """Each span's root is its own frames' and grid-time packets', whatever other spans the pass serves."""
+def test_one_pass_digests_each_span_of_its_frames() -> None:
+    """Each span's root is its own frames', whatever other spans the pass serves."""
     found = [(i * 40 * MS, "yuv420p", (16, 16), _frame(i)) for i in range(6)]
-    packets = [(i * 21 * MS, bytes([i])) for i in range(12)]
-    audio = ({"index": 1, "codec": "aac", "rate": 48000, "channels": 1, "setup": ""}, packets)
     spans = [(40 * MS, 160 * MS), (80 * MS, 240 * MS)]
-    both = frames.digested(spans, found, [audio])
+    both = frames.digested(spans, found)
     for span, done in zip(spans, both, strict=True):
-        [alone] = frames.digested([span], found, [audio])
+        [alone] = frames.digested([span], found)
         assert done == alone
     times, root = both[0]
-    pre, stop = frames.audio_window([t for t, _ in packets], (40 * MS, 160 * MS))
-    expected = _digest([(t, f) for t, _, _, f in found[1:4]], 40 * MS, 160 * MS, packets=packets[pre:stop])
+    expected = _digest([(t, f) for t, _, _, f in found[1:4]], 40 * MS, 160 * MS)
     assert times == [40 * MS, 80 * MS, 120 * MS] and root == expected
     assert frames.digested([(250 * MS, 260 * MS)], found) == [([], None)]
-
-
-@pytest.mark.parametrize(
-    ("step_ms", "span_ms", "window"),
-    [(21, (1000, 1200), (33, 58)), (128, (3000, 3300), (21, 26)), (500, (3000, 3500), (4, 8)), (21, (10, 100), (0, 5))],
-)
-def test_a_clips_audio_is_its_spans_packets_on_the_grid_after_a_pre_roll(
-    step_ms: int, span_ms: tuple[int, int], window: tuple[int, int]
-) -> None:
-    """The packets through the span's end on the grid, after the pre-roll: 320 ms and two packets at least."""
-    times = [i * step_ms * MS for i in range(80)]
-    assert frames.audio_window(times, (span_ms[0] * MS, span_ms[1] * MS)) == window
 
 
 def test_a_clips_timeline_is_its_frames_on_the_grid_from_its_zero() -> None:

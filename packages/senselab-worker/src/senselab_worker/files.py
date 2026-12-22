@@ -36,8 +36,8 @@ CONTAINER_TAG = "video-info@1"
 """The identity tag of a container stamp's header, which describes no stream: the digest of an empty description."""
 VIDEO_FILE_TAG = "video-file@1"
 """The identity tag of a video file: its content root."""
-VIDEO_FRAMES_TAG = "video-frames@4"
-"""The identity tag of a clip: the content root of its frames and audio packets (`senselab.multimodal.frames`)."""
+VIDEO_FRAMES_TAG = "video-frames@6"
+"""The identity tag of a clip: the content root of its video frames and length (`senselab.multimodal.frames`)."""
 VIDEO_FORMAT = "video@3.0"
 
 
@@ -52,7 +52,7 @@ def video_identity(content: str) -> str:
 
 
 def video_frames_identity(root: str) -> str:
-    """Return the identity of a clip whose frames and audio packets have the content root `root`."""
+    """Return the identity of a clip whose frames have the content root `root`."""
     return "content:" + identity_digest(VIDEO_FRAMES_TAG, {"frames": root})
 
 

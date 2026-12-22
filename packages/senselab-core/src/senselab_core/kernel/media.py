@@ -43,9 +43,9 @@ class Video(Formatted):
     zero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task
     that decodes the file.
 
-    A clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's frames and audio
-    packets; it is identified by that root (`video-frames@4`), so equal frames from two files are one identity, and its
-    clock's zero is the span's start.
+    A clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its
+    length; it is identified by that root (`video-frames@6`), so equal frames from two files are one identity, and its
+    clock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.
     """
 
     IDENTITY_TYPE: ClassVar[str] = "video"

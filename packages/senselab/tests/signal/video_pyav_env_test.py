@@ -1,21 +1,20 @@
 """`signal.windows`, `signal.crop` and `multimodal.demux` over a `Video` and its clips in the locked `av` env."""
 
 import json
-import math
 import os
 import subprocess
 from collections.abc import Callable
-from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
 from senselab._api.call import ApiError
+from senselab.signal.tasks import crop as cr
 from senselab_core.kernel.declare import REGISTRY, backend_label
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.signals import Audio, frame_at
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
@@ -34,7 +33,6 @@ FRAMES = 30
 RATE = 25
 STEP = NS // RATE
 WINDOWS: dict[str, Any] = {"length_s": 0.2, "hop_s": None, "tail": "pin", "min_tail_s": 0.0, "align": "time"}
-DEMUX_ATOL = 1e-4
 COST = "SENSELAB_FRAME_DIGEST_COST"
 """The environment variable naming the file the digest-cost measurement is written to; nothing is asserted about it."""
 SCALE = "SENSELAB_CROP_SCALE"
@@ -130,24 +128,12 @@ head = frames[first]
 stream = jcs_dumps({"grid_ns": 1_000_000, "layout": head.format.name, "size": [head.width, head.height]})
 for f, t in zip(frames[first:stop], times[first:stop]):
     stream += struct.pack("<q", grid(t) - zero) + f.to_ndarray().tobytes()
-packets = 0
-for a in [s for s in streams if s.type == "audio"]:
-    context = a.codec_context
-    stream += jcs_dumps({"audio": {"index": a.index, "codec": context.name, "rate": context.sample_rate,
-                                   "channels": context.layout.nb_channels, "setup": (context.extradata or b"").hex()}})
-    held = [(ns(p.pts, p.time_base) - origin, bytes(p)) for p in av.open(path).demux(a.index) if p.pts is not None]
-    cells = [grid(t) for t, _ in held]
-    inside = sum(1 for c in cells if c < zero)
-    pre = max(0, min(sum(1 for c in cells if c < zero - 320_000_000), inside - 2))
-    for t, data in held[pre : sum(1 for c in cells if c <= grid(end))]:
-        stream += struct.pack("<qI", grid(t) - zero, len(data)) + data
-        packets += 1
-stream += jcs_dumps({"end_ns": grid(end) - zero, "frames": stop - first, "packets": packets})
+stream += jcs_dumps({"end_ns": grid(end) - zero, "frames": stop - first})
 chunks = [chunk_digest(stream[i : i + DEFAULT_CHUNK_SIZE]) for i in range(0, len(stream), DEFAULT_CHUNK_SIZE)]
-print(content_root(DEFAULT_CHUNK_SIZE, chunks), packets)
+print(content_root(DEFAULT_CHUNK_SIZE, chunks))
 """
 AUDIO_CASES = [("mp4", "libx264", "aac"), ("webm", "libvpx", "libopus"), ("mkv", "libx264", "pcm_s16le")]
-"""Container, video codec and audio codec of each file a clip's demux is checked on."""
+"""Container, video codec and audio codec of each file the crop of a video's audio is checked on."""
 MAKE_AUDIO = """
 import sys
 from fractions import Fraction
@@ -377,7 +363,7 @@ def _demux(real_worker: RealWorkers, video: Video) -> Audio:
     return audio
 
 
-def test_a_clips_root_is_the_digest_of_the_sources_frames_and_packets_over_the_span(
+def test_a_clips_root_is_the_digest_of_the_sources_frames_over_the_span(
     real_worker: RealWorkers, tmp_path: Path
 ) -> None:
     """The worker's root equals one computed apart from it from the source; the clip is the source and a span."""
@@ -388,8 +374,8 @@ def test_a_clips_root_is_the_digest_of_the_sources_frames_and_packets_over_the_s
     for form, (first, stop) in zip(result["outputs"]["clips"], [(5, 15), (15, 25)], strict=True):
         clip = from_wire_form(form)
         assert isinstance(clip, Video) and clip.source == mp4.source and clip.span is not None
-        root, packets = _in_env(python, ROOT, mp4.source, str(first), str(stop)).split()
-        assert clip.frames_root == root and int(packets) > 0
+        root = _in_env(python, ROOT, mp4.source, str(first), str(stop)).strip()
+        assert clip.frames_root == root
         assert clip.identity == Video.identity_of("", root)
     assert "notes" not in result and sorted(p.name for p in tmp_path.rglob("*.mp4")) == ["a.mp4"]
 
@@ -467,43 +453,43 @@ def test_windows_on_frame_times_of_a_real_container(real_worker: RealWorkers, tm
 
 
 @pytest.mark.parametrize(("container", "vcodec", "acodec"), AUDIO_CASES)
-def test_demux_of_a_clip_is_the_slice_of_the_whole_demux_at_its_span(
+def test_windows_then_whole_demux_then_crop_of_the_audio_gives_each_window_its_slice(
     real_worker: RealWorkers, tmp_path: Path, container: str, vcodec: str, acodec: str
 ) -> None:
-    """A clip's audio is the whole stream's in its span, its codec's pre-roll decoded and dropped.
+    """Windows over a video, then its whole demux, then the crop of that audio by the windows: each window's slice.
 
-    The same sample count, from the same first sample, equal to float tolerance from sample 0.
+    From the stream's start on, each crop has the slice's count and first sample.
     """
     path = tmp_path / f"a.{container}"
     _in_env(_python(real_worker), MAKE_AUDIO, str(path), vcodec, acodec)
     video = video_io.open_video(path)
-    [form] = _crop(real_worker, video, _spans(video, (17, 29)))["outputs"]["clips"]
-    clip = _held(form)
-    assert clip.span is not None
-    whole, part = _demux(real_worker, video), _demux(real_worker, clip)
-    cells = ((t + 500_000) // 1_000_000 * 1_000_000 for t in (clip.span.start_ns, clip.span.end_ns))
-    first, stop = (math.ceil(Fraction(t) * 48000 / NS) for t in cells)
-    assert part.frames == stop - first and part.sampling_rate == whole.sampling_rate == 48000.0
-    assert numpy.allclose(part.read(), whole.read()[:, first:stop], rtol=0.0, atol=DEMUX_ATOL)
+    found = from_wire_form(_windows(real_worker, video, length_s=0.3, tail="drop")["outputs"]["windows"])
+    assert isinstance(found, Intervals) and found.start_ns[0] == 0
+    audio = _demux(real_worker, video)
+    inside = found.end_ns * audio.sampling_rate <= audio.frames * NS
+    windows = found.model_copy(update={k: getattr(found, k)[inside] for k in ("start_ns", "end_ns", "label")})
+    assert len(windows.start_ns) > 1 and windows.start_ns[0] == 0
+    item = {"id": "a", "inputs": {"series": wire_form(audio), "spans": wire_form(windows)}}
+    [cropped] = cr.handle(None, [item], {"pad_s": 0.0, "backend_params": {}})
+    assert "outputs" in cropped, cropped.get("error")
+    whole = audio.read()
+    for form, start, end in zip(
+        cropped["outputs"]["clips"], windows.start_ns.tolist(), windows.end_ns.tolist(), strict=True
+    ):
+        part = from_wire_form(form)
+        assert isinstance(part, Audio)
+        first, stop = frame_at(start, audio.sampling_rate), frame_at(end, audio.sampling_rate)
+        assert part.frames == stop - first and numpy.array_equal(part.read(), whole[:, first:stop])
 
 
-def test_demux_of_a_clip_is_the_audio_of_its_span_on_its_clock(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """A clip's audio is on its clock; one span of an MP4 and of its Matroska copy is one length of audio.
-
-    The two are placed within a millisecond, Matroska's tick, of each other.
-    """
-    mp4, mkv = _clips(_python(real_worker), tmp_path / "src")
-    [a] = _crop(real_worker, mp4, _spans(mp4, (5, 15)))["outputs"]["clips"]
-    [b] = _crop(real_worker, mkv, _spans(mkv, (5, 15)))["outputs"]["clips"]
-    [c] = _crop(real_worker, mp4, _spans(mp4, (15, 25)))["outputs"]["clips"]
-    one, two, other = (_demux(real_worker, _held(f)) for f in (a, b, c))
-    assert one.anchor == _held(a).anchor and one.sampling_rate == 48000.0
-    assert one.frames == 10 * STEP * 48000 // NS
-    assert two.frames == one.frames and not numpy.array_equal(one.read(), other.read()[:, : one.frames])
-    shifts = range(-48, 49)
-    gaps = [float(numpy.abs(one.read()[0, 100 + d : 4000 + d] - two.read()[0, 100:4000]).max()) for d in shifts]
-    assert min(gaps) <= DEMUX_ATOL
-    assert _demux(real_worker, mp4).frames > 2 * one.frames
+def test_demux_of_a_clip_is_refused_naming_the_composition(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """A clip has no audio of its own in the env either: the refusal names demux of the source and a crop."""
+    mp4, _ = _clips(_python(real_worker), tmp_path / "src")
+    [form] = _crop(real_worker, mp4, _spans(mp4, (5, 15)))["outputs"]["clips"]
+    [result] = real_worker("multimodal.demux", "pyav").run(
+        [{"id": "a", "inputs": {"video": wire_form(_held(form))}}], {"stream": None, "backend_params": {}}
+    )
+    assert result["error"]["type"] == "UnsupportedInput" and "signal.crop" in result["error"]["message"]
 
 
 def test_a_rewritten_video_is_a_content_fault_in_the_env(real_worker: RealWorkers, tmp_path: Path) -> None:
@@ -615,7 +601,8 @@ def test_crop_over_a_video_runs_through_the_runtime_and_a_clip_is_read_again(
             sl.signal.windows(forged, length_s=0.2)
         nested = sl.signal.crop(clips[1], _intervals(clips[1], (0, 5))).outputs["clips"]
         assert isinstance(nested, list) and nested[0].source == mp4.source
-        assert isinstance(sl.multimodal.demux(clips[0]).outputs["audio"], Audio)
+        with pytest.raises(ApiError, match="UnsupportedInput"):
+            sl.multimodal.demux(clips[0])
 
 
 def test_per_item_time_and_peak_memory_of_a_crop_at_1_and_100_items(

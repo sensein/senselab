@@ -76,7 +76,7 @@ def test_a_clip_is_identified_by_its_frames_not_its_source(tmp_path: Path) -> No
     root = "f" * 64
     a, b = _clip(one, root), _clip(two, root, (40_000_000, 80_000_000))
     assert a.identity == b.identity and a.stamp != b.stamp and a.span != b.span
-    assert a.identity == "content:" + identity_digest("video-frames@4", {"frames": root})
+    assert a.identity == "content:" + identity_digest("video-frames@6", {"frames": root})
     assert a.identity not in (one.identity, two.identity)
     assert _clip(one, "e" * 64).identity != a.identity
 

@@ -5,7 +5,7 @@ start, so a caller can hand over a file whose reads it checks.
 """
 
 import importlib
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterator
 from fractions import Fraction
 from typing import Any, BinaryIO, NamedTuple
 
@@ -17,9 +17,7 @@ from senselab_worker.units import NS_PER_S
 __all__ = [
     "Decoded",
     "NotAContainer",
-    "Lattice",
     "decode_audio",
-    "frame_lattice",
     "jitter_ns",
     "library_version",
     "load_av",
@@ -143,64 +141,16 @@ def streams_of(opened: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - an av con
     return [found for s in opened.streams if (found := _stream(s)) is not None]
 
 
-Packets = Callable[[Any, Any], Iterable[Any]]
-"""What picks the packets to decode: given the open container and the stream, the packets in order."""
+def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av container and its decoded frames
+    yield from opened.decode(opened.streams[index])
 
 
-def _frames(opened: Any, index: int, packets: Packets | None) -> Iterator[Any]:  # noqa: ANN401 - av objects
-    stream = opened.streams[index]
-    if packets is None:
-        yield from opened.decode(stream)
-        return
-    for packet in packets(opened, stream):
-        yield from stream.decode(packet)
-    yield from stream.decode(None)
-
-
-class Lattice(NamedTuple):
-    """Where an audio stream's decoded frames fall: its first frame's time and samples, the next's, and its tick."""
-
-    first_ns: int
-    """The first decoded frame's timestamp on the container's timeline."""
-    first_samples: int
-    """The samples of the first decoded frame."""
-    samples: int
-    """The samples of the second, the stream's frame size when it has one."""
-    tick_ns: Fraction
-    """The stream's time base, in ns."""
-    delay: int
-    """The samples a decoder drops from the start of the first packet it decodes (the codec's delay)."""
-
-
-def frame_lattice(source: BinaryIO, index: int) -> Lattice:
-    """Return the `Lattice` of the audio stream `index` of the container open on `source`, from its first two frames.
-
-    Raises:
-        NotAContainer: if PyAV cannot open it.
-        ContentFault: if the stream decodes to fewer than two timed frames.
-        ModuleNotFoundError: if `av` is not installed.
-    """
-    av = load_av()
-    with open_container(av, source) as opened:
-        stream = opened.streams[index]
-        found = []
-        for frame in _frames(opened, index, None):
-            found.append(frame)
-            if len(found) == 2:  # noqa: PLR2004 - the first frame and the one after it
-                break
-        first = None if not found else ticks_ns(found[0].pts, found[0].time_base)
-        if len(found) < 2 or first is None:  # noqa: PLR2004 - as above
-            raise ContentFault(f"audio stream {index} decodes to fewer than two timed frames")
-        tick = Fraction(stream.time_base) * NS_PER_S
-        return Lattice(first, found[0].samples, found[1].samples, tick, int(stream.codec_context.delay or 0))
-
-
-def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None, packets: Packets | None = None) -> Decoded:
+def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> Decoded:
     """Return the samples of the audio stream `index` of the container open on `source`, in its rate and channels.
 
     Integer samples are divided by their full scale, as a sound file's are. A frame's timestamp may differ from the
     samples before it by `jitter_ns`: a sample period plus one tick of the frame's time base. `first_ns` is the first
-    frame's timestamp. With `packets`, only the packets it picks are decoded, by a decoder that saw no other.
+    frame's timestamp.
 
     Raises:
         NotAContainer: if PyAV cannot open it.
@@ -216,7 +166,7 @@ def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None, pack
         parts: list[numpy.ndarray] = []
         first_ns: int | None = None
         held = 0
-        for frame in _frames(opened, index, packets):
+        for frame in _frames(opened, index):
             at = ticks_ns(frame.pts, frame.time_base)
             if at is not None:
                 jitter = jitter_ns(rate, frame.time_base)

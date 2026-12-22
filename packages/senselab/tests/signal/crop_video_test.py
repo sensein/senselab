@@ -6,6 +6,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab.multimodal.frames import FrameDigest, StubFrames, Timeline, timeline_of
+from senselab.multimodal.tasks.demux import pyav as demux
 from senselab.signal.tasks import crop as cr
 from senselab.signal.tasks import (
     crop_pyav_backend,  # noqa: F401 - declares the backend
@@ -17,6 +18,7 @@ from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio, frame_at
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.licenses import packaged_lock_records
@@ -377,6 +379,37 @@ def test_the_declaration_cuts_a_series_or_a_video_and_the_clips_are_like_the_inp
     backends = {b.name: b for b in REGISTRY.backends("signal.crop")}
     assert dict(backends["pyav"].input_types) == {"series": "Video"} and not backends["numpy"].input_types
     assert backends["pyav"].params().model_dump() == {} and not backends["pyav"].data_sources
+
+
+@pytest.mark.logic
+def test_windows_then_whole_demux_then_crop_of_the_audio_gives_each_window_its_slice() -> None:
+    """A clip's audio is the crop of the whole video's audio by the clip's window: one slice each, from the start."""
+    video = _video(frames=20)
+    [windowed] = windows_video.handle(
+        windows_video.load({"stub": True}), [{"id": "a", "inputs": {"series": wire_form(video)}}], WINDOWS
+    )
+    windows = from_wire_form(windowed["outputs"]["windows"])
+    assert isinstance(windows, Intervals) and windows.start_ns[0] == 0
+    [demuxed] = demux.handle(
+        demux.load({"stub": True}),
+        [{"id": "a", "inputs": {"video": wire_form(video)}}],
+        {"stream": None, "backend_params": {}},
+    )
+    audio = from_wire_form(demuxed["outputs"]["audio"])
+    assert isinstance(audio, Audio) and audio.anchor == video.anchor
+    inside = [i for i, e in enumerate(windows.end_ns.tolist()) if e * audio.sampling_rate <= audio.frames * NS]
+    spans = windows.model_copy(update={k: getattr(windows, k)[inside] for k in ("start_ns", "end_ns", "label")})
+    item = {"id": "a", "inputs": {"series": demuxed["outputs"]["audio"], "spans": wire_form(spans)}}
+    [cropped] = cr.handle(None, [item], {"pad_s": 0.0, "backend_params": {}})
+    assert "outputs" in cropped, cropped.get("error")
+    whole = audio.read()
+    for clip, start, end in zip(
+        cropped["outputs"]["clips"], spans.start_ns.tolist(), spans.end_ns.tolist(), strict=True
+    ):
+        part = from_wire_form(clip)
+        assert isinstance(part, Audio)
+        first, stop = frame_at(start, audio.sampling_rate), frame_at(end, audio.sampling_rate)
+        assert numpy.array_equal(part.read(), whole[:, first:stop])
 
 
 @pytest.mark.contract

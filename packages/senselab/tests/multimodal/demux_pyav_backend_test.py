@@ -1,7 +1,6 @@
 """`multimodal.demux` and its `pyav` backend: the audio of a video on the video's clock."""
 
 import os
-from fractions import Fraction
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -21,7 +20,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_AUDIO_RATE, scratch_directory, synth_video
 from senselab_worker import container
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 RATE = float(AVI_AUDIO_RATE)
@@ -126,24 +125,13 @@ class _Fake:
     ) -> None:
         self.streams, self.samples, self.first_ns, self.rate = streams, samples, first_ns, rate
         self.decoded: list[tuple[int, int | None]] = []
-        self.selected: list[Any] = []
         self.read_bytes: list[bytes] = []
 
     def probe(self, source: BinaryIO) -> list[dict[str, Any]]:
         return self.streams
 
-    def lattice(self, source: BinaryIO, index: int) -> container.Lattice:  # noqa: ARG002 - the fake's interface
-        return container.Lattice(0, 800, 800, Fraction(NS, int(RATE)), 0)
-
-    def decode_audio(
-        self,
-        source: BinaryIO,
-        index: int,
-        start_ns: int | None = None,
-        packets: Any = None,  # noqa: ANN401
-    ) -> container.Decoded:
+    def decode_audio(self, source: BinaryIO, index: int, start_ns: int | None = None) -> container.Decoded:
         self.decoded.append((index, start_ns))
-        self.selected.append(packets)
         self.read_bytes.append(source.read())
         return container.Decoded(self.samples, self.rate, self.first_ns)
 
@@ -161,7 +149,7 @@ def _plain(video_start: int = 0, audio_start: int = 0, audio_index: int = 1) -> 
 
 
 def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
-    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio, fake.lattice))
+    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio))
 
 
 def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - the loaded state
@@ -324,38 +312,16 @@ def _clip(video: Video, root: str, span: tuple[int, int]) -> Video:
 
 
 @pytest.mark.logic
-def test_the_real_engine_decodes_a_clips_packets_and_keeps_exactly_the_samples_of_its_span() -> None:
-    """The pre-roll is decoded and dropped; the samples kept are those of the whole stream's audio in the span."""
-    clip = _clip(_video(), "ab" * 32, (NS, 2 * NS))
-    decoded = numpy.arange(9000, dtype=numpy.float32).reshape(1, 9000)
-    fake = _Fake(_plain(), decoded, first_ns=NS - NS // 10)
-    [result] = _handle(_real(fake), clip)
-    audio = _audio(result)
-    assert fake.decoded == [(1, None)] and fake.selected[0] is not None
-    assert audio.frames == round(RATE) and audio.anchor == clip.anchor
-    assert numpy.array_equal(audio.read(), decoded[:, 800:8800])
-    coarse = _Fake(_plain(), decoded, first_ns=NS - NS // 10 + 300_000)
-    coarse.lattice = lambda source, index: container.Lattice(0, 800, 800, Fraction(1_000_000), 0)  # type: ignore[method-assign]
-    assert numpy.array_equal(_audio(_handle(_real(coarse), clip)[0]).read(), decoded[:, 800:8800])
-    coarse.lattice = lambda source, index: container.Lattice(0, 800, 800, Fraction(1_000_000), 100)  # type: ignore[method-assign]
-    assert numpy.array_equal(_audio(_handle(_real(coarse), clip)[0]).read(), decoded[:, 700:8700])
-    late = _Fake(_plain(), decoded, first_ns=NS + 1)
-    [refused] = _handle(_real(late), clip)
-    assert isinstance(refused["error"], ContentFault) and "before the span" in str(refused["error"])
-    whole = _Fake(_plain(), _samples())
-    _handle(_real(whole), _video())
-    assert whole.selected == [None]
-
-
-@pytest.mark.logic
-def test_the_stub_audio_of_a_clip_depends_on_its_frames_not_its_source() -> None:
-    """Clips of one root from two files give one audio; another root or the whole file gives other audio."""
-    one, other = _video("q", frames=6), _video("r", frames=7, seed=2)
-    a = _audio(_run([_item("i", _clip(one, "ab" * 32, (0, NS // 5)))])[0]).read()
-    b = _audio(_run([_item("i", _clip(other, "ab" * 32, (NS // 25, 6 * NS // 25)))])[0]).read()
-    c = _audio(_run([_item("i", _clip(one, "cd" * 32, (0, NS // 5)))])[0]).read()
-    whole = _audio(_run([_item("i", one)])[0]).read()
-    assert numpy.array_equal(a, b) and not numpy.array_equal(a, c) and not numpy.array_equal(a, whole)
+@pytest.mark.parametrize("stub", [True, False])
+def test_a_clip_is_refused_naming_demux_of_its_source_then_a_crop_of_the_audio(stub: bool) -> None:  # noqa: FBT001
+    """A clip has no audio of its own: demux the source video, then crop the audio by the clip's span."""
+    clip = _clip(_video(), "ab" * 32, (NS // 5, 2 * NS // 5))
+    fake = _Fake(_plain(), _samples())
+    state = worker.load({"stub": True}) if stub else _real(fake)
+    [result] = _handle(state, clip)
+    error = result["error"]
+    assert isinstance(error, UnsupportedInput)
+    assert "multimodal.demux" in str(error) and "signal.crop" in str(error) and fake.decoded == []
 
 
 @pytest.mark.contract
