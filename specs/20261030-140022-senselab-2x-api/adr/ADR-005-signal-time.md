@@ -213,9 +213,10 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   the source `Video` with a `span` (`ClipSpan`: `start_ns`, `end_ns`, on the source container's clock) and a `frames_root`;
   the two come together, and a whole video has neither. The wire form is `video@3.0` (`source`, `stamp`, `identity`,
   `anchor`, `span`, `frames_root`); a store entry holds a clip of a kept blob as `video-blob@3.0` (blob, span, root) and a
-  clip of any other file as its `video@3.0` form with the stamp of the file it was cut from. When the entry is read or
-  checked for reuse (`blobs.resolved`, `blobs.missing`), stat fields that differ from the file's send it to be hashed
-  again, and a file that is gone or holds other bytes makes the entry lost, so the job runs again (round 4, R3-I2). `video@1`,
+  clip of any other file as its `video@3.0` form without its stat fields (nanosecond times exceed the I-JSON range an entry
+  is written in). When the entry is read or checked for reuse (`blobs.resolved`, `blobs.missing`), the file is hashed again
+  unless this process already checked those bytes at its stat fields now, and a file that is gone or holds other bytes
+  makes the entry lost, so the job runs again (round 4, R3-I2). `video@1`,
   `video@2`, `video-blob@1` and `video-blob@2` are retired.
 - A clip holds the source's frames at or after the span's start and before its end, and each audio stream's packets through
   the last whose time on the grid is at or before the span's end, from a pre-roll: the packets in the 320 ms before the
