@@ -1,5 +1,7 @@
 """`signal.crop` and `signal.windows` through the runtime: the placed backend decides what an input may be."""
 
+import json
+
 import numpy
 import pytest
 from api_test import fake_stack  # noqa: F401 - the fixture of the fake stack
@@ -7,6 +9,7 @@ from senselab._api.call import ApiError
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime import clips
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
@@ -119,3 +122,20 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
 
     declared = {(b.task, b.name): b.reads_clips for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)}
     assert {k for k, v in declared.items() if v} == {("signal.windows", "pyav"), ("signal.crop", "pyav")}
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_clip_on_a_graph_edge_to_a_backend_that_does_not_read_clips_is_the_nodes_typed_fault() -> None:
+    """A clip reaching `video.standardize` inside a graph fails that node with `UnsupportedInput`, before its worker."""
+    clip = _recorded_clip(_video())
+    pipeline = sl.Pipeline("standardized_clip")
+    pipeline.add(sl.video.Standardize(profile="archival"), video=pipeline.map(pipeline.input("videos", "list[Video]")))
+    records = sl.Dataset.from_records([{"id": "c", "inputs": {"videos": [json.loads(json.dumps(wire_form(clip)))]}}])
+    profile = ExecutionProfile.load(
+        "laptop", {"devices": ["cpu"], "stack_preferences": {"video.standardize": ["ffmpeg"]}}
+    )
+    with sl.use(execution=profile):
+        results = sl.run(pipeline, records)
+    [failure] = results.failures
+    assert "UnsupportedInput" in str(failure) and "does not read clips" in str(failure)

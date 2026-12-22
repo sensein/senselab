@@ -58,7 +58,9 @@ def _is_clip(form: object) -> TypeGuard[Mapping[str, Any]]:
 
 
 def refuse_unread(backend: BackendSpec, values: Mapping[str, object]) -> None:
-    """Refuse the input values of a call to `backend` if one is a clip and the backend does not read clips.
+    """Refuse the input values of a call to `backend` if one holds a clip and the backend does not read clips.
+
+    A clip is found anywhere in a value: bare, in a gathered list or nested in a mapping.
 
     Raises:
         UnsupportedInput: naming the backend, the port and the composition that reads a clip's source instead.
@@ -66,8 +68,16 @@ def refuse_unread(backend: BackendSpec, values: Mapping[str, object]) -> None:
     if backend.reads_clips:
         return
     for port, value in values.items():
-        if (isinstance(value, Video) and value.span is not None) or _is_clip(value):
-            raise UnsupportedInput(
-                f"backend {backend.name!r} of {backend.task!r} does not read clips (input {port!r} is a `Video` with a "
-                "span): give it the clip's source `Video`, then crop its result by the clip's spans with `signal.crop`"
-            )
+        pending = [value]
+        while pending:
+            node = pending.pop()
+            if (isinstance(node, Video) and node.span is not None) or _is_clip(node):
+                raise UnsupportedInput(
+                    f"backend {backend.name!r} of {backend.task!r} does not read clips (input {port!r} holds a "
+                    "`Video` with a span): give it the clip's source `Video`, then crop its result by the clip's spans "
+                    "with `signal.crop`"
+                )
+            if isinstance(node, Mapping):
+                pending.extend(node.values())
+            elif isinstance(node, list | tuple):
+                pending.extend(node)

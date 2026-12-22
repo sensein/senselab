@@ -3206,7 +3206,7 @@
             ]
         },
         "video.standardize/libx264": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.item_faults",
                 "senselab.video.tasks.standardize.ffmpeg",
@@ -3239,7 +3239,7 @@
             ]
         },
         "video.standardize/nvenc": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.item_faults",
                 "senselab.video.tasks.standardize.ffmpeg",

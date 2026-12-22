@@ -193,3 +193,19 @@ def test_a_clip_reaches_only_a_backend_that_reads_clips(tmp_path: Path) -> None:
             clips.refuse_unread(whole_files, {"video": given})  # type: ignore[arg-type]
         clips.refuse_unread(SimpleNamespace(name="b", task="t", reads_clips=True), {"video": given})  # type: ignore[arg-type]
     clips.refuse_unread(whole_files, {"video": source, "other": 3})  # type: ignore[arg-type]
+
+
+def test_a_gathered_clip_reaches_only_a_backend_that_reads_clips(tmp_path: Path) -> None:
+    """A clip in a gathered list, or nested in a mapping, is refused as a bare one is."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from senselab_core.kernel.wire import wire_form  # noqa: PLC0415
+    from senselab_worker.faults import UnsupportedInput  # noqa: PLC0415
+
+    source = synth_video(tmp_path / "a.avi", frames=FRAMES)
+    clip = _clip(source, "ab" * 32, (0, 80_000_000))
+    whole_files = SimpleNamespace(name="b", task="t", reads_clips=False)
+    for given in ([source, clip], [wire_form(source), wire_form(clip)], {"held": [{"inner": wire_form(clip)}]}):
+        with pytest.raises(UnsupportedInput, match="does not read clips"):
+            clips.refuse_unread(whole_files, {"videos": given})  # type: ignore[arg-type]
+    clips.refuse_unread(whole_files, {"videos": [source, wire_form(source)]})  # type: ignore[arg-type]
