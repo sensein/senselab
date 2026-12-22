@@ -225,6 +225,13 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   clip's spans: one whole demux per video, an exact and cacheable crop per clip. `multimodal.demux` of a clip refuses with
   `UnsupportedInput` naming that composition. A later audio-visual task that reads a clip's audio takes the cropped `Audio`
   as an input, so its key carries the audio's own identity.
+- **A backend reads clips only if it declares so (R5-B1).** `BackendSpec.reads_clips` defaults to no. For a backend that does
+  not declare it, the runtime refuses a clip on any input with `UnsupportedInput`, naming the composition (the clip's
+  source, then `signal.crop` of the result by the clip's spans): at plan time for a call, before any key is formed, and
+  before a request for a job whose input arrives on a graph edge, so no worker runs and no entry is written. Only the `pyav`
+  backends of `signal.windows` and `signal.crop` declare it; `multimodal.demux` and `video.standardize` do not (the latter
+  had encoded the whole source and stored it under the clip's root). Tasks 29f and 29h inherit the default and must opt in
+  for a backend that reads only a clip's span.
 - **Identity.** A clip is identified by its root (`"content:" + identity_digest("video-frames@6", {"frames": root})`), so
   equal frames cut from two containers share one job and no encoder is involved. The root is `content_root` over chunks of
   the stream on the `content_identity` chunk grid: a header (time grid, pixel layout, size), each frame's time and its pixel
