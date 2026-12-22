@@ -48,9 +48,9 @@ FPS = {25: "5/2", 30: "2"}
 
 
 def _ok(result: dict[str, Any]) -> dict[str, Any]:
+    assert "outputs" in result, result.get("error")
     outputs: dict[str, Any] = result["outputs"]
     return outputs
-    return result["outputs"]
 
 
 def _reference(clip: Video, rows: list[list[float]], label: str) -> Intervals:
