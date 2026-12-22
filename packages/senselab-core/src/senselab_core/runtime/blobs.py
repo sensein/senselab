@@ -8,11 +8,11 @@ directory is never moved.
 
 A store entry holds a video of a kept file, or a clip of one, as `video-blob@3.0`: its blob's path and the stamp
 without the stat fields, so an entry is the same wherever its store is; a clip of any other file is held as its
-`video@3.0` form. `resolved` turns a blob back into the `video@3.0` form over it, refusing a blob that is missing or of
-another size than its stamp's, and gives another file's form its stamp now, read again when the stat fields differ and
-refused when the bytes do (`_current`), and records each clip it returns (`clips.record_clips`). `listed` names
-the files an entry holds and `missing` checks them, so reuse recomputes a job whose file is gone or changed. `collect`
-removes the blobs no entry names and stale request directories.
+`video@3.0` form without its stat fields. `resolved` turns a blob back into the `video@3.0` form over it, refusing a
+blob that is missing or of another size than its stamp's, and gives another file's form its stamp now, the file read
+again unless this process already checked it and refused when its bytes differ (`_current`); it records each clip it
+returns (`clips.record_clips`). `listed` names the files an entry holds and `missing` checks them, so reuse recomputes a
+job whose file is gone or changed. `collect` removes the blobs no entry names and stale request directories.
 """
 
 import contextlib
@@ -296,10 +296,7 @@ def _blob_form(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
     assert isinstance(video, Video)
     stamp = video.stamp
     if Path(video.source) != _blob_path(store, _blob_name(stamp.content)):
-        try:
-            return wire_form(video.model_copy(update={"stamp": _current(Path(video.source), stamp)}))
-        except OSError as exc:
-            raise ContentFault(f"the source of a clip is not the file it was cut from: {exc}") from exc
+        return wire_form(video.model_copy(update={"stamp": stamp.model_copy(update=dict.fromkeys(_STAT_FIELDS, 0))}))
     blob = VideoBlob(
         blob=_blob_name(stamp.content),
         stamp=BlobStamp.model_validate(stamp.model_dump(exclude=set(_STAT_FIELDS))),
@@ -329,16 +326,20 @@ def _restamped(path: Path, held: BlobStamp | FileStamp) -> FileStamp:
 
 
 def _current(path: Path, held: FileStamp) -> FileStamp:
-    """Return the stamp of the file at `path` if it holds `held`'s bytes: `held` while its stat fields are the file's.
+    """Return the stamp of the file at `path` if it holds `held`'s bytes, with the file's stat fields now.
 
-    Other stat fields send the file to be read again.
+    The file is read again unless this process read or checked those bytes at those stat fields (`stamping`).
 
     Raises:
         OSError: the file is gone, or holds other bytes than `held`.
     """
     st = path.stat()
-    if (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev) == (held.size, held.mtime_ns, held.inode, held.device):
-        return held
+    now = held.model_copy(update={"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev})
+    try:
+        if st.st_size == held.size and stamping.checked_by_stat(now, path):
+            return now
+    except StaleSource:
+        pass
     try:
         taken = video_io.stamp(path, chunk_size=held.chunk_size)
     except StaleSource as exc:
