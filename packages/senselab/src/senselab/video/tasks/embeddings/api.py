@@ -1,0 +1,43 @@
+"""The task `video.embeddings`."""
+
+from typing import Literal
+
+from pydantic import Field
+from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.results import Embedding
+
+
+class EmbeddingsParams(TaskParams):
+    """Params of `video.embeddings`: the clip's `fps` and `frames_per_clip`, each the model's or the video's if None."""
+
+    fps: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Resample to this constant rate, each instant taking the nearest earlier frame; None: keep.",
+        examples=[4.0],
+    )
+    frames_per_clip: int | None = Field(
+        default=None,
+        ge=1,
+        description="Frames in the clip, after resampling; None: the model's own `frames_per_clip`.",
+        examples=[16],
+        json_schema_extra={"contract_probe": 16},
+    )
+    layers: Literal["output"] = Field(default="output", description="The model's output layer.")
+    pool: Literal["mean"] = Field(default="mean", description="The mean of the output layer's tokens.")
+
+
+@task(name="video.embeddings", version="1", kind="transform")
+class Embeddings:
+    """Embed one clip of a video in the space of the model that produced it.
+
+    The item is the clip: its first `frames_per_clip` frames, after resampling to `fps`, one vector. An item with fewer
+    is `Absent` (`too-short`). A longer video is windowed and cropped first, one clip per item. A clip, a `Video` with a
+    span, is read from its span alone.
+    """
+
+    inputs = {"video": Video}
+    outputs = {"embedding": Embedding}
+    Params = EmbeddingsParams

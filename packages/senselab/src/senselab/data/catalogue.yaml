@@ -251,6 +251,28 @@ entries:
     source: drivendata/pasketti-phonetic README.md at 675dfe392a2af7050f1374eeab4458cb1f003b3e (license bigcode-openrail-m; the repository ships no license file)
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
+- id: facebook/vjepa2-vitl-fpc64-256
+  revision: b3c1679b7c34d3255ef3547f27c7b226aefab26f
+  tasks: [video.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: [video.embeddings]
+  license:
+    expression: MIT
+    source: facebook/vjepa2-vitl-fpc64-256 README.md at b3c1679b7c34d3255ef3547f27c7b226aefab26f (license mit)
+    verified: {date: 2026-12-22, how: hf-card}
+    gated: false
+- id: facebook/vjepa2-vitg-fpc64-256
+  revision: 875c192b7b704b87d1e1d99345769632dd5f739a
+  tasks: [video.embeddings]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: facebook/vjepa2-vitg-fpc64-256 README.md at 875c192b7b704b87d1e1d99345769632dd5f739a (license apache-2.0)
+    verified: {date: 2026-12-22, how: hf-card}
+    gated: false
 batch_invariance:
 - {backend: audio.embeddings/transformers, backend_version: '3', model: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: b49df608c07fdc12cfa1c06b731378613ee0e427, job: '33744538', verdict: pass}
 - {backend: audio.classify/transformers, backend_version: '1', model: f826b80d28226b62986cc218e5cec390b1096902, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: f5e4f31ff199092ec5046f13e2624d4f7bcaae8ebfa9ecf84e1cb440794f7aae, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}

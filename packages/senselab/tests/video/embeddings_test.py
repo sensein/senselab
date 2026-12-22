@@ -1,0 +1,266 @@
+"""`video.embeddings` and its backend `transformers`: the declaration, the stub worker, the catalogue and contracts."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.multimodal import frames
+from senselab.video.tasks.embeddings import transformers as worker
+from senselab.video.tasks.embeddings import transformers_backend  # noqa: F401 - declares the backend
+from senselab.video.tasks.embeddings.api import EmbeddingsParams
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime import video_io
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.consolidation import load_inventory
+from senselab_core.testing.contracts import contract_cases, probe_request
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.fake import FAULT_KEY
+from senselab_worker.faults import ContentFault
+from senselab_worker.files import clip_wire
+
+logic = pytest.mark.logic
+
+LOCK_RECORDS = packaged_lock_records("senselab")
+TASK = "video.embeddings"
+MEMBERS = Path(__file__).parents[1] / "consolidation" / "members.yaml"
+DATA = Path(__file__).parent / "data"
+MARK_1X = "5807154f8cb21f676d2a61e23038b3128a61e492"
+NS = 1_000_000_000
+STEP = NS // AVI_FPS
+CLIP = worker.StubModel.frames_per_clip
+
+
+def _video(name: str = "a", count: int = 12, seed: int = 0) -> Video:
+    return synth_video(scratch_directory() / f"{name}-{count}-{seed}.avi", frames=count, seed=seed)
+
+
+def _item(name: str, video: Video) -> dict[str, Any]:
+    return {"id": name, "inputs": {"video": wire_form(video)}}
+
+
+def _run(items: list[dict[str, Any]], fault: dict[str, Any] | None = None, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+    state = worker.load({"stub": True, "device": "cpu"})
+    request = {**probe_request(REGISTRY.spec(TASK)), "fps": None, "frames_per_clip": None}
+    faults = {FAULT_KEY: fault} if fault else {}
+    return worker.handle(state, items, {**request, **params, **faults})
+
+
+def _vector(result: dict[str, Any]) -> numpy.ndarray:
+    assert "outputs" in result, result.get("error")
+    out = from_wire_form(result["outputs"]["embedding"])
+    assert isinstance(out, Embedding)
+    return out.vector
+
+
+def _rgb(video: Video) -> numpy.ndarray:
+    """The AVI's frames in RGB, read here and not by the worker: the stub reader's, channels reversed."""
+    return numpy.stack(frames.StubFrames.read(Path(video.source).read_bytes())[1])[..., ::-1]
+
+
+def _expected(pixels: numpy.ndarray) -> numpy.ndarray:
+    return worker.StubModel().embed(numpy.ascontiguousarray(pixels))
+
+
+def _clip(video: Video, first: int, stop: int) -> Video:
+    """The clip of frames `[first, stop)` of `video`, bound as the host binds it: stamped over its source."""
+    span = (first * STEP, stop * STEP)
+    [(_, root)] = frames.StubFrames().roots(wire_form(video), [span])
+    bound = from_wire_form(clip_wire(wire_form(video), span, str(root), None))
+    assert isinstance(bound, Video)
+    return bound.model_copy(update={"stamp": video_io.stamp(bound.source)})
+
+
+@logic
+def test_the_task_is_a_video_to_embedding_transform_with_the_declared_params() -> None:
+    """`video.embeddings` takes a `Video`, gives an `Embedding`, and its geometry defaults are the model's."""
+    spec = REGISTRY.spec(TASK)
+    assert (spec.version, spec.kind, dict(spec.inputs), dict(spec.outputs)) == (
+        "1",
+        "transform",
+        {"video": "Video"},
+        {"embedding": "Embedding"},
+    )
+    params = EmbeddingsParams()
+    assert (params.fps, params.frames_per_clip, params.layers, params.pool) == (None, None, "output", "mean")
+    for bad in ({"fps": 0}, {"fps": -1.0}, {"frames_per_clip": 0}, {"layers": "all"}, {"pool": "max"}):
+        with pytest.raises(ValueError, match="Input should|greater than"):
+            EmbeddingsParams.model_validate(bad)
+
+
+@logic
+def test_the_transformers_backend_is_declared_for_the_default_model_in_its_own_env() -> None:
+    """The backend runs the catalogue's V-JEPA 2 models in the isolated `video-transformers` env on cuda or cpu."""
+    spec = next(b for b in REGISTRY.backends(TASK) if b.name == "transformers")
+    assert (spec.env.kind, spec.env.name, spec.devices, spec.batch_invariant) == (
+        "isolated",
+        "video-transformers",
+        ("cuda", "cpu"),
+        True,
+    )
+    assert dict(spec.supports) == {"layers": ("output",), "pool": ("mean",)}
+    assert spec.models == (worker.VJEPA2_VITL, worker.VJEPA2_VITG)
+    assert CATALOGUE.default(TASK).id == worker.VJEPA2_VITL == "facebook/vjepa2-vitl-fpc64-256"
+    assert spec.reads_clips
+
+
+@logic
+def test_the_default_model_is_pinned_by_commit_and_licensed() -> None:
+    """Each V-JEPA 2 entry is a 40-hex commit with a license record read from its card."""
+    for model, expression in ((worker.VJEPA2_VITL, "MIT"), (worker.VJEPA2_VITG, "Apache-2.0")):
+        entry = CATALOGUE.entry(model)
+        assert len(entry.revision) == 40 and set(entry.revision) <= set("0123456789abcdef")
+        assert entry.tasks == (TASK,) and entry.backends == ("transformers",)
+        assert (
+            entry.license.expression == expression and entry.license.commercial_use == "yes" and not entry.license.gated
+        )
+    assert CATALOGUE.entry(worker.VJEPA2_VITL).default_for == (TASK,)
+
+
+@logic
+def test_the_processor_config_carries_no_clip_geometry_so_the_catalogue_holds_none() -> None:
+    """A model's frame count and rate are in no processor config, so no `input` target is carried for them."""
+    config = json.loads((DATA / "vjepa2_vitg_fpc64_256_video_preprocessor_config.json").read_text())
+    assert not {"fps", "frames_per_clip", "num_frames"} & set(config)
+    for model in (worker.VJEPA2_VITL, worker.VJEPA2_VITG):
+        assert CATALOGUE.entry(model).input is None
+
+
+@logic
+def test_one_vector_per_item() -> None:
+    """Each item is one clip and gives one finite 1-D vector, of its own frames: equal frames, equal vectors."""
+    items = [_item("a", _video("a", seed=0)), _item("b", _video("b", seed=3)), _item("c", _video("c2", seed=0))]
+    vectors = [_vector(r) for r in _run(items)]
+    assert all(v.ndim == 1 and v.dtype == numpy.float32 and numpy.isfinite(v).all() for v in vectors)
+    assert not numpy.array_equal(vectors[0], vectors[1]) and numpy.array_equal(vectors[0], vectors[2])
+
+
+@logic
+def test_the_space_is_the_resolved_model_identity() -> None:
+    """The stub names its space; a pinned model's space is `id@commit` (see the model tests)."""
+    [result] = _run([_item("a", _video())])
+    out = from_wire_form(result["outputs"]["embedding"])
+    assert isinstance(out, Embedding) and out.space == "stub:transformers"
+
+
+@logic
+def test_an_item_with_fewer_frames_than_a_clip_is_absent_too_short() -> None:
+    """Fewer frames than the clip, counted after resampling, is an `Absent` that is a result of the content."""
+    short = {"format": "absent@1.0", "cause_class": "content", "cause": "too-short", "source": None}
+    [few, exact] = _run([_item("a", _video("few", count=CLIP - 1)), _item("b", _video("exact", count=CLIP))])
+    assert few["outputs"]["embedding"] == short and _vector(exact).ndim == 1
+    [fewer] = _run([_item("a", _video("long", count=2 * CLIP))], fps=AVI_FPS / 2 - 1)
+    assert fewer["outputs"]["embedding"] == short
+    absent = from_wire_form(fewer["outputs"]["embedding"])
+    assert isinstance(absent, Absent) and absent.cause == "too-short"
+
+
+@logic
+def test_the_clip_is_the_first_frames_of_the_item() -> None:
+    """An item with more frames than a clip is embedded from its first clip's frames; the rest is not read."""
+    video = _video("long", count=3 * CLIP)
+    [result] = _run([_item("a", video)])
+    assert numpy.array_equal(_vector(result), _expected(_rgb(video)[:CLIP]))
+
+
+@logic
+def test_frames_per_clip_is_the_call_s_else_the_models() -> None:
+    """`frames_per_clip` names the clip's length; left out it is the model's own."""
+    video = _video("long", count=12)
+    [by_model] = _run([_item("a", video)])
+    [by_call] = _run([_item("a", video)], frames_per_clip=6)
+    assert numpy.array_equal(_vector(by_model), _expected(_rgb(video)[:CLIP]))
+    assert numpy.array_equal(_vector(by_call), _expected(_rgb(video)[:6]))
+
+
+@logic
+def test_fps_takes_the_nearest_earlier_frame_of_each_instant() -> None:
+    """Resampled to `fps`, the clip's frames are those of the frame-sampling rule of `signal`, not every frame."""
+    video = _video("long", count=20)
+    line = frames.StubFrames().timeline(wire_form(video))
+    taken = frames.sample(line.times_ns, AVI_FPS / 2, line.end_ns)
+    assert taken[:CLIP].tolist() == [0, 2, 4, 6]
+    [result] = _run([_item("a", video)], fps=AVI_FPS / 2)
+    assert numpy.array_equal(_vector(result), _expected(_rgb(video)[taken[:CLIP]]))
+
+
+@logic
+def test_a_clip_is_embedded_from_its_span_as_its_frames_read_directly() -> None:
+    """A clip of a longer video gives the vector of the same frames of the source, read directly."""
+    source = _video("long", count=20)
+    clip = _clip(source, 7, 7 + CLIP)
+    [result] = _run([_item("a", clip)])
+    assert numpy.array_equal(_vector(result), _expected(_rgb(source)[7 : 7 + CLIP]))
+    [direct] = _run([_item("a", source)], frames_per_clip=CLIP)
+    assert not numpy.array_equal(_vector(result), _vector(direct))
+
+
+@logic
+def test_a_clip_whose_frames_are_not_the_root_it_carries_is_refused() -> None:
+    """A clip that states the root of other frames than its span holds is a content fault, never an embedding."""
+    source = _video("long", count=20)
+    clip = _clip(source, 7, 7 + CLIP)
+    other = _clip(source, 8, 8 + CLIP)
+    forged = wire_form(other) | {"span": wire_form(clip)["span"]}
+    [result] = _run([{"id": "a", "inputs": {"video": forged}}])
+    assert isinstance(result["error"], ContentFault) and "frames root" in str(result["error"])
+
+
+@logic
+def test_a_fault_in_one_item_leaves_the_others_as_they_were() -> None:
+    """An injected content fault for one item is that item's typed fault; the others are the same as without it."""
+    items = [_item(i, _video(i, seed=n)) for n, i in enumerate("abc")]
+    clean = _run(items)
+    faulted = _run(items, fault={"fail_items": ["b"]})
+    assert isinstance(faulted[1]["error"], ContentFault)
+    for kept in (0, 2):
+        assert numpy.array_equal(_vector(faulted[kept]), _vector(clean[kept]))
+
+
+@logic
+def test_items_are_embedded_alone_so_a_batch_equals_each_item_by_itself() -> None:
+    """Each item of a request is embedded as it would be alone, whatever its batch-mates are."""
+    items = [_item(i, _video(i, count=CLIP + 3 * n, seed=n)) for n, i in enumerate("abcd")]
+    batched = [_vector(r) for r in _run(items)]
+    alone = [_vector(_run([item])[0]) for item in items]
+    assert all(numpy.array_equal(a, b) for a, b in zip(batched, alone, strict=True))
+
+
+@logic
+def test_a_backend_param_is_refused() -> None:
+    """The backend takes no param of its own."""
+    with pytest.raises(ValueError, match="backend params"):
+        _run([_item("a", _video())], backend_params={"x": 1})
+
+
+@logic
+def test_defaults_declared_per_member() -> None:
+    """The 1.x member is this task at the mean pool; its one default, the device, is the stack's choice here."""
+    [member] = [
+        m for g in load_inventory(MEMBERS).groups for m in g.members if m.name == "extract_ssl_embeddings_from_video"
+    ]
+    assert (member.task, member.backend, member.status, member.owner) == (TASK, "transformers", "ported", "29f")
+    assert member.mark == MARK_1X and member.replaces.endswith(":extract_ssl_embeddings_from_video")
+    assert EmbeddingsParams.model_validate(member.params).pool == "mean" and member.former_defaults == {
+        "device": "None"
+    }
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith("video.embeddings")
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and its backend satisfy the generated contract."""
+    case()

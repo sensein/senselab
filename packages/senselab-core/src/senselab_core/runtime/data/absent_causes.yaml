@@ -12,6 +12,7 @@ content:
 - no-video
 - no-frames
 - unreadable
+- too-short
 # The run could not produce the value now: the absence is never served from the store.
 environment:
 - awaiting-review

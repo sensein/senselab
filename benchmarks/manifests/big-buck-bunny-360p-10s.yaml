@@ -1,0 +1,19 @@
+format: data-manifest@2.0
+name: big-buck-bunny-360p-10s
+version: test-videos-co-uk-2026-10
+license:
+  expression: CC-BY-3.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://peach.blender.org/about/
+  verified: {date: '2026-12-22', how: manual}
+terms: >-
+  Big Buck Bunny, (c) Blender Foundation, www.bigbuckbunny.org, CC BY 3.0 with attribution; a ten-second 360p H.264
+  excerpt served by test-videos.co.uk. It is the public clip of the `video.embeddings` env test and parity run.
+files:
+- path: Big_Buck_Bunny_360_10s_1MB.mp4
+  url: https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4
+  sha256: 77145c94c11f3754207499158df22406e1fe7635553c1c86dc5e881dfeb32016
+  size: 991017

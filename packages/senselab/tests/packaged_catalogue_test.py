@@ -16,6 +16,7 @@ PHASE_2_MODELS = (
 )
 CLASSIFY_MODELS = ("MIT/ast-finetuned-audioset-10-10-0.4593", "superb/wav2vec2-base-superb-er", "jh4574/yamnet")
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
+VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-256")
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
@@ -39,6 +40,7 @@ def test_packaged_catalogue_loads() -> None:
     assert {e.id for e in catalogue.entries} == set(
         PHASE_2_MODELS
         + PHASE_4_MODELS
+        + VIDEO_MODELS
         + CLASSIFY_MODELS
         + (ENHANCE_MODEL, SCENE_QUALITY_MODEL)
         + NEMO_MODELS
@@ -54,6 +56,10 @@ def test_packaged_catalogue_loads() -> None:
     for model in PHASE_4_MODELS:
         assert catalogue.entry(model).license.commercial_use == "yes"
         assert catalogue.entry(model).tasks == ("audio.embeddings",)
+    assert catalogue.default("video.embeddings").id == VIDEO_MODELS[0]
+    for model in VIDEO_MODELS:
+        assert catalogue.entry(model).license.commercial_use == "yes"
+        assert catalogue.entry(model).tasks == ("video.embeddings",)
     for model in CLASSIFY_MODELS:
         assert catalogue.entry(model).license.commercial_use == "yes"
         assert catalogue.entry(model).tasks == ("audio.classify",)

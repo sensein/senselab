@@ -6,7 +6,7 @@ from typing import Any
 
 from senselab_core.kernel.declare import Env, backend
 
-__all__ = ["FRAMES", "cut_backend", "pyav_backend"]
+__all__ = ["FRAMES", "ITEM_FAULTS", "cut_backend", "pyav_backend", "worker_sources"]
 
 FRAMES = "senselab.multimodal.frames"
 """The module of the frame reader, which the worker of a task over frames imports."""
@@ -18,6 +18,11 @@ def _file(module: str) -> str:
     if spec is None or spec.origin is None:
         raise ModuleNotFoundError(f"no source file for worker module {module!r}")
     return spec.origin
+
+
+def worker_sources(worker: str, *imported: str) -> dict[str, str]:
+    """Return the source file of each module in `worker`, `imported` and `senselab.item_faults`, by module name."""
+    return {m: _file(m) for m in (worker, ITEM_FAULTS, *imported)}
 
 
 def pyav_backend(task: str, worker: str, *imported: str, **fields: Any) -> Callable[[type], type]:  # noqa: ANN401 - the backend's other fields
@@ -36,7 +41,7 @@ def pyav_backend(task: str, worker: str, *imported: str, **fields: Any) -> Calla
         batch_invariant=True,
         worker=worker,
         load_stub={"stub": True, "device": "cpu"},
-        worker_sources={m: _file(m) for m in (worker, ITEM_FAULTS, *imported)},
+        worker_sources=worker_sources(worker, *imported),
         **{"version": "1", **fields},
     )
 

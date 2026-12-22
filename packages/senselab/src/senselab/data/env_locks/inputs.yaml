@@ -99,3 +99,11 @@ envs:
     - torch>=2.8,<2.9
     - torchaudio>=2.8,<2.9
     - numba>=0.60
+  video-transformers:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - av>=19.0.2,<20
+    - transformers>=5.8
+    - torch>=2.8
+    - torchvision
