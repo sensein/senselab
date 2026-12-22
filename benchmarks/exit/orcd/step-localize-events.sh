@@ -1,0 +1,51 @@
+#!/bin/bash
+# Step localize-events (Task 29h): backend `vllm` of `video.localize_events` (Qwen3-Omni in vLLM's engine, locked
+# `vllm-video` env) on a typed GPU node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the logic, contract
+# and env tests of the task and of `signal.merge_windows`, the member parity against 1.x at #636's head, the generated
+# batch-invariance case, and the usecase run over the synthetic clips of #636's design plus one public CC-BY clip with
+# a planted event, its matched counts at tIoU 0.5 written to $OUT/conditions.json. The device's used memory is sampled
+# every second while the tests run; its peak is $OUT/peak.json.
+# Submit after step-prepare.sh (placeholders, P-28):
+#   sbatch --partition="$GPU_PARTITION" --gres=gpu:<type>:1 --cpus-per-task=8 --mem=96G --time=04:00:00 \
+#          --job-name=orcd-localize --output="$WORK_ROOT/orcd-localize-%j.out" \
+#          --export=ALL,ALLOC_GUARD=<guard>,SHA=<40-hex>,REF_1X_SHA=<40-hex>,SHARED_HF=<hub cache>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
+#          step-localize-events.sh
+# Results in $WORK_ROOT/results/orcd-localize-events-<job>/: pytest.log, junit.xml, conditions.json, peak.json,
+# nvidia-smi.csv. PASS: the last line is one JSON verdict with "pass": true, exit 0.
+SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
+source "$SCRIPTS_DIR/lib.sh"
+orcd_need ALLOC_GUARD REF_1X_SHA SHARED_HF
+[[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
+"$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
+nvidia-smi -L
+orcd_setup localize-events "gpu" local
+export SENSELAB_CACHE="$WORK/cache"
+export HF_HOME="$SHARED_HF"
+git fetch -q origin "$REF_1X_SHA"
+mkdir -p "$WORK/ref-1x"
+git archive "$REF_1X_SHA" src/senselab/video/tasks/event_localization | tar -x -C "$WORK/ref-1x"
+export LOCALIZE_1X_DIR="$WORK/ref-1x/src/senselab/video/tasks/event_localization"
+CC_CLIP=$(uv run --no-sync python -c '
+from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
+m = DataManifest.load("benchmarks/manifests/big-buck-bunny-360p-10s.yaml")
+print(next(iter(fetch(m, cache_root=default_cache_root()).values())))')
+export LOCALIZE_CLIPS="$WORK/clips" LOCALIZE_RESULTS="$OUT/conditions.json"
+uv run --no-project --with "av==19.1.0" --with numpy python benchmarks/localize_events_clips.py "$LOCALIZE_CLIPS" --cc "$CC_CLIP"
+cp "$LOCALIZE_CLIPS/manifest.json" "$OUT/manifest.json"
+nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits -l 1 > "$OUT/nvidia-smi.csv" &
+SAMPLER=$!
+TESTS=(packages/senselab/tests/video/localize_events_test.py packages/senselab/tests/video/localize_events_parity_test.py
+  packages/senselab/tests/signal/merge_windows_test.py packages/senselab/tests/video/localize_events_usecase_test.py
+  "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_video.localize_events/vllm]")
+set +e
+uv run --no-sync pytest "${TESTS[@]}" -m "logic or contract or env or usecase or gpu or model" -p no:cacheprovider -q \
+  -rfEsx --durations=25 --timeout=7200 --basetemp="$WORK/pytest-localize" -o log_cli=true --log-cli-level=WARNING \
+  --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
+STATUS=${PIPESTATUS[0]}
+kill "$SAMPLER"
+uv run --no-sync python -c '
+import json, sys
+rows = [line.split(",") for line in open(sys.argv[1]) if line.strip()]
+print(json.dumps({"peak_used_mib": max(int(r[0]) for r in rows), "total_mib": int(rows[0][1])}))' "$OUT/nvidia-smi.csv" | tee "$OUT/peak.json"
+cat "$OUT/conditions.json" 2>/dev/null
+orcd_driver suite --out "$WORK/verdict.json" --tier gpu --junit "$OUT/junit.xml" --status "$STATUS"
