@@ -148,21 +148,30 @@ def reproduces(times: numpy.ndarray, rate: Fraction) -> bool:
     return bool(numpy.abs(times - ideal).max() <= REPRODUCE_NS)
 
 
+def is_standard(rate: Fraction) -> bool:
+    """Return whether `rate` is a whole rate or a whole rate over `RATE_DENOMINATOR_MAX` (the broadcast family)."""
+    return rate.denominator == 1 or (rate * RATE_DENOMINATOR_MAX) % 1000 == 0
+
+
 def native_rate(line: Timeline) -> Fraction | None:
     """Return the item's frame rate as a ratio that reproduces every frame time, or None.
 
-    The stream's nominal ratio is tried first; else the whole rate or the broadcast rate (a whole number of 1000/1001)
-    nearest the mean spacing. Two ratios that both reproduce the times cannot be told apart, so none is returned.
+    The candidates are the stream's stated ratio and, from the mean spacing, the whole rate and the whole number of
+    1000/1001 nearest it; only those that reproduce the times stay. A stated standard rate is kept. A stated rate that
+    is no standard rate (a container deriving it from coarse timestamps) gives way to the standard rate that
+    reproduces the times and lies nearest it, and is kept when none does. Without a stated rate, two standard rates
+    that both reproduce cannot be told apart.
     """
     times = line.times_ns
-    if line.declared_rate is not None and reproduces(times, line.declared_rate):
-        return line.declared_rate
-    if times.size == 1:
-        return None
+    stated = line.declared_rate if line.declared_rate is not None and reproduces(times, line.declared_rate) else None
+    if stated is not None and is_standard(stated):
+        return stated
     measured = NS_PER_S / mean_step(line)
-    found = {Fraction(round(measured)), Fraction(round(measured * 1.001) * 1000, RATE_DENOMINATOR_MAX)}
-    fits = [r for r in found if r > 0 and reproduces(times, r)]
-    return fits[0] if len(fits) == 1 else None
+    near = {Fraction(round(measured)), Fraction(round(measured * 1.001) * 1000, RATE_DENOMINATOR_MAX)}
+    standard = [r for r in near if r > 0 and times.size > 1 and reproduces(times, r)]
+    if stated is not None:
+        return min(standard, key=lambda r: abs(r - stated), default=stated)
+    return standard[0] if len(standard) == 1 else None
 
 
 def stride(line: Timeline, fps: Fraction) -> int | None:
@@ -176,6 +185,18 @@ def stride(line: Timeline, fps: Fraction) -> int | None:
         return None
     ratio = rate / fps
     return int(ratio) if ratio.denominator == 1 else None
+
+
+def stride_or_refuse(line: Timeline, fps: Fraction) -> int:
+    """Return `stride(line, fps)`.
+
+    Raises:
+        UnsupportedInput: when `fps` is no divisor of the item's frame rate, or the rate cannot be recovered.
+    """
+    found = stride(line, fps)
+    if found is None:
+        raise UnsupportedInput(refusal(line, fps))
+    return found
 
 
 def refusal(line: Timeline, fps: Fraction) -> str:
@@ -212,12 +233,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     def embed(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
-        step: int | None = 1
-        if fps is not None:
-            step = stride(line, fps)
-            if step is None:
-                raise UnsupportedInput(refusal(line, fps))
-        assert step is not None
+        step = 1 if fps is None else stride_or_refuse(line, fps)
         taken = numpy.arange(line.times_ns.size // step) * step
         if taken.size < count:
             return {"embedding": TOO_SHORT}

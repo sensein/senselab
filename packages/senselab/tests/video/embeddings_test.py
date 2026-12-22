@@ -330,10 +330,12 @@ class _GridClips:
     It records the positions asked of `pixels`.
     """
 
-    def __init__(self, rate: Fraction, first: int, count: int, *, declared: bool = True) -> None:
+    def __init__(
+        self, rate: Fraction, first: int, count: int, *, declared: bool = True, stated: Fraction | None = None
+    ) -> None:
         source = [round(i * NS / rate) for i in range(first, first + count)]
         self.span = (source[0], source[-1] + round(NS / rate))
-        self.line = frames.clip_timeline(source, self.span, rate=rate if declared else None)
+        self.line = frames.clip_timeline(source, self.span, rate=(stated or rate) if declared else None)
         self.asked: list[int] = []
 
     def timeline(self, video: Any) -> frames.Timeline:  # noqa: ANN401, ARG002 - the engine's interface
@@ -441,3 +443,47 @@ def test_the_exact_divisor_takes_every_third_frame_as_1x_does(first: int) -> Non
     theirs = _one_x_indices(whole, float(NTSC), float(fps))
     assert [first + i for i in engine.asked] == theirs[first // 3 : first // 3 + per_clip]
     assert engine.asked == [3 * k for k in range(per_clip)]
+
+
+NTSC_60 = Fraction(60000, 1001)
+
+
+@logic
+@pytest.mark.parametrize("count", [7, 37, 120])
+@pytest.mark.parametrize(("fps", "step"), [("20000/1001", 3), ("10000/1001", 6), ("15000/1001", 4), ("60000/1001", 1)])
+def test_a_stated_rate_that_is_no_standard_rate_gives_way_to_the_one_standard_rate_the_times_confirm(
+    count: int, fps: str, step: int
+) -> None:
+    """A container that states 19001/317 for 60000/1001 frames is read as 60000/1001, and the divisors take frames."""
+    per_clip = count // step
+    engine = _GridClips(NTSC_60, 0, count, stated=Fraction(19001, 317))
+    assert "outputs" in _on_clip(engine, fps, per_clip), fps
+    assert engine.asked == [step * k for k in range(per_clip)]
+
+
+@logic
+def test_a_stated_rate_no_standard_rate_confirms_is_kept() -> None:
+    """A stated 2000/67 on frames at 2000/67 is no standard rate, and no standard rate reproduces the times."""
+    engine = _GridClips(Fraction(2000, 67), 0, 240, stated=Fraction(2000, 67))
+    assert "outputs" in _on_clip(engine, "1000/67", 120) and engine.asked == [2 * k for k in range(120)]
+
+
+@logic
+@pytest.mark.parametrize("bad", ["1e999999999", "9" * 40, "1/" + "9" * 40, "0x10", "1_0", "5 5", "5" + " " * 80, "١٠"])
+def test_a_rate_string_is_bounded_before_it_is_parsed(bad: str) -> None:
+    """An exponent, a long digit run or a non-decimal spelling is refused, not parsed into a huge number."""
+    with pytest.raises(ValueError, match="fps"):
+        EmbeddingsParams.model_validate({"fps": bad})
+
+
+@logic
+def test_a_numpy_scalar_is_a_rate_as_a_python_one_is() -> None:
+    """`np.int64(5)`, `np.float64(12.5)` and `np.float32(0.5)` are the rates `5`, `25/2` and `1/2`."""
+    numpy = pytest.importorskip("numpy")
+    got = [
+        EmbeddingsParams.model_validate({"fps": v}).fps
+        for v in (numpy.int64(5), numpy.float64(12.5), numpy.float32(0.5))
+    ]
+    assert got == ["5", "25/2", "1/2"]
+    with pytest.raises(ValueError, match="fps"):
+        EmbeddingsParams.model_validate({"fps": numpy.bool_(True)})

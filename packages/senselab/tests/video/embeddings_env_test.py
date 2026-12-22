@@ -114,6 +114,29 @@ for packet in stream.encode():
     out.mux(packet)
 out.close()
 """
+MAKE_MKV_60 = """
+import sys
+from fractions import Fraction
+
+import av
+import numpy
+
+frames, path = int(sys.argv[1]), sys.argv[2]
+rate = Fraction(60000, 1001)
+out = av.open(path, "w")
+stream = out.add_stream("libx264", rate=rate)
+stream.cctx.width, stream.cctx.height, stream.cctx.pix_fmt = 64, 48, "yuv420p"
+stream.time_base = Fraction(1, 1000)
+stream.cctx.options = {"g": "10", "bf": "0"}
+for i in range(frames):
+    frame = av.VideoFrame.from_ndarray(numpy.full((48, 64, 3), (i * 7) % 250, dtype=numpy.uint8), format="rgb24")
+    frame.pts, frame.time_base = round(i * 1000 / float(rate)), Fraction(1, 1000)
+    for packet in stream.encode(frame):
+        out.mux(packet)
+for packet in stream.encode():
+    out.mux(packet)
+out.close()
+"""
 TAKEN = """
 import json
 import sys
@@ -316,3 +339,18 @@ def test_an_exact_third_of_ntsc_on_a_coarse_time_base_takes_the_frames_1x_takes(
     for quoted in ("9.99", "10"):
         refused = json.loads(_in_env(python, TAKEN, str(path), quoted, str(per_clip)))
         assert not refused["ok"] and "10000/1001" in refused["error"], quoted
+
+
+@pytest.mark.parametrize("frames", [7, 37, 121])
+@pytest.mark.parametrize(("fps", "step"), [("20000/1001", 3), ("10000/1001", 6), ("15000/1001", 4), ("60000/1001", 1)])
+def test_exact_divisors_of_a_60000_1001_mkv_take_every_dth_frame_whatever_rate_it_states(
+    real_worker: RealWorkers, tmp_path: Path, frames: int, fps: str, step: int
+) -> None:
+    """Matroska's millisecond ticks make a container state 19001/317 for 60000/1001 frames; the divisors still work."""
+    python = _python(real_worker)
+    path = tmp_path / "ntsc60.mkv"
+    _in_env(python, MAKE_MKV_60, str(frames), str(path))
+    per_clip = frames // step
+    found = json.loads(_in_env(python, TAKEN, str(path), fps, str(per_clip)))
+    assert found["ok"], found["error"]
+    assert found["asked"] == [[step * k for k in range(per_clip)]]
