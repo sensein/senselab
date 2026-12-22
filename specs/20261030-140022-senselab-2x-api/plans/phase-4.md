@@ -2742,9 +2742,11 @@ derivation); tests under `packages/senselab/tests/metrics/`.
 
 **Interfaces:**
 - `metrics.interval_detection` (`reference: Intervals`, `hypothesis: Intervals` → `Metric`), Params `measure:
-  Literal["precision", "recall", "f1", "map"]`, `tiou: float | None` (`None` with `map` averages the packaged
-  thresholds), `label: str | None` (`None` pools labels). Inputs agree on `clock_id`. `map` needs a ranking score, so
-  it is declared and refused at plan time (ruling P4-17).
+  Literal["precision", "recall", "f1", "ap"]`, `tiou: float | None` (`None` with `ap` averages the packaged
+  thresholds), `label: str | None` (`None` pools labels). Inputs agree on `clock_id`. `ap` is the average precision
+  of one recording and ranks by the `score` value column of `hypothesis`; a hypothesis without one is a run-time
+  `ContentFault` (a graph's ports carry no value-column knowledge; ruling P4-17). Dataset-level mAP (`map_tal`,
+  `binary_map`) is a Phase 5 task over gathered recordings (owner, 2026-12-22).
 - `metrics.event_detection` (`reference: Events`, `hypothesis: Events` → `Metric`), Params `measure:
   Literal["precision", "recall", "f1"]`, `tolerance_frames: int` (within that many of the reference's
   `time_step_ns`, as `comparison.yaml`'s frames rule), `label: str | None`.

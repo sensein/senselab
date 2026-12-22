@@ -294,7 +294,7 @@ it is amended here.
 - **Source**: owner, 2026-10-30: "eliminate function redundancy and consolidation without making it
   brittle. there should not be multiple functions that do the "same" thing, or chunks of code copied
   with variants".
-- **Check**: the duplicate-code check; the task registry refuses duplicate operations; an
+- **Check**: the duplicate-code check; the task registry refuses a repeated task name, not a repeated signature (owner, 2026-12-22, R-390); an
   adversarial duplicate-finding pass per phase; the consolidation inventory in design §6.1 is
   emptied by Phase 5.
 

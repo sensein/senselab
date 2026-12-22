@@ -734,7 +734,8 @@ resolution test.
   - `TaskSpec(name: str, version: str, kind: Literal["measure","transform","decide","fit"], inputs: dict[str, str], outputs: dict[str, str], params: type[BaseModel])`;
   - `BackendSpec(task: str, name: str, version: str, stack: str, env: str, devices: tuple[str, ...], license: License, output_affecting: frozenset[str] = frozenset())`;
   - `class Registry` with `add_task(spec)` and `add_backend(spec)`. Both raise on a duplicate
-    name, or on a second task with the same `(kind, inputs, outputs)` signature (P-37).
+    name, or on a second task with the same `(kind, inputs, outputs)` signature (P-37). (Amended 2026-12-22: the
+    signature check is removed, R-390; `test_duplicate_signature_refused` became `test_tasks_of_one_signature_are_admitted`.)
     Also `tasks() -> list[TaskSpec]` and `backends(task: str) -> list[BackendSpec]`;
   - `REGISTRY: Registry`, holding `fake.echo` and its backend `fake` (stack `fake`, env `host`,
     license Apache-2.0) after `import senselab_core.runtime.fake_backend`;

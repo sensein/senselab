@@ -653,7 +653,7 @@ Each unit's size in its family's base unit. Standard gravity, 1 g = 9.80665 m/s^
 
 ### tiou_thresholds
 
-The thresholds a mean average precision without a given temporal IoU averages over: 0.3 to 0.7 in steps of 0.1, the set the ActivityNet and OpenTAD convention reports and the one `TIOUS` carries in the 1.x module at #636's head (`video/tasks/event_localization/metrics.py`). It is a convention, not a fit to any recording.
+The thresholds an average precision without a given temporal IoU averages over: 0.3 to 0.7 in steps of 0.1, the set the ActivityNet and OpenTAD convention reports and the one `TIOUS` carries in the 1.x module at #636's head (`video/tasks/event_localization/metrics.py`). It is a convention, not a fit to any recording.
 
 ### default_tiou
 

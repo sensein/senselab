@@ -714,7 +714,7 @@ take fitted profiles.
 
 *Amended 2026-12-13 (Phase 4 Task 11a).* `signal.channels`, `filter`, `rescale`, `crop` and `place` are declared
 (backend `numpy`, host), each keeping its input's class (`like`):
-- **Port names.** The registry refuses two tasks of one kind and ports (P-37), and `signal.resample`, `channels`,
+- **Port names.** *(2026-12-22: the registry no longer refuses two tasks of one kind and ports; R-390.)* It refused them (P-37), and `signal.resample`, `channels`,
   `filter` and `rescale` all read a series and give one. They differ by output port: `series`, `channels`, `filtered`,
   `rescaled`. `crop` gives `clips: list[RegularSeries]` and `place` gives `placed`.
 - **`Timed`** is a port protocol (`kernel/results.py`): a result with `time_step_ns`, so `Intervals`, `Events` and
