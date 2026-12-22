@@ -240,9 +240,9 @@ def _settled(
             wired = blobs.keep_ports(job.call.task, store, incoming, wired)
         read, outputs = as_stored(job.call.task, wired, job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
+        outputs = blobs.as_entry(store, outputs)
     except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
-    outputs = blobs.as_entry(store, outputs)
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},

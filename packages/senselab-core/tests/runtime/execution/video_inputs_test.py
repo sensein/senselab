@@ -162,14 +162,17 @@ def test_a_clip_binds_only_with_the_root_recorded_for_its_sources_bytes_and_span
                 runtime_call.bind_input("series", "Sequenced", given)
 
 
-def test_a_recorded_span_keeps_its_root(tmp_path: Path) -> None:
-    """The record of a span is written once: the same root again is a no-op, another root a content fault."""
-    from senselab_worker.faults import ContentFault  # noqa: PLC0415
+def test_a_span_recorded_under_another_root_never_blocks_a_new_one(tmp_path: Path) -> None:
+    """Records are keyed by root: a stale one, as an earlier digest left it, stands beside the new, and both bind."""
+    from senselab_core.kernel.wire import wire_form  # noqa: PLC0415
 
     source = synth_video(tmp_path / "a.avi", frames=FRAMES)
-    clips.record(source.stamp.content, (0, 80_000_000), "ab" * 32)
-    clips.record(source.stamp.content, (0, 80_000_000), "ab" * 32)
-    assert clips.recorded(source.stamp.content, (0, 80_000_000)) == "ab" * 32
-    assert clips.recorded(source.stamp.content, (0, 40_000_000)) is None
-    with pytest.raises(ContentFault, match="another frames root"):
-        clips.record(source.stamp.content, (0, 80_000_000), "cd" * 32)
+    span = (0, 80_000_000)
+    clips.record(source.stamp.content, span, "cd" * 32)
+    clips.record(source.stamp.content, span, "ab" * 32)
+    clips.record(source.stamp.content, span, "ab" * 32)
+    assert clips.recorded(source.stamp.content, span, "ab" * 32)
+    assert clips.recorded(source.stamp.content, span, "cd" * 32)
+    assert not clips.recorded(source.stamp.content, (0, 40_000_000), "ab" * 32)
+    clip = _clip(source, "ab" * 32, span)
+    assert runtime_call.bind_input("series", "Sequenced", wire_form(clip))[1] == clip

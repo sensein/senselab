@@ -521,7 +521,7 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
         decoder = None if isinstance(value, Video) else named()
     if isinstance(value, Video) and value.span is not None:
         span = (value.span.start_ns, value.span.end_ns)
-        if clips.recorded(value.stamp.content, span) != value.frames_root:
+        if value.frames_root is None or not clips.recorded(value.stamp.content, span, value.frames_root):
             raise InputUnreadable(
                 f"input {port!r} is a clip whose frames root is not recorded for its source's bytes and span; crop the "
                 "source again"

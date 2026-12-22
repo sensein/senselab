@@ -8,10 +8,11 @@ directory is never moved.
 
 A store entry holds a video of a kept file, or a clip of one, as `video-blob@3.0`: its blob's path and the stamp
 without the stat fields, so an entry is the same wherever its store is; a clip of any other file is held as its
-`video@3.0` form. `resolved` turns a blob back into the `video@3.0` form over it and gives another file's form that
-file's stat fields now, refusing a file that is missing or of another size than its stamp's, and records each clip it
-returns (`clips.record_clips`). `listed` names the files an entry holds and `missing` checks them, so reuse recomputes
-a job whose file is gone. `collect` removes the blobs no entry names and stale request directories.
+`video@3.0` form. `resolved` turns a blob back into the `video@3.0` form over it, refusing a blob that is missing or of
+another size than its stamp's, and gives another file's form its stamp now, read again when the stat fields differ and
+refused when the bytes do (`_current`), and records each clip it returns (`clips.record_clips`). `listed` names
+the files an entry holds and `missing` checks them, so reuse recomputes a job whose file is gone or changed. `collect`
+removes the blobs no entry names and stale request directories.
 """
 
 import contextlib
@@ -295,7 +296,10 @@ def _blob_form(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
     assert isinstance(video, Video)
     stamp = video.stamp
     if Path(video.source) != _blob_path(store, _blob_name(stamp.content)):
-        return dict(form)
+        try:
+            return wire_form(video.model_copy(update={"stamp": _current(Path(video.source), stamp)}))
+        except OSError as exc:
+            raise ContentFault(f"the source of a clip is not the file it was cut from: {exc}") from exc
     blob = VideoBlob(
         blob=_blob_name(stamp.content),
         stamp=BlobStamp.model_validate(stamp.model_dump(exclude=set(_STAT_FIELDS))),
@@ -324,10 +328,30 @@ def _restamped(path: Path, held: BlobStamp | FileStamp) -> FileStamp:
     return FileStamp.model_validate({**held.model_dump(), **stat})
 
 
+def _current(path: Path, held: FileStamp) -> FileStamp:
+    """Return the stamp of the file at `path` if it holds `held`'s bytes: `held` while its stat fields are the file's.
+
+    Other stat fields send the file to be read again.
+
+    Raises:
+        OSError: the file is gone, or holds other bytes than `held`.
+    """
+    st = path.stat()
+    if (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev) == (held.size, held.mtime_ns, held.inode, held.device):
+        return held
+    try:
+        taken = video_io.stamp(path, chunk_size=held.chunk_size)
+    except StaleSource as exc:
+        raise FileNotFoundError(f"{path} changed while it was read") from exc
+    if (taken.size, taken.content) != (held.size, held.content):
+        raise FileNotFoundError(f"{path} holds other bytes than its stamp")
+    return taken
+
+
 def _resolved(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
     held = from_wire_form(form)
     if isinstance(held, Video):
-        return wire_form(held.model_copy(update={"stamp": _restamped(Path(held.source), held.stamp)}))
+        return wire_form(held.model_copy(update={"stamp": _current(Path(held.source), held.stamp)}))
     assert isinstance(held, VideoBlob)
     path = _blob_path(store, held.blob)
     stamp = _restamped(path, held.stamp)
@@ -356,7 +380,6 @@ def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
 
     Raises:
         OSError: a file is gone, or its size is not its stamp's.
-        ContentFault: a clip's span is recorded under another root.
     """
     tags = [_tag(Video), _tag(VideoBlob)]
     found = {p: _each(f, functools.partial(_resolved, store), tags) for p, f in outputs.items()}
@@ -365,7 +388,7 @@ def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
 
 
 def listed(outputs: Mapping[str, object]) -> list[dict[str, Any]]:
-    """Return the file of each video in entry `outputs`, lists included: `{blob, size}` or else `{source, size}`."""
+    """Return the file of each video in entry `outputs`, lists included: `{blob, size}` or else `{source, stamp}`."""
     found: list[dict[str, Any]] = []
 
     def note(form: Mapping[str, Any]) -> dict[str, Any]:
@@ -373,7 +396,7 @@ def listed(outputs: Mapping[str, object]) -> list[dict[str, Any]]:
         if isinstance(held, VideoBlob):
             found.append({"blob": held.blob, "size": held.stamp.size})
         elif isinstance(held, Video):
-            found.append({"source": held.source, "size": held.stamp.size})
+            found.append({"source": held.source, "stamp": held.stamp.model_dump(mode="json")})
         return dict(form)
 
     for form in outputs.values():
@@ -382,11 +405,12 @@ def listed(outputs: Mapping[str, object]) -> list[dict[str, Any]]:
 
 
 def missing(store: Store, files: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether any of `files` (`listed`) is absent, from `store`'s sidecar for a blob, or of another size."""
+    """Whether any of `files` (`listed`) is gone: a blob absent from `store` or resized, a source of other bytes."""
     for held in files:
-        path = _blob_path(store, held["blob"]) if "blob" in held else Path(held["source"])
         try:
-            if path.stat().st_size != held["size"]:
+            if "source" in held:
+                _current(Path(held["source"]), FileStamp.model_validate(held["stamp"]))
+            elif _blob_path(store, held["blob"]).stat().st_size != held["size"]:
                 return True
         except OSError:
             return True

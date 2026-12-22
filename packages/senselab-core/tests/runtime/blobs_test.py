@@ -755,24 +755,25 @@ def test_an_entry_holds_a_clip_of_a_kept_blob_as_that_blob_and_its_span(store: S
     assert blobs.listed(held) == [{"blob": form["blob"], "size": kept["stamp"]["size"]}]
     [back] = blobs.resolved(store, held)["clips"]
     assert from_wire_form(back) == from_wire_form({**clip, "stamp": kept["stamp"]})
-    assert clips.recorded(kept["stamp"]["content"], SPAN) == ROOT
+    assert clips.recorded(kept["stamp"]["content"], SPAN, ROOT)
 
 
 def test_an_entry_holds_a_clip_of_another_file_at_its_path_and_resolves_it_as_the_file_is_now(
     store: Store, tmp_path: Path
 ) -> None:
-    """A clip of another file names it; resolved, it has the file's stat now; once the file is gone it is lost."""
+    """A clip of another file is held with its stamp; resolved, it has the file's stat now; gone, it is lost."""
     source = synth_video(tmp_path / "src.avi", frames=4)
     clip = clip_wire(wire_form(source), SPAN, ROOT, None)
     held = blobs.as_entry(store, {"clips": [clip]})
-    assert held["clips"] == [clip]
+    assert [from_wire_form(f) for f in held["clips"]] == [from_wire_form({**clip, "stamp": wire_form(source)["stamp"]})]
     listed = blobs.listed(held)
-    assert listed == [{"source": source.source, "size": source.stamp.size}] and not blobs.missing(store, listed)
+    assert [(f["source"], FileStamp.model_validate(f["stamp"])) for f in listed] == [(source.source, source.stamp)]
+    assert not blobs.missing(store, listed)
     os.utime(source.source, (1.0, 1.0))
     [back] = blobs.resolved(store, held)["clips"]
     assert back["stamp"]["mtime_ns"] == 1_000_000_000 and back["stamp"]["content"] == source.stamp.content
     video_io.check(FileStamp.model_validate(back["stamp"]), source.source)
-    assert clips.recorded(source.stamp.content, SPAN) == ROOT
+    assert clips.recorded(source.stamp.content, SPAN, ROOT)
     entry = Path(store.path) / "entries" / "00" / "y"
     entry.mkdir(parents=True)
     (entry / "context.json").write_text(json.dumps({"context": {"senselab": {"blobs": listed}}}))
@@ -780,6 +781,22 @@ def test_an_entry_holds_a_clip_of_another_file_at_its_path_and_resolves_it_as_th
     Path(source.source).unlink()
     assert blobs.missing(store, listed)
     with pytest.raises(OSError, match="No such file"):
+        blobs.resolved(store, held)
+
+
+def test_a_clips_source_rewritten_in_place_at_its_size_makes_the_entry_lost(store: Store, tmp_path: Path) -> None:
+    """Changed stat fields send the file to be hashed again: other bytes are a lost entry, the same bytes are kept."""
+    source = synth_video(tmp_path / "src.avi", frames=4)
+    held = blobs.as_entry(store, {"clips": [clip_wire(wire_form(source), SPAN, ROOT, None)]})
+    listed = blobs.listed(held)
+    path = Path(source.source)
+    body = path.read_bytes()
+    path.write_bytes(body)
+    [same] = blobs.resolved(store, held)["clips"]
+    assert same["stamp"]["content"] == source.stamp.content and not blobs.missing(store, listed)
+    path.write_bytes(body[:-1] + bytes([body[-1] ^ 1]))
+    assert blobs.missing(store, listed)
+    with pytest.raises(OSError, match="other bytes"):
         blobs.resolved(store, held)
 
 
