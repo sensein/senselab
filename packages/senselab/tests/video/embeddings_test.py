@@ -1,6 +1,7 @@
 """`video.embeddings` and its backend `transformers`: the declaration, the stub worker, the catalogue and contracts."""
 
 import json
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -305,27 +306,84 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
 
 
 class _GridClips:
-    """An engine whose clips are spans of a constant-rate source, timed on the 1 ms grid like `clip_timeline`."""
+    """An engine whose clip is a span of a constant-rate source, timed on the 1 ms grid like `clip_timeline`.
 
-    def __init__(self, rate: float, first: int, count: int) -> None:
+    It records the positions asked of `pixels`.
+    """
+
+    def __init__(self, rate: Fraction, first: int, count: int, *, declared: bool = True) -> None:
         source = [round(i * NS / rate) for i in range(first, first + count)]
         self.span = (source[0], source[-1] + round(NS / rate))
-        self.line = frames.clip_timeline(source, self.span)
+        self.line = frames.clip_timeline(source, self.span, rate=float(rate) if declared else None)
+        self.asked: list[int] = []
 
     def timeline(self, video: Any) -> frames.Timeline:  # noqa: ANN401, ARG002 - the engine's interface
         return self.line
 
     def pixels(self, video: Any, indices: numpy.ndarray) -> numpy.ndarray:  # noqa: ANN401, ARG002
+        self.asked = indices.tolist()
         return numpy.zeros((len(indices), 2, 2, 3), dtype=numpy.uint8)
 
 
-@logic
-@pytest.mark.parametrize("rate", [24.0, 30.0, 30000 / 1001, 60.0])
-@pytest.mark.parametrize("first", [0, 7, 100, 1003])
-def test_a_clip_of_a_rounded_rate_is_embedded_at_its_own_rate(rate: float, first: int) -> None:
-    """Frames and length rounded to the grid do not push instants off them, nor make a whole clip `too-short`."""
-    state = worker.State(worker.StubModel(), _GridClips(rate, first, CLIP), "stub")  # type: ignore[arg-type]
-    request = {**probe_request(REGISTRY.spec(TASK)), "fps": rate, "frames_per_clip": CLIP}
+def _on_clip(engine: _GridClips, fps: float, per_clip: int) -> dict[str, Any]:
+    state = worker.State(worker.StubModel(), engine, "stub")  # type: ignore[arg-type]
+    request = {**probe_request(REGISTRY.spec(TASK)), "fps": fps, "frames_per_clip": per_clip}
     [result] = worker.handle(state, [{"id": "a", "inputs": {"video": {}}}], request)
+    return result
+
+
+def _one_x_indices(n_frames: int, source_fps: float, fps: float) -> list[int]:
+    """The frames 1.x takes to resample a video from `source_fps` to `fps`, as `_resample_indices` of #646."""
+    n_out = int(n_frames / source_fps * fps)
+    indices: list[int] = (
+        numpy.minimum(numpy.floor(numpy.arange(n_out) * source_fps / fps), n_frames - 1).astype(int).tolist()
+    )
+    return indices
+
+
+NTSC, FILM = Fraction(30000, 1001), Fraction(24000, 1001)
+
+
+@logic
+@pytest.mark.parametrize("rate", [Fraction(24), Fraction(30), NTSC, Fraction(60)])
+@pytest.mark.parametrize("first", [0, 7, 100, 1003])
+def test_a_clip_of_a_rounded_rate_is_embedded_at_its_own_rate(rate: Fraction, first: int) -> None:
+    """Frames and length rounded to the grid neither push instants off them nor make a whole clip `too-short`."""
+    engine = _GridClips(rate, first, CLIP)
+    result = _on_clip(engine, float(rate), CLIP)
     assert "outputs" in result, result.get("error")
-    assert result["outputs"]["embedding"]["format"] == "embedding@1.0"
+    assert result["outputs"]["embedding"]["format"] == "embedding@1.0" and engine.asked == list(range(CLIP))
+
+
+@logic
+@pytest.mark.parametrize("per_clip", [4, 8, 16, 64])
+@pytest.mark.parametrize(("rate", "fps"), [(NTSC, 10.0), (NTSC, 15.0), (FILM, 8.0), (FILM, 12.0)])
+def test_a_rate_that_nearly_divides_a_fractional_rate_is_refused_at_every_clip_length(
+    rate: Fraction, fps: float, per_clip: int
+) -> None:
+    """10 fps on 30000/1001 is no divisor: with the rate declared it is refused whatever the clip length."""
+    engine = _GridClips(rate, 0, per_clip * 3 + 1)
+    error = _on_clip(engine, fps, per_clip)["error"]
+    assert isinstance(error, UnsupportedInput) and engine.asked == []
+
+
+@logic
+@pytest.mark.parametrize("per_clip", [16, 64])
+def test_a_stream_that_declares_no_rate_is_judged_by_its_spacing_over_the_item(per_clip: int) -> None:
+    """Without a declared rate, 10 fps on 30000/1001 drifts over a grid cell across a clip of 16 frames or more."""
+    engine = _GridClips(NTSC, 0, per_clip * 3 + 1, declared=False)
+    error = _on_clip(engine, 10.0, per_clip)["error"]
+    assert isinstance(error, UnsupportedInput) and engine.asked == []
+
+
+@logic
+@pytest.mark.parametrize("first", [0, 120, 1002])
+def test_the_exact_divisor_takes_every_third_frame_as_1x_does(first: int) -> None:
+    """10000/1001 on 30000/1001 is every third frame; a clip from frame 120 or 1002 takes 1.x's frames."""
+    per_clip, whole = 8, 1002 + 3 * 8 + 3
+    fps = float(Fraction(10000, 1001))
+    engine = _GridClips(NTSC, first, per_clip * 3)
+    assert "outputs" in _on_clip(engine, fps, per_clip)
+    theirs = _one_x_indices(whole, float(NTSC), fps)
+    assert [first + i for i in engine.asked] == theirs[first // 3 : first // 3 + per_clip]
+    assert engine.asked == [3 * k for k in range(per_clip)]

@@ -20,6 +20,7 @@ from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_ro
 from senselab_worker.units import NS_PER_S
 
 __all__ = [
+    "RATE_DENOMINATOR_MAX",
     "TIME_GRID_NS",
     "FrameDigest",
     "PyAvFrames",
@@ -28,6 +29,7 @@ __all__ = [
     "Timeline",
     "check_init",
     "clip_timeline",
+    "declared",
     "digested",
     "load",
     "on_grid",
@@ -35,7 +37,6 @@ __all__ = [
     "require_video",
     "rgb_of",
     "sample",
-    "sample_lags",
     "timeline_of",
 ]
 
@@ -69,12 +70,30 @@ class Timeline(NamedTuple):
     """A clip's frame times on its source container's clock; None for a whole video, whose `times_ns` they are."""
     span_ns: Span | None = None
     """A clip's span on its source container's clock; None for a whole video."""
+    declared_rate: Fraction | None = None
+    """The video stream's declared frame rate as the exact ratio it states; None when it declares none."""
 
     def on_source(self) -> tuple[numpy.ndarray, Span]:
         """Return the frame times and the span on the source container's clock."""
         if self.source_ns is None or self.span_ns is None:
             return self.times_ns, (0, self.end_ns)
         return self.source_ns, self.span_ns
+
+
+RATE_DENOMINATOR_MAX = (
+    10_000  # invariant: broadcast rates (30000/1001, 24000/1001, 60000/1001) have denominators of 1001
+)
+
+
+def declared(rate: float | None) -> Fraction | None:
+    """Return the ratio the float `rate` of a stream stands for (`30000/1001`, not its binary expansion), or None.
+
+    None when `rate` is missing or is no ratio with a denominator up to `RATE_DENOMINATOR_MAX`.
+    """
+    if rate is None or not rate > 0:
+        return None
+    ratio = Fraction(rate).limit_denominator(RATE_DENOMINATOR_MAX)
+    return ratio if float(ratio) == rate else None
 
 
 def timeline_of(
@@ -95,7 +114,7 @@ def timeline_of(
     else:
         step = round(Fraction(NS_PER_S) / Fraction(rate))
     step = max(step, 1)
-    return Timeline(times, step, int(times[-1]) + step, origin_ns, stream)
+    return Timeline(times, step, int(times[-1]) + step, origin_ns, stream, None, None, declared(rate))
 
 
 def on_grid(t_ns: int) -> int:
@@ -103,11 +122,14 @@ def on_grid(t_ns: int) -> int:
     return (t_ns + TIME_GRID_NS // 2) // TIME_GRID_NS * TIME_GRID_NS
 
 
-def clip_timeline(source_ns: Sequence[int], span: Span, origin_ns: int = 0, stream: int = 0) -> Timeline:
+def clip_timeline(
+    source_ns: Sequence[int], span: Span, origin_ns: int = 0, stream: int = 0, rate: float | None = None
+) -> Timeline:
     """Return the timeline of a clip whose frames are at `source_ns` on its source's clock, over `span`.
 
     The clip's zero is its span's start; times and the end are taken on the grid, then from the zero, as the digest
-    takes them. The step is the median spacing, or the clip's length for one frame.
+    takes them. The step is the median spacing, or the clip's length for one frame. `rate` is the stream's declared
+    frame rate.
 
     Raises:
         ContentFault: if the span holds no frame.
@@ -119,18 +141,14 @@ def clip_timeline(source_ns: Sequence[int], span: Span, origin_ns: int = 0, stre
     times = numpy.array([on_grid(int(t)) - zero for t in raw], dtype=numpy.int64)
     end = on_grid(span[1]) - zero
     step = round(float(numpy.median(numpy.diff(times)))) if times.size > 1 else end
-    return Timeline(times, max(step, 1), end, origin_ns, stream, raw, span)
+    return Timeline(times, max(step, 1), end, origin_ns, stream, raw, span, declared(rate))
 
 
-def sample_lags(
-    times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | None = None, slack_ns: int = 0
-) -> tuple[numpy.ndarray, numpy.ndarray]:
-    """Return the index of the frame each instant of a constant `fps` takes, and how long after that frame it falls.
+def sample(times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | None = None) -> numpy.ndarray:
+    """Return the index of the frame each instant of a constant `fps` takes: the nearest earlier frame.
 
-    The frame is the nearest earlier one. Instants run from the first frame's time, every `1/fps` s, while a whole
-    period fits before `end_ns` (default: the last frame's time plus the median step). The lag is in ns. `slack_ns`
-    moves each instant and the end later when choosing a frame and counting instants, for times rounded to a grid
-    (a clip's, whose zero and frames are each rounded).
+    Instants run from the first frame's time, every `1/fps` s, while a whole period fits before `end_ns` (default: the
+    last frame's time plus the median step).
 
     Raises:
         ContentFault: if `fps` is not positive, or `end_ns` is not given for a lone frame.
@@ -141,19 +159,9 @@ def sample_lags(
     end = timeline_of(times, None).end_ns if end_ns is None else end_ns
     rate = Fraction(fps)
     first = int(times[0])
-    count = (Fraction(end - first + slack_ns) * rate / NS_PER_S).__floor__()
+    count = (Fraction(end - first) * rate / NS_PER_S).__floor__()
     instants = numpy.array([first + round(Fraction(k * NS_PER_S) / rate) for k in range(count)], dtype=numpy.int64)
-    taken = numpy.maximum(numpy.searchsorted(times, instants + slack_ns, side="right") - 1, 0).astype(numpy.int64)
-    return taken, instants - times[taken]
-
-
-def sample(times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | None = None) -> numpy.ndarray:
-    """Return the index of the frame each instant of a constant `fps` takes: the nearest earlier frame.
-
-    Raises:
-        ContentFault: as `sample_lags`.
-    """
-    return sample_lags(times_ns, fps, end_ns)[0]
+    return numpy.maximum(numpy.searchsorted(times, instants, side="right") - 1, 0).astype(numpy.int64)
 
 
 class FrameDigest:
@@ -414,9 +422,9 @@ class PyAvFrames:
         """
         span = _span(video)
         if span is not None:
-            [(times, root)], stream, origin = through_checked(video, lambda file: _spans_of(file, [span]))
+            [(times, root)], found, origin = through_checked(video, lambda file: _spans_of(file, [span]))
             _check_root(video, root)
-            return clip_timeline(times, span, origin, stream)
+            return clip_timeline(times, span, origin, found["index"], found["frame_rate"])
         streams = through_checked(video, container.probe)
         found = _video_stream(streams)
         origin = _origin(streams)
@@ -492,8 +500,10 @@ def _seek(opened: Any, stream: Any, origin_ns: int, t_ns: int) -> None:  # noqa:
         opened.seek(stream.start_time or 0, stream=stream, backward=True, any_frame=False)
 
 
-def _spans_of(source: BinaryIO, spans: Sequence[Span]) -> tuple[list[tuple[list[int], str | None]], int, int]:
-    """Return each span's frame times and root, the video stream's index and the container's start.
+def _spans_of(
+    source: BinaryIO, spans: Sequence[Span]
+) -> tuple[list[tuple[list[int], str | None]], Mapping[str, Any], int]:
+    """Return each span's frame times and root, the video stream's plain form and the container's start.
 
     The video stream is decoded from a seek to the earliest start up to the latest end.
     """
@@ -513,7 +523,7 @@ def _spans_of(source: BinaryIO, spans: Sequence[Span]) -> tuple[list[tuple[list[
                 if t >= lo:
                     yield t, frame.format.name, (frame.width, frame.height), frame.to_ndarray()
 
-        return digested(spans, frames()), found["index"], origin
+        return digested(spans, frames()), found, origin
 
 
 def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray) -> numpy.ndarray:

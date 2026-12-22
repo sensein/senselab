@@ -41,7 +41,11 @@ def _index_installed(text: str, pins: dict[str, str], env: str) -> set[str]:
 
 @pytest.mark.contract
 def test_the_video_transformers_env_records_its_header_pins_and_the_cuda_wheels_they_pull_in() -> None:
-    """Torch and torchvision are recorded at the lock header's versions, with the NVIDIA wheels of the cu128 install."""
+    """Torch and torchvision are recorded at the header's versions, with the NVIDIA wheels of the cu128 install.
+
+    The lock cannot pin those wheels: the builder installs them with torch from the PyTorch index, whose torch wheel
+    names them, so their versions are those of the env the records were read from and only their presence is checked.
+    """
     text = (LOCKS / "video-transformers.txt").read_text()
     found = re.search(r"^# torch: (.*)$", text, re.MULTILINE)
     assert found

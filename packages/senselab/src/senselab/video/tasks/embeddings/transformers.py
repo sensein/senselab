@@ -1,8 +1,9 @@
 """Worker of backend `transformers` of `video.embeddings`: one `embedding@1.0` wire form per `video@3.0` item.
 
-The item is one clip: `frames_per_clip` frames, or one more, after resampling to `fps` (`multimodal.frames.sample`),
-read from the item's span alone when it is a clip; the first `frames_per_clip` are embedded. The vector is the mean over
-tokens of the model's output layer, in float32. An item with fewer frames is `Absent` (`too-short`); one with more is
+The item is one clip: `frames_per_clip` frames, or one more, after resampling to `fps` (every `d`th frame, `fps`
+dividing the frame rate exactly, as 1.x takes them), read from the item's span alone when it is a clip; the first
+`frames_per_clip` are embedded. The vector is the mean over tokens of the model's output layer, in float32. An item
+with fewer frames is `Absent` (`too-short`); one with more, or a `fps` that does not divide the rate, is
 `UnsupportedInput`. `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model and the stub
 frame reader); `handle` answers one wire form, or one typed fault, per item. Each item is encoded alone. `torch` and
 `transformers` load when the encoder is built; `av` when a container is first read.
@@ -11,6 +12,7 @@ frame reader); `handle` answers one wire form, or one typed fault, per item. Eac
 import hashlib
 import inspect
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any
 
 import numpy
@@ -20,7 +22,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.float32 import exact_float32
 from senselab.item_faults import init_model, per_item
-from senselab.multimodal.frames import TIME_GRID_NS, PyAvFrames, StubFrames, Timeline, sample_lags
+from senselab.multimodal.frames import RATE_DENOMINATOR_MAX, TIME_GRID_NS, PyAvFrames, StubFrames, Timeline
 
 WORKER_MODULE = "senselab.video.tasks.embeddings.transformers"
 VJEPA2_VITL = "facebook/vjepa2-vitl-fpc64-256"
@@ -139,26 +141,32 @@ def mean_step(line: Timeline) -> float:
     return float(times[-1] - times[0]) / (times.size - 1) if times.size > 1 else float(line.step_ns)
 
 
-def off_frames(line: Timeline, fps: float, lag: numpy.ndarray) -> bool:
-    """Return whether instants of `fps` fall between the item's frames.
+def stride(line: Timeline, fps: float) -> int | None:
+    """Return the whole number `d` of frames between the instants of `fps`, or None when `fps` does not divide the rate.
 
-    They do when an instant is late by `lag`, or the period is no whole number of steps.
-    A period is checked against whole steps, within the grid's rounding of each, so an item too short for two instants
-    is judged as a longer one.
+    `fps` divides the rate when `fps * d` is the stream's declared rate for a whole `d`, exactly; a stream that
+    declares none is judged by its mean spacing, which `d` frames must match to within a grid cell over the item. The
+    frames must be evenly spaced to within a grid cell, whose rounding the item's times carry.
     """
-    step = mean_step(line)
-    steps = max(1, round(NS_PER_S / fps / step))
-    period_off = abs(NS_PER_S / fps - steps * step) > steps * TIME_GRID_NS
-    return bool(period_off or (lag.size and numpy.abs(lag).max() > TIME_GRID_NS))
+    times, mean = line.times_ns, mean_step(line)
+    spaced = times - (times[0] + numpy.arange(times.size) * mean)
+    if numpy.abs(spaced).max() > TIME_GRID_NS:
+        return None
+    if line.declared_rate is not None:
+        ratio = line.declared_rate / Fraction(fps).limit_denominator(RATE_DENOMINATOR_MAX)
+        return int(ratio) if ratio.denominator == 1 and ratio >= 1 else None
+    d = round(NS_PER_S / fps / mean)
+    drift = abs(d * mean - NS_PER_S / fps) * times.size / max(d, 1)
+    return d if d >= 1 and drift <= TIME_GRID_NS else None
 
 
 def refusal(line: Timeline, fps: float) -> str:
-    """Return the refusal of a sampling rate that does not land on the item's frames, naming the rates that work."""
-    native = NS_PER_S / mean_step(line)
-    rates = ", ".join(f"{native / d:.4g}" for d in range(1, DIVISORS + 1))
+    """Return the refusal of a sampling rate that does not divide the item's frame rate, naming the rates that do."""
+    native = float(line.declared_rate) if line.declared_rate is not None else NS_PER_S / mean_step(line)
+    rates = ", ".join(f"{native / d:.5g}" for d in range(1, DIVISORS + 1))
     return (
-        f"{fps:g} fps does not land on the item's frames, whose rate is {native:.4g} fps; resample to the native rate "
-        f"or to one that divides it ({rates}, ...): a clip holds only its own span's frames"
+        f"{fps:g} fps is no divisor of the item's frame rate, {native:.5g} fps, or its frames are not evenly spaced; "
+        f"resample to the native rate or to one that divides it ({rates}, ...): a clip holds only its span's frames"
     )
 
 
@@ -180,11 +188,10 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     def embed(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
-        taken = numpy.arange(line.times_ns.size)
-        if fps is not None:
-            taken, lag = sample_lags(line.times_ns, fps, line.end_ns, TIME_GRID_NS)
-            if off_frames(line, fps, lag):
-                raise UnsupportedInput(refusal(line, fps))
+        step = 1 if fps is None else stride(line, fps)
+        if step is None:
+            raise UnsupportedInput(refusal(line, fps))
+        taken = numpy.arange(line.times_ns.size // step) * step
         if taken.size < count:
             return {"embedding": TOO_SHORT}
         if taken.size > count + 1:

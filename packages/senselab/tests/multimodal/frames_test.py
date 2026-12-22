@@ -181,22 +181,3 @@ def test_the_stub_reads_the_frames_and_times_of_an_avi_it_was_given(tmp_path: Pa
     assert line.times_ns.tolist() == [i * NS // AVI_FPS for i in range(5)] and line.step_ns == NS // AVI_FPS
     assert line.end_ns == 5 * NS // AVI_FPS and len(found) == 5 and found[0].shape == (16, 16, 3)
     assert found[1][0, 0].tolist() == [(7 + 3) % 256, (7 + 3 + 1) % 256, (7 + 3 + 2) % 256]
-
-
-def test_sampling_lags_are_how_far_each_instant_is_after_its_frame() -> None:
-    """A rate that divides the frame rate lands on frames (lag 0); one that does not leaves a lag."""
-    times, end = _cfr(30, 25.0)
-    taken, lag = frames.sample_lags(times, 5.0, end)
-    assert taken.tolist() == frames.sample(times, 5.0, end).tolist() and lag.tolist() == [0] * len(taken)
-    _, off = frames.sample_lags(times, 7.5, end)
-    assert off.max() > 10 * MS
-
-
-def test_sampling_with_slack_takes_a_frame_the_grid_rounded_up_and_counts_a_length_the_grid_rounded_down() -> None:
-    """A clip's times are on the 1 ms grid: 30 fps frames and length are rounded, and instants still land on them."""
-    times = numpy.array([round(i * NS / 30 / MS) * MS for i in range(16)], dtype=numpy.int64)
-    end = round(16 * NS / 30 / MS) * MS
-    bare, _ = frames.sample_lags(times, 30.0, end)
-    assert bare.tolist() != list(range(16))
-    taken, lag = frames.sample_lags(times, 30.0, end, slack_ns=frames.TIME_GRID_NS)
-    assert taken.tolist() == list(range(16)) and numpy.abs(lag).max() <= frames.TIME_GRID_NS
