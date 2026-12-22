@@ -3633,8 +3633,7 @@ groups:
       by_label: 'True'
   - name: map_tal
     task: metrics.interval_detection
-    params:
-      measure: map
+    params: {}
     backend:
     model:
     replaces: src/senselab/video/tasks/event_localization/metrics.py:map_tal
@@ -3643,15 +3642,14 @@ groups:
     source: src/senselab/video/tasks/event_localization/metrics.py
     sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
     pool_sha256:
-    owner: 29g
-    status: ported
+    owner: Phase 5
+    status: open
     former_defaults:
       thresholds: TIOUS
       classes: None
   - name: binary_map
     task: metrics.interval_detection
-    params:
-      measure: map
+    params: {}
     backend:
     model:
     replaces: src/senselab/video/tasks/event_localization/metrics.py:binary_map
@@ -3660,8 +3658,8 @@ groups:
     source: src/senselab/video/tasks/event_localization/metrics.py
     sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
     pool_sha256:
-    owner: 29g
-    status: ported
+    owner: Phase 5
+    status: open
     former_defaults:
       thresholds: TIOUS
   - name: tiou

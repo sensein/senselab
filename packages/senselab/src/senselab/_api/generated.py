@@ -1659,7 +1659,7 @@ class metrics:
         )(reference, hypothesis)
 
     class IntervalDetection(ConfiguredTask):
-        """The configured, immutable task metrics.interval_detection v1 (transform): reference, detections -> metric."""
+        """The configured, immutable task metrics.interval_detection v1 (transform): reference, hypothesis -> metric."""
 
         name = "metrics.interval_detection"
 
@@ -1667,7 +1667,7 @@ class metrics:
             self,
             model: ModelRef | str | None = None,
             *,
-            measure: Literal["precision", "recall", "f1", "map"],
+            measure: Literal["precision", "recall", "f1", "ap"],
             tiou: float | None = None,
             label: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
@@ -1686,7 +1686,7 @@ class metrics:
         def with_params(
             self,
             *,
-            measure: Literal["precision", "recall", "f1", "map"] = UNSET,
+            measure: Literal["precision", "recall", "f1", "ap"] = UNSET,
             tiou: float | None = UNSET,
             label: str | None = UNSET,
         ) -> "metrics.IntervalDetection":
@@ -1702,26 +1702,26 @@ class metrics:
         def call(
             self,
             reference: Intervals | str | PathLike[str],
-            detections: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "reference": reference,
-                    "detections": detections,
+                    "hypothesis": hypothesis,
                 },
             )
 
         def __call__(
             self,
             reference: Intervals | str | PathLike[str],
-            detections: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "reference": reference,
-                    "detections": detections,
+                    "hypothesis": hypothesis,
                 },
             )
 
@@ -1741,10 +1741,10 @@ class metrics:
     @staticmethod
     def interval_detection(
         reference: Intervals | str | PathLike[str],
-        detections: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        measure: Literal["precision", "recall", "f1", "map"],
+        measure: Literal["precision", "recall", "f1", "ap"],
         tiou: float | None = None,
         label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
@@ -1756,7 +1756,7 @@ class metrics:
             tiou=tiou,
             label=label,
             backend_params=backend_params,
-        )(reference, detections)
+        )(reference, hypothesis)
 
     class EventDetection(ConfiguredTask):
         """The configured, immutable task metrics.event_detection v1 (transform): reference, hypothesis -> metric."""

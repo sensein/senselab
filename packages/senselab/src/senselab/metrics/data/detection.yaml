@@ -1,5 +1,5 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
-# Temporal-IoU thresholds a mean average precision without a tIoU averages over.
+# Temporal-IoU thresholds an average precision without a tIoU averages over.
 tiou_thresholds: [0.3, 0.4, 0.5, 0.6, 0.7]
 # Temporal IoU at which precision, recall and F1 count a match when a call gives none.
 default_tiou: 0.5

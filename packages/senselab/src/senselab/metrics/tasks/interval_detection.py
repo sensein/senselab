@@ -1,10 +1,11 @@
-"""`metrics.interval_detection`: precision, recall, F1 and mean average precision of detected intervals.
+"""`metrics.interval_detection`: precision, recall, F1 and average precision of hypothesis intervals.
 
-A detected interval is a true positive when it overlaps a not yet matched reference interval at a temporal IoU of
-`tiou` or more. Detections are visited by descending `score` (file order without one) and each takes the unmatched
-reference of highest tIoU. `label` scores one label; without it labels are pooled and a match need not agree in
-label. `map` is the area under the all-point interpolated precision-recall curve, averaged over the packaged
-thresholds when no `tiou` is given; it ranks by the detections' `score` value column.
+A hypothesis interval is a true positive when it overlaps a not yet matched reference interval at a temporal IoU
+of `tiou` or more. Hypothesis intervals are visited by descending `score` (file order without one) and each takes
+the unmatched reference of highest tIoU. `label` scores one label; without it labels are pooled and a match need
+not agree in label. `ap` is the average precision of this one recording: the area under the all-point interpolated
+precision-recall curve of its hypothesis intervals ranked by their `score` value column, averaged over the packaged
+thresholds when no `tiou` is given. It is not a ratio of sums, so it does not pool over recordings.
 """
 
 from collections.abc import Mapping
@@ -28,16 +29,16 @@ NAME = "interval_detection"
 class IntervalDetectionParams(TaskParams):
     """Params of `metrics.interval_detection`: the `measure`, one `tiou` in (0, 1] and one `label`."""
 
-    measure: Literal["precision", "recall", "f1", "map"] = Field(
-        description="What to score; `map` needs a `score` value column on the detections.",
-        examples=["f1", "map"],
+    measure: Literal["precision", "recall", "f1", "ap"] = Field(
+        description="What to score; `ap` is this recording's average precision and needs a `score` value column.",
+        examples=["f1", "ap"],
         json_schema_extra={"contract_probe": "f1"},
     )
     tiou: float | None = Field(
         default=None,
         gt=0.0,
         le=1.0,
-        description="The temporal IoU a match needs; none is the packaged default, and for `map` all packaged ones.",
+        description="The temporal IoU a match needs; none is the packaged default, and for `ap` all packaged ones.",
     )
     label: str | None = Field(default=None, description="The one label to score; none pools every label.")
 
@@ -46,13 +47,13 @@ class IntervalDetectionParams(TaskParams):
     name="metrics.interval_detection",
     version="1",
     kind="transform",
-    constraints=(InputsAgree(ports=("reference", "detections"), property="clock_id"),),
+    constraints=(InputsAgree(ports=("reference", "hypothesis"), property="clock_id"),),
     data_sources=(SETTINGS_FILE,),
 )
 class IntervalDetection:
-    """Score detected intervals against reference intervals by temporal IoU."""
+    """Score hypothesis intervals against reference intervals by temporal IoU."""
 
-    inputs = {"reference": Intervals, "detections": Intervals}
+    inputs = {"reference": Intervals, "hypothesis": Intervals}
     outputs = {"metric": Metric}
     Params = IntervalDetectionParams
 
@@ -79,7 +80,7 @@ def _tiou(start: numpy.ndarray, end: numpy.ndarray, first: int, last: int) -> nu
 
 
 def _hits(ref: Intervals, hyp: Intervals, order: numpy.ndarray, tiou: float) -> numpy.ndarray:
-    """Return, for each detection in `order`, whether it takes an unmatched reference at `tiou` or more."""
+    """Return, for each hypothesis in `order`, whether it takes an unmatched reference at `tiou` or more."""
     used = numpy.zeros(len(ref.start_ns), dtype=bool)
     hit = numpy.zeros(len(order), dtype=bool)
     for rank, i in enumerate(order):
@@ -120,40 +121,40 @@ def _of_label(intervals: Intervals, label: str | None) -> Intervals:
 
 
 def _ranking(hyp: Intervals, needs_score: bool) -> numpy.ndarray:
-    """Return the detection indices by descending score, ties in file order.
+    """Return the hypothesis indices by descending score, ties in file order.
 
     Raises:
-        ContentFault: a score is missing, or `needs_score` and the detections have rows but no `score` column.
+        ContentFault: a score is missing, or `needs_score` and the hypothesis has rows but no `score` column.
     """
     if SCORE not in hyp.value_names:
         if needs_score and len(hyp.start_ns):
-            raise ContentFault(f"the detections have no {SCORE!r} value column to rank by; map needs one")
+            raise ContentFault(f"the hypothesis has no {SCORE!r} value column to rank by; ap needs one")
         return numpy.arange(len(hyp.start_ns))
     if hyp.values is None:
-        raise ContentFault("the detections name a score column without values")
+        raise ContentFault("the hypothesis names a score column without values")
     scores = hyp.values[:, hyp.value_names.index(SCORE)]
     if numpy.isnan(scores).any():
-        raise ContentFault("a detected interval has no score to rank by")
+        raise ContentFault("a hypothesis interval has no score to rank by")
     return numpy.argsort(-scores, kind="stable")
 
 
 def score(inputs: Mapping[str, Any], params: IntervalDetectionParams) -> Metric:
-    """Return `params.measure` of `inputs["detections"]` against `inputs["reference"]`.
+    """Return `params.measure` of `inputs["hypothesis"]` against `inputs["reference"]`.
 
     Raises:
-        ContentFault: the clocks differ, a score is missing or `map` has none to rank by, or `map` has no reference.
+        ContentFault: the clocks differ, a score is missing or `ap` has none to rank by, or `ap` has no reference.
     """
-    _worker.require_same("clock", inputs["reference"].clock_id, inputs["detections"].clock_id)
-    ref, hyp = (_of_label(inputs[port], params.label) for port in ("reference", "detections"))
-    order = _ranking(hyp, needs_score=params.measure == "map")
-    if params.measure != "map":
+    _worker.require_same("clock", inputs["reference"].clock_id, inputs["hypothesis"].clock_id)
+    ref, hyp = (_of_label(inputs[port], params.label) for port in ("reference", "hypothesis"))
+    order = _ranking(hyp, needs_score=params.measure == "ap")
+    if params.measure != "ap":
         hit = _hits(ref, hyp, order, params.tiou or SETTINGS["default_tiou"])
         return prf_metric(NAME, params.measure, int(hit.sum()), len(ref.start_ns), len(hyp.start_ns))
     if not len(ref.start_ns):
-        raise ContentFault("the reference has no interval to find: map is undefined")
+        raise ContentFault("the reference has no interval to find: ap is undefined")
     thresholds = SETTINGS["tiou_thresholds"] if params.tiou is None else [params.tiou]
     value = float(numpy.mean([_average_precision(_hits(ref, hyp, order, t), len(ref.start_ns)) for t in thresholds]))
-    return Metric(name=f"{NAME}_map", value=value, unit="ratio", items=max(1, len(ref.start_ns) + len(hyp.start_ns)))
+    return Metric(name=f"{NAME}_ap", value=value, unit="ratio", items=max(1, len(ref.start_ns) + len(hyp.start_ns)))
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

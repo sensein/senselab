@@ -12,7 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.metrics.tasks import event_detection, interval_detection
-from senselab.metrics.tasks._detection import SETTINGS
+from senselab.metrics.tasks._detection import EMPTY_VALUE, SETTINGS
 from senselab.metrics.tasks.event_detection import EventDetectionParams
 from senselab.metrics.tasks.interval_detection import IntervalDetectionParams
 from senselab_core.kernel.declare import REGISTRY
@@ -92,7 +92,7 @@ def _parts(metric: Metric) -> tuple[float | None, float | None]:
 )
 def test_one_match_at_tiou_a_half(measure: str, tiou: float, parts: tuple[float, float]) -> None:
     """A hypothesis covering half of a reference has tIoU 0.5: a match at 0.5 (inclusive), none at 0.6."""
-    inputs = {"reference": intervals(("a", 0, 10)), "detections": intervals(("a", 0, 5))}
+    inputs = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 5))}
     metric = _score(interval_detection, inputs, {"measure": measure, "tiou": tiou})
     assert _parts(metric) == parts
     assert metric.value == pytest.approx(parts[0] / parts[1])
@@ -103,7 +103,7 @@ def test_precision_recall_and_f1_have_their_own_denominators() -> None:
     """Two hypotheses, one right, against three references: precision 1/2, recall 1/3, F1 2/5."""
     inputs = {
         "reference": intervals(("a", 0, 10), ("a", 20, 30), ("a", 40, 50)),
-        "detections": intervals(("a", 0, 10), ("a", 60, 70)),
+        "hypothesis": intervals(("a", 0, 10), ("a", 60, 70)),
     }
     got = {m: _score(interval_detection, inputs, {"measure": m, "tiou": 0.5}) for m in ("precision", "recall", "f1")}
     assert [_parts(got[m]) for m in ("precision", "recall", "f1")] == [(1.0, 2.0), (1.0, 3.0), (2.0, 5.0)]
@@ -117,13 +117,13 @@ def test_a_reference_is_matched_once_and_the_higher_score_takes_it() -> None:
     params = {"measure": "f1", "tiou": 0.5}
     wide_first = intervals((*wide, 0.9), (*narrow, 0.2))
     narrow_first = intervals((*wide, 0.2), (*narrow, 0.9))
-    assert _parts(_score(interval_detection, {"reference": reference, "detections": wide_first}, params)) == (2.0, 4.0)
-    assert _parts(_score(interval_detection, {"reference": reference, "detections": narrow_first}, params)) == (
+    assert _parts(_score(interval_detection, {"reference": reference, "hypothesis": wide_first}, params)) == (2.0, 4.0)
+    assert _parts(_score(interval_detection, {"reference": reference, "hypothesis": narrow_first}, params)) == (
         4.0,
         4.0,
     )
     file_order = intervals((*narrow, 0.2), (*wide, 0.9))
-    assert _parts(_score(interval_detection, {"reference": reference, "detections": file_order}, params)) == (2.0, 4.0)
+    assert _parts(_score(interval_detection, {"reference": reference, "hypothesis": file_order}, params)) == (2.0, 4.0)
 
 
 @pytest.mark.logic
@@ -131,7 +131,7 @@ def test_label_scores_one_label_and_none_pools_every_label() -> None:
     """With `label` only that label's rows count on both sides; with `None` a match need not agree in label."""
     inputs = {
         "reference": intervals(("a", 0, 10), ("b", 20, 30)),
-        "detections": intervals(("a", 0, 10), ("a", 20, 30), ("b", 40, 50)),
+        "hypothesis": intervals(("a", 0, 10), ("a", 20, 30), ("b", 40, 50)),
     }
     one = _score(interval_detection, inputs, {"measure": "f1", "label": "a"})
     pooled = _score(interval_detection, inputs, {"measure": "f1"})
@@ -139,52 +139,62 @@ def test_label_scores_one_label_and_none_pools_every_label() -> None:
 
 
 @pytest.mark.logic
-def test_map_of_one_late_true_positive_is_a_half() -> None:
+def test_ap_of_one_late_true_positive_is_a_half() -> None:
     """A wrong detection ranked above the right one: AP is the area under the interpolated curve, 1/2."""
     inputs = {
         "reference": intervals(("a", 0, 10)),
-        "detections": intervals(("a", 0, 10, 0.5), ("a", 50, 60, 0.9)),
+        "hypothesis": intervals(("a", 0, 10, 0.5), ("a", 50, 60, 0.9)),
     }
-    metric = _score(interval_detection, inputs, {"measure": "map", "tiou": 0.5})
+    metric = _score(interval_detection, inputs, {"measure": "ap", "tiou": 0.5})
     assert metric.value == pytest.approx(0.5)
     assert (metric.numerator, metric.denominator) == (None, None)
 
 
 @pytest.mark.logic
-def test_map_takes_the_precision_envelope() -> None:
+def test_ap_is_one_recording_and_does_not_pool() -> None:
+    """Two recordings, one detection right and one wrong: AP 1.0 and 0.0, each from its own recording alone."""
+    right = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 10, 0.2))}
+    wrong = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 50, 60, 0.9))}
+    metrics = [_score(interval_detection, i, {"measure": "ap", "tiou": 0.5}) for i in (right, wrong)]
+    assert [m.value for m in metrics] == [1.0, 0.0]
+    assert [(m.numerator, m.denominator) for m in metrics] == [(None, None)] * 2
+
+
+@pytest.mark.logic
+def test_ap_takes_the_precision_envelope() -> None:
     """A miss ranked first then two hits: precision 0, 1/2, 2/3 at recalls 0, 1/2, 1, so AP is 2/3 by the envelope."""
     inputs = {
         "reference": intervals(("a", 0, 10), ("a", 20, 30)),
-        "detections": intervals(("a", 20, 30, 0.7), ("a", 50, 60, 0.9), ("a", 0, 10, 0.8)),
+        "hypothesis": intervals(("a", 20, 30, 0.7), ("a", 50, 60, 0.9), ("a", 0, 10, 0.8)),
     }
-    assert _score(interval_detection, inputs, {"measure": "map", "tiou": 0.5}).value == pytest.approx(2 / 3)
+    assert _score(interval_detection, inputs, {"measure": "ap", "tiou": 0.5}).value == pytest.approx(2 / 3)
 
 
 @pytest.mark.logic
-def test_map_without_a_tiou_averages_the_packaged_thresholds() -> None:
+def test_ap_without_a_tiou_averages_the_packaged_thresholds() -> None:
     """TIoU 0.4 is a hit at 0.3 and 0.4 and a miss at 0.5, 0.6 and 0.7: AP 1 at two of the five thresholds."""
     assert SETTINGS["tiou_thresholds"] == [0.3, 0.4, 0.5, 0.6, 0.7]
-    inputs = {"reference": intervals(("a", 0, 10)), "detections": intervals(("a", 0, 4, 1.0))}
-    assert _score(interval_detection, inputs, {"measure": "map"}).value == pytest.approx(2 / 5)
-    assert _score(interval_detection, inputs, {"measure": "map", "tiou": 0.4}).value == pytest.approx(1.0)
+    inputs = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 4, 1.0))}
+    assert _score(interval_detection, inputs, {"measure": "ap"}).value == pytest.approx(2 / 5)
+    assert _score(interval_detection, inputs, {"measure": "ap", "tiou": 0.4}).value == pytest.approx(1.0)
 
 
 @pytest.mark.logic
-def test_map_of_a_label_ignores_the_others() -> None:
+def test_ap_of_a_label_ignores_the_others() -> None:
     """AP of label `a` is not moved by a hypothesis of label `b` that is ranked above it."""
     inputs = {
         "reference": intervals(("a", 0, 10), ("b", 20, 30)),
-        "detections": intervals(("b", 40, 50, 0.99), ("a", 0, 10, 0.5)),
+        "hypothesis": intervals(("b", 40, 50, 0.99), ("a", 0, 10, 0.5)),
     }
-    assert _score(interval_detection, inputs, {"measure": "map", "label": "a", "tiou": 0.5}).value == 1.0
-    assert _score(interval_detection, inputs, {"measure": "map", "tiou": 0.5}).value == pytest.approx(0.25)
+    assert _score(interval_detection, inputs, {"measure": "ap", "label": "a", "tiou": 0.5}).value == 1.0
+    assert _score(interval_detection, inputs, {"measure": "ap", "tiou": 0.5}).value == pytest.approx(0.25)
 
 
 @pytest.mark.logic
-def test_map_refused_without_a_score() -> None:
-    """`map` ranks hypotheses by a `score` value column; one without it is refused, not ranked in file order."""
-    inputs = {"reference": intervals(("a", 0, 10)), "detections": intervals(("a", 0, 10))}
-    error = _fault(interval_detection, inputs, {"measure": "map"})
+def test_ap_refused_without_a_score() -> None:
+    """`ap` ranks hypotheses by a `score` value column; one without it is refused, not ranked in file order."""
+    inputs = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 10))}
+    error = _fault(interval_detection, inputs, {"measure": "ap"})
     assert isinstance(error, ContentFault) and "score" in str(error)
 
 
@@ -193,29 +203,29 @@ def test_a_missing_score_is_refused() -> None:
     """A NaN score has no rank."""
     hypothesis = intervals(("a", 0, 10, 0.5), ("a", 20, 30, 0.5))
     hypothesis = Intervals(**{**dict(hypothesis), "values": numpy.array([[0.5], [numpy.nan]])})
-    inputs = {"reference": intervals(("a", 0, 10)), "detections": hypothesis}
-    assert isinstance(_fault(interval_detection, inputs, {"measure": "map"}), ContentFault)
+    inputs = {"reference": intervals(("a", 0, 10)), "hypothesis": hypothesis}
+    assert isinstance(_fault(interval_detection, inputs, {"measure": "ap"}), ContentFault)
     assert isinstance(_fault(interval_detection, inputs, {"measure": "f1"}), ContentFault)
 
 
 @pytest.mark.logic
 def test_a_ratio_with_nothing_on_either_side_is_empty_not_a_fault() -> None:
     """No references and no hypotheses is a correct result that adds nothing to a pooled ratio."""
-    metric = _score(interval_detection, {"reference": intervals(), "detections": intervals()}, {"measure": "f1"})
+    metric = _score(interval_detection, {"reference": intervals(), "hypothesis": intervals()}, {"measure": "f1"})
     assert (metric.value, _parts(metric), metric.empty_value, metric.items) == (1.0, (0.0, 0.0), 1.0, 1)
 
 
 @pytest.mark.logic
-def test_map_of_a_reference_with_nothing_to_find_is_a_content_fault() -> None:
+def test_ap_of_a_reference_with_nothing_to_find_is_a_content_fault() -> None:
     """AP is undefined without a reference interval of the scored label."""
-    inputs = {"reference": intervals(("b", 0, 10)), "detections": intervals(("a", 0, 10, 1.0))}
-    assert isinstance(_fault(interval_detection, inputs, {"measure": "map", "label": "a"}), ContentFault)
+    inputs = {"reference": intervals(("b", 0, 10)), "hypothesis": intervals(("a", 0, 10, 1.0))}
+    assert isinstance(_fault(interval_detection, inputs, {"measure": "ap", "label": "a"}), ContentFault)
 
 
 @pytest.mark.logic
 def test_inputs_must_share_a_clock() -> None:
     """Intervals on different clocks have no overlap to measure."""
-    inputs = {"reference": intervals(("a", 0, 10)), "detections": intervals(("a", 0, 10), clock="other")}
+    inputs = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 10), clock="other")}
     assert isinstance(_fault(interval_detection, inputs, {"measure": "f1"}), ContentFault)
     events_in = {"reference": events(("a", 0)), "hypothesis": events(("a", 0), clock="other")}
     assert isinstance(_fault(event_detection, events_in, {"measure": "f1"}), ContentFault)
@@ -271,10 +281,10 @@ def test_event_label_scores_one_label_and_none_pools() -> None:
 @pytest.mark.logic
 def test_pooled_over_items_by_parts() -> None:
     """The ratio of the summed parts of two recordings is the score of their pooled events, not the mean of ratios."""
-    first = {"reference": intervals(("a", 0, 10)), "detections": intervals(("a", 0, 10))}
+    first = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 10))}
     second = {
         "reference": intervals(("a", 0, 10), ("a", 20, 30), ("a", 40, 50)),
-        "detections": intervals(("a", 60, 70)),
+        "hypothesis": intervals(("a", 60, 70)),
     }
     one, two = (_score(interval_detection, i, {"measure": "f1", "tiou": 0.5}) for i in (first, second))
     pooled = (one.numerator + two.numerator) / (one.denominator + two.denominator)  # type: ignore[operator]
@@ -289,9 +299,9 @@ def test_pooled_over_items_by_parts() -> None:
 @pytest.mark.logic
 def test_metrics_name_their_measure() -> None:
     """The metric names its task and measure, so pooled results never mix measures."""
-    inputs = {"reference": intervals(("a", 0, 10)), "detections": intervals(("a", 0, 10, 0.5))}
+    inputs = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 10, 0.5))}
     assert _score(interval_detection, inputs, {"measure": "recall"}).name == "interval_detection_recall"
-    assert _score(interval_detection, inputs, {"measure": "map"}).name == "interval_detection_map"
+    assert _score(interval_detection, inputs, {"measure": "ap"}).name == "interval_detection_ap"
     ev = {"reference": events(("a", 0)), "hypothesis": events(("a", 0))}
     assert (
         _score(event_detection, ev, {"measure": "precision", "tolerance_frames": 0}).name == "event_detection_precision"
@@ -310,7 +320,7 @@ def test_params_refuse_what_cannot_be_scored() -> None:
         with pytest.raises(ValidationError):
             IntervalDetectionParams.model_validate(bad)
     for bad in (
-        {"measure": "map"},
+        {"measure": "ap"},
         {"measure": "f1", "tolerance_frames": -1},
         {"measure": "f1", "tolerance_frames": 1.5},
     ):
@@ -324,7 +334,6 @@ def test_defaults_declared_per_member() -> None:
     members = {m.name: m for g in load_inventory(MEMBERS).groups for m in g.members}
     wanted = {
         "seg_prf": ("metrics.interval_detection", "f1"),
-        "map_tal": ("metrics.interval_detection", "map"),
         "event_prf": ("metrics.event_detection", "f1"),
     }
     for name, (task, measure) in wanted.items():
@@ -335,10 +344,16 @@ def test_defaults_declared_per_member() -> None:
         "ported",
         "29g",
     )
+    for name in ("map_tal", "binary_map"):
+        assert (members[name].task, members[name].status, members[name].owner) == (
+            "metrics.interval_detection",
+            "open",
+            "Phase 5",
+        )
     assert members["map_tal"].former_defaults["thresholds"] == "TIOUS"
     assert members["seg_prf"].former_defaults["by_label"] == "True"
     assert members["event_prf"].former_defaults["by_label"] == "False"
-    assert IntervalDetectionParams(measure="map").tiou is None and IntervalDetectionParams(measure="map").label is None
+    assert IntervalDetectionParams(measure="ap").tiou is None and IntervalDetectionParams(measure="ap").label is None
     assert EventDetectionParams(measure="f1").tolerance_frames == SETTINGS["event_tolerance_frames"]
     assert IntervalDetectionParams.model_fields["measure"].is_required()
 
@@ -357,7 +372,7 @@ def test_counts_obey_the_matching_invariants(
     ref = intervals(*[(lab, s, s + d) for s, d, lab in rows])
     hyp = intervals(*[(lab, s, s + d) for s, d, lab in guesses])
     got = {
-        m: _score(interval_detection, {"reference": ref, "detections": hyp}, {"measure": m, "tiou": tiou})
+        m: _score(interval_detection, {"reference": ref, "hypothesis": hyp}, {"measure": m, "tiou": tiou})
         for m in ("precision", "recall", "f1")
     }
     tp = got["precision"].numerator
@@ -416,7 +431,7 @@ def test_member_seg_prf_parity(tiou: float) -> None:
     one_x, rng = _one_x(), numpy.random.default_rng(1)
     for _ in range(PARITY_CASES):
         reference, detected = _random_rows(rng, False), _random_rows(rng, True)
-        inputs = {"reference": intervals(*reference), "detections": intervals(*detected)}
+        inputs = {"reference": intervals(*reference), "hypothesis": intervals(*detected)}
         pooled = one_x.seg_prf(_one_x_rows(detected), _one_x_rows(reference), tiou, by_label=False)
         got = {
             m: _score(interval_detection, inputs, {"measure": m, "tiou": tiou}) for m in ("precision", "recall", "f1")
@@ -425,8 +440,10 @@ def test_member_seg_prf_parity(tiou: float) -> None:
         assert got["precision"].denominator == pooled["tp"] + pooled["fp"]
         assert got["recall"].denominator == pooled["tp"] + pooled["fn"]
         for measure, metric in got.items():
-            value = metric.value if metric.denominator else 0.0
-            assert value == pytest.approx(pooled[measure], abs=1e-12), (measure, reference, detected)
+            if metric.denominator:
+                assert metric.value == pytest.approx(pooled[measure], abs=1e-12), (measure, reference, detected)
+            else:
+                assert (metric.value, pooled[measure]) == (EMPTY_VALUE, 0.0), (measure, reference, detected)
         by_label = one_x.seg_prf(_one_x_rows(detected), _one_x_rows(reference), tiou, by_label=True)
         per_label = [
             _score(interval_detection, inputs, {"measure": "precision", "tiou": tiou, "label": lab}) for lab in LABELS
@@ -447,20 +464,32 @@ def test_member_tiou_parity() -> None:
 
 
 @pytest.mark.usecase
-def test_member_map_tal_parity() -> None:
-    """Per-label AP over the packaged thresholds matches 1.x `map_tal`, and the pooled AP matches `binary_map`."""
+def test_per_recording_ap_parity() -> None:
+    """`ap` of one recording is 1.x `map_tal` per label and `binary_map` pooled over a dataset of that one recording."""
     one_x, rng = _one_x(), numpy.random.default_rng(3)
     assert tuple(SETTINGS["tiou_thresholds"]) == one_x.TIOUS
     for _ in range(PARITY_CASES):
         reference, detected = _random_rows(rng, False), _random_rows(rng, True)
-        inputs = {"reference": intervals(*reference), "detections": intervals(*detected)}
+        inputs = {"reference": intervals(*reference), "hypothesis": intervals(*detected)}
         want = one_x.map_tal(_one_x_rows(detected), _one_x_rows(reference))
         for label, per_threshold in want["ap"].items():
-            got = _score(interval_detection, inputs, {"measure": "map", "label": label}).value
+            got = _score(interval_detection, inputs, {"measure": "ap", "label": label}).value
             assert got == pytest.approx(sum(per_threshold.values()) / len(per_threshold), abs=1e-12)
         if reference:
             pooled = one_x.binary_map(_one_x_rows(detected), _one_x_rows(reference))["avg_map"]
-            assert _score(interval_detection, inputs, {"measure": "map"}).value == pytest.approx(pooled, abs=1e-12)
+            assert _score(interval_detection, inputs, {"measure": "ap"}).value == pytest.approx(pooled, abs=1e-12)
+
+
+@pytest.mark.usecase
+def test_ap_of_two_recordings_is_not_1x_dataset_map() -> None:
+    """1.x ranks the detections of both recordings together: `binary_map` 0.25 where each recording's AP is 1.0, 0.0."""
+    one_x = _one_x()
+    references = [{"video": v, "label": "a", "start_s": 0.0, "end_s": 10.0} for v in ("v1", "v2")]
+    detections = [
+        {"video": "v1", "label": "a", "start_s": 0.0, "end_s": 10.0, "score": 0.2},
+        {"video": "v2", "label": "a", "start_s": 50.0, "end_s": 60.0, "score": 0.9},
+    ]
+    assert one_x.binary_map(detections, references, thresholds=(0.5,))["avg_map"] == pytest.approx(0.25)
 
 
 @pytest.mark.usecase
