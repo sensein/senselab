@@ -649,6 +649,20 @@ One profile of `signal.detect_peaks`, the steps of walking and running in the ma
 
 Each unit's size in its family's base unit. Standard gravity, 1 g = 9.80665 m/s^2, is exact by the definition of the unit (CGPM 1901, ISO 80000-3). Only acceleration is listed because it is the only dimension a typed recording (`Accelerometry`) holds in units other than full scale; a family is added with the recording type or task that first reads it.
 
+## packages/senselab/src/senselab/metrics/data/detection.yaml
+
+### tiou_thresholds
+
+The thresholds a mean average precision without a given temporal IoU averages over: 0.3 to 0.7 in steps of 0.1, the set the ActivityNet and OpenTAD convention reports and the one `TIOUS` carries in the 1.x module at #636's head (`video/tasks/event_localization/metrics.py`). It is a convention, not a fit to any recording.
+
+### default_tiou
+
+The temporal IoU at which precision, recall and F1 count a detection as a match when a call gives none: 0.5, the middle of `tiou_thresholds` and the single threshold ActivityNet-style localisation reports as `mAP@0.5`. It is a convention, not a fit; a call states the threshold it means.
+
+### event_tolerance_frames
+
+How many frames of the reference's `time_step_ns` two events may be apart and still match when a call gives none: 1, the slack `runtime/data/comparison.yaml` grants a model's event times (`time_ns: {close: frames, frames: 1}`). 1.x's `event_prf` has no default (`tol_s` is required); a call states the tolerance it means.
+
 ## benchmarks/exit/exit.yaml
 
 ### plan_profiles

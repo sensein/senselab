@@ -139,6 +139,8 @@ counts as neither open nor closed.
 | C-48 | `audio.session_floor`@1 | per-recording C-9 outputs `over=` the session key; backend `numpy` | deferred (triage) | 3 | open | new (adjudication): the session scope the plan gave C-9; owner decision 33: the session floor is triage's; `cross_recording_baseline` is not migrated (a `signal.summarize` composition) |
 | C-49 | `video.standardize`@1 | `profile`, targets; backends `libx264`, `nvenc` | 29d | 1 | closed | 1.x `standardize_video_encoding` (#625) at the provisional mark `4e2a823766190d43a848b0b79f74aea76cc9efc4` (branch `feat/video-standardize-encoding`; Task 1 reconciles on merge); `profile` has no default, so `nvenc` can refuse `archival` through `supports`; 1.x `cache_dir` and `max_seconds` are the store's and `signal.crop`'s |
 | C-50 | `video.embeddings`@1 | `fps`, `frames_per_clip`, `layers`, `pool`; backend `transformers` (V-JEPA 2) | 29f | 1 | closed | 1.x `extract_ssl_embeddings_from_video` (#646) at the provisional mark `5807154f8cb21f676d2a61e23038b3128a61e492` (branch `feat/video-ssl-embeddings`; Task 1 reconciles on merge); the item is one clip, so the 1.x `(n_clips, hidden)` tensor is `signal.windows`, `signal.crop` and `map(video.embeddings)`; `fps` and `frames_per_clip` default to the video's rate and the model's own config, since no processor config states either |
+| C-51 | `metrics.interval_detection`@1 | `measure` (`precision`, `recall`, `f1`, `map`), `tiou`, `label`; backend `numpy`; ports `reference` and `detections` | 29g, Phase 5 | 6 | open | 1.x `event_localization` `seg_prf`, `tiou`, `map_tal` and `binary_map` (#636) at the provisional mark `7dbff3ae70cbec217cc8ddc3d6b433add48bba8f` (branch `feat/video-temporal-localization`; Task 1 reconciles on merge) are ported (Task 29g); per-label presence with balanced accuracy and MCC, repeat-count error and variant confusion (`presence`, `variant_confusion`; owner decision) move to Phase 5, so the group stays open; the shuffled and whole-recording floors are compositions over these metrics, `rasterize` is 1.x only. Distinct from `metrics.der` (labels matched by one-to-one assignment over time, not overlap per interval) and from `metrics.span_f1` (text offsets, exact match); the registry refuses two tasks of one signature, so the detections port is not `hypothesis`. A label scored alone is `label`; `label=None` pools labels (1.x `by_label=False`; its default `by_label=True` is the sum of the per-label parts). `map` ranks by a `score` value column of the detections (`intervals@3`) and is refused as a content fault without one: a graph carries no value-column knowledge at plan time (ruling P4-17); with `label=None` it is `binary_map`, per label it is one class of `map_tal`, and `map_tal`'s mean over classes is a composition. A measure with a zero denominator is 1.0 and adds nothing to a pooled ratio, where 1.x returns 0.0 |
+| C-52 | `metrics.event_detection`@1 | `measure` (`precision`, `recall`, `f1`), `tolerance_frames`, `label`; backend `numpy` | 29g | 2 | closed | 1.x `event_localization` `event_prf` and its pairing `event_pairs` (#636) at the same provisional mark; `tol_s` is `tolerance_frames` of the reference's `time_step_ns` (default 1, `comparison.yaml`'s frames rule); a 1.x event is a segment centre, a 2.x event is `Events.time_ns`; `label=None` pools labels as 1.x's default does |
 
 ## Members
 
@@ -603,6 +605,24 @@ counts as neither open nor closed.
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `extract_ssl_embeddings_from_video` | `video/tasks/ssl_embeddings/api.py:72` | `5807154f` | 29f | `device=None` | `POOLINGS=("mean",)`, `_HEX40` (the core's `ResolvedModel` checks a commit) |
+
+### C-51: `metrics.interval_detection`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `seg_prf` | `video/tasks/event_localization/metrics.py:124` | `7dbff3ae` | 29g | `by_label=True` | `TIOUS` |
+| `map_tal` | `video/tasks/event_localization/metrics.py:80` | `7dbff3ae` | 29g | `thresholds=TIOUS`, `classes=None` | `TIOUS=(0.3, 0.4, 0.5, 0.6, 0.7)` |
+| `binary_map` | `video/tasks/event_localization/metrics.py:110` | `7dbff3ae` | 29g | `thresholds=TIOUS` | |
+| `tiou` | `video/tasks/event_localization/metrics.py:19` | `7dbff3ae` | 29g | | |
+| `presence` | `video/tasks/event_localization/metrics.py:196` | `7dbff3ae` | Phase 5 | | |
+| `variant_confusion` | `video/tasks/event_localization/metrics.py:242` | `7dbff3ae` | Phase 5 | `iou=0.3` | |
+
+### C-52: `metrics.event_detection`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `event_prf` | `video/tasks/event_localization/metrics.py:180` | `7dbff3ae` | 29g | `by_label=False` | |
+| `event_pairs` | `video/tasks/event_localization/metrics.py:151` | `7dbff3ae` | 29g | `by_label=False` | |
 
 ## Candidates found distinct or not a task
 
