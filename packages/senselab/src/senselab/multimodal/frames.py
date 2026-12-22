@@ -80,24 +80,16 @@ class Timeline(NamedTuple):
         return self.source_ns, self.span_ns
 
 
-RATE_DENOMINATOR_MAX = (
-    10_000  # invariant: broadcast rates (30000/1001, 24000/1001, 60000/1001) have denominators of 1001
-)
+RATE_DENOMINATOR_MAX = 1001  # invariant: the denominator of the broadcast rates (30000/1001, 24000/1001, 60000/1001)
 
 
-def declared(rate: float | None) -> Fraction | None:
-    """Return the ratio the float `rate` of a stream stands for (`30000/1001`, not its binary expansion), or None.
-
-    None when `rate` is missing or is no ratio with a denominator up to `RATE_DENOMINATOR_MAX`.
-    """
-    if rate is None or not rate > 0:
-        return None
-    ratio = Fraction(rate).limit_denominator(RATE_DENOMINATOR_MAX)
-    return ratio if float(ratio) == rate else None
+def declared(rate: Fraction | float | None) -> Fraction | None:
+    """Return the ratio a stream declares: `rate` when it is a `Fraction`; a float is no declared ratio."""
+    return rate if isinstance(rate, Fraction) and rate > 0 else None
 
 
 def timeline_of(
-    times_ns: Sequence[int] | numpy.ndarray, rate: float | None, origin_ns: int = 0, stream: int = 0
+    times_ns: Sequence[int] | numpy.ndarray, rate: Fraction | float | None, origin_ns: int = 0, stream: int = 0
 ) -> Timeline:
     """Return the timeline of frames at `times_ns`; a lone frame takes its step from the declared `rate`.
 
@@ -123,7 +115,7 @@ def on_grid(t_ns: int) -> int:
 
 
 def clip_timeline(
-    source_ns: Sequence[int], span: Span, origin_ns: int = 0, stream: int = 0, rate: float | None = None
+    source_ns: Sequence[int], span: Span, origin_ns: int = 0, stream: int = 0, rate: Fraction | float | None = None
 ) -> Timeline:
     """Return the timeline of a clip whose frames are at `source_ns` on its source's clock, over `span`.
 
@@ -315,7 +307,7 @@ class StubFrames:
                 found.append(numpy.frombuffer(data, numpy.uint8, size, at + 8).reshape(height, width, 3))
             at += 8 + size + (size & 1)
         step = micros * 1000
-        return timeline_of([i * step for i in range(len(found))], NS_PER_S / step), found
+        return timeline_of([i * step for i in range(len(found))], Fraction(NS_PER_S, step)), found
 
     def frames(self, data: bytes, start_ns: int, end_ns: int) -> Iterator[Frame]:
         """Yield the frames of the AVI in `data` at or after `start_ns` and before `end_ns`."""

@@ -102,7 +102,8 @@ def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
     }
     context = s.codec_context
     if s.type == "video":
-        rate = None if s.average_rate is None else float(s.average_rate)
+        stated = next((r for r in (s.guessed_rate, s.base_rate, s.average_rate) if r), None)
+        rate = None if stated is None else Fraction(stated.numerator, stated.denominator)
         return {
             **base,
             "kind": "video",

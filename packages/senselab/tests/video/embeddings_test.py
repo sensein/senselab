@@ -314,7 +314,7 @@ class _GridClips:
     def __init__(self, rate: Fraction, first: int, count: int, *, declared: bool = True) -> None:
         source = [round(i * NS / rate) for i in range(first, first + count)]
         self.span = (source[0], source[-1] + round(NS / rate))
-        self.line = frames.clip_timeline(source, self.span, rate=float(rate) if declared else None)
+        self.line = frames.clip_timeline(source, self.span, rate=rate if declared else None)
         self.asked: list[int] = []
 
     def timeline(self, video: Any) -> frames.Timeline:  # noqa: ANN401, ARG002 - the engine's interface
@@ -368,12 +368,33 @@ def test_a_rate_that_nearly_divides_a_fractional_rate_is_refused_at_every_clip_l
 
 
 @logic
-@pytest.mark.parametrize("per_clip", [16, 64])
-def test_a_stream_that_declares_no_rate_is_judged_by_its_spacing_over_the_item(per_clip: int) -> None:
-    """Without a declared rate, 10 fps on 30000/1001 drifts over a grid cell across a clip of 16 frames or more."""
-    engine = _GridClips(NTSC, 0, per_clip * 3 + 1, declared=False)
-    error = _on_clip(engine, 10.0, per_clip)["error"]
-    assert isinstance(error, UnsupportedInput) and engine.asked == []
+@pytest.mark.parametrize("per_clip", [4, 8, 16, 64])
+@pytest.mark.parametrize(("fps", "frames_per_step"), [(10.0, 3), (30.0, 1), (15.0, 2)])
+def test_an_undeclared_rate_is_never_taken_on_a_tolerance(fps: float, frames_per_step: int, per_clip: int) -> None:
+    """10, 15 or 30 fps on undeclared 30000/1001 frame times is refused at every length, not taken a frame late."""
+    engine = _GridClips(NTSC, 0, per_clip * frames_per_step, declared=False)
+    error = _on_clip(engine, fps, per_clip)["error"]
+    assert isinstance(error, UnsupportedInput) and engine.asked == [] and "fps" in str(error)
+
+
+@logic
+def test_an_undeclared_rate_is_recovered_only_when_the_frame_times_tell_it_apart() -> None:
+    """Over 64 frames 30000/1001 and 30 fps are 6 ms apart, so 10000/1001 is taken; over 4 they are not, so refused."""
+    long = _GridClips(NTSC, 0, 64 * 3, declared=False)
+    assert "outputs" in _on_clip(long, 9.99, 64) and long.asked == [3 * k for k in range(64)]
+    short = _GridClips(NTSC, 0, 4 * 3, declared=False)
+    error = _on_clip(short, 9.99, 4)["error"]
+    assert isinstance(error, UnsupportedInput) and "measured" in str(error) and short.asked == []
+
+
+@logic
+@pytest.mark.parametrize("count", [7, 37])
+def test_a_quoted_rate_takes_the_frames_1x_takes_on_a_declared_ntsc_stream(count: int) -> None:
+    """9.99 fps names 10000/1001: with the rate declared, short clips take every third frame as 1.x does."""
+    per_clip = count // 3
+    engine = _GridClips(NTSC, 0, count)
+    assert "outputs" in _on_clip(engine, 9.99, per_clip)
+    assert engine.asked == _one_x_indices(count, float(NTSC), 9.99)[:per_clip] == [3 * k for k in range(per_clip)]
 
 
 @logic

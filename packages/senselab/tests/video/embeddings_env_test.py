@@ -91,6 +91,60 @@ print(json.dumps({"ok": "outputs" in result, "decoded": len(decoded), "error": s
 """
 
 
+MAKE_600 = """
+import sys
+from fractions import Fraction
+
+import av
+import numpy
+
+frames, path = int(sys.argv[1]), sys.argv[2]
+rate = Fraction(30000, 1001)
+out = av.open(path, "w")
+stream = out.add_stream("libx264", rate=rate)
+stream.cctx.width, stream.cctx.height, stream.cctx.pix_fmt = 64, 48, "yuv420p"
+stream.time_base = Fraction(1, 600)
+stream.cctx.options = {"g": "10", "bf": "0"}
+for i in range(frames):
+    frame = av.VideoFrame.from_ndarray(numpy.full((48, 64, 3), (i * 7) % 250, dtype=numpy.uint8), format="rgb24")
+    frame.pts, frame.time_base = round(i * 600 / float(rate)), Fraction(1, 600)
+    for packet in stream.encode(frame):
+        out.mux(packet)
+for packet in stream.encode():
+    out.mux(packet)
+out.close()
+"""
+TAKEN = """
+import json
+import sys
+
+from senselab.multimodal import frames
+from senselab.video.tasks.embeddings import transformers as worker
+from senselab_worker.files import video_wire
+
+video = video_wire(__import__("pathlib").Path(sys.argv[1]), {"clock_id": "c", "absolute_start_ns": None})
+st = __import__("os").stat(sys.argv[1])
+video["stamp"].update({"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev})
+asked = []
+engine = frames.PyAvFrames()
+
+
+class Recording:
+    timeline = staticmethod(engine.timeline)
+
+    def pixels(self, item, indices):
+        asked.append(indices.tolist())
+        return engine.pixels(item, indices)
+
+
+state = worker.State(worker.StubModel(), Recording(), "stub")
+fps, per_clip = float(sys.argv[2]), int(sys.argv[3])
+params = {"fps": fps, "frames_per_clip": per_clip, "layers": "output", "pool": "mean", "backend_params": {}}
+[result] = worker.handle(state, [{"id": "a", "inputs": {"video": video}}], params)
+print(json.dumps({"ok": "outputs" in result, "error": str(result.get("error")), "asked": asked}))
+"""
+
+
 def _in_env(python: str, code: str, *args: str) -> str:
     done = subprocess.run([python, "-I", "-c", code, *args], capture_output=True, text=True, check=True, timeout=1800)
     return done.stdout
@@ -234,3 +288,31 @@ def test_peak_device_memory_of_the_models_own_clip_length(real_worker: RealWorke
         Path(os.environ[PEAK]).write_text(
             json.dumps({"device": real_worker.device, "frames": length, "peak_allocated_bytes": device})
         )
+
+
+def _one_x_indices(n_frames: int, source_fps: float, fps: float) -> list[int]:
+    """The frames 1.x takes to resample a video from `source_fps` to `fps`, as `_resample_indices` of #646."""
+    n_out = int(n_frames / source_fps * fps)
+    indices: list[int] = (
+        numpy.minimum(numpy.floor(numpy.arange(n_out) * source_fps / fps), n_frames - 1).astype(int).tolist()
+    )
+    return indices
+
+
+@pytest.mark.parametrize("extension", ["mp4", "mov"])
+@pytest.mark.parametrize("frames", [7, 37])
+def test_a_quoted_third_of_ntsc_on_a_coarse_time_base_takes_the_frames_1x_takes(
+    real_worker: RealWorkers, tmp_path: Path, frames: int, extension: str
+) -> None:
+    """9.99 fps on a 30000/1001 file on a 1/600 time base is every third frame, as in 1.x; 10 fps is refused."""
+    python = _python(real_worker)
+    path = tmp_path / f"ntsc.{extension}"
+    _in_env(python, MAKE_600, str(frames), str(path))
+    per_clip = frames // 3
+    found = json.loads(_in_env(python, TAKEN, str(path), "9.99", str(per_clip)))
+    assert found["ok"], found["error"]
+    assert (
+        found["asked"] == [_one_x_indices(frames, 30000 / 1001, 9.99)[:per_clip]] == [[3 * k for k in range(per_clip)]]
+    )
+    refused = json.loads(_in_env(python, TAKEN, str(path), "10", str(per_clip)))
+    assert not refused["ok"] and "no divisor" in refused["error"]

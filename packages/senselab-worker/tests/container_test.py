@@ -39,6 +39,7 @@ class _Stream:
         self.start_time, self.duration = fields.pop("start_time", None), fields.pop("duration", None)
         self.time_base = fields.pop("time_base", Fraction(1, 1000))
         self.average_rate, self.frames = fields.pop("average_rate", None), fields.pop("frames", 0)
+        self.guessed_rate, self.base_rate = fields.pop("guessed_rate", None), fields.pop("base_rate", None)
         self.codec_context = _Context(fields.pop("codec", "c"), **fields)
 
 
@@ -135,6 +136,28 @@ def test_probe_gives_each_stream_in_nanoseconds_on_the_containers_timeline(monke
         "sampling_rate": float(RATE),
         "channels": 2,
     }
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"average_rate": Fraction(8960, 299), "guessed_rate": Fraction(30000, 1001)}, Fraction(30000, 1001)),
+        ({"average_rate": Fraction(8960, 299), "base_rate": Fraction(30000, 1001)}, Fraction(30000, 1001)),
+        (
+            {"average_rate": Fraction(1), "guessed_rate": Fraction(24000, 1001), "base_rate": Fraction(48000, 1001)},
+            Fraction(24000, 1001),
+        ),
+        ({"average_rate": Fraction(8960, 299)}, Fraction(8960, 299)),
+        ({}, None),
+    ],
+)
+def test_a_videos_rate_is_its_nominal_ratio_as_the_container_states_it(
+    monkeypatch: pytest.MonkeyPatch, fields: dict[str, Any], expected: Fraction | None
+) -> None:
+    """The guessed rate, else the base rate, else the average: a `Fraction` as PyAV gives it, never a float."""
+    _install(monkeypatch, _Container([_Stream(0, "video", codec="h264", width=2, height=2, **fields)], []))
+    [video] = container.probe(io.BytesIO())
+    assert video["frame_rate"] == expected and (expected is None or isinstance(video["frame_rate"], Fraction))
 
 
 def test_a_start_between_nanoseconds_rounds_half_to_even(monkeypatch: pytest.MonkeyPatch) -> None:

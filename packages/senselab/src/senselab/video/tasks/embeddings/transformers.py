@@ -29,6 +29,8 @@ VJEPA2_VITL = "facebook/vjepa2-vitl-fpc64-256"
 VJEPA2_VITG = "facebook/vjepa2-vitg-fpc64-256"
 STUB_DIMENSION = 192
 DIVISORS = 6  # invariant: how many divisors of the native rate a refusal lists, as examples
+REPRODUCE_NS = 2 * TIME_GRID_NS  # invariant: a clip's times carry two roundings to the grid, of up to half a cell each
+QUOTED_DECIMALS_DENOMINATOR = 100  # invariant: a rate quoted to two decimals has a denominator dividing 100
 STUB_FRAMES_PER_CLIP = 4
 TOO_SHORT: dict[str, Any] = {
     "format": "absent@1.0",
@@ -141,32 +143,62 @@ def mean_step(line: Timeline) -> float:
     return float(times[-1] - times[0]) / (times.size - 1) if times.size > 1 else float(line.step_ns)
 
 
-def stride(line: Timeline, fps: float) -> int | None:
-    """Return the whole number `d` of frames between the instants of `fps`, or None when `fps` does not divide the rate.
+def reproduces(times: numpy.ndarray, rate: Fraction) -> bool:
+    """Return whether frames at `rate` from the first one's time lie within `REPRODUCE_NS` of every frame time."""
+    ideal = times[0] + numpy.arange(times.size) * (NS_PER_S / float(rate))
+    return bool(numpy.abs(times - ideal).max() <= REPRODUCE_NS)
 
-    `fps` divides the rate when `fps * d` is the stream's declared rate for a whole `d`, exactly; a stream that
-    declares none is judged by its mean spacing, which `d` frames must match to within a grid cell over the item. The
-    frames must be evenly spaced to within a grid cell, whose rounding the item's times carry.
+
+def native_rate(line: Timeline) -> Fraction | None:
+    """Return the item's frame rate as a ratio that reproduces every frame time, or None.
+
+    The stream's nominal ratio is tried first; else the whole rate or the broadcast rate (a whole number of 1000/1001)
+    nearest the mean spacing. Two ratios that both reproduce the times cannot be told apart, so none is returned.
     """
-    times, mean = line.times_ns, mean_step(line)
-    spaced = times - (times[0] + numpy.arange(times.size) * mean)
-    if numpy.abs(spaced).max() > TIME_GRID_NS:
+    times = line.times_ns
+    if line.declared_rate is not None and reproduces(times, line.declared_rate):
+        return line.declared_rate
+    if times.size == 1:
         return None
-    if line.declared_rate is not None:
-        ratio = line.declared_rate / Fraction(fps).limit_denominator(RATE_DENOMINATOR_MAX)
-        return int(ratio) if ratio.denominator == 1 and ratio >= 1 else None
-    d = round(NS_PER_S / fps / mean)
-    drift = abs(d * mean - NS_PER_S / fps) * times.size / max(d, 1)
-    return d if d >= 1 and drift <= TIME_GRID_NS else None
+    measured = NS_PER_S / mean_step(line)
+    found = {Fraction(round(measured)), Fraction(round(measured * 1.001) * 1000, RATE_DENOMINATOR_MAX)}
+    fits = [r for r in found if r > 0 and reproduces(times, r)]
+    return fits[0] if len(fits) == 1 else None
+
+
+def names(fps: float, rate: Fraction) -> bool:
+    """Return whether `fps` is `rate`: exactly, or, for a rate no two decimals state, as its two-decimal quotation."""
+    if Fraction(fps).limit_denominator(RATE_DENOMINATOR_MAX) == rate:
+        return True
+    return QUOTED_DECIMALS_DENOMINATOR % rate.denominator != 0 and round(float(rate), 2) == round(fps, 2)
+
+
+def stride(line: Timeline, fps: float) -> int | None:
+    """Return the whole number `d` of frames between the instants of `fps`, or None when `fps` is no divisor.
+
+    `fps` divides the item's rate (`native_rate`) when it names `rate / d` for a whole `d`; no tolerance on the frame
+    times decides it. None when the rate cannot be recovered.
+    """
+    rate = native_rate(line)
+    if rate is None:
+        return None
+    d = round(float(rate) / fps)
+    return d if d >= 1 and names(fps, rate / d) else None
 
 
 def refusal(line: Timeline, fps: float) -> str:
-    """Return the refusal of a sampling rate that does not divide the item's frame rate, naming the rates that do."""
-    native = float(line.declared_rate) if line.declared_rate is not None else NS_PER_S / mean_step(line)
-    rates = ", ".join(f"{native / d:.5g}" for d in range(1, DIVISORS + 1))
+    """Return the refusal of a sampling rate that is no divisor of the item's frame rate, naming the rates that are."""
+    rate = native_rate(line)
+    if rate is None:
+        measured = NS_PER_S / mean_step(line)
+        return (
+            f"{fps:g} fps cannot be taken: the item's frame rate is not a ratio its frame times tell, measured "
+            f"{measured:.5g} fps; give no fps, or resample the video to a constant rate first"
+        )
+    rates = ", ".join(f"{float(rate / d):.5g}" for d in range(1, DIVISORS + 1))
     return (
-        f"{fps:g} fps is no divisor of the item's frame rate, {native:.5g} fps, or its frames are not evenly spaced; "
-        f"resample to the native rate or to one that divides it ({rates}, ...): a clip holds only its span's frames"
+        f"{fps:g} fps is no divisor of the item's frame rate, {float(rate):.5g} fps; resample to the native rate or to "
+        f"one that divides it ({rates}, ...): a clip holds only its span's frames"
     )
 
 
