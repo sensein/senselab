@@ -22,7 +22,7 @@ from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases, probe_request
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.files import clip_wire
 
 logic = pytest.mark.logic
@@ -37,7 +37,7 @@ STEP = NS // AVI_FPS
 CLIP = worker.StubModel.frames_per_clip
 
 
-def _video(name: str = "a", count: int = 12, seed: int = 0) -> Video:
+def _video(name: str = "a", count: int = CLIP, seed: int = 0) -> Video:
     return synth_video(scratch_directory() / f"{name}-{count}-{seed}.avi", frames=count, seed=seed)
 
 
@@ -162,27 +162,47 @@ def test_an_item_with_fewer_frames_than_a_clip_is_absent_too_short() -> None:
 
 
 @logic
-def test_the_clip_is_the_first_frames_of_the_item() -> None:
-    """An item with more frames than a clip is embedded from its first clip's frames; the rest is not read."""
-    video = _video("long", count=3 * CLIP)
+def test_an_item_within_one_frame_of_a_clip_is_embedded_from_its_first_clip() -> None:
+    """One frame more than the clip is within a frame step of it: the clip is the item's first frames."""
+    video = _video("over", count=CLIP + 1)
     [result] = _run([_item("a", video)])
     assert numpy.array_equal(_vector(result), _expected(_rgb(video)[:CLIP]))
 
 
 @logic
+def test_an_item_longer_than_a_clip_is_refused_naming_the_composition() -> None:
+    """Two frames more than the clip is not one clip: it is refused, not truncated, and the message says what to do."""
+    [result] = _run([_item("a", _video("long", count=CLIP + 2))])
+    error = result["error"]
+    assert isinstance(error, UnsupportedInput)
+    assert all(word in str(error) for word in ("signal.windows", "signal.crop", "video.embeddings"))
+    [again] = _run([_item("a", _video("long2", count=3 * CLIP))])
+    assert isinstance(again["error"], UnsupportedInput)
+
+
+@logic
+def test_the_one_frame_allowance_is_at_the_sampling_rate() -> None:
+    """After resampling to `fps`, one sampled frame more than the clip is allowed and two are not."""
+    [fits] = _run([_item("a", _video("rs", count=2 * CLIP + 2))], fps=AVI_FPS / 2)
+    assert _vector(fits).ndim == 1
+    [over] = _run([_item("a", _video("rs2", count=2 * CLIP + 4))], fps=AVI_FPS / 2)
+    assert isinstance(over["error"], UnsupportedInput)
+
+
+@logic
 def test_frames_per_clip_is_the_call_s_else_the_models() -> None:
     """`frames_per_clip` names the clip's length; left out it is the model's own."""
-    video = _video("long", count=12)
+    video = _video("five", count=CLIP + 1)
     [by_model] = _run([_item("a", video)])
-    [by_call] = _run([_item("a", video)], frames_per_clip=6)
+    [by_call] = _run([_item("a", video)], frames_per_clip=CLIP + 1)
     assert numpy.array_equal(_vector(by_model), _expected(_rgb(video)[:CLIP]))
-    assert numpy.array_equal(_vector(by_call), _expected(_rgb(video)[:6]))
+    assert numpy.array_equal(_vector(by_call), _expected(_rgb(video)[: CLIP + 1]))
 
 
 @logic
 def test_fps_takes_the_nearest_earlier_frame_of_each_instant() -> None:
     """Resampled to `fps`, the clip's frames are those of the frame-sampling rule of `signal`, not every frame."""
-    video = _video("long", count=20)
+    video = _video("long", count=2 * CLIP)
     line = frames.StubFrames().timeline(wire_form(video))
     taken = frames.sample(line.times_ns, AVI_FPS / 2, line.end_ns)
     assert taken[:CLIP].tolist() == [0, 2, 4, 6]
@@ -197,8 +217,8 @@ def test_a_clip_is_embedded_from_its_span_as_its_frames_read_directly() -> None:
     clip = _clip(source, 7, 7 + CLIP)
     [result] = _run([_item("a", clip)])
     assert numpy.array_equal(_vector(result), _expected(_rgb(source)[7 : 7 + CLIP]))
-    [direct] = _run([_item("a", source)], frames_per_clip=CLIP)
-    assert not numpy.array_equal(_vector(result), _vector(direct))
+    [first] = _run([_item("a", _clip(source, 0, CLIP))])
+    assert not numpy.array_equal(_vector(result), _vector(first))
 
 
 @logic
@@ -226,7 +246,7 @@ def test_a_fault_in_one_item_leaves_the_others_as_they_were() -> None:
 @logic
 def test_items_are_embedded_alone_so_a_batch_equals_each_item_by_itself() -> None:
     """Each item of a request is embedded as it would be alone, whatever its batch-mates are."""
-    items = [_item(i, _video(i, count=CLIP + 3 * n, seed=n)) for n, i in enumerate("abcd")]
+    items = [_item(i, _video(i, count=CLIP + n % 2, seed=n)) for n, i in enumerate("abcd")]
     batched = [_vector(r) for r in _run(items)]
     alone = [_vector(_run([item])[0]) for item in items]
     assert all(numpy.array_equal(a, b) for a, b in zip(batched, alone, strict=True))

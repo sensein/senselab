@@ -62,7 +62,7 @@ def _state(model: Any = None) -> worker.State:  # noqa: ANN401 - a transformers 
     return worker.State(worker.Encoder(model or _model(), _processor(), "cpu"), frames.StubFrames(), "tiny@" + SHA)
 
 
-def _video(count: int = 16, seed: int = 0) -> Video:
+def _video(count: int = CLIP, seed: int = 0) -> Video:
     return synth_video(scratch_directory() / f"m-{count}-{seed}.avi", frames=count, seed=seed)
 
 
@@ -130,12 +130,12 @@ def test_clip_geometry_defaults_come_from_the_models_config() -> None:
     """`frames_per_clip` left out is the model config's: the clip is that many frames, whatever the item holds."""
     state = _state()
     assert state.model.frames_per_clip == CLIP
-    video = _video(count=10)
+    video = _video(count=CLIP + 1)
     [by_model] = worker.handle(state, [_item(video)], PARAMS)
     [by_call] = worker.handle(state, [_item(video)], {**PARAMS, "frames_per_clip": CLIP})
-    [longer] = worker.handle(state, [_item(video)], {**PARAMS, "frames_per_clip": 8})
+    [shorter] = worker.handle(state, [_item(_video(count=2))], {**PARAMS, "frames_per_clip": 2})
     assert numpy.array_equal(_vector(by_model), _vector(by_call))
-    assert not numpy.array_equal(_vector(by_model), _vector(longer))
+    assert not numpy.array_equal(_vector(by_model), _vector(shorter))
 
 
 def test_a_model_that_states_no_clip_length_needs_the_calls() -> None:

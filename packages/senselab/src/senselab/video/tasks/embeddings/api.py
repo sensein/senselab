@@ -17,13 +17,14 @@ class EmbeddingsParams(TaskParams):
         allow_inf_nan=False,
         description="Resample to this constant rate, each instant taking the nearest earlier frame; None: keep.",
         examples=[4.0],
+        json_schema_extra={"contract_probe": 5.0},
     )
     frames_per_clip: int | None = Field(
         default=None,
         ge=1,
         description="Frames in the clip, after resampling; None: the model's own `frames_per_clip`.",
         examples=[16],
-        json_schema_extra={"contract_probe": 16},
+        json_schema_extra={"contract_probe": 5},
     )
     layers: Literal["output"] = Field(default="output", description="The model's output layer.")
     pool: Literal["mean"] = Field(default="mean", description="The mean of the output layer's tokens.")
@@ -33,8 +34,9 @@ class EmbeddingsParams(TaskParams):
 class Embeddings:
     """Embed one clip of a video in the space of the model that produced it.
 
-    The item is the clip: its first `frames_per_clip` frames, after resampling to `fps`, one vector. An item with fewer
-    is `Absent` (`too-short`). A longer video is windowed and cropped first, one clip per item. A clip, a `Video` with a
+    The item is the clip: `frames_per_clip` frames, or one more, after resampling to `fps`; one vector. An item with
+    fewer is `Absent` (`too-short`); one with more is refused (`UnsupportedInput`). A longer video is windowed and
+    cropped first, one clip per item. A clip, a `Video` with a
     span, is read from its span alone.
     """
 
