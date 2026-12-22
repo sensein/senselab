@@ -1280,3 +1280,27 @@ writers and collectors, and eight leaves more than twice that for changes no sen
 administrator's `chmod`). More than eight means something keeps changing the file. That is a fault of the host or the
 store, not of the item, whose own bytes were read unchanged and checked against the worker's stamp before the install
 began, so `keep` raises `BlobUnsettled`, an `InfrastructureFault`: the item is retried, not charged as a content fault.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (Task 29f)
+
+### content
+
+`too-short` (an item has fewer frames than a clip of `video.embeddings`, after resampling): the item cannot have the value, so the absence is a result and is reused. It is spelled with a hyphen like the other causes; the plan's `too_short` is the same cause.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 29f)
+
+### envs.video-transformers
+
+The env of backend `transformers` of `video.embeddings`: `av>=19.0.2,<20` as the `av` env, `transformers>=5.8` and `torch>=2.8` as the other transformers envs, and `torchvision`, which `VJEPA2VideoProcessor` requires (transformers 5 refuses a video processor without it, and without Pillow, which torchvision pulls in). The cutoff is `2026-12-15`, the `av` env's, for the 19.1.0 wheel. `torchvision` joins `TORCH_PACKAGES`: its wheel is built for one CUDA like torch's, so the lock pins it in the header from the PyTorch index the builder uses and leaves it out of the body; the resolution at that cutoff pins `torch==2.11.0 torchvision==0.26.0`, served on cu128 and cpu for Linux x86_64 and on cpu for macOS arm64.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 29f)
+
+`facebook/vjepa2-vitl-fpc64-256` at `b3c1679b7c34d3255ef3547f27c7b226aefab26f` is the default model of `video.embeddings` (owner decision, 2026-12-22); the hub card's license is `mit`. `facebook/vjepa2-vitg-fpc64-256` at `875c192b7b704b87d1e1d99345769632dd5f739a` (card `apache-2.0`) is the model of the vendored processor config of #646. Both commits are the hub's, read on 2026-12-22; no entry carries an `input:` section: the processor config of V-JEPA 2 (`video_preprocessor_config.json`) states its crop as the object `crop_size` and its short edge as `size.shortest_edge`, no target of `video.standardize` (whose targets are scalars), and states neither a frame rate nor a clip length. A clip's length is the model config's `frames_per_clip` (64 for both), read by the worker from the loaded model, and no config holds a rate, so `fps` defaults to the item's own.
+
+## packages/senselab/src/senselab/multimodal/frames.py (Task 29f)
+
+`rgb_of` reads the frames at given positions: position 0 of a clip is the first frame at or after its span's start (the seek lands on an earlier keyframe, whose frames are decoded and dropped), decoding stops after the last position, and a position is converted to RGB once. Positions are decode order, so a stream whose times do not ascend is a content fault. `video.embeddings` reads a clip twice: `timeline` digests the span and checks the root, then `pixels` decodes only what the first `frames_per_clip` sampled frames need. The sampled frames are those of `frames.sample` (nearest earlier frame), the rule of #646's `_resample_indices`.
+
+## benchmarks/manifests/big-buck-bunny-360p-10s.yaml (Task 29f)
+
+The public clip of the `video.embeddings` env test and parity run: Big Buck Bunny, (c) Blender Foundation, CC BY 3.0, a ten-second 360p H.264 excerpt of 991017 bytes served by test-videos.co.uk; its sha256 was computed from the download on 2026-12-22 on a compute node.

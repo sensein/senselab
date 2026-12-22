@@ -290,3 +290,7 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
 - **Choosing the backend per item from its input's type.** Placement does not read values; it is R-384.
 - **Digesting the container's frame times as they are.** One stream in two containers would be two identities, since their
   time bases round the same times differently (33 ms and 33.333 ms at 30 fps).
+
+## Amendment (Task 29f): `video.embeddings` reads clips
+
+Backend `transformers` of `video.embeddings` declares `reads_clips`: it embeds a clip, a `Video` with a span, from the span alone. Its worker reads the clip's `timeline` (which decodes the span from a seek and checks the clip's root) and then `pixels` (which decodes the span again, stops after the frames the clip needs and converts only those to RGB). The item is one clip; per-clip embeddings of a long video are `signal.windows`, `signal.crop` and `map(video.embeddings)`. An item with fewer frames than a clip (after resampling to `fps`) is `Absent` (`too-short`); one with more is embedded from its first frames.

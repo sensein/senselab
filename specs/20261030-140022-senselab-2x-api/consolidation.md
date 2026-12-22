@@ -138,6 +138,7 @@ counts as neither open nor closed.
 | C-47 | `audio.uncertainty.evidence_pool`@1 | the independent presence voters of a run; host | — | 2 | not migrated | new (adjudication); owner decision 33: audio_analysis glue, not migrated |
 | C-48 | `audio.session_floor`@1 | per-recording C-9 outputs `over=` the session key; backend `numpy` | deferred (triage) | 3 | open | new (adjudication): the session scope the plan gave C-9; owner decision 33: the session floor is triage's; `cross_recording_baseline` is not migrated (a `signal.summarize` composition) |
 | C-49 | `video.standardize`@1 | `profile`, targets; backends `libx264`, `nvenc` | 29d | 1 | closed | 1.x `standardize_video_encoding` (#625) at the provisional mark `4e2a823766190d43a848b0b79f74aea76cc9efc4` (branch `feat/video-standardize-encoding`; Task 1 reconciles on merge); `profile` has no default, so `nvenc` can refuse `archival` through `supports`; 1.x `cache_dir` and `max_seconds` are the store's and `signal.crop`'s |
+| C-50 | `video.embeddings`@1 | `fps`, `frames_per_clip`, `layers`, `pool`; backend `transformers` (V-JEPA 2) | 29f | 1 | closed | 1.x `extract_ssl_embeddings_from_video` (#646) at the provisional mark `5807154f8cb21f676d2a61e23038b3128a61e492` (branch `feat/video-ssl-embeddings`; Task 1 reconciles on merge); the item is one clip, so the 1.x `(n_clips, hidden)` tensor is `signal.windows`, `signal.crop` and `map(video.embeddings)`; `fps` and `frames_per_clip` default to the video's rate and the model's own config, since no processor config states either |
 
 ## Members
 
@@ -596,6 +597,12 @@ counts as neither open nor closed.
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `standardize_video_encoding` | `video/tasks/standardize_encoding/api.py:504` | `4e2a8237` | 29d | `profile='archival'`, `resolution_mode='fit'`, `resolution_multiple=2`, `fps=None`, `audio_rate=None`, `audio_channels=None`, `crf=23`, `threads=4`, `backend='libx264'`, `allow_copy=True`, `verify=True`, `model=None`, `cache_dir=None`, `max_seconds=None` | `PROFILES` (`slow`, `veryfast` and NVENC `p7`, `p4`), `DEFAULT_CRF=23`, `DEFAULT_THREADS=4`, `DEFAULT_AUDIO_KBPS=192`, `MAX_KEYINT=300`, `PTS_TOLERANCE_MS=1.0`, `AUDIO_TOLERANCE_S=0.05`, `_TIMEOUT_S=43200` |
+
+### C-50: `video.embeddings`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `extract_ssl_embeddings_from_video` | `video/tasks/ssl_embeddings/api.py:72` | `5807154f` | 29f | `device=None` | `POOLINGS=("mean",)`, `_HEX40` (the core's `ResolvedModel` checks a commit) |
 
 ## Candidates found distinct or not a task
 
