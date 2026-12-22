@@ -22,7 +22,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import batch_invariance_cases, probed_sizes, started_by
 from senselab_core.testing.synth_video import synth_video, write_avi
 from senselab_core.testing.workers import RealWorkers
-from senselab_worker.faults import FaultClass
+from senselab_worker.faults import FaultClass, UnsupportedInput
 
 import senselab as sl
 
@@ -601,7 +601,7 @@ def test_crop_over_a_video_runs_through_the_runtime_and_a_clip_is_read_again(
             sl.signal.windows(forged, length_s=0.2)
         nested = sl.signal.crop(clips[1], _intervals(clips[1], (0, 5))).outputs["clips"]
         assert isinstance(nested, list) and nested[0].source == mp4.source
-        with pytest.raises(ApiError, match="UnsupportedInput"):
+        with pytest.raises(UnsupportedInput, match="does not read clips"):
             sl.multimodal.demux(clips[0])
 
 
