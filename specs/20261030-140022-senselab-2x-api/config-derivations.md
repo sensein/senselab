@@ -1438,3 +1438,20 @@ halving allows. The item cannot have the value at that setting, so it is a conte
 shared hub cache. The model card's metadata reads `license: other` with `license_name: apache-2.0`, and the repository
 ships no license file; the record is Apache-2.0 from the card, verified 2026-12-22 (owner decision Q3). It is the default
 of `video.localize_events` and the only model its backend serves.
+
+## scripts/data/license_policy.yaml (Task 29h)
+
+### distributions
+
+`env-lock/vllm-video` allows the `env-lock` sets for packages and, like `env-lock/av`, the copyleft set for bundled
+libraries only: the env pins the `av` 19.1.0 wheel, which bundles FFmpeg's libraries built with libx264 and libx265
+(GPL). The 35 `av bundles <library>` records are the `av` env's records of the same wheel, copied into `vllm-video`'s
+(2026-12-22), so a run's license policy sees the backend's strong copyleft and may refuse it at plan time.
+
+## packages/senselab/src/senselab/data/env_locks/env_licenses.yaml (Task 29h)
+
+The records file moves beside the locks it describes, under the fixture budget's exempt prefix: it is generated from
+the locks' packages by `scripts/check_licenses.py --write`, as the locks are generated, and with the `vllm-video`
+records it is 268 kB, over the 256 kB per-file limit. `vllm-video`'s package records are read from PyPI's metadata of
+each pinned version (2026-12-22); the lock header's torch pins and the CUDA wheels the `cu130` index installs are not
+in the body, so they have no record yet (R-389).

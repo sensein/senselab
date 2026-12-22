@@ -7772,6 +7772,251 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 26.1.0
+    av bundles SvtAv1Enc:
+      expression: BSD-3-Clause-Clear
+      source: https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/master/LICENSE.md; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles Xau:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libxau/-/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles asound:
+      expression: LGPL-2.1-or-later
+      source: https://github.com/alsa-project/alsa-lib/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles avcodec:
+      expression: LGPL-3.0-or-later
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles avdevice:
+      expression: LGPL-3.0-or-later
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles avfilter:
+      expression: LGPL-3.0-or-later
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles avformat:
+      expression: LGPL-3.0-or-later
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles avutil:
+      expression: LGPL-3.0-or-later
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles dav1d:
+      expression: BSD-2-Clause
+      source: https://code.videolan.org/videolan/dav1d/-/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles drm:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/mesa/drm/-/blob/main/xf86drm.c; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles freetype:
+      expression: FTL OR GPL-2.0-or-later
+      source: https://freetype.org/license.html; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles fribidi:
+      expression: LGPL-2.1-or-later
+      source: https://github.com/fribidi/fribidi/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles gmp:
+      expression: LGPL-3.0-or-later OR GPL-2.0-or-later
+      source: https://gmplib.org/manual/Copying; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles gnutls:
+      expression: LGPL-2.1-or-later
+      source: https://gitlab.com/gnutls/gnutls/-/blob/master/LICENSE; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles harfbuzz:
+      expression: MIT
+      source: https://github.com/harfbuzz/harfbuzz/blob/main/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles hogweed:
+      expression: LGPL-3.0-or-later OR GPL-2.0-or-later
+      source: https://git.lysator.liu.se/nettle/nettle/-/blob/master/COPYING.LESSERv3; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles nettle:
+      expression: LGPL-3.0-or-later OR GPL-2.0-or-later
+      source: https://git.lysator.liu.se/nettle/nettle/-/blob/master/COPYING.LESSERv3; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles opus:
+      expression: BSD-3-Clause
+      source: https://gitlab.xiph.org/xiph/opus/-/blob/main/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles sharpyuv:
+      expression: BSD-3-Clause
+      source: https://chromium.googlesource.com/webm/libwebp/+/refs/heads/main/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles swresample:
+      expression: LGPL-3.0-or-later
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles swscale:
+      expression: LGPL-3.0-or-later
+      source: "https://ffmpeg.org/legal.html; `python -m av --version` of av 19.1.0 (macosx_14_0_arm64 wheel) reads 'library license: LGPL version 3 or later', but the linked avcodec is GPL-encumbered: its configuration lists libx264 and libx265, GPL libraries this wheel bundles; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel"
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles tasn1:
+      expression: LGPL-2.1-or-later
+      source: https://gitlab.com/gnutls/libtasn1/-/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles unibreak:
+      expression: Zlib
+      source: https://github.com/adah1972/libunibreak/blob/master/LICENCE; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles unistring:
+      expression: LGPL-3.0-or-later OR GPL-2.0-or-later
+      source: https://www.gnu.org/software/libunistring/; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles vmaf:
+      expression: BSD-2-Clause-Patent
+      source: https://github.com/Netflix/vmaf/blob/master/LICENSE; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles vpl:
+      expression: MIT
+      source: https://github.com/intel/libvpl/blob/main/LICENSE; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles vpx:
+      expression: BSD-3-Clause
+      source: https://chromium.googlesource.com/webm/libvpx/+/refs/heads/main/LICENSE; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles webp:
+      expression: BSD-3-Clause
+      source: https://chromium.googlesource.com/webm/libwebp/+/refs/heads/main/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles webpmux:
+      expression: BSD-3-Clause
+      source: https://chromium.googlesource.com/webm/libwebp/+/refs/heads/main/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles x264:
+      expression: GPL-2.0-or-later
+      source: https://www.videolan.org/developers/x264.html; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles x265:
+      expression: GPL-2.0-only
+      source: https://bitbucket.org/multicoreware/x265_git/src/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles xcb-shape:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libxcb/-/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles xcb-shm:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libxcb/-/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles xcb-xfixes:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libxcb/-/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
+    av bundles xcb:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libxcb/-/blob/master/COPYING; library file in the av 19.1.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-20'
+        how: manual
+      version: 19.1.0
     av:
       expression: BSD-3-Clause
       source: av 19.1.0 License-Expression
@@ -7940,13 +8185,6 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 2.4.0
-    fastapi:
-      expression: MIT
-      source: fastapi 0.136.3 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 0.136.3
     fastapi-cli:
       expression: MIT
       source: fastapi-cli 0.0.35 License-Expression
@@ -7961,6 +8199,13 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 0.29.3
+    fastapi:
+      expression: MIT
+      source: fastapi 0.136.3 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 0.136.3
     fastar:
       expression: MIT
       source: fastar 0.12.0 classifier
@@ -8031,13 +8276,6 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 1.8.2
-    httpcore:
-      expression: BSD-3-Clause
-      source: httpcore 1.0.9 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 1.0.9
     httpcore2:
       expression: BSD-3-Clause
       source: httpcore2 2.18.1 License-Expression
@@ -8045,6 +8283,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 2.18.1
+    httpcore:
+      expression: BSD-3-Clause
+      source: httpcore 1.0.9 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 1.0.9
     httptools:
       expression: MIT
       source: httptools 0.9.0 License-Expression
@@ -8052,20 +8297,6 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 0.9.0
-    httpx:
-      expression: BSD-3-Clause
-      source: httpx 0.29.0 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 0.29.0
-    httpx2:
-      expression: BSD-3-Clause
-      source: httpx2 2.18.1 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 2.18.1
     httpx2-jsfetch:
       expression: BSD-3-Clause
       source: httpx2-jsfetch 1.0 License-Expression
@@ -8073,6 +8304,20 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: '1.0'
+    httpx2:
+      expression: BSD-3-Clause
+      source: httpx2 2.18.1 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 2.18.1
+    httpx:
+      expression: BSD-3-Clause
+      source: httpx 0.29.0 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 0.29.0
     huggingface-hub:
       expression: Apache-2.0
       source: huggingface-hub 2.8.0 license-field
@@ -8136,13 +8381,6 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 1.1.0
-    jsonschema:
-      expression: MIT
-      source: jsonschema 4.26.0 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 4.26.0
     jsonschema-specifications:
       expression: MIT
       source: jsonschema-specifications 2025.9.1 License-Expression
@@ -8150,6 +8388,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 2025.9.1
+    jsonschema:
+      expression: MIT
+      source: jsonschema 4.26.0 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 4.26.0
     lark:
       expression: MIT
       source: lark 1.2.2 license-field
@@ -8199,16 +8444,16 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 3.0.4
-    mcp:
+    mcp-types:
       expression: MIT
-      source: mcp 2.4.0 license-field
+      source: mcp-types 2.4.0 license-field
       verified:
         date: '2026-12-22'
         how: license-field
       version: 2.4.0
-    mcp-types:
+    mcp:
       expression: MIT
-      source: mcp-types 2.4.0 license-field
+      source: mcp 2.4.0 license-field
       verified:
         date: '2026-12-22'
         how: license-field
@@ -8346,13 +8591,6 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 1.35.1
-    nvidia-cutlass-dsl:
-      expression: LicenseRef-NVIDIA-Software-License-Agreement
-      source: nvidia-cutlass-dsl 4.8.0 manual
-      verified:
-        date: '2026-11-01'
-        how: manual
-      version: 4.8.0
     nvidia-cutlass-dsl-libs-base:
       expression: LicenseRef-NVIDIA-Software-License-Agreement
       source: nvidia-cutlass-dsl-libs-base 4.8.0 manual
@@ -8377,6 +8615,13 @@ envs:
     nvidia-cutlass-dsl-libs-cu13:
       expression: LicenseRef-NVIDIA-Software-License-Agreement
       source: nvidia-cutlass-dsl-libs-cu13 4.8.0 manual
+      verified:
+        date: '2026-11-01'
+        how: manual
+      version: 4.8.0
+    nvidia-cutlass-dsl:
+      expression: LicenseRef-NVIDIA-Software-License-Agreement
+      source: nvidia-cutlass-dsl 4.8.0 manual
       verified:
         date: '2026-11-01'
         how: manual
@@ -8430,13 +8675,6 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 0.67b2
-    opentelemetry-exporter-otlp:
-      expression: Apache-2.0
-      source: opentelemetry-exporter-otlp 1.46.2 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 1.46.2
     opentelemetry-exporter-otlp-common:
       expression: Apache-2.0
       source: opentelemetry-exporter-otlp-common 0.67b2 License-Expression
@@ -8465,6 +8703,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 1.46.2
+    opentelemetry-exporter-otlp:
+      expression: Apache-2.0
+      source: opentelemetry-exporter-otlp 1.46.2 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 1.46.2
     opentelemetry-proto:
       expression: Apache-2.0
       source: opentelemetry-proto 1.46.2 License-Expression
@@ -8479,13 +8724,6 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 1.46.2
-    opentelemetry-semantic-conventions:
-      expression: Apache-2.0
-      source: opentelemetry-semantic-conventions 0.67b2 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 0.67b2
     opentelemetry-semantic-conventions-ai:
       expression: Apache-2.0
       source: opentelemetry-semantic-conventions-ai 0.5.1 License-Expression
@@ -8493,6 +8731,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 0.5.1
+    opentelemetry-semantic-conventions:
+      expression: Apache-2.0
+      source: opentelemetry-semantic-conventions 0.67b2 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 0.67b2
     oss-harmony:
       expression: Apache-2.0
       source: oss-harmony 0.0.12 manual
@@ -8591,13 +8836,6 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: '3.12'
-    pydantic:
-      expression: MIT
-      source: pydantic 2.14.4 License-Expression
-      verified:
-        date: '2026-12-22'
-        how: pep639
-      version: 2.14.4
     pydantic-core:
       expression: MIT
       source: pydantic-core 2.50.5 License-Expression
@@ -8619,6 +8857,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 2.16.4
+    pydantic:
+      expression: MIT
+      source: pydantic 2.14.4 License-Expression
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 2.14.4
     pygments:
       expression: BSD-2-Clause
       source: pygments 2.21.0 License-Expression
@@ -8710,13 +8955,6 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 2.34.2
-    rich:
-      expression: MIT
-      source: rich 15.0.0 license-field
-      verified:
-        date: '2026-12-22'
-        how: license-field
-      version: 15.0.0
     rich-toolkit:
       expression: MIT
       source: rich-toolkit 0.20.6 License-Expression
@@ -8724,6 +8962,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 0.20.6
+    rich:
+      expression: MIT
+      source: rich 15.0.0 license-field
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 15.0.0
     rignore:
       expression: MIT
       source: rignore 0.8.1 license-field
