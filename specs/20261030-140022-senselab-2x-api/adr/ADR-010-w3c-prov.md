@@ -382,3 +382,10 @@ Amended 2026-12-08 (Phase 4 Task 4d-7): an execution's upstream reads are made, 
   (`segment`, `backend`, `fault`, `message`); an execution that left none carries no such attribute, and a Reuse carries
   none (its event is logged again from the entry's notes).
 - `senselab-vocab@2.3` (minor, additive) adds `senselab:unplaced`.
+
+## Amendment 2026-12-22: what a backend counted validating a model reply (Phase 4 Task 29h)
+
+- A worker may return a `validation` note beside an item's outputs: the backend and each count by name (items dropped,
+  repaired or refused). The entry's context holds it (`senselab.validation`) and the execution carries it as
+  `senselab:validation`; an execution with none carries no such attribute.
+- The vocabulary adds `senselab:validation` (additive; the version is not bumped, as for `senselab:encoding`).

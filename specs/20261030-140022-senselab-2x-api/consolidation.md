@@ -141,6 +141,8 @@ counts as neither open nor closed.
 | C-50 | `video.embeddings`@1 | `fps`, `frames_per_clip`, `layers`, `pool`; backend `transformers` (V-JEPA 2) | 29f | 1 | closed | 1.x `extract_ssl_embeddings_from_video` (#646) at the provisional mark `5807154f8cb21f676d2a61e23038b3128a61e492` (branch `feat/video-ssl-embeddings`; Task 1 reconciles on merge); the item is one clip, so the 1.x `(n_clips, hidden)` tensor is `signal.windows`, `signal.crop` and `map(video.embeddings)`; `fps` and `frames_per_clip` default to the video's rate and the model's own config, since no processor config states either |
 | C-51 | `metrics.interval_detection`@1 | `measure` (`precision`, `recall`, `f1`, `ap`), `tiou`, `label`; backend `numpy` | 29g, Phase 5 | 6 | open | 1.x `event_localization` `seg_prf` and `tiou` (#636) at the provisional mark `7dbff3ae70cbec217cc8ddc3d6b433add48bba8f` (branch `feat/video-temporal-localization`; Task 1 reconciles on merge) are ported (Task 29g). `map_tal` and `binary_map` (dataset-level mAP: the detections of all recordings ranked together) are a Phase 5 task over gathered recordings (owner, 2026-12-22); per-label presence with balanced accuracy and MCC, repeat-count error and variant confusion (`presence`, `variant_confusion`; owner decision) also move to Phase 5, so the group stays open; the shuffled and whole-recording floors are compositions over these metrics, `rasterize` is 1.x only. Distinct from `metrics.der` (labels matched by one-to-one assignment over time, not overlap per interval) and from `metrics.span_f1` (text offsets, exact match); the two tasks share a signature, which the registry no longer refuses (R-390). `label` scores one label; `label=None` pools labels (1.x `by_label=False`; its default `by_label=True` is the sum of the per-label parts). `ap` is the average precision of one recording, not a ratio of sums, so it does not pool; it ranks by a `score` value column of the hypothesis (`intervals@3`) and is a `ContentFault` without one (a graph carries no value-column knowledge at plan time; ruling P4-17). On one recording `label=None` equals `binary_map` and a label equals one class of `map_tal`; over several, 1.x ranks all detections together (two recordings with AP 1.0 and 0.0 are a `binary_map` of 0.25), which is the Phase 5 task. A measure with a zero denominator is 1.0 and adds nothing to a pooled ratio, where 1.x returns 0.0 |
 | C-52 | `metrics.event_detection`@1 | `measure` (`precision`, `recall`, `f1`), `tolerance_frames`, `label`; backend `numpy` | 29g | 2 | closed | 1.x `event_localization` `event_prf` and its pairing `event_pairs` (#636) at the same provisional mark; `tol_s` is `tolerance_frames` of the reference's `time_step_ns` (default 1, `comparison.yaml`'s frames rule); a 1.x event is a segment centre, a 2.x event is `Events.time_ns`; `label=None` pools labels as 1.x's default does |
+| C-53 | `video.localize_events`@1 | `instruction`, `labels` (label to definition, in prompt order), `point_labels`, `strict`, `fps`, `prompt`, `reply_resolution_s`, `min_window_s`, `max_new_tokens`; backend `vllm` (Qwen3-Omni) | 29h | 6 | closed | 1.x `event_localization` `localize_events`, `build_prompt`, `segment_list_schema`, `parse_reply`, `split_window` and `plan_windows` (#636) at the provisional mark `7dbff3ae70cbec217cc8ddc3d6b433add48bba8f` (branch `feat/video-temporal-localization`; Task 1 reconciles on merge). The item is one clip and its audio (the crop of the source's demuxed audio); the caller's `ask(window)` loop is the composition windows, crop, `map(video.localize_events)`, `signal.merge_windows`, which the kernel does not run yet (R-391); `plan_windows` is `signal.windows` with `tail="pin"`, except that 1.x's one-window slack (`min_tail_s` 5 s) is not ported; a refused window is halved inside the element; `WindowReply`, `LocalizationResult`, 1.x's `aliases` and `extra` keys are 1.x only; the parse counts are the item's `validation` note |
+| C-54 | `signal.merge_windows`@1 | `gap_s`, `min_duration_s`; backend `numpy` | 29h | 2 | closed | 1.x `event_localization` `merge_windows` and `shift_segments` (#636) at the same provisional mark; the rebase is `signal.place`'s and the chaining `signal.spans`' run merge, per label; the window-vote score is not ported (ruling P4-17); an `Absent` window adds nothing; elements on two time steps are refused |
 
 ## Members
 
@@ -623,6 +625,24 @@ counts as neither open nor closed.
 |---|---|---|---|---|---|
 | `event_prf` | `video/tasks/event_localization/metrics.py:180` | `7dbff3ae` | 29g | `by_label=False` | |
 | `event_pairs` | `video/tasks/event_localization/metrics.py:151` | `7dbff3ae` | 29g | `by_label=False` | |
+
+### C-53: `video.localize_events`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `localize_events` | `video/tasks/event_localization/api.py:41` | `7dbff3ae` | 29h | `win_s=30.0`, `stride_s=20.0`, `gap_s=1.0`, `point_labels=()`, `min_win_s=4.0`, `strict=False` | |
+| `build_prompt` | `video/tasks/event_localization/parsing.py:41` | `7dbff3ae` | 29h | | `PROMPT_HEAD`, `PROMPT_RULES` |
+| `segment_list_schema` | `video/tasks/event_localization/parsing.py:63` | `7dbff3ae` | 29h | `extra=None`, `max_items=None` | |
+| `parse_reply` | `video/tasks/event_localization/parsing.py:147` | `7dbff3ae` | 29h | `aliases=None`, `point_labels=()`, `strict=False` | `START_KEYS`, `END_KEYS`, `LABEL_KEYS`, `COUNT_KEYS` |
+| `split_window` | `video/tasks/event_localization/windows.py:54` | `7dbff3ae` | 29h | `parts=2` | |
+| `plan_windows` | `video/tasks/event_localization/windows.py:11` | `7dbff3ae` | 29h | `win_s=30.0`, `stride_s=20.0`, `min_tail_s=5.0` | |
+
+### C-54: `signal.merge_windows`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `merge_windows` | `video/tasks/event_localization/merge.py:17` | `7dbff3ae` | 29h | `gap_s=1.0`, `min_len_s=0.0` | |
+| `shift_segments` | `video/tasks/event_localization/windows.py:61` | `7dbff3ae` | 29h | | |
 
 ## Candidates found distinct or not a task
 

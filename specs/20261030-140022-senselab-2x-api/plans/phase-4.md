@@ -2819,6 +2819,12 @@ Qwen3-Omni, pinned by commit with its license record.
   condition below its 1.x count is reported to the owner; spec: `consolidation.md` C-53, C-54 rows, ledger row
   (provisional mark #636's head). C-53, C-54 closed.
 
+Amended 2026-12-22 (as built, PR #740): the formats are `intervals@3` and `events@2`; the task takes the clip and its
+audio (`Audio`, an `Absent` accepted) as two inputs; `fps` is an exact rate (Task 29f); the backend is `vllm` in the
+isolated `vllm-video` env (R-392); the validation counts are a `validation` note in provenance (ADR-010 amendment);
+`pipelines/localize_events.py` is not built, since the kernel does not run its composition (R-391): the usecase step
+runs the tasks' workers in its order; `env_licenses.yaml` moved beside the locks (fixture budget).
+
 #### Task 29c: The cross-modal pipeline `speech_pii`; R-268
 
 Deferred (owner, 2026-12-12): revisit later.

@@ -1322,3 +1322,122 @@ The public clip of the `video.embeddings` env test and parity run: Big Buck Bunn
 ## packages/senselab/src/senselab/data/env_licenses.yaml (Task 29f)
 
 The records of `video-transformers` include the lock header's pins (`torch` 2.11.0, `torchvision` 0.26.0) and the wheels the cu128 install pulls in beside them (`cuda-bindings`, `cuda-pathfinder`, `cuda-toolkit`, `nvidia-*-cu12`, `triton`), read from the metadata of the built env on 2026-12-22. The NVIDIA wheels declare `NVIDIA Proprietary Software` or `LicenseRef-NVIDIA-Proprietary` and are recorded as `LicenseRef-NVIDIA-Proprietary`; `cuda-toolkit` declares none and is recorded so, as a metapackage of them; `nvidia-nvtx-cu12` declares `Apache 2.0`; `triton` carries the MIT classifier; `torchvision` declares `BSD`, recorded as `BSD-3-Clause` after its LICENSE text. The record test checks the header's versions and leaves the unpinned wheels' versions to the env that was read (R-389).
+
+## packages/senselab/src/senselab/video/data/localize_events.yaml
+
+The settings of `video.localize_events` and of its composition (Task 29h). Every value is 1.x's at #636's head
+(`7dbff3ae`), where #636 set it; none is fitted. #636's `specs/20261105-video-event-localization/design.md` measured them
+on 24 synthetic 90 s clips (25 and 30 fps, five known events each) with Qwen3-Omni-30B-A3B-Instruct in vLLM 0.32, greedy,
+windows of 30 s every 20 s; events matched at tIoU 0.5 of 20 per condition:
+
+| Clip and event asked for | Matched | Median start error |
+|---|---|---|
+| red square on silent video, asked for the square | 20 | -0.2 s |
+| square plus tone together, asked for the square | 16 | -0.1 s |
+| tone on a static picture, asked for the tone | 0 (no prediction) | none |
+| square plus tone together, asked for the tone | 2 | -1.2 s |
+| the same four with a burned-in `t=` clock | 19, 18, 0, 6 | 0.0, 0.0, none, -0.2 s |
+
+A window cut was checked separately there: every window held exactly its source frames and a tone sat at its expected
+window-relative time to within 0.1 s. Visual events localize; audio-only tone events do not.
+
+### prompt
+
+1.x's `PROMPT_HEAD` and `PROMPT_RULES` (`parsing.py`), word for word, so the prompt of a window with sound is 1.x's
+`build_prompt` text (`test_member_build_prompt_parity`). `head_without_audio` is new: an item whose audio is `Absent`
+(a video with no sound) is sent without audio, and the head says so instead of naming a soundtrack the model is not
+given. The model's clock restarts at 0 for every request (Qwen3-Omni's position ids are tied to the clip), so the head
+states that the clip starts at 0.0 s.
+
+### reply_resolution_s
+
+The rules ask for times "with one decimal", so a reply's times are 0.1 s apart at best; the output's `time_step_ns` is
+the coarser of this and the model's temporal grid.
+
+### fps
+
+2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). An exact
+rate (Task 29f's rule), so it applies only where it divides the frame rate: 30 fps and its divisors' multiples take it,
+25 fps does not and a call gives `5/2`. 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
+temporal grid steps (temporal patch 2).
+
+### min_window_s
+
+1.x's `min_win_s` (4 s): a refused window is halved while each half is at least this long.
+
+### max_new_tokens
+
+2048: a reply of five events per label is about 25 tokens an event, so the bound is far above any reply of a 30 s
+window; it only stops a runaway reply, which `parse` then salvages.
+
+### window
+
+1.x's `win_s` 30 s and `stride_s` 20 s. The engine's cap of 25 088 video embedding tokens per item is about 34 s of
+720p30 at the server's own pixel budget (#636's design), so a 30 s window fits with room, and a 10 s overlap gives an
+event cut by one window's edge a whole view in the next.
+
+### gap_s
+
+1.x's `gap_s` (1 s): same-label spans of overlapping windows at most 1 s apart are one event.
+
+## packages/senselab/src/senselab/data/server_settings/localize_events_vllm.yaml
+
+The engine of backend `vllm` of `video.localize_events` (Task 29h), vLLM's offline engine in the worker's process.
+
+### settings
+
+- `max_model_len` 32768: the model card's serving length for one GPU (`vllm serve ... --max-model-len 32768 -tp 1`). A
+  window whose video, audio and prompt tokens do not fit beside the reply is refused at validation and halved.
+- `max_num_seqs` 1: the worker sends one item at a time (batch-invariant by construction).
+- `gpu_memory_utilization` 0.9: the share the H100 server test runs a model with; the weights are 66 GB in bf16, so an
+  H200 (141 GB) holds them with room for the KV cache and the encoder cache, and an H100 (80 GB) holds them with about
+  6 GB to spare.
+- `kv_cache_dtype` `auto`: the model's own dtype; a quantised cache changes outputs.
+- `generation_config` `vllm`: the repository's generation config does not override the greedy sampling the worker asks.
+- `limit_mm_per_prompt` image 0, video 1, audio 1: one clip and its audio per request; nothing reserved for images.
+- `enable_prefix_caching` false: a reply does not depend on what the engine answered before.
+- `flashinfer_sampler` false: FlashInfer's sampler compiles a kernel with a CUDA toolkit the env does not carry (job
+  27603492, `text.pii_spans`); vLLM's own sampler needs none.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 29h)
+
+### envs
+
+`vllm-video` is `vllm==0.32.0` and `av` (19.x, the `av` env's range). vLLM 0.32 is the release #636 measured with, and
+the newest whose torch pin (2.13.0) the `cu130` index serves under the `max_cuda` 13.0 ceiling ORCD's driver sets (0.33
+and later pin torch 2.14.0, which that index does not serve). The env holds the engine and the frame reader together:
+the worker decodes a clip's span itself, which a server backend's worker, in the host process, may not do (the host
+imports no container library). `exclude_newer` is the day the lock was compiled.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (Task 29h)
+
+### content
+
+`too-long`: a clip that `video.localize_events`' engine refuses as too long for its context even at the shortest window
+halving allows. The item cannot have the value at that setting, so it is a content absence and is reused.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 29h)
+
+### entries
+
+`Qwen/Qwen3-Omni-30B-A3B-Instruct` at `26291f79`, the head of its repository on 2026-12-22 and the snapshot in the group's
+shared hub cache. The model card's metadata reads `license: other` with `license_name: apache-2.0`, and the repository
+ships no license file; the record is Apache-2.0 from the card, verified 2026-12-22 (owner decision Q3). It is the default
+of `video.localize_events` and the only model its backend serves.
+
+## scripts/data/license_policy.yaml (Task 29h)
+
+### distributions
+
+`env-lock/vllm-video` allows the `env-lock` sets for packages and, like `env-lock/av`, the copyleft set for bundled
+libraries only: the env pins the `av` 19.1.0 wheel, which bundles FFmpeg's libraries built with libx264 and libx265
+(GPL). The 35 `av bundles <library>` records are the `av` env's records of the same wheel, copied into `vllm-video`'s
+(2026-12-22), so a run's license policy sees the backend's strong copyleft and may refuse it at plan time.
+
+## packages/senselab/src/senselab/data/env_locks/env_licenses.yaml (Task 29h)
+
+The records file moves beside the locks it describes, under the fixture budget's exempt prefix: it is generated from
+the locks' packages by `scripts/check_licenses.py --write`, as the locks are generated, and with the `vllm-video`
+records it is 268 kB, over the 256 kB per-file limit. `vllm-video`'s package records are read from PyPI's metadata of
+each pinned version (2026-12-22); the lock header's torch pins and the CUDA wheels the `cu130` index installs are not
+in the body, so they have no record yet (R-389).

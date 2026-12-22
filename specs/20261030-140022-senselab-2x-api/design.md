@@ -268,6 +268,11 @@ class CrisperWhisperCt2: ...
     - Amended 2026-12-20 (Task 29d): a pixi env is built from `<name>.pixi.lock` and the manifest beside it, and the
       first is `ffmpeg` (conda-forge's GPL ffmpeg with libx264 and `ffprobe`); the `ADR-009` amendment of that date
       has the build and the license.
+  - Amended 2026-12-22 (Task 29h): a backend may run vLLM's offline engine inside its worker, in an isolated env
+    that also holds what the worker reads its input with (`vllm-video`: vLLM and PyAV). A server backend's worker
+    runs in the host, which imports no container library, so it cannot read a clip's span; the offline engine also
+    takes `use_audio_in_video`, which `vllm serve` does not. The engine starts with the worker's first request,
+    from the request's engine settings, and the worker refuses other settings later.
   - `Env.server(name)`: the env of a long-lived engine process such as vLLM. A service is a
     resident resource in a pool worker of class `svc` (`execution.md`).
 - **Env identity** follows I-2 (section 4.8).

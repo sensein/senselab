@@ -297,3 +297,18 @@ Backend `transformers` of `video.embeddings` declares `reads_clips`: it embeds a
 A `fps` is taken only when it divides the item's frame rate exactly (the stream's nominal ratio, else one recovered from the frame times that they alone confirm), and then every `d`th frame is taken; otherwise `UnsupportedInput` names the native rate and the divisors that work (R-388).
 `video.embeddings` takes `fps` as an exact rate (a ratio string, or an int or float that is exactly the rate), kept as the reduced fraction; `9.99` is no rate of 30000/1001.
 Parity of `video.embeddings` with 1.x's clip loop holds for integer native rates. At 1001-based rates 2.x differs from 1.x on purpose: 1.x floors in floating point and duplicates frames there; 2.x takes every `d`th frame exactly (R-388).
+
+## Amendment 2026-12-22 (Task 29h): `video.localize_events` reads clips and their cropped audio
+
+- Backend `vllm` of `video.localize_events` declares `reads_clips`: it reads a clip's span alone through the frame reader
+  (`frames.timeline`, then `frames.pixels` of every `d`th frame), `d` from an exact `fps` (Task 29f's rule, now
+  `frames.stride_or_refuse`). Its second input is `Audio`: the crop of the source's `multimodal.demux` by the same span,
+  so the key carries the audio's own identity (round 5's ruling). An `Absent` audio (a video with no audio stream) is
+  accepted and the video is sent alone.
+- Its outputs are on the item's clock (P4-14): `segments` and `points` in ns from the clip's zero. Their `time_step_ns` is
+  the coarser of the model's temporal grid at `fps` (temporal patch over `fps`, from the pinned `config.json`) and the
+  reply's resolution, so `comparison.yaml`'s `{close: frames}` compares two localized times within that step.
+- A window the engine refuses as too long is halved inside the element while each half is at least `min_window_s`; the
+  halves' items are rebased onto the element's clock. One still refused makes both outputs `Absent`, cause `too-long`.
+- `signal.merge_windows` joins per-window `Intervals` on the windows' clock: `signal.place`'s rebase, then a per-label run
+  merge within `gap_s`; an `Absent` element adds nothing, and elements on two time steps are refused.
