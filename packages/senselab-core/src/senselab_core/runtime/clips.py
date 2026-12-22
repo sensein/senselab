@@ -4,9 +4,7 @@
 `2x/clips/<content>/<start_ns>-<end_ns>`, holding the root; it is written once and never changes.
 """
 
-import contextlib
-import os
-import uuid
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -14,6 +12,7 @@ from typing import Any, TypeGuard
 from senselab_worker.faults import ContentFault
 from senselab_worker.files import VIDEO_FORMAT
 
+from senselab_core.runtime import storage
 from senselab_core.runtime.revision import cache_root
 
 __all__ = ["record", "record_clips", "recorded"]
@@ -21,6 +20,8 @@ __all__ = ["record", "record_clips", "recorded"]
 RECORDS = ("2x", "clips")
 """The directory of the records under the cache root."""
 Span = tuple[int, int]
+_NAME = re.compile(r"[0-9]+-[0-9]+")
+"""A record's name: the span's start and end in ns."""
 
 
 def _path(content: str, span: Span) -> Path:
@@ -44,20 +45,9 @@ def record(content: str, span: Span, root: str) -> None:
     final = _path(content, span)
     if recorded(content, span) == root:
         return
-    final.parent.mkdir(parents=True, exist_ok=True)
-    staged = final.parent / f"{uuid.uuid4().hex}.part"
-    staged.write_text(root, "ascii")
-    try:
-        os.link(staged, final)
-    except FileExistsError:
-        found = recorded(content, span)
-        if found != root:
-            raise ContentFault(
-                f"span {list(span)} of the bytes {content[:12]} is recorded under another frames root"
-            ) from None
-    finally:
-        with contextlib.suppress(FileNotFoundError):
-            staged.unlink()
+    with storage.StorageDir.open_root(final.parent, create=True) as holder:
+        if not holder.publish(final.name, root.encode("ascii"), grammar=_NAME) and recorded(content, span) != root:
+            raise ContentFault(f"span {list(span)} of the bytes {content[:12]} is recorded under another frames root")
 
 
 def record_clips(outputs: Mapping[str, object]) -> None:
