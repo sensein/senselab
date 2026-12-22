@@ -1,0 +1,404 @@
+"""`video.localize_events` and its backend `vllm`: the reply's validation, the stub worker, keys and contracts."""
+
+import json
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from pydantic import ValidationError
+from senselab._api.packaged import CATALOGUE
+from senselab.multimodal import frames
+from senselab.video.tasks.localize_events import reply, vllm_backend
+from senselab.video.tasks.localize_events import vllm as worker
+from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.results import Events, Intervals
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime import video_io
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.compare import compare
+from senselab_core.runtime.keys import call_identity_of
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.contracts import base_call, contract_cases, probe_request
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.fake import FAULT_KEY
+from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.files import clip_wire
+
+logic = pytest.mark.logic
+
+LOCK_RECORDS = packaged_lock_records("senselab")
+TASK = "video.localize_events"
+NS = 1_000_000_000
+STEP = NS // AVI_FPS
+RATE = worker.STUB_AUDIO_RATE
+LABELS = {"square": "a red square is on screen", "tone": "a beep is heard"}
+WINDOW_NS = 10 * NS
+
+
+def _video(count: int, name: str = "a") -> Video:
+    return synth_video(scratch_directory() / f"{name}-{count}.avi", frames=count)
+
+
+def _audio(seconds: float, rate: int = RATE, channels: int = 1) -> dict[str, Any]:
+    samples = numpy.zeros((channels, round(seconds * rate)), dtype=numpy.float32)
+    return {
+        "format": "audio@3.0",
+        "groups": {"audio": {"sampling_rate": float(rate), "data": samples}},
+        "anchor": {"clock_id": "audio-clock", "absolute_start_ns": None},
+    }
+
+
+def _params(**given: Any) -> dict[str, Any]:  # noqa: ANN401
+    task = REGISTRY.spec(TASK)
+    backend = next(iter(REGISTRY.backends(TASK)))
+    base = LocalizeEventsParams.model_validate({"instruction": "List them.", "labels": LABELS, **given})
+    return {**probe_request(task, backend), **base.model_dump(mode="json")}
+
+
+def _run(items: list[dict[str, Any]], **given: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+    return worker.handle(worker.load({"stub": True, "device": "cpu"}), items, _params(**given))
+
+
+def _item(video: Video, audio: Any = None, name: str = "a") -> dict[str, Any]:  # noqa: ANN401
+    sound = wire_form(Absent(cause_class="content", cause="no-video")) if audio is None else audio
+    return {"id": name, "inputs": {"video": wire_form(video), "audio": sound}}
+
+
+def _outputs(result: dict[str, Any]) -> tuple[Any, Any]:
+    assert "outputs" in result, result.get("error")
+    return from_wire_form(result["outputs"]["segments"]), from_wire_form(result["outputs"]["points"])
+
+
+# The reply
+
+
+@logic
+def test_reply_labels_outside_set_dropped_and_counted() -> None:
+    """A label outside the set is dropped and counted; a case or spelling variant is folded and counted."""
+    text = json.dumps(
+        [
+            {"label": "square", "start_s": 1.0, "end_s": 2.0},
+            {"label": "circle", "start_s": 1.0, "end_s": 2.0},
+            {"label": "Square", "start_s": 3.0, "end_s": 4.0},
+        ]
+    )
+    rows, counts = reply.parse(text, list(LABELS), WINDOW_NS)
+    assert rows == [("square", NS, 2 * NS), ("square", 3 * NS, 4 * NS)]
+    assert (counts["bad_label"], counts["folded"]) == (1, 1)
+
+
+@logic
+def test_reversed_and_out_of_window_times_clamped_or_dropped() -> None:
+    """A reversed item is dropped; times past the window move to its edges; a zero-length span needs a point label."""
+    text = json.dumps(
+        [
+            {"label": "square", "start_s": 5.0, "end_s": 3.0},
+            {"label": "square", "start_s": -1.0, "end_s": 12.0},
+            {"label": "square", "start_s": 4.0, "end_s": 4.0},
+            {"label": "tone", "start_s": 4.0, "end_s": 4.0},
+        ]
+    )
+    rows, counts = reply.parse(text, list(LABELS), WINDOW_NS, point_labels=("tone",))
+    assert rows == [("square", 0, WINDOW_NS), ("tone", 4 * NS, 4 * NS)]
+    assert (counts["bad_order"], counts["clamped"]) == (2, 1)
+
+
+@logic
+def test_truncated_reply_salvaged() -> None:
+    """A list cut off by the token limit keeps its whole objects and is counted as salvaged."""
+    text = '[{"label": "square", "start_s": 1.0, "end_s": 2.0}, {"label": "tone", "start_s": 3.0, "end'
+    rows, counts = reply.parse(text, list(LABELS), WINDOW_NS)
+    assert rows == [("square", NS, 2 * NS)] and counts["salvaged"] == 1
+
+
+@logic
+@pytest.mark.parametrize(
+    ("text", "count"),
+    [("no list here", "unparsed"), ("[]", "empty"), ("None.", "empty"), ("<think>x</think>[]", "empty")],
+)
+def test_a_reply_with_no_items_says_why(text: str, count: str) -> None:
+    """No list at all is `unparsed`; an empty list or an explicit none is `empty`."""
+    rows, counts = reply.parse(text, list(LABELS), WINDOW_NS)
+    assert rows == [] and counts[count] == 1 and sum(counts.values()) == 1
+
+
+@logic
+def test_strict_accepts_exact_labels_only() -> None:
+    """Under `strict` a folded label and a time under another key are not read."""
+    text = json.dumps([{"label": "Square", "start_s": 1, "end_s": 2}, {"label": "tone", "start": 1, "end": 2}])
+    assert reply.parse(text, list(LABELS), WINDOW_NS)[0] == [("square", NS, 2 * NS), ("tone", NS, 2 * NS)]
+    rows, counts = reply.parse(text, list(LABELS), WINDOW_NS, strict=True)
+    assert rows == [] and (counts["bad_label"], counts["bad_item"]) == (1, 1)
+
+
+@logic
+def test_reply_times_are_exact_ns_of_the_seconds_written() -> None:
+    """`0.1000000005` s is 100 000 000 ns, half to even, not its binary float's 100 000 001; clock text reads too."""
+    text = json.dumps([{"label": "square", "start_s": 0.1000000005, "end_s": "1:02.5"}])
+    assert reply.parse(text, list(LABELS), 100 * NS)[0] == [("square", 100_000_000, 62_500_000_000)]
+
+
+@logic
+def test_schema_enum_is_the_label_set() -> None:
+    """The schema is a list of objects whose label is an enum of the labels in order; times are numbers."""
+    found = reply.schema(["b", "a"])
+    item = found["items"]
+    assert found["type"] == "array" and item["properties"]["label"]["enum"] == ["b", "a"]
+    assert item["required"] == ["label", "start_s", "end_s"] and item["additionalProperties"] is False
+
+
+@logic
+def test_the_prompt_is_the_template_around_the_instruction_and_the_labels_in_order() -> None:
+    """The window's length is in the head and the rules; labels appear as given, the first one in the example."""
+    template = packaged_settings().prompt
+    text = reply.prompt(
+        {"head": template.head, "rules": template.rules}, "List them.", [("b", "B"), ("a", "A")], 30 * NS
+    )
+    assert text.count("30.0") >= 2 and text.index("- b: B") < text.index("- a: A")
+    assert '"label": "b"' in text and "List them." in text
+
+
+# Params and keys
+
+
+@logic
+def test_labels_keep_their_order_and_point_labels_are_labels() -> None:
+    """A mapping of labels keeps its order; a repeated label and a point label outside the set are refused."""
+    params = LocalizeEventsParams.model_validate({"instruction": "x", "labels": {"b": "B", "a": "A"}})
+    assert [label.name for label in params.labels] == ["b", "a"]
+    for bad in (
+        {"instruction": "x", "labels": {}},
+        {"instruction": "", "labels": LABELS},
+        {"instruction": "x", "labels": [{"name": "a", "definition": "A"}] * 2},
+        {"instruction": "x", "labels": LABELS, "point_labels": ["circle"]},
+        {"instruction": "x", "labels": LABELS, "fps": "9.99x"},
+    ):
+        with pytest.raises(ValidationError):
+            LocalizeEventsParams.model_validate(bad)
+
+
+def _key(params: LocalizeEventsParams) -> str:
+    task = REGISTRY.spec(TASK)
+    call, placement = base_call(task, next(iter(REGISTRY.backends(TASK))))
+    return call_identity_of(replace(call, params=params), placement).digest()
+
+
+@logic
+def test_prompt_template_enters_the_key() -> None:
+    """The template, the label order and each label's definition are in the call's key."""
+    base = LocalizeEventsParams.model_validate({"instruction": "x", "labels": LABELS})
+    head = base.prompt.model_copy(update={"head": base.prompt.head + " Watch closely."})
+    swapped = dict(reversed(LABELS.items()))
+    variants = [
+        base.model_copy(update={"prompt": head}),
+        LocalizeEventsParams.model_validate({"instruction": "x", "labels": swapped}),
+        LocalizeEventsParams.model_validate({"instruction": "x", "labels": {**LABELS, "tone": "a whistle"}}),
+    ]
+    keys = {_key(base), *(_key(v) for v in variants)}
+    assert len(keys) == 4
+
+
+# The worker on the stub engine
+
+
+@logic
+def test_localized_times_state_the_models_temporal_grid_step() -> None:
+    """The step is the temporal patch over `fps`, or the reply's resolution when that is coarser."""
+    assert worker.time_step_ns(2, Fraction(2), 0.1) == NS
+    assert worker.time_step_ns(2, Fraction(25), 0.1) == NS // 10
+    assert worker.time_step_ns(2, Fraction(5), 0.1) == 400_000_000
+    [result] = _run([_item(_video(10), _audio(0.4))], fps="5")
+    segments, points = _outputs(result)
+    assert isinstance(segments, Intervals) and isinstance(points, Events)
+    assert segments.time_step_ns == points.time_step_ns == 400_000_000
+
+
+@logic
+def test_segments_and_points_are_relative_to_the_item_and_split_by_point_labels() -> None:
+    """A whole video of 0.4 s at 5 fps: the stub's first label spans half, the point label sits at the midpoint."""
+    video = _video(10)
+    [result] = _run([_item(video, _audio(0.4))], fps="5", point_labels=["tone"])
+    segments, points = _outputs(result)
+    assert segments.clock_id == points.clock_id == video.anchor.clock_id
+    assert list(zip(segments.label.tolist(), segments.start_ns.tolist(), segments.end_ns.tolist(), strict=True)) == [
+        ("square", 0, 200_000_000)
+    ]
+    assert (points.label.tolist(), points.time_ns.tolist(), points.value) == (["tone"], [200_000_000], None)
+    assert result["notes"] == [{"backend": "vllm", "counts": dict.fromkeys(reply.COUNT_KEYS, 0)}]
+
+
+@logic
+def test_refused_window_halved_then_absent() -> None:
+    """A window over the stub's frame limit is halved and its halves rebased; below `min_window_s` it is Absent."""
+    video = _video(96)
+    [result] = _run([_item(video, _audio(3.84))], fps="5", min_window_s=0.5)
+    segments, _ = _outputs(result)
+    assert segments.start_ns.tolist() == [0, 960_000_000, 1_920_000_000, 2_880_000_000]
+    assert result["notes"][0]["counts"]["refused"] == 3
+    [refused] = _run([_item(video, _audio(3.84))], fps="5", min_window_s=1.0)
+    assert refused["outputs"]["segments"]["cause"] == refused["outputs"]["points"]["cause"] == "too-long"
+
+
+@logic
+def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt() -> None:
+    """With an `Absent` audio the window carries no audio and the prompt's head is the one without sound."""
+    seen: list[worker.Window] = []
+
+    class Recording(worker.StubEngine):
+        def answer(self, window: worker.Window) -> str:
+            seen.append(window)
+            return "[]"
+
+    state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
+    state.engine, state.settings = Recording(), params["backend_params"]["settings"]
+    worker.handle(state, [_item(_video(10))], params)
+    worker.handle(state, [_item(_video(10), _audio(0.4))], params)
+    assert seen[0].audio is None and "silent" in seen[0].prompt
+    assert seen[1].audio is not None and seen[1].audio.shape == (round(0.4 * RATE),) and "soundtrack" in seen[1].prompt
+
+
+@logic
+def test_each_window_carries_its_own_span_of_the_audio() -> None:
+    """A halved clip's windows each carry the audio of their own span, at the model's rate."""
+    seen: list[worker.Window] = []
+
+    class Recording(worker.StubEngine):
+        def answer(self, window: worker.Window) -> str:
+            seen.append(window)
+            return super().answer(window)
+
+    state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5", min_window_s=0.5)
+    state.engine, state.settings = Recording(), params["backend_params"]["settings"]
+    audio = _audio(3.84)
+    audio["groups"]["audio"]["data"] = numpy.arange(round(3.84 * RATE), dtype=numpy.float32)[None, :]
+    worker.handle(state, [_item(_video(96), audio)], params)
+    answered = [w for w in seen if w.frames.shape[0] <= worker.STUB_MAX_FRAMES]
+    assert [w.audio.shape[0] for w in answered if w.audio is not None] == [round(0.96 * RATE)] * 4
+    assert [int(w.audio[0]) for w in answered if w.audio is not None] == [round(k * 0.96 * RATE) for k in range(4)]
+
+
+@logic
+@pytest.mark.parametrize(
+    ("audio", "fault"), [(_audio(0.4, channels=2), ContentFault), (_audio(0.4, rate=8000), ContentFault)]
+)
+def test_audio_the_model_does_not_take_is_refused(audio: dict[str, Any], fault: type[Exception]) -> None:
+    """Stereo audio and another sampling rate are refused, naming what to do: the engine never resamples."""
+    [result] = _run([_item(_video(10), audio)], fps="5")
+    assert isinstance(result["error"], fault)
+
+
+@logic
+def test_a_rate_that_does_not_divide_the_frame_rate_is_refused() -> None:
+    """`fps` follows `video.embeddings`' rule: 6 does not divide 25 and is refused, naming the rates that do."""
+    [result] = _run([_item(_video(10), _audio(0.4))], fps="6")
+    assert isinstance(result["error"], UnsupportedInput) and "25" in str(result["error"])
+
+
+@logic
+def test_a_clip_is_read_from_its_span_alone() -> None:
+    """A clip of frames 20 to 30 gives the stub the clip's frames, its times on the clip's own clock."""
+    video = _video(40)
+    span = (20 * STEP, 30 * STEP)
+    [(_, root)] = frames.StubFrames().roots(wire_form(video), [span])
+    clip = from_wire_form(clip_wire(wire_form(video), span, str(root), None))
+    assert isinstance(clip, Video)
+    clip = clip.model_copy(update={"stamp": video_io.stamp(clip.source)})
+    [result] = _run([_item(clip, _audio(0.4))], fps="5")
+    segments, _ = _outputs(result)
+    assert segments.clock_id == clip.anchor.clock_id and segments.end_ns.tolist() == [200_000_000]
+
+
+@logic
+def test_a_fault_of_one_item_leaves_the_others() -> None:
+    """An injected content fault fails its item alone."""
+    items = [_item(_video(10, "a"), _audio(0.4), "a"), _item(_video(10, "b"), _audio(0.4), "b")]
+    results = worker.handle(
+        worker.load({"stub": True, "device": "cpu"}), items, {**_params(fps="5"), FAULT_KEY: {"fail_items": ["a"]}}
+    )
+    assert "error" in results[0] and "outputs" in results[1]
+
+
+@logic
+def test_one_worker_holds_one_engine() -> None:
+    """A request with other engine settings than the started engine's is refused."""
+    state = worker.load({"stub": True, "device": "cpu"})
+    params = _params(fps="5")
+    worker.handle(state, [_item(_video(10), _audio(0.4))], params)
+    other = {**params, "backend_params": {"settings": {**params["backend_params"]["settings"], "max_num_seqs": 2}}}
+    with pytest.raises(ValueError, match="other settings"):
+        worker.handle(state, [_item(_video(10), _audio(0.4))], other)
+
+
+@logic
+def test_batch_invariant_vllm_omni() -> None:
+    """Each item is answered alone: an item's outputs and notes are the same in a batch and on its own."""
+    items = [_item(_video(n, f"v{n}"), _audio(n / AVI_FPS), f"v{n}") for n in (10, 15, 40)]
+    together = _run(items, fps="5", min_window_s=0.5)
+    alone = [_run([item], fps="5", min_window_s=0.5)[0] for item in items]
+    for a, b in zip(together, alone, strict=True):
+        assert json.dumps(a["notes"]) == json.dumps(b["notes"])
+        assert _outputs(a)[0] == _outputs(b)[0] and _outputs(a)[1] == _outputs(b)[1]
+
+
+@logic
+def test_localized_events_within_a_frame_match_under_close() -> None:
+    """Two results one model grid step apart agree under the run config's comparison; two steps apart do not."""
+    step = 400_000_000
+
+    def events(t: int) -> dict[str, Any]:
+        found = Events(
+            time_ns=numpy.array([t], dtype=numpy.int64),
+            label=numpy.array(["tone"]),
+            value=None,
+            clock_id="c",
+            time_step_ns=step,
+        )
+        return {"points": wire_form(found)}
+
+    thresholds = RunConfig().thresholds
+    assert compare(events(NS), events(NS + step), thresholds).agree
+    assert not compare(events(NS), events(NS + 2 * step + 1), thresholds).agree
+
+
+# Declarations
+
+
+@logic
+def test_the_backend_is_the_pinned_model_in_its_own_env_reading_clips() -> None:
+    """Backend `vllm` runs the catalogue's Qwen3-Omni, pinned by commit with its license, on cuda, reading clips."""
+    [spec] = REGISTRY.backends(TASK)
+    assert (spec.name, spec.stack, spec.env.kind, spec.env.name, spec.devices) == (
+        "vllm",
+        "vllm",
+        "isolated",
+        "vllm-video",
+        ("cuda",),
+    )
+    assert spec.reads_clips and spec.batch_invariant
+    entry = CATALOGUE.entry(worker.QWEN3_OMNI)
+    assert len(entry.revision) == 40 and entry.default_for == (TASK,)
+    assert entry.license is not None and entry.license.expression == "Apache-2.0"
+    assert vllm_backend.packaged_engine().limit_mm_per_prompt.video == 1
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith((f"{TASK}::", f"{TASK}/vllm::"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and backend satisfy the generated contract."""
+    case()
+
+
+MEMBERS = Path(__file__).parents[1] / "consolidation" / "members.yaml"

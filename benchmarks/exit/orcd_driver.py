@@ -347,6 +347,7 @@ ENV_IMPORTS = {
     "speechbrain": ("isolated", ["torch", "speechbrain"]),
     "video-transformers": ("isolated", ["torch", "torchvision", "transformers", "av"]),
     "vllm-server": ("server", ["vllm"]),
+    "vllm-video": ("isolated", ["vllm", "av"]),
     "yamnet": ("isolated", ["tensorflow", "huggingface_hub"]),
 }
 

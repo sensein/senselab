@@ -1,0 +1,168 @@
+"""`signal.merge_windows`: per-window intervals rebased onto the parent clock, same-label spans chained within a gap."""
+
+from typing import Any
+
+import numpy
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from senselab.signal.tasks import merge_windows as mw
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.signal_samples import Refused, Run
+from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
+
+LOCK_RECORDS = packaged_lock_records("senselab")
+PARENT = "parent-clock"
+STEP = NS_PER_S // 10
+SLOW = settings(max_examples=50, deadline=None)
+
+
+def _windows(pairs: list[tuple[float, float]]) -> Intervals:
+    return Intervals(
+        start_ns=numpy.array([round(a * NS_PER_S) for a, _ in pairs], dtype=numpy.int64),
+        end_ns=numpy.array([round(b * NS_PER_S) for _, b in pairs], dtype=numpy.int64),
+        label=numpy.array(["window"] * len(pairs)),
+        clock_id=PARENT,
+        time_step_ns=STEP,
+    )
+
+
+def _segments(clock: str, rows: list[tuple[str, float, float]], step: int = STEP) -> Intervals:
+    return Intervals(
+        start_ns=numpy.array([round(a * NS_PER_S) for _, a, _ in rows], dtype=numpy.int64),
+        end_ns=numpy.array([round(b * NS_PER_S) for _, _, b in rows], dtype=numpy.int64),
+        label=numpy.array([lab for lab, _, _ in rows], dtype=str),
+        clock_id=clock,
+        time_step_ns=step,
+    )
+
+
+def _rows(found: Intervals) -> list[tuple[str, int, int]]:
+    return list(zip(found.label.tolist(), found.start_ns.tolist(), found.end_ns.tolist(), strict=True))
+
+
+def _merged(run: Run, segments: list[Any], windows: Intervals, **params: Any) -> Intervals:  # noqa: ANN401
+    out = run(mw, {"gap_s": 1.0, **params}, segments=[wire_form(s) for s in segments], windows=windows)["merged"]
+    assert isinstance(out, Intervals)
+    return out
+
+
+@pytest.mark.logic
+def test_merged_times_on_parent_clock(run: Run) -> None:
+    """Each element's times move by its window's start onto the windows' clock, at the elements' time step."""
+    windows = _windows([(0, 30), (20, 50)])
+    first = _segments("w0", [("a", 2, 4)])
+    second = _segments("w1", [("b", 5, 6)])
+    merged = _merged(run, [first, second], windows)
+    assert merged.clock_id == PARENT and merged.time_step_ns == STEP
+    assert _rows(merged) == [("a", 2 * NS_PER_S, 4 * NS_PER_S), ("b", 25 * NS_PER_S, 26 * NS_PER_S)]
+
+
+@pytest.mark.logic
+def test_merge_windows_chains_within_gap(run: Run) -> None:
+    """Same-label spans that overlap or lie at most `gap_s` apart become one; other labels and wider gaps stay apart."""
+    windows = _windows([(0, 30), (20, 50)])
+    first = _segments("w0", [("a", 10, 25), ("b", 26, 27)])
+    second = _segments("w1", [("a", 4, 8), ("a", 9.5, 10), ("b", 9, 9.5)])
+    merged = _merged(run, [first, second], windows, gap_s=1.0)
+    assert _rows(merged) == [
+        ("a", 10 * NS_PER_S, 28 * NS_PER_S),
+        ("b", 26 * NS_PER_S, 27 * NS_PER_S),
+        ("b", 29 * NS_PER_S, 29_500_000_000),
+        ("a", 29_500_000_000, 30 * NS_PER_S),
+    ]
+    tight = _merged(run, [first, second], windows, gap_s=0.0)
+    assert ("a", 29_500_000_000, 30 * NS_PER_S) in _rows(tight) and ("a", 10 * NS_PER_S, 28 * NS_PER_S) in _rows(tight)
+
+
+@pytest.mark.logic
+def test_merge_windows_keeps_points_and_drops_short_spans(run: Run) -> None:
+    """A zero-length span is kept at `min_duration_s` 0; a merged span shorter than `min_duration_s` is dropped."""
+    windows = _windows([(0, 10)])
+    found = _segments("w0", [("p", 3, 3), ("a", 5, 5.5), ("a", 7, 9)])
+    assert _rows(_merged(run, [found], windows, gap_s=0.0)) == [
+        ("p", 3 * NS_PER_S, 3 * NS_PER_S),
+        ("a", 5 * NS_PER_S, 5_500_000_000),
+        ("a", 7 * NS_PER_S, 9 * NS_PER_S),
+    ]
+    assert _rows(_merged(run, [found], windows, gap_s=0.0, min_duration_s=1.0)) == [("a", 7 * NS_PER_S, 9 * NS_PER_S)]
+
+
+@pytest.mark.logic
+def test_an_absent_window_adds_nothing_and_keeps_the_others_in_place(run: Run) -> None:
+    """An element that is `Absent` (a window refused as too long) is skipped; the others keep their own window."""
+    windows = _windows([(0, 30), (20, 50), (40, 70)])
+    refused = Absent(cause_class="content", cause="too-long")
+    third = _segments("w2", [("a", 1, 2)])
+    merged = _merged(run, [_segments("w0", []), refused, third], windows)
+    assert _rows(merged) == [("a", 41 * NS_PER_S, 42 * NS_PER_S)]
+
+
+@pytest.mark.logic
+def test_merge_windows_refuses_mixed_steps(refused: Refused) -> None:
+    """Elements on two time steps are refused: a merge would invent a resolution."""
+    windows = _windows([(0, 30), (20, 50)])
+    found = [wire_form(_segments("w0", [("a", 1, 2)])), wire_form(_segments("w1", [("a", 1, 2)], step=STEP * 2))]
+    err = refused(mw, {"gap_s": 1.0}, segments=found, windows=windows)
+    assert isinstance(err, ContentFault) and "time step" in str(err)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("count", "absent"),
+    [(1, False), (3, False), (2, True)],
+    ids=["fewer", "more", "all-absent"],
+)
+def test_merge_windows_refuses_what_it_cannot_place(refused: Refused, count: int, absent: bool) -> None:
+    """One element per window, and at least one present: else a content fault."""
+    windows = _windows([(0, 30), (20, 50)])
+    one = Absent(cause_class="content", cause="too-long") if absent else _segments("w", [("a", 1, 2)])
+    err = refused(mw, {"gap_s": 1.0}, segments=[wire_form(one)] * count, windows=windows)
+    assert isinstance(err, ContentFault)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("bad", [{}, {"gap_s": -1.0}, {"gap_s": float("nan")}, {"gap_s": 1.0, "min_duration_s": -1}])
+def test_params_are_checked(bad: dict[str, Any]) -> None:
+    """`gap_s` is required and not negative; `min_duration_s` is not negative."""
+    with pytest.raises(ValueError):
+        mw.MergeWindowsParams.model_validate(bad)
+
+
+@pytest.mark.logic
+@SLOW
+@given(
+    st.lists(st.tuples(st.sampled_from("ab"), st.integers(0, 300), st.integers(0, 50)), min_size=0, max_size=12),
+    st.integers(0, 30),
+)
+def test_merge_covers_exactly_the_union_closed_by_the_gap(rows: list[tuple[str, int, int]], gap: int) -> None:
+    """Property: per label, the merge covers what the rows cover, its spans are ordered and none lies within the gap."""
+    rows = [(lab, start, start + length) for lab, start, length in rows]
+    found = mw.merge(
+        [_segments("w0", [(lab, a / 10, b / 10) for lab, a, b in rows])], _windows([(0, 40)]), gap * STEP, 0
+    )
+    for label in "ab":
+        mine = sorted((a, b) for lab, a, b in _rows(found) if lab == label)
+        assert all(b0 + gap * STEP < a1 for (_, b0), (a1, _) in zip(mine, mine[1:], strict=False))
+        for _, a, b in (r for r in rows if r[0] == label):
+            assert any(s <= a * STEP and b * STEP <= e for s, e in mine)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith(("signal.merge_windows::", "signal.merge_windows/numpy::"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and backend satisfy the generated contract."""
+    case()

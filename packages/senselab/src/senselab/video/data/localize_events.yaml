@@ -1,0 +1,34 @@
+format: localize-events-settings@1.0
+# The packaged settings of `video.localize_events` and of the `localize_events` pipeline.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# The prompt of one window: `head` (or `head_without_audio` when the item has no audio) and `rules`, around the
+# call's instruction and labels. `{win}` is the window's length in seconds, one decimal; `{example}` the first label.
+prompt:
+  head: >-
+    You are watching {win} seconds of a recording, with its soundtrack. Time in this clip starts at 0.0 seconds and
+    ends at {win} seconds.
+  head_without_audio: >-
+    You are watching {win} seconds of a silent recording. Time in this clip starts at 0.0 seconds and ends at {win}
+    seconds.
+  rules: |-
+    Rules:
+    - Report every separate occurrence as its own item; the same label may occur several times, and different labels may occur in the same clip.
+    - start_s and end_s are seconds from the start of this clip, between 0.0 and {win}, with one decimal; end_s is after start_s.
+    - Use only the labels listed above, spelled exactly.
+    - If nothing from the list occurs in this clip, reply with an empty list: []
+    Reply with only a JSON list and no other text, for example [{{"label": "{example}", "start_s": 2.5, "end_s": 6.0}}]
+# The resolution the rules ask the reply's times in, in seconds.
+reply_resolution_s: 0.1
+# The frame-sampling rate a call takes when it names none: an exact rate (`video.embeddings`' rule).
+fps: '2'
+# A window the engine refuses as too long is halved while its halves are at least this long, in seconds.
+min_window_s: 4.0
+# The most tokens a reply may take.
+max_new_tokens: 2048
+# The pipeline's windows: their length and the hop between starts, in seconds.
+window:
+  length_s: 30.0
+  hop_s: 20.0
+# The pipeline's merge: spans of one label at most this far apart are chained, in seconds.
+gap_s: 1.0

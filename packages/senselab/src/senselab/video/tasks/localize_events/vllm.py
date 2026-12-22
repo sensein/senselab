@@ -1,0 +1,312 @@
+"""Worker of backend `vllm` of `video.localize_events`: one `segments` and one `points` wire form per clip.
+
+The item is a `video@3.0` clip (or a whole video) and its `audio@3.0` audio, or an absent one. Frames are taken every
+`d`th, `fps` dividing the frame rate exactly (`frames.stride_or_refuse`), from the clip's span alone; the audio is
+mono at the model's rate. The engine answers one window at a time, greedy, its reply constrained to the label set by
+a JSON schema, then validated (`reply.parse`); a window it refuses as too long is halved down to `min_window_s`, and
+one still refused makes both outputs `Absent` (`too-long`). The validation counts are the item's `validation` note.
+`load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub engine and the stub frame reader);
+the engine starts at the first request, with the request's engine settings. `vllm`, `transformers` and `av` load
+there.
+"""
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import Any
+
+import numpy
+from senselab_worker.fake import injected
+from senselab_worker.faults import ContentFault
+from senselab_worker.notes import validation
+from senselab_worker.units import NS_PER_S
+
+from senselab.item_faults import init_model, mono_check, per_item, wire_audio
+from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, stride_or_refuse
+from senselab.signal.tasks.windowing import intervals_wire
+from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, prompt, schema
+
+WORKER_MODULE = "senselab.video.tasks.localize_events.vllm"
+QWEN3_OMNI = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+BACKEND = "vllm"
+STUB_TEMPORAL_PATCH = 2
+STUB_AUDIO_RATE = 16_000
+STUB_MAX_FRAMES = 8
+"""The stub engine refuses a window holding more frames than this, as the real one refuses one too long."""
+TOO_LONG: dict[str, Any] = {"format": "absent@1.0", "cause_class": "content", "cause": "too-long", "source": None}
+"""Both outputs of an item whose shortest window is still refused."""
+_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+
+
+class Refused(Exception):  # noqa: N818 - the engine's answer, as its callers name it
+    """The engine refused a window as too long for its context or its encoder cache."""
+
+
+@dataclass(frozen=True)
+class Window:
+    """What the engine is asked about one window: the prompt, the label schema, frames at `fps`, mono audio."""
+
+    prompt: str
+    schema: dict[str, Any]
+    frames: numpy.ndarray
+    fps: Fraction
+    audio: numpy.ndarray | None
+    max_new_tokens: int
+
+
+class StubEngine:
+    """The fake stack's engine: refuses more than `STUB_MAX_FRAMES` frames; else one item per label over the window.
+
+    The first label's item spans the window's first half, every other label's is its midpoint, so replies depend on
+    the window and the labels only.
+    """
+
+    temporal_patch = STUB_TEMPORAL_PATCH
+    audio_rate = STUB_AUDIO_RATE
+
+    def answer(self, window: Window) -> str:
+        """Return the reply to `window`.
+
+        Raises:
+            Refused: if the window holds more than `STUB_MAX_FRAMES` frames.
+        """
+        if window.frames.shape[0] > STUB_MAX_FRAMES:
+            raise Refused(f"{window.frames.shape[0]} frames")
+        length = round(float(window.frames.shape[0] / window.fps), 1)
+        labels = window.schema["items"]["properties"]["label"]["enum"]
+        items = [{"label": labels[0], "start_s": 0.0, "end_s": round(length / 2, 1)}]
+        items += [{"label": name, "start_s": length / 2, "end_s": length / 2} for name in labels[1:]]
+        return str(items).replace("'", '"')
+
+
+class Engine:
+    """vLLM's offline engine over the pinned model, one request at a time, greedy, its reply under a JSON schema."""
+
+    def __init__(self, model: Mapping[str, Any], settings: Mapping[str, Any]) -> None:
+        """Start the engine of hub model `model` (`id`, `identity` a 40-hex commit) with the engine `settings`."""
+        os.environ["VLLM_USE_FLASHINFER_SAMPLER"] = "1" if settings["flashinfer_sampler"] else "0"
+        from transformers import AutoConfig, AutoProcessor  # noqa: PLC0415 - loads with the engine
+        from vllm import LLM  # noqa: PLC0415 - as above
+
+        name, commit = str(model["id"]), str(model["identity"])
+        processors: Any = AutoProcessor  # untyped in some transformers releases
+        self.processor = processors.from_pretrained(name, revision=commit)
+        config = AutoConfig.from_pretrained(name, revision=commit)
+        self.temporal_patch = int(config.thinker_config.vision_config.temporal_patch_size)
+        self.audio_rate = int(self.processor.feature_extractor.sampling_rate)
+        engine = {k: v for k, v in settings.items() if k != "flashinfer_sampler"}
+        self.llm = LLM(model=name, revision=commit, tokenizer_revision=commit, seed=0, **engine)
+
+    def answer(self, window: Window) -> str:
+        """Return the engine's reply to `window`.
+
+        Raises:
+            Refused: if the engine refuses the request at validation (too long for its context or encoder cache).
+        """
+        from vllm import SamplingParams  # noqa: PLC0415 - loads with the engine
+        from vllm.exceptions import VLLMValidationError  # noqa: PLC0415 - as above
+        from vllm.sampling_params import StructuredOutputsParams  # noqa: PLC0415 - as above
+
+        content: list[dict[str, Any]] = [{"type": "video"}, {"type": "text", "text": window.prompt}]
+        text = self.processor.apply_chat_template(
+            [{"role": "user", "content": content}], add_generation_prompt=True, tokenize=False
+        )
+        data: dict[str, Any] = {"video": window.frames}
+        kwargs: dict[str, Any] = {"fps": [float(window.fps)]}
+        if window.audio is not None:
+            data["audio"] = (window.audio, self.audio_rate)
+            kwargs["use_audio_in_video"] = True
+        sampling = SamplingParams(
+            temperature=0,
+            max_tokens=window.max_new_tokens,
+            structured_outputs=StructuredOutputsParams(json=window.schema),
+        )
+        try:
+            [out] = self.llm.generate(
+                {"prompt": text, "multi_modal_data": data, "mm_processor_kwargs": kwargs}, sampling, use_tqdm=False
+            )
+        except VLLMValidationError as error:
+            raise Refused(str(error)) from error
+        return str(out.outputs[0].text)
+
+
+@dataclass
+class State:
+    """A loaded backend: the model to start (None for the stub), the frame reader, and the engine once started."""
+
+    model: Mapping[str, Any] | None
+    frames: StubFrames | PyAvFrames
+    engine: StubEngine | Engine | None = None
+    settings: dict[str, Any] = field(default_factory=dict)
+
+    def started(self, settings: Mapping[str, Any]) -> StubEngine | Engine:
+        """Return the engine, started with `settings` on the first call.
+
+        Raises:
+            ValueError: if `settings` differ from those it started with: a worker holds one engine.
+        """
+        if self.engine is None:
+            self.engine = StubEngine() if self.model is None else Engine(self.model, settings)
+            self.settings = dict(settings)
+        elif dict(settings) != self.settings:
+            raise ValueError("this worker's engine started with other settings; a new worker starts the new engine")
+        return self.engine
+
+
+def load(init: dict[str, Any]) -> State:
+    """Return the worker's state from `init`.
+
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `"stub": True` for the stub engine and the stub frame reader; it may hold `array_dir`.
+
+    Raises:
+        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+    """
+    model = init_model(init, _INIT_KEYS, BACKEND)
+    return State(None, StubFrames()) if model is None else State(dict(model), PyAvFrames())
+
+
+def state_bytes(state: State) -> int:  # noqa: ARG001 - the engine holds its own device memory
+    """Return 0: the engine's weights live in its own process, outside this worker's accounting."""
+    return 0
+
+
+def time_step_ns(temporal_patch: int, fps: Fraction, resolution_s: float) -> int:
+    """Return the coarser of the model's temporal grid (`temporal_patch` frames at `fps`) and the reply's resolution."""
+    return max(round(Fraction(temporal_patch) / fps * NS_PER_S), round(Fraction(str(resolution_s)) * NS_PER_S))
+
+
+@dataclass
+class _Item:
+    """One item being answered: its frames, audio, the request's params, and the counts so far."""
+
+    state: State
+    engine: StubEngine | Engine
+    video: Mapping[str, Any]
+    line: Timeline
+    taken: numpy.ndarray
+    fps: Fraction
+    audio: numpy.ndarray | None
+    params: Mapping[str, Any]
+    counts: dict[str, int]
+
+    def ask(self, start_ns: int, end_ns: int) -> list[Row]:
+        """Return the validated items of window `[start_ns, end_ns)` on the item's clock, halving a refused window.
+
+        Raises:
+            Refused: if a window no shorter than `min_window_s` twice over is still refused.
+        """
+        times = self.line.times_ns[self.taken]
+        chosen = self.taken[(times >= start_ns) & (times < end_ns)]
+        audio = None
+        if self.audio is not None:
+            rate = self.engine.audio_rate
+            audio = self.audio[start_ns * rate // NS_PER_S : end_ns * rate // NS_PER_S]
+        labels = [(lab["name"], lab["definition"]) for lab in self.params["labels"]]
+        head = self.params["prompt"]["head" if audio is not None else "head_without_audio"]
+        template = {"head": head, "rules": self.params["prompt"]["rules"]}
+        window = Window(
+            prompt(template, self.params["instruction"], labels, end_ns - start_ns),
+            schema([name for name, _ in labels]),
+            self.state.frames.pixels(self.video, chosen),
+            self.fps,
+            audio,
+            int(self.params["max_new_tokens"]),
+        )
+        try:
+            text = self.engine.answer(window)
+        except Refused:
+            half = (end_ns - start_ns) // 2
+            if half < round(Fraction(str(self.params["min_window_s"])) * NS_PER_S):
+                raise
+            self.counts["refused"] += 1
+            return self.ask(start_ns, start_ns + half) + self.ask(start_ns + half, end_ns)
+        rows, counts = parse(
+            text,
+            [name for name, _ in labels],
+            end_ns - start_ns,
+            self.params["point_labels"],
+            bool(self.params["strict"]),
+        )
+        for name, n in counts.items():
+            self.counts[name] += n
+        return [(label, start + start_ns, end + start_ns) for label, start, end in rows]
+
+
+def _events_wire(rows: list[Row], clock_id: str, step_ns: int) -> dict[str, Any]:
+    return {
+        "format": "events@2.0",
+        "time_ns": numpy.array([start for _, start, _ in rows], dtype=numpy.int64),
+        "label": numpy.array([label for label, _, _ in rows], dtype=str),
+        "value": None,
+        "clock_id": clock_id,
+        "time_step_ns": step_ns,
+    }
+
+
+def _audio(value: Any, rate: int) -> numpy.ndarray | None:  # noqa: ANN401 - a wire form
+    if isinstance(value, Mapping) and str(value.get("format", "")).startswith("absent@"):
+        return None
+    samples, sampling_rate, clock = wire_audio(value)
+    return mono_check(samples, sampling_rate, clock, rate, BACKEND)[0]
+
+
+def _fps(line: Timeline, given: str | None) -> tuple[int, Fraction]:
+    """Return the frame stride and the rate frames are taken at: `given`, or the item's own rate when None."""
+    if given is not None:
+        fps = Fraction(given)
+        return stride_or_refuse(line, fps), fps
+    rate = native_rate(line)
+    if rate is None:
+        raise ContentFault("the item's frame rate is not a ratio its frame times tell; give fps")
+    return 1, rate
+
+
+def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one `{"outputs": {"segments": ..., "points": ...}, "notes": [<validation>]}` per item, or its fault.
+
+    `params` holds the task's params and `backend_params` `{"settings": <engine settings>}`.
+
+    Raises:
+        ValueError: on a backend param other than `settings`.
+    """
+    backend = dict(params.get("backend_params") or {})
+    if set(backend) - {"settings"}:
+        raise ValueError(f"unknown backend params {sorted(set(backend) - {'settings'})}; known: ['settings']")
+    engine = state.started(backend.get("settings") or {})
+    points = set(params["point_labels"])
+    counted: dict[str, dict[str, int]] = {}
+
+    def localize(item: dict[str, Any]) -> dict[str, Any]:
+        video = item["inputs"]["video"]
+        line = state.frames.timeline(video)
+        stride, fps = _fps(line, params["fps"])
+        counts = counted[str(item["id"])] = dict.fromkeys(COUNT_KEYS, 0)
+        answered = _Item(
+            state,
+            engine,
+            video,
+            line,
+            numpy.arange(0, line.times_ns.size, stride),
+            fps,
+            _audio(item["inputs"]["audio"], engine.audio_rate),
+            params,
+            counts,
+        )
+        try:
+            rows = sorted(answered.ask(0, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
+        except Refused:
+            return {"segments": TOO_LONG, "points": TOO_LONG}
+        step = time_step_ns(engine.temporal_patch, fps, params["reply_resolution_s"])
+        clock = video["anchor"]["clock_id"]
+        spans = [r for r in rows if r[0] not in points]
+        segments = intervals_wire([r[1] for r in spans], [r[2] for r in spans], [r[0] for r in spans], clock, step)
+        segments["label"] = numpy.array([r[0] for r in spans], dtype=str)
+        return {"segments": segments, "points": _events_wire([r for r in rows if r[0] in points], clock, step)}
+
+    results = per_item(items, injected(params), localize)
+    for item, result in zip(items, results, strict=True):
+        if "outputs" in result:
+            result["notes"] = [validation(BACKEND, counted[str(item["id"])])]
+    return results
