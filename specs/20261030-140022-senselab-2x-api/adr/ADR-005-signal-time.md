@@ -213,21 +213,25 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   the source `Video` with a `span` (`ClipSpan`: `start_ns`, `end_ns`, on the source container's clock) and a `frames_root`;
   the two come together, and a whole video has neither. The wire form is `video@3.0` (`source`, `stamp`, `identity`,
   `anchor`, `span`, `frames_root`); a store entry holds a clip of a kept blob as `video-blob@3.0` (blob, span, root) and a
-  clip of any other file as its `video@3.0` form, whose stat fields are read again from the file when the entry is read
-  (`blobs.resolved`); a file that is gone or of another size makes the entry lost, so the job runs again. `video@1`,
+  clip of any other file as its `video@3.0` form with the stamp of the file it was cut from. When the entry is read or
+  checked for reuse (`blobs.resolved`, `blobs.missing`), stat fields that differ from the file's send it to be hashed
+  again, and a file that is gone or holds other bytes makes the entry lost, so the job runs again (round 4, R3-I2). `video@1`,
   `video@2`, `video-blob@1` and `video-blob@2` are retired.
-- A clip holds the source's frames at or after the span's start and before its end, and each audio stream's packets whose
-  time, on the grid, falls in the span. Readers decode only that: the video stream from a seek to the last keyframe at or
-  before the start (none at the container's start), each audio stream's packets from a seek of their own. `signal.windows`
+- A clip holds the source's frames at or after the span's start and before its end, and each audio stream's packets through
+  the last whose time on the grid is at or before the span's end, from a pre-roll: the packets in the 320 ms before the
+  span's start on the grid and at least the two before the first packet in it (`frames.audio_window`; the 320 ms is
+  derived in `config-derivations.md`). Readers decode only that: the video stream from a seek to the last keyframe at or
+  before the start, each audio stream's packets from a seek of their own, repeated twice as far back when it lands after
+  the pre-roll's start; a seek to the container's start reaches its priming packets. `signal.windows`
   of a clip, a crop of a clip and `multimodal.demux` of a clip read the span alone.
-- **Identity.** A clip is identified by its root (`"content:" + identity_digest("video-frames@3", {"frames": root})`), so
+- **Identity.** A clip is identified by its root (`"content:" + identity_digest("video-frames@4", {"frames": root})`), so
   equal frames cut from two containers share one job and no encoder is involved. The root is `content_root` over chunks of
   the stream on the `content_identity` chunk grid: a header (time grid, pixel layout, size), each frame's time and its pixel
   bytes as decoded (native layout), then per audio stream its description (index, codec, rate, channels, setup bytes) and
   each packet's time, byte length and bytes, then the clip's length and the counts. A time is taken on the 1 ms grid and then
   from the grid time of the span's start, which is the clip's zero; the clip's length is its end on the grid less the zero.
-  Audio is in the identity as packets, not decoded samples, so `demux` of two clips of one root is one result and the root
-  does not depend on a float decoder. The phase condition of R-385 stands: a stream copy of one timeline gives one root in
+  Audio is in the identity as packets, pre-roll included, not decoded samples, so the root does not depend on a float
+  decoder. (`video-frames@3` covered no pre-roll; round 4 bumped it.) The phase condition of R-385 stands: a stream copy of one timeline gives one root in
   any container; the same frames at another sub-millisecond phase do not.
 - A clip's timeline is a function of what its root names: its frames' grid times from its zero, its length, and their median
   spacing as its step (its length for one frame). Its clock is its identity, and its absolute start is the input's plus the
@@ -236,14 +240,22 @@ This states in the ADR a rule that `design.md` §2 held alone (R-130).
   frames of the clip's timeline, and the new span is their times on the source's clock. It equals the direct crop of the
   matching source spans.
 - **Binding a stated root (R1-B1).** A clip is bound as an input, from an object or a wire mapping, only when the record of
-  (source content, span) holds its root; anything else is `InputUnreadable` before a key is formed. Records are files under
-  senselab's cache root (`2x/clips/<content>/<start>-<end>`, `runtime/clips.py`), written once, by the host, wherever it
-  hands a clip out of an entry (`blobs.resolved`, the read of every call result and node input). They are there and not in
+  (source content, span) holds its root; anything else is `InputUnreadable` before a key is formed. Records are empty files
+  under senselab's cache root named by the root (`2x/clip-roots/<content>/<start>-<end>/<root>`, `runtime/clips.py`), so a
+  span may hold the roots of several digest definitions and a stale one never blocks a new one (R3-I1); the host writes them
+  wherever it hands a clip out of an entry (`blobs.resolved`, the read of every call result and node input). They are there and not in
   the result store because `bind_input` runs before a run's store is chosen, and a clip served from a group's store is
   recorded where it is read. A worker that reads a clip digests its span again; a root that differs is a content fault, so a
   record can be wrong only if the worker was.
-- `multimodal.demux` of a clip decodes the span's audio packets alone, by a decoder that saw no other, and places them on the
-  clip's clock from the grid time of the first decoded sample.
+- `multimodal.demux` of a clip is the whole stream's demux in the span on the grid (R3-B1): it decodes the clip's packets
+  with a fresh decoder, drops the pre-roll's output and keeps exactly the samples the whole stream's audio, numbered from the
+  container's start, holds in the span. The first decoded sample is placed by its frame's time where the time base resolves
+  a sample, and else on the frame boundary nearest that time, counted from the stream's first frame, less the codec's delay
+  a fresh decoder drops (`container.frame_lattice`): Matroska's 1 ms timestamps cannot place a sample. The whole stream's
+  demux drops samples timed before the container's start (an encoder's priming) instead of shifting them onto it
+  (`multimodal.demux` `pyav` 2). Clips of one root from an MP4 and its Matroska copy then differ in placement by under a
+  millisecond where the copy's timestamps lose the priming's sub-millisecond start (16 samples at 48 kHz in the env test),
+  within the 1 ms grid the identity is defined on (R-385).
 - A video whose frames fall in one cell of the grid (over 1000 fps) cannot be cropped: `UnsupportedInput` names the grid and
   the rate (R-385).
 - A clip is the frames of a span at or after its start and before its end, widened by `pad_s` and stopped at the input's start
