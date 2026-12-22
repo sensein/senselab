@@ -53,6 +53,8 @@ import senselab.multimodal.tasks.demux.declaration
 import senselab.multimodal.tasks.demux.pyav_backend
 import senselab.video.tasks.standardize.api
 import senselab.video.tasks.standardize.ffmpeg_backend
+import senselab.video.tasks.embeddings.api
+import senselab.video.tasks.embeddings.transformers_backend
 import senselab.labels.tasks.membership
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
@@ -3653,6 +3655,107 @@ class video:
             backend_params=backend_params,
         )(video)
 
+    class Embeddings(ConfiguredTask):
+        """The configured, immutable task video.embeddings v1 (transform): video -> embedding."""
+
+        name = "video.embeddings"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            frames_per_clip: int | None = None,
+            layers: Literal["output"] = "output",
+            pool: Literal["mean"] = "mean",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                    "frames_per_clip": frames_per_clip,
+                    "layers": layers,
+                    "pool": pool,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
+            frames_per_clip: int | None = UNSET,
+            layers: Literal["output"] = UNSET,
+            pool: Literal["mean"] = UNSET,
+        ) -> "video.Embeddings":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                    "frames_per_clip": frames_per_clip,
+                    "layers": layers,
+                    "pool": pool,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def embeddings(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        frames_per_clip: int | None = None,
+        layers: Literal["output"] = "output",
+        pool: Literal["mean"] = "mean",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.Embeddings` on the inputs: exactly `video.Embeddings(model, **params)(...)`."""
+        return _video_Embeddings(
+            model,
+            fps=fps,
+            frames_per_clip=frames_per_clip,
+            layers=layers,
+            pool=pool,
+            backend_params=backend_params,
+        )(video)
+
 
 _audio_Align = audio.Align
 _audio_Classify = audio.Classify
@@ -3692,4 +3795,5 @@ _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
 _signal_Windows = signal.Windows
 _text_PiiSpans = text.PiiSpans
+_video_Embeddings = video.Embeddings
 _video_Standardize = video.Standardize

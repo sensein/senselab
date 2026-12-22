@@ -58,6 +58,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.multimodal.tasks.demux.pyav_backend",
     "senselab.video.tasks.standardize.api",
     "senselab.video.tasks.standardize.ffmpeg_backend",
+    "senselab.video.tasks.embeddings.api",
+    "senselab.video.tasks.embeddings.transformers_backend",
     "senselab.labels.tasks.membership",
     "senselab.audio.tasks.speaker_enrollment.centroid",
     "senselab.audio.tasks.speaker_similarity.similarity",

@@ -1,6 +1,7 @@
 """The packaged env license records: every locked package has one, and the provider refuses what it cannot cover."""
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -24,9 +25,36 @@ RECORDS = yaml.safe_load(lic.ENV_LICENSES.read_text())
 @pytest.mark.parametrize("env", sorted(p.stem for p in LOCKS.glob("*.txt")))
 def test_every_locked_package_has_a_record_at_its_pinned_version(env: str) -> None:
     """A lock and its records cover the same packages at the same versions, so a bump without a re-read fails."""
-    pins = lic.lock_pins((LOCKS / f"{env}.txt").read_text())
-    have = {name: entry["version"] for name, entry in RECORDS["envs"][env].items() if " bundles " not in name}
+    text = (LOCKS / f"{env}.txt").read_text()
+    pins = lic.lock_pins(text)
+    installed = _index_installed(text, pins, env)
+    have = {n: e["version"] for n, e in RECORDS["envs"][env].items() if " bundles " not in n and n not in installed}
     assert have == pins
+
+
+def _index_installed(text: str, pins: dict[str, str], env: str) -> set[str]:
+    """The records of an env that its lock body does not pin: the header's torch pins and their CUDA wheels."""
+    header = re.search(r"^# torch: (.*)$", text, re.MULTILINE)
+    named = {p.partition("==")[0] for p in header[1].split()} if header and header[1] != "none" else set()
+    return named | {n for n in RECORDS["envs"][env] if n not in pins and n.startswith(("nvidia-", "cuda-", "triton"))}
+
+
+@pytest.mark.contract
+def test_the_video_transformers_env_records_its_header_pins_and_the_cuda_wheels_they_pull_in() -> None:
+    """Torch and torchvision are recorded at the header's versions, with the NVIDIA wheels of the cu128 install.
+
+    The lock cannot pin those wheels: the builder installs them with torch from the PyTorch index, whose torch wheel
+    names them, so their versions are those of the env the records were read from and only their presence is checked.
+    """
+    text = (LOCKS / "video-transformers.txt").read_text()
+    found = re.search(r"^# torch: (.*)$", text, re.MULTILINE)
+    assert found
+    header = dict(pin.split("==") for pin in found[1].split())
+    records = RECORDS["envs"]["video-transformers"]
+    assert {n: records[n]["version"] for n in header} == header
+    assert (
+        "nvidia-cudnn-cu12" in records and records["nvidia-cudnn-cu12"]["expression"] == "LicenseRef-NVIDIA-Proprietary"
+    )
 
 
 @pytest.mark.contract

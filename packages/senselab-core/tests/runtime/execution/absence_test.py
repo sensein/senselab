@@ -33,6 +33,7 @@ CONTENT = (
     "no-video",
     "no-frames",
     "unreadable",
+    "too-short",
 )
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]

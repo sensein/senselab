@@ -13,8 +13,9 @@ RECORDED = {
     "audio.classify/transformers",
     "yamnet",
     "sepformer",
+    "video.embeddings/transformers",
 }
-"""The backends whose batch-invariance case passed on an H100 in the Task 14b, 16 and 17 ORCD runs."""
+"""The backends whose batch-invariance case passed on an H100 in the Task 14b, 16, 17 and 29f ORCD runs."""
 
 
 @pytest.mark.logic

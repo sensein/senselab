@@ -7,6 +7,7 @@ marks:
     90ddfe50b0c03cbfb798437c1968f8dcf6c6abb7: 2x/alpha-stack-ref
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
     4e2a823766190d43a848b0b79f74aea76cc9efc4: feat/video-standardize-encoding
+    5807154f8cb21f676d2a61e23038b3128a61e492: feat/video-ssl-embeddings
 ceiling: 32
 groups:
 - id: C-1
@@ -26,7 +27,7 @@ groups:
     line: 79
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 54083d023d3fb2079bc600972c9004c5763a87ac777bdcd952eb4e7f3ed6d51a
+    sha256: 1b880eb671988ad393a82912465dc83bfb9385519559a4a74ed6f07781c7716e
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1159,7 +1160,7 @@ groups:
     line: 40
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 54083d023d3fb2079bc600972c9004c5763a87ac777bdcd952eb4e7f3ed6d51a
+    sha256: 1b880eb671988ad393a82912465dc83bfb9385519559a4a74ed6f07781c7716e
     owner: 1b
     status: open
     former_defaults: {}
@@ -2110,7 +2111,7 @@ groups:
     line: 63
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 54083d023d3fb2079bc600972c9004c5763a87ac777bdcd952eb4e7f3ed6d51a
+    sha256: 1b880eb671988ad393a82912465dc83bfb9385519559a4a74ed6f07781c7716e
     owner: 1b
     status: open
     former_defaults: {}
@@ -3585,3 +3586,25 @@ groups:
       model: None
       cache_dir: None
       max_seconds: None
+- id: C-50
+  replacement: video.embeddings
+  version: '1'
+  owner: 29f
+  status: closed
+  members:
+  - name: extract_ssl_embeddings_from_video
+    task: video.embeddings
+    params:
+      pool: mean
+    backend: transformers
+    model:
+    replaces: src/senselab/video/tasks/ssl_embeddings/api.py:extract_ssl_embeddings_from_video
+    line: 72
+    mark: 5807154f8cb21f676d2a61e23038b3128a61e492
+    source: src/senselab/video/tasks/ssl_embeddings/api.py
+    sha256: 91fbc50fe892f4e40bd9b7a73d6a9e38f588a6e8bea2eb85cd43eef8ab42b65b
+    pool_sha256:
+    owner: 29f
+    status: ported
+    former_defaults:
+      device: None
