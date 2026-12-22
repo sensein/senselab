@@ -23,9 +23,10 @@ set +e
     [ "$(git -C "$WORK/checkout-1x" rev-parse HEAD)" = "$REF_1X_SHA" ]
 } 2>&1 | tee "$OUT/clone-1x.log"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "the 1.x checkout is not at $REF_1X_SHA" >&2; exit 3; }
+export SENSELAB_CACHE="$WORK/cache"
 export DETECTION_1X_METRICS="$WORK/checkout-1x/src/senselab/video/tasks/event_localization/metrics.py"
 uv run --no-sync pytest packages/senselab/tests/metrics/detection_test.py -m "logic or contract or usecase" \
   -p no:cacheprovider -q -rfEsxP --timeout=600 --basetemp="$WORK/pytest-detection" \
-  --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
+  -o log_cli=true --log-cli-level=WARNING --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 STATUS=${PIPESTATUS[0]}
 orcd_driver suite --out "$WORK/verdict.json" --tier cpu --junit "$OUT/junit.xml" --status "$STATUS"
