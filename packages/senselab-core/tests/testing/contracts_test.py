@@ -31,7 +31,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
-from senselab_core.kernel.results import TextSpans, Transcript
+from senselab_core.kernel.results import Events, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
@@ -541,6 +541,17 @@ def test_contract_text_carries_pii() -> None:
     assert isinstance(text, dict)
     content = str(text["content"])
     assert re.search(r"\b[A-Z][a-z]+ [A-Z][a-z]+\b", content) and re.search(r"\d{3}-\d{3}-\d{4}", content)
+
+
+@pytest.mark.logic
+def test_contract_events_are_labelled_instants_that_vary_with_the_item_and_port() -> None:
+    """The contract's events are a few labelled instants on the contract clock, set by the item and the port."""
+    wires = [WIRE_INPUTS["Events"](item, "reference") for item in ("i0", "i1")]
+    assert all(isinstance(wire, dict) for wire in wires)
+    first, other = (from_wire_form(wire) for wire in wires)  # type: ignore[arg-type]
+    assert isinstance(first, Events) and isinstance(other, Events)
+    assert len(first.time_ns) > 1 and len(set(first.label.tolist())) > 1 and first.clock_id == "contract-clock"
+    assert first.time_ns.tolist() != other.time_ns.tolist()
 
 
 @pytest.mark.contract
