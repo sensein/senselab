@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, backend_label
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
@@ -68,7 +68,7 @@ print(json.dumps({"start_ns": audio["start_ns"], "shape": decoded.samples.shape,
 
 
 def _python(real_worker: RealWorkers) -> str:
-    [backend] = [b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name) if b.name == "pyav"]
+    [backend] = REGISTRY.backends("multimodal.demux")
     return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
 
 
@@ -146,7 +146,8 @@ def test_batch_invariant_pyav(real_worker: RealWorkers, site_profile: Callable[.
     """The generated batch-invariance case on the real env: each item's audio batched equals its audio alone."""
     sizes = probed_sizes(site_profile())
     cases = batch_invariance_cases(REGISTRY, sizes=sizes, start=started_by(real_worker))
-    dict(cases)["test_batch_invariant_pyav"]()
+    [backend] = REGISTRY.backends("multimodal.demux")
+    dict(cases)[f"test_batch_invariant_{backend_label(REGISTRY, backend)}"]()
 
 
 def test_the_library_license_the_env_reports(

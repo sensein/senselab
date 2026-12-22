@@ -23,10 +23,10 @@ groups:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
     replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
-    line: 77
+    line: 79
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 51f776027903a6158167a794e39d236b0d52efc01da54b7dbcc6e6e550857d24
+    sha256: 54083d023d3fb2079bc600972c9004c5763a87ac777bdcd952eb4e7f3ed6d51a
     owner: 1b
     status: ported
     former_defaults: {}
@@ -42,7 +42,7 @@ groups:
     line: 84
     mark: tree
     source: packages/senselab/src/senselab/signal/tasks/windows.py
-    sha256: a9df1e457d097fedb71ecb6267efcfb31c3758e94094cd4b993b5a213e0b84b5
+    sha256: 430b4f7ee88f55f4d252ca9cb454396932628a771247dd0b8b4ff889c0977f19
     owner: Phase 5
     status: open
     former_defaults:
@@ -1156,10 +1156,10 @@ groups:
     backend: transformers
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
-    line: 38
+    line: 40
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 51f776027903a6158167a794e39d236b0d52efc01da54b7dbcc6e6e550857d24
+    sha256: 54083d023d3fb2079bc600972c9004c5763a87ac777bdcd952eb4e7f3ed6d51a
     owner: 1b
     status: open
     former_defaults: {}
@@ -1657,7 +1657,7 @@ groups:
     line: 84
     mark: tree
     source: packages/senselab/src/senselab/signal/tasks/windows.py
-    sha256: a9df1e457d097fedb71ecb6267efcfb31c3758e94094cd4b993b5a213e0b84b5
+    sha256: 430b4f7ee88f55f4d252ca9cb454396932628a771247dd0b8b4ff889c0977f19
     owner: 11c
     status: ported
     former_defaults: {}
@@ -2107,10 +2107,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 61
+    line: 63
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 51f776027903a6158167a794e39d236b0d52efc01da54b7dbcc6e6e550857d24
+    sha256: 54083d023d3fb2079bc600972c9004c5763a87ac777bdcd952eb4e7f3ed6d51a
     owner: 1b
     status: open
     former_defaults: {}

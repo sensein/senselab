@@ -41,8 +41,9 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import PlainText, Recording, StaleSource, UndecodableSource, text_identity
-from senselab_core.runtime import series_io, video_io
+from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
+from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime import clips, series_io, video_io
 from senselab_core.runtime.audio_io import DECODER, open_audio
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
@@ -58,9 +59,25 @@ from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 
 ITEM_ID = "call"
+
+
+def open_sequence(path: str | PathLike[str]) -> Recording | Video:
+    """Open the file at `path` as what it is: a sound file is an audio, any other file a video (read by its task).
+
+    Raises:
+        OSError: if it cannot be read.
+        StaleSource: if it changed while it was read.
+    """
+    try:
+        return open_audio(path)
+    except UndecodableSource:
+        return video_io.open_video(path)
+
+
 _READERS: Mapping[str, tuple[Callable[[str | PathLike[str]], Recording | Video], Callable[[], str | None]]] = {
     "Audio": (open_audio, lambda: DECODER),
     "RegularSeries": (open_audio, lambda: DECODER),
+    "Sequenced": (open_sequence, lambda: DECODER),
     "Video": (video_io.open_video, lambda: None),
 }
 
@@ -441,8 +458,9 @@ def _with_identities(model: type[BaseModel], value: Mapping[str, Any]) -> dict[s
 def input_model(port_type: str) -> type[BaseModel] | None:
     """Return the model `bind_input` holds a value of `port_type` as: the type itself, or what a protocol port binds to.
 
-    `Text` binds to `PlainText` and a type with a reader to what the reader returns; None for a type that is not a
-    kernel type, and for a protocol no one model holds (`Timed`).
+    `Text` binds to `PlainText`, `Sequenced` is described by `Audio` (a video is bound by its format tag) and a type
+    with a reader to what the reader returns; None for a type that is not a kernel type, and for a protocol no one
+    model holds (`Timed`).
     """
     kernel_type = kernel_types().get(port_type)
     if kernel_type is None:
@@ -451,24 +469,45 @@ def input_model(port_type: str) -> type[BaseModel] | None:
         return kernel_type
     if port_type == "Text":
         return PlainText
+    if port_type == "Sequenced":
+        return Audio
     if port_type not in _READERS:
         return None
     returned: type[BaseModel] = get_type_hints(_READERS[port_type][0])["return"]
     return returned
 
 
+def _checked_mapping(port: str, port_type: str, value: Mapping[str, Any]) -> object:
+    """Return the value a wire mapping holds for a port, bound by its format tag for a `Sequenced` port.
+
+    Raises:
+        InputUnreadable: the mapping is no series or video.
+    """
+    if port_type != "Sequenced":
+        model = input_model(port_type)
+        return value if model is None else model.model_validate(_with_identities(model, value))
+    try:
+        found = from_wire_form(value)
+    except ValueError as err:
+        raise InputUnreadable(f"input {port!r} is not a series or a video: {err}") from err
+    if not isinstance(found, kernel_types()["Sequenced"]):
+        raise InputUnreadable(f"input {port!r} is a {type(found).__name__}, not a series or a video")
+    return found
+
+
 def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity, object, str | None]:
     """Return an input's identity, the value its item carries and the decoder that read it from a path, if one did.
 
-    A `str` for a `Text` port is held as `PlainText`.
+    A `str` for a `Text` port is held as `PlainText`; a path or a wire mapping for a `Sequenced` port is the audio or
+    the video it is.
 
     Raises:
-        InputUnreadable: a path's file cannot be read or decoded by its port type's reader, for any cause.
+        InputUnreadable: a path's file cannot be read or decoded by its port type's reader, for any cause, a wire
+            mapping is not what its port takes, or a clip's root is not the one recorded for its span (`clips`).
     """
     decoder = None
-    model = input_model(port_type)
-    if isinstance(value, Mapping) and model is not None:
-        value = model.model_validate(_with_identities(model, value))
+    if isinstance(value, Mapping) and port_type in kernel_types():
+        value = _checked_mapping(port, port_type, value)
     if port_type == "Text" and isinstance(value, str):
         value = PlainText(content=value)
     if isinstance(value, str | PathLike) and port_type in kernel_types():
@@ -479,7 +518,14 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
             value = reader(value)
         except (OSError, StaleSource, UndecodableSource) as err:
             raise InputUnreadable(f"input {port!r} cannot be read: {err}") from err
-        decoder = named()
+        decoder = None if isinstance(value, Video) else named()
+    if isinstance(value, Video) and value.span is not None:
+        span = (value.span.start_ns, value.span.end_ns)
+        if value.frames_root is None or not clips.recorded(value.stamp.content, span, value.frames_root):
+            raise InputUnreadable(
+                f"input {port!r} is a clip whose frames root is not recorded for its source's bytes and span; crop the "
+                "source again"
+            )
     series_io.refuse_table_backed(port, value)
     return input_identity(value), value, decoder
 

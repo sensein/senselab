@@ -14,7 +14,18 @@ import numpy
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
-__all__ = ["Decoded", "NotAContainer", "decode_audio", "jitter_ns", "library_version", "probe"]
+__all__ = [
+    "Decoded",
+    "NotAContainer",
+    "decode_audio",
+    "jitter_ns",
+    "library_version",
+    "load_av",
+    "open_container",
+    "probe",
+    "streams_of",
+    "ticks_ns",
+]
 
 
 class NotAContainer(ContentFault):
@@ -31,7 +42,12 @@ class Decoded(NamedTuple):
     """The timestamp of the first frame on the container's timeline, None when frames carry none."""
 
 
-def _av() -> Any:  # noqa: ANN401 - the av module
+def load_av() -> Any:  # noqa: ANN401 - the av module
+    """Return the `av` module.
+
+    Raises:
+        ModuleNotFoundError: if `av` is not installed.
+    """
     try:
         return importlib.import_module("av")
     except ModuleNotFoundError as exc:
@@ -51,19 +67,24 @@ def jitter_ns(sampling_rate: float, time_base: Fraction) -> Fraction:
 def library_version() -> str | None:
     """Return the installed `av` version, or None when it is not installed."""
     try:
-        return str(_av().__version__)
+        return str(load_av().__version__)
     except ModuleNotFoundError:
         return None
 
 
-def _ns(ticks: int | None, time_base: Fraction | None) -> int | None:
+def ticks_ns(ticks: int | None, time_base: Fraction | None) -> int | None:
     """Return `ticks` of `time_base` seconds as integer nanoseconds, rounded half to even; None when either is None."""
     if ticks is None or time_base is None:
         return None
     return round(Fraction(ticks) * Fraction(time_base) * NS_PER_S)
 
 
-def _open(av: Any, source: BinaryIO) -> Any:  # noqa: ANN401 - an av container
+def open_container(av: Any, source: BinaryIO) -> Any:  # noqa: ANN401 - an av container
+    """Return the container `av` opens on `source`.
+
+    Raises:
+        NotAContainer: if PyAV cannot open it.
+    """
     try:
         return av.open(source)
     except av.error.FFmpegError as exc:
@@ -72,12 +93,12 @@ def _open(av: Any, source: BinaryIO) -> Any:  # noqa: ANN401 - an av container
 
 def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
     """Return the plain form of stream `s`, or None for a kind a video does not hold."""
-    start = _ns(s.start_time, s.time_base) or 0
+    start = ticks_ns(s.start_time, s.time_base) or 0
     base = {
         "index": s.index,
         "codec": s.codec_context.name,
         "start_ns": start,
-        "duration_ns": _ns(s.duration, s.time_base),
+        "duration_ns": ticks_ns(s.duration, s.time_base),
     }
     context = s.codec_context
     if s.type == "video":
@@ -110,9 +131,14 @@ def probe(source: BinaryIO) -> list[dict[str, Any]]:
         NotAContainer: if PyAV cannot open it.
         ModuleNotFoundError: if `av` is not installed.
     """
-    av = _av()
-    with _open(av, source) as opened:
-        return [found for s in opened.streams if (found := _stream(s)) is not None]
+    av = load_av()
+    with open_container(av, source) as opened:
+        return streams_of(opened)
+
+
+def streams_of(opened: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - an av container
+    """Return the video and audio streams of the open container `opened`, as `probe` does."""
+    return [found for s in opened.streams if (found := _stream(s)) is not None]
 
 
 def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av container and its decoded frames
@@ -132,8 +158,8 @@ def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> D
             that from `start_ns` (when given), or the stream holds no samples.
         ModuleNotFoundError: if `av` is not installed.
     """
-    av = _av()
-    with _open(av, source) as opened:
+    av = load_av()
+    with open_container(av, source) as opened:
         stream = opened.streams[index]
         rate = float(stream.codec_context.sample_rate)
         resampler = None
@@ -141,7 +167,7 @@ def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> D
         first_ns: int | None = None
         held = 0
         for frame in _frames(opened, index):
-            at = _ns(frame.pts, frame.time_base)
+            at = ticks_ns(frame.pts, frame.time_base)
             if at is not None:
                 jitter = jitter_ns(rate, frame.time_base)
                 if first_ns is None and start_ns is not None and abs(at - start_ns) > jitter:

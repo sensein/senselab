@@ -43,7 +43,7 @@ from senselab_core.kernel.identity import (
     SliceName,
 )
 from senselab_core.kernel.results import Timed
-from senselab_core.kernel.signals import Recording, RegularSeries, Text
+from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 
 TaskKind = Literal["transform", "fit"]
 
@@ -494,7 +494,9 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum);
-    `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum). `supports`
+    `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum); `reads_clips` whether
+    it reads a clip (a `Video` with a span) as its span, which the runtime refuses it otherwise. `input_types` names,
+    by input port, the concrete kernel type it reads through a port the task declares as a protocol. `supports`
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
     packaged files its implementation reads (`DataPath`).
@@ -519,6 +521,8 @@ class BackendSpec(Frozen):
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
     min_frame_px: int | None = Field(default=None, gt=0)
+    reads_clips: bool = False
+    input_types: StrMap = FrozenMapping({})
     supports: Supports = FrozenMapping({})
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
@@ -553,6 +557,10 @@ class BackendSpec(Frozen):
         if self.env.kind == "server" and self.worker_sources:
             raise ValueError("a server backend's worker runs in the senselab venv and places no worker sources")
         return self
+
+    def inputs_for(self, task: "TaskSpec") -> dict[str, str]:
+        """Return `task`'s input port types as this backend reads them: `input_types` over the declared ones."""
+        return {**task.inputs, **self.input_types}
 
     def unsupported(self, params: BaseModel) -> list[str]:
         """Return why each of `params`' values is outside what the backend takes.
@@ -648,12 +656,14 @@ class Registry:
             UnknownTask: if its task is not declared.
             DuplicateDeclaration: if the task already has a backend of that name.
             ValueError: if `supports` names a field its task's params lack, lists a value that field does not take,
-                or leaves out the field's default.
+                or leaves out the field's default, or `input_types` names a port the task lacks or a type that is
+                not a concrete kernel type.
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
         _check_supports(spec, self._tasks[spec.task])
         _check_offers(spec, self._tasks[spec.task])
+        _check_input_types(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
@@ -736,6 +746,25 @@ def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
         raise ValueError(f"backend {backend.name!r} has fixed values for {stray}, which it does not offer")
 
 
+def _check_input_types(backend: BackendSpec, task: TaskSpec) -> None:
+    """Refuse an `input_types` entry for a port the task lacks or declares concrete, or whose type the port refuses."""
+    from senselab_core.kernel.graph import _accepts  # noqa: PLC0415 - graph imports this module
+
+    known = kernel_types()
+    for port, kind in backend.input_types.items():
+        declared = task.inputs.get(port)
+        if declared is None:
+            raise ValueError(f"backend {backend.name!r} reads input port {port!r}, which {task.name!r} lacks")
+        if known.get(declared) not in PORT_PROTOCOLS:
+            raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, but {declared!r} is not a protocol")
+        if kind not in known:
+            raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, which is no kernel type")
+        if known[kind] in PORT_PROTOCOLS:
+            raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, a protocol: name a concrete type")
+        if not _accepts(kind, declared):
+            raise ValueError(f"backend {backend.name!r} reads {port!r} as {kind!r}, which is not a {declared}")
+
+
 def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:
     """Refuse a `supports` entry that is no param of `task`, lists a value it does not take, or omits its default."""
     fields = task.params.model_fields
@@ -766,7 +795,7 @@ REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
 
 
-PORT_PROTOCOLS: tuple[type, ...] = (RegularSeries, Text, Timed)
+PORT_PROTOCOLS: tuple[type, ...] = (RegularSeries, Sequenced, Text, Timed)
 """The protocols a port may name (ADR-005); a value of any type implementing one is accepted."""
 
 

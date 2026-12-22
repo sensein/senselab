@@ -1,0 +1,141 @@
+"""`signal.crop` and `signal.windows` through the runtime: the placed backend decides what an input may be."""
+
+import json
+
+import numpy
+import pytest
+from api_test import fake_stack  # noqa: F401 - the fixture of the fake stack
+from senselab._api.call import ApiError
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime import clips
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.faults import UnsupportedInput
+
+import senselab as sl
+
+NS = 1_000_000_000
+STEP = NS // AVI_FPS
+
+
+def _profile(*stacks: str) -> ExecutionProfile:
+    preferences = {"signal.crop": list(stacks), "signal.windows": list(stacks)} if stacks else {}
+    return ExecutionProfile.load("laptop", {"devices": ["cpu"], "stack_preferences": preferences})
+
+
+def _spans(clock: str) -> Intervals:
+    return Intervals(
+        start_ns=numpy.array([0], dtype=numpy.int64),
+        end_ns=numpy.array([3 * STEP], dtype=numpy.int64),
+        label=numpy.arange(1),
+        clock_id=clock,
+        time_step_ns=STEP,
+    )
+
+
+def _video() -> Video:
+    return synth_video(scratch_directory() / "runtime.avi", frames=10)
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_video_on_the_numpy_backend_is_an_unsupported_input_naming_pyav() -> None:
+    """The series backend refuses a video with the typed refusal that names the backend to list, not a param error."""
+    video = _video()
+    with sl.use(execution=_profile()), pytest.raises(ApiError) as refused:
+        sl.signal.crop(video, _spans(video.anchor.clock_id))
+    assert "UnsupportedInput" in str(refused.value) and "pyav" in str(refused.value)
+    assert "unknown param" not in str(refused.value)
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+@pytest.mark.parametrize("task", ["crop", "windows"])
+def test_audio_on_the_pyav_backend_is_an_unsupported_input(task: str) -> None:
+    """The video backend refuses audio with `UnsupportedInput` before reading anything, not a raw `KeyError`."""
+    audio = Audio.from_array(numpy.zeros((1, 800), dtype=numpy.float32), 8000.0)
+    with sl.use(execution=_profile("pyav")), pytest.raises(ApiError) as refused:
+        if task == "crop":
+            sl.signal.crop(audio, _spans(audio.anchor.clock_id))
+        else:
+            sl.signal.windows(audio, length_s=0.05)
+    assert "UnsupportedInput" in str(refused.value) and "KeyError" not in str(refused.value)
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_clip_whose_root_is_not_recorded_for_its_span_is_refused_before_a_key_is_formed() -> None:
+    """A recorded clip's root on other bytes, or another root on its span, is an input fault through the runtime."""
+    video, other = _video(), synth_video(scratch_directory() / "runtime-other.avi", frames=12)
+    span = (0, 3 * STEP)
+    clips.record(video.stamp.content, span, "ab" * 32)
+    clip = Video.model_validate(
+        video.model_dump()
+        | {"span": {"start_ns": span[0], "end_ns": span[1]}, "frames_root": "ab" * 32, "identity": None}
+    )
+    forged = (
+        clip.model_copy(update={"source": other.source, "stamp": other.stamp}),
+        Video.model_validate(clip.model_dump() | {"frames_root": "cd" * 32, "identity": None}),
+    )
+    with sl.use(execution=_profile("pyav")):
+        for lying in forged:
+            with pytest.raises(ApiError) as refused:
+                sl.signal.windows(lying, length_s=0.05)
+            assert "not recorded" in str(refused.value)
+
+
+def _recorded_clip(video: Video) -> Video:
+    span = (0, 3 * STEP)
+    clips.record(video.stamp.content, span, "ef" * 32)
+    return Video.model_validate(
+        video.model_dump()
+        | {"span": {"start_ns": span[0], "end_ns": span[1]}, "frames_root": "ef" * 32, "identity": None}
+    )
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+@pytest.mark.parametrize(("name", "stack"), [("standardize", "ffmpeg"), ("demux", "pyav")])
+def test_a_clip_on_a_backend_that_does_not_read_clips_is_refused_before_any_worker(name: str, stack: str) -> None:
+    """`video.standardize` and `multimodal.demux` read whole files: the plan refuses a clip, naming the composition."""
+    clip = _recorded_clip(_video())
+    preferences = {"video.standardize": [stack], "multimodal.demux": [stack]}
+    profile = ExecutionProfile.load("laptop", {"devices": ["cpu"], "stack_preferences": preferences})
+    with sl.use(execution=profile), pytest.raises(UnsupportedInput) as refused:
+        if name == "standardize":
+            sl.video.standardize(clip, profile="archival")
+        else:
+            sl.multimodal.demux(clip)
+    message = str(refused.value)
+    assert "does not read clips" in message and "signal.crop" in message
+
+
+@pytest.mark.contract
+def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> None:
+    """The `pyav` backends of `signal.windows` and `signal.crop` read clips; demux and standardize read whole files."""
+    import senselab.multimodal.tasks.demux.pyav_backend  # noqa: F401, PLC0415 - declares the backend
+    import senselab.video.tasks.standardize.ffmpeg_backend  # noqa: F401, PLC0415 - as above
+    from senselab_core.kernel.declare import REGISTRY  # noqa: PLC0415
+
+    declared = {(b.task, b.name): b.reads_clips for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)}
+    assert {k for k, v in declared.items() if v} == {("signal.windows", "pyav"), ("signal.crop", "pyav")}
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_clip_on_a_graph_edge_to_a_backend_that_does_not_read_clips_is_the_nodes_typed_fault() -> None:
+    """A clip reaching `video.standardize` inside a graph fails that node with `UnsupportedInput`, before its worker."""
+    clip = _recorded_clip(_video())
+    pipeline = sl.Pipeline("standardized_clip")
+    pipeline.add(sl.video.Standardize(profile="archival"), video=pipeline.map(pipeline.input("videos", "list[Video]")))
+    records = sl.Dataset.from_records([{"id": "c", "inputs": {"videos": [json.loads(json.dumps(wire_form(clip)))]}}])
+    profile = ExecutionProfile.load(
+        "laptop", {"devices": ["cpu"], "stack_preferences": {"video.standardize": ["ffmpeg"]}}
+    )
+    with sl.use(execution=profile):
+        results = sl.run(pipeline, records)
+    [failure] = results.failures
+    assert "UnsupportedInput" in str(failure) and "does not read clips" in str(failure)

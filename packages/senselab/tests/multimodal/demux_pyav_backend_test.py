@@ -20,7 +20,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_AUDIO_RATE, scratch_directory, synth_video
 from senselab_worker import container
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 RATE = float(AVI_AUDIO_RATE)
@@ -197,10 +197,11 @@ def test_the_pad_is_anchored_on_the_first_decoded_timestamp() -> None:
 
 
 @pytest.mark.logic
-def test_a_first_timestamp_a_tick_before_the_container_is_not_negative_padding() -> None:
-    """A first frame a hair earlier than the container's start adds no silence and is no error."""
+def test_samples_before_the_containers_start_are_dropped() -> None:
+    """A first frame earlier than the container's start (an encoder's priming) loses the samples before it."""
     fake = _Fake(_plain(), _samples(), first_ns=-1_000_000)
-    assert _audio(_handle(_real(fake), _video())[0]).frames == 40
+    audio = _audio(_handle(_real(fake), _video())[0])
+    assert audio.frames == 32 and numpy.array_equal(audio.read(), _samples()[:, 8:])
 
 
 @pytest.mark.logic
@@ -302,6 +303,25 @@ def test_a_policy_without_the_gpl_refuses_the_backend_at_plan_time(tmp_path: Pat
             sl.Dataset.from_records([{"id": "v", "inputs": {"video": Path(video.source)}}]),
             config=refusing,
         )
+
+
+def _clip(video: Video, root: str, span: tuple[int, int]) -> Video:
+    return Video.model_validate(
+        video.model_dump() | {"span": {"start_ns": span[0], "end_ns": span[1]}, "frames_root": root, "identity": None}
+    )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("stub", [True, False])
+def test_a_clip_is_refused_naming_demux_of_its_source_then_a_crop_of_the_audio(stub: bool) -> None:  # noqa: FBT001
+    """A clip has no audio of its own: demux the source video, then crop the audio by the clip's span."""
+    clip = _clip(_video(), "ab" * 32, (NS // 5, 2 * NS // 5))
+    fake = _Fake(_plain(), _samples())
+    state = worker.load({"stub": True}) if stub else _real(fake)
+    [result] = _handle(state, clip)
+    error = result["error"]
+    assert isinstance(error, UnsupportedInput)
+    assert "multimodal.demux" in str(error) and "signal.crop" in str(error) and fake.decoded == []
 
 
 @pytest.mark.contract

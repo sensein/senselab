@@ -172,6 +172,8 @@ class RegularGroup(Frozen):
     the held samples must still have; it is then identified as that file is.
     """
 
+    time_axis: ClassVar[str] = "samples"
+
     channels: tuple[ChannelInfo, ...] = Field(min_length=1)
     sampling_rate: Rate
     data: SignalArray | None = None
@@ -264,7 +266,20 @@ class RegularGroup(Frozen):
 
 
 @runtime_checkable
-class RegularSeries(Protocol):
+class Sequenced(Protocol):
+    """Something with a time axis that spans cut: what `signal.windows` and `signal.crop` read.
+
+    `RegularSeries` (axis `samples`) and `Video` (axis `frames`) implement it.
+    """
+
+    @property
+    def time_axis(self) -> str:
+        """What its time axis counts: `samples` of a regular series, `frames` of a video."""
+        ...
+
+
+@runtime_checkable
+class RegularSeries(Sequenced, Protocol):
     """Channels sampled together at one rate: what a task over regularly sampled channels reads.
 
     `RegularGroup` and `RegularRecording` (so `Audio` and `Accelerometry`) implement it.
@@ -404,6 +419,7 @@ class RegularRecording(Recording):
     """
 
     port_value: ClassVar[bool] = False
+    time_axis: ClassVar[str] = "samples"
 
     @classmethod
     def check_group(cls, group: RegularGroup) -> None:

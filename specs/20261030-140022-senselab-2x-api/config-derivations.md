@@ -1225,6 +1225,22 @@ from it. All are 1.x's.
 
 An encode may take 12 hours (43200 s) and a probe one hour: 1.x's bounds, which only stop a hung `ffmpeg`.
 
+## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
+
+A clip writes no file (owner decision 2026-12-21): its root is computed in the worker from the source's frames in its span,
+decoded from a seek, in 64 MiB chunks of the digested stream, the chunk size of a file's
+content identity. Cost, measured on an Intel Xeon Platinum 8462Y+ in a CPU job of 8 CPUs (job 33993751 at 5301ccd62, the
+node not known to be idle, so an upper bound): one minute of 720p30 H.264 (1800 frames, x264 `veryfast` at crf 23) takes
+5.70 s to decode and digest and 1.90 s to decode alone, so the digest is 3.8 s per minute of clip, about 6 % of real time
+on one core. Each reader of a clip (windows, a crop of it) pays a decode of the span and, to check its root, the
+digest again; the cost grows with the clip's length, never with the source's. A crop of 3 clips from a 1 s 320x240 video
+took 0.036 s for one item and 0.011 s per item over 100 items, at 289 MB peak RSS in both (same job).
+
+`TIME_GRID_NS` is 1 ms: Matroska's tick, the coarsest container time base in common use, so a stream that two containers
+time to their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@6`, so it
+is not a setting: another grid is another tag. Frames that round to one cell (a video over 1000 fps) cannot be timed on it,
+and a crop of them is refused with `UnsupportedInput` naming the grid and the rate (R-385).
+
 ## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 29d)
 
 ### conda-forge licenses of the `ffmpeg` env
@@ -1237,12 +1253,13 @@ The env is the conda-forge `ffmpeg` of the `gpl_*` build, which enables libx264 
 
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (Task 29d)
 
-`video@1` holds its content at `stamp.content`, and a video with none is empty. Its `source` and the stat fields of its stamp
-(`mtime_ns`, `inode`, `device`) are `ignored`: a path and a host's reading of a file are where and when it was read, not what it
-is, and two runs that kept one file in two stores are the same video. Every other field, the stamp's chunk digests and root
-among them, stays `exact`. `video-blob@1` is the form a store entry holds a video in: it compares `exact` on its blob path,
-stamp and anchor and holds its content at `stamp.content`; the blob's path is named by the content, so two stores' entries of
-one video are equal.
+`video@3` holds its content at `stamp.content`, and a video with none is empty. It compares by `identity`, `frames_root` and
+`anchor`: the identity is derived from the file's content root, or for a clip from its root, so it holds everything the video
+is, and the `source`, the `span`, the stamp's chunk digests and root and its stat fields are `ignored`. A path, a span and a
+host's reading of a file are where and when it was read, not what it is; a clip whose frames equal another's from another file
+or at another span is the same video, as it is one identity. `video-blob@3` is the form a store entry holds a video of a kept
+file in: it compares `exact` on its blob path, span, frames root, stamp and anchor and holds its content at `stamp.content`;
+the blob's path is named by the content, so two stores' entries of one video are equal.
 
 ## packages/senselab-core/src/senselab_core/runtime/blobs.py (Task 29d)
 

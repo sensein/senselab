@@ -11,7 +11,7 @@ import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import RegularSeries, SourceReader, frame_at
+from senselab_core.kernel.signals import Sequenced, SourceReader, frame_at
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
@@ -32,24 +32,29 @@ class CropParams(TaskParams):
     )
 
 
-@task(name="signal.crop", version="2", kind="transform", like={"clips": "series"})
+@task(name="signal.crop", version="3", kind="transform", like={"clips": "series"})
 class Crop:
-    """Cut a regularly sampled series at `spans`: one element per interval, in interval order, of the series' class.
+    """Cut a series or a video at `spans`: one element per interval, in interval order, of the input's class.
 
-    An element holds the samples in `[start, end)` (those at or after `start` and before `end`), widened by `pad_s`
-    on each side and stopped at the series' ends. It is identified by its samples and is on its own clock, whose
-    zero is its first sample; its absolute start, if the series' is known, is the series' plus that sample's instant.
-    `extents` are the intervals cut, from the first sample's instant to the one after the last; `signal.place` takes
-    them to put results of the elements back on the series' clock. A span that starts before the series, ends after
-    it or holds no sample is refused; so are spans on another clock than the series'.
+    An element holds the samples or frames in `[start, end)` (those at or after `start` and before `end`), widened by
+    `pad_s` on each side and stopped at the input's ends. It is identified by its samples or frames and is on its own
+    clock, whose zero is its first sample or frame; its absolute start, if the input's is known, is the input's plus
+    that instant. `extents` are the intervals cut, from the first sample's or frame's instant to the one after the
+    last; `signal.place` takes them to put results of the elements back on the input's clock. A span that starts
+    before the input or ends after it is refused, and so is a span on another clock than the input's. A span that holds
+    no sample is refused; one that holds no frame of a video has an `Absent` clip (`no-frames`) and its own extent.
+
+    A video is cut by the `pyav` backend, and nothing is written: a clip is its source file with a span on the
+    source's clock, and a clip of a clip is a span of the same source. A clip's identity is the root of its source's
+    frames and audio packets in the span, so clips of equal frames cut from two containers are one value.
     """
 
-    inputs = {"series": RegularSeries, "spans": Intervals}
-    outputs = {"clips": list[RegularSeries], "extents": Intervals}
+    inputs = {"series": Sequenced, "spans": Intervals}
+    outputs = {"clips": list[Sequenced], "extents": Intervals}
     Params = CropParams
 
 
-@series.host_backend("signal.crop", WORKER_MODULE, requirements=("numpy",), version="2")
+@series.host_backend("signal.crop", WORKER_MODULE, requirements=("numpy",), version="3")
 class Numpy:
     """The crop in numpy."""
 
@@ -114,7 +119,7 @@ def load(init: dict[str, Any]) -> None:
 
 
 def _work(inputs: Mapping[str, Any], params: CropParams) -> dict[str, Any]:
-    source = series.series_of(inputs["series"])
+    source = series.regular_of(inputs["series"])
     spans = series.series_of(inputs["spans"])
     clips, extents = crop_series(source, spans, params.pad_s)
     return {"clips": clips, "extents": extents}

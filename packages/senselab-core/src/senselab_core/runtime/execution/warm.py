@@ -28,11 +28,11 @@ import attrs
 from pydantic import BaseModel
 from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
-from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, classification
+from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, UnsupportedInput, classification
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
-from senselab_core.runtime import blobs, locks
+from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
@@ -48,6 +48,7 @@ from senselab_core.runtime.execution.outputs import (
     as_wire,
     held_value,
     result_identities,
+    wire_formats_in,
 )
 from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
@@ -175,6 +176,11 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         if isinstance(job, FaultRecord):
             found[index] = _failed((InputGap if job.gap else ItemFailed)(job))
             continue
+        try:
+            clips.refuse_unread(carry.placement.backend, job.values)
+        except UnsupportedInput as exc:
+            found[index] = _failed(ItemFailed(FaultRecord.from_exception(exc)))
+            continue
         params = request_params(job.call, carry.placement.backend_params.model_dump(mode="json"))
         sent.setdefault(json.dumps(params, sort_keys=True), []).append((index, carry, job))
     for request, members in sent.items():
@@ -239,9 +245,9 @@ def _settled(
             wired = blobs.keep_ports(job.call.task, store, incoming, wired)
         read, outputs = as_stored(job.call.task, wired, job.anchors)
         identities = result_identities(job.call.task, outputs, policy)
+        outputs = blobs.as_entry(store, outputs)
     except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
-    outputs = blobs.as_entry(outputs)
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
@@ -263,6 +269,7 @@ def _settled(
         notes,
         encodings=encodings,
         blobs=blobs.listed(outputs),
+        formats=wire_formats_in(outputs),
     )
     outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of

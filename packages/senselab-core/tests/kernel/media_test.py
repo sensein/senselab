@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from senselab_core.kernel.media import Video, container_header
+from senselab_core.kernel.media import ClipSpan, Video, container_header
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import WIRE_FORMATS, from_wire_form, wire_form
 from senselab_core.testing.synth_video import synth_video
@@ -56,5 +56,51 @@ def test_the_wire_form_round_trips(tmp_path: Path) -> None:
     """A video is read back from its wire form as itself, and the format is registered."""
     video = synth_video(tmp_path / "a.avi", frames=6)
     form = wire_form(video)
-    assert form["format"] == "video@1.0" and WIRE_FORMATS["video@1.0"] is Video
+    assert form["format"] == "video@3.0" and WIRE_FORMATS["video@3.0"] is Video
     assert from_wire_form(form) == video
+
+
+def _clip(video: Video, root: str, span: tuple[int, int] = (0, 40_000_000)) -> Video:
+    return Video(
+        source=video.source,
+        stamp=video.stamp,
+        anchor=TimeAnchor(clock_id="c", absolute_start_ns=None),
+        span=ClipSpan(start_ns=span[0], end_ns=span[1]),
+        frames_root=root,
+    )
+
+
+def test_a_clip_is_identified_by_its_frames_not_its_source(tmp_path: Path) -> None:
+    """Clips of two files of other bytes whose spans have one root are one identity, which is not a file's."""
+    one, two = synth_video(tmp_path / "a.avi", frames=6), synth_video(tmp_path / "b.avi", frames=7)
+    root = "f" * 64
+    a, b = _clip(one, root), _clip(two, root, (40_000_000, 80_000_000))
+    assert a.identity == b.identity and a.stamp != b.stamp and a.span != b.span
+    assert a.identity == "content:" + identity_digest("video-frames@6", {"frames": root})
+    assert a.identity not in (one.identity, two.identity)
+    assert _clip(one, "e" * 64).identity != a.identity
+
+
+def test_the_identity_of_a_clip_is_derived_from_its_frames(tmp_path: Path) -> None:
+    """An identity that is the file's, or another's, is refused for a clip."""
+    one = synth_video(tmp_path / "a.avi", frames=6)
+    form = wire_form(_clip(one, "f" * 64))
+    for wrong in (one.identity, "content:" + "0" * 64):
+        with pytest.raises(ValidationError, match="content identity"):
+            Video.model_validate(form | {"identity": wrong})
+    assert from_wire_form(form) == _clip(one, "f" * 64)
+
+
+def test_a_span_and_a_frames_root_come_together_and_a_span_is_not_empty(tmp_path: Path) -> None:
+    """A clip has both; a whole video has neither; a span ends after it starts, at or after zero."""
+    one = synth_video(tmp_path / "a.avi", frames=6)
+    assert one.span is None and one.frames_root is None
+    form = wire_form(_clip(one, "f" * 64))
+    for partial in ({"span": None}, {"frames_root": None}):
+        with pytest.raises(ValidationError, match="span and a frames root"):
+            Video.model_validate(form | partial | {"identity": None})
+    for bad in ({"start_ns": 5, "end_ns": 5}, {"start_ns": -1, "end_ns": 5}):
+        with pytest.raises(ValidationError):
+            Video.model_validate(form | {"span": bad})
+    with pytest.raises(ValidationError):
+        _clip(one, "not-a-root")

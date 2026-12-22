@@ -6,10 +6,13 @@ A request that returns a video names a directory in the store's `blobs` sidecar 
 other bytes is replaced) and returns the wire form of the `Video` stamped over it. A file outside the request's
 directory is never moved.
 
-A store entry holds a video as `video-blob@1.0`: its blob's path and the stamp without the stat fields, so an entry is
-the same wherever its store is. `resolved` turns it back into the `video@1.0` form over the blob, and refuses a blob
-that is missing or of another size than its stamp's. `listed` names an entry's blobs and `missing` checks them, so
-reuse recomputes a job whose blob is gone. `collect` removes what no entry names and stale request directories.
+A store entry holds a video of a kept file, or a clip of one, as `video-blob@3.0`: its blob's path and the stamp
+without the stat fields, so an entry is the same wherever its store is; a clip of any other file is held as its
+`video@3.0` form without its stat fields. `resolved` turns a blob back into the `video@3.0` form over it, refusing a
+blob that is missing or of another size than its stamp's, and gives another file's form its stamp now, the file read
+again unless this process already checked it and refused when its bytes differ (`_current`); it records each clip it
+returns (`clips.record_clips`). `listed` names the files an entry holds and `missing` checks them, so reuse recomputes a
+job whose file is gone or changed. `collect` removes the blobs no entry names and stale request directories.
 """
 
 import contextlib
@@ -33,7 +36,7 @@ from senselab_core.kernel.formats import readable
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.signals import BlobStamp, FileStamp, StaleSource
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import stamping, storage, video_io
+from senselab_core.runtime import clips, stamping, storage, video_io
 
 SIDECAR = "blobs"
 """The name of the store sidecar that holds the files its results keep."""
@@ -141,7 +144,7 @@ def _is_video(form: object) -> TypeGuard[Mapping[str, Any]]:
 
 
 def keep(store: Store, incoming: Path, forms: Sequence[object], *, stamp: Stamp = video_io.stamp) -> list[Any]:
-    """Return `forms` with each `video@1.0` one's file kept in `store` and the form re-stamped over the kept file.
+    """Return `forms` with each `video@3.0` one's file kept in `store` and the form re-stamped over the kept file.
 
     `stamp` reads the worker's file and a blob of its content already kept.
 
@@ -283,14 +286,23 @@ def _over(target: Path, taken: FileStamp) -> FileStamp:
     return taken.model_copy(update={"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev})
 
 
-def _blob_form(form: Mapping[str, Any]) -> dict[str, Any]:
+def _blob_name(content: str) -> str:
+    return f"{content}/{content}{SUFFIX}"
+
+
+def _blob_form(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the entry form of a video: a `VideoBlob` if its file is the store's blob of its content, else itself."""
     video = from_wire_form(form)
     assert isinstance(video, Video)
     stamp = video.stamp
+    if Path(video.source) != _blob_path(store, _blob_name(stamp.content)):
+        return wire_form(video.model_copy(update={"stamp": stamp.model_copy(update=dict.fromkeys(_STAT_FIELDS, 0))}))
     blob = VideoBlob(
-        blob=f"{stamp.content}/{stamp.content}{SUFFIX}",
+        blob=_blob_name(stamp.content),
         stamp=BlobStamp.model_validate(stamp.model_dump(exclude=set(_STAT_FIELDS))),
         anchor=video.anchor,
+        span=video.span,
+        frames_root=video.frames_root,
     )
     return wire_form(blob)
 
@@ -300,60 +312,106 @@ def _blob_path(store: Store, blob: str) -> Path:
         return Path(blobs.path) / blob
 
 
+def _restamped(path: Path, held: BlobStamp | FileStamp) -> FileStamp:
+    """Return `held` with the stat fields of the file at `path` now.
+
+    Raises:
+        OSError: the file is gone, or is another size than `held`.
+    """
+    st = path.stat()
+    if st.st_size != held.size:
+        raise FileNotFoundError(f"{path} holds {st.st_size} bytes, its stamp {held.size}")
+    stat = {"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev}
+    return FileStamp.model_validate({**held.model_dump(), **stat})
+
+
+def _current(path: Path, held: FileStamp) -> FileStamp:
+    """Return the stamp of the file at `path` if it holds `held`'s bytes, with the file's stat fields now.
+
+    The file is read again unless this process read or checked those bytes at those stat fields (`stamping`).
+
+    Raises:
+        OSError: the file is gone, or holds other bytes than `held`.
+    """
+    st = path.stat()
+    now = held.model_copy(update={"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev})
+    try:
+        if st.st_size == held.size and stamping.checked_by_stat(now, path):
+            return now
+    except StaleSource:
+        pass
+    try:
+        taken = video_io.stamp(path, chunk_size=held.chunk_size)
+    except StaleSource as exc:
+        raise FileNotFoundError(f"{path} changed while it was read") from exc
+    if (taken.size, taken.content) != (held.size, held.content):
+        raise FileNotFoundError(f"{path} holds other bytes than its stamp")
+    return taken
+
+
 def _resolved(store: Store, form: Mapping[str, Any]) -> dict[str, Any]:
     held = from_wire_form(form)
+    if isinstance(held, Video):
+        return wire_form(held.model_copy(update={"stamp": _current(Path(held.source), held.stamp)}))
     assert isinstance(held, VideoBlob)
     path = _blob_path(store, held.blob)
-    st = path.stat()
-    if st.st_size != held.stamp.size:
-        raise FileNotFoundError(f"{path} holds {st.st_size} bytes, its stamp {held.stamp.size}")
-    stat = {"mtime_ns": st.st_mtime_ns, "inode": st.st_ino, "device": st.st_dev}
-    stamp = FileStamp.model_validate({**held.stamp.model_dump(), **stat})
-    return wire_form(Video(source=str(path), stamp=stamp, anchor=held.anchor))
+    stamp = _restamped(path, held.stamp)
+    return wire_form(
+        Video(source=str(path), stamp=stamp, anchor=held.anchor, span=held.span, frames_root=held.frames_root)
+    )
 
 
-def _each(form: object, convert: Callable[[Mapping[str, Any]], dict[str, Any]], tag: str) -> object:
+def _each(form: object, convert: Callable[[Mapping[str, Any]], dict[str, Any]], tags: Sequence[str]) -> object:
     if isinstance(form, list):
-        return [_each(f, convert, tag) for f in form]
-    if isinstance(form, Mapping) and form.get("format") == tag:
+        return [_each(f, convert, tags) for f in form]
+    if isinstance(form, Mapping) and form.get("format") in tags:
         return convert(form)
     return form
 
 
-def as_entry(outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video@1.0` form, and each one in a list, as the `video-blob@1.0` an entry holds."""
-    return {p: _each(f, _blob_form, _tag(Video)) for p, f in outputs.items()}
+def as_entry(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
+    """Return `outputs` with each `video@3.0` form of a blob of `store`, in a list or not, as a `video-blob@3.0`."""
+    return {p: _each(f, functools.partial(_blob_form, store), [_tag(Video)]) for p, f in outputs.items()}
 
 
 def resolved(store: Store, outputs: Mapping[str, object]) -> dict[str, Any]:
-    """Return `outputs` with each `video-blob@1.0` form, and each one a list holds, as a `video@1.0` form over its blob.
+    """Return entry `outputs` with each video, in a list or not, as a `video@3.0` form with its file's stat fields now.
+
+    A `video-blob@3.0` is resolved over its blob in `store`. Each clip returned is recorded (`clips.record_clips`).
 
     Raises:
-        OSError: a blob is not in `store`, or its size is not its stamp's.
+        OSError: a file is gone, or its size is not its stamp's.
     """
-    return {p: _each(f, functools.partial(_resolved, store), _tag(VideoBlob)) for p, f in outputs.items()}
+    tags = [_tag(Video), _tag(VideoBlob)]
+    found = {p: _each(f, functools.partial(_resolved, store), tags) for p, f in outputs.items()}
+    clips.record_clips(found)
+    return found
 
 
 def listed(outputs: Mapping[str, object]) -> list[dict[str, Any]]:
-    """Return `{blob, size}` of each `video-blob@1.0` form in entry `outputs`, lists included."""
+    """Return the file of each video in entry `outputs`, lists included: `{blob, size}` or else `{source, stamp}`."""
     found: list[dict[str, Any]] = []
 
     def note(form: Mapping[str, Any]) -> dict[str, Any]:
         held = from_wire_form(form)
-        assert isinstance(held, VideoBlob)
-        found.append({"blob": held.blob, "size": held.stamp.size})
+        if isinstance(held, VideoBlob):
+            found.append({"blob": held.blob, "size": held.stamp.size})
+        elif isinstance(held, Video):
+            found.append({"source": held.source, "stamp": held.stamp.model_dump(mode="json")})
         return dict(form)
 
     for form in outputs.values():
-        _each(form, note, _tag(VideoBlob))
+        _each(form, note, [_tag(Video), _tag(VideoBlob)])
     return found
 
 
-def missing(store: Store, blobs: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether any of `blobs` (`listed`) is absent from `store`'s sidecar, or of another size."""
-    for held in blobs:
+def missing(store: Store, files: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether any of `files` (`listed`) is gone: a blob absent from `store` or resized, a source of other bytes."""
+    for held in files:
         try:
-            if _blob_path(store, held["blob"]).stat().st_size != held["size"]:
+            if "source" in held:
+                _current(Path(held["source"]), FileStamp.model_validate(held["stamp"]))
+            elif _blob_path(store, held["blob"]).stat().st_size != held["size"]:
                 return True
         except OSError:
             return True
@@ -472,5 +530,5 @@ def referenced_by(store_path: Path) -> set[str]:
             section = json.loads(path.read_text())["context"].get("senselab", {})
         except (OSError, ValueError, KeyError, AttributeError):
             continue
-        found |= {b["blob"].partition("/")[0] for b in section.get("blobs", ())}
+        found |= {b["blob"].partition("/")[0] for b in section.get("blobs", ()) if "blob" in b}
     return found

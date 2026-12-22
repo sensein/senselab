@@ -32,7 +32,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
 from senselab_core.kernel.results import TextSpans, Transcript
-from senselab_core.kernel.signals import Audio, PlainText
+from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
@@ -47,6 +47,7 @@ from senselab_core.testing.contracts import (
     contract_items,
 )
 from senselab_worker.fake import FakeFaults
+from senselab_worker.files import OUTPUT_DIR_KEY
 
 
 @pytest.mark.contract
@@ -638,3 +639,76 @@ def test_a_backend_minimum_frame_size_sets_the_side_of_the_generated_batch_video
     assert isinstance(video, Video) and video.stamp.size > 20 * 20 * 3
     [small] = contracts._batch_items(Spec(), 1, None)  # type: ignore[arg-type]  # noqa: SLF001
     assert from_wire_form(small["inputs"]["video"]).stamp.size < video.stamp.size  # type: ignore[attr-defined]
+
+
+def _protocol_task(**backend: Any) -> tuple[TaskSpec, BackendSpec]:  # noqa: ANN401 - the backend's fields
+    task = {"inputs": {"series": "Sequenced"}, "outputs": {"clips": "list[Sequenced]"}, "like": {"clips": "series"}}
+    registry = _registry(task, backend)
+    return registry.tasks()[0], registry.backends("t.bad")[0]
+
+
+@pytest.mark.logic
+def test_a_backend_is_sent_the_input_type_it_declares_for_a_protocol_port() -> None:
+    """A backend that reads a video through a `Sequenced` port gets a video in its items, any other a series."""
+    task, plain = _protocol_task()
+    _, video = _protocol_task(input_types={"series": "Video"})
+    assert from_wire_form(contract_items(task, backend=plain)[0]["inputs"]["series"]).__class__ is RegularGroup
+    assert [from_wire_form(i["inputs"]["series"]).__class__.__name__ for i in contract_items(task, backend=video)] == [
+        "Video"
+    ] * 3
+
+
+@pytest.mark.logic
+def test_a_task_like_its_video_input_is_sent_no_output_directory_by_any_backend() -> None:
+    """A cut of a video writes no file, so no contract request names a directory, whatever the backend reads."""
+    task, plain = _protocol_task()
+    _, video = _protocol_task(input_types={"series": "Video"})
+    assert OUTPUT_DIR_KEY not in contracts.probe_request(task, plain)
+    assert OUTPUT_DIR_KEY not in contracts.probe_request(task, video)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("types", "message"),
+    [
+        ({"nope": "Video"}, "input port"),
+        ({"series": "NoSuchType"}, "kernel type"),
+        ({"series": "Sequenced"}, "concrete"),
+        ({"series": "Transcript"}, "not a Sequenced"),
+    ],
+)
+def test_input_types_name_an_input_port_and_a_concrete_kernel_type(types: dict[str, str], message: str) -> None:
+    """An entry for a port the task lacks, an unknown type, or a protocol is refused when the backend is declared."""
+    with pytest.raises(ValueError, match=message):
+        _protocol_task(input_types=types)
+
+
+@pytest.mark.logic
+def test_batch_items_of_one_recording_share_its_clock() -> None:
+    """The inputs of a batch item that are not anchored are on the clock of its video, as a contract item's are."""
+    registry = _registry(
+        {
+            "inputs": {"series": "Sequenced", "spans": "Intervals"},
+            "outputs": {"clips": "list[Sequenced]"},
+            "like": {"clips": "series"},
+        },
+        {"input_types": {"series": "Video"}},
+    )
+    task, backend = registry.tasks()[0], registry.backends("t.bad")[0]
+    for item in contracts._batch_items(task, 3, None, backend=backend):  # noqa: SLF001
+        assert item["inputs"]["spans"]["clock_id"] == item["inputs"]["series"]["anchor"]["clock_id"]
+
+
+@pytest.mark.logic
+def test_input_types_retype_only_a_protocol_port() -> None:
+    """A port the task declares as a concrete type is not retyped by a backend."""
+    registry = _registry({"inputs": {"spans": "Intervals"}, "outputs": {"value": "sha256"}})
+    fields = {
+        **FAKE.model_dump(),
+        "task": "t.bad",
+        "name": "other",
+        "params": _Knobs,
+        "input_types": {"spans": "Video"},
+    }
+    with pytest.raises(ValueError, match="not a protocol"):
+        registry.add_backend(BackendSpec(**fields))

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from senselab_core.kernel.media import Video, VideoBlob
+from senselab_core.kernel.media import ClipSpan, Video, VideoBlob
 from senselab_core.kernel.signals import BlobStamp, FileStamp
 from senselab_core.runtime.blobs import KeepPolicy
 from senselab_core.testing.synth_video import scratch_directory, synth_video
@@ -22,11 +22,16 @@ def _blob_stamps() -> list[BlobStamp]:
 
 
 def register_media_samples(register: Register) -> None:
-    """Register samples of `Video`, its stamps, `VideoBlob` and `KeepPolicy` (`values.register_samples`)."""
+    """Register samples of the video types, their stamps and `KeepPolicy` (`values.register_samples`)."""
     register(
         Video,
         _videos,
         invalid_updates=[{"source": "relative.avi"}, {"identity": "content:" + "f" * 64}, {"anchor": {"clock_id": ""}}],
+    )
+    register(
+        ClipSpan,
+        lambda: [ClipSpan(start_ns=0, end_ns=40_000_000), ClipSpan(start_ns=40_000_000, end_ns=120_000_000)],
+        invalid_updates=[{"start_ns": -1}, {"end_ns": 0}],
     )
     register(
         FileStamp,

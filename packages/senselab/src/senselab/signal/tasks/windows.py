@@ -10,17 +10,18 @@ import numpy
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import RegularSeries
+from senselab_core.kernel.signals import Sequenced
 from senselab_worker.faults import ContentFault
 
-from senselab.signal.tasks import series
+from senselab.signal.tasks import series, windowing
 
 WORKER_MODULE = "senselab.signal.tasks.windows"
 Tail = Literal["pin", "fold", "drop"]
+Align = Literal["time", "frames"]
 
 
 class WindowsParams(TaskParams):
-    """Params of `signal.windows`: the window `length_s`, the `hop_s` between starts and the rule for the `tail`."""
+    """Params of `signal.windows`: the window `length_s`, the `hop_s` between starts, the `tail` rule, `align`."""
 
     length_s: float = Field(
         gt=0,
@@ -50,6 +51,13 @@ class WindowsParams(TaskParams):
         examples=[3.0],
     )
 
+    align: Align = Field(
+        default="time",
+        description="`time`: edges at the plan's instants. `frames`: each edge moves to the first frame time at or "
+        "after it, so a window holds whole frames; a video's backend takes it.",
+        examples=["frames"],
+    )
+
     @model_validator(mode="after")
     def _tail_rule_fits_the_windows(self) -> "WindowsParams":
         if self.tail == "pin":
@@ -62,21 +70,26 @@ class WindowsParams(TaskParams):
         return self
 
 
-@task(name="signal.windows", version="1", kind="transform")
+@task(name="signal.windows", version="2", kind="transform")
 class Windows:
-    """Windows of `length_s` every `hop_s` from the start of a series, as intervals on the series' clock.
+    """Windows of `length_s` every `hop_s` from the start of a series or a video, as intervals on its clock.
 
-    Times are integer nanoseconds from the series' first sample; the last window ends at the series' length, floored.
-    A series no longer than a window is one window over all of it. `tail` says what happens past the last whole
-    window; a series refuses a bare group, which has no clock. The intervals' time step is the series' sample step.
+    Times are integer nanoseconds from the first sample of a series or from the start of a video's container; the last
+    window ends at the series' length, floored, or one frame step after a video's last frame. A span no longer than a
+    window is one window over all of it. `tail` says what happens past the last whole window; a series refuses a bare
+    group, which has no clock. The intervals' time step is the series' sample step, or a video's frame step (its median
+    spacing, for a variable frame rate). With `align="frames"` of a video each edge is a frame time; a window that then
+    holds no frame (over a gap) has zero length and keeps its label.
     """
 
-    inputs = {"series": RegularSeries}
+    inputs = {"series": Sequenced}
     outputs = {"windows": Intervals}
     Params = WindowsParams
 
 
-@series.host_backend("signal.windows", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend(
+    "signal.windows", WORKER_MODULE, requirements=("numpy",), version="2", supports={"align": ("time",)}
+)
 class Numpy:
     """The window plan in integer arithmetic."""
 
@@ -89,25 +102,13 @@ def windows_of(frames: int, rate: float, params: WindowsParams) -> tuple[list[in
     """
     if frames <= 0:
         raise ContentFault("a series without samples has no windows")
-    end = series.ns_at(frames, rate)
-    length = series.seconds_ns(params.length_s)
-    hop = length if params.hop_s is None else series.seconds_ns(params.hop_s)
-    if end <= length:
-        return [0], [end]
-    if params.tail == "pin":
-        starts = list(range(0, end - length + 1, hop))
-        if starts[-1] != end - length:
-            starts.append(end - length)
-        return starts, [s + length for s in starts]
-    full, rest = divmod(end, length)
-    starts = [i * length for i in range(full)]
-    ends = [s + length for s in starts]
-    if rest >= max(1, series.seconds_ns(params.min_tail_s)):
-        starts.append(full * length)
-        ends.append(end)
-    elif rest and params.tail == "fold":
-        ends[-1] = end
-    return starts, ends
+    return windowing.plan(
+        series.ns_at(frames, rate),
+        series.seconds_ns(params.length_s),
+        None if params.hop_s is None else series.seconds_ns(params.hop_s),
+        params.tail,
+        series.seconds_ns(params.min_tail_s),
+    )
 
 
 def load(init: dict[str, Any]) -> None:
@@ -120,7 +121,7 @@ def load(init: dict[str, Any]) -> None:
 
 
 def _work(inputs: Mapping[str, Any], params: WindowsParams) -> dict[str, Any]:
-    source = series.series_of(inputs["series"])
+    source = series.regular_of(inputs["series"])
     starts, ends = windows_of(source.frames, source.sampling_rate, params)
     return {
         "windows": Intervals(

@@ -16,10 +16,13 @@ __all__ = [
     "OUTPUT_DIR_KEY",
     "TOUCH_KEY",
     "VIDEO_FILE_TAG",
+    "VIDEO_FRAMES_TAG",
+    "clip_wire",
     "container_header",
     "keep_fresh",
     "output_dir",
     "verify_file",
+    "video_frames_identity",
     "video_identity",
     "video_wire",
 ]
@@ -33,7 +36,9 @@ CONTAINER_TAG = "video-info@1"
 """The identity tag of a container stamp's header, which describes no stream: the digest of an empty description."""
 VIDEO_FILE_TAG = "video-file@1"
 """The identity tag of a video file: its content root."""
-VIDEO_FORMAT = "video@1.0"
+VIDEO_FRAMES_TAG = "video-frames@6"
+"""The identity tag of a clip: the content root of its video frames and length (`senselab.multimodal.frames`)."""
+VIDEO_FORMAT = "video@3.0"
 
 
 def container_header() -> str:
@@ -44,6 +49,11 @@ def container_header() -> str:
 def video_identity(content: str) -> str:
     """Return the identity of a video whose file's content root is `content`."""
     return "content:" + identity_digest(VIDEO_FILE_TAG, {"content": content})
+
+
+def video_frames_identity(root: str) -> str:
+    """Return the identity of a clip whose frames have the content root `root`."""
+    return "content:" + identity_digest(VIDEO_FRAMES_TAG, {"frames": root})
 
 
 def output_dir(params: Mapping[str, Any]) -> Path:
@@ -103,7 +113,7 @@ def verify_file(path: str, stamp: Mapping[str, Any]) -> None:
 
 
 def video_wire(path: Path, anchor: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the `video@1.0` wire form of the file at `path`, read whole, on the clock `anchor`.
+    """Return the `video@3.0` wire form of the whole file at `path`, read whole, on the clock `anchor`.
 
     The stat fields are zero: the host stamps the file it keeps, and the form is then the same for the same bytes.
     """
@@ -125,4 +135,26 @@ def video_wire(path: Path, anchor: Mapping[str, Any]) -> dict[str, Any]:
         },
         "identity": video_identity(found["root"]),
         "anchor": dict(anchor),
+        "span": None,
+        "frames_root": None,
+    }
+
+
+def clip_wire(
+    video: Mapping[str, Any], span: tuple[int, int], frames_root: str, absolute_start_ns: int | None
+) -> dict[str, Any]:
+    """Return the `video@3.0` wire form of the clip of `video`'s source over `span`, of content root `frames_root`.
+
+    The clip is on its own clock, its identity, whose zero is at `absolute_start_ns` when that is known. The stat
+    fields are zero, as `video_wire`'s: the host reads them from the file.
+    """
+    identity = video_frames_identity(frames_root)
+    return {
+        "format": VIDEO_FORMAT,
+        "source": video["source"],
+        "stamp": {**video["stamp"], "mtime_ns": 0, "inode": 0, "device": 0},
+        "identity": identity,
+        "anchor": {"clock_id": identity, "absolute_start_ns": absolute_start_ns},
+        "span": {"start_ns": int(span[0]), "end_ns": int(span[1])},
+        "frames_root": frames_root,
     }

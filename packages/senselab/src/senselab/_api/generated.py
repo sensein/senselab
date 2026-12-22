@@ -11,9 +11,11 @@ import senselab.signal.tasks.channels
 import senselab.signal.tasks.filter
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
+import senselab.signal.tasks.crop_pyav_backend
 import senselab.signal.tasks.place
 import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
+import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.spectrum
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.spans
@@ -70,7 +72,7 @@ from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, Trials
-from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Text
+from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Sequenced, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.results import ResultSet
 from typing import Any, Literal
@@ -2173,7 +2175,7 @@ class signal:
         )(series)
 
     class Crop(ConfiguredTask):
-        """The configured, immutable task signal.crop v2 (transform): series, spans -> clips, extents."""
+        """The configured, immutable task signal.crop v3 (transform): series, spans -> clips, extents."""
 
         name = "signal.crop"
 
@@ -2207,7 +2209,7 @@ class signal:
 
         def call(
             self,
-            series: RegularSeries | str | PathLike[str],
+            series: Sequenced | str | PathLike[str],
             spans: Intervals | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
@@ -2220,7 +2222,7 @@ class signal:
 
         def __call__(
             self,
-            series: RegularSeries | str | PathLike[str],
+            series: Sequenced | str | PathLike[str],
             spans: Intervals | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
@@ -2246,7 +2248,7 @@ class signal:
 
     @staticmethod
     def crop(
-        series: RegularSeries | str | PathLike[str],
+        series: Sequenced | str | PathLike[str],
         spans: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
@@ -2435,7 +2437,7 @@ class signal:
         )(series)
 
     class Windows(ConfiguredTask):
-        """The configured, immutable task signal.windows v1 (transform): series -> windows."""
+        """The configured, immutable task signal.windows v2 (transform): series -> windows."""
 
         name = "signal.windows"
 
@@ -2447,6 +2449,7 @@ class signal:
             hop_s: float | None = None,
             tail: Literal["pin", "fold", "drop"] = "pin",
             min_tail_s: float = 0.0,
+            align: Literal["time", "frames"] = "time",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -2457,6 +2460,7 @@ class signal:
                     "hop_s": hop_s,
                     "tail": tail,
                     "min_tail_s": min_tail_s,
+                    "align": align,
                 },
                 backend_params,
             )
@@ -2468,6 +2472,7 @@ class signal:
             hop_s: float | None = UNSET,
             tail: Literal["pin", "fold", "drop"] = UNSET,
             min_tail_s: float = UNSET,
+            align: Literal["time", "frames"] = UNSET,
         ) -> "signal.Windows":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -2476,12 +2481,13 @@ class signal:
                     "hop_s": hop_s,
                     "tail": tail,
                     "min_tail_s": min_tail_s,
+                    "align": align,
                 },
             )
 
         def call(
             self,
-            series: RegularSeries | str | PathLike[str],
+            series: Sequenced | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -2492,7 +2498,7 @@ class signal:
 
         def __call__(
             self,
-            series: RegularSeries | str | PathLike[str],
+            series: Sequenced | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -2516,13 +2522,14 @@ class signal:
 
     @staticmethod
     def windows(
-        series: RegularSeries | str | PathLike[str],
+        series: Sequenced | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         length_s: float,
         hop_s: float | None = None,
         tail: Literal["pin", "fold", "drop"] = "pin",
         min_tail_s: float = 0.0,
+        align: Literal["time", "frames"] = "time",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.Windows` on the inputs: exactly `signal.Windows(model, **params)(...)`."""
@@ -2532,6 +2539,7 @@ class signal:
             hop_s=hop_s,
             tail=tail,
             min_tail_s=min_tail_s,
+            align=align,
             backend_params=backend_params,
         )(series)
 
@@ -3527,7 +3535,7 @@ class video:
     """The `video.*` tasks."""
 
     class Standardize(ConfiguredTask):
-        """The configured, immutable task video.standardize v1 (transform): video -> video."""
+        """The configured, immutable task video.standardize v2 (transform): video -> video."""
 
         name = "video.standardize"
 

@@ -42,7 +42,7 @@ class StandardizeParams(TaskParams):
     audio_channels: int | None = Field(default=None, gt=0, description="Remix the audio to this many channels.")
 
 
-@task(name="video.standardize", version="1", kind="transform", like={"video": "video"}, data_sources=(SETTINGS_SOURCE,))
+@task(name="video.standardize", version="2", kind="transform", like={"video": "video"}, data_sources=(SETTINGS_SOURCE,))
 class Standardize:
     """Re-encode a video to one seek-friendly H.264 and AAC MP4, keeping its native timestamps.
 

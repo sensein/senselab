@@ -1,0 +1,50 @@
+"""The `pyav` backends: PyAV in the `av` env, one declaration for each task that reads a video's streams or frames."""
+
+import importlib.util
+from collections.abc import Callable
+from typing import Any
+
+from senselab_core.kernel.declare import Env, backend
+
+__all__ = ["FRAMES", "cut_backend", "pyav_backend"]
+
+FRAMES = "senselab.multimodal.frames"
+"""The module of the frame reader, which the worker of a task over frames imports."""
+ITEM_FAULTS = "senselab.item_faults"
+
+
+def _file(module: str) -> str:
+    spec = importlib.util.find_spec(module)
+    if spec is None or spec.origin is None:
+        raise ModuleNotFoundError(f"no source file for worker module {module!r}")
+    return spec.origin
+
+
+def pyav_backend(task: str, worker: str, *imported: str, **fields: Any) -> Callable[[type], type]:  # noqa: ANN401 - the backend's other fields
+    """Return the decorator that declares backend `pyav` of `task`: the module `worker`, run in the `av` env on the CPU.
+
+    The env is given the source of `worker`, of each module in `imported` and of `senselab.item_faults`. `fields` are
+    the declaration's others (`version`, `params`, `input_types`, `reads_clips`, `data_sources`); the version is "1"
+    unless given.
+    """
+    return backend(
+        task=task,
+        name="pyav",
+        stack="pyav",
+        env=Env.isolated("av"),
+        devices=("cpu",),
+        batch_invariant=True,
+        worker=worker,
+        load_stub={"stub": True, "device": "cpu"},
+        worker_sources={m: _file(m) for m in (worker, ITEM_FAULTS, *imported)},
+        **{"version": "1", **fields},
+    )
+
+
+def cut_backend(task: str, worker: str) -> Callable[[type], type]:
+    """Return the decorator that declares backend `pyav` of `task`, which cuts the video on its `series` port.
+
+    It reads the frames module and the window plan, and reads clips (`BackendSpec.reads_clips`).
+    """
+    windowing = "senselab.signal.tasks.windowing"
+    return pyav_backend(task, worker, FRAMES, windowing, input_types={"series": "Video"}, reads_clips=True)

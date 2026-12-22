@@ -151,21 +151,24 @@ types:
       second: {close: embedding}
       same: exact
       space: exact
-  video@1:
+  video@3:
     holds: stamp.content
     fields:
       format: exact
       identity: exact
+      frames_root: exact
       anchor.*: exact
       source: ignored
-      stamp.mtime_ns: ignored
-      stamp.inode: ignored
-      stamp.device: ignored
-      stamp*: exact
-  video-blob@1:
+      stamp*: ignored
+      span: ignored
+      span.*: ignored
+  video-blob@3:
     holds: stamp.content
     fields:
       format: exact
       blob: exact
+      frames_root: exact
       anchor.*: exact
       stamp*: exact
+      span: optional
+      span.*: exact
