@@ -302,3 +302,30 @@ def test_defaults_declared_per_member() -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and its backend satisfy the generated contract."""
     case()
+
+
+class _GridClips:
+    """An engine whose clips are spans of a constant-rate source, timed on the 1 ms grid like `clip_timeline`."""
+
+    def __init__(self, rate: float, first: int, count: int) -> None:
+        source = [round(i * NS / rate) for i in range(first, first + count)]
+        self.span = (source[0], source[-1] + round(NS / rate))
+        self.line = frames.clip_timeline(source, self.span)
+
+    def timeline(self, video: Any) -> frames.Timeline:  # noqa: ANN401, ARG002 - the engine's interface
+        return self.line
+
+    def pixels(self, video: Any, indices: numpy.ndarray) -> numpy.ndarray:  # noqa: ANN401, ARG002
+        return numpy.zeros((len(indices), 2, 2, 3), dtype=numpy.uint8)
+
+
+@logic
+@pytest.mark.parametrize("rate", [24.0, 30.0, 30000 / 1001, 60.0])
+@pytest.mark.parametrize("first", [0, 7, 100, 1003])
+def test_a_clip_of_a_rounded_rate_is_embedded_at_its_own_rate(rate: float, first: int) -> None:
+    """Frames and length rounded to the grid do not push instants off them, nor make a whole clip `too-short`."""
+    state = worker.State(worker.StubModel(), _GridClips(rate, first, CLIP), "stub")  # type: ignore[arg-type]
+    request = {**probe_request(REGISTRY.spec(TASK)), "fps": rate, "frames_per_clip": CLIP}
+    [result] = worker.handle(state, [{"id": "a", "inputs": {"video": {}}}], request)
+    assert "outputs" in result, result.get("error")
+    assert result["outputs"]["embedding"]["format"] == "embedding@1.0"

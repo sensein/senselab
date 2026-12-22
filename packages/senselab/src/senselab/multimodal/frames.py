@@ -129,7 +129,8 @@ def sample_lags(
 
     The frame is the nearest earlier one. Instants run from the first frame's time, every `1/fps` s, while a whole
     period fits before `end_ns` (default: the last frame's time plus the median step). The lag is in ns. `slack_ns`
-    moves each instant and the end later when choosing a frame and counting instants, for times rounded to a grid.
+    moves each instant and the end later when choosing a frame and counting instants, for times rounded to a grid
+    (a clip's, whose zero and frames are each rounded).
 
     Raises:
         ContentFault: if `fps` is not positive, or `end_ns` is not given for a lone frame.

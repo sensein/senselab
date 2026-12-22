@@ -198,5 +198,5 @@ def test_sampling_with_slack_takes_a_frame_the_grid_rounded_up_and_counts_a_leng
     end = round(16 * NS / 30 / MS) * MS
     bare, _ = frames.sample_lags(times, 30.0, end)
     assert bare.tolist() != list(range(16))
-    taken, lag = frames.sample_lags(times, 30.0, end, slack_ns=frames.TIME_GRID_NS // 2)
+    taken, lag = frames.sample_lags(times, 30.0, end, slack_ns=frames.TIME_GRID_NS)
     assert taken.tolist() == list(range(16)) and numpy.abs(lag).max() <= frames.TIME_GRID_NS

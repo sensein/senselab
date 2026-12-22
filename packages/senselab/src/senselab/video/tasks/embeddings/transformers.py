@@ -133,6 +133,12 @@ def state_bytes(state: State) -> int:
     return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
 
 
+def mean_step(line: Timeline) -> float:
+    """Return the mean spacing of the item's frames in ns (its median step for one frame): grid rounding spares it."""
+    times = line.times_ns
+    return float(times[-1] - times[0]) / (times.size - 1) if times.size > 1 else float(line.step_ns)
+
+
 def off_frames(line: Timeline, fps: float, lag: numpy.ndarray) -> bool:
     """Return whether instants of `fps` fall between the item's frames.
 
@@ -140,14 +146,15 @@ def off_frames(line: Timeline, fps: float, lag: numpy.ndarray) -> bool:
     A period is checked against whole steps, within the grid's rounding of each, so an item too short for two instants
     is judged as a longer one.
     """
-    steps = max(1, round(NS_PER_S / fps / line.step_ns))
-    period_off = abs(NS_PER_S / fps - steps * line.step_ns) > steps * TIME_GRID_NS
+    step = mean_step(line)
+    steps = max(1, round(NS_PER_S / fps / step))
+    period_off = abs(NS_PER_S / fps - steps * step) > steps * TIME_GRID_NS
     return bool(period_off or (lag.size and numpy.abs(lag).max() > TIME_GRID_NS))
 
 
 def refusal(line: Timeline, fps: float) -> str:
     """Return the refusal of a sampling rate that does not land on the item's frames, naming the rates that work."""
-    native = NS_PER_S / line.step_ns
+    native = NS_PER_S / mean_step(line)
     rates = ", ".join(f"{native / d:.4g}" for d in range(1, DIVISORS + 1))
     return (
         f"{fps:g} fps does not land on the item's frames, whose rate is {native:.4g} fps; resample to the native rate "
@@ -175,7 +182,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         line = state.frames.timeline(video)
         taken = numpy.arange(line.times_ns.size)
         if fps is not None:
-            taken, lag = sample_lags(line.times_ns, fps, line.end_ns, TIME_GRID_NS // 2)
+            taken, lag = sample_lags(line.times_ns, fps, line.end_ns, TIME_GRID_NS)
             if off_frames(line, fps, lag):
                 raise UnsupportedInput(refusal(line, fps))
         if taken.size < count:
