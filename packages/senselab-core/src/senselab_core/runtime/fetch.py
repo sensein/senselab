@@ -240,6 +240,10 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+USER_AGENT = "senselab-fetch"
+"""The client name a fetch sends; some hosts refuse the library's default."""
+
+
 def _https_opener() -> urllib.request.OpenerDirector:
     """Return an opener with only the proxy, HTTPS, redirect and HTTP-error handlers: no file, ftp, data or http."""
     opener = urllib.request.OpenerDirector()
@@ -251,6 +255,7 @@ def _https_opener() -> urllib.request.OpenerDirector:
         urllib.request.HTTPErrorProcessor(),
     ):
         opener.add_handler(handler)
+    opener.addheaders = [("User-Agent", USER_AGENT)]
     return opener
 
 
