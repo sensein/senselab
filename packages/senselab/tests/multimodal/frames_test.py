@@ -181,3 +181,12 @@ def test_the_stub_reads_the_frames_and_times_of_an_avi_it_was_given(tmp_path: Pa
     assert line.times_ns.tolist() == [i * NS // AVI_FPS for i in range(5)] and line.step_ns == NS // AVI_FPS
     assert line.end_ns == 5 * NS // AVI_FPS and len(found) == 5 and found[0].shape == (16, 16, 3)
     assert found[1][0, 0].tolist() == [(7 + 3) % 256, (7 + 3 + 1) % 256, (7 + 3 + 2) % 256]
+
+
+def test_sampling_lags_are_how_far_each_instant_is_after_its_frame() -> None:
+    """A rate that divides the frame rate lands on frames (lag 0); one that does not leaves a lag."""
+    times, end = _cfr(30, 25.0)
+    taken, lag = frames.sample_lags(times, 5.0, end)
+    assert taken.tolist() == frames.sample(times, 5.0, end).tolist() and lag.tolist() == [0] * len(taken)
+    _, off = frames.sample_lags(times, 7.5, end)
+    assert off.max() > 10 * MS

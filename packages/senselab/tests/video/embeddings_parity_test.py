@@ -64,13 +64,14 @@ def _python(real_worker: RealWorkers) -> str:
     return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
 
 
+@pytest.mark.parametrize("step", [1, 3])
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
 def test_member_extract_ssl_embeddings_from_video_parity(
-    device: str, real_worker: RealWorkers, tmp_path: Path, record_property: Callable[[str, object], None]
+    device: str, step: int, real_worker: RealWorkers, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
     """Windows, crop and `video.embeddings` give the rows of 1.x's clip loop over the same frames, on each device.
 
-    The frames are decoded apart from both, in the 2.x env; 1.x embeds them as `Video(frames=...)` at the native rate,
+    At the native rate and at a third of it. The frames are decoded apart from both, in the 2.x env; 1.x embeds them,
     in consecutive clips; 2.x crops the clip file to the same frames by their times and embeds each clip.
     """
     if device != real_worker.device:
@@ -80,7 +81,7 @@ def test_member_extract_ssl_embeddings_from_video_parity(
     path = str(fetch(DataManifest.load(MANIFEST), cache_root=default_cache_root())[CLIP_FILE])
     entry = CATALOGUE.default("video.embeddings")
     frames_file = tmp_path / "frames.npy"
-    needed = CLIPS * PER_CLIP + 1
+    needed = CLIPS * PER_CLIP * step + 1
     decoded = subprocess.run(  # noqa: S603 - the 2.x env's interpreter, our script and its arguments
         [_python(real_worker), "-I", "-c", DECODE, path, str(frames_file), str(needed)],
         capture_output=True,
@@ -100,6 +101,7 @@ def test_member_extract_ssl_embeddings_from_video_parity(
         device,
         str(info["rate"]),
         str(PER_CLIP),
+        repr(info["rate"] / step),
         device=device,
     )
     check_resolved(golden, {entry.id: entry.revision})
@@ -110,8 +112,8 @@ def test_member_extract_ssl_embeddings_from_video_parity(
     video = video_io.open_video(Path(path))
     spans = wire_form(
         Intervals(
-            start_ns=numpy.array([times[k * PER_CLIP] for k in range(CLIPS)], dtype=numpy.int64),
-            end_ns=numpy.array([times[(k + 1) * PER_CLIP] for k in range(CLIPS)], dtype=numpy.int64),
+            start_ns=numpy.array([times[k * PER_CLIP * step] for k in range(CLIPS)], dtype=numpy.int64),
+            end_ns=numpy.array([times[(k + 1) * PER_CLIP * step] for k in range(CLIPS)], dtype=numpy.int64),
             label=numpy.arange(CLIPS),
             clock_id=video.anchor.clock_id,
             time_step_ns=times[1] - times[0],
@@ -124,8 +126,12 @@ def test_member_extract_ssl_embeddings_from_video_parity(
     held = [c.model_copy(update={"stamp": video_io.stamp(c.source)}) for c in clips if isinstance(c, Video)]
     items = [{"id": f"clip{k}", "inputs": {"video": wire_form(c)}} for k, c in enumerate(held)]
     params: dict[str, Any] = {
-        "fps": None, "frames_per_clip": PER_CLIP, "layers": "output", "pool": "mean", "backend_params": {},
-    }  # fmt: skip
+        "fps": info["rate"] / step,
+        "frames_per_clip": PER_CLIP,
+        "layers": "output",
+        "pool": "mean",
+        "backend_params": {},
+    }
     results = real_worker("video.embeddings", "transformers").run(items, params)
     bound = RunConfigFile.load().thresholds.by_name["embedding"]
     worst_abs = worst_rel = 0.0
@@ -138,4 +144,4 @@ def test_member_extract_ssl_embeddings_from_video_parity(
         assert numpy.isclose(got.vector, expected, rtol=bound.rtol, atol=bound.atol).all(), row["id"]
     record_property("max_abs_difference", worst_abs)
     record_property("max_rel_difference", worst_rel)
-    print(f"parity {entry.id} {device}: max abs {worst_abs:.3e}, max rel {worst_rel:.3e}")
+    print(f"parity {entry.id} {device} step {step}: max abs {worst_abs:.3e}, max rel {worst_rel:.3e}")

@@ -155,7 +155,7 @@ def test_an_item_with_fewer_frames_than_a_clip_is_absent_too_short() -> None:
     short = {"format": "absent@1.0", "cause_class": "content", "cause": "too-short", "source": None}
     [few, exact] = _run([_item("a", _video("few", count=CLIP - 1)), _item("b", _video("exact", count=CLIP))])
     assert few["outputs"]["embedding"] == short and _vector(exact).ndim == 1
-    [fewer] = _run([_item("a", _video("long", count=2 * CLIP))], fps=AVI_FPS / 2 - 1)
+    [fewer] = _run([_item("a", _video("long", count=2 * CLIP - 2))], fps=AVI_FPS / 2)
     assert fewer["outputs"]["embedding"] == short
     absent = from_wire_form(fewer["outputs"]["embedding"])
     assert isinstance(absent, Absent) and absent.cause == "too-short"
@@ -187,6 +187,24 @@ def test_the_one_frame_allowance_is_at_the_sampling_rate() -> None:
     assert _vector(fits).ndim == 1
     [over] = _run([_item("a", _video("rs2", count=2 * CLIP + 4))], fps=AVI_FPS / 2)
     assert isinstance(over["error"], UnsupportedInput)
+
+
+@logic
+@pytest.mark.parametrize("count", [CLIP - 1, 2 * CLIP, 6 * CLIP])
+def test_a_rate_that_does_not_divide_the_source_rate_is_refused_whatever_the_length(count: int) -> None:
+    """Instants off the frames are `UnsupportedInput` naming the native rate and divisors, never `too-short`."""
+    [result] = _run([_item("a", _video("nd", count=count))], fps=7.5)
+    error = result["error"]
+    assert isinstance(error, UnsupportedInput)
+    assert "25" in str(error) and "12.5" in str(error) and "5" in str(error)
+
+
+@logic
+def test_a_rate_that_divides_the_source_rate_takes_the_frames_it_lands_on() -> None:
+    """25 fps resampled to 5 fps lands on every fifth frame: the clip is those frames."""
+    video = _video("div", count=5 * CLIP)
+    [result] = _run([_item("a", video)], fps=5.0)
+    assert numpy.array_equal(_vector(result), _expected(_rgb(video)[::5][:CLIP]))
 
 
 @logic

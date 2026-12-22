@@ -16,15 +16,17 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import UnsupportedInput
+from senselab_worker.units import NS_PER_S
 
 from senselab.float32 import exact_float32
 from senselab.item_faults import init_model, per_item
-from senselab.multimodal.frames import PyAvFrames, StubFrames, sample
+from senselab.multimodal.frames import TIME_GRID_NS, PyAvFrames, StubFrames, Timeline, sample_lags
 
 WORKER_MODULE = "senselab.video.tasks.embeddings.transformers"
 VJEPA2_VITL = "facebook/vjepa2-vitl-fpc64-256"
 VJEPA2_VITG = "facebook/vjepa2-vitg-fpc64-256"
 STUB_DIMENSION = 192
+DIVISORS = 6  # invariant: how many divisors of the native rate a refusal lists, as examples
 STUB_FRAMES_PER_CLIP = 4
 TOO_SHORT: dict[str, Any] = {
     "format": "absent@1.0",
@@ -131,6 +133,28 @@ def state_bytes(state: State) -> int:
     return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
 
 
+def off_frames(line: Timeline, fps: float, lag: numpy.ndarray) -> bool:
+    """Return whether instants of `fps` fall between the item's frames.
+
+    They do when an instant is late by `lag`, or the period is no whole number of steps.
+    A period is checked against whole steps, within the grid's rounding of each, so an item too short for two instants
+    is judged as a longer one.
+    """
+    steps = max(1, round(NS_PER_S / fps / line.step_ns))
+    period_off = abs(NS_PER_S / fps - steps * line.step_ns) > steps * TIME_GRID_NS
+    return bool(period_off or (lag.size and lag.max() > TIME_GRID_NS))
+
+
+def refusal(line: Timeline, fps: float) -> str:
+    """Return the refusal of a sampling rate that does not land on the item's frames, naming the rates that work."""
+    native = NS_PER_S / line.step_ns
+    rates = ", ".join(f"{native / d:.4g}" for d in range(1, DIVISORS + 1))
+    return (
+        f"{fps:g} fps does not land on the item's frames, whose rate is {native:.4g} fps; resample to the native rate "
+        f"or to one that divides it ({rates}, ...): a clip holds only its own span's frames"
+    )
+
+
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"embedding": <embedding@1.0 wire form or absent@1.0>}}` per item, or its typed fault.
 
@@ -149,7 +173,11 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     def embed(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
-        taken = numpy.arange(line.times_ns.size) if fps is None else sample(line.times_ns, fps, line.end_ns)
+        taken = numpy.arange(line.times_ns.size)
+        if fps is not None:
+            taken, lag = sample_lags(line.times_ns, fps, line.end_ns)
+            if off_frames(line, fps, lag):
+                raise UnsupportedInput(refusal(line, fps))
         if taken.size < count:
             return {"embedding": TOO_SHORT}
         if taken.size > count + 1:

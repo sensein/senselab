@@ -2,11 +2,12 @@
 
 Usage, in the environment of a synced 1.x checkout at the head of PR #646::
 
-    python benchmarks/video_ssl_embeddings_golden_1x.py OUT.json FRAMES.npy CLIPS MODEL REVISION DEVICE RATE PER_CLIP
+    python benchmarks/video_ssl_embeddings_golden_1x.py OUT.json FRAMES.npy CLIPS MODEL REVISION DEVICE \
+        RATE PER_CLIP FPS
 
 `FRAMES.npy` holds `(T, H, W, 3)` uint8 RGB frames at `RATE` frames per second, read apart from 1.x. They are embedded
 by `extract_ssl_embeddings_from_video` on `DEVICE` (`cpu` or `cuda`) in `CLIPS` consecutive clips of `PER_CLIP` frames
-at `fps=RATE`. The record's `items` hold each clip's vector as the hex of little-endian float64, so every digit
+at `fps=FPS`. The record's `items` hold each clip's vector as the hex of little-endian float64, so every digit
 survives.
 
 1.x loads the model by its `main` ref. The run therefore gets a job-private Hugging Face home whose `main` of `MODEL` is
@@ -31,7 +32,15 @@ FILES = {
 
 
 def main(  # noqa: PLR0913 - the output, the frames and clips, the model and its revision, the device, rate and clip
-    out: Path, frames: Path, clips: int, model_id: str, revision: str, device: str, rate: float, per_clip: int
+    out: Path,
+    frames: Path,
+    clips: int,
+    model_id: str,
+    revision: str,
+    device: str,
+    rate: float,
+    per_clip: int,
+    fps: float,
 ) -> None:
     """Embed `clips` clips of `frames` with 1.x and write the record to `out`."""
     require_worker_device(device, torch.cuda.is_available())
@@ -57,7 +66,7 @@ def main(  # noqa: PLR0913 - the output, the frames and clips, the model and its
     video = Video(frames=torch.from_numpy(numpy.load(frames)), frame_rate=rate)
     spec = HFModel(path_or_uri=model_id, revision=revision)
     result = extract_ssl_embeddings_from_video(
-        video, spec, frames_per_clip=per_clip, fps=rate, pooling="mean", device=DeviceType(device)
+        video, spec, frames_per_clip=per_clip, fps=fps, pooling="mean", device=DeviceType(device)
     )
     assert result.embeddings.shape[0] == clips, f"1.x made {result.embeddings.shape[0]} clips, not {clips}"
     record = {
@@ -83,8 +92,9 @@ if __name__ == "__main__":
     parser.add_argument("device", choices=("cpu", "cuda"))
     parser.add_argument("rate", type=float)
     parser.add_argument("per_clip", type=int)
+    parser.add_argument("fps", type=float)
     arguments = parser.parse_args()
     main(
         arguments.out, arguments.frames, arguments.clips, arguments.model, arguments.revision, arguments.device,
-        arguments.rate, arguments.per_clip,
+        arguments.rate, arguments.per_clip, arguments.fps,
     )  # fmt: skip

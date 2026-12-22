@@ -263,3 +263,34 @@ def test_a_clip_is_embedded_as_its_frames_read_directly() -> None:
     assert numpy.allclose(_vector(result), _reference(model, _rgb(video)[6 : 6 + CLIP]), rtol=1e-5, atol=1e-6)
     with pytest.raises(ContentFault):
         frames.StubFrames().pixels(wire_form(clip), numpy.array([CLIP]))
+
+
+@pytest.mark.parametrize("step", [1, 5])
+def test_windows_crop_map_at_a_divisor_rate_equals_1x_clip_loop(step: int) -> None:
+    """Resampled to the source rate over `step`, the composition takes the frames 1.x's loop takes, clip by clip."""
+    fps = AVI_FPS / step
+    model, video = _model(), _video(count=4 * CLIP * step + 2)
+    state = _state(model)
+    rgb = _rgb(video)
+    indices = _one_x_indices(len(rgb), AVI_FPS, fps)
+    rows = [_reference(model, rgb[indices[c * CLIP : (c + 1) * CLIP]]) for c in range(len(indices) // CLIP)]
+    assert len(rows) == 4
+    length = CLIP / fps
+    windows = {"length_s": length, "hop_s": None, "tail": "drop", "min_tail_s": length, "align": "frames"}
+    [planned] = windows_video.handle(
+        windows_video.load({"stub": True}),
+        [{"id": "a", "inputs": {"series": wire_form(video)}}],
+        {**windows, "backend_params": {}},
+    )
+    spans = planned["outputs"]["windows"]
+    [cut] = crop_video.handle(
+        crop_video.load({"stub": True}),
+        [{"id": "a", "inputs": {"series": wire_form(video), "spans": spans}}],
+        {"pad_s": 0.0, "backend_params": {}},
+    )
+    clips = [from_wire_form(c) for c in cut["outputs"]["clips"]]
+    bound = [c.model_copy(update={"stamp": video_io.stamp(c.source)}) for c in clips if isinstance(c, Video)]
+    assert len(bound) == 4
+    for row, clip in zip(rows, bound, strict=True):
+        [result] = worker.handle(state, [_item(clip)], {**PARAMS, "fps": fps})
+        assert numpy.allclose(_vector(result), row, rtol=1e-5, atol=1e-6)
