@@ -8,6 +8,7 @@ marks:
     87401965ecc9a0aaab44a4e5c5ff1a5f450a5abd: fix/resample-float64
     4e2a823766190d43a848b0b79f74aea76cc9efc4: feat/video-standardize-encoding
     5807154f8cb21f676d2a61e23038b3128a61e492: feat/video-ssl-embeddings
+    7dbff3ae70cbec217cc8ddc3d6b433add48bba8f: feat/video-temporal-localization
 ceiling: 32
 groups:
 - id: C-1
@@ -24,10 +25,10 @@ groups:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
     replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
-    line: 79
+    line: 154
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 1b880eb671988ad393a82912465dc83bfb9385519559a4a74ed6f07781c7716e
+    sha256: 41707dff9479362fdeec98f58c33a56f346c7ac9106fefc2d2d3efc4126f7658
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1157,10 +1158,10 @@ groups:
     backend: transformers
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
-    line: 40
+    line: 87
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 1b880eb671988ad393a82912465dc83bfb9385519559a4a74ed6f07781c7716e
+    sha256: 41707dff9479362fdeec98f58c33a56f346c7ac9106fefc2d2d3efc4126f7658
     owner: 1b
     status: open
     former_defaults: {}
@@ -2108,10 +2109,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 63
+    line: 130
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 1b880eb671988ad393a82912465dc83bfb9385519559a4a74ed6f07781c7716e
+    sha256: 41707dff9479362fdeec98f58c33a56f346c7ac9106fefc2d2d3efc4126f7658
     owner: 1b
     status: open
     former_defaults: {}
@@ -3608,3 +3609,140 @@ groups:
     status: ported
     former_defaults:
       device: None
+- id: C-51
+  replacement: metrics.interval_detection
+  version: '1'
+  owner: 29g, Phase 5
+  status: open
+  members:
+  - name: seg_prf
+    task: metrics.interval_detection
+    params:
+      measure: f1
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:seg_prf
+    line: 124
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: 29g
+    status: ported
+    former_defaults:
+      by_label: 'True'
+  - name: map_tal
+    task: metrics.interval_detection
+    params:
+      measure: map
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:map_tal
+    line: 80
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: 29g
+    status: ported
+    former_defaults:
+      thresholds: TIOUS
+      classes: None
+  - name: binary_map
+    task: metrics.interval_detection
+    params:
+      measure: map
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:binary_map
+    line: 110
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: 29g
+    status: ported
+    former_defaults:
+      thresholds: TIOUS
+  - name: tiou
+    task: metrics.interval_detection
+    params:
+      measure: f1
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:tiou
+    line: 19
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: 29g
+    status: ported
+    former_defaults: {}
+  - name: presence
+    task: metrics.interval_detection
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:presence
+    line: 196
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: Phase 5
+    status: open
+    former_defaults: {}
+  - name: variant_confusion
+    task: metrics.interval_detection
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:variant_confusion
+    line: 242
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: Phase 5
+    status: open
+    former_defaults:
+      iou: '0.3'
+- id: C-52
+  replacement: metrics.event_detection
+  version: '1'
+  owner: 29g
+  status: closed
+  members:
+  - name: event_prf
+    task: metrics.event_detection
+    params:
+      measure: f1
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:event_prf
+    line: 180
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: 29g
+    status: ported
+    former_defaults:
+      by_label: 'False'
+  - name: event_pairs
+    task: metrics.event_detection
+    params:
+      measure: f1
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/metrics.py:event_pairs
+    line: 151
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/metrics.py
+    sha256: 5d87247e4ada1165b644417b996b4d2f6451ebb8946ca776fe11a81b09df7bf0
+    pool_sha256:
+    owner: 29g
+    status: ported
+    former_defaults:
+      by_label: 'False'

@@ -12,11 +12,15 @@ from senselab._api.namespaces import generated_attribute
 __all__ = [
     "Der",
     "Eer",
+    "EventDetection",
+    "IntervalDetection",
     "ResampleError",
     "SpanF1",
     "Wer",
     "der",
     "eer",
+    "event_detection",
+    "interval_detection",
     "resample_error",
     "span_f1",
     "wer",
@@ -27,11 +31,15 @@ if TYPE_CHECKING:
 
     Der = _namespace.Der
     Eer = _namespace.Eer
+    EventDetection = _namespace.EventDetection
+    IntervalDetection = _namespace.IntervalDetection
     ResampleError = _namespace.ResampleError
     SpanF1 = _namespace.SpanF1
     Wer = _namespace.Wer
     der = _namespace.der
     eer = _namespace.eer
+    event_detection = _namespace.event_detection
+    interval_detection = _namespace.interval_detection
     resample_error = _namespace.resample_error
     span_f1 = _namespace.span_f1
     wer = _namespace.wer

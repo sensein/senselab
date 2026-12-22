@@ -29,6 +29,8 @@ import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
 import senselab.metrics.tasks.span_f1
+import senselab.metrics.tasks.interval_detection
+import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.resample_error
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
@@ -73,7 +75,7 @@ from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Sequenced, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.results import ResultSet
@@ -1653,6 +1655,206 @@ class metrics:
         """Run `metrics.SpanF1` on the inputs: exactly `metrics.SpanF1(model, **params)(...)`."""
         return _metrics_SpanF1(
             model,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class IntervalDetection(ConfiguredTask):
+        """The configured, immutable task metrics.interval_detection v1 (transform): reference, detections -> metric."""
+
+        name = "metrics.interval_detection"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["precision", "recall", "f1", "map"],
+            tiou: float | None = None,
+            label: str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "tiou": tiou,
+                    "label": label,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["precision", "recall", "f1", "map"] = UNSET,
+            tiou: float | None = UNSET,
+            label: str | None = UNSET,
+        ) -> "metrics.IntervalDetection":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "tiou": tiou,
+                    "label": label,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            detections: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "detections": detections,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            detections: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "detections": detections,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def interval_detection(
+        reference: Intervals | str | PathLike[str],
+        detections: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["precision", "recall", "f1", "map"],
+        tiou: float | None = None,
+        label: str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `metrics.IntervalDetection` on the inputs: exactly `metrics.IntervalDetection(model, **params)(...)`."""
+        return _metrics_IntervalDetection(
+            model,
+            measure=measure,
+            tiou=tiou,
+            label=label,
+            backend_params=backend_params,
+        )(reference, detections)
+
+    class EventDetection(ConfiguredTask):
+        """The configured, immutable task metrics.event_detection v1 (transform): reference, hypothesis -> metric."""
+
+        name = "metrics.event_detection"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["precision", "recall", "f1"],
+            tolerance_frames: int = 1,
+            label: str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "tolerance_frames": tolerance_frames,
+                    "label": label,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["precision", "recall", "f1"] = UNSET,
+            tolerance_frames: int = UNSET,
+            label: str | None = UNSET,
+        ) -> "metrics.EventDetection":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "tolerance_frames": tolerance_frames,
+                    "label": label,
+                },
+            )
+
+        def call(
+            self,
+            reference: Events | str | PathLike[str],
+            hypothesis: Events | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Events | str | PathLike[str],
+            hypothesis: Events | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def event_detection(
+        reference: Events | str | PathLike[str],
+        hypothesis: Events | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["precision", "recall", "f1"],
+        tolerance_frames: int = 1,
+        label: str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `metrics.EventDetection` on the inputs: exactly `metrics.EventDetection(model, **params)(...)`."""
+        return _metrics_EventDetection(
+            model,
+            measure=measure,
+            tolerance_frames=tolerance_frames,
+            label=label,
             backend_params=backend_params,
         )(reference, hypothesis)
 
@@ -3773,6 +3975,8 @@ _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
+_metrics_EventDetection = metrics.EventDetection
+_metrics_IntervalDetection = metrics.IntervalDetection
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
