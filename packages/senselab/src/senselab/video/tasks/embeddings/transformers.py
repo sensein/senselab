@@ -74,9 +74,10 @@ class Encoder:
         from transformers import AutoModel, AutoVideoProcessor  # noqa: PLC0415 - as above
 
         name, commit = str(model["id"]), str(model["identity"])
+        processors: Any = AutoVideoProcessor  # untyped in some transformers releases
         return cls(
             AutoModel.from_pretrained(name, revision=commit, dtype=torch.float32),
-            AutoVideoProcessor.from_pretrained(name, revision=commit),
+            processors.from_pretrained(name, revision=commit),
             device,
         )
 
