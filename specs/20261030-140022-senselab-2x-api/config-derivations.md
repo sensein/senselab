@@ -1226,29 +1226,18 @@ An encode may take 12 hours (43200 s) and a probe one hour: 1.x's bounds, which 
 ## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
 
 A clip writes no file (owner decision 2026-12-21): its root is computed in the worker from the source's frames in its span,
-decoded from a seek, and the span's audio packets, in 64 MiB chunks of the digested stream, the chunk size of a file's
+decoded from a seek, in 64 MiB chunks of the digested stream, the chunk size of a file's
 content identity. Cost, measured on an Intel Xeon Platinum 8462Y+ in a CPU job of 8 CPUs (job 33993751 at 5301ccd62, the
 node not known to be idle, so an upper bound): one minute of 720p30 H.264 (1800 frames, x264 `veryfast` at crf 23) takes
 5.70 s to decode and digest and 1.90 s to decode alone, so the digest is 3.8 s per minute of clip, about 6 % of real time
-on one core. Each reader of a clip (windows, a crop of it, demux) pays a decode of the span and, to check its root, the
+on one core. Each reader of a clip (windows, a crop of it) pays a decode of the span and, to check its root, the
 digest again; the cost grows with the clip's length, never with the source's. A crop of 3 clips from a 1 s 320x240 video
 took 0.036 s for one item and 0.011 s per item over 100 items, at 289 MB peak RSS in both (same job).
 
 `TIME_GRID_NS` is 1 ms: Matroska's tick, the coarsest container time base in common use, so a stream that two containers
-time to their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@4`, so it
+time to their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@6`, so it
 is not a setting: another grid is another tag. Frames that round to one cell (a video over 1000 fps) cannot be timed on it,
 and a crop of them is refused with `UnsupportedInput` naming the grid and the rate (R-385).
-
-`PREROLL_NS` is 320 ms and `PREROLL_PACKETS` 2: a clip's audio is decoded from the packets in the 320 ms before its span and
-at least the two before its first, and that output is dropped, so a decoder that needs earlier packets has them. MDCT codecs
-need the one frame before (AAC 21 ms at 48 kHz, MP3 26 ms); Opus declares an 80 ms seek pre-roll, but its decoder state
-converges slowly: on a 48 kHz chirp in WebM (Task 29e round 4, local probe, av 19.1), a clip's audio differed from the slice
-of the whole stream's decode by at most 0.059 after 80 ms of pre-roll, 0.0035 after 160 ms, 2.8e-6 after 320 ms and 6e-8
-after 480 ms; AAC in MP4 and PCM in Matroska agreed exactly. 320 ms is the first that keeps the difference far below
-1e-4, the env test's tolerance, at about 15 extra Opus packets per clip. Both are part of `video-frames@4`'s coverage, so they
-are invariants of the tag, not settings. A container whose time base resolves a sample places a clip's first decoded sample
-by its time; one coarser (Matroska's 1 ms) places it on the frame boundary nearest its time, counted from the stream's first
-frame, and a fresh decoder has dropped the codec's delay (Opus's 312-sample pre-skip) from it.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/spdx_licenses.yaml (Task 29d)
 
