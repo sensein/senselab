@@ -269,12 +269,12 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     `params` holds the task's params and `backend_params` `{"settings": <engine settings>}`.
 
     Raises:
-        ValueError: on a backend param other than `settings`.
+        ValueError: if the backend params are not exactly `settings`.
     """
     backend = dict(params.get("backend_params") or {})
-    if set(backend) - {"settings"}:
-        raise ValueError(f"unknown backend params {sorted(set(backend) - {'settings'})}; known: ['settings']")
-    engine = state.started(backend.get("settings") or {})
+    if set(backend) != {"settings"}:
+        raise ValueError(f"the backend params are the engine's `settings` alone, got {sorted(backend)}")
+    engine = state.started(backend["settings"])
     points = set(params["point_labels"])
     counted: dict[str, dict[str, int]] = {}
 

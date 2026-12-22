@@ -336,6 +336,16 @@ def test_one_worker_holds_one_engine() -> None:
 
 
 @logic
+@pytest.mark.parametrize("backend", [{}, {"settings": {}, "extra": 1}])
+def test_a_request_carries_the_engine_settings_alone(backend: dict[str, Any]) -> None:
+    """Backend params without `settings`, or with another key, are refused before any engine starts."""
+    state = worker.load({"stub": True, "device": "cpu"})
+    with pytest.raises(ValueError, match="settings"):
+        worker.handle(state, [_item(_video(10), _audio(0.4))], {**_params(fps="5"), "backend_params": backend})
+    assert state.engine is None
+
+
+@logic
 def test_batch_invariant_vllm_omni() -> None:
     """Each item is answered alone: an item's outputs and notes are the same in a batch and on its own."""
     items = [_item(_video(n, f"v{n}"), _audio(n / AVI_FPS), f"v{n}") for n in (10, 15, 40)]

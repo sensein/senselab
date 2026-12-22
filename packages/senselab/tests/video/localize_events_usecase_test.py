@@ -20,6 +20,7 @@ from senselab.metrics.tasks.interval_detection import IntervalDetectionParams, s
 from senselab.signal.tasks import crop
 from senselab.signal.tasks.merge_windows import merge
 from senselab.video.tasks.localize_events.api import packaged_settings
+from senselab.video.tasks.localize_events.vllm_backend import packaged_engine
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
@@ -53,6 +54,13 @@ def _ok(result: dict[str, Any]) -> dict[str, Any]:
     return outputs
 
 
+def _stamped(form: dict[str, Any]) -> dict[str, Any]:
+    """Return a worker's clip as the host binds it: stamped over its source file as it is now."""
+    clip = from_wire_form(form)
+    assert isinstance(clip, Video), clip
+    return wire_form(clip.model_copy(update={"stamp": video_io.stamp(clip.source)}))
+
+
 def _reference(clip: Video, rows: list[list[float]], label: str) -> Intervals:
     return Intervals(
         start_ns=numpy.array([round(a * NS_PER_S) for a, _ in rows], dtype=numpy.int64),
@@ -74,7 +82,8 @@ def _cut(real_worker: RealWorkers, videos: dict[str, Video], settings: Any) -> d
     worker = real_worker("signal.crop", "pyav")
     for name, video in videos.items():
         item = {"id": name, "inputs": {"series": wire_form(video), "spans": cut[name]["windows"]["windows"]}}
-        cut[name]["video"] = _ok(worker.run([item], {"pad_s": 0.0, "backend_params": {}})[0])
+        found = _ok(worker.run([item], {"pad_s": 0.0, "backend_params": {}})[0])
+        cut[name]["video"] = {**found, "clips": [_stamped(c) for c in found["clips"]]}
     worker = real_worker("multimodal.demux", "pyav")
     for name, video in videos.items():
         cut[name]["audio"] = _ok(
@@ -103,6 +112,7 @@ def test_localize_events_on_the_synthetic_clips(real_worker: RealWorkers) -> Non
         name, clip = entry["file"], videos[entry["file"]]
         clips, sounds = cut[name]["video"]["clips"], cut[name]["sound"]["clips"]
         extents = from_wire_form(cut[name]["video"]["extents"])
+        assert isinstance(extents, Intervals)
         for asked in CONDITIONS[entry["kind"]]:
             params = {
                 "instruction": INSTRUCTION,
@@ -114,7 +124,7 @@ def test_localize_events_on_the_synthetic_clips(real_worker: RealWorkers) -> Non
                 "reply_resolution_s": settings.reply_resolution_s,
                 "min_window_s": settings.min_window_s,
                 "max_new_tokens": settings.max_new_tokens,
-                "backend_params": {},
+                "backend_params": {"settings": packaged_engine().model_dump(mode="json")},
             }
             items = [
                 {"id": f"{name}-{i}", "inputs": {"video": c, "audio": s}}
@@ -125,8 +135,8 @@ def test_localize_events_on_the_synthetic_clips(real_worker: RealWorkers) -> Non
                 for note in result.get("notes", []):
                     for key, n in note["counts"].items():
                         counts[key] += n
-            segments = [from_wire_form(_ok(r)["segments"]) for r in found]
-            assert all(isinstance(s, Intervals | Absent) for s in segments)
+            segments = [s for r in found if isinstance(s := from_wire_form(_ok(r)["segments"]), Intervals | Absent)]
+            assert len(segments) == len(found)
             merged = (
                 merge(segments, extents, round(settings.gap_s * NS_PER_S), 0)
                 if any(isinstance(s, Intervals) for s in segments)
@@ -138,6 +148,7 @@ def test_localize_events_on_the_synthetic_clips(real_worker: RealWorkers) -> Non
                 {"reference": reference, "hypothesis": hypothesis},
                 IntervalDetectionParams(measure="precision", tiou=TIOU),
             ).numerator
+            assert tp is not None
             condition = f"{entry['kind']}{' + clock' if entry['clock'] else ''}, asked {asked}"
             row = table[condition]
             row["matched"] += int(tp)
