@@ -138,7 +138,7 @@ class Recording:
 
 
 state = worker.State(worker.StubModel(), Recording(), "stub")
-fps, per_clip = float(sys.argv[2]), int(sys.argv[3])
+fps, per_clip = sys.argv[2], int(sys.argv[3])
 params = {"fps": fps, "frames_per_clip": per_clip, "layers": "output", "pool": "mean", "backend_params": {}}
 [result] = worker.handle(state, [{"id": "a", "inputs": {"video": video}}], params)
 print(json.dumps({"ok": "outputs" in result, "error": str(result.get("error")), "asked": asked}))
@@ -301,18 +301,18 @@ def _one_x_indices(n_frames: int, source_fps: float, fps: float) -> list[int]:
 
 @pytest.mark.parametrize("extension", ["mp4", "mov"])
 @pytest.mark.parametrize("frames", [7, 37])
-def test_a_quoted_third_of_ntsc_on_a_coarse_time_base_takes_the_frames_1x_takes(
+def test_an_exact_third_of_ntsc_on_a_coarse_time_base_takes_the_frames_1x_takes(
     real_worker: RealWorkers, tmp_path: Path, frames: int, extension: str
 ) -> None:
-    """9.99 fps on a 30000/1001 file on a 1/600 time base is every third frame, as in 1.x; 10 fps is refused."""
+    """`10000/1001` on a 30000/1001 file on a 1/600 time base is every third frame, as in 1.x; `9.99`, `10` are not."""
     python = _python(real_worker)
     path = tmp_path / f"ntsc.{extension}"
     _in_env(python, MAKE_600, str(frames), str(path))
     per_clip = frames // 3
-    found = json.loads(_in_env(python, TAKEN, str(path), "9.99", str(per_clip)))
+    found = json.loads(_in_env(python, TAKEN, str(path), "10000/1001", str(per_clip)))
     assert found["ok"], found["error"]
-    assert (
-        found["asked"] == [_one_x_indices(frames, 30000 / 1001, 9.99)[:per_clip]] == [[3 * k for k in range(per_clip)]]
-    )
-    refused = json.loads(_in_env(python, TAKEN, str(path), "10", str(per_clip)))
-    assert not refused["ok"] and "no divisor" in refused["error"]
+    assert found["asked"] == [_one_x_indices(frames, 30000 / 1001, 10000 / 1001)[:per_clip]]
+    assert found["asked"] == [[3 * k for k in range(per_clip)]]
+    for quoted in ("9.99", "10"):
+        refused = json.loads(_in_env(python, TAKEN, str(path), quoted, str(per_clip)))
+        assert not refused["ok"] and "10000/1001" in refused["error"], quoted

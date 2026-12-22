@@ -30,7 +30,6 @@ VJEPA2_VITG = "facebook/vjepa2-vitg-fpc64-256"
 STUB_DIMENSION = 192
 DIVISORS = 6  # invariant: how many divisors of the native rate a refusal lists, as examples
 REPRODUCE_NS = 2 * TIME_GRID_NS  # invariant: a clip's times carry two roundings to the grid, of up to half a cell each
-QUOTED_DECIMALS_DENOMINATOR = 100  # invariant: a rate quoted to two decimals has a denominator dividing 100
 STUB_FRAMES_PER_CLIP = 4
 TOO_SHORT: dict[str, Any] = {
     "format": "absent@1.0",
@@ -166,39 +165,32 @@ def native_rate(line: Timeline) -> Fraction | None:
     return fits[0] if len(fits) == 1 else None
 
 
-def names(fps: float, rate: Fraction) -> bool:
-    """Return whether `fps` is `rate`: exactly, or, for a rate no two decimals state, as its two-decimal quotation."""
-    if Fraction(fps).limit_denominator(RATE_DENOMINATOR_MAX) == rate:
-        return True
-    return QUOTED_DECIMALS_DENOMINATOR % rate.denominator != 0 and round(float(rate), 2) == round(fps, 2)
-
-
-def stride(line: Timeline, fps: float) -> int | None:
+def stride(line: Timeline, fps: Fraction) -> int | None:
     """Return the whole number `d` of frames between the instants of `fps`, or None when `fps` is no divisor.
 
-    `fps` divides the item's rate (`native_rate`) when it names `rate / d` for a whole `d`; no tolerance on the frame
-    times decides it. None when the rate cannot be recovered.
+    `fps` divides the item's rate (`native_rate`) when `fps * d` is that rate for a whole `d`, exactly. None when the
+    rate cannot be recovered.
     """
     rate = native_rate(line)
     if rate is None:
         return None
-    d = round(float(rate) / fps)
-    return d if d >= 1 and names(fps, rate / d) else None
+    ratio = rate / fps
+    return int(ratio) if ratio.denominator == 1 else None
 
 
-def refusal(line: Timeline, fps: float) -> str:
+def refusal(line: Timeline, fps: Fraction) -> str:
     """Return the refusal of a sampling rate that is no divisor of the item's frame rate, naming the rates that are."""
     rate = native_rate(line)
     if rate is None:
         measured = NS_PER_S / mean_step(line)
         return (
-            f"{fps:g} fps cannot be taken: the item's frame rate is not a ratio its frame times tell, measured "
+            f"{fps} fps cannot be taken: the item's frame rate is not a ratio its frame times tell, measured "
             f"{measured:.5g} fps; give no fps, or resample the video to a constant rate first"
         )
-    rates = ", ".join(f"{float(rate / d):.5g}" for d in range(1, DIVISORS + 1))
+    rates = ", ".join(str(rate / d) for d in range(1, DIVISORS + 1))
     return (
-        f"{fps:g} fps is no divisor of the item's frame rate, {float(rate):.5g} fps; resample to the native rate or to "
-        f"one that divides it ({rates}, ...): a clip holds only its span's frames"
+        f"{fps} fps is no exact divisor of the item's frame rate, {rate} fps; give the native rate or one that divides "
+        f"it exactly, as a fraction ({rates}, ...): a clip holds only its span's frames"
     )
 
 
@@ -215,14 +207,17 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     count = params["frames_per_clip"] or state.model.frames_per_clip
     if count is None:
         raise ValueError("the model states no frames_per_clip; give the call's")
-    fps = params["fps"]
+    fps = None if params["fps"] is None else Fraction(params["fps"])
 
     def embed(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
-        step = 1 if fps is None else stride(line, fps)
-        if step is None:
-            raise UnsupportedInput(refusal(line, fps))
+        step: int | None = 1
+        if fps is not None:
+            step = stride(line, fps)
+            if step is None:
+                raise UnsupportedInput(refusal(line, fps))
+        assert step is not None
         taken = numpy.arange(line.times_ns.size // step) * step
         if taken.size < count:
             return {"embedding": TOO_SHORT}

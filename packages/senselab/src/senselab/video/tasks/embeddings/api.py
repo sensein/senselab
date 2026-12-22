@@ -1,8 +1,10 @@
 """The task `video.embeddings`."""
 
-from typing import Literal
+import math
+from fractions import Fraction
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Embedding
@@ -11,13 +13,15 @@ from senselab_core.kernel.results import Embedding
 class EmbeddingsParams(TaskParams):
     """Params of `video.embeddings`: the clip's `fps` and `frames_per_clip`, each the model's or the video's if None."""
 
-    fps: float | None = Field(
+    fps: int | float | str | None = Field(
         default=None,
-        gt=0,
-        allow_inf_nan=False,
-        description="Resample to this constant rate, each instant taking the nearest earlier frame; None: keep.",
-        examples=[4.0],
-        json_schema_extra={"contract_probe": 5.0},
+        description=(
+            "Resample to this exact rate, which must divide the video's frame rate: a ratio such as `10000/1001`, or "
+            "an int or float that is exactly the rate (`5`, `12.5`); `9.99` is not `10000/1001`. It is kept as the "
+            "reduced fraction. None: keep the frame rate."
+        ),
+        examples=["10000/1001", 5],
+        json_schema_extra={"contract_probe": 5},
     )
     frames_per_clip: int | None = Field(
         default=None,
@@ -26,6 +30,26 @@ class EmbeddingsParams(TaskParams):
         examples=[16],
         json_schema_extra={"contract_probe": 5},
     )
+
+    @field_validator("fps", mode="before")
+    @classmethod
+    def _the_reduced_fraction(cls, value: Any) -> str | None:  # noqa: ANN401 - whatever the caller wrote
+        if value is None:
+            return None
+        try:
+            if isinstance(value, bool) or not isinstance(value, int | float | str | Fraction):
+                raise ValueError(f"a {type(value).__name__} names no rate")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError("not finite")
+            ratio = Fraction(value.strip() if isinstance(value, str) else value)
+            if ratio <= 0:
+                raise ValueError("not positive")
+        except (ValueError, ZeroDivisionError) as error:
+            raise ValueError(
+                f"fps is a positive ratio such as `10000/1001`, `5` or `12.5`, got {value!r}: {error}"
+            ) from error
+        return str(ratio)
+
     layers: Literal["output"] = Field(default="output", description="The model's output layer.")
     pool: Literal["mean"] = Field(default="mean", description="The mean of the output layer's tokens.")
 

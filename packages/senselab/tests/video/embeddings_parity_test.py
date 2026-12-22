@@ -3,6 +3,7 @@
 import json
 import subprocess
 from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 MANIFEST = ROOT / "benchmarks" / "manifests" / "big-buck-bunny-360p-10s.yaml"
 GENERATOR = ROOT / "benchmarks" / "video_ssl_embeddings_golden_1x.py"
 CLIP_FILE = "Big_Buck_Bunny_360_10s_1MB.mp4"
+RATE_DENOMINATOR_MAX = 1001  # invariant: the denominator of the broadcast rates
 MARK_1X = "5807154f8cb21f676d2a61e23038b3128a61e492"
 VARIABLE = "VIDEO_SSL_EMBEDDINGS_1X_PYTHON"
 ONE_X_MODULE = "senselab.video.tasks.ssl_embeddings"
@@ -126,7 +128,7 @@ def test_member_extract_ssl_embeddings_from_video_parity(
     held = [c.model_copy(update={"stamp": video_io.stamp(c.source)}) for c in clips if isinstance(c, Video)]
     items = [{"id": f"clip{k}", "inputs": {"video": wire_form(c)}} for k, c in enumerate(held)]
     params: dict[str, Any] = {
-        "fps": info["rate"] / step,
+        "fps": str(Fraction(info["rate"]).limit_denominator(RATE_DENOMINATOR_MAX) / step),
         "frames_per_clip": PER_CLIP,
         "layers": "output",
         "pool": "mean",

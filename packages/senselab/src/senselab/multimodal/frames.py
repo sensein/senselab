@@ -340,7 +340,7 @@ class StubFrames:
             return self.read(data)[0]
         [(times, root)] = digested([span], self.frames(data, *span))
         _check_root(video, root)
-        return clip_timeline(times, span)
+        return clip_timeline(times, span, rate=self.read(data)[0].declared_rate)
 
     def roots(self, video: Mapping[str, Any], spans: Sequence[Span]) -> list[tuple[list[int], str | None]]:
         """Return the frame times and root of each span of the source of the checked file `video` names."""

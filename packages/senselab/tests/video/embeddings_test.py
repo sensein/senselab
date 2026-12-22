@@ -90,9 +90,28 @@ def test_the_task_is_a_video_to_embedding_transform_with_the_declared_params() -
     )
     params = EmbeddingsParams()
     assert (params.fps, params.frames_per_clip, params.layers, params.pool) == (None, None, "output", "mean")
-    for bad in ({"fps": 0}, {"fps": -1.0}, {"frames_per_clip": 0}, {"layers": "all"}, {"pool": "max"}):
+    for bad in ({"frames_per_clip": 0}, {"layers": "all"}, {"pool": "max"}):
         with pytest.raises(ValueError, match="Input should|greater than"):
             EmbeddingsParams.model_validate(bad)
+
+
+@logic
+@pytest.mark.parametrize(
+    ("given", "reduced"),
+    [("20000/2002", "10000/1001"), ("10000/1001", "10000/1001"), (5, "5"), (5.0, "5"), ("5", "5"), ("10/2", "5"),
+     (12.5, "25/2"), ("25/2", "25/2"), (" 30000/1001 ", "30000/1001"), (Fraction(60000, 2002), "30000/1001")],
+)  # fmt: skip
+def test_a_rate_is_the_reduced_fraction_it_names_so_its_spellings_are_one_key(given: object, reduced: str) -> None:
+    """`"20000/2002"` and `"10000/1001"`, `5`, `5.0` and `"10/2"` are one param value, hence one key."""
+    assert EmbeddingsParams.model_validate({"fps": given}).fps == reduced
+
+
+@logic
+@pytest.mark.parametrize("bad", [0, -1.0, "0", "-5", "abc", "1/0", float("nan"), float("inf"), True, "", [5]])
+def test_a_rate_that_names_no_positive_ratio_is_refused(bad: object) -> None:
+    """Zero, a negative, a non-number, a zero denominator, nan, infinity and a boolean are no rate."""
+    with pytest.raises(ValueError, match="fps"):
+        EmbeddingsParams.model_validate({"fps": bad})
 
 
 @logic
@@ -197,7 +216,7 @@ def test_a_rate_that_does_not_divide_the_source_rate_is_refused_whatever_the_len
     [result] = _run([_item("a", _video("nd", count=count))], fps=7.5)
     error = result["error"]
     assert isinstance(error, UnsupportedInput)
-    assert "25" in str(error) and "12.5" in str(error) and "5" in str(error)
+    assert "25 fps" in str(error) and "25/2" in str(error) and "25/3" in str(error)
 
 
 @logic
@@ -325,7 +344,7 @@ class _GridClips:
         return numpy.zeros((len(indices), 2, 2, 3), dtype=numpy.uint8)
 
 
-def _on_clip(engine: _GridClips, fps: float, per_clip: int) -> dict[str, Any]:
+def _on_clip(engine: _GridClips, fps: Fraction | float | str, per_clip: int) -> dict[str, Any]:
     state = worker.State(worker.StubModel(), engine, "stub")  # type: ignore[arg-type]
     request = {**probe_request(REGISTRY.spec(TASK)), "fps": fps, "frames_per_clip": per_clip}
     [result] = worker.handle(state, [{"id": "a", "inputs": {"video": {}}}], request)
@@ -350,7 +369,7 @@ NTSC, FILM = Fraction(30000, 1001), Fraction(24000, 1001)
 def test_a_clip_of_a_rounded_rate_is_embedded_at_its_own_rate(rate: Fraction, first: int) -> None:
     """Frames and length rounded to the grid neither push instants off them nor make a whole clip `too-short`."""
     engine = _GridClips(rate, first, CLIP)
-    result = _on_clip(engine, float(rate), CLIP)
+    result = _on_clip(engine, rate, CLIP)
     assert "outputs" in result, result.get("error")
     assert result["outputs"]["embedding"]["format"] == "embedding@1.0" and engine.asked == list(range(CLIP))
 
@@ -381,20 +400,34 @@ def test_an_undeclared_rate_is_never_taken_on_a_tolerance(fps: float, frames_per
 def test_an_undeclared_rate_is_recovered_only_when_the_frame_times_tell_it_apart() -> None:
     """Over 64 frames 30000/1001 and 30 fps are 6 ms apart, so 10000/1001 is taken; over 4 they are not, so refused."""
     long = _GridClips(NTSC, 0, 64 * 3, declared=False)
-    assert "outputs" in _on_clip(long, 9.99, 64) and long.asked == [3 * k for k in range(64)]
+    assert "outputs" in _on_clip(long, "10000/1001", 64) and long.asked == [3 * k for k in range(64)]
     short = _GridClips(NTSC, 0, 4 * 3, declared=False)
-    error = _on_clip(short, 9.99, 4)["error"]
+    error = _on_clip(short, "10000/1001", 4)["error"]
     assert isinstance(error, UnsupportedInput) and "measured" in str(error) and short.asked == []
 
 
 @logic
 @pytest.mark.parametrize("count", [7, 37])
-def test_a_quoted_rate_takes_the_frames_1x_takes_on_a_declared_ntsc_stream(count: int) -> None:
-    """9.99 fps names 10000/1001: with the rate declared, short clips take every third frame as 1.x does."""
+def test_an_exact_third_of_ntsc_takes_the_frames_1x_takes_on_a_declared_stream(count: int) -> None:
+    """`"10000/1001"` on a declared 30000/1001 stream is every third frame, 1.x's, at short lengths too."""
     per_clip = count // 3
     engine = _GridClips(NTSC, 0, count)
-    assert "outputs" in _on_clip(engine, 9.99, per_clip)
-    assert engine.asked == _one_x_indices(count, float(NTSC), 9.99)[:per_clip] == [3 * k for k in range(per_clip)]
+    assert "outputs" in _on_clip(engine, "10000/1001", per_clip)
+    assert (
+        engine.asked == _one_x_indices(count, float(NTSC), 10000 / 1001)[:per_clip] == [3 * k for k in range(per_clip)]
+    )
+
+
+@logic
+@pytest.mark.parametrize("count", [7, 37])
+@pytest.mark.parametrize("declared", [True, False])
+def test_a_decimal_that_is_not_the_exact_rate_is_refused_listing_the_exact_divisors(count: int, declared: bool) -> None:
+    """`9.99` is not `10000/1001`: it is refused, and the message lists the divisors as fractions to copy."""
+    engine = _GridClips(NTSC, 0, count, declared=declared)
+    error = _on_clip(engine, 9.99, count // 3)["error"]
+    assert isinstance(error, UnsupportedInput) and engine.asked == []
+    if declared:
+        assert "10000/1001" in str(error) and "30000/1001" in str(error)
 
 
 @logic
@@ -402,9 +435,9 @@ def test_a_quoted_rate_takes_the_frames_1x_takes_on_a_declared_ntsc_stream(count
 def test_the_exact_divisor_takes_every_third_frame_as_1x_does(first: int) -> None:
     """10000/1001 on 30000/1001 is every third frame; a clip from frame 120 or 1002 takes 1.x's frames."""
     per_clip, whole = 8, 1002 + 3 * 8 + 3
-    fps = float(Fraction(10000, 1001))
+    fps = Fraction(10000, 1001)
     engine = _GridClips(NTSC, first, per_clip * 3)
     assert "outputs" in _on_clip(engine, fps, per_clip)
-    theirs = _one_x_indices(whole, float(NTSC), fps)
+    theirs = _one_x_indices(whole, float(NTSC), float(fps))
     assert [first + i for i in engine.asked] == theirs[first // 3 : first // 3 + per_clip]
     assert engine.asked == [3 * k for k in range(per_clip)]
