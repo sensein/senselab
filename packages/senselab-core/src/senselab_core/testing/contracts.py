@@ -53,7 +53,7 @@ from senselab_core.kernel.declare import (
     backend_label,
 )
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
-from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode, Trials
+from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -234,6 +234,20 @@ def _intervals(item: str, port: str) -> dict[str, Any]:
     )
 
 
+def _events(item: str, port: str) -> dict[str, Any]:
+    """Return the wire form of two labelled instants, the first set by the item and port."""
+    first = 100_000_000 + _digits(item, port) % 200_000_000
+    return wire_form(
+        Events(
+            time_ns=numpy.array([first, 700_000_000], dtype=numpy.int64),
+            label=numpy.array(["spk0", "spk1"]),
+            value=None,
+            clock_id="contract-clock",
+            time_step_ns=CONTRACT_STEP_NS,
+        )
+    )
+
+
 def _recording(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of a recording of one irregular accelerometer channel: 200 samples 5 to 15 ms apart."""
     rng = numpy.random.default_rng(_digits(item, port))
@@ -292,6 +306,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Text": _text,
     "Transcript": _transcript,
     "Intervals": _intervals,
+    "Events": _events,
     "Embedding": _embedding,
     "list[Embedding]": _embeddings,
     "list[Timed]": _timed,

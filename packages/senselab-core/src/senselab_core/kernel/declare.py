@@ -342,12 +342,6 @@ class TaskSpec(Frozen):
                 raise ValueError(f"{self.name}: constraint {c.kind} names {unknown}, which the task does not declare")
         return self
 
-    def signature(
-        self,
-    ) -> tuple[str, frozenset[tuple[str, str]], frozenset[tuple[str, str]], frozenset[tuple[str, str]]]:
-        """Return the declared operation: kind, input and output ports with their types, and the `like` outputs."""
-        return self.kind, frozenset(self.inputs.items()), frozenset(self.outputs.items()), frozenset(self.like.items())
-
     def check_inputs(self, values: Mapping[str, object]) -> None:
         """Check each `InputsAgree` constraint against the input values by port.
 
@@ -602,8 +596,8 @@ class BackendSpec(Frozen):
 class Registry:
     """Declared tasks and their backends, in declaration order.
 
-    Refuses a repeated task name, a repeated backend name within a task, a backend of an undeclared
-    task, and a second task with the same kind and ports (P-37). Records the module that declared each, when given.
+    Refuses a repeated task name, a repeated backend name within a task, or a backend of an undeclared
+    task. Records the module that declared each, when given.
     """
 
     def __init__(self) -> None:
@@ -620,7 +614,7 @@ class Registry:
 
         Raises:
             NonCanonicalParams: if its params model has a field with no canonical JSON form.
-            DuplicateDeclaration: if its name or its signature is already declared, or a name in `replaces` is a
+            DuplicateDeclaration: if its name is already declared, or a name in `replaces` is a
                 declared or retired name.
         """
         check_canonical_params(spec.params)
@@ -635,13 +629,6 @@ class Registry:
             raise DuplicateDeclaration(f"task {taken[0]!r} is declared and cannot be retired", self._tasks[taken[0]])
         if spec.name in self._tasks:
             raise DuplicateDeclaration(f"task {spec.name!r} is already declared", self._tasks[spec.name])
-        for existing in self._tasks.values():
-            if existing.signature() == spec.signature():
-                raise DuplicateDeclaration(
-                    f"task {spec.name!r} declares the same kind and ports as {existing.name!r}; "
-                    "make it a param, strategy or backend of that task",
-                    existing,
-                )
         self._tasks[spec.name] = spec
         self._backends[spec.name] = {}
         self._retired.update(dict.fromkeys(replaces, spec.name))

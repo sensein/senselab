@@ -97,28 +97,11 @@ def _backend(**overrides: object) -> BackendSpec:
 
 
 @pytest.mark.logic
-def test_duplicate_signature_refused() -> None:
-    """A second task with the same kind and port types is the same operation under another name (P-37)."""
-    registry = Registry()
-    first = _task()
-    registry.add_task(first)
-    with pytest.raises(DuplicateDeclaration, match="t.measure") as info:
-        registry.add_task(_task(name="t.other"))
-    assert info.value.existing is first
-    assert [t.name for t in registry.tasks()] == ["t.measure"]
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize(
-    "change",
-    [{"kind": "fit"}, {"inputs": {"audio": "Video"}}, {"outputs": {"pitch": "Track", "voicing": "Track"}}],
-    ids=["other_kind", "other_input_type", "extra_output"],
-)
-def test_a_different_signature_is_admitted(change: dict[str, Any]) -> None:
-    """Tasks differing in kind, an input type or an output port are distinct operations."""
+def test_tasks_of_one_signature_are_admitted() -> None:
+    """Tasks of one kind and ports are distinct while their names differ: what a task does is not its signature."""
     registry = Registry()
     registry.add_task(_task())
-    registry.add_task(_task(name="t.other", **change))
+    registry.add_task(_task(name="t.other"))
     assert [t.name for t in registry.tasks()] == ["t.measure", "t.other"]
 
 
@@ -350,7 +333,6 @@ def test_task_decorator_declares_its_spec() -> None:
         outputs = {"label": Annotation}
 
     assert registry.tasks() == [_Embed.spec, _Label.spec]  # type: ignore[attr-defined]
-    assert _Embed.spec.signature() == ("transform", {("audio", "Audio")}, {("embedding", "Embedding")}, set())  # type: ignore[attr-defined]
     assert (_Embed.spec.params, _Label.spec.params) == (_Params, TaskParams)  # type: ignore[attr-defined]
 
 
