@@ -47,6 +47,7 @@ from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
+from senselab_core.runtime import clips
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
     ITEM_ID,
@@ -981,6 +982,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
+        UnsupportedInput: a call's input is a clip and its placed backend does not read clips (`clips.refuse_unread`).
         StorageUnsupported, LeaseBoundError: the store's or the run directory's root is refused (`check_storage_roots`).
     """
     config = config if config is not None else RunConfig()
@@ -1002,12 +1004,15 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         allow_ignored=allow_ignored,
     )
     overrides = load_overrides(placement)
+    placed = place(found.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides)
+    if isinstance(target, TaskCall):
+        [node] = placed.nodes.values()
+        [backend] = [b for b in packaged().registry.backends(target.task) if b.name == node.backend]
+        clips.refuse_unread(backend, target.inputs)
     return Plan(
         logical=found.logical,
         manifest=found.manifest,
-        placement=place(
-            found.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides
-        ),
+        placement=placed,
         hash=plan_hash(found.logical),
         execution=profile,
         config=config,

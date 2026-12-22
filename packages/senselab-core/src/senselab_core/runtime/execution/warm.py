@@ -28,11 +28,11 @@ import attrs
 from pydantic import BaseModel
 from senselab_worker.codec import from_wire
 from senselab_worker.device_check import DeviceUnusable
-from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, classification
+from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, UnsupportedInput, classification
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
-from senselab_core.runtime import blobs, locks
+from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
@@ -175,6 +175,11 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         job = read_inputs(carry.job, carry.inputs, functools.partial(stored_port, store), read_held, policy)
         if isinstance(job, FaultRecord):
             found[index] = _failed((InputGap if job.gap else ItemFailed)(job))
+            continue
+        try:
+            clips.refuse_unread(carry.placement.backend, job.values)
+        except UnsupportedInput as exc:
+            found[index] = _failed(ItemFailed(FaultRecord.from_exception(exc)))
             continue
         params = request_params(job.call, carry.placement.backend_params.model_dump(mode="json"))
         sent.setdefault(json.dumps(params, sort_keys=True), []).append((index, carry, job))

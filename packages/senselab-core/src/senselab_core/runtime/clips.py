@@ -9,12 +9,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from senselab_worker.faults import UnsupportedInput
 from senselab_worker.files import VIDEO_FORMAT
 
+from senselab_core.kernel.declare import BackendSpec
+from senselab_core.kernel.media import Video
 from senselab_core.runtime import storage
 from senselab_core.runtime.revision import cache_root
 
-__all__ = ["record", "record_clips", "recorded"]
+__all__ = ["record", "record_clips", "recorded", "refuse_unread"]
 
 RECORDS = ("2x", "clip-roots")
 """The directory of the records under the cache root."""
@@ -52,3 +55,19 @@ def record_clips(outputs: Mapping[str, object]) -> None:
 
 def _is_clip(form: object) -> TypeGuard[Mapping[str, Any]]:
     return isinstance(form, Mapping) and form.get("format") == VIDEO_FORMAT and form.get("span") is not None
+
+
+def refuse_unread(backend: BackendSpec, values: Mapping[str, object]) -> None:
+    """Refuse the input values of a call to `backend` if one is a clip and the backend does not read clips.
+
+    Raises:
+        UnsupportedInput: naming the backend, the port and the composition that reads a clip's source instead.
+    """
+    if backend.reads_clips:
+        return
+    for port, value in values.items():
+        if (isinstance(value, Video) and value.span is not None) or _is_clip(value):
+            raise UnsupportedInput(
+                f"backend {backend.name!r} of {backend.task!r} does not read clips (input {port!r} is a `Video` with a "
+                "span): give it the clip's source `Video`, then crop its result by the clip's spans with `signal.crop`"
+            )

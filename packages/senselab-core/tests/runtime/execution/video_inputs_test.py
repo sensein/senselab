@@ -176,3 +176,20 @@ def test_a_span_recorded_under_another_root_never_blocks_a_new_one(tmp_path: Pat
     assert not clips.recorded(source.stamp.content, (0, 40_000_000), "ab" * 32)
     clip = _clip(source, "ab" * 32, span)
     assert runtime_call.bind_input("series", "Sequenced", wire_form(clip))[1] == clip
+
+
+def test_a_clip_reaches_only_a_backend_that_reads_clips(tmp_path: Path) -> None:
+    """A clip, as an object or a wire mapping, is refused for a backend that reads whole files; a whole video is not."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from senselab_core.kernel.wire import wire_form  # noqa: PLC0415
+    from senselab_worker.faults import UnsupportedInput  # noqa: PLC0415
+
+    source = synth_video(tmp_path / "a.avi", frames=FRAMES)
+    clip = _clip(source, "ab" * 32, (0, 80_000_000))
+    whole_files = SimpleNamespace(name="b", task="t", reads_clips=False)
+    for given in (clip, wire_form(clip)):
+        with pytest.raises(UnsupportedInput, match="does not read clips"):
+            clips.refuse_unread(whole_files, {"video": given})  # type: ignore[arg-type]
+        clips.refuse_unread(SimpleNamespace(name="b", task="t", reads_clips=True), {"video": given})  # type: ignore[arg-type]
+    clips.refuse_unread(whole_files, {"video": source, "other": 3})  # type: ignore[arg-type]
