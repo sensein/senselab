@@ -212,8 +212,13 @@ def test_no_config_and_another_profile_kind_are_refused_and_the_listing_is_built
 
 
 @pytest.mark.logic
-def test_the_pipeline_plans_on_a_gpu_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Over a record of a video, each node places on a backend; the models run on cuda."""
+@pytest.mark.parametrize("visible", [None, "0", ""])
+def test_the_pipeline_plans_on_a_gpu_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, visible: str | None) -> None:
+    """Over a record of a video, each node places on a backend; the models run on cuda, under any planner env."""
+    if visible is None:
+        monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    else:
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
     from senselab_core.testing.synth_video import scratch_directory, synth_video  # noqa: PLC0415 - this test alone
 
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))

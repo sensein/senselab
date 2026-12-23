@@ -19,7 +19,7 @@ from senselab_core.kernel.identity import Attestation, ExecutionContext, ModelRe
 from senselab_core.runtime import locks
 from senselab_core.runtime import vllm_server as vs
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.hardware import DeviceMemory, probe_hardware
+from senselab_core.runtime.hardware import DeviceMemory, probe_hardware, with_visible
 from senselab_core.runtime.profiles import ExecutionProfile, resource_class
 from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
@@ -368,7 +368,7 @@ def test_placement_and_the_server_size_the_same_card(
         load_stub={},
         device_memory_bytes=SETTINGS["device_memory_bytes"],
     )
-    placed = resource_class(backend, ExecutionProfile.load("laptop"), probe_hardware()) is not None
+    placed = resource_class(backend, ExecutionProfile.load("laptop"), with_visible(probe_hardware())) is not None
     try:
         with _server(env, tmp_path):
             started = True

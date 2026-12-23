@@ -12,7 +12,7 @@ import pytest
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.execution_settings import ResourceClass
-from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, with_visible
 from senselab_core.runtime.keys import call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
@@ -197,15 +197,44 @@ def _cards(*cards: tuple[str, int]) -> HardwareInfo:
 def test_placement_sizes_the_first_visible_card_the_worker_runs_on(
     monkeypatch: pytest.MonkeyPatch, visible: str, cards: list[tuple[str, int]], placed: bool
 ) -> None:
-    """`CUDA_VISIBLE_DEVICES` picks the card of `cuda:0`; placement tests that card, not the first of the host."""
+    """A probed host lists the cards `CUDA_VISIBLE_DEVICES` leaves, in its order; placement tests the first."""
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
     registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=40 * 2**30))
-    hardware = _cards(*cards)
+    hardware = with_visible(_cards(*cards))
     if placed:
         assert resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT).device == "cuda"
     else:
         with pytest.raises(DeviceTooSmall):
             resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("visible", [None, "0", ""])
+def test_a_described_host_is_placed_as_described_whatever_the_planners_own_visible_devices(
+    monkeypatch: pytest.MonkeyPatch, visible: str | None
+) -> None:
+    """The planner's `CUDA_VISIBLE_DEVICES` (Slurm sets `0`) neither filters nor empties a host it was given."""
+    if visible is None:
+        monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    else:
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
+    registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=40 * 2**30))
+    assert resolve_execution(TASK, _entry(), _profile(), _cards(("A", 80), ("A", 24)), registry, CAT).device == "cuda"
+    with pytest.raises(DeviceTooSmall):
+        resolve_execution(TASK, _entry(), _profile(), _cards(("A", 24), ("A", 80)), registry, CAT)
+
+
+@pytest.mark.logic
+def test_visible_devices_that_name_no_card_leave_no_card_and_placement_says_why_in_a_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An entry no card matches is `NoDevice` naming it, not a `DeviceResolutionError`."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "7")
+    registry = _registry(_backend("b1", "one", devices=("cuda",)))
+    hardware = with_visible(_cards(("A", 80)))
+    assert hardware.visible == () and hardware.visible_error is not None
+    with pytest.raises(NoDevice, match="'7'"):
+        resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT)
 
 
 @pytest.mark.logic

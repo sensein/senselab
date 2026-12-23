@@ -51,7 +51,7 @@ from senselab_core.runtime.execution_settings import (
     is_service_class,
     resolve_root,
 )
-from senselab_core.runtime.hardware import HardwareInfo, visible_gpus
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.layers import expand_document, load_profile, packaged_refs
 from senselab_core.runtime.network import Network
@@ -423,15 +423,20 @@ def _check_keys(mapping: Mapping[str, Any], fields: Mapping[str, object], path: 
                     _check_keys(given, ResourceClass.model_fields, f"resource_classes.{name}.")
 
 
+def _cards(hardware: HardwareInfo) -> tuple[GpuInfo, ...]:
+    """Return the GPUs a worker on `hardware` sees, in order: its `visible` list, else all of its `gpus`."""
+    return hardware.gpus if hardware.visible is None else hardware.visible
+
+
 def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None = None) -> bool:
     if resource.device == "cpu":
         return True
     if resource.device == "mps":
         return hardware.apple_silicon
-    visible = visible_gpus(hardware)
-    if not visible:
+    cards = _cards(hardware)
+    if not cards:
         return False
-    first, wanted = visible[0], resource.gpu_type
+    first, wanted = cards[0], resource.gpu_type
     return (wanted is None or wanted.lower() in first.name.lower()) and (
         need_bytes is None or first.memory_bytes >= need_bytes
     )
@@ -464,7 +469,7 @@ def resource_class(
 
 
 def _host_devices(hardware: HardwareInfo) -> str:
-    return f"{'cuda ' if hardware.gpus else ''}{'mps ' if hardware.apple_silicon else ''}cpu"
+    return f"{'cuda ' if _cards(hardware) else ''}{'mps ' if hardware.apple_silicon else ''}cpu"
 
 
 def _chosen(
@@ -516,7 +521,7 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     backend, preferred = _chosen(task, model_entry, profile, registry)
     chosen = resource_class(backend, profile, hardware)
     if chosen is None and hardware is not None and resource_class(backend, profile, hardware, sized=False) is not None:
-        seen = visible_gpus(hardware)
+        seen = _cards(hardware)
         first = seen[0].memory_bytes if seen else 0
         raise DeviceTooSmall(
             f"backend {backend.name!r} of {task.name!r} needs {backend.device_memory_bytes} bytes of device memory "
@@ -524,6 +529,8 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
         )
     if chosen is None:
         here = "" if hardware is None else f" and node {platform.node()!r} has {_host_devices(hardware)}"
+        if hardware is not None and hardware.visible_error:
+            here += f" ({hardware.visible_error})"
         raise NoDevice(
             f"backend {backend.name!r} of {task.name!r} runs on {list(backend.devices)}; profile {profile.name!r} "
             f"lists devices {list(profile.devices)} and resource classes {sorted(profile.resource_classes)}{here}"
