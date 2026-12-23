@@ -2843,6 +2843,9 @@ measurement supports.
   `Audio` stays `Audio` through `signal.resample`); usecase on a public
   CC-licensed clip (docs.md fixture policy); ORCD peak GPU memory of `text.pii_spans` recorded (must show ≤ 40 GiB on
   H100 for the transformers path, or the profile routes to vllm); review, commit, CI green; R-268 closed.
+  - [x] `speech_pii` built and its logic and contract tests pass (PR 741): `test_speech_pii_has_no_conversion_nodes`, ten mutants killed; a `Transcript` is a `Text` (R-395); R-383's exposure recorded (R-396).
+  - [x] ORCD peak GPU memory of `text.pii_spans`, transformers backend, H100 (job 34209075): 73 079 MiB used of 81 559 MiB, over 40 GiB; ruling: route to vllm. The Slurm template prefers `vllm` for `text.pii_spans` and its server takes 0.48 of the card (derivation in `pii_spans_vllm.yaml`, R-268).
+  - [ ] ORCD memory step on vllm and the usecase on the Wikitongues CC BY clip on vllm (jobs and results in the report); review; CI; R-268 closed.
 
 ### Phase 5 additions (owner decision 33)
 
