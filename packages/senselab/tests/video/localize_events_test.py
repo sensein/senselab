@@ -33,7 +33,7 @@ from senselab_core.testing import synth
 from senselab_core.testing.contracts import base_call, contract_cases, probe_request
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault, InfrastructureFault, UnsupportedInput
 from senselab_worker.files import clip_wire
 
 logic = pytest.mark.logic
@@ -498,6 +498,16 @@ def test_a_fault_of_one_item_leaves_the_others() -> None:
         worker.load({"stub": True, "device": "cpu"}), items, {**_params(fps="5"), FAULT_KEY: {"fail_items": ["a"]}}
     )
     assert "error" in results[0] and "outputs" in results[1]
+
+
+@logic
+def test_an_engine_that_does_not_start_is_an_infrastructure_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An engine that fails to start (here: no model files offline) is a typed infrastructure fault naming the model."""
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    state = worker.State({"source": "hf", "id": "nobody/none", "identity": "0" * 40}, frames.StubFrames())
+    with pytest.raises(worker.EngineStartFailed, match="nobody/none") as raised:
+        state.started(_params(fps="5")["backend_params"]["settings"])
+    assert isinstance(raised.value, InfrastructureFault) and state.engine is None
 
 
 @logic

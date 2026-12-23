@@ -40,6 +40,18 @@ nvidia-smi -L
 orcd_setup localize-events "gpu" local
 export SENSELAB_CACHE="$WORK/cache"
 export HF_HOME="$SHARED_HF"
+# The pipeline's `video.standardize` runs in its locked pixi `ffmpeg` env: `pixi` from its pinned release, as
+# step-standardize.sh fetches it.
+PIXI_VERSION="${PIXI_VERSION:-0.49.0}"
+PIXI_SHA256="${PIXI_SHA256:-a9ca484f187a006f1ac850bea1ce465dd0941c73a8b9f0458787a5557e665a2c}"
+PIXI_DIR="$WORK/pixi"
+mkdir -p "$PIXI_DIR"
+uv run --no-sync python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+  "https://github.com/prefix-dev/pixi/releases/download/v$PIXI_VERSION/pixi-x86_64-unknown-linux-musl.tar.gz" "$PIXI_DIR/pixi.tgz"
+echo "$PIXI_SHA256  $PIXI_DIR/pixi.tgz" | sha256sum -c - || exit 2
+tar -xzf "$PIXI_DIR/pixi.tgz" -C "$PIXI_DIR"
+export PATH="$PIXI_DIR:$PATH" PIXI_CACHE_DIR="$WORK_ROOT/pixi-cache"
+pixi --version | tee "$OUT/pixi.txt"
 git fetch -q origin "$REF_1X_SHA"
 mkdir -p "$WORK/ref-1x"
 git archive "$REF_1X_SHA" src/senselab/video/tasks/event_localization | tar -x -C "$WORK/ref-1x"

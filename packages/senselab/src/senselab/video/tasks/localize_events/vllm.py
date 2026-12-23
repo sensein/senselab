@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S, frame_at
 
@@ -59,6 +59,10 @@ or one item too large for the encoder cache; no other validation error is a wind
 
 class Refused(Exception):  # noqa: N818 - the engine's answer, as its callers name it
     """The engine refused a window as too long for its context or its encoder cache."""
+
+
+class EngineStartFailed(InfrastructureFault):
+    """The engine did not start: its env, the device or the model files, never an item's content."""
 
 
 class RequestRefused(ValueError):
@@ -184,9 +188,19 @@ class State:
 
         Raises:
             ValueError: if `settings` differ from those it started with: a worker holds one engine.
+            EngineStartFailed: if the engine does not start, with the model and the error that stopped it.
         """
         if self.engine is None:
-            self.engine = StubEngine() if self.model is None else Engine(self.model, settings)
+            if self.model is None:
+                self.engine = StubEngine()
+            else:
+                try:
+                    self.engine = Engine(self.model, settings)
+                except Exception as error:
+                    raise EngineStartFailed(
+                        f"the engine of {self.model['id']}@{self.model['identity']} did not start: "
+                        f"{type(error).__name__}: {error}"
+                    ) from error
             self.settings = dict(settings)
         elif dict(settings) != self.settings:
             raise ValueError("this worker's engine started with other settings; a new worker starts the new engine")
